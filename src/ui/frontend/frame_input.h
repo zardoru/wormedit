@@ -228,6 +228,7 @@ struct hover_source_input_t {
     bool frame_valid;
     uint64_t total_frames;
     uint32_t sample_rate;
+    bool from_minimap{};
 };
 /* Input the frontend sampled this frame. Read by the shortcut and Compose input dispatch; not a request. */
 struct frame_input_t {

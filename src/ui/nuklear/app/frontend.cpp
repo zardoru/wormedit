@@ -3062,7 +3062,8 @@ static void report_transport_seek_hover(const wormedit::ui::workspace_view_t& vi
     action.input.hover_source.total_frames = view.transport_end_frame;
     action.input.hover_source.sample_rate = view.transport_sample_rate;
     const auto& compose = view.compose;
-    if (compose.hover_timing_valid && compose.hover_timing_source_frame == action.input.hover_source.frame &&
+    if (compose.hover_timing_valid && !compose.hover_timing_from_minimap &&
+        compose.hover_timing_source_frame == action.input.hover_source.frame &&
         compose.hover_timing_total_frames == view.transport_end_frame &&
         compose.hover_timing_sample_rate == view.transport_sample_rate &&
         wormedit::ui::nuklear::tooltip::hovered(g_context, bounds))

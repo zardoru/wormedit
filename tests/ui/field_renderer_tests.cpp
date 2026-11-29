@@ -1274,52 +1274,44 @@ TEST_CASE("T459 stem and packed event waveform keys isolate equal numeric IDs",
 }
 
 namespace {
-auto paint_test_strip(renderer_t& renderer,const envelope_raster_region_t& region,void*) -> bool {
-    for (std::size_t index=0; index<region.count; ++index) {
-        const auto world=region.first_world+static_cast<std::int64_t>(index);
-        const auto time=static_cast<float>(world+region.time_offset);
-        const auto amplitude=32.f+region.amplitude_offset;
-        const auto length=static_cast<float>((world%7+7)%7+1);
-        const auto bounds=region.axis==envelope_axis_t::horizontal ? SDL_FRect{time,amplitude,1,length}
-                                          : SDL_FRect{amplitude,time,length,1};
-        renderer.rect(0,bounds,{80,160,230,255});
+auto horizontal_envelope(renderer_t& renderer, SDL_Renderer* device, std::int64_t origin,
+                         std::span<const envelope_row_t> rows, std::uint64_t generation = 1) -> bool {
+    renderer.begin({0, 0, 128, 128}, {1, 1}, {}, device);
+    constexpr envelope_style_t style{{30, 80, 130, 120}, {80, 160, 230, 255}, true};
+    return renderer.envelope(0, 0, rows, {16, 30, 32, 16}, origin, generation,
+                             style, 1, envelope_axis_t::horizontal);
+}
+
+auto horizontal_test_rows() -> std::array<envelope_row_t, 37> {
+    std::array<envelope_row_t, 37> rows;
+    for (std::size_t index = 0; index < rows.size(); ++index) {
+        const auto amplitude = static_cast<float>(index % 7) / 8;
+        rows[index] = {static_cast<double>(index) - 2, {amplitude, amplitude}, {amplitude, amplitude}};
     }
-    return true;
-}
-auto test_strip(renderer_t& renderer,SDL_Renderer* device,std::int64_t first,
-                std::span<const std::uint64_t> fingerprints,std::uint64_t generation=1) -> bool {
-    renderer.begin({0,0,128,128},{1,1},{},device);
-    const envelope_strip_view_t strip{{16,30,32,16},static_cast<double>(first+1),first,
-        fingerprints,generation,envelope_axis_t::horizontal,paint_test_strip,nullptr};
-    return renderer.envelope_strip(0,0,strip);
+    return rows;
 }
 }
-TEST_CASE("Horizontal envelope strip shares wrap regeneration and zero-allocation warm planning",
-          "[ui][field][envelope-strip]") {
+TEST_CASE("The shared waveform envelope retains horizontal rows across warm draws and pan",
+          "[ui][field][envelope]") {
     field_submission_fixture_t fixture;
     renderer_t renderer;
-    std::array<std::uint64_t,34> fingerprints{};
-    for (std::size_t index=0;index<fingerprints.size();++index) fingerprints[index]=index;
-    expect_field(test_strip(renderer,fixture.renderer,0,fingerprints));
-    expect_field(renderer.envelope_work().regenerated_rows==34);
+    const auto rows = horizontal_test_rows();
+    expect_field(horizontal_envelope(renderer, fixture.renderer, 0, rows));
+    expect_field(renderer.envelope_work().regenerated_rows == 34);
     expect_field(renderer.submit(fixture.renderer));
-    count_field_allocations=true;
-    field_allocations=0;
-    const auto warm=test_strip(renderer,fixture.renderer,0,fingerprints);
-    count_field_allocations=false;
+    count_field_allocations = true;
+    field_allocations = 0;
+    const auto warm = horizontal_envelope(renderer, fixture.renderer, 0, rows);
+    count_field_allocations = false;
     expect_field(warm);
-    expect_field(field_allocations==0);
-    expect_field(renderer.envelope_work().regenerated_rows==0);
+    expect_field(field_allocations == 0);
+    expect_field(renderer.envelope_work().regenerated_rows == 0);
     expect_field(renderer.submit(fixture.renderer));
-    std::rotate(fingerprints.begin(),fingerprints.begin()+1,fingerprints.end());
-    fingerprints.back()=34;
-    expect_field(test_strip(renderer,fixture.renderer,1,fingerprints));
-    expect_field(renderer.envelope_work().regenerated_rows==1);
+    expect_field(horizontal_envelope(renderer, fixture.renderer, 1, rows));
+    expect_field(renderer.envelope_work().regenerated_rows == 1);
     expect_field(renderer.submit(fixture.renderer));
-    std::rotate(fingerprints.rbegin(),fingerprints.rbegin()+1,fingerprints.rend());
-    fingerprints.front()=0;
-    expect_field(test_strip(renderer,fixture.renderer,0,fingerprints));
-    expect_field(renderer.envelope_work().regenerated_rows==1);
+    expect_field(horizontal_envelope(renderer, fixture.renderer, 0, rows));
+    expect_field(renderer.envelope_work().regenerated_rows == 1);
     expect_field(renderer.submit(fixture.renderer));
 }
 TEST_CASE("Imported triangles validate indices and preserve the active batch clip",
@@ -1339,23 +1331,21 @@ TEST_CASE("Imported triangles validate indices and preserve the active batch cli
     expect_field(renderer.batches()[0].clip.y==20);
 }
 
-TEST_CASE("Horizontal strips reject unsupported spans and invalidate changed source columns",
-          "[ui][field][envelope-strip]") {
+TEST_CASE("A horizontal envelope invalidates the scanlines affected by changed amplitudes",
+          "[ui][field][envelope]") {
     field_submission_fixture_t fixture;
     renderer_t renderer;
-    std::array<std::uint64_t,34> fingerprints{};
-    expect_field(test_strip(renderer,fixture.renderer,0,fingerprints));
+    auto rows = horizontal_test_rows();
+    expect_field(horizontal_envelope(renderer, fixture.renderer, 0, rows));
     expect_field(renderer.submit(fixture.renderer));
-    fingerprints[10]=73;
-    expect_field(test_strip(renderer,fixture.renderer,0,fingerprints));
-    expect_field(renderer.envelope_work().regenerated_rows==1);
+    rows[10].peak = {1, 1};
+    expect_field(horizontal_envelope(renderer, fixture.renderer, 0, rows));
+    expect_field(renderer.envelope_work().regenerated_rows == 2);
     expect_field(renderer.submit(fixture.renderer));
-    expect_field(test_strip(renderer,fixture.renderer,0,fingerprints,2));
-    expect_field(renderer.envelope_work().regenerated_rows==34);
+    expect_field(horizontal_envelope(renderer, fixture.renderer, 0, rows, 2));
+    expect_field(renderer.envelope_work().regenerated_rows == 34);
     expect_field(renderer.submit(fixture.renderer));
-    expect_field(!test_strip(renderer,fixture.renderer,0,std::span(fingerprints).first(33)));
 }
-
 namespace {
 struct staging_geometry_t {
     float line_height{},rounded_top{},arrow_top{};

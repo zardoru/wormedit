@@ -1036,6 +1036,20 @@ void check_display_column(const std::optional<wormedit::audio::waveform_column_t
     CHECK(column->rms[0] == rms);
 }
 }
+TEST_CASE("waveform range zoom resolves peaks inside the displayed interval",
+          "[unit][audio][waveform][aligned][range]") {
+    using namespace wormedit::audio;
+    const auto waveform = numeric_display_pyramid();
+    const auto whole = waveform_overview_view_result_t::from(waveform, 0.0, 1.0, 1);
+    const auto zoomed = waveform_overview_view_result_t::from(waveform, 0.25, 0.75, 1);
+    REQUIRE(!whole.status.has_failure());
+    REQUIRE(!zoomed.status.has_failure());
+    REQUIRE(whole.rows.size() == 1);
+    REQUIRE(zoomed.rows.size() == 1);
+    CHECK(whole.rows.front().absolute_peak == 1.0f);
+    CHECK(zoomed.rows.front().absolute_peak == 0.4f);
+}
+
 TEST_CASE("channel_waveform display RMS uses matching pyramid bins and refines clipped edges",
           "[audio][waveform][channel][display][T440]") {
     const auto waveform = numeric_display_pyramid();
@@ -1062,8 +1076,7 @@ TEST_CASE("layered waveform span reads the detail analysis only when the style a
     CHECK(fine->source_level == 32);
     CHECK(fine->column.absolute_peak == plain->column.absolute_peak);
     const auto direct = wormedit::audio::sample_display_waveform_span(overview, 0, 1024, sampled);
-    REQUIRE(direct);
-    CHECK(plain->column.absolute_peak == direct->absolute_peak);
+    CHECK(plain->column.absolute_peak == direct.value().absolute_peak);
 }
 
 TEST_CASE("song overview clamps a viewport that extends past the audio end",

@@ -25,7 +25,7 @@ struct channel_waveform_source_geometry_t;
 
 inline constexpr std::size_t maximum_aligned_waveform_rows = 4'096;
 inline constexpr std::size_t maximum_waveform_overview_rows = 512;
-inline constexpr std::size_t maximum_waveform_range_rows = 1'024;
+inline constexpr std::size_t maximum_waveform_range_rows = 2'048;
 
 struct aligned_waveform_request_t {
     double viewport_scroll_pixels{};
@@ -247,6 +247,7 @@ struct aligned_waveform_view_result_t {
 struct waveform_overview_row_t {
     double audio_fraction{};
     float absolute_peak{};
+    float rms{};
     auto operator==(const waveform_overview_row_t&) const -> bool = default;
 };
 

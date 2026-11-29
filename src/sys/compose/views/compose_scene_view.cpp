@@ -620,7 +620,7 @@ bool initialize_compose_view_state(
     }
     view.viewport_width_pixels = std::max(160.0, static_cast<double>(window_width) - 48.0);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    view.bgm_bar_nps_available = bms_or_bmson;
+    view.bgm_bar_nps_available = bms_or_bmson || view.selected_audio_asset_id.value != 0;
 #endif
     view.bgm_bar_nps_visible = view.bgm_bar_nps_available && application_state.project.bgm.bgm_bar_nps_visible;
     view.bgm_bar_available = cache.frame.bgm_bar_audio_seen || view.bgm_bar_nps_available;

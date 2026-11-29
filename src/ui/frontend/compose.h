@@ -470,6 +470,7 @@ namespace wormedit::ui {
 struct compose_waveform_overview_row_view_t {
     double audio_fraction{};
     float absolute_peak{};
+    float rms{};
     auto operator==(const compose_waveform_overview_row_view_t&) const -> bool = default;
 };
 } // namespace wormedit::ui
@@ -1365,6 +1366,7 @@ struct compose_view_t {
     uint64_t hover_timing_total_frames{};
     uint32_t hover_timing_sample_rate{};
     bool hover_timing_valid{};
+    bool hover_timing_from_minimap{};
     std::string hover_timing_label;
     bool viewport_autoscroll_active{};
     double viewport_autoscroll_anchor_x_pixels{};

@@ -67,6 +67,7 @@ void build_hover_timing_view(frontend_workspace_view_t& flattened, const documen
                           const workspace_controller_t& workspace, compose_scene_cache_t& cache) {
     auto& view = flattened.view.compose;
     view.hover_timing_valid = false;
+    view.hover_timing_from_minimap = false;
     view.hover_timing_source_frame = 0;
     view.hover_timing_total_frames = 0;
     view.hover_timing_sample_rate = 0;
@@ -95,6 +96,7 @@ void build_hover_timing_view(frontend_workspace_view_t& flattened, const documen
     view.hover_timing_total_frames = hover.total_frames;
     view.hover_timing_sample_rate = hover.sample_rate;
     view.hover_timing_label = timing_label.data();
+    view.hover_timing_from_minimap = hover.from_minimap;
     view.hover_timing_valid = true;
 }
 
@@ -365,7 +367,8 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
             &context.waveform_runtime.decoded_blocks(), context.waveform_runtime.playback_style(),
             context.application_command_state.project.bgm.bgm_bar_range,
             &context.application_command_state.project.bgm.bgm_bar_pan_override,
-            &context.application_command_state.project.bgm.bgm_bar_window_capture);
+            &context.application_command_state.project.bgm.bgm_bar_window_capture,
+            &context.waveform_runtime);
     }
     {
         frame_phase_scope_t overlays(frame_phase_t::workspace_waveform_overlays);

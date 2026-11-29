@@ -4,6 +4,7 @@
 #include "sys/compose/input/compose_input.h"
 #include "sys/compose/input/compose_minimap_navigation.h"
 #include "sys/audio/waveform_view.h"
+#include "sys/audio/waveform_analysis_runtime.h"
 
 #include <wormedit/core/timing.h>
 #include <wormedit/core/export_cut_frames.h>
@@ -13,7 +14,10 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <thread>
 #include <utility>
 
 namespace {
@@ -90,9 +94,10 @@ struct projection_fixture_t {
         flattened.view.compose.pixels_per_standard_measure = 200;
     }
 
-    auto project() -> bool {
+    auto project(runtime::waveform_analysis_t* waveform_runtime = nullptr) -> bool {
         return populate_compose_waveform_projection(flattened, cache, &analysis, false, true,
-            &interaction, nullptr, nullptr, nullptr, range, &pan_override, &window_capture);
+            &interaction, nullptr, nullptr, nullptr, range, &pan_override, &window_capture,
+            waveform_runtime);
     }
 
     void project_density() {
@@ -295,6 +300,8 @@ TEST_CASE("song bar uses a BMS default and preserves explicit session choices ac
     const auto project = [&] {
         flattened = {};
         flattened.view.compose.visible = true;
+        flattened.view.compose.selected_audio_asset_id.value =
+            binding.value->transport.audio_asset.value_or(asset_id_t{}).value;
         populate_compose_view(flattened, history, *binding.value, cache, 1280, 800,
                               interaction, application, nullptr);
         require_minimap(flattened.view.compose.scene_available);
@@ -304,6 +311,11 @@ TEST_CASE("song bar uses a BMS default and preserves explicit session choices ac
     check_minimap(!project());
     history.document.charts.front().source_family = format_family_t::osu_mania;
     check_minimap(project());
+    check_minimap(!flattened.view.compose.bgm_bar_nps_available);
+    binding.value->transport.audio_asset = asset_id_t{12};
+    check_minimap(project());
+    check_minimap(flattened.view.compose.bgm_bar_nps_available);
+    check_minimap(flattened.view.compose.bgm_bar_nps_visible);
     history.document.charts.front().source_family = format_family_t::bms;
     require_minimap(!project());
     require_minimap(interaction.has_value());
@@ -343,6 +355,57 @@ TEST_CASE("minimap density counts playable heads in a rolling second on the wave
     check_minimap(density_at(view, 0.25) == 2);
     check_minimap(density_at(view, 2.2) == 5);
     check_minimap(density_at(view, 3.5) == 0);
+}
+
+namespace {
+void expect_minimap_resolution(projection_fixture_t& fixture,
+    runtime::waveform_analysis_t& waveform_runtime, std::uint32_t frames_per_bin) {
+    const auto& rows = fixture.cache.waveform.bgm_bar.rows;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    do {
+        require_minimap(fixture.project(&waveform_runtime));
+        require_minimap(rows.has_value());
+        if (std::get<0>(*rows.key()).frames_per_bin == frames_per_bin) return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    } while (std::chrono::steady_clock::now() < deadline);
+    check_minimap(std::get<0>(*rows.key()).frames_per_bin == frames_per_bin);
+}
+}
+
+TEST_CASE("minimap zoom progressively refines the waveform down to single-sample peaks",
+          "[frame-timing][minimap-center]") {
+    projection_fixture_t fixture;
+    auto& view = fixture.flattened.view.compose;
+    const auto asset = asset_id_t{view.selected_audio_asset_id.value};
+    audio::decoded_source_registry_t sources;
+    const auto source = sources.create_source({
+        .asset = asset,
+        .path = std::filesystem::path{WORMEDIT_FIXTURE_DIR} / "audio" / "sliced-seek-source.ogg",
+        .source = {"fixture:minimap-detail", "v1"}});
+    require_minimap(source.has_value());
+    runtime::waveform_analysis_t waveform_runtime{sources};
+    auto& waveform = *fixture.analysis.waveform;
+    waveform.key.source = source->source;
+    waveform.total_frames = source->output_frame_count;
+    waveform.bins.resize(1 + (waveform.total_frames - 1) / waveform.key.frames_per_bin);
+    waveform.bins.back().frame_count =
+        1 + (waveform.total_frames - 1) % waveform.key.frames_per_bin;
+    view.bgm_bar_reserved = true;
+    fixture.range = {0.0, 0.2};
+    require_minimap(fixture.project(&waveform_runtime));
+    const auto& rows = fixture.cache.waveform.bgm_bar.rows;
+    require_minimap(rows.has_value());
+    check_minimap(std::get<0>(*rows.key()).frames_per_bin == 256);
+    expect_minimap_resolution(fixture, waveform_runtime, 32);
+    fixture.range = {0.0, 0.06};
+    expect_minimap_resolution(fixture, waveform_runtime, 8);
+    fixture.range = {0.0, 0.001};
+    expect_minimap_resolution(fixture, waveform_runtime, 1);
+    check_minimap(view.bgm_bar_end_fraction - view.bgm_bar_begin_fraction ==
+                  Catch::Approx(bgm_bar_minimum_span(waveform.total_frames)));
+    check_minimap(view.bgm_bar_rows.size() == audio::maximum_waveform_range_rows);
+    check_minimap(std::ranges::any_of(view.bgm_bar_rows,
+        [](const auto& row) { return row.absolute_peak != 0.25f; }));
 }
 
 TEST_CASE("minimap density preserves short peaks between the samples of a long chart",

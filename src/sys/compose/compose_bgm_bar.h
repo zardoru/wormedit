@@ -43,9 +43,8 @@ struct bgm_bar_window_capture_t {
     std::uint32_t sample_rate{};
 };
 
-// Narrowest window, as a fraction of the song: about 5.5 seconds at 48 kHz, which still has a
-// source bin behind every projected row.
-inline constexpr std::uint64_t bgm_bar_minimum_span_frames = 262'144;
+// Narrowest window: about 46 ms at 44.1 kHz, with one source sample per projected row.
+inline constexpr std::uint64_t bgm_bar_minimum_span_frames = 2'048;
 inline constexpr double bgm_bar_zoom_step = 1.25;
 
 [[nodiscard]] auto bgm_bar_minimum_span(std::uint64_t total_frames) -> double;

@@ -6,6 +6,7 @@
 #include "sys/audio/bmson_waveform_view.h"
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
+#include "sys/audio/waveform_analysis_runtime.h"
 #include <wormedit/audio/aligned_waveform.h>
 
 #include <algorithm>
@@ -32,9 +33,21 @@ struct minimap_clock_t {
         return static_cast<double>(cuts->source_frame_at_fraction(fraction, total_frames).value_or(0)) /
             total_frames;
     }
+    auto duration_frames() const -> std::uint64_t {
+        return cuts ? cuts->collapsed_frame(total_frames) : total_frames;
+    }
     auto duration_seconds() const -> double {
-        const auto kept = cuts ? cuts->kept_frame_count(0, total_frames) : total_frames;
-        return static_cast<double>(kept) / sample_rate;
+        return static_cast<double>(duration_frames()) / sample_rate;
+    }
+    auto waveform_window(bgm_bar_range_t range) const -> audio::aligned_waveform_window_t {
+        const auto count = static_cast<long double>(duration_frames());
+        const auto begin = static_cast<std::uint64_t>(std::floor(range.begin * count));
+        const auto end = static_cast<std::uint64_t>(std::ceil(range.end * count));
+        return {
+            .begin_frame = cuts ? cuts->source_frame(begin) : begin,
+            .end_frame = cuts ? cuts->source_frame(end) : end,
+            .frames_per_pixel = static_cast<double>(end - begin) / audio::maximum_waveform_range_rows,
+        };
     }
     auto key(const compose_scene_cache_t& cache) const -> compose_scene_cache_t::bgm_bar_cache_t::timeline_key_t {
         return {cache.scene.index.key().value_or(compose_scene_source_key_t{}),
@@ -70,7 +83,8 @@ auto build_waveform_overview(const audio::waveform_t& waveform, const timing_ind
     if (!succeeded) return false;
     data.rows.clear();
     for (const auto& row : overview.rows)
-        data.rows.push_back({row.audio_fraction, std::clamp(row.absolute_peak, 0.0f, 1.0f)});
+        data.rows.push_back({.audio_fraction = row.audio_fraction,
+                             .absolute_peak = std::clamp(row.absolute_peak, 0.0f, 1.0f)});
     static std::atomic<std::uint64_t> next_generation{1};
     data.generation = next_generation.fetch_add(1, std::memory_order_relaxed);
     return true;
@@ -333,7 +347,9 @@ auto build_bgm_bar_rows(const audio::waveform_t& waveform, bgm_bar_range_t range
     if (!succeeded) return false;
     rows.clear();
     for (const auto& row : projected.rows)
-        rows.push_back({row.audio_fraction, std::clamp(row.absolute_peak, 0.0f, 1.0f)});
+        rows.push_back({.audio_fraction = row.audio_fraction,
+                        .absolute_peak = std::clamp(row.absolute_peak, 0.0f, 1.0f),
+                        .rms = std::clamp(row.rms, 0.0f, 1.0f)});
     return true;
 }
 auto refresh_bgm_bar_rows(compose_scene_cache_t::bgm_bar_cache_t& bar,
@@ -437,6 +453,22 @@ void publish_minimap_window(frontend_workspace_view_t& flattened, compose_scene_
     view.bgm_bar_begin_fraction = range.begin;
     view.bgm_bar_end_fraction = range.end;
     populate_bgm_bar_bookmarks(flattened, cache, clock, range);
+}
+
+void publish_bgm_bar_waveform(frontend_workspace_view_t& flattened, compose_scene_cache_t& cache,
+    const audio::waveform_t& waveform, const minimap_clock_t& clock, bgm_bar_range_t range,
+    runtime::waveform_analysis_t* waveform_runtime) {
+    auto& view = flattened.view.compose;
+    const auto* detail = waveform_runtime && view.bgm_bar_reserved
+        ? waveform_runtime->minimap_detail(asset_id_t{view.selected_audio_asset_id.value},
+                                           waveform, clock.waveform_window(range))
+        : nullptr;
+    auto& bar = cache.waveform.bgm_bar;
+    const bool published_detail = detail && refresh_bgm_bar_rows(bar, *detail, range, clock.cuts.get());
+    if (!published_detail && !refresh_bgm_bar_rows(bar, waveform, range, clock.cuts.get())) return;
+    const auto& rows = bar.rows.value();
+    view.bgm_bar_rows.assign(rows.begin(), rows.end());
+    publish_minimap_window(flattened, cache, clock, range);
 }
 
 auto chart_minimap_clock(compose_scene_cache_t& cache, const audio::aligned_waveform_request_t& request)
@@ -616,7 +648,8 @@ auto populate_compose_waveform_projection(
     audio::decoded_block_cache_t* decoded_blocks,
     const audio::aligned_waveform_style_t* stable_style, bgm_bar_range_t bgm_bar_range,
     std::optional<bgm_bar_pan_override_t>* bgm_bar_pan_override,
-    std::optional<bgm_bar_window_capture_t>* bgm_bar_window_capture) -> bool {
+    std::optional<bgm_bar_window_capture_t>* bgm_bar_window_capture,
+    runtime::waveform_analysis_t* waveform_runtime) -> bool {
     cache.waveform.waveform_cut_frames.reset();
     cache.waveform.waveform_overview_total_frames = 0;
     cache.waveform.waveform_overview_sample_rate = 0;
@@ -668,11 +701,7 @@ auto populate_compose_waveform_projection(
     const minimap_clock_t clock{waveform.total_frames, waveform.sample_rate, compose.waveform_cut_frames};
     const auto range = resolve_minimap_window(compose, cache, clock, bgm_bar_range, bgm_bar_pan_override,
                                               bgm_bar_window_capture);
-    if (refresh_bgm_bar_rows(cache.waveform.bgm_bar, waveform, range, clock.cuts.get())) {
-        const auto& rows = cache.waveform.bgm_bar.rows.value();
-        compose.bgm_bar_rows.assign(rows.begin(), rows.end());
-        publish_minimap_window(flattened, cache, clock, range);
-    }
+    publish_bgm_bar_waveform(flattened, cache, waveform, clock, range, waveform_runtime);
     return true;
 }
 

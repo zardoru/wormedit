@@ -1634,6 +1634,7 @@ void retain_compose_hover_timing(
     hover.audio_asset_id = view.compose.selected_audio_asset_id.value;
     hover.total_frames = action.input.hover_source.total_frames;
     hover.sample_rate = action.input.hover_source.sample_rate;
+    hover.from_minimap = action.input.hover_source.from_minimap;
 }
 
 void retain_compose_bgm_window_capture(

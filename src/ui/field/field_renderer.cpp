@@ -105,8 +105,6 @@ struct envelope_cache_t {
     float y_scale{1};
     envelope_style_t style{};
     envelope_axis_t axis{envelope_axis_t::vertical};
-    envelope_painter_t painter{};
-    void* painter_data{};
     ring_rows_t plan;
     std::vector<envelope_row_t> rows;
     std::vector<envelope_row_t> input_rows;
@@ -123,6 +121,11 @@ struct envelope_cache_t {
     ~envelope_cache_t() { if (texture) SDL_DestroyTexture(texture); }
 };
 namespace {
+auto envelope_rect(SDL_FRect bounds, envelope_axis_t axis) -> SDL_FRect {
+    return axis == envelope_axis_t::horizontal
+        ? SDL_FRect{bounds.y, bounds.x, bounds.h, bounds.w} : bounds;
+}
+
 auto hash_value(std::uint64_t hash, std::uint64_t value) -> std::uint64_t {
     return (hash ^ value) * 1099511628211ULL;
 }
@@ -224,10 +227,10 @@ void envelope_scanline(renderer_t& geometry, const envelope_cache_t& cache,
         const auto left = std::round(absolute_center - std::clamp(values[0], 0.0f, 1.0f) * half) - std::round(cache.bounds.x);
         const auto right = std::round(absolute_center + std::clamp(values[1], 0.0f, 1.0f) * half) - std::round(cache.bounds.x);
         if (cache.style.joined_channels) {
-            geometry.rect(0, {left, y, right - left, 1}, color);
+            geometry.rect(0, envelope_rect({left, y, right - left, 1}, cache.axis), color);
         } else {
-            geometry.rect(0, {left, y, center - left, 1}, color);
-            geometry.rect(0, {center, y, right - center, 1}, color);
+            geometry.rect(0, envelope_rect({left, y, center - left, 1}, cache.axis), color);
+            geometry.rect(0, envelope_rect({center, y, right - center, 1}, cache.axis), color);
         }
     };
     draw(row.rms, cache.style.rms);
@@ -235,7 +238,8 @@ void envelope_scanline(renderer_t& geometry, const envelope_cache_t& cache,
 }
 void prepare_envelope_raster(envelope_cache_t& cache, std::int64_t first) {
     if (!cache.raster) cache.raster = std::make_unique<renderer_t>();
-    cache.raster->begin({0, 0, static_cast<float>(cache.width), static_cast<float>(cache.height)});
+    cache.raster->begin(envelope_rect(
+        {0, 0, static_cast<float>(cache.width), static_cast<float>(cache.height)}, cache.axis));
     for (const auto range : cache.plan.dirty_ranges()) {
         for (std::size_t slot = range.first; slot < range.first + range.count; ++slot) {
             const auto relative = (slot + cache.plan.capacity() - cache.plan.head()) % cache.plan.capacity();
@@ -246,36 +250,6 @@ void prepare_envelope_raster(envelope_cache_t& cache, std::int64_t first) {
         }
     }
     cache.pending = cache.plan.regenerated_rows() != 0;
-}
-auto paint_envelope_region(envelope_cache_t& cache, std::size_t slot, std::size_t count) -> bool {
-    const auto relative = (slot + cache.plan.capacity() - cache.plan.head()) % cache.plan.capacity();
-    const auto world = cache.first_row + static_cast<std::int64_t>(relative);
-    const auto clip=cache.axis == envelope_axis_t::horizontal
-        ? SDL_FRect{static_cast<float>(slot),0,static_cast<float>(count),static_cast<float>(cache.width)}
-        : SDL_FRect{0,static_cast<float>(slot),static_cast<float>(cache.width),static_cast<float>(count)};
-    const envelope_raster_region_t region{clip, world, count, static_cast<double>(slot) - world,
-        -std::round(cache.bounds.x), cache.axis, false};
-    const auto before = cache.raster->push_clip(clip);
-    const auto success = cache.painter(*cache.raster, region, cache.painter_data);
-    cache.raster->pop_clip(before);
-    return success;
-}
-auto prepare_strip_raster(envelope_cache_t& cache) -> bool {
-    if (!cache.raster) cache.raster = std::make_unique<renderer_t>();
-    const auto bounds=cache.axis == envelope_axis_t::horizontal
-        ? SDL_FRect{0,0,static_cast<float>(cache.height),static_cast<float>(cache.width)}
-        : SDL_FRect{0,0,static_cast<float>(cache.width),static_cast<float>(cache.height)};
-    cache.raster->begin(bounds);
-    for (const auto range : cache.plan.dirty_ranges()) {
-        const auto end = range.first + range.count;
-        const auto head = cache.plan.head();
-        if (range.first < head && head < end) {
-            if (!paint_envelope_region(cache, range.first, head-range.first) ||
-                !paint_envelope_region(cache, head, end-head)) return false;
-        } else if (!paint_envelope_region(cache, range.first, range.count)) return false;
-    }
-    cache.pending = cache.plan.regenerated_rows() != 0;
-    return true;
 }
 auto refill_envelope(envelope_cache_t& cache, submission_t hooks) -> bool {
     if (!cache.pending) return cache.ready;
@@ -315,30 +289,39 @@ auto draw_envelope_direct(const envelope_cache_t& cache, SDL_Renderer* device,
                           SDL_FRect viewport, submission_t hooks) -> bool {
     renderer_t direct;
     direct.begin(viewport);
-    if (cache.painter) {
-        const envelope_raster_region_t region{viewport, cache.first_row, cache.plan.capacity(),
-            cache.bounds.y-cache.origin, 0, cache.axis, true};
-        return cache.painter(direct, region, cache.painter_data) && direct.submit(device, hooks);
-    }
-    const auto center = cache.bounds.x + cache.bounds.w * .5f;
-    const auto half = cache.bounds.w * .5f;
-    for (const auto& row : cache.input_rows) {
-        if (!valid_envelope_row(row)) continue;
-        const auto y = cache.bounds.y + static_cast<float>(row.world_y - cache.origin) * cache.y_scale;
-        const auto draw = [&](const std::array<float, 2>& values, float width, color_t color) {
-            if (cache.style.joined_channels) {
-                direct.hline(0, center - values[0] * half, center + values[1] * half, y, width, color);
-            } else {
-                direct.hline(0, center - values[0] * half, center, y, width, color);
-                direct.hline(0, center, center + values[1] * half, y, width, color);
-            }
-        };
-        draw(row.rms, 2, cache.style.rms);
-        draw(row.peak, 1, cache.style.peak);
-    }
+    draw_envelope_rows(direct, 0, cache.input_rows, envelope_rect(cache.bounds, cache.axis),
+                       cache.origin, cache.style, cache.y_scale, cache.axis);
     return direct.submit(device, hooks);
 }
 } // namespace
+
+void draw_envelope_rows(renderer_t& renderer, layer_t layer, std::span<const envelope_row_t> rows,
+                        SDL_FRect bounds, double origin, envelope_style_t style,
+                        float time_scale, envelope_axis_t axis) {
+    bounds = envelope_rect(bounds, axis);
+    const auto center = bounds.x + bounds.w * .5f;
+    const auto half = bounds.w * .5f;
+    const auto line = [&](float begin, float end, float time, float width, color_t color) {
+        if (axis == envelope_axis_t::horizontal)
+            renderer.vline(layer, time, begin, end, width, color);
+        else
+            renderer.hline(layer, begin, end, time, width, color);
+    };
+    for (const auto& row : rows) {
+        if (!valid_envelope_row(row)) continue;
+        const auto y = bounds.y + static_cast<float>(row.world_y - origin) * time_scale;
+        const auto draw = [&](const std::array<float, 2>& values, float width, color_t color) {
+            if (style.joined_channels) {
+                line(center - values[0] * half, center + values[1] * half, y, width, color);
+            } else {
+                line(center - values[0] * half, center, y, width, color);
+                line(center, center + values[1] * half, y, width, color);
+            }
+        };
+        draw(row.rms, 2, style.rms);
+        draw(row.peak, 1, style.peak);
+    }
+}
 renderer_t::renderer_t(std::size_t envelope_budget_bytes)
     : envelope_budget_bytes_(envelope_budget_bytes) {}
 renderer_t::~renderer_t() = default;
@@ -355,38 +338,10 @@ void renderer_t::invalidate_envelopes() noexcept {
 }
 auto renderer_t::envelope(std::size_t slot, layer_t layer, std::span<const envelope_row_t> rows,
                           SDL_FRect bounds, double origin, std::uint64_t generation,
-                          envelope_style_t style, float y_scale) -> bool {
+                          envelope_style_t style, float y_scale, envelope_axis_t axis) -> bool {
     // Slots zero and one are reserved; legacy stem indices use the channel pool.
     const envelope_key_t key = slot < 2 ? envelope_key_t{waveform_piece_kind_t::reserved, slot} : envelope_key_t{waveform_piece_kind_t::stem, slot - 2};
-    return envelope_for_key(key, layer, rows, bounds, origin, generation, style, y_scale);
-}
-auto renderer_t::envelope_strip(std::size_t slot, layer_t layer,
-                                const envelope_strip_view_t& view) -> bool {
-    if (slot >= 2 || !view.painter || !std::isfinite(view.origin) || std::abs(view.origin)>1e12 ||
-        view.first_world < -1'000'000'000'001LL || view.first_world > 1'000'000'000'001LL)
-        return false;
-    auto bounds = view.bounds;
-    if (view.axis == envelope_axis_t::horizontal) bounds = {bounds.y,bounds.x,bounds.h,bounds.w};
-    const auto dimensions = envelope_dimensions(bounds,1);
-    if (!dimensions || view.fingerprints.size()!=static_cast<std::size_t>(dimensions->second)) return false;
-    auto* prepared = prepare_envelope_cache({waveform_piece_kind_t::reserved,slot},
-                                            dimensions->first, dimensions->second, view.axis);
-    if (!prepared) return false;
-    auto& cache = *prepared;
-    cache.active = true;
-    cache.last_drawn = ++envelope_draw_sequence_;
-    cache.bounds = bounds;
-    cache.origin = view.origin;
-    cache.first_row = view.first_world;
-    cache.y_scale = 1;
-    cache.axis = view.axis;
-    cache.painter = view.painter;
-    cache.painter_data = view.data;
-    cache.fallback_submitted = false;
-    cache.plan.update(view.generation,view.first_world,view.fingerprints);
-    if (!prepare_strip_raster(cache)) { cache.plan.invalidate(); cache.active=false; return false; }
-    composite_envelope(layer,cache);
-    return true;
+    return envelope_for_key(key, layer, rows, bounds, origin, generation, style, y_scale, axis);
 }
 auto renderer_t::envelope_dimensions(SDL_FRect bounds, float y_scale) const
     -> std::optional<std::pair<int, int>> {
@@ -575,13 +530,14 @@ auto renderer_t::prepare_envelope_cache(envelope_key_t key, int width, int heigh
 }
 auto renderer_t::envelope_for_key(envelope_key_t key, layer_t layer, std::span<const envelope_row_t> rows,
                                   SDL_FRect bounds, double origin, std::uint64_t generation,
-                                  envelope_style_t style, float y_scale) -> bool {
+                                  envelope_style_t style, float y_scale, envelope_axis_t axis) -> bool {
     if (rows.empty() || !std::isfinite(origin) || std::abs(origin) > 1e12) return false;
+    bounds = envelope_rect(bounds, axis);
     const auto dimensions = envelope_dimensions(bounds, y_scale);
     if (!dimensions) return false;
     origin = std::floor(origin);
     const auto [width, height] = *dimensions;
-    auto* prepared = prepare_envelope_cache(key, width, height);
+    auto* prepared = prepare_envelope_cache(key, width, height, axis);
     if (!prepared) return false;
     auto& cache = *prepared;
     cache.active = true;
@@ -590,8 +546,6 @@ auto renderer_t::envelope_for_key(envelope_key_t key, layer_t layer, std::span<c
     cache.origin = origin;
     cache.y_scale = y_scale;
     cache.style = style;
-    cache.axis = envelope_axis_t::vertical;
-    cache.painter = nullptr;
     cache.fallback_submitted = false;
     cache.input_rows.assign(rows.begin(), rows.end());
     const auto first = static_cast<std::int64_t>(std::floor(origin)) - 1;

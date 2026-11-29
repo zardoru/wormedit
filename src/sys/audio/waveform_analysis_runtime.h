@@ -72,6 +72,8 @@ public:
         -> const std::shared_ptr<const audio::waveform_analysis_result_t>& {
         return detail_analysis_;
     }
+    [[nodiscard]] auto minimap_detail(asset_id_t asset, const audio::waveform_t& overview,
+        audio::aligned_waveform_window_t window) -> const audio::waveform_t*;
     [[nodiscard]] auto decoded_blocks() noexcept -> audio::decoded_block_cache_t& {
         return decoded_blocks_;
     }
@@ -175,6 +177,9 @@ private:
     audio::waveform_job_t waveform_job_;
     audio::waveform_job_t channel_waveform_job_;
     audio::waveform_job_t detail_job_;
+    audio::waveform_job_t minimap_detail_job_;
+    std::optional<audio::waveform_key_t> minimap_detail_requested_;
+    std::shared_ptr<const audio::waveform_analysis_result_t> minimap_detail_analysis_;
     // A waveform job keeps only its latest request, so each stem analysis running at once needs
     // its own job; the slots share the scheduler and decoded-block cache.
     struct stem_slot_t {
@@ -197,6 +202,8 @@ private:
     std::map<asset_id_t, stem_detail_entry_t> stem_details_;
     std::uint64_t stem_detail_counter_{};
     void service_stem_details(const compose_scene_cache_t& cache);
+    void collect_stem_details(const std::map<asset_id_t, audio::channel_detail_demand_t>& demands);
+    void request_stem_detail(asset_id_t asset, const audio::channel_detail_demand_t& demand);
     std::vector<std::unique_ptr<stem_slot_t>> stem_slots_;
     struct stem_analysis_entry_t {
         std::shared_ptr<const audio::waveform_analysis_result_t> analysis;

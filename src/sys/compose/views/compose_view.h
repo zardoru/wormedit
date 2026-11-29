@@ -336,6 +336,7 @@ struct compose_scene_cache_t {
         std::uint64_t total_frames{};
         std::uint32_t sample_rate{};
         bool valid{};
+        bool from_minimap{};
     };
 
     // Retained chart geometry and reusable projections share the document/chart stamp.

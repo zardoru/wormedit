@@ -8,6 +8,8 @@
 
 namespace wormedit::sys {
 
+namespace runtime { class waveform_analysis_t; }
+
 // Populate the audio-slices and metadata views from the current waveform job result.
 void populate_audio_waveform_views(
     frontend_workspace_view_t& flattened,
@@ -26,7 +28,14 @@ void populate_audio_waveform_views(
     const audio::aligned_waveform_style_t* stable_style = nullptr,
     bgm_bar_range_t bgm_bar_range = {},
     std::optional<bgm_bar_pan_override_t>* bgm_bar_pan_override = nullptr,
-    std::optional<bgm_bar_window_capture_t>* bgm_bar_window_capture = nullptr) -> bool;
+    std::optional<bgm_bar_window_capture_t>* bgm_bar_window_capture = nullptr,
+    runtime::waveform_analysis_t* waveform_runtime = nullptr) -> bool;
+
+// Use the same timeline as the song bar, or derive it from the chart before a song waveform exists.
+void populate_compose_minimap_density(frontend_workspace_view_t& flattened, compose_scene_cache_t& cache,
+    const editor_interaction_state_t& interaction,
+    bgm_bar_range_t requested, std::optional<bgm_bar_pan_override_t>* pan_override,
+    std::optional<bgm_bar_window_capture_t>* window_capture);
 
 } // namespace wormedit::sys
 #endif

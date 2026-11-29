@@ -50,7 +50,6 @@
 #include <chrono>
 #include <span>
 #include <new>
-#include <bit>
 #include <stdexcept>
 
 auto wormedit::ui::nuklear::set_window_render_coordinates(SDL_Renderer* renderer,
@@ -235,41 +234,11 @@ struct OverviewEntry {
     }
     ~OverviewEntry() { SDL_DestroyTexture(entry.value().texture); }
 };
-struct BgmWaveform {
-    wormedit::ui::field::renderer_t renderer{4U*1024U*1024U};
-    nk_buffer commands{}, vertices{}, indices{};
-    nk_draw_list list{};
-    nk_convert_config config{};
-    std::vector<SDL_Vertex> converted;
-    std::vector<std::uint32_t> converted_indices;
-    std::vector<std::uint64_t> fingerprints;
-    std::vector<struct nk_command_line> lines;
-    struct nk_rect bounds{};
-    nk_color background{};
-    float sx{1},sy{1};
-    double origin{};
-    double halo{};
-    float time_base{};
-    int marker{};
-    bool queued{};
-    wormedit::ui::nuklear::overview_work_t work{};
-    BgmWaveform() {
-        nk_buffer_init_default(&commands); nk_buffer_init_default(&vertices); nk_buffer_init_default(&indices);
-    }
-    ~BgmWaveform() { nk_buffer_free(&commands); nk_buffer_free(&vertices); nk_buffer_free(&indices); }
-};
 struct OverviewCache {
     OverviewEntry selected;
-    std::unique_ptr<struct BgmWaveform> bgm;
     std::uint64_t renderer_generation{}, frame{};
-    OverviewCache();
-    ~OverviewCache();
-    void invalidate();
+    void invalidate() { selected.invalidate(); }
 };
-
-OverviewCache::OverviewCache() : bgm(std::make_unique<BgmWaveform>()) {}
-OverviewCache::~OverviewCache() = default;
-void OverviewCache::invalidate() { selected.invalidate(); bgm->renderer.invalidate_envelopes(); }
 
 struct ComposeFieldMarker {
     struct ComposeFieldFrame* owner{};
@@ -288,10 +257,11 @@ static void retire_compose_field(ComposeFieldFrame& frame) {
     frame.retire_at_begin = false;
 }
 constexpr std::size_t maximum_compose_field_frames = 8;
+constexpr std::size_t compose_overlay_slot = maximum_compose_field_frames;
 
 struct nk_sdl {
     ComposeFieldFrame* field;
-    ComposeFieldFrame* field_frames[maximum_compose_field_frames];
+    ComposeFieldFrame* field_frames[maximum_compose_field_frames + 1];
     // Zeroed with the rest of the struct by nk_sdl_init*, which allocate it raw.
     std::size_t field_frame_count, next_field_frame, direct_field_depth;
     OverviewCache* overview;
@@ -715,38 +685,6 @@ class OverviewRenderState {
         return SDL_SetRenderDrawBlendMode(renderer,data_.blend) && success;
     }
 };
-static auto can_capture_bgm_surface(nk_sdl* sdl) -> bool {
-    auto* renderer=sdl->renderer;
-    auto* window=SDL_GetRenderWindow(renderer);
-    if (window && !wormedit::common::window_presentation_t::from(window).can_draw()) return false;
-    if (SDL_RenderViewportSet(renderer) || SDL_GetRenderTarget(renderer)) return false;
-    const auto properties=SDL_GetRendererProperties(renderer);
-    if (SDL_GetBooleanProperty(properties,SDL_PROP_RENDERER_HDR_ENABLED_BOOLEAN,false) ||
-        SDL_GetNumberProperty(properties,SDL_PROP_RENDERER_OUTPUT_COLORSPACE_NUMBER,SDL_COLORSPACE_SRGB)!=SDL_COLORSPACE_SRGB)
-        return false;
-    float scale{};
-    return SDL_GetRenderColorScale(renderer,&scale) && scale==1;
-}
-static void submit_bgm_waveform(nk_sdl* sdl) {
-    auto& bgm=*sdl->overview->bgm;
-    if (!bgm.queued || !can_capture_bgm_surface(sdl)) return;
-    auto state=OverviewRenderState::from(sdl->renderer);
-    if (!state) return;
-    if (!SDL_SetRenderLogicalPresentation(sdl->renderer,0,0,SDL_LOGICAL_PRESENTATION_DISABLED) ||
-        !SDL_SetRenderScale(sdl->renderer,1,1)) return;
-    const auto work=bgm.renderer.workload();
-    g_gpu_submission->work.vertices+=work.vertices;
-    g_gpu_submission->work.indices+=work.indices;
-    const wormedit::ui::field::submission_t hooks{set_nuklear_clip_rect,render_nuklear_geometry_raw};
-    if (!bgm.renderer.submit(sdl->renderer,hooks)) ++bgm.work.failures;
-    const auto retained=bgm.renderer.envelope_work();
-    bgm.work.texture_bytes=retained.resident_bytes;
-    bgm.work.warm_vertices=work.vertices;
-    bgm.work.warm_indices=work.indices;
-    bgm.work.target_rasters+=retained.regenerated_rows!=0;
-    bgm.work.reused_frames+=retained.regenerated_rows==0;
-    bgm.queued=false;
-}
 static auto find_overview_entry(nk_sdl* sdl, const nk_draw_command* command) -> OverviewEntry* {
     if (!sdl->overview) return nullptr;
     for (auto* entry:{&sdl->overview->selected})
@@ -773,7 +711,7 @@ static auto prepare_sdl_region_mesh(nk_context* context, nk_sdl* sdl)
          sdl->ogl.indices.allocated / sizeof(sdl_command_index_t)}, {}, {}};
     std::size_t prepared{};
     for (std::size_t index = 0; index < sdl->field_frame_count; ++index)
-        if (sdl->field_frames[index]->marker_count)
+        if (sdl->field_frames[index] && sdl->field_frames[index]->marker_count)
             prepared += sdl->field_frames[index]->geometry.tile_work().prepared;
     const auto epoch = sdl->font_generation + (sdl->overview ? sdl->overview->renderer_generation : 0);
     const auto images = wormedit::ui::lucide::immutable_textures();
@@ -797,13 +735,11 @@ static auto submit_sdl_custom(nk_sdl* sdl, const nk_draw_command* command, std::
     const wormedit::ui::nuklear::sdl_command_mesh_view_t* compact) -> bool {
     const auto* field = field_marker(sdl, command);
     auto* overview = find_overview_entry(sdl, command);
-    const bool bgm = sdl->overview && command->userdata.ptr == &sdl->overview->bgm->marker;
     const bool region = sdl->regions && sdl->regions->is_marker(command);
-    if (!field && !overview && !bgm && !region) return false;
+    if (!field && !overview && !region) return false;
     if (const auto pending = batches.finish()) submit_sdl_batch(sdl, *pending, compact);
     if (field) submit_field_marker(sdl, *field);
     else if (overview) submit_overview_marker(sdl, *overview, command, offset);
-    else if (bgm) submit_bgm_waveform(sdl);
     else if (compact) {
         if (const auto slot = sdl->regions->cached_slot(command))
             sdl->regions->submit(*slot, {set_nuklear_clip_rect, render_nuklear_geometry_raw});
@@ -900,9 +836,9 @@ static void render_nuklear_pass(struct nk_context* ctx, struct nk_sdl* sdl, enum
 
 static void finish_nuklear_frame(struct nk_context* ctx, struct nk_sdl* sdl) {
     if (sdl->regions) sdl->regions->reset();
-    if (sdl->overview) { ++sdl->overview->frame; sdl->overview->bgm->queued=false; }
+    if (sdl->overview) ++sdl->overview->frame;
     for (std::size_t index = 0; index < sdl->field_frame_count; ++index)
-        sdl->field_frames[index]->marker_count = 0;
+        if (auto* frame = sdl->field_frames[index]) frame->marker_count = 0;
     sdl->field = sdl->field_frames[0];
     sdl->next_field_frame = 0;
     nk_clear(ctx);
@@ -914,6 +850,7 @@ NK_API void nk_sdl_begin_frame(struct nk_context* ctx) {
     auto* sdl = static_cast<struct nk_sdl*>(ctx->userdata.ptr);
     if (sdl->regions) sdl->regions->reset();
     for (std::size_t index = 0; index < sdl->field_frame_count; ++index) {
+        if (!sdl->field_frames[index]) continue;
         auto& frame = *sdl->field_frames[index];
         if (frame.retire_at_begin) retire_compose_field(frame);
         frame.marker_count = 0;
@@ -1322,7 +1259,7 @@ static auto handle_sdl_renderer_reset(nk_sdl* sdl, const SDL_Event& event) -> st
         return std::nullopt;
     if (event.render.windowID != 0 && event.render.windowID != SDL_GetWindowID(sdl->win)) return 0;
     for (std::size_t index = 0; index < sdl->field_frame_count; ++index)
-        sdl->field_frames[index]->geometry.invalidate_envelopes();
+        if (auto* frame = sdl->field_frames[index]) frame->geometry.invalidate_envelopes();
     if (sdl->overview) {
         sdl->overview->invalidate();
         ++sdl->overview->renderer_generation;
@@ -1640,184 +1577,6 @@ static bool prepare_overview_cache(nk_sdl* sdl, nk_command_buffer* canvas,
     cache.entry.value().pending = true;
     return true;
 }
-static void configure_bgm_converter(BgmWaveform& bgm, nk_draw_null_texture white) {
-    static const nk_draw_vertex_layout_element layout[] = {
-        {NK_VERTEX_POSITION,NK_FORMAT_FLOAT,NK_OFFSETOF(nk_sdl_vertex,position)},
-        {NK_VERTEX_TEXCOORD,NK_FORMAT_FLOAT,NK_OFFSETOF(nk_sdl_vertex,uv)},
-        {NK_VERTEX_COLOR,NK_FORMAT_R32G32B32A32_FLOAT,NK_OFFSETOF(nk_sdl_vertex,col)},
-        {NK_VERTEX_LAYOUT_END}};
-    bgm.config = {};
-    bgm.config.vertex_layout=layout;
-    bgm.config.vertex_size=sizeof(nk_sdl_vertex);
-    bgm.config.vertex_alignment=NK_ALIGNOF(nk_sdl_vertex);
-    bgm.config.tex_null=white;
-    bgm.config.global_alpha=1;
-    bgm.config.line_AA=bgm.config.shape_AA=NK_ANTI_ALIASING_ON;
-}
-static auto bgm_world_x(const BgmWaveform& bgm, float x) -> double {
-    return x*bgm.sx-bgm.time_base+bgm.origin;
-}
-static auto paint_bgm_strip(wormedit::ui::field::renderer_t& output,
-    const wormedit::ui::field::envelope_raster_region_t& region, void* opaque) -> bool {
-    auto& bgm=*static_cast<BgmWaveform*>(opaque);
-    nk_buffer_clear(&bgm.commands); nk_buffer_clear(&bgm.vertices); nk_buffer_clear(&bgm.indices);
-    nk_draw_list_setup(&bgm.list,&bgm.config,&bgm.commands,&bgm.vertices,&bgm.indices,
-                      NK_ANTI_ALIASING_ON,NK_ANTI_ALIASING_ON);
-    if (!region.is_screen) output.rect(0,region.clip,
-        {bgm.background.r,bgm.background.g,bgm.background.b,255});
-    const auto halo=bgm.halo;
-    for (const auto& line:bgm.lines) {
-        const auto world=bgm_world_x(bgm,line.begin.x);
-        if (world+halo<region.first_world || world-halo>=region.first_world+region.count) continue;
-        nk_draw_list_stroke_line(&bgm.list,nk_vec2(line.begin.x,line.begin.y),
-            nk_vec2(line.end.x,line.end.y),line.color,line.line_thickness);
-    }
-    const auto count=bgm.vertices.allocated/sizeof(nk_sdl_vertex);
-    const auto* vertices=static_cast<const nk_sdl_vertex*>(nk_buffer_memory_const(&bgm.vertices));
-    bgm.converted.resize(count);
-    for (std::size_t index=0; index<count; ++index) {
-        const auto& source=vertices[index];
-        auto& vertex=bgm.converted[index];
-        const auto time=static_cast<float>(bgm_world_x(bgm,source.position[0])+region.time_offset);
-        const auto amplitude=source.position[1]*bgm.sy+region.amplitude_offset;
-        vertex.position=region.axis==wormedit::ui::field::envelope_axis_t::horizontal ? SDL_FPoint{time,amplitude} : SDL_FPoint{amplitude,time};
-        vertex.color={source.col[0],source.col[1],source.col[2],source.col[3]};
-        vertex.tex_coord={source.uv[0],source.uv[1]};
-    }
-    const auto index_count=bgm.indices.allocated/sizeof(nk_draw_index);
-    const auto* indices=static_cast<const nk_draw_index*>(nk_buffer_memory_const(&bgm.indices));
-    if (index_count==0) return true;
-    return output.triangles(0,bgm.converted,{indices,index_count},
-        static_cast<SDL_Texture*>(bgm.config.tex_null.texture.ptr));
-}
-static auto bgm_hash(std::uint64_t hash,std::uint64_t value) -> std::uint64_t {
-    return (hash^value)*1099511628211ULL;
-}
-static void prepare_bgm_lines(BgmWaveform& bgm, const wormedit::ui::compose_view_t& view,
-                              double begin,double end,nk_color color) {
-    bgm.lines.clear();
-    const auto center=bgm.bounds.y+bgm.bounds.h*.5f;
-    const auto half=bgm.bounds.h*.43f;
-    const auto thickness=static_cast<unsigned short>(std::max(1.0f,bgm.bounds.w/view.bgm_bar_rows.size()));
-    for (const auto& row:view.bgm_bar_rows) {
-        nk_command_line line{};
-        line.begin.x=line.end.x=static_cast<short>(bgm.bounds.x+
-            static_cast<float>((row.audio_fraction-begin)/(end-begin))*bgm.bounds.w);
-        line.begin.y=static_cast<short>(center-row.absolute_peak*half);
-        line.end.y=static_cast<short>(center+row.absolute_peak*half);
-        line.color=color; line.line_thickness=thickness;
-        bgm.lines.push_back(line);
-    }
-}
-static void fingerprint_bgm_columns(BgmWaveform& bgm,std::int64_t first,std::size_t count) {
-    bgm.fingerprints.assign(count,1469598103934665603ULL);
-    const auto halo=static_cast<int>(bgm.halo);
-    for (const auto& line:bgm.lines) {
-        const auto world=bgm_world_x(bgm,line.begin.x);
-        auto hash=bgm_hash(1469598103934665603ULL,std::bit_cast<std::uint64_t>(world-std::floor(world)));
-        hash=bgm_hash(hash,static_cast<unsigned short>(line.begin.y));
-        hash=bgm_hash(hash,static_cast<unsigned short>(line.end.y));
-        hash=bgm_hash(hash,line.line_thickness);
-        const auto column=static_cast<std::int64_t>(std::floor(world));
-        for (auto x=std::max(first,column-halo); x<std::min(first+static_cast<std::int64_t>(count),column+halo+1); ++x)
-            bgm.fingerprints[x-first]=bgm_hash(bgm.fingerprints[x-first],
-                bgm_hash(hash,std::bit_cast<std::uint64_t>(world-x)));
-    }
-}
-static auto bgm_interior_clip(const BgmWaveform& bgm,nk_command_buffer* canvas) -> SDL_FRect {
-    const auto bounds=bgm.bounds;
-    const auto left=static_cast<float>(static_cast<int>(bounds.x)+2);
-    const auto right=static_cast<float>(static_cast<int>(bounds.x+bounds.w)-2);
-    const auto top=static_cast<float>(static_cast<int>(bounds.y)+1);
-    const auto bottom=static_cast<float>(static_cast<int>(bounds.y+bounds.h)-1);
-    const auto saved_clip=canvas->clip;
-    const auto inner=nk_rect(left,top,right-left,bottom-top);
-    const auto clipped=nk_rect(std::max(inner.x,saved_clip.x),std::max(inner.y,saved_clip.y),
-        std::min(inner.x+inner.w,saved_clip.x+saved_clip.w)-std::max(inner.x,saved_clip.x),
-        std::min(inner.y+inner.h,saved_clip.y+saved_clip.h)-std::max(inner.y,saved_clip.y));
-    return {clipped.x*bgm.sx,clipped.y*bgm.sy,clipped.w*bgm.sx,clipped.h*bgm.sy};
-}
-static auto bgm_generation(const BgmWaveform& bgm,const wormedit::ui::compose_view_t& view,
-                           std::uint64_t renderer_generation,nk_color peak) -> std::uint64_t {
-    const auto bounds=bgm.bounds;
-    const auto background=bgm.background;
-    auto generation=bgm_hash(view.waveform_overview_generation,renderer_generation);
-    generation=bgm_hash(generation,std::bit_cast<std::uint32_t>(bgm.sx));
-    generation=bgm_hash(generation,std::bit_cast<std::uint32_t>(bgm.sy));
-    generation=bgm_hash(generation,std::bit_cast<std::uint32_t>(bounds.h));
-    generation=bgm_hash(generation,std::bit_cast<std::uint32_t>(std::round(bounds.y*bgm.sy)));
-    generation=bgm_hash(generation,std::bit_cast<std::uint32_t>(bounds.w));
-    generation=bgm_hash(generation,reinterpret_cast<std::uintptr_t>(view.waveform_cut_frames.get()));
-    generation=bgm_hash(generation,static_cast<std::uint64_t>(background.r)<<24|static_cast<std::uint64_t>(background.g)<<16|static_cast<std::uint64_t>(background.b)<<8|background.a);
-    generation=bgm_hash(generation,static_cast<std::uint64_t>(peak.r)<<24|static_cast<std::uint64_t>(peak.g)<<16|static_cast<std::uint64_t>(peak.b)<<8|peak.a);
-    return generation;
-}
-static void draw_bgm_edge_lines(const BgmWaveform& bgm,nk_command_buffer* canvas) {
-    const auto saved_clip=canvas->clip;
-    const auto left=static_cast<float>(static_cast<int>(bgm.bounds.x)+2);
-    const auto right=static_cast<float>(static_cast<int>(bgm.bounds.x+bgm.bounds.w)-2);
-    for (const bool right_edge : {false,true}) {
-        const auto edge=right_edge ? nk_rect(right,saved_clip.y,saved_clip.x+saved_clip.w-right,saved_clip.h)
-                                  : nk_rect(saved_clip.x,saved_clip.y,left-saved_clip.x,saved_clip.h);
-        nk_push_scissor(canvas,edge);
-        for (const auto& line:bgm.lines) {
-            const auto halo=line.line_thickness*.5f+1;
-            if ((!right_edge && line.begin.x-halo<left) || (right_edge && line.begin.x+halo>=right))
-                nk_stroke_line(canvas,line.begin.x,line.begin.y,line.end.x,line.end.y,line.line_thickness,line.color);
-        }
-    }
-    nk_push_scissor(canvas,saved_clip);
-}
-auto draw_compose_bgm_waveform(nk_context* context,nk_command_buffer* canvas,
-    const wormedit::ui::compose_view_t& view,struct nk_rect bounds,double begin,double end,nk_color background,nk_color peak) -> bool {
-    if (!context || !context->userdata.ptr || !canvas || view.bgm_bar_rows.empty() ||
-        view.bgm_bar_rows.size()>2048 || !(end>begin) || bounds.w<=4 || bounds.h<24 || background.a!=255) return false;
-    if (std::any_of(view.bgm_bar_rows.begin(),view.bgm_bar_rows.end(),[](const auto& row) {
-        return !std::isfinite(row.audio_fraction) || !std::isfinite(row.absolute_peak) ||
-            row.absolute_peak<0 || row.absolute_peak>1;
-    })) return false;
-    auto* sdl=static_cast<nk_sdl*>(context->userdata.ptr);
-    if (!sdl->overview || !can_capture_bgm_surface(sdl)) return false;
-    auto& bgm=*sdl->overview->bgm;
-    if (bgm.queued) return false;
-    const auto key=overview_key(sdl,canvas,view,bounds,background,peak);
-    if (key.logical_mode!=SDL_LOGICAL_PRESENTATION_DISABLED) return false;
-    bgm.sx=key.geometry[8]; bgm.sy=key.geometry[9];
-    if (!(bgm.sx>0) || !(bgm.sy>0)) return false;
-    bgm.bounds=bounds;
-    bgm.time_base=std::round(std::trunc(bounds.x)*bgm.sx);
-    bgm.background=background;
-    bgm.origin=begin/(end-begin)*bounds.w*bgm.sx;
-    const auto aligned_origin=std::round(bgm.origin);
-    const auto tolerance=8*std::numeric_limits<double>::epsilon()*
-        std::max({1.0,std::abs(bgm.origin),static_cast<double>(bounds.w*bgm.sx)});
-    if (!std::isfinite(bgm.origin) || std::abs(bgm.origin)>1e12 ||
-        std::abs(bgm.origin-aligned_origin)>tolerance) return false;
-    bgm.origin=aligned_origin;
-    if (bounds.w*bgm.sx>4096 || bounds.h*bgm.sy>4096) return false;
-    configure_bgm_converter(bgm,sdl->ogl.tex_null);
-    prepare_bgm_lines(bgm,view,begin,end,peak);
-    bgm.halo=std::ceil((bgm.lines.front().line_thickness*.5+1)*bgm.sx)+1;
-    const auto height=static_cast<std::size_t>(std::ceil(bounds.w*bgm.sx))+2;
-    const auto first=static_cast<std::int64_t>(bgm.origin)-1;
-    fingerprint_bgm_columns(bgm,first,height);
-    const auto clip=bgm_interior_clip(bgm,canvas);
-    if (clip.w<=0 || clip.h<=0) return false;
-    bgm.renderer.begin(clip,{1,1},{},sdl->renderer);
-    const auto generation=bgm_generation(bgm,view,sdl->overview->renderer_generation,peak);
-    const wormedit::ui::field::envelope_strip_view_t strip{
-        {bgm.time_base,bounds.y*bgm.sy,bounds.w*bgm.sx,bounds.h*bgm.sy},bgm.origin,
-        first,bgm.fingerprints,generation,wormedit::ui::field::envelope_axis_t::horizontal,paint_bgm_strip,&bgm};
-    if (!bgm.renderer.envelope_strip(0,0,strip)) return false;
-    bgm.queued=true;
-    nk_push_custom(canvas,bounds,convert_field_marker,nk_handle_ptr(&bgm.marker));
-    draw_bgm_edge_lines(bgm,canvas);
-    return true;
-}
-auto compose_bgm_waveform_work(nk_context* context) -> overview_work_t {
-    auto* sdl=context ? static_cast<nk_sdl*>(context->userdata.ptr) : nullptr;
-    return sdl && sdl->overview ? sdl->overview->bgm->work : overview_work_t{};
-}
 auto begin_compose_overview(nk_context* context, nk_command_buffer* canvas,
                             const wormedit::ui::compose_view_t& view, struct nk_rect bounds,
                             nk_color background, nk_color peak) -> bool {
@@ -1866,6 +1625,7 @@ direct_compose_fields_scope_t::direct_compose_fields_scope_t(nk_context* context
     ++backend.direct_field_depth;
     active_ = true;
     for (std::size_t index = 0; index < backend.field_frame_count; ++index) {
+        if (!backend.field_frames[index]) continue;
         auto& frame = *backend.field_frames[index];
         if (frame.marker_count) frame.retire_at_begin = true;
         else retire_compose_field(frame);
@@ -1916,22 +1676,16 @@ auto can_draw_compose_field(nk_context* context) -> bool {
     // hidden input window does not make offscreen rendering unavailable.
     return common::window_presentation_t::from(window).can_draw();
 }
-auto begin_compose_field(nk_context* context, SDL_FRect viewport)
-    -> wormedit::ui::field::renderer_t& {
-    auto& backend = *static_cast<nk_sdl*>(context->userdata.ptr);
-    const auto slot = backend.next_field_frame++;
-    if (slot >= maximum_compose_field_frames) {
-        NK_ASSERT(slot < maximum_compose_field_frames);
-        return backend.field->geometry;
-    }
+static auto field_frame_for(nk_sdl& backend, std::size_t slot) -> ComposeFieldFrame* {
     if (!backend.field_frames[slot]) {
         backend.field_frames[slot] = new (std::nothrow) ComposeFieldFrame;
-        if (!backend.field_frames[slot]) return backend.field->geometry;
-        backend.field_frame_count = std::max(backend.field_frame_count, slot + 1);
+        if (backend.field_frames[slot])
+            backend.field_frame_count = std::max(backend.field_frame_count, slot + 1);
     }
-    backend.field = backend.field_frames[slot];
-    auto& frame = *backend.field;
-    const bool retained = slot == 0 && backend.direct_field_depth == 0;
+    return backend.field_frames[slot];
+}
+static void begin_field_frame(nk_context* context, nk_sdl& backend, ComposeFieldFrame& frame,
+                              SDL_FRect viewport, bool retained) {
     if (!retained) retire_compose_field(frame);
     frame.marker_count = 0;
     frame.next_index = 0;
@@ -1941,7 +1695,18 @@ auto begin_compose_field(nk_context* context, SDL_FRect viewport)
         solid = {static_cast<SDL_Texture*>(white.texture.ptr), {white.uv.x, white.uv.y}};
     }
     frame.geometry.begin(viewport, {1, 1}, solid, retained ? backend.renderer : nullptr);
-    return frame.geometry;
+}
+auto begin_compose_field(nk_context* context, SDL_FRect viewport)
+    -> wormedit::ui::field::renderer_t& {
+    auto& backend = *static_cast<nk_sdl*>(context->userdata.ptr);
+    const auto slot = backend.next_field_frame++;
+    NK_ASSERT(slot < maximum_compose_field_frames);
+    if (slot >= maximum_compose_field_frames) return backend.field->geometry;
+    auto* frame = field_frame_for(backend, slot);
+    if (!frame) return backend.field->geometry;
+    backend.field = frame;
+    begin_field_frame(context, backend, *frame, viewport, slot == 0 && backend.direct_field_depth == 0);
+    return frame->geometry;
 }
 static auto query_field_glyph(void* userdata, float height, std::uint32_t unicode,
                               std::uint32_t next) -> wormedit::ui::field::glyph_t {
@@ -1972,8 +1737,8 @@ void draw_compose_field_text(nk_context* context, wormedit::ui::field::layer_t l
                                {foreground.r, foreground.g, foreground.b, foreground.a},
                                compose_field_font(font));
 }
-void insert_compose_field(nk_context* context, nk_command_buffer* canvas, struct nk_rect viewport) {
-    auto& frame = *static_cast<nk_sdl*>(context->userdata.ptr)->field;
+static void insert_field_frame(ComposeFieldFrame& frame, nk_command_buffer* canvas,
+                               struct nk_rect viewport) {
     const auto end = frame.geometry.indices().size();
     if (end == frame.next_index || frame.marker_count == frame.markers.size())
         return;
@@ -1981,6 +1746,27 @@ void insert_compose_field(nk_context* context, nk_command_buffer* canvas, struct
     marker = {&frame, frame.next_index, end - frame.next_index};
     frame.next_index = end;
     nk_push_custom(canvas, viewport, convert_field_marker, nk_handle_ptr(&marker));
+}
+void insert_compose_field(nk_context* context, nk_command_buffer* canvas, struct nk_rect viewport) {
+    insert_field_frame(*static_cast<nk_sdl*>(context->userdata.ptr)->field, canvas, viewport);
+}
+auto draw_compose_envelope_overlay(nk_context* context, nk_command_buffer* canvas, struct nk_rect bounds,
+    std::span<const field::envelope_row_t> rows, double origin, field::envelope_style_t style,
+    field::envelope_axis_t axis) -> bool {
+    if (!context || !context->userdata.ptr || !canvas || rows.empty()) return false;
+    auto& backend = *static_cast<nk_sdl*>(context->userdata.ptr);
+    auto* frame = field_frame_for(backend, compose_overlay_slot);
+    if (!frame || frame->marker_count != 0) return false;
+    const SDL_FRect clip{canvas->clip.x, canvas->clip.y, canvas->clip.w, canvas->clip.h};
+    const SDL_FRect plot{bounds.x, bounds.y, bounds.w, bounds.h};
+    SDL_FRect viewport{};
+    if (!SDL_GetRectIntersectionFloat(&clip, &plot, &viewport)) return false;
+    begin_field_frame(context, backend, *frame, viewport, backend.direct_field_depth == 0);
+    auto& renderer = frame->geometry;
+    if (!renderer.envelope(0, 0, rows, plot, origin, 0, style, 1, axis))
+        field::draw_envelope_rows(renderer, 0, rows, plot, origin, style, 1, axis);
+    insert_field_frame(*frame, canvas, bounds);
+    return true;
 }
 diagnostic_window_scope_t::diagnostic_window_scope_t(nk_context* context)
     : context_(context), previous_(context->userdata) {

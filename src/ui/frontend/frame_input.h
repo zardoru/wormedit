@@ -77,6 +77,7 @@ typedef enum WormUiComposeInputKind {
     WORM_UI_COMPOSE_INPUT_WAVEFORM_OVERVIEW_SEEK,
     WORM_UI_COMPOSE_INPUT_WAVEFORM_OVERVIEW_CLICK,
     WORM_UI_COMPOSE_INPUT_SET_MINIMAP_PAUSED_BEHAVIOR,
+    WORM_UI_COMPOSE_INPUT_SET_MINIMAP_NPS,
     WORM_UI_COMPOSE_INPUT_BEAT_FIT_BEGIN,
     WORM_UI_COMPOSE_INPUT_BEAT_FIT_UPDATE,
     WORM_UI_COMPOSE_INPUT_BEAT_FIT_RELEASE,
@@ -227,6 +228,7 @@ struct hover_source_input_t {
     bool frame_valid;
     uint64_t total_frames;
     uint32_t sample_rate;
+    bool from_minimap{};
 };
 /* Input the frontend sampled this frame. Read by the shortcut and Compose input dispatch; not a request. */
 struct frame_input_t {

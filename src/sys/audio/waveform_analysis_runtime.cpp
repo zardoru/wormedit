@@ -665,7 +665,8 @@ auto waveform_analysis_t::stem_detail(asset_id_t asset) -> stem_detail_view_t {
 }
 
 namespace {
-auto build_stem_detail_demands(const compose_scene_cache_t& cache)
+auto build_stem_detail_demands(const compose_scene_cache_t& cache,
+    const std::optional<waveform_analysis_t::panel_detail_demand_t>& panel)
     -> std::map<asset_id_t, audio::channel_detail_demand_t> {
     std::map<asset_id_t, audio::channel_detail_demand_t> demands;
     // Pieces of one asset share a single window; a piece whose frames would stretch it past what
@@ -685,6 +686,7 @@ auto build_stem_detail_demands(const compose_scene_cache_t& cache)
             if (entry.detail_demand && entry.detail_asset) add(entry.detail_asset, *entry.detail_demand);
     if (cache.waveform.channel_detail_demand && cache.waveform.channel_detail_asset)
         add(cache.waveform.channel_detail_asset, *cache.waveform.channel_detail_demand);
+    if (panel) add(panel->asset, panel->demand);
     return demands;
 }
 }
@@ -743,7 +745,7 @@ void waveform_analysis_t::request_stem_detail(asset_id_t asset, const audio::cha
 }
 
 void waveform_analysis_t::service_stem_details(const compose_scene_cache_t& cache) {
-    const auto demands = build_stem_detail_demands(cache);
+    const auto demands = build_stem_detail_demands(cache, panel_detail_demand_);
     collect_stem_details(demands);
     for (const auto& [asset, demand] : demands)
         request_stem_detail(asset, demand);

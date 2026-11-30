@@ -1752,8 +1752,9 @@ void insert_compose_field(nk_context* context, nk_command_buffer* canvas, struct
 }
 auto draw_compose_envelope_overlay(nk_context* context, nk_command_buffer* canvas, struct nk_rect bounds,
     std::span<const field::envelope_row_t> rows, double origin, field::envelope_style_t style,
-    field::envelope_axis_t axis) -> bool {
-    if (!context || !context->userdata.ptr || !canvas || rows.empty()) return false;
+    field::envelope_axis_t axis, std::span<const field::sample_row_t> samples,
+    std::array<field::color_t, 2> sample_colors) -> bool {
+    if (!context || !context->userdata.ptr || !canvas || (rows.empty() && samples.empty())) return false;
     auto& backend = *static_cast<nk_sdl*>(context->userdata.ptr);
     auto* frame = field_frame_for(backend, compose_overlay_slot);
     if (!frame || frame->marker_count != 0) return false;
@@ -1763,7 +1764,9 @@ auto draw_compose_envelope_overlay(nk_context* context, nk_command_buffer* canva
     if (!SDL_GetRectIntersectionFloat(&clip, &plot, &viewport)) return false;
     begin_field_frame(context, backend, *frame, viewport, backend.direct_field_depth == 0);
     auto& renderer = frame->geometry;
-    if (!renderer.envelope(0, 0, rows, plot, origin, 0, style, 1, axis))
+    if (!samples.empty())
+        field::draw_sample_rows(renderer, 0, samples, plot, origin, sample_colors, 1, axis);
+    else if (!renderer.envelope(0, 0, rows, plot, origin, 0, style, 1, axis))
         field::draw_envelope_rows(renderer, 0, rows, plot, origin, style, 1, axis);
     insert_field_frame(*frame, canvas, bounds);
     return true;

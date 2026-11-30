@@ -231,10 +231,10 @@ TEST_CASE("Compose direct sample waveform cache refreshes its source style and v
     fixture.style.detail_level = true;
     fixture.style.sample_points = false;
     fixture.project();
-    expect_compose_test(std::ranges::none_of(rows, &wormedit::ui::compose_waveform_row_view_t::sample_point));
+    expect_compose_test(std::ranges::none_of(rows, &wormedit::ui::waveform_row_view_t::sample_point));
     fixture.style.sample_points = true;
     fixture.project();
-    expect_compose_test(std::ranges::all_of(rows, &wormedit::ui::compose_waveform_row_view_t::sample_point));
+    expect_compose_test(std::ranges::all_of(rows, &wormedit::ui::waveform_row_view_t::sample_point));
 
     auto replacement = fixture.analysis;
     replacement.waveform->key.source = {"replacement:direct-samples", "content:v2"};

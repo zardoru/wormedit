@@ -14,4 +14,4 @@ void worm_ui_nuklear_render_audio_slices(struct nk_context* context,
                                          const wormedit::ui::audio_slices_view_t* view,
                                          wormedit::ui::audio_ui_window_t* action, bool show_asset_catalog,
                                          bool window_focused,
-                                         std::span<const wormedit::ui::audio_waveform_column_view_t> columns = {});
+                                         std::span<const wormedit::ui::waveform_row_view_t> columns = {});

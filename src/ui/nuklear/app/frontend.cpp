@@ -2988,11 +2988,11 @@ static auto workspace_base_view_valid(const wormedit::ui::workspace_view_t& view
 
 static auto metadata_workspace_view_valid(const wormedit::ui::metadata_view_t& metadata) -> bool {
     return !metadata.visible ||
-           (metadata.audio_waveform_columns.size() <= wormedit::ui::audio_waveform_column_limit &&
+           (metadata.audio_waveform_rows.size() <= wormedit::ui::audio_waveform_row_limit &&
             !(metadata.audio_waveform_analysis_pending && metadata.audio_waveform_available) &&
-            (metadata.audio_waveform_available || metadata.audio_waveform_columns.size() == 0) &&
+            (metadata.audio_waveform_available || metadata.audio_waveform_rows.size() == 0) &&
             (!metadata.audio_waveform_available ||
-             (metadata.audio_waveform_columns.size() != 0 &&
+             (metadata.audio_waveform_rows.size() != 0 &&
               metadata.audio_waveform_total_frames != 0 &&
               metadata.audio_waveform_sample_rate != 0 &&
               metadata.audio_waveform_has_selected_asset)));

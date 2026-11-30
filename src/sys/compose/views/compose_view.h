@@ -124,7 +124,7 @@ struct envelope_projection_geometry_t {
 struct envelope_projection_data_t {
     struct row_t {
         std::int64_t world_row{std::numeric_limits<std::int64_t>::min()};
-        wormedit::ui::compose_waveform_row_view_t value{};
+        wormedit::ui::waveform_row_view_t value{};
         bool present{}, incomplete{};
     };
     std::vector<row_t> rows;
@@ -140,11 +140,11 @@ using envelope_projection_ring_t = wormedit::keyed_cache_t<
 using envelope_projection_lookup_t = std::tuple<const audio::waveform_key_t&, const void*,
                                                envelope_projection_geometry_t>;
 struct compose_channel_projection_data_t {
-    std::vector<wormedit::ui::compose_waveform_row_view_t> rows;
+    std::vector<wormedit::ui::waveform_row_view_t> rows;
     struct piece_t {
         std::uint64_t lane{};
         bool playable{};
-        std::vector<wormedit::ui::compose_waveform_row_view_t> rows;
+        std::vector<wormedit::ui::waveform_row_view_t> rows;
     };
     std::vector<piece_t> pieces;
     std::vector<wormedit::ui::compose_stem_cut_view_t> cuts;
@@ -478,7 +478,7 @@ struct compose_scene_cache_t {
             bool, audio::aligned_waveform_style_t,
             const audio::waveform_key_t&, const audio::waveform_key_t&, const audio::waveform_key_t&>;
         wormedit::keyed_cache_t<direct_projection_key_t,
-            std::vector<wormedit::ui::compose_waveform_row_view_t>> direct_projection;
+            std::vector<wormedit::ui::waveform_row_view_t>> direct_projection;
         struct overview_data_t {
             std::shared_ptr<const wormedit::export_cut_frame_timeline_t> cut_frames;
             std::uint64_t generation{};

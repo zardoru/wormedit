@@ -132,7 +132,10 @@ struct frontend_workspace_view_t {
     metadata_projection_cache_t metadata_projection_cache;
     sound_usage_cache_t sound_usage_cache;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    audio::waveform_view_t audio_waveform_projection;
+    // Audio Slices and Metadata waveform rows, bound to the waveform, the viewport (begin frame,
+    // frames per pixel, pixel width) and the detail layer's generation.
+    keyed_cache_t<std::tuple<const void*, std::uint64_t, double, std::uint32_t, std::uint64_t>,
+        std::vector<wormedit::ui::waveform_row_view_t>> audio_waveform_rows;
 #endif
 
     [[nodiscard]] static auto from(const workspace_view_t& source,

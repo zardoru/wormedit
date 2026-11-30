@@ -477,14 +477,6 @@ struct compose_spectrum_row_view_t {
     std::array<std::uint8_t, compose_spectrum_band_count> bands{};
 };
 
-struct compose_waveform_row_view_t {
-    double y_pixels{};
-    std::array<float, 2> absolute_peak{};
-    std::array<float, 2> rms{};
-    bool sample_point{};
-    std::array<float, 2> samples{};
-    auto operator==(const compose_waveform_row_view_t&) const -> bool = default;
-};
 } // namespace wormedit::ui
 
 namespace wormedit::ui {
@@ -688,7 +680,7 @@ struct compose_stem_waveform_view_t {
     /* Stable channel identity, independent of visible ordering and lane position. */
     uint64_t stem_key{};
     wormedit::object_id_t source_lane_id{};
-    std::span<const compose_waveform_row_view_t> rows{};
+    std::span<const waveform_row_view_t> rows{};
     /* The audio is still decoding or missing: draw a placeholder band instead of a waveform. */
     bool pending{};
     compose_waveform_piece_kind_t piece_kind{};
@@ -1485,13 +1477,13 @@ struct compose_view_t {
     std::vector<wormedit::ui::compose_bgm_lane_view_t> bgm_lanes;
     bool bgm_mix_available{};
     std::vector<wormedit::ui::compose_bgm_event_view_t> bgm_events;
-    std::vector<wormedit::ui::compose_waveform_row_view_t> waveform_rows;
+    std::vector<wormedit::ui::waveform_row_view_t> waveform_rows;
     bool can_select_audio_analysis_mode{};
     wormedit::ui::compose_audio_analysis_mode_t audio_analysis_mode{};
     std::vector<wormedit::ui::compose_spectrum_row_view_t> spectrum_rows;
     // The song's loud spectrogram level (a compose_spectrum_level_t code): the top of the colours.
     std::uint8_t spectrum_reference{};
-    std::vector<wormedit::ui::compose_waveform_row_view_t> filtered_waveform_rows;
+    std::vector<wormedit::ui::waveform_row_view_t> filtered_waveform_rows;
     // Detected onsets in view, one per screen row, on the same y as the waveform rows.
     bool audio_onsets_visible{};
     std::vector<double> audio_onset_y_pixels;
@@ -1503,7 +1495,7 @@ struct compose_view_t {
     /* BMSON stems other than the selected one, each drawn in its BGM lane. */
     std::vector<wormedit::ui::compose_stem_waveform_view_t> stem_waveforms;
     std::vector<wormedit::ui::compose_stem_cut_view_t> stem_cuts;
-    std::vector<wormedit::ui::compose_waveform_row_view_t> channel_waveform_rows;
+    std::vector<wormedit::ui::waveform_row_view_t> channel_waveform_rows;
     wormedit::object_id_t channel_waveform_source_lane_id{};
     std::vector<wormedit::ui::compose_waveform_overview_row_view_t> waveform_overview_rows;
     uint64_t waveform_overview_generation{};

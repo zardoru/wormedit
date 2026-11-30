@@ -123,9 +123,12 @@ auto begin_compose_overview(nk_context*, nk_command_buffer*, const wormedit::ui:
     struct nk_rect, nk_color background, nk_color peak) -> bool;
 void end_compose_overview(nk_context*, nk_command_buffer*, struct nk_rect);
 auto compose_overview_work(nk_context*) -> overview_work_t;
+// A waveform outside the Compose field (BGM bar, Audio Slices, Metadata): its envelope, or its
+// PCM sample points when `samples` has any, drawn by the field renderer like the field's own.
 auto draw_compose_envelope_overlay(nk_context*, nk_command_buffer*, struct nk_rect,
     std::span<const field::envelope_row_t>, double origin, field::envelope_style_t,
-    field::envelope_axis_t) -> bool;
+    field::envelope_axis_t, std::span<const field::sample_row_t> samples = {},
+    std::array<field::color_t, 2> sample_colors = {}) -> bool;
 void set_compose_overview_readback_for_testing(nk_context*,
     SDL_Surface* (*)(SDL_Renderer*, const SDL_Rect*));
 // Draw-list indices stay contiguous; batching never reorders geometry.

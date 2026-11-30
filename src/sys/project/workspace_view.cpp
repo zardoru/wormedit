@@ -1332,7 +1332,7 @@ void metadata_view_t::reset() {
         chart_author, project_directory, selected_music_source,
         dropped_music_path, dropped_output_relative_path, copy_preview_text,
         copy_preview_source, channel_map_preview_message, lane_profile_preview_message,
-        audio_waveform_columns, search_tags, format_fields,
+        audio_waveform_rows, search_tags, format_fields,
         format_targets, output_groups, channel_map_lanes,
         lane_profile_choices, chart_choices, format_families.entries, inheritance, timing_links);
     title.clear();
@@ -1347,15 +1347,15 @@ void metadata_view_t::reset() {
     copy_preview_source.clear();
     channel_map_preview_message.clear();
     lane_profile_preview_message.clear();
-    audio_waveform_columns.clear();
+    audio_waveform_rows.clear();
 }
 
 void audio_slices_view_t::reset() {
     sys::reset_workspace_storage(*this,
         sound_rows, usage_rows, asset_ids, slicer.cut_frames, slicer.message,
-        waveform_columns, sound_kinds.entries);
+        waveform_rows, sound_kinds.entries);
     asset_ids.clear();
-    waveform_columns.clear();
+    waveform_rows.clear();
 }
 
 } // namespace wormedit::ui

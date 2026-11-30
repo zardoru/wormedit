@@ -45,7 +45,7 @@ enum class lifecycle_family { paint, erase, semantic, pointer_hold, lane_hold, r
 struct lifecycle_fixture_t {
     nuklear_event_harness_t harness{1280, 900};
     wormedit::ui::compose_note_view_t note{};
-    wormedit::ui::compose_waveform_row_view_t wave{};
+    wormedit::ui::waveform_row_view_t wave{};
     wormedit::ui::compose_grid_line_view_t beat{};
     wormedit::ui::compose_speed_span_view_t speed{};
     wormedit::ui::compose_recipe_area_view_t recipe{};

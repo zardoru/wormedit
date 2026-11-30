@@ -322,6 +322,28 @@ void draw_envelope_rows(renderer_t& renderer, layer_t layer, std::span<const env
         draw(row.peak, 1, style.peak);
     }
 }
+void draw_sample_rows(renderer_t& renderer, layer_t layer, std::span<const sample_row_t> rows,
+                      SDL_FRect bounds, double origin, std::array<color_t, 2> colors,
+                      float time_scale, envelope_axis_t axis) {
+    bounds = envelope_rect(bounds, axis);
+    const auto center = bounds.x + bounds.w * .5f;
+    const auto half = bounds.w * .5f;
+    const auto point = [&](const sample_row_t& row, std::size_t channel) {
+        // Positive samples rise: rightwards down the field, upwards across a horizontal one.
+        const auto sign = axis == envelope_axis_t::horizontal ? -1.0f : 1.0f;
+        const auto amplitude = center + sign * std::clamp(row.samples[channel], -1.0f, 1.0f) * half;
+        const auto time = bounds.y + static_cast<float>(row.world_y - origin) * time_scale;
+        return axis == envelope_axis_t::horizontal ? SDL_FPoint{time, amplitude} : SDL_FPoint{amplitude, time};
+    };
+    const auto finite = [](const sample_row_t& row) {
+        return std::isfinite(row.world_y) && std::isfinite(row.samples[0]) && std::isfinite(row.samples[1]);
+    };
+    for (std::size_t index = 1; index < rows.size(); ++index) {
+        if (!finite(rows[index - 1]) || !finite(rows[index])) continue;
+        for (std::size_t channel = 0; channel < 2; ++channel)
+            renderer.line(layer, point(rows[index - 1], channel), point(rows[index], channel), 1.0f, colors[channel]);
+    }
+}
 renderer_t::renderer_t(std::size_t envelope_budget_bytes)
     : envelope_budget_bytes_(envelope_budget_bytes) {}
 renderer_t::~renderer_t() = default;

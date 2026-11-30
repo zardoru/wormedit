@@ -150,6 +150,15 @@ public:
         std::uint64_t generation{};
     };
     [[nodiscard]] auto stem_detail(asset_id_t asset) -> stem_detail_view_t;
+    // The sound Audio Slices or Metadata shows asks for the same detail layer, for the frames its
+    // waveform covers; empty once neither shows a waveform. Serviced with the stems each frame.
+    struct panel_detail_demand_t {
+        asset_id_t asset;
+        audio::channel_detail_demand_t demand;
+    };
+    void set_panel_detail_demand(std::optional<panel_detail_demand_t> demand) noexcept {
+        panel_detail_demand_ = demand;
+    }
 
 private:
     bool shutdown_started_{};
@@ -242,6 +251,7 @@ private:
     std::vector<std::unique_ptr<stem_slot_t>> stem_detail_slots_;
     std::map<asset_id_t, stem_detail_entry_t> stem_details_;
     std::uint64_t stem_detail_counter_{};
+    std::optional<panel_detail_demand_t> panel_detail_demand_;
     void service_stem_details(const compose_scene_cache_t& cache);
     void collect_stem_details(const std::map<asset_id_t, audio::channel_detail_demand_t>& demands);
     void request_stem_detail(asset_id_t asset, const audio::channel_detail_demand_t& demand);

@@ -1,6 +1,7 @@
 #include <wormedit/core/rational.h>
 #include <wormedit/core/export_cut_frames.h>
 #include <wormedit/audio/aligned_waveform.h>
+#include <wormedit/audio/waveform_viewport.h>
 
 #include <algorithm>
 #include <cmath>
@@ -694,6 +695,53 @@ auto aligned_waveform_view_result_t::from(const waveform_t& overview, const wave
         }
     }
     result.status = std::monostate{};
+    return result;
+}
+
+namespace {
+// Exact cached PCM across the viewport, one point per frame at its centre.
+auto append_linear_samples(const waveform_t& overview, decoded_block_cache_t& blocks,
+                           const waveform_viewport_t& viewport, aligned_waveform_view_result_t& result) -> bool {
+    const auto samples = build_cached_waveform_samples_view(blocks, overview.key.source, viewport.begin_frame,
+        waveform_viewport_end_frame(viewport), maximum_waveform_projection_columns);
+    if (!samples) return false;
+    for (const auto& sample : *samples)
+        result.rows.push_back({.y_pixels = (static_cast<double>(sample.frame - viewport.begin_frame) + 0.5) /
+                                           viewport.frames_per_pixel,
+                               .sample_point = true, .samples = sample.samples});
+    result.pcm_spans = 1;
+    return true;
+}
+void count_layer(aligned_waveform_view_result_t& result, std::uint32_t source_level) {
+    if (source_level == 1) ++result.pcm_spans;
+    else if (source_level == 32) ++result.detail_spans;
+    else ++result.overview_spans;
+}
+} // namespace
+
+auto aligned_waveform_view_result_t::from(const waveform_t& overview, const waveform_layers_t& layers,
+                                          const waveform_viewport_t& viewport) -> aligned_waveform_view_result_t {
+    aligned_waveform_view_result_t result;
+    if (!is_waveform_viewport_valid(viewport) || viewport.total_frames != overview.total_frames ||
+        viewport.pixel_width > maximum_aligned_waveform_rows)
+        return result;
+    result.status = std::monostate{};
+    result.chosen_frames_per_bin = layers.style.detail_level ? 32 : 256;
+    if (layers.style.sample_points && layers.blocks &&
+        append_linear_samples(overview, *layers.blocks, viewport, result))
+        return result;
+    const auto origin = static_cast<long double>(viewport.begin_frame);
+    for (std::uint32_t pixel = 0; pixel < viewport.pixel_width; ++pixel) {
+        const auto begin = static_cast<std::uint64_t>(std::floor(origin + pixel * static_cast<long double>(viewport.frames_per_pixel)));
+        const auto end = std::min(overview.total_frames, static_cast<std::uint64_t>(
+            std::ceil(origin + (pixel + 1) * static_cast<long double>(viewport.frames_per_pixel))));
+        if (begin >= end) break;
+        const auto column = sample_layered_waveform_span(overview, layers, begin, end, result.sampled_bins);
+        if (!column) continue;
+        count_layer(result, column->source_level);
+        result.rows.push_back({.y_pixels = pixel + 0.5,
+                               .absolute_peak = column->column.absolute_peak, .rms = column->column.rms});
+    }
     return result;
 }
 

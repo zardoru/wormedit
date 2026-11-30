@@ -36,7 +36,7 @@ TEST_CASE("Fit drag switches literal Ctrl Alt onset mode without pointer motion"
     nuklear_event_harness_t h{1280, 900};
     verify_fit_event(h.ready());
     auto& v = h.view().compose;
-    wormedit::ui::compose_waveform_row_view_t wave{};
+    wormedit::ui::waveform_row_view_t wave{};
     wormedit::ui::compose_grid_line_view_t beat{};
     beat.chart_row = 4; beat.kind = wormedit::editor_grid_line_kind_t::beat;
     beat.y_pixels = 120;
@@ -91,7 +91,7 @@ TEST_CASE("Group beat rail handles start fitting with the same guards as other b
     nuklear_event_harness_t h{1280, 900};
     verify_fit_event(h.ready());
     auto& v = h.view().compose;
-    wormedit::ui::compose_waveform_row_view_t wave{};
+    wormedit::ui::waveform_row_view_t wave{};
     wormedit::ui::compose_grid_line_view_t beat{};
     beat.chart_row = 480; beat.kind = static_cast<wormedit::editor_grid_line_kind_t>(kind); beat.y_pixels = 120;
     v.waveform_rows = {wave};
@@ -246,7 +246,7 @@ TEST_CASE("Offset fit sends the Ctrl Alt onset snap without the BPM snap",
     auto& v = h.view().compose;
     wormedit::ui::compose_grid_line_view_t beat{};
     beat.chart_row = 480; beat.kind = wormedit::editor_grid_line_kind_t::beat; beat.y_pixels = 120;
-    v.waveform_rows = {wormedit::ui::compose_waveform_row_view_t{}};
+    v.waveform_rows = {wormedit::ui::waveform_row_view_t{}};
     v.grid_lines = {beat};
     v.selected_audio_asset_id.value = 6; v.waveform_overview_sample_rate = 44100;
     (void)h.frame();
@@ -277,7 +277,7 @@ TEST_CASE("Beat and offset fit share zero movement and source change cancellatio
     CAPTURE(offset, interruption);
     nuklear_event_harness_t h{1280, 900};
     auto& v = h.view().compose;
-    wormedit::ui::compose_waveform_row_view_t wave{};
+    wormedit::ui::waveform_row_view_t wave{};
     wormedit::ui::compose_grid_line_view_t beat{};
     beat.chart_row = 480; beat.kind = wormedit::editor_grid_line_kind_t::beat; beat.y_pixels = 120;
     v.waveform_rows = {wave};

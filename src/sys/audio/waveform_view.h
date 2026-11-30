@@ -10,11 +10,14 @@ namespace wormedit::sys {
 
 namespace runtime { class waveform_analysis_t; }
 
-// Populate the audio-slices and metadata views from the current waveform job result.
+// Populate the audio-slices and metadata views from the current waveform job result, through
+// the layered reader Compose uses. With `waveform_runtime`, asks it for the detail layer of
+// `asset` (the shown sound) across the visible frames, and reads that layer once it exists.
 void populate_audio_waveform_views(
     frontend_workspace_view_t& flattened,
     const wormedit::audio::waveform_analysis_result_t* analysis, bool analysis_pending,
-    int window_width, const wormedit::ui::audio_waveform_viewport_request_t* viewport_request = nullptr);
+    int window_width, const wormedit::ui::audio_waveform_viewport_request_t* viewport_request = nullptr,
+    runtime::waveform_analysis_t* waveform_runtime = nullptr, std::optional<asset_id_t> asset = std::nullopt);
 
 // Populate the compose waveform and overview rows. The caller handles waveform offset and
 // beat-fit interaction overlays separately.

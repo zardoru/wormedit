@@ -739,6 +739,9 @@ void set_field_waveform_opacity(std::uint32_t percent) {
     waveform_opacity_percent = percent;
     ++generation;
 }
+auto waveform_sample_color(std::size_t channel) -> nk_color {
+    return channel == 0 ? nk_rgba(114, 222, 239, 190) : nk_rgba(238, 160, 114, 190);
+}
 auto field_waveform_color(nk_color color) -> nk_color {
     return chrome::with_alpha(color, chrome::percent_to_alpha(waveform_opacity_percent, color.a));
 }

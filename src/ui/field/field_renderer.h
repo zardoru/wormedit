@@ -76,6 +76,11 @@ struct envelope_style_t {
     bool joined_channels{};
 };
 enum class envelope_axis_t { vertical, horizontal };
+// One PCM frame of both channels, at its place along the time axis.
+struct sample_row_t {
+    double world_y{};
+    std::array<float, 2> samples{};
+};
 struct envelope_work_t {
     std::size_t retained_rows{}, regenerated_rows{}, raster_vertices{}, composites{};
     std::size_t resident_bytes{}, peak_reserved_bytes{}, cached_stems{}, evictions{}, budget_fallbacks{};
@@ -221,4 +226,9 @@ class renderer_t {
 void draw_envelope_rows(renderer_t& renderer, layer_t layer, std::span<const envelope_row_t> rows,
                         SDL_FRect bounds, double origin, envelope_style_t style,
                         float time_scale = 1, envelope_axis_t axis = envelope_axis_t::vertical);
+// Every waveform view's PCM sample points: each channel as one line through its samples, about
+// the centre of `bounds` and across its whole width (its height on the horizontal axis).
+void draw_sample_rows(renderer_t& renderer, layer_t layer, std::span<const sample_row_t> rows,
+                      SDL_FRect bounds, double origin, std::array<color_t, 2> colors,
+                      float time_scale = 1, envelope_axis_t axis = envelope_axis_t::vertical);
 } // namespace wormedit::ui::field

@@ -320,10 +320,12 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
         wormedit::ui::audio_waveform_viewport_request_t viewport_request{};
         worm_ui_frontend_audio_waveform_viewport_request(&viewport_request);
         // Audio Slices shows the sound it inspects; Metadata shows the song audio.
-        const auto shown = context.waveform_runtime.analysis_of(flattened.view.audio_slices.visible
-            ? context.workspace.audio_slices_asset : context.workspace.transport.audio_asset);
+        const auto shown_asset = flattened.view.audio_slices.visible
+            ? context.workspace.audio_slices_asset : context.workspace.transport.audio_asset;
+        const auto shown = context.waveform_runtime.analysis_of(shown_asset);
         populate_audio_waveform_views(flattened, shown.analysis, shown.pending,
-                                      compose_window_width, &viewport_request);
+                                      compose_window_width, &viewport_request,
+                                      &context.waveform_runtime, shown_asset);
     }
 #endif
     {

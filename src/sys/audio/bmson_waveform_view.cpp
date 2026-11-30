@@ -121,7 +121,7 @@ void build_channel_ring_range_view(const channel_ring_context_t& context, std::i
     }
 }
 auto populate_channel_ring(const channel_ring_context_t& context, bool downscroll,
-                           std::vector<wormedit::ui::compose_waveform_row_view_t>& rows) -> bool {
+                           std::vector<wormedit::ui::waveform_row_view_t>& rows) -> bool {
     if (!std::isfinite(context.scroll) || std::abs(context.scroll) > 1e12 ||
         !std::isfinite(context.height) || context.height <= 0 ||
         context.height > audio::maximum_aligned_waveform_rows - 2) return false;
@@ -631,8 +631,8 @@ void populate_packed_waveforms(const bmson_waveform_projection_context_t& contex
         if ((!ready && band.first < band.second) || (ready && !entry->projection.view.value().rows.empty()))
             view.stem_waveforms.push_back({.stem_key = piece->event.value,
                 .source_lane_id = piece->lane,
-                .rows = ready ? std::span<const ui::compose_waveform_row_view_t>{entry->projection.view.value().rows}
-                              : std::span<const ui::compose_waveform_row_view_t>{}, .pending = !ready,
+                .rows = ready ? std::span<const ui::waveform_row_view_t>{entry->projection.view.value().rows}
+                              : std::span<const ui::waveform_row_view_t>{}, .pending = !ready,
                 .piece_kind = ui::compose_waveform_piece_kind_t::packed_event, .bounded = true,
                 .begin_y_pixels = band.first, .end_y_pixels = band.second});
     }

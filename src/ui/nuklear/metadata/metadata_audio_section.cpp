@@ -58,7 +58,10 @@ void render_audio_waveform(const MetadataPanel& panel) {
         .analysis_pending = metadata.audio_waveform_analysis_pending,
         .waveform_available = metadata.audio_waveform_available,
         .total_frames = metadata.audio_waveform_total_frames,
+        .waveform_begin_frame = metadata.audio_waveform_begin_frame,
+        .waveform_end_frame = metadata.audio_waveform_end_frame,
         .sample_rate = metadata.audio_waveform_sample_rate,
+        .waveform_pixel_width = metadata.audio_waveform_pixel_width,
         .has_chart = metadata.has_chart, .chart_id = metadata.chart_id,
         .document_revision = metadata.document_revision,
         .timing_locked = metadata.timing_locked || metadata.audio_offset_locked,
@@ -74,7 +77,7 @@ void render_audio_waveform(const MetadataPanel& panel) {
         nk_style_push_color(panel.context, &panel.context->style.text.color,
                             wormedit::ui::theme::ui(wormedit::ui::theme::UiColor::text_muted));
     worm_ui_nuklear_render_audio_slices(panel.context, &waveform, panel.action, false,
-                                        panel.window_focused, metadata.audio_waveform_columns);
+                                        panel.window_focused, metadata.audio_waveform_rows);
     if (muted_empty_state) nk_style_pop_color(panel.context);
 }
 

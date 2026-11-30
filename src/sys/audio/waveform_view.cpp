@@ -240,7 +240,7 @@ auto cpu_row_needs_projection(const envelope_projection_ring_t& ring, std::int64
     return row.world_row != world || (row.incomplete && changed);
 }
 auto populate_cpu_envelope(const envelope_projection_context_t& context,
-                            std::vector<wormedit::ui::compose_waveform_row_view_t>& output) -> bool {
+                            std::vector<wormedit::ui::waveform_row_view_t>& output) -> bool {
     const auto& request = context.request;
     if (!std::isfinite(request.viewport_scroll_pixels) || std::abs(request.viewport_scroll_pixels) > 1e12 ||
         !std::isfinite(request.viewport_height_pixels) || request.viewport_height_pixels <= 0 ||
@@ -279,7 +279,7 @@ struct direct_envelope_context_t {
     const audio::waveform_analysis_result_t* detail_analysis;
     const audio::aligned_waveform_style_t* stable_style;
 };
-void populate_direct_envelope(std::vector<wormedit::ui::compose_waveform_row_view_t>& output,
+void populate_direct_envelope(std::vector<wormedit::ui::waveform_row_view_t>& output,
                               const direct_envelope_context_t& context) {
     const auto& [waveform, selected_waveform, timing, request, decoded_blocks, detail_analysis,
                  stable_style] = context;
@@ -322,7 +322,7 @@ void populate_cached_direct_envelope(frontend_workspace_view_t& flattened,
         context.waveform.key, detail ? detail->key : context.waveform.key,
         context.selected_waveform->key};
     const auto& rows = cache.waveform.direct_projection.get_or_build(key,
-        [&context](std::vector<ui::compose_waveform_row_view_t>& rows) {
+        [&context](std::vector<ui::waveform_row_view_t>& rows) {
             rows.clear();
             populate_direct_envelope(rows, context);
         });
@@ -336,7 +336,7 @@ auto envelope_style(const audio::aligned_waveform_style_t* playback,
     return {.sample_points = window->frames_per_pixel < 1,
             .detail_level = window->frames_per_pixel < 256};
 }
-void orient_compose_waveform_rows(std::vector<wormedit::ui::compose_waveform_row_view_t>& rows,
+void orient_compose_waveform_rows(std::vector<wormedit::ui::waveform_row_view_t>& rows,
                                   const wormedit::ui::compose_view_t& view) {
     for (auto& row : rows)
         row.y_pixels = compose_source_y(row.y_pixels, view.viewport_height_pixels, view.downscroll);
@@ -584,10 +584,56 @@ void publish_minimap_note_density(wormedit::ui::compose_view_t& view, compose_sc
 } // namespace
 
 
+namespace {
+// The panned and zoomed window the waveform widget asks for when it shows this sound, else the
+// whole sound across the window.
+auto audio_waveform_viewport(const audio::waveform_t& waveform, int window_width,
+                             asset_id_t selected, const ui::audio_waveform_viewport_request_t* request)
+    -> audio::waveform_viewport_t {
+    const auto available_width = std::max(window_width - 80, 1);
+    const auto pixel_width = std::min(static_cast<std::size_t>(available_width), ui::audio_waveform_column_limit);
+    if (request && request->valid && request->asset_id == selected &&
+        request->total_frames == waveform.total_frames && request->pixel_width > 0 &&
+        request->pixel_width <= ui::audio_waveform_column_limit &&
+        std::isfinite(request->frames_per_pixel) && request->frames_per_pixel > 0)
+        return audio::clamp_waveform_viewport({.total_frames = waveform.total_frames,
+                                               .begin_frame = request->begin_frame,
+                                               .frames_per_pixel = request->frames_per_pixel,
+                                               .pixel_width = request->pixel_width});
+    return audio::fit_waveform_viewport(waveform.total_frames, static_cast<std::uint32_t>(pixel_width));
+}
+
+struct audio_waveform_detail_t {
+    audio::waveform_layers_t layers;
+    std::uint64_t generation{};
+};
+// Asks for the detail layer of the frames in view and reads what the runtime has of it.
+auto audio_waveform_detail(runtime::waveform_analysis_t* runtime, std::optional<asset_id_t> asset,
+                           const audio::waveform_viewport_t& viewport) -> audio_waveform_detail_t {
+    if (!runtime || !asset) return {};
+    runtime->set_panel_detail_demand(runtime::waveform_analysis_t::panel_detail_demand_t{
+        *asset, {viewport.begin_frame, audio::waveform_viewport_end_frame(viewport), viewport.frames_per_pixel}});
+    const auto detail = runtime->stem_detail(*asset);
+    return {{detail.analysis && detail.analysis->waveform ? &*detail.analysis->waveform : nullptr,
+             detail.blocks, detail.style}, detail.generation};
+}
+
+void build_audio_waveform_rows(const audio::waveform_t& waveform, const audio::waveform_layers_t& layers,
+                               const audio::waveform_viewport_t& viewport, std::vector<ui::waveform_row_view_t>& rows) {
+    const auto result = audio::aligned_waveform_view_result_t::from(waveform, layers, viewport);
+    rows.clear();
+    for (const auto& row : result.rows)
+        rows.push_back({.y_pixels = row.y_pixels, .absolute_peak = row.absolute_peak, .rms = row.rms,
+                        .sample_point = row.sample_point, .samples = row.samples});
+}
+} // namespace
+
 void populate_audio_waveform_views(
     frontend_workspace_view_t& flattened,
     const wormedit::audio::waveform_analysis_result_t* analysis, bool analysis_pending,
-    int window_width, const wormedit::ui::audio_waveform_viewport_request_t* viewport_request) {
+    int window_width, const wormedit::ui::audio_waveform_viewport_request_t* viewport_request,
+    runtime::waveform_analysis_t* waveform_runtime, std::optional<asset_id_t> asset) {
+    if (waveform_runtime) waveform_runtime->set_panel_detail_demand(std::nullopt);
     if (!flattened.view.audio_slices.visible && !flattened.view.metadata.visible)
         return;
 
@@ -598,50 +644,32 @@ void populate_audio_waveform_views(
         return;
 
     const auto& waveform = *analysis->waveform;
-    const auto available_width = std::max(window_width - 80, 1);
-    const auto pixel_width =
-        std::min(static_cast<std::size_t>(available_width),
-                 static_cast<std::size_t>(wormedit::ui::audio_waveform_column_limit));
-    auto viewport = wormedit::audio::fit_waveform_viewport(
-        waveform.total_frames, static_cast<std::uint32_t>(pixel_width));
-    if (audio.visible && viewport_request && viewport_request->valid &&
-        viewport_request->asset_id == audio.selected_asset_id &&
-        viewport_request->total_frames == waveform.total_frames &&
-        viewport_request->pixel_width > 0 &&
-        viewport_request->pixel_width <= wormedit::ui::audio_waveform_column_limit &&
-        std::isfinite(viewport_request->frames_per_pixel) &&
-        viewport_request->frames_per_pixel > 0) {
-        viewport = wormedit::audio::clamp_waveform_viewport({
-            .total_frames = waveform.total_frames,
-            .begin_frame = viewport_request->begin_frame,
-            .frames_per_pixel = viewport_request->frames_per_pixel,
-            .pixel_width = viewport_request->pixel_width});
-    }
-    auto& projection = flattened.audio_waveform_projection;
-    if (!projection.refill(waveform, viewport))
-        return;
+    auto& metadata = flattened.view.metadata;
+    const auto viewport = audio_waveform_viewport(waveform, window_width,
+        audio.visible ? audio.selected_asset_id : metadata.audio_waveform_selected_asset_id, viewport_request);
+    if (!wormedit::audio::is_waveform_viewport_valid(viewport)) return;
+    const auto detail = audio_waveform_detail(waveform_runtime, asset, viewport);
+    const auto& rows = flattened.audio_waveform_rows.get_or_build(
+        std::tuple{static_cast<const void*>(&waveform), viewport.begin_frame, viewport.frames_per_pixel,
+                   viewport.pixel_width, detail.generation},
+        std::bind_front(build_audio_waveform_rows, std::cref(waveform), std::cref(detail.layers), std::cref(viewport)));
+    if (rows.empty()) return;
 
-    audio.waveform_columns.resize(projection.columns.size());
-    for (std::size_t i = 0; i < projection.columns.size(); ++i) {
-        const auto& column = projection.columns[i];
-        audio.waveform_columns[i] = {
-            .minimum = {column.minimum[0], column.minimum[1]},
-            .maximum = {column.maximum[0], column.maximum[1]},
-            .absolute_peak = {column.absolute_peak[0], column.absolute_peak[1]},
-            .rms = {column.rms[0], column.rms[1]},
-        };
-    }
+    audio.waveform_rows.assign(rows.begin(), rows.end());
     audio.waveform_available = true;
     audio.total_frames = waveform.total_frames;
     audio.waveform_begin_frame = viewport.begin_frame;
     audio.waveform_end_frame = wormedit::audio::waveform_viewport_end_frame(viewport);
     audio.sample_rate = waveform.sample_rate;
+    audio.waveform_pixel_width = viewport.pixel_width;
 
-    auto& metadata = flattened.view.metadata;
     metadata.audio_waveform_available = true;
+    metadata.audio_waveform_begin_frame = audio.waveform_begin_frame;
+    metadata.audio_waveform_end_frame = audio.waveform_end_frame;
     metadata.audio_waveform_total_frames = waveform.total_frames;
     metadata.audio_waveform_sample_rate = waveform.sample_rate;
-    metadata.audio_waveform_columns.assign(audio.waveform_columns.begin(), audio.waveform_columns.end());
+    metadata.audio_waveform_pixel_width = viewport.pixel_width;
+    metadata.audio_waveform_rows.assign(rows.begin(), rows.end());
 }
 
 auto populate_compose_waveform_projection(

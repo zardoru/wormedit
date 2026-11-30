@@ -8,6 +8,9 @@
 #include "sys/compose/views/compose_waveform_overlays.h"
 #include "sys/metadata/metadata_view.h"
 #include "sys/audio/waveform_view.h"
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+#include "sys/audio/compose_audio_analysis.h"
+#endif
 
 #include <wormedit/audio/playback_rate.h>
 #include <wormedit/core/row_step.h>
@@ -19,6 +22,20 @@
 
 namespace wormedit::sys {
 namespace {
+
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+void populate_compose_audio_analysis_view(const runtime::waveform_analysis_t& runtime,
+                                           ui::compose_view_t& view,
+                                           const audio::display_row_table_t* table,
+                                           ui::compose_audio_analysis_mode_t mode) {
+    view.compose_audio_analysis_pending = runtime.is_compose_audio_analysis_pending() ||
+        view.waveform_analysis_pending;
+    view.compose_audio_analysis_percent = runtime.compose_audio_analysis_percent();
+    const auto* analysis = runtime.compose_audio_analysis();
+    view.compose_audio_analysis_unavailable = !analysis && !view.compose_audio_analysis_pending;
+    if (analysis && table) analysis->populate_view(view, *table, mode, runtime.compose_audio_detail());
+}
+#endif
 
 void build_transport_position_view(frontend_workspace_view_t& flattened,
                                    const application_frame_projection_context_t& context,
@@ -335,6 +352,16 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
         context.waveform_runtime.waveform_asset() == context.workspace.transport.audio_asset
             ? context.waveform_runtime.waveform_analysis().get()
             : nullptr;
+    auto& compose = flattened.view.compose;
+    const auto analysis_mode = context.application_command_state.project.compose_view.audio_analysis_mode;
+    compose.can_select_audio_analysis_mode = compose.selected_audio_asset_id.value != 0;
+    compose.audio_analysis_mode = analysis_mode;
+    compose.audio_onsets_visible = context.application_command_state.project.compose_view.audio_onsets_visible;
+    const bool inspect_audio = flattened.view.compose.visible &&
+        analysis_mode != ui::compose_audio_analysis_mode_t::waveform;
+    context.waveform_runtime.service_compose_audio_analysis(context.workspace.transport.audio_asset,
+        compose_waveform_analysis && compose_waveform_analysis->waveform
+            ? &*compose_waveform_analysis->waveform : nullptr, inspect_audio);
     bool compose_waveform_overview_available = false;
     {
         frame_phase_scope_t compose_waveform(frame_phase_t::workspace_compose_waveform);
@@ -358,6 +385,7 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
         context.waveform_runtime.service_compose_detail(
             context.workspace.transport.audio_asset, detail_window,
             flattened.view.transport_playing, wormedit::to_double(audio::playback_rates[rate_index]));
+        context.waveform_runtime.service_compose_audio_detail(detail_window, inspect_audio);
         compose_waveform_overview_available = populate_compose_waveform_projection(
             flattened, context.compose_scene_cache, compose_waveform_analysis,
             context.waveform_runtime.waveform_job().is_busy(),
@@ -369,6 +397,14 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
             &context.application_command_state.project.bgm.bgm_bar_pan_override,
             &context.application_command_state.project.bgm.bgm_bar_window_capture,
             &context.waveform_runtime);
+        if (inspect_audio)
+            populate_compose_audio_analysis_view(context.waveform_runtime, flattened.view.compose,
+                compose_waveform_overview_available ? &context.compose_scene_cache.waveform.waveform_row_table : nullptr,
+                analysis_mode);
+        if (compose.audio_onsets_visible && compose.visible && compose_waveform_overview_available &&
+            compose_waveform_analysis && compose_waveform_analysis->waveform)
+            populate_compose_onset_view(compose, context.compose_scene_cache.waveform.waveform_row_table,
+                                        *compose_waveform_analysis->waveform);
     }
     {
         frame_phase_scope_t overlays(frame_phase_t::workspace_waveform_overlays);

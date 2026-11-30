@@ -1543,6 +1543,7 @@ static void render_compose_inspector_contents(nk_context* context,
     render_compose_quantize_section(inspector);
     render_compose_transform_section(inspector);
     render_compose_measure_section(inspector);
+    render_compose_audio_view_section(inspector);
 
     render_compose_timing_inspector(inspector);
     render_compose_label_search(inspector);

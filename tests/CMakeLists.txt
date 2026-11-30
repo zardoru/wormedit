@@ -1069,6 +1069,9 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             sys/manual_sound_group_command_tests.cpp
             sys/sound_properties_actions_tests.cpp
             sys/audio_waveform_projection_tests.cpp
+            sys/compose_audio_analysis_tests.cpp
+            ../src/sys/audio/compose_audio_analysis.cpp
+            ../src/sys/audio/compose_spectrogram.cpp
             sys/bmson_projection_cache_tests.cpp
             ../src/sys/compose/actions/compose_sound_actions.cpp
             ../src/sys/commands/application_command_dispatch.cpp
@@ -1101,7 +1104,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             ../src/sys/audio/sdl_preview_output.cpp)
         target_compile_definitions(wormedit_frame_timing_tests PRIVATE WORMEDIT_HAS_AUDIO_DECODER=1
             WORMEDIT_FIXTURE_DIR="${WORMEDIT_TEST_PATH_PREFIX}${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-        target_link_libraries(wormedit_frame_timing_tests PRIVATE wormedit::audio_decoder)
+        target_link_libraries(wormedit_frame_timing_tests PRIVATE wormedit::audio_decoder wormedit::pocketfft)
     endif()
     target_compile_definitions(wormedit_frame_timing_tests PRIVATE
         WORMEDIT_TEST_APPLICATION_COMMAND_DISPATCH_ONLY=1)

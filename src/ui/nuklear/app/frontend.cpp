@@ -44,6 +44,7 @@
 #include "ui/nuklear/compose/compose_snap_grid.h"
 #include "ui/nuklear/resources/sound_import_runtime.h"
 #include "ui/nuklear/compose/compose_bga_panel.h"
+#include "ui/nuklear/compose/compose_spectrogram_texture.h"
 #include "ui/nuklear/compose/compose_input_panel.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/dialog.h"
@@ -792,6 +793,7 @@ static auto initialize_frontend(SDL_Window* window, SDL_Renderer* renderer,
     g_window = window;
     g_renderer = renderer;
     worm_ui_nuklear_bga_set_renderer(renderer);
+    worm_ui_nuklear_spectrogram_set_renderer(renderer);
     g_context = context;
     g_headless = headless;
     g_headless_width = headless ? width : 0;
@@ -860,6 +862,7 @@ void worm_ui_frontend_shutdown(void) {
         SDL_StopTextInput(g_window);
     }
     worm_ui_nuklear_bga_set_renderer(nullptr);
+    worm_ui_nuklear_spectrogram_set_renderer(nullptr);
     worm_ui_nuklear_shutdown_player_preview();
     wormedit::ui::lucide::shutdown();
     nk_sdl_shutdown(g_context);

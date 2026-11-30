@@ -1,4 +1,5 @@
 #include "sys/audio/waveform_analysis_runtime.h"
+#include "sys/audio/compose_audio_analysis.h"
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 
@@ -56,6 +57,7 @@ waveform_analysis_t::waveform_analysis_t(audio::decoded_source_registry_t& sourc
       detail_job_(sources_, decoded_blocks_, waveform_cache_, scheduler_),
       minimap_detail_job_(sources_, coarse_blocks_, waveform_cache_, scheduler_),
       stem_budget_bytes_(stem_budget_bytes) {
+    compose_audio_detail_ = std::make_unique<compose_audio_detail_job_t>();
     for (std::size_t slot = 0; slot < stem_slot_count; ++slot)
         stem_slots_.push_back(std::make_unique<stem_slot_t>(sources_, coarse_blocks_, waveform_cache_, scheduler_));
     for (std::size_t slot = 0; slot < stem_detail_slot_count; ++slot)
@@ -69,6 +71,9 @@ waveform_analysis_t::~waveform_analysis_t() {
 void waveform_analysis_t::shutdown() noexcept {
     if (shutdown_started_) return;
     shutdown_started_ = true;
+    reset_compose_audio_analysis();
+    compose_audio_analysis_scheduler_.shutdown();
+    compose_audio_detail_scheduler_.shutdown();
     cancel_detail_worker();
     waveform_job_.cancel();
     channel_waveform_job_.cancel();

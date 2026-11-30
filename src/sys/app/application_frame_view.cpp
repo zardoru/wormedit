@@ -361,9 +361,12 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
     compose.audio_onsets_visible = context.application_command_state.project.compose_view.audio_onsets_visible;
     const bool inspect_audio = flattened.view.compose.visible &&
         analysis_mode != ui::compose_audio_analysis_mode_t::waveform;
+    const auto* song_waveform = compose_waveform_analysis && compose_waveform_analysis->waveform
+        ? &*compose_waveform_analysis->waveform : nullptr;
     context.waveform_runtime.service_compose_audio_analysis(context.workspace.transport.audio_asset,
-        compose_waveform_analysis && compose_waveform_analysis->waveform
-            ? &*compose_waveform_analysis->waveform : nullptr, inspect_audio);
+        song_waveform, inspect_audio);
+    context.waveform_runtime.service_compose_onsets(context.workspace.transport.audio_asset,
+        song_waveform, flattened.view.compose.visible);
     bool compose_waveform_overview_available = false;
     {
         frame_phase_scope_t compose_waveform(frame_phase_t::workspace_compose_waveform);
@@ -406,7 +409,8 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
         if (compose.audio_onsets_visible && compose.visible && compose_waveform_overview_available &&
             compose_waveform_analysis && compose_waveform_analysis->waveform)
             populate_compose_onset_view(compose, context.compose_scene_cache.waveform.waveform_row_table,
-                                        *compose_waveform_analysis->waveform);
+                                        *compose_waveform_analysis->waveform,
+                                        context.waveform_runtime.compose_onsets().get());
     }
     {
         frame_phase_scope_t overlays(frame_phase_t::workspace_waveform_overlays);

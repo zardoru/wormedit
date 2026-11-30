@@ -976,6 +976,8 @@ if(WORMEDIT_BUILD_APP)
             src/sys/audio/waveform_analysis_runtime.cpp
             src/sys/audio/compose_audio_analysis.cpp
             src/sys/audio/compose_spectrogram.cpp
+            src/sys/audio/compose_onset_analysis.cpp
+            src/sys/audio/stft_power.cpp
             src/sys/audio/sdl_audition_output.cpp
             src/sys/audio/sdl_preview_output.cpp
             src/sys/audio/sdl_scrub_output.cpp

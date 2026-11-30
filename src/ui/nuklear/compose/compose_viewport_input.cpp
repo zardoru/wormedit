@@ -366,18 +366,23 @@ static void cancel_unmatched_view_beat_fit(const ComposeBeatFitInput& input) {
     }
 }
 
+// Ctrl snaps a beat fit's BPM; Ctrl+Alt snaps either fit to the nearest onset.
+static auto is_fit_ctrl_held(const ComposeBeatFitInput& input) -> bool {
+    return (input.pointer_modifiers & SDL_KMOD_CTRL) != 0;
+}
+static auto is_fit_onset_snap_held(const ComposeBeatFitInput& input) -> bool {
+    return is_fit_ctrl_held(input) && (input.pointer_modifiers & SDL_KMOD_ALT) != 0;
+}
+
 static void emit_fit_motion(const ComposeBeatFitInput& input, bool offset, bool release) {
     const auto y = std::clamp(input.pointer_y, 0.0, input.view->viewport_height_pixels);
-    state.waveform_drag.beat_fit_ctrl_held = !offset && (input.pointer_modifiers & SDL_KMOD_CTRL) != 0;
-    state.waveform_drag.beat_fit_onset_snap_held = state.waveform_drag.beat_fit_ctrl_held &&
-                                    (input.pointer_modifiers & SDL_KMOD_ALT) != 0;
-    if (offset)
-        append_compose_input(input.action, release ? WORM_UI_COMPOSE_INPUT_OFFSET_FIT_RELEASE
-                                                  : WORM_UI_COMPOSE_INPUT_OFFSET_FIT_UPDATE, 0.0, y);
-    else
-        append_beat_fit_input(input.action, release ? WORM_UI_COMPOSE_INPUT_BEAT_FIT_RELEASE
-                                                   : WORM_UI_COMPOSE_INPUT_BEAT_FIT_UPDATE,
-                             y, state.waveform_drag.beat_fit_ctrl_held, state.waveform_drag.beat_fit_onset_snap_held);
+    state.waveform_drag.beat_fit_ctrl_held = is_fit_ctrl_held(input);
+    state.waveform_drag.beat_fit_onset_snap_held = is_fit_onset_snap_held(input);
+    const auto kind = offset ? (release ? WORM_UI_COMPOSE_INPUT_OFFSET_FIT_RELEASE : WORM_UI_COMPOSE_INPUT_OFFSET_FIT_UPDATE)
+                             : (release ? WORM_UI_COMPOSE_INPUT_BEAT_FIT_RELEASE : WORM_UI_COMPOSE_INPUT_BEAT_FIT_UPDATE);
+    // An offset fit keeps its BPM, so only the onset snap applies to it.
+    append_beat_fit_input(input.action, kind, y, !offset && state.waveform_drag.beat_fit_ctrl_held,
+                          state.waveform_drag.beat_fit_onset_snap_held);
 }
 
 static void update_active_fit_drag(const ComposeBeatFitInput& input, bool offset) {
@@ -396,10 +401,9 @@ static void update_active_fit_drag(const ComposeBeatFitInput& input, bool offset
         else cancel_beat_fit_drag(input.action);
         return;
     }
-    const auto ctrl = !offset && (input.pointer_modifiers & SDL_KMOD_CTRL) != 0;
-    const auto onset = ctrl && (input.pointer_modifiers & SDL_KMOD_ALT) != 0;
     if (continuation.phase == compose_drag_phase_t::commit || nk_input_is_mouse_moved(&input.context->input) ||
-        ctrl != state.waveform_drag.beat_fit_ctrl_held || onset != state.waveform_drag.beat_fit_onset_snap_held)
+        is_fit_ctrl_held(input) != state.waveform_drag.beat_fit_ctrl_held ||
+        is_fit_onset_snap_held(input) != state.waveform_drag.beat_fit_onset_snap_held)
         emit_fit_motion(input, offset, continuation.phase == compose_drag_phase_t::commit);
     if (continuation.phase == compose_drag_phase_t::commit) {
         state.waveform_drag.beat_fit_drag_active = state.waveform_drag.offset_fit_drag_active = false;

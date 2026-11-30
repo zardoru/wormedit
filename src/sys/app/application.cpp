@@ -4317,6 +4317,8 @@ struct application_t::implementation_t {
             audio_runtime.waveform_runtime.waveform_analysis();
         views.project.compose_scene_cache.timing.fit_waveform_asset =
             audio_runtime.waveform_runtime.waveform_asset();
+        views.project.compose_scene_cache.timing.fit_onsets =
+            audio_runtime.waveform_runtime.compose_onsets();
 #endif
     }
 

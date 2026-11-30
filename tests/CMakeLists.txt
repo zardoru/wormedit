@@ -1070,8 +1070,11 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             sys/sound_properties_actions_tests.cpp
             sys/audio_waveform_projection_tests.cpp
             sys/compose_audio_analysis_tests.cpp
+            sys/compose_onset_analysis_tests.cpp
             ../src/sys/audio/compose_audio_analysis.cpp
             ../src/sys/audio/compose_spectrogram.cpp
+            ../src/sys/audio/compose_onset_analysis.cpp
+            ../src/sys/audio/stft_power.cpp
             sys/bmson_projection_cache_tests.cpp
             ../src/sys/compose/actions/compose_sound_actions.cpp
             ../src/sys/commands/application_command_dispatch.cpp

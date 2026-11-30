@@ -26,6 +26,8 @@
 namespace wormedit::sys {
 struct compose_audio_analysis_t;
 struct compose_audio_detail_job_t;
+struct compose_onset_analysis_t;
+template <class T> struct whole_song_task_t;
 }
 
 namespace wormedit::sys::runtime {
@@ -70,15 +72,15 @@ public:
 
     void service_compose_audio_analysis(std::optional<asset_id_t> asset,
                                         const audio::waveform_t* waveform, bool requested);
-    [[nodiscard]] auto compose_audio_analysis() const noexcept -> const compose_audio_analysis_t* {
-        return compose_audio_analysis_.get();
-    }
-    [[nodiscard]] auto compose_audio_analysis_percent() const noexcept -> unsigned {
-        return compose_audio_analysis_progress_ ? compose_audio_analysis_progress_->load(std::memory_order_relaxed) : 0;
-    }
-    [[nodiscard]] auto is_compose_audio_analysis_pending() const noexcept -> bool {
-        return compose_audio_analysis_task_.has_value();
-    }
+    [[nodiscard]] auto compose_audio_analysis() const noexcept -> const compose_audio_analysis_t*;
+    [[nodiscard]] auto compose_audio_analysis_percent() const noexcept -> unsigned;
+    [[nodiscard]] auto is_compose_audio_analysis_pending() const noexcept -> bool;
+    // The song audio's spectral onsets, found once per song in the background; the beat-fit snap
+    // and the onset marks fall back to the waveform's level rises until they are ready.
+    void service_compose_onsets(std::optional<asset_id_t> asset, const audio::waveform_t* waveform,
+                                bool requested);
+    [[nodiscard]] auto compose_onsets() const noexcept
+        -> const std::shared_ptr<const compose_onset_analysis_t>&;
     // A finer analysis of the frames around `window`, refreshed when the view leaves it or the
     // zoom asks for a different bin width. Runs only once the whole-song analysis exists.
     void service_compose_audio_detail(std::optional<audio::aligned_waveform_window_t> window,
@@ -152,12 +154,10 @@ public:
 private:
     bool shutdown_started_{};
     void reset_compose_audio_analysis();
-    std::optional<audio::decoded_source_binding_t> compose_audio_analysis_binding_;
-    std::shared_ptr<const compose_audio_analysis_t> compose_audio_analysis_;
-    std::shared_ptr<std::atomic<unsigned>> compose_audio_analysis_progress_;
+    std::unique_ptr<whole_song_task_t<compose_audio_analysis_t>> compose_audio_analysis_;
     task_scheduler_t compose_audio_analysis_scheduler_{1, 1, background_scheduler_options()};
-    task_graph_handle_t compose_audio_analysis_worker_;
-    std::optional<task_id_t> compose_audio_analysis_task_;
+    std::unique_ptr<whole_song_task_t<compose_onset_analysis_t>> compose_onsets_;
+    task_scheduler_t compose_onsets_scheduler_{1, 1, background_scheduler_options()};
     void reset_compose_audio_detail();
     void collect_compose_audio_detail();
     task_scheduler_t compose_audio_detail_scheduler_{1, 1, background_scheduler_options()};

@@ -71,6 +71,7 @@ class generator_runtime_t;
 struct frontend_workspace_view_t;
 struct bmson_projection_cache_t;
 namespace compose_input_detail { struct compose_input_context_t; }
+struct compose_onset_analysis_t;
 
 struct compose_bga_move_preview_input_t {
     std::uint64_t project_id{};
@@ -410,6 +411,7 @@ struct compose_scene_cache_t {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         std::shared_ptr<const audio::waveform_analysis_result_t> fit_waveform;
         std::optional<wormedit::asset_id_t> fit_waveform_asset;
+        std::shared_ptr<const compose_onset_analysis_t> fit_onsets;
         compose_onset_snap_t beat_fit_onsets;
         std::optional<audio::waveform_key_t> beat_fit_onset_source;
 #endif

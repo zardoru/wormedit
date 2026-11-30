@@ -75,10 +75,13 @@ struct compose_audio_analysis_t {
     std::vector<compose_audio_analysis_bin_t> bins;
 };
 
+struct compose_onset_analysis_t;
+
 // Marks the screen rows holding an onset of the song's visible frames, found the way beat-fit
-// snapping finds them, so the marks are the snap targets. Cut-axis displays get none.
+// snapping finds them (`spectral` once it is ready), so the marks are the snap targets.
+// Cut-axis displays get none.
 void populate_compose_onset_view(ui::compose_view_t& view, const audio::display_row_table_t& table,
-                                 const audio::waveform_t& waveform);
+                                 const audio::waveform_t& waveform, const compose_onset_analysis_t* spectral);
 
 // The detail pass around the viewport: its latest result, the range of the latest pass (kept
 // after a failure, so it is retried only once the view moves on), and the pass running now.

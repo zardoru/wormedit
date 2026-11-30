@@ -1,5 +1,6 @@
 #include <wormedit/core/rational.h>
 #include "sys/compose/input/compose_input_internal.h"
+#include "sys/audio/compose_onset_analysis.h"
 namespace wormedit::sys::compose_input_detail {
 namespace {
 auto waveform_source_fraction(const compose_scene_cache_t& cache, double fraction) -> double {
@@ -58,12 +59,13 @@ void capture_fit_onsets(compose_scene_cache_t& cache,
     const auto last = fit_visible_source_frame(*cache.timing.marker_timing_index, state, waveform, true);
     if (!first || !last || *first >= *last)
         return;
-    cache.timing.beat_fit_onsets = capture_compose_onsets(waveform, *first, *last);
+    cache.timing.beat_fit_onsets = capture_compose_onsets(waveform, *first, *last, cache.timing.fit_onsets.get());
 #endif
 }
 
+// The onset nearest `frame` while Ctrl+Alt is held, from the onsets captured when the fit began.
 auto fit_onset_target(compose_scene_cache_t& cache, const wormedit::ui::compose_input_action_t& input,
-                      std::uint64_t frame) -> std::uint64_t {
+                      std::uint64_t frame, std::uint32_t sample_rate) -> std::uint64_t {
     cache.timing.beat_fit_onset_snapped = false;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (!input.beat_fit_onset_snap_held)
@@ -75,7 +77,7 @@ auto fit_onset_target(compose_scene_cache_t& cache, const wormedit::ui::compose_
          cache.timing.fit_waveform->waveform->key != *cache.timing.beat_fit_onset_source))
         return frame;
     if (const auto onset =
-            nearest_compose_onset(cache.timing.beat_fit_onsets, frame, cache.timing.beat_fit_drag->payload.sample_rate)) {
+            nearest_compose_onset(cache.timing.beat_fit_onsets, frame, sample_rate)) {
         cache.timing.beat_fit_onset_snapped = true;
         return *onset;
     }
@@ -176,10 +178,11 @@ auto dispatch_compose_offset_fit_input(const wormedit::ui::compose_input_action_
     }
     const auto& drag = *cache.timing.offset_fit_drag;
     cache.timing.offset_fit_drag->target_y_pixels = input.y_pixels;
-    const auto target = sample_frame_at_chart_y(
+    auto target = sample_frame_at_chart_y(
         drag.timing, context.state.viewport_scroll_pixels,
         context.state.pixels_per_standard_measure, context.input_source_y(input.y_pixels),
         context.state.viewport_height_pixels, drag.beat.payload.sample_rate);
+    if (target) target = fit_onset_target(cache, input, *target, drag.beat.payload.sample_rate);
     if (!target || *target >= cache.waveform.waveform_overview_total_frames) {
         if (input.kind == WORM_UI_COMPOSE_INPUT_OFFSET_FIT_RELEASE) {
             cache.timing.offset_fit_drag.reset();
@@ -326,7 +329,8 @@ auto revise_compose_beat_fit(const wormedit::ui::compose_input_action_t& input,
         return compose_input_family_result_t::from(
             "Beat target is outside the source audio range.");
     }
-    const auto target_frame = fit_onset_target(scene_cache, input, *frame);
+    const auto target_frame = fit_onset_target(scene_cache, input, *frame,
+                                               scene_cache.timing.beat_fit_drag->payload.sample_rate);
     const auto updated = revise_beat_fit_proposal(input, history, *scene_cache.timing.beat_fit_drag,
                                                   target_frame, application_state.project.timing_recipe.timing_locked);
     if (updated.ok() && updated.value &&

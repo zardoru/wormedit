@@ -1,6 +1,8 @@
 #include "sys/audio/compose_audio_analysis.h"
 #include "sys/audio/waveform_analysis_runtime.h"
 #include "sys/audio/compose_spectrogram.h"
+#include "sys/audio/compose_onset_analysis.h"
+#include "sys/audio/whole_song_task.h"
 
 #include "sys/compose/compose_onset_snap.h"
 #include "sys/compose/compose_scroll_geometry.h"
@@ -374,7 +376,7 @@ auto visible_rows(const ui::compose_view_t& view, const audio::display_row_table
 } // namespace
 
 void populate_compose_onset_view(ui::compose_view_t& view, const audio::display_row_table_t& table,
-                                 const audio::waveform_t& waveform) {
+                                 const audio::waveform_t& waveform, const compose_onset_analysis_t* spectral) {
     if (table.cut_frames || waveform.sample_rate == 0 || waveform.total_frames == 0) return;
     const auto rows = visible_rows(view, table);
     if (rows.empty()) return;
@@ -387,7 +389,7 @@ void populate_compose_onset_view(ui::compose_view_t& view, const audio::display_
     }
     const auto begin = static_cast<std::uint64_t>(std::clamp(std::floor(first * rate), 0.0, total));
     const auto end = static_cast<std::uint64_t>(std::clamp(std::ceil(last * rate), 0.0, total));
-    const auto onsets = capture_compose_onsets(waveform, begin, end).frames;
+    const auto onsets = capture_compose_onsets(waveform, begin, end, spectral).frames;
     for (const auto& row : rows) {
         const auto at = std::ranges::lower_bound(onsets, static_cast<std::uint64_t>(std::max(0.0, std::ceil(row.begin_seconds * rate))));
         if (at != onsets.end() && static_cast<double>(*at) < row.end_seconds * rate)
@@ -395,50 +397,39 @@ void populate_compose_onset_view(ui::compose_view_t& view, const audio::display_
     }
 }
 
+auto runtime::waveform_analysis_t::compose_audio_analysis() const noexcept -> const compose_audio_analysis_t* {
+    return compose_audio_analysis_->result.get();
+}
+
+auto runtime::waveform_analysis_t::compose_audio_analysis_percent() const noexcept -> unsigned {
+    return compose_audio_analysis_->percent();
+}
+
+auto runtime::waveform_analysis_t::is_compose_audio_analysis_pending() const noexcept -> bool {
+    return compose_audio_analysis_->task.has_value();
+}
+
+auto runtime::waveform_analysis_t::compose_onsets() const noexcept
+    -> const std::shared_ptr<const compose_onset_analysis_t>& {
+    return compose_onsets_->result;
+}
+
 void runtime::waveform_analysis_t::reset_compose_audio_analysis() {
     reset_compose_audio_detail();
-    if (compose_audio_analysis_worker_) compose_audio_analysis_worker_.cancel();
-    compose_audio_analysis_worker_ = {};
-    compose_audio_analysis_task_.reset();
-    compose_audio_analysis_binding_.reset();
-    compose_audio_analysis_.reset();
-    compose_audio_analysis_progress_.reset();
+    compose_audio_analysis_->reset();
 }
 
 void runtime::waveform_analysis_t::service_compose_audio_analysis(std::optional<asset_id_t> asset,
                                                          const audio::waveform_t* waveform,
                                                          bool requested) {
-    if (compose_audio_analysis_binding_ &&
-        (!waveform || asset != compose_audio_analysis_binding_->asset ||
-         waveform->key.source != compose_audio_analysis_binding_->source))
-        reset_compose_audio_analysis();
-    if (!waveform || !asset) return;
-    if (compose_audio_analysis_task_) {
-        const auto result = compose_audio_analysis_worker_.outcome(*compose_audio_analysis_task_);
-        if (result) {
-            compose_audio_analysis_ = task_value_cast<compose_audio_analysis_t>(*result);
-            compose_audio_analysis_worker_ = {};
-            compose_audio_analysis_task_.reset();
-        }
-        return;
-    }
-    if (!requested || compose_audio_analysis_binding_) return;
-    const auto binding = sources_.binding(*asset);
-    if (!binding || binding->source != waveform->key.source) return;
+    const auto previous = compose_audio_analysis_->binding;
+    compose_audio_analysis_->service(sources_, compose_audio_analysis_scheduler_, asset, waveform, requested);
+    if (previous && compose_audio_analysis_->binding != previous) reset_compose_audio_detail();
+}
 
-    auto progress = std::make_shared<std::atomic<unsigned>>(0);
-    task_graph_t graph{1};
-    const auto task = graph.create_task({}, [&sources = sources_, binding = *binding, progress](
-        std::span<const task_outcome_t>, std::stop_token stop) {
-        return task_value_t::from(compose_audio_analysis_t::from(sources, binding, stop, progress.get()));
-    });
-    if (!task) return;
-    auto submitted = compose_audio_analysis_scheduler_.begin(std::move(graph));
-    if (!submitted) return;
-    compose_audio_analysis_worker_ = std::move(submitted.value());
-    compose_audio_analysis_task_ = *task;
-    compose_audio_analysis_binding_ = binding;
-    compose_audio_analysis_progress_ = std::move(progress);
+void runtime::waveform_analysis_t::service_compose_onsets(std::optional<asset_id_t> asset,
+                                                         const audio::waveform_t* waveform, bool requested) {
+    compose_onsets_->service(sources_, compose_onsets_scheduler_, asset, waveform, requested);
 }
 
 namespace {
@@ -497,10 +488,11 @@ void runtime::waveform_analysis_t::service_compose_audio_detail(
     auto& job = *compose_audio_detail_;
     // One pass at a time: a pass that falls behind scrolling finishes, then the next one starts
     // from where the view is by then.
-    if (!requested || !window || !compose_audio_analysis_ || !compose_audio_analysis_binding_ || job.task)
+    const auto& song = *compose_audio_analysis_;
+    if (!requested || !window || !song.result || !song.binding || job.task)
         return;
-    const auto& binding = *compose_audio_analysis_binding_;
-    const auto wanted = detail_range(*window, binding.output_frame_count, compose_audio_analysis_->frames_per_bin);
+    const auto& binding = *song.binding;
+    const auto wanted = detail_range(*window, binding.output_frame_count, song.result->frames_per_bin);
     if (!wanted || (job.range && is_detail_current(*job.range, *wanted, *window, binding.output_frame_count)))
         return;
     task_graph_t graph{1};

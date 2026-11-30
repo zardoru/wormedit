@@ -12,6 +12,8 @@
 
 namespace wormedit::sys {
 
+class stft_power_t;
+
 // One spectrogram column: each log-spaced band's level as a compose_spectrum_level_t code.
 using compose_spectrum_t = std::array<std::uint8_t, ui::compose_spectrum_band_count>;
 
@@ -46,11 +48,9 @@ public:
 
 private:
     struct band_t;
-    struct resolution_t;
-    void transform(resolution_t& resolution);
     void compute(column_t& column);
 
-    std::vector<std::unique_ptr<resolution_t>> resolutions_;
+    std::vector<std::unique_ptr<stft_power_t>> resolutions_;
     std::vector<band_t> bands_;
     std::array<std::vector<float>, 2> history_;
     std::size_t write_{};

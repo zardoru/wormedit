@@ -126,6 +126,13 @@ public:
         -> const std::shared_ptr<const audio::waveform_analysis_result_t>& {
         return channel_waveform_analysis_;
     }
+    // The transport's or the selected sound's (BMSON channel in Compose, Audio Slices sound) analysis
+    // of `asset`, and whether it is still running; empty for any other asset.
+    struct waveform_slot_view_t {
+        const audio::waveform_analysis_result_t* analysis{};
+        bool pending{};
+    };
+    [[nodiscard]] auto analysis_of(std::optional<asset_id_t> asset) const -> waveform_slot_view_t;
     // The finished analysis of a BMSON stem asset other than the selected channel's, if any.
     [[nodiscard]] auto stem_waveform_analysis(asset_id_t asset) const
         -> std::shared_ptr<const audio::waveform_analysis_result_t>;

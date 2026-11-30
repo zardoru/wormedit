@@ -141,7 +141,7 @@ void render_audio_asset_catalog(struct nk_context* context, const wormedit::ui::
 void update_offset_pointer_drag(struct nk_context* context, const wormedit::ui::audio_slices_view_t& view,
                                 wormedit::ui::audio_ui_window_t& action, struct nk_rect bounds) {
     if (context->current->flags & NK_WINDOW_NO_INPUT) return;
-    const bool can_drag_offset = view.has_chart && !view.timing_locked;
+    const bool can_drag_offset = view.has_chart && !view.timing_locked && view.selected_asset_is_song;
     const auto& left_button = context->input.mouse.buttons[NK_BUTTON_LEFT];
     const bool left_released = nk_input_is_mouse_released(&context->input, NK_BUTTON_LEFT);
     if (audio.offset_drag_active) {
@@ -226,7 +226,7 @@ int worm_ui_nuklear_audio_slices_view_valid(const wormedit::ui::audio_slices_vie
                                       view->sample_rate == 0 || !view->has_selected_asset)) ||
         (view->has_chart && (view->chart_id.value == 0 || view->offset_denominator == 0)) ||
         (view->offset_drag_active &&
-         (!view->has_chart || !view->waveform_available || view->timing_locked ||
+         (!view->has_chart || !view->waveform_available || view->timing_locked || !view->selected_asset_is_song ||
           view->proposed_offset_denominator == 0))) {
         return 0;
     }
@@ -337,6 +337,36 @@ void render_slicer_cuts(nk_command_buffer* canvas, struct nk_rect bounds,
     }
 }
 
+// The offset preview while dragging, otherwise the navigation hint and what a drag would do.
+void render_waveform_status(struct nk_context* context, const wormedit::ui::audio_slices_view_t& view,
+                            std::int64_t displayed_delta, bool embedded) {
+    if (audio.offset_drag_active || view.offset_drag_active) {
+        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+        nk_labelf(context, NK_TEXT_LEFT, "Offset preview: %lld frames (%+.6f s)",
+                  static_cast<long long>(displayed_delta),
+                  static_cast<double>(displayed_delta) / view.sample_rate);
+        if (view.offset_drag_active) {
+            nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+            nk_labelf(context, NK_TEXT_LEFT, "Proposed beat-zero offset: %lld/%llu s",
+                      static_cast<long long>(view.proposed_offset_numerator),
+                      static_cast<unsigned long long>(view.proposed_offset_denominator));
+        }
+    } else if (view.timing_locked) {
+        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+        nk_label(context, waveform_navigation_hint(embedded), NK_TEXT_LEFT);
+        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+        nk_label(context, "Timing locked", NK_TEXT_LEFT);
+    } else if (view.has_chart && view.selected_asset_is_song) {
+        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+        nk_label(context, waveform_navigation_hint(embedded), NK_TEXT_LEFT);
+        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+        nk_label(context, "Shift-drag: align", NK_TEXT_LEFT);
+    } else {
+        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+        nk_label(context, waveform_navigation_hint(embedded), NK_TEXT_LEFT);
+    }
+}
+
 void render_waveform_column(struct nk_context* context, const wormedit::ui::audio_slices_view_t* view,
                             wormedit::ui::audio_ui_window_t* action, bool embedded,
                             std::span<const wormedit::ui::audio_waveform_column_view_t> columns) {
@@ -423,31 +453,7 @@ void render_waveform_column(struct nk_context* context, const wormedit::ui::audi
     nk_push_scissor(canvas, parent_clip);
     render_slicer_controls(context, *view, *action, embedded);
 
-    if (audio.offset_drag_active || view->offset_drag_active) {
-        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-        nk_labelf(context, NK_TEXT_LEFT, "Offset preview: %lld frames (%+.6f s)",
-                  static_cast<long long>(displayed_delta),
-                  static_cast<double>(displayed_delta) / view->sample_rate);
-        if (view->offset_drag_active) {
-            nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-            nk_labelf(context, NK_TEXT_LEFT, "Proposed beat-zero offset: %lld/%llu s",
-                      static_cast<long long>(view->proposed_offset_numerator),
-                      static_cast<unsigned long long>(view->proposed_offset_denominator));
-        }
-    } else if (view->timing_locked) {
-        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-        nk_label(context, waveform_navigation_hint(embedded), NK_TEXT_LEFT);
-        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-        nk_label(context, "Timing locked", NK_TEXT_LEFT);
-    } else if (view->has_chart) {
-        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-        nk_label(context, waveform_navigation_hint(embedded), NK_TEXT_LEFT);
-        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-        nk_label(context, "Shift-drag: align", NK_TEXT_LEFT);
-    } else {
-        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-        nk_label(context, waveform_navigation_hint(embedded), NK_TEXT_LEFT);
-    }
+    render_waveform_status(context, *view, displayed_delta, embedded);
 }
 
 auto sound_usage_kind_name(wormedit::sound_usage_kind_t kind) -> const char* {

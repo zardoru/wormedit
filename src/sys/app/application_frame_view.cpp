@@ -319,8 +319,10 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
         frame_phase_scope_t audio_waveforms(frame_phase_t::workspace_audio_waveforms);
         wormedit::ui::audio_waveform_viewport_request_t viewport_request{};
         worm_ui_frontend_audio_waveform_viewport_request(&viewport_request);
-        populate_audio_waveform_views(flattened, context.waveform_runtime.waveform_analysis().get(),
-                                      context.waveform_runtime.waveform_job().is_busy(),
+        // Audio Slices shows the sound it inspects; Metadata shows the song audio.
+        const auto shown = context.waveform_runtime.analysis_of(flattened.view.audio_slices.visible
+            ? context.workspace.audio_slices_asset : context.workspace.transport.audio_asset);
+        populate_audio_waveform_views(flattened, shown.analysis, shown.pending,
                                       compose_window_width, &viewport_request);
     }
 #endif

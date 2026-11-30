@@ -762,7 +762,7 @@ auto dispatch_sound_resource_selection(const wormedit::ui::workspace_action_t& a
     const auto applied = wormedit::apply_workspace_action(
         workspace, history.document,
         wormedit::workspace_select_asset_action_t{.asset = asset,
-                                                  .slot = wormedit::workspace_asset_slot_t::audio});
+                                                  .slot = wormedit::workspace_asset_slot_t::audio_slices});
     return post_workspace_selection_feedback(notifications, applied,
         "Audio asset selected; waveform analysis scheduled.", "Audio asset selection rejected.");
 }

@@ -1046,8 +1046,9 @@ void populate_audio_slices_tab(const workspace_projection_context_t& projection,
     populate_sound_rows(projection);
     populate_sound_usage(projection);
     audio.asset_ids.assign(tab.audio_assets.begin(), tab.audio_assets.end());
-    audio.has_selected_asset = tab.transport.audio_asset.has_value();
-    audio.selected_asset_id = tab.transport.audio_asset.value_or(asset_id_t{});
+    audio.has_selected_asset = tab.selected_asset.has_value();
+    audio.selected_asset_id = tab.selected_asset.value_or(asset_id_t{});
+    audio.selected_asset_is_song = tab.selected_asset && tab.selected_asset == tab.transport.audio_asset;
     append_workspace_count(projection, "Audio assets: ", tab.audio_assets.size());
     append_workspace_count(projection, "Clips: ", tab.clip_count);
     append_workspace_count(projection, "Selected chart sound channels: ", tab.sound_channel_count);

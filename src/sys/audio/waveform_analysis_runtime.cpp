@@ -381,7 +381,9 @@ auto waveform_analysis_t::selected_channel_asset(
     const editor_interaction_state_t* compose_interaction_state) const
     -> std::optional<asset_id_t> {
     std::optional<asset_id_t> selected_channel_waveform_asset;
-    if (workspace.active_tab == workspace_tab_t::compose && workspace.selected_chart &&
+    if (workspace.active_tab == workspace_tab_t::audio_slices)
+        selected_channel_waveform_asset = workspace.audio_slices_asset;
+    else if (workspace.active_tab == workspace_tab_t::compose && workspace.selected_chart &&
         compose_interaction_state &&
         compose_interaction_state->chart == *workspace.selected_chart &&
         compose_interaction_state->selected_objects.size() == 1 &&
@@ -416,14 +418,22 @@ void waveform_analysis_t::service_channel_waveform(
         channel_waveform_analysis_.reset();
         request_selected_waveform(selected_channel_waveform_asset, channel_waveform_job_,
             channel_waveform_job_asset_, attempted_channel_asset_,
-            "Channel waveform analysis could not start.");
+            "Sound waveform analysis could not start.");
     }
     if (const auto completed = channel_waveform_job_.poll(); completed) {
         const auto asset = *completed ? completed->value().identity : completed->error().identity;
         if (channel_waveform_job_asset_ != asset) return;
         if (*completed && completed->value().payload) channel_waveform_analysis_ = completed->value().payload;
-        report_waveform_completion(*completed, "Selected BMSON channel waveform could not be analyzed.");
+        report_waveform_completion(*completed, "The selected sound's waveform could not be analyzed.");
     }
+}
+
+auto waveform_analysis_t::analysis_of(std::optional<asset_id_t> asset) const -> waveform_slot_view_t {
+    if (!asset) return {};
+    if (asset == waveform_job_asset_) return {waveform_analysis_.get(), waveform_job_.is_busy()};
+    if (asset == channel_waveform_job_asset_)
+        return {channel_waveform_analysis_.get(), channel_waveform_job_.is_busy()};
+    return {};
 }
 
 auto waveform_analysis_t::stem_waveform_analysis(asset_id_t asset) const

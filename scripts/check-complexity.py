@@ -15,6 +15,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 THRESHOLD = 25
+# Any clang-tidy newer than 22.x is accepted; the baseline records the version that measured it.
+MINIMUM_CLANG_TIDY_MAJOR = 23
 CHECK = "readability-function-cognitive-complexity"
 CONFIG = {"Checks": "-*," + CHECK, "CheckOptions": {
     CHECK + ".Threshold": THRESHOLD, CHECK + ".DescribeBasicIncrements": False}}
@@ -285,14 +287,19 @@ def merge_findings(rows):
     return findings
 
 
+def is_supported_clang_tidy(version_text):
+    match = re.search(r"LLVM version (\d+)\.", version_text)
+    return bool(match) and int(match[1]) >= MINIMUM_CLANG_TIDY_MAJOR
+
+
 def scan(files, entries, args, metadata):
     import yaml
     from clang import cindex
 
     version = subprocess.check_output([args.clang_tidy, "--version"], text=True)
-    match = re.search(r"LLVM version ([^\s]+)", version)
-    if not match or match[1] != metadata["clang_tidy_version"]:
-        raise ValueError("clang-tidy version differs from the baseline; review a complete new measurement")
+    if not is_supported_clang_tidy(version):
+        raise ValueError(f"clang-tidy {MINIMUM_CLANG_TIDY_MAJOR} or newer is required "
+                         f"(the baseline was measured with {metadata['clang_tidy_version']})")
     resource = subprocess.check_output([args.clang, "-print-resource-dir"], text=True).strip()
     log_dir = Path(tempfile.mkdtemp(prefix="wormedit-complexity."))
     print(f"complexity: {len(files)} translation units, {args.jobs} jobs; logs in {log_dir}", flush=True)

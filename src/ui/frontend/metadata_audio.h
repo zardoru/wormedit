@@ -280,6 +280,8 @@ struct audio_slices_view_t {
     std::vector<asset_id_t> asset_ids;
     bool has_selected_asset;
     asset_id_t selected_asset_id;
+    // The beat-zero offset aligns the song audio, so only its waveform can be dragged to align.
+    bool selected_asset_is_song{true};
     bool analysis_pending;
     bool waveform_available;
     uint64_t total_frames;

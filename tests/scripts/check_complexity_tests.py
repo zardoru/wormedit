@@ -97,6 +97,14 @@ class ComplexityTests(unittest.TestCase):
             with self.subTest(metadata=metadata), self.assertRaises(ValueError):
                 self.read_rows([], metadata)
 
+    def test_clang_tidy_newer_than_22_is_accepted(self):
+        for version, accepted in (("23.1.4", True), ("23.1.5", True), ("24.0.0", True),
+                                  ("22.1.8", False), ("9.0.1", False)):
+            with self.subTest(version=version):
+                text = f"LLVM (http://llvm.org/):\n  LLVM version {version}\n"
+                self.assertEqual(check.is_supported_clang_tidy(text), accepted)
+        self.assertFalse(check.is_supported_clang_tidy("unrelated output"))
+
     def test_missing_explicit_source_does_not_pass_as_a_deleted_file(self):
         with tempfile.TemporaryDirectory() as directory:
             build = Path(directory)

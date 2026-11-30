@@ -2608,13 +2608,15 @@ static void render_status_bar(const wormedit::ui::workspace_view_t* view,
     if (layout.show_details) render_elided_status_label(status.details(), NK_TEXT_RIGHT, g_context->style.text.color);
 }
 
-static auto workspace_content_flags(bool compose_visible, bool form_screen) -> nk_flags {
+// Compose and Audio Slices size themselves to the viewport and never scroll. The group is shared
+// with the scrolling tabs (Metadata, Project), so they must not inherit its scroll offset.
+static auto workspace_content_flags(bool fixed_viewport, bool form_screen) -> nk_flags {
     if (form_screen) return 0;
-    return compose_visible ? NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR : NK_WINDOW_BORDER;
+    return fixed_viewport ? NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR : NK_WINDOW_BORDER;
 }
 
-static void prepare_workspace_content_scroll(nk_context* context, bool compose_visible) {
-    if (compose_visible) nk_group_set_scroll(context, "workspace-content", 0, 0);
+static void prepare_workspace_content_scroll(nk_context* context, bool fixed_viewport) {
+    if (fixed_viewport) nk_group_set_scroll(context, "workspace-content", 0, 0);
 }
 
 struct WorkspaceRenderContext {
@@ -2937,7 +2939,9 @@ static void render_workspace_content(wormedit::ui::workspace_view_t& view,
         !options_owns_content_input(view) && !project_modal_active(view) &&
         !project_dialog_active() && !g_notification_modal && !g_menu_popup_open;
     if (!metadata_interactive) worm_ui_nuklear_cancel_metadata_tag_drag();
-    prepare_workspace_content_scroll(g_context, view.compose.visible);
+    const bool fixed_viewport = view.compose.visible ||
+        (view.audio_slices.visible && !view.setup.visible && !view.metadata.visible);
+    prepare_workspace_content_scroll(g_context, fixed_viewport);
     // Project and Metadata share the form column and its margins.
     const bool padded = view.metadata.visible || view.setup.visible;
     if (padded) {
@@ -2946,7 +2950,7 @@ static void render_workspace_content(wormedit::ui::workspace_view_t& view,
                            nk_vec2(margin, wormedit::ui::layout::vertical_margin));
     }
     const bool open = nk_group_begin(g_context, "workspace-content",
-                                     workspace_content_flags(view.compose.visible, padded)) != 0;
+                                     workspace_content_flags(fixed_viewport, padded)) != 0;
     if (padded) nk_style_pop_vec2(g_context);
     if (!open) return;
     retire_sound_picker(view, action);

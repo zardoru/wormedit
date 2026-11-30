@@ -149,7 +149,8 @@ struct compose_channel_projection_data_t {
     std::vector<wormedit::ui::compose_stem_cut_view_t> cuts;
 };
 struct compose_channel_projection_t {
-    wormedit::keyed_cache_t<std::tuple<double, double, double, std::uint64_t>, compose_channel_projection_data_t> view;
+    // Keyed on scroll, height, zoom, detail generation and scroll direction.
+    wormedit::keyed_cache_t<std::tuple<double, double, double, std::uint64_t, bool>, compose_channel_projection_data_t> view;
     envelope_projection_ring_t ring;
     void invalidate(bool clear_rows) {
         view.invalidate([clear_rows](auto& data) { if (clear_rows) data.rows.clear(); });

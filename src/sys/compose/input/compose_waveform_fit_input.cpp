@@ -98,7 +98,8 @@ auto dispatch_compose_beat_fit_input(
         auto source_input = input;
         source_input.y_pixels =
             compose_source_y(input.y_pixels, state.viewport_height_pixels,
-                             input_chart && compose_field_downscroll(*input_chart));
+                             input_chart && compose_field_downscroll(
+                                 *input_chart, application_state.preferences.editor_preferences));
         return revise_compose_beat_fit(source_input, history, workspace, state, application_state,
                                        scene_cache);
     }

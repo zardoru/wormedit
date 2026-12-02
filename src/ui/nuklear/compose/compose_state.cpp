@@ -770,6 +770,8 @@ void worm_ui_nuklear_pinch_input(worm_ui_nuklear_pinch_gesture_t& gesture,
         // The consumer fell behind (a stalled frame loop): every update shares the gesture anchor,
         // so folding into the last pending one keeps the total scale instead of losing the gesture.
         auto& last = gesture.pending[gesture.count - 1];
+        // A new gesture began before the queue drained: its anchor differs, so it cannot fold.
+        if (last.mouse_x != gesture.mouse_x || last.mouse_y != gesture.mouse_y) { gesture = {}; return; }
         const auto merged = last.factor * factor;
         if (!std::isfinite(merged) || merged <= 0.0) { gesture = {}; return; }
         last.factor = merged;

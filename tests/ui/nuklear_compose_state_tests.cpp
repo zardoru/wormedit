@@ -1110,6 +1110,13 @@ TEST_CASE("Pinch invalid ratios and context changes cancel retained input; overf
     worm_ui_nuklear_pinch_input(gesture, phase::update, 1e200, 0, 0, 7, 9);
     worm_ui_nuklear_pinch_input(gesture, phase::update, 1e200, 0, 0, 7, 9);
     expect_inline(!gesture.active && gesture.count == 0);
+    // A second pinch that begins while the queue is still full has another anchor: it is not folded.
+    worm_ui_nuklear_pinch_input(gesture, phase::begin, 0, 10, 20, 7, 9);
+    for (std::size_t i = 0; i < gesture.pending.size(); ++i)
+        worm_ui_nuklear_pinch_input(gesture, phase::update, 1.1, 0, 0, 7, 9);
+    worm_ui_nuklear_pinch_input(gesture, phase::begin, 0, 210, 290, 7, 9);
+    worm_ui_nuklear_pinch_input(gesture, phase::update, 1.1, 0, 0, 7, 9);
+    expect_inline(!gesture.active && gesture.count == 0);
     worm_ui_nuklear_pinch_input(gesture, phase::begin, 0, 10, 20, 7, 9);
     worm_ui_nuklear_pinch_input(gesture, phase::update, 1.1, 0, 0, 7, 9);
     worm_ui_nuklear_pinch_input(gesture, phase::cancel, 0, 0, 0, 7, 9);

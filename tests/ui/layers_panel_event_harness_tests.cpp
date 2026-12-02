@@ -290,6 +290,7 @@ TEST_CASE("Shift-click resolves a range whose anchor has scrolled out of the loa
     check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{4});
     f.view().semantic_layer_range_anchor = layer_id_t{4};
     f.view().semantic_layer_range_target = layer_id_t{9};
+    f.view().semantic_layer_range_revision = f.view().document_revision;
     f.view().semantic_layer_range_ids = {layer_id_t{4}, layer_id_t{5}, layer_id_t{7}, layer_id_t{9}};
     (void)f.harness.frame();
     check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{4, 5, 7, 9});
@@ -313,4 +314,32 @@ TEST_CASE("Unlink small layers refuses a threshold above the object cap in previ
     for (const auto& frame : f.click("Unlink"))
         check_layers(frame.get().compose.kind != WORM_UI_COMPOSE_ACTION_UNLINK_SMALL_SEMANTIC_LAYERS);
     check_layers(f.state().layer_editor.unlink_dialog_open);
+}
+
+TEST_CASE("A Shift-click range answered before an edit is not reused after a layer reorder",
+          "[frontend-state][event-harness][layers-panel]") {
+    layers_fixture_t f;
+    f.view().document_revision = 5;
+    f.state().layer_editor.multi_selected_layers = {4};
+    f.state().layer_editor.multi_selection_anchor = 4;
+    (void)f.click("Beta", SDL_KMOD_SHIFT);
+    (void)f.harness.frame();
+    f.view().semantic_layer_range_anchor = layer_id_t{4};
+    f.view().semantic_layer_range_target = layer_id_t{9};
+    f.view().semantic_layer_range_revision = 5;
+    f.view().semantic_layer_range_ids = {layer_id_t{4}, layer_id_t{5}, layer_id_t{7}, layer_id_t{9}};
+    (void)f.harness.frame();
+    check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{4, 5, 7, 9});
+    // Layer 5 moves out of the range; the answer still names both endpoints but is now stale.
+    f.view().document_revision = 6;
+    f.state().layer_editor.multi_selection_anchor = 4;
+    (void)f.click("Beta", SDL_KMOD_SHIFT);
+    const auto requested = f.harness.frame();
+    check_layers(requested.get().compose.kind == WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER_RANGE);
+    check_layers(f.state().layer_editor.pending_range_anchor == 4);
+    check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{4, 5, 7, 9});
+    f.view().semantic_layer_range_revision = 6;
+    f.view().semantic_layer_range_ids = {layer_id_t{4}, layer_id_t{7}, layer_id_t{9}};
+    (void)f.harness.frame();
+    check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{4, 7, 9});
 }

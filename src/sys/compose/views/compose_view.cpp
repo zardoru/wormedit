@@ -870,6 +870,7 @@ bool populate_semantic_layer_palette(
         application_state.project.semantic_layer.semantic_layer_unlink_threshold = 0;
         application_state.project.semantic_layer.semantic_layer_range_anchor = {};
         application_state.project.semantic_layer.semantic_layer_range_target = {};
+        application_state.project.semantic_layer.semantic_layer_range_revision = 0;
         application_state.project.semantic_layer.semantic_layer_range_ids.clear();
     }
     view.semantic_layer_assist_available = application_state.metronome_settings().available &&
@@ -900,6 +901,7 @@ bool populate_semantic_layer_palette(
     view.semantic_layer_filter = application_state.project.semantic_layer.semantic_layer_name_filter;
     view.semantic_layer_range_anchor = application_state.project.semantic_layer.semantic_layer_range_anchor;
     view.semantic_layer_range_target = application_state.project.semantic_layer.semantic_layer_range_target;
+    view.semantic_layer_range_revision = application_state.project.semantic_layer.semantic_layer_range_revision;
     view.semantic_layer_range_ids = application_state.project.semantic_layer.semantic_layer_range_ids;
     populate_unlink_preview(flattened, chart, history.document.revision, application_state);
     const auto target = std::ranges::find(chart.semantic_layers,

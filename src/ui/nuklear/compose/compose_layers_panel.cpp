@@ -704,8 +704,10 @@ void sync_pending_range(const LayersPanel& panel) {
     auto& editor = panel.state->layer_editor;
     if (editor.pending_range_anchor == 0 || !panel.view->scene_available) return;
     const auto& view = *panel.view;
+    // An answer only counts for the revision it was computed at: any edit may have moved layers.
     if (view.semantic_layer_range_anchor.value != editor.pending_range_anchor ||
-        view.semantic_layer_range_target.value != editor.pending_range_target) {
+        view.semantic_layer_range_target.value != editor.pending_range_target ||
+        view.semantic_layer_range_revision != view.document_revision) {
         if (raise(panel, WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER_RANGE)) {
             panel.compose->layer.range_anchor = wormedit::layer_id_t{editor.pending_range_anchor};
             panel.compose->layer.range_target = wormedit::layer_id_t{editor.pending_range_target};

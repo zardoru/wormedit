@@ -1899,6 +1899,7 @@ struct select_semantic_layer_range_action_t {
                                            context.environment.document.workspace);
         layers.semantic_layer_range_anchor = request.range_anchor;
         layers.semantic_layer_range_target = request.range_target;
+        layers.semantic_layer_range_revision = context.environment.document.history.document.revision;
         layers.semantic_layer_range_ids = chart
             ? wormedit::semantic_layer_filtered_range(*chart, layers.semantic_layer_name_filter,
                                                       request.range_anchor, request.range_target)

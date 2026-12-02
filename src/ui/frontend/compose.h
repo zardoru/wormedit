@@ -1328,6 +1328,8 @@ struct compose_view_t {
     // filtered list (empty when an end is missing or filtered out).
     wormedit::layer_id_t semantic_layer_range_anchor;
     wormedit::layer_id_t semantic_layer_range_target;
+    // Document revision the answer was computed at; an older answer is stale after any edit.
+    uint64_t semantic_layer_range_revision{};
     std::vector<wormedit::layer_id_t> semantic_layer_range_ids;
     std::vector<wormedit::ui::compose_semantic_layer_view_t> note_menu_layers;
     size_t note_menu_layer_first_row{};

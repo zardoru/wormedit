@@ -748,6 +748,7 @@ bool initialize_compose_view_state(
     view.semantic_layer_unlink_locked_skipped = 0;
     view.semantic_layer_unlink_threshold_limit = 0;
     view.semantic_layer_range_anchor = view.semantic_layer_range_target = {};
+    view.semantic_layer_range_revision = 0;
     view.semantic_layer_range_ids.clear();
     view.note_menu_layers.clear();
 

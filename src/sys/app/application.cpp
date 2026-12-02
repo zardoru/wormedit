@@ -4513,6 +4513,7 @@ struct application_t::implementation_t {
         if (update_service) {
             update_service->refresh(preferences.program_preferences.preferences);
             update_service->fill_view(flattened.view.updates);
+            flattened.view.options.update_check_available = update_service->is_available();
         }
         flattened.view.project_loaded = session.project_identity.session_loaded;
         flattened.view.project_has_native_path = session.project_identity.native_project_loaded;

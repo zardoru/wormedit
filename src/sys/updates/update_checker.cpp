@@ -48,6 +48,9 @@ auto update_checker_t::start(bool manual, std::int64_t now_unix_seconds) -> bool
         if (!manual && !is_update_check_due(read_last_check(options_.state_path), now_unix_seconds)) return false;
         status_.phase = update_status_t::phase_t::checking;
     }
+    // An automatic attempt counts against the daily limit even when it fails, so a server that is down
+    // or a bad manifest is not asked again on every launch. Manual checks leave the limit alone.
+    if (!manual) write_last_check(options_.state_path, now_unix_seconds);
     join(); // The previous worker has finished publishing; this only releases its thread.
     worker_ = std::jthread{[this, manual, now_unix_seconds](std::stop_token stop) {
         run(manual, now_unix_seconds, stop);
@@ -66,7 +69,6 @@ void update_checker_t::run(bool manual, std::int64_t now_unix_seconds, std::stop
         result.phase = update_status_t::phase_t::failed;
         result.error = entry.error();
     } else {
-        write_last_check(options_.state_path, now_unix_seconds);
         const auto decision = evaluate_update(options_.current_version, *entry);
         result.phase = decision == update_decision_t::available ? update_status_t::phase_t::available
                                                                  : update_status_t::phase_t::up_to_date;

@@ -1,5 +1,7 @@
 #include "sys/updates/update_service.h"
 
+#include <wormedit/core/first_run.h>
+
 #include <array>
 #include <span>
 

@@ -1,7 +1,6 @@
 #include "core/text_util.h"
 #include "sys/preferences/options_runtime.h"
 #include "sys/commands/shortcut_rows.h"
-#include "sys/updates/manifest_fetch.h"
 #include <wormedit/core/lane_profiles.h>
 #include <wormedit/audio/playback_rate.h>
 #include <algorithm>
@@ -398,7 +397,6 @@ void wormedit::ui::options_view_t::refill(sys::options_runtime_t& r) {
         .invert_scroll_wheel = p.editor.invert_scroll_wheel,
         .scrub_audio_on_scroll = p.editor.scrub_audio_on_scroll,
         .check_updates_on_startup = p.updates.check_on_startup,
-        .update_check_available = has_libcurl_fetch(),
         .confirm_unsaved_close = p.general.confirm_unsaved_close, .keep_pitch = p.audio.keep_pitch,
         .frame_timing_overlay = p.display.frame_timing_overlay,
         .snap_colored_grid = p.display.snap_colored_grid,

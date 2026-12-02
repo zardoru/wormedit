@@ -28,7 +28,9 @@ async function main() {
   try {
     browser = await chromium.launch({executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
       headless: true, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
-    page = await browser.newPage({viewport: {width: 1320, height: 900}, acceptDownloads: true});
+    // The canvas fills the window, and this test clicks fixed canvas coordinates (centered dialogs move with
+    // its size), so the viewport is the 1296x708 canvas those coordinates were recorded on.
+    page = await browser.newPage({viewport: {width: 1296, height: 708}, acceptDownloads: true});
     await page.addInitScript(() => {
       window.__wormeditAudio = {callbacks: 0, nonzero: 0, peak: 0, contexts: []};
       const NativeContext = window.AudioContext || window.webkitAudioContext;
@@ -80,6 +82,11 @@ async function main() {
       await page.mouse.click(bounds.x + x, bounds.y + y, {delay: 70});
       await page.waitForTimeout(200);
     }
+    // The first-start notice is modal; Enter takes its primary "Got it" button.
+    await canvas.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    await page.screenshot({path: '/tmp/wormedit-browser-after-notice.png'});
     await click(640, 200);
     await page.screenshot({path: '/tmp/wormedit-browser-wizard.png'});
     await click(943, 512);
@@ -106,7 +113,7 @@ async function main() {
     }
     const countNotes = document => document.charts.flatMap(chart => chart.measures).flatMap(measure => measure.notes).length;
     await page.keyboard.press('Alt+2');
-    await click(490, 581);
+    await click(490, 568);
     await click(538, 534);
     const drawn = await save(true);
     console.log('NOTES AFTER DRAW:', countNotes(drawn.document));
@@ -123,10 +130,10 @@ async function main() {
     console.log('PASS: creation, drawing, native ZIP save, undo, redo');
     await click(320, 55);
     await page.screenshot({path: '/tmp/wormedit-browser-metadata.png'});
-    await click(500, 168);
+    await click(500, 231);
     await page.keyboard.press('Control+a');
     await page.keyboard.type('Browser edited', {delay: 25});
-    await click(1180, 256);
+    await click(1197, 343);
     const titled = await save(false);
     assert.equal(titled.document.metadata.title, 'Browser edited');
     console.log('PASS: real metadata text input and Apply');
@@ -205,7 +212,11 @@ async function main() {
     assert.ok(exported.files[path.posix.join(path.posix.dirname(exportedChart), exportedAudio)]);
     console.log('PASS: native export target creation, actual osu!mania chart export with media');
     const workspaceDownload = page.waitForEvent('download');
-    await page.locator('#download-workspace').click();
+    // File > Download workspace files. The menu rows are 24 px apart by 4 px of spacing; the row sits
+    // after Options and a separator. If the menu layout changes, adjust from the screenshot below.
+    await click(60, 18);
+    await page.screenshot({path: '/tmp/wormedit-browser-file-menu.png'});
+    await click(110, 291);
     const workspace = await workspaceDownload;
     assert.equal(await workspace.failure(), null);
     const workspaceFiles = unzipSync(await fs.readFile(await workspace.path()));

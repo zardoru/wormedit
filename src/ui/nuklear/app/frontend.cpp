@@ -113,8 +113,12 @@ class RenderSubphaseScope {
 
 using wormedit::ui::lucide::Glyph;
 static bool g_menu_popup_open{};
-enum class HelpDialog { none, about, shortcuts };
+enum class HelpDialog { none, about, shortcuts, browser_workspace };
 static HelpDialog g_help_dialog{};
+#ifdef __EMSCRIPTEN__
+// "Do not show again" on the browser workspace notice; written to the browser when it closes.
+static bool g_browser_notice_remember{};
+#endif
 static wormedit::ui::chrome::Dialog g_about_dialog;
 static bool g_menu_popup_release_pending{};
 
@@ -742,6 +746,11 @@ static auto initialize_frontend(SDL_Window* window, SDL_Renderer* renderer,
     g_menu_popup_release_pending = false;
     g_help_dialog = HelpDialog::none;
     g_about_dialog = {};
+#ifdef __EMSCRIPTEN__
+    // The browser editor has no header explaining that its workspace is temporary.
+    if (!headless && !wormedit::platform::browser_workspace_notice_dismissed())
+        g_help_dialog = HelpDialog::browser_workspace;
+#endif
 
     static struct nk_user_font test_font{
         .userdata = nk_handle_ptr(nullptr),
@@ -2059,6 +2068,13 @@ static void apply_workspace_menu_action(MenuAction chosen,
     case MenuAction::manual: open_user_manual(); break;
 #ifdef __EMSCRIPTEN__
     case MenuAction::download_native: wormedit::platform::show_browser_native_downloads(); break;
+    case MenuAction::download_workspace: wormedit::platform::download_browser_workspace(); break;
+    case MenuAction::relink_sounds: wormedit::platform::show_browser_asset_relinker(); break;
+    case MenuAction::browser_workspace_info:
+        g_help_dialog = HelpDialog::browser_workspace;
+        g_browser_notice_remember = false;
+        g_about_dialog = {};
+        break;
 #endif
     case MenuAction::open: start_project_file_dialog(WORM_UI_WORKSPACE_ACTION_OPEN_FILE); break;
     case MenuAction::save_as: start_project_file_dialog(WORM_UI_WORKSPACE_ACTION_SAVE_PROJECT); break;
@@ -2194,6 +2210,10 @@ static void render_menu_titles(wormedit::ui::workspace_action_t& action) {
     }
 }
 
+#ifdef __EMSCRIPTEN__
+static constexpr float browser_native_download_width = 176.0f;
+#endif
+
 static void render_title_bar(const wormedit::ui::workspace_view_t* view,
                              wormedit::ui::workspace_action_t* action) {
     const bool menu_was_open = g_menu_popup_open;
@@ -2209,6 +2229,9 @@ static void render_title_bar(const wormedit::ui::workspace_view_t* view,
     for (const auto width : wormedit::ui::workspace_menu_title_widths)
         nk_layout_row_template_push_static(g_context, width);
     nk_layout_row_template_push_dynamic(g_context);
+#ifdef __EMSCRIPTEN__
+    nk_layout_row_template_push_static(g_context, browser_native_download_width);
+#endif
     if (custom_controls) wormedit::ui::chrome::IconButton::layout_columns(g_context, 3);
     nk_layout_row_template_end(g_context);
     struct nk_rect app_icon{};
@@ -2217,6 +2240,13 @@ static void render_title_bar(const wormedit::ui::workspace_view_t* view,
             wormedit::ui::chrome::color(wormedit::ui::chrome::UiColor::text_muted));
     render_menu_titles(*action);
     render_title_label(*view);
+#ifdef __EMSCRIPTEN__
+    // Where a native window keeps its controls, the browser build offers the native app.
+    if (wormedit::ui::chrome::Button{"Download native version", wormedit::ui::chrome::ButtonKind::primary,
+                                     "Get the desktop editor: faster, with real files and folders"}
+            .render(g_context))
+        wormedit::platform::show_browser_native_downloads();
+#endif
     if (custom_controls) {
         if (wormedit::ui::chrome::IconButton{Glyph::minus, "Minimize window"}.render(g_context))
             SDL_MinimizeWindow(g_window);
@@ -3312,9 +3342,47 @@ static void render_shortcut_sheet(const wormedit::ui::workspace_view_t& view) {
         "Draw: press/release for a tap; move the cursor while held for a hold.", chrome::color(chrome::UiColor::text));
 }
 
+#ifdef __EMSCRIPTEN__
+static void render_browser_workspace_notice() {
+    namespace chrome = wormedit::ui::chrome;
+    const auto* title = "Browser workspace";
+    if (chrome::dialog_begin(g_about_dialog, g_context, title, title, {.width = 520.0f})) {
+        const auto text = chrome::color(chrome::UiColor::text);
+        const auto muted = chrome::color(chrome::UiColor::text_muted);
+        chrome::dialog_text(g_about_dialog, g_context,
+            "Your files live in this browser tab only. Reloading or closing the tab discards the session.", text);
+        chrome::dialog_text(g_about_dialog, g_context,
+            "File > Save project downloads your edits as a ZIP. File > Download workspace files "
+            "downloads everything the editor has staged, including exports.", muted);
+        chrome::dialog_text(g_about_dialog, g_context,
+            "File > Relink missing sounds finds audio files for a project that opened without them.", muted);
+        nk_layout_row_dynamic(g_context, wormedit::ui::metrics::control_default, 1);
+        if (chrome::Checkbox{"Do not show this again", g_browser_notice_remember ? chrome::CheckState::on
+                                                                                  : chrome::CheckState::off}
+                .render(g_context))
+            g_browser_notice_remember = !g_browser_notice_remember;
+        chrome::dialog_footer_begin(g_about_dialog, g_context, 2, false, 168.0f);
+        chrome::dialog_button(g_about_dialog, g_context, "Download workspace", chrome::DialogButtonRole::secondary);
+        chrome::dialog_button(g_about_dialog, g_context, "Got it", chrome::DialogButtonRole::primary);
+    }
+    const auto result = chrome::dialog_end(g_about_dialog, g_context);
+    if (result == chrome::DialogResult::secondary) wormedit::platform::download_browser_workspace();
+    if (result == chrome::DialogResult::primary || result == chrome::DialogResult::cancel) {
+        if (g_browser_notice_remember) wormedit::platform::dismiss_browser_workspace_notice();
+        g_help_dialog = HelpDialog::none;
+    }
+}
+#endif
+
 static void render_about(const wormedit::ui::workspace_view_t& view) {
     if (g_help_dialog == HelpDialog::none) return;
     namespace chrome = wormedit::ui::chrome;
+#ifdef __EMSCRIPTEN__
+    if (g_help_dialog == HelpDialog::browser_workspace) {
+        render_browser_workspace_notice();
+        return;
+    }
+#endif
     const bool shortcuts = g_help_dialog == HelpDialog::shortcuts;
     const auto* title = shortcuts ? "Shortcut cheat sheet" : "About WormEdit";
     if (chrome::dialog_begin(g_about_dialog, g_context, title, title, {.width = 560.0f})) {

@@ -59,7 +59,7 @@ function installWormeditBrowserAssets(module) {
   }
 
   function render() {
-    summary.textContent = snapshot.sounds.length ? `Assets · ${snapshot.sounds.length} missing sounds` : 'Assets';
+    summary.textContent = snapshot.sounds.length ? `Relink sounds · ${snapshot.sounds.length} missing` : 'Relink sounds';
     rows.replaceChildren();
     choices.clear();
     snapshot.sounds.forEach(({id, path}) => {
@@ -93,7 +93,8 @@ function installWormeditBrowserAssets(module) {
     module.ccall('wormedit_browser_watch_assets', null, ['number'], [Number(panel.open || submitting)]);
   }
 
-  panel.addEventListener('toggle', watch);
+  panel.addEventListener('close', () => { watch(); module.canvas.focus(); });
+  document.getElementById('asset-close').addEventListener('click', () => panel.close());
 
   folder.addEventListener('change', () => {
     const selected = [...folder.files].filter(file => audioExtension.test(file.name));
@@ -132,6 +133,10 @@ function installWormeditBrowserAssets(module) {
   });
 
   module.browserAssets = {
+    show() {
+      if (!panel.open) panel.showModal();
+      watch();
+    },
     update(payload) {
       const updated = JSON.parse(payload);
       const changed = snapshot.session !== updated.session;

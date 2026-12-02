@@ -1087,7 +1087,7 @@ TEST_CASE("Pinch ratios preserve begin anchor and end-frame updates", "[frontend
     expect_inline(gesture.count == 0);
 }
 
-TEST_CASE("Pinch invalid ratios context changes and overflow cancel retained input", "[frontend][pinch]") {
+TEST_CASE("Pinch invalid ratios and context changes cancel retained input; overflow folds into the last update", "[frontend][pinch]") {
     using phase = worm_ui_nuklear_pinch_phase_t;
     const auto invalid = GENERATE(0.0, -1.0, std::numeric_limits<double>::infinity(),
         std::numeric_limits<double>::quiet_NaN());
@@ -1102,7 +1102,13 @@ TEST_CASE("Pinch invalid ratios context changes and overflow cancel retained inp
     for (std::size_t i = 0; i < gesture.pending.size(); ++i)
         worm_ui_nuklear_pinch_input(gesture, phase::update, 1.1, 0, 0, 7, 9);
     expect_inline(gesture.count == gesture.pending.size());
+    // A consumer that fell behind keeps the gesture: the overflow folds into the last update.
     worm_ui_nuklear_pinch_input(gesture, phase::update, 1.1, 0, 0, 7, 9);
+    expect_inline(gesture.active && gesture.count == gesture.pending.size());
+    expect_inline(std::abs(gesture.pending.back().factor - 1.21) < 1e-12);
+    expect_inline(gesture.pending.back().mouse_x == 10 && gesture.pending.back().mouse_y == 20);
+    worm_ui_nuklear_pinch_input(gesture, phase::update, 1e200, 0, 0, 7, 9);
+    worm_ui_nuklear_pinch_input(gesture, phase::update, 1e200, 0, 0, 7, 9);
     expect_inline(!gesture.active && gesture.count == 0);
     worm_ui_nuklear_pinch_input(gesture, phase::begin, 0, 10, 20, 7, 9);
     worm_ui_nuklear_pinch_input(gesture, phase::update, 1.1, 0, 0, 7, 9);

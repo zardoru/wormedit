@@ -765,8 +765,16 @@ void worm_ui_nuklear_pinch_input(worm_ui_nuklear_pinch_gesture_t& gesture,
     }
     if (!gesture.active) return;
     if (!std::isfinite(factor) || factor <= 0.0 ||
-        gesture.project_id != project_id || gesture.chart_id != chart_id ||
-        gesture.count == gesture.pending.size()) { gesture = {}; return; }
+        gesture.project_id != project_id || gesture.chart_id != chart_id) { gesture = {}; return; }
+    if (gesture.count == gesture.pending.size()) {
+        // The consumer fell behind (a stalled frame loop): every update shares the gesture anchor,
+        // so folding into the last pending one keeps the total scale instead of losing the gesture.
+        auto& last = gesture.pending[gesture.count - 1];
+        const auto merged = last.factor * factor;
+        if (!std::isfinite(merged) || merged <= 0.0) { gesture = {}; return; }
+        last.factor = merged;
+        return;
+    }
     gesture.pending[gesture.count++] = {factor, gesture.mouse_x, gesture.mouse_y};
 }
 

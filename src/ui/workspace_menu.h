@@ -14,6 +14,7 @@ enum class workspace_menu_action_t {
     new_chart, timing_lock, insert_bpm, insert_sv, play_stop, play_pause, play_start, stop, metronome,
     sounds, layers, about, shortcuts, export_output_group, playback_audition, manual, download_native,
     download_workspace, relink_sounds, browser_workspace_info,
+    check_updates, download_update,
     recent_first = 1000, recent_last = 1099
 };
 

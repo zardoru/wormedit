@@ -1,5 +1,6 @@
 #include <wormedit/audio/aligned_waveform.h>
 #include <wormedit/audio/channel_waveform.h>
+#include <wormedit/audio/waveform_viewport.h>
 #include <wormedit/formats/bmson.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -1036,6 +1037,20 @@ void check_display_column(const std::optional<wormedit::audio::waveform_column_t
     CHECK(column->rms[0] == rms);
 }
 }
+TEST_CASE("waveform range zoom resolves peaks inside the displayed interval",
+          "[unit][audio][waveform][aligned][range]") {
+    using namespace wormedit::audio;
+    const auto waveform = numeric_display_pyramid();
+    const auto whole = waveform_overview_view_result_t::from(waveform, 0.0, 1.0, 1);
+    const auto zoomed = waveform_overview_view_result_t::from(waveform, 0.25, 0.75, 1);
+    REQUIRE(!whole.status.has_failure());
+    REQUIRE(!zoomed.status.has_failure());
+    REQUIRE(whole.rows.size() == 1);
+    REQUIRE(zoomed.rows.size() == 1);
+    CHECK(whole.rows.front().absolute_peak == 1.0f);
+    CHECK(zoomed.rows.front().absolute_peak == 0.4f);
+}
+
 TEST_CASE("channel_waveform display RMS uses matching pyramid bins and refines clipped edges",
           "[audio][waveform][channel][display][T440]") {
     const auto waveform = numeric_display_pyramid();
@@ -1062,8 +1077,7 @@ TEST_CASE("layered waveform span reads the detail analysis only when the style a
     CHECK(fine->source_level == 32);
     CHECK(fine->column.absolute_peak == plain->column.absolute_peak);
     const auto direct = wormedit::audio::sample_display_waveform_span(overview, 0, 1024, sampled);
-    REQUIRE(direct);
-    CHECK(plain->column.absolute_peak == direct->absolute_peak);
+    CHECK(plain->column.absolute_peak == direct.value().absolute_peak);
 }
 
 TEST_CASE("song overview clamps a viewport that extends past the audio end",
@@ -1129,4 +1143,61 @@ auto aligned_waveform_expected_error_keeps_selected_bin_size() -> bool {
 TEST_CASE("aligned waveform expected capacity errors retain chosen detail bins",
           "[unit][audio][waveform][aligned][result]") {
     CHECK(aligned_waveform_expected_error_keeps_selected_bin_size());
+}
+
+namespace {
+struct plain_axis_pcm_fixture_t {
+    wormedit::audio::waveform_t waveform = performance_pyramid_waveform(4096);
+    std::vector<float> pcm = std::vector<float>(wormedit::audio::maximum_read_frames * wormedit::audio::output_channel_count);
+    wormedit::audio::decoded_block_cache_t cache;
+    wormedit::audio::waveform_viewport_t viewport{.total_frames = 4096, .begin_frame = 100,
+                                                  .frames_per_pixel = 0.5, .pixel_width = 8};
+    wormedit::audio::waveform_layers_t layers{.blocks = &cache, .style = {.sample_points = true, .detail_level = true}};
+    plain_axis_pcm_fixture_t() {
+        for (std::size_t index = 0; index < pcm.size(); ++index) pcm[index] = static_cast<float>(index % 200) / 400.0f;
+        static_cast<void>(cache.store({waveform.key.source, 0}, wormedit::audio::maximum_read_frames, pcm));
+    }
+    // Frames 100-103, two pixels each, as points at their centres.
+    [[nodiscard]] auto expected_samples() const -> std::vector<wormedit::audio::aligned_waveform_row_t> {
+        std::vector<wormedit::audio::aligned_waveform_row_t> rows;
+        for (std::size_t index = 0; index < 4; ++index) {
+            const auto at = (100 + index) * wormedit::audio::output_channel_count;
+            rows.push_back({.y_pixels = 1.0 + 2.0 * static_cast<double>(index), .sample_point = true,
+                            .samples = {pcm[at], pcm[at + 1]}});
+        }
+        return rows;
+    }
+};
+} // namespace
+
+TEST_CASE("plain-axis waveform rows keep each pixel's loudest RMS, as the Compose field does",
+          "[audio][waveform][display][layers][plain-axis]") {
+    using namespace wormedit::audio;
+    const auto result = aligned_waveform_view_result_t::from(numeric_display_pyramid(), {}, fit_waveform_viewport(1024, 2));
+    REQUIRE(!result.status.has_failure());
+    CHECK(result.overview_spans == 2);
+    // Bins of RMS .1 and .3 under the first pixel: the louder one, not their mean.
+    const std::vector<aligned_waveform_row_t> expected{
+        {.y_pixels = 0.5, .absolute_peak = {.2f, .2f}, .rms = {.3f, .3f}},
+        {.y_pixels = 1.5, .absolute_peak = {1.f, 1.f}, .rms = {.8f, .8f}}};
+    CHECK(result.rows == expected);
+}
+
+TEST_CASE("plain-axis waveform rows draw cached PCM as sample points past one frame per pixel",
+          "[audio][waveform][display][layers][plain-axis]") {
+    const plain_axis_pcm_fixture_t fixture;
+    const auto samples = wormedit::audio::aligned_waveform_view_result_t::from(fixture.waveform, fixture.layers, fixture.viewport);
+    REQUIRE(!samples.status.has_failure());
+    CHECK(samples.rows == fixture.expected_samples());
+}
+
+TEST_CASE("plain-axis waveform rows fall back to the envelope without PCM",
+          "[audio][waveform][display][layers][plain-axis]") {
+    using namespace wormedit::audio;
+    plain_axis_pcm_fixture_t fixture;
+    fixture.cache.clear();
+    const auto envelope = aligned_waveform_view_result_t::from(fixture.waveform, fixture.layers, fixture.viewport);
+    REQUIRE(envelope.rows.size() == 8);
+    CHECK(envelope.rows.front() == aligned_waveform_row_t{.y_pixels = 0.5, .absolute_peak = {.25f, .25f}, .rms = {.125f, .125f}});
+    CHECK(aligned_waveform_view_result_t::from(fixture.waveform, fixture.layers, fit_waveform_viewport(1000, 8)).status.has_failure());
 }

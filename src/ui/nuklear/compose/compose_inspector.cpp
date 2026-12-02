@@ -908,6 +908,86 @@ void render_quantize_action_row(const ComposeInspectorContext& inspector) {
                             view->quantize_selected_preset_index);
 }
 
+namespace {
+using audio_analysis_mode_t = wormedit::ui::compose_audio_analysis_mode_t;
+constexpr std::array<const char*, 2> audio_display_labels{"Waveform", "Spectrum"};
+constexpr std::array<const char*, 2> audio_display_tips{
+    "The song's amplitude over time, filtered to the band below.",
+    "The song's spectrogram: 30 Hz on the left to 16 kHz on the right, colours scaled to the song."};
+constexpr std::array<audio_analysis_mode_t, 4> audio_band_modes{
+    audio_analysis_mode_t::waveform, audio_analysis_mode_t::lows, audio_analysis_mode_t::mids,
+    audio_analysis_mode_t::highs};
+constexpr std::array<const char*, 4> audio_band_labels{"Full", "Low", "Mid", "High"};
+constexpr std::array<const char*, 4> audio_band_tips{
+    "Every frequency, as played.", "40-250 Hz: kick drums and bass.",
+    "250 Hz-2.5 kHz: vocals, snares and most instruments.", "2.5-16 kHz: hi-hats, cymbals and attacks."};
+
+// A labeled row of segments whose hovered segment explains itself.
+auto audio_view_segments(nk_context* context, const char* label, std::span<const char* const> labels,
+                         std::span<const char* const> tips, int selected, bool enabled) -> int {
+    nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+    nk_label(context, label, NK_TEXT_LEFT);
+    nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
+    const auto count = static_cast<int>(labels.size());
+    const auto hovered = wormedit::ui::chrome::segment_at(nk_widget_bounds(context), count,
+                                                          context->input.mouse.pos.x);
+    return wormedit::ui::chrome::Segmented{.labels = labels.data(), .count = count, .selected = selected,
+        .tooltip = hovered >= 0 ? tips[static_cast<std::size_t>(hovered)] : nullptr,
+        .enabled = enabled}.render(context);
+}
+
+void queue_audio_view_input(const ComposeInspectorContext& inspector, WormUiComposeInputKind kind,
+                            audio_analysis_mode_t mode, bool flag) {
+    auto& inputs = inspector.action->input.compose_inputs;
+    if (inputs.size() >= wormedit::ui::compose_input_admission_limit) return;
+    auto& input = inputs.emplace_back();
+    input.kind = kind;
+    input.audio_analysis_mode = mode;
+    input.overview_primary = flag;
+}
+
+void render_audio_view_status(nk_context* context, const wormedit::ui::compose_view_t& view) {
+    if (!view.compose_audio_analysis_pending && !view.compose_audio_analysis_unavailable) return;
+    nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+    if (view.compose_audio_analysis_pending)
+        nk_labelf_colored(context, NK_TEXT_LEFT, wormedit::ui::chrome::text_faint(), "Analyzing song audio · %u%%",
+                          view.compose_audio_analysis_percent);
+    else
+        nk_label_colored(context, "This audio can't be analyzed.", NK_TEXT_LEFT,
+                         wormedit::ui::chrome::text_faint());
+}
+} // namespace
+
+// How the song lane draws the music: the waveform (whole or one band) or its spectrum.
+void render_compose_audio_view_section(const ComposeInspectorContext& inspector) {
+    const auto& view = *inspector.view;
+    auto* context = inspector.context;
+    if (!view.can_select_audio_analysis_mode) return;
+    if (!wormedit::ui::chrome::section_push(context, NK_TREE_TAB, "Audio view", NK_MINIMIZED, true)) return;
+    const auto mode = view.audio_analysis_mode;
+    const auto spectrum = mode == audio_analysis_mode_t::spectrum;
+    const auto display = audio_view_segments(context, "Display", audio_display_labels, audio_display_tips,
+                                             spectrum ? 1 : 0, true);
+    quantize_setting_spacing(context);
+    const auto band_at = std::ranges::find(audio_band_modes, mode);
+    const auto band = band_at == audio_band_modes.end() ? 0 : static_cast<int>(band_at - audio_band_modes.begin());
+    const auto chosen_band = audio_view_segments(context, "Frequency band", audio_band_labels, audio_band_tips,
+                                                 band, !spectrum);
+    quantize_setting_spacing(context);
+    nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
+    const auto onsets = wormedit::ui::chrome::Checkbox{"Show onsets",
+        view.audio_onsets_visible ? wormedit::ui::chrome::CheckState::on : wormedit::ui::chrome::CheckState::off,
+        "Mark where the song's level jumps: the points Ctrl+Alt snaps a beat fit to."}.render(context);
+    render_audio_view_status(context, view);
+    wormedit::ui::chrome::section_pop(context);
+    if (onsets) queue_audio_view_input(inspector, WORM_UI_COMPOSE_INPUT_SET_AUDIO_ONSETS_VISIBLE,
+                                       view.audio_analysis_mode, !view.audio_onsets_visible);
+    const auto wanted = display == 1 ? audio_analysis_mode_t::spectrum
+                                     : audio_band_modes[static_cast<std::size_t>(chosen_band)];
+    if (wanted != mode)
+        queue_audio_view_input(inspector, WORM_UI_COMPOSE_INPUT_SET_AUDIO_ANALYSIS_MODE, wanted, false);
+}
+
 void render_compose_quantize_section(const ComposeInspectorContext& inspector) {
     const auto* view = inspector.view;
     auto* context = inspector.context;

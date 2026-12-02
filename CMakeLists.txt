@@ -413,6 +413,12 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
     target_compile_definitions(wormedit-convert PRIVATE WORMEDIT_HAS_AUDIO_DECODER=1)
 endif()
 
+# Vendored header-only FFT for the Compose spectrogram (third_party/pocketfft/README.md).
+add_library(wormedit_pocketfft INTERFACE)
+add_library(wormedit::pocketfft ALIAS wormedit_pocketfft)
+target_include_directories(wormedit_pocketfft SYSTEM INTERFACE "${CMAKE_SOURCE_DIR}/third_party/pocketfft")
+target_compile_definitions(wormedit_pocketfft INTERFACE POCKETFFT_NO_MULTITHREADING)
+
 if(WORMEDIT_ENABLE_IMAGE_DECODER OR WORMEDIT_ENABLE_VIDEO_DECODER)
     add_library(wormedit_visual_assets src/visual/visual_asset.cpp)
     add_library(wormedit::visual_assets ALIAS wormedit_visual_assets)
@@ -698,6 +704,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_sounds_panel.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/resources/sound_slot_batch.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_bga_panel.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_spectrogram_texture.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_measures_panel.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_layers_panel.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_mixer_panel.cpp"
@@ -913,7 +920,7 @@ if(WORMEDIT_BUILD_APP)
             -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=134217728 -sMAXIMUM_MEMORY=1073741824
             -sSTACK_SIZE=5242880 -sFORCE_FILESYSTEM=1 -sMAX_WEBGL_VERSION=2
             "-sEXPORTED_RUNTIME_METHODS=['FS','ccall']"
-            "-sEXPORTED_FUNCTIONS=['_main','_malloc','_free','_wormedit_browser_dialog_complete','_wormedit_browser_drop_files','_wormedit_browser_watch_assets','_wormedit_browser_repair_assets','_wormedit_browser_reset_keyboard']"
+            "-sEXPORTED_FUNCTIONS=['_main','_malloc','_free','_wormedit_browser_dialog_complete','_wormedit_browser_drop_files','_wormedit_browser_watch_assets','_wormedit_browser_repair_assets','_wormedit_browser_reset_keyboard','_wormedit_browser_pinch','_wormedit_browser_wheel']"
             "--preload-file=${CMAKE_SOURCE_DIR}/assets@/assets"
         )
         configure_file(packaging/wasm/editor.html "${CMAKE_BINARY_DIR}/index.html" COPYONLY)
@@ -1001,13 +1008,17 @@ if(WORMEDIT_BUILD_APP)
             src/sys/audio/export_cut_preview.cpp
             src/sys/audio/audio_transport_frame.cpp
             src/sys/audio/waveform_analysis_runtime.cpp
+            src/sys/audio/compose_audio_analysis.cpp
+            src/sys/audio/compose_spectrogram.cpp
+            src/sys/audio/compose_onset_analysis.cpp
+            src/sys/audio/stft_power.cpp
             src/sys/audio/sdl_audition_output.cpp
             src/sys/audio/sdl_preview_output.cpp
             src/sys/audio/sdl_scrub_output.cpp
             src/sys/audio/scrub_controller.cpp
             src/sys/audio/audio_options_runtime.cpp
         )
-        target_link_libraries(wormedit PRIVATE wormedit::audio_decoder)
+        target_link_libraries(wormedit PRIVATE wormedit::audio_decoder wormedit::pocketfft)
         target_compile_definitions(wormedit PRIVATE WORMEDIT_HAS_AUDIO_DECODER=1)
     endif()
 

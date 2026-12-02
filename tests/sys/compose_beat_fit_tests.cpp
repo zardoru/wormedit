@@ -171,6 +171,23 @@ TEST_CASE("Compose onset fit preserves exact frame while plain Ctrl rounds BPM",
     }
 }
 
+TEST_CASE("Compose offset fit snaps its beat to the nearest onset while Ctrl+Alt is held",
+          "[sys][beat-fit][onset-snap]") {
+    for (const bool down : {false, true}) {
+        fit_fixture_t fixture(down);
+        fixture.send(WORM_UI_COMPOSE_INPUT_OFFSET_FIT_BEGIN, 120);
+        fixture.cache.timing.beat_fit_onsets.frames = {44'000};
+        fixture.send(WORM_UI_COMPOSE_INPUT_OFFSET_FIT_UPDATE, 90, true, true);
+        expect_fit(fixture.action.audio_offset_drag.delta_frames == 44'000 - 55'125);
+        expect_fit(fixture.cache.timing.beat_fit_onset_snapped);
+        check_offset_proposal(fixture, WORM_UI_COMPOSE_INPUT_OFFSET_FIT_UPDATE, 90, -11'025);
+        expect_fit(!fixture.cache.timing.beat_fit_onset_snapped);
+        fixture.send(WORM_UI_COMPOSE_INPUT_OFFSET_FIT_RELEASE, 90, true, true);
+        expect_fit(fixture.action.audio_offset_drag.action == WORM_UI_AUDIO_OFFSET_DRAG_COMMIT);
+        expect_fit(fixture.action.audio_offset_drag.delta_frames == 44'000 - 55'125);
+    }
+}
+
 TEST_CASE("Compose onset fit missing candidates remains unsnapped and source change cancels",
           "[sys][beat-fit][onset-snap]") {
     fit_fixture_t fixture(false);

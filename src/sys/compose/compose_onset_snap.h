@@ -30,9 +30,9 @@ namespace detail {
 
 } // namespace detail
 
-// Captures bounded, source-frame-exact onset candidates from the existing cache.
+// Captures bounded, source-frame-exact onset candidates from the waveform's level rises.
 // Any unavailable or invalid detector result intentionally produces no candidates.
-[[nodiscard]] inline auto capture_compose_onsets(const audio::waveform_t& waveform,
+[[nodiscard]] inline auto capture_compose_level_onsets(const audio::waveform_t& waveform,
     std::uint64_t begin_frame, std::uint64_t end_frame) -> compose_onset_snap_t {
     compose_onset_snap_t captured;
     const auto base_bin = static_cast<std::uint64_t>(waveform.key.frames_per_bin);

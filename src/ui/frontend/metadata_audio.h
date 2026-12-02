@@ -12,6 +12,8 @@
 namespace wormedit::ui {
 inline constexpr std::size_t metadata_channel_map_lane_limit = 256;
 inline constexpr std::size_t audio_waveform_column_limit = 4096;
+// Sample points, one per frame, can outnumber the pixels slightly before the view switches back.
+inline constexpr std::size_t audio_waveform_row_limit = 2 * audio_waveform_column_limit;
 inline constexpr std::size_t audio_sound_row_limit = 512;
 }
 #include <string_view>
@@ -76,12 +78,17 @@ struct metadata_chart_choice_view_t {
 } // namespace wormedit::ui
 
 namespace wormedit::ui {
-struct audio_waveform_column_view_t {
-    float minimum[2];
-    float maximum[2];
-    float absolute_peak[2];
-    float rms[2];
-    auto operator==(const audio_waveform_column_view_t&) const -> bool = default;
+// One row of a waveform as every view draws it (Compose field, stems, Audio Slices, Metadata):
+// the left and right channels' absolute peak and RMS, or a PCM sample point once zoomed past
+// one frame per pixel. `y_pixels` runs along the time axis: down the Compose field, across the
+// Audio Slices and Metadata waveforms.
+struct waveform_row_view_t {
+    double y_pixels{};
+    std::array<float, 2> absolute_peak{};
+    std::array<float, 2> rms{};
+    bool sample_point{};
+    std::array<float, 2> samples{};
+    auto operator==(const waveform_row_view_t&) const -> bool = default;
 };
 } // namespace wormedit::ui
 
@@ -140,7 +147,10 @@ struct metadata_view_t {
     bool audio_waveform_available;
     uint64_t audio_waveform_total_frames;
     uint32_t audio_waveform_sample_rate;
-    std::vector<wormedit::ui::audio_waveform_column_view_t> audio_waveform_columns;
+    uint64_t audio_waveform_begin_frame;
+    uint64_t audio_waveform_end_frame;
+    uint32_t audio_waveform_pixel_width;
+    std::vector<wormedit::ui::waveform_row_view_t> audio_waveform_rows;
     bool audio_offset_drag_active;
     int64_t audio_offset_drag_delta_frames;
     int64_t proposed_audio_offset_numerator;
@@ -280,13 +290,17 @@ struct audio_slices_view_t {
     std::vector<asset_id_t> asset_ids;
     bool has_selected_asset;
     asset_id_t selected_asset_id;
+    // The beat-zero offset aligns the song audio, so only its waveform can be dragged to align.
+    bool selected_asset_is_song{true};
     bool analysis_pending;
     bool waveform_available;
     uint64_t total_frames;
     uint64_t waveform_begin_frame;
     uint64_t waveform_end_frame;
     uint32_t sample_rate;
-    std::vector<wormedit::ui::audio_waveform_column_view_t> waveform_columns;
+    // The rows' pixels: the waveform is drawn scaled from this width to its widget's.
+    uint32_t waveform_pixel_width;
+    std::vector<wormedit::ui::waveform_row_view_t> waveform_rows;
     bool has_chart;
     chart_id_t chart_id;
     uint64_t document_revision;

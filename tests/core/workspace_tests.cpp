@@ -323,6 +323,75 @@ TEST_CASE("workspace rejects stale revisions and rebinds stable context atomical
     CHECK(workspace.comparison_charts.size() < 2);
 }
 
+auto audio_slices_song() -> song_document_t {
+    auto song = workspace_song();
+    song.audio_assets.push_back({.id = asset_id_t{22}, .source_path = "kick.wav"});
+    song.resources = {{.id = resource_id_t{30}, .name = "Song", .asset = asset_id_t{20},
+                       .roles = {resource_role_t::music}}};
+    return song;
+}
+
+auto inspect_audio_slices_sound(workspace_controller_t& workspace, const song_document_t& song,
+                                asset_id_t asset) -> bool {
+    return apply(workspace, song,
+                 workspace_select_asset_action_t{
+                     .asset = asset, .slot = wormedit::workspace_asset_slot_t::audio_slices});
+}
+
+TEST_CASE("workspace keeps the Audio Slices sound apart from Compose's song audio",
+          "[unit][core][workspace][audio-slices]") {
+    const auto song = audio_slices_song();
+    auto bound = workspace_controller_t::from(song);
+    wormedit::test::require_workspace_result(bound);
+    auto& workspace = *bound.value;
+    REQUIRE(apply(workspace, song, workspace_seek_action_t{700}));
+
+    REQUIRE(inspect_audio_slices_sound(workspace, song, asset_id_t{22}));
+    CHECK(workspace.audio_slices_asset == asset_id_t{22});
+    CHECK(workspace.transport.audio_asset == asset_id_t{20});
+    CHECK(workspace.transport.position_frame == 700);
+}
+
+TEST_CASE("workspace Audio Slices rejects a non-audio asset", "[unit][core][workspace][audio-slices]") {
+    const auto song = audio_slices_song();
+    auto bound = workspace_controller_t::from(song);
+    wormedit::test::require_workspace_result(bound);
+    auto& workspace = *bound.value;
+    REQUIRE(inspect_audio_slices_sound(workspace, song, asset_id_t{22}));
+    CHECK_FALSE(inspect_audio_slices_sound(workspace, song, asset_id_t{21}));
+    CHECK(workspace.audio_slices_asset == asset_id_t{22});
+}
+
+TEST_CASE("workspace Audio Slices view shows the inspected sound",
+          "[unit][core][workspace][audio-slices]") {
+    const auto song = audio_slices_song();
+    auto bound = workspace_controller_t::from(song);
+    wormedit::test::require_workspace_result(bound);
+    auto& workspace = *bound.value;
+    REQUIRE(inspect_audio_slices_sound(workspace, song, asset_id_t{22}));
+    REQUIRE(apply(workspace, song, workspace_switch_tab_action_t{workspace_tab_t::audio_slices}));
+    const auto audio = workspace_view_t::from(workspace, song);
+    wormedit::test::require_workspace_result(audio);
+    const auto* tab = std::get_if<workspace_audio_slices_view_t>(&audio.value->tab_view);
+    REQUIRE(tab != nullptr);
+    CHECK(tab->selected_asset == asset_id_t{22});
+}
+
+TEST_CASE("workspace drops a removed Audio Slices sound but keeps the song audio",
+          "[unit][core][workspace][audio-slices]") {
+    const auto song = audio_slices_song();
+    auto bound = workspace_controller_t::from(song);
+    wormedit::test::require_workspace_result(bound);
+    auto& workspace = *bound.value;
+    REQUIRE(inspect_audio_slices_sound(workspace, song, asset_id_t{22}));
+    auto removed = song;
+    removed.revision = 8;
+    removed.audio_assets.pop_back();
+    wormedit::test::require_workspace_result(rebind_workspace(workspace, removed));
+    CHECK_FALSE(workspace.audio_slices_asset.has_value());
+    CHECK(workspace.transport.audio_asset == asset_id_t{20});
+}
+
 TEST_CASE("workspace exposes one shared document-history context across tabs",
           "[unit][core][workspace][history]") {
     auto history = document_history_t::from(workspace_song(), 8, true);

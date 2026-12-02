@@ -136,7 +136,7 @@ compose_action_outcome_t commit_resource_import(compose_action_context_t& contex
     outcome.asset_selection = workspace_select_asset_action_t{
         .asset = imported,
         .slot = role == resource_role_t::bga ? workspace_asset_slot_t::visual
-                                             : workspace_asset_slot_t::audio};
+                                             : workspace_asset_slot_t::audio_slices};
     outcome.diagnostics = std::move(applied.diagnostics);
     return outcome;
 }

@@ -764,7 +764,7 @@ auto dispatch_sound_resource_selection(const wormedit::ui::workspace_action_t& a
     const auto applied = wormedit::apply_workspace_action(
         workspace, history.document,
         wormedit::workspace_select_asset_action_t{.asset = asset,
-                                                  .slot = wormedit::workspace_asset_slot_t::audio});
+                                                  .slot = wormedit::workspace_asset_slot_t::audio_slices});
     return post_workspace_selection_feedback(notifications, applied,
         "Audio asset selected; waveform analysis scheduled.", "Audio asset selection rejected.");
 }
@@ -1636,6 +1636,7 @@ void retain_compose_hover_timing(
     hover.audio_asset_id = view.compose.selected_audio_asset_id.value;
     hover.total_frames = action.input.hover_source.total_frames;
     hover.sample_rate = action.input.hover_source.sample_rate;
+    hover.from_minimap = action.input.hover_source.from_minimap;
 }
 
 void retain_compose_bgm_window_capture(
@@ -1644,7 +1645,7 @@ void retain_compose_bgm_window_capture(
     application.project.bgm.bgm_bar_window_capture.reset();
     if (!action.input.minimap.window_capture_active || view.project_id.value == 0 ||
         view.selected_chart_id.value == 0 ||
-        view.compose.selected_audio_asset_id.value == 0 ||
+        (view.compose.selected_audio_asset_id.value == 0 && !view.compose.bgm_bar_chart_timeline) ||
         view.compose.waveform_overview_total_frames == 0 ||
         view.compose.waveform_overview_sample_rate == 0 ||
         !std::isfinite(action.input.minimap.window_capture_begin_fraction) ||
@@ -4342,6 +4343,8 @@ struct application_t::implementation_t {
             audio_runtime.waveform_runtime.waveform_analysis();
         views.project.compose_scene_cache.timing.fit_waveform_asset =
             audio_runtime.waveform_runtime.waveform_asset();
+        views.project.compose_scene_cache.timing.fit_onsets =
+            audio_runtime.waveform_runtime.compose_onsets();
 #endif
     }
 

@@ -76,7 +76,9 @@ typedef enum WormUiComposeInputKind {
     WORM_UI_COMPOSE_INPUT_NAVIGATION_CANCEL,
     WORM_UI_COMPOSE_INPUT_WAVEFORM_OVERVIEW_SEEK,
     WORM_UI_COMPOSE_INPUT_WAVEFORM_OVERVIEW_CLICK,
+    WORM_UI_COMPOSE_INPUT_SET_AUDIO_ANALYSIS_MODE,
     WORM_UI_COMPOSE_INPUT_SET_MINIMAP_PAUSED_BEHAVIOR,
+    WORM_UI_COMPOSE_INPUT_SET_MINIMAP_NPS,
     WORM_UI_COMPOSE_INPUT_BEAT_FIT_BEGIN,
     WORM_UI_COMPOSE_INPUT_BEAT_FIT_UPDATE,
     WORM_UI_COMPOSE_INPUT_BEAT_FIT_RELEASE,
@@ -120,6 +122,8 @@ typedef enum WormUiComposeInputKind {
     /* A song-preview edge or body drag (open question 26), with an admitted span handle. */
     WORM_UI_COMPOSE_INPUT_PREVIEW_SPAN_EDIT,
     WORM_UI_COMPOSE_INPUT_EXPORT_CUT_SPAN_EDIT,
+    /* Audio view: overview_primary shows or hides detected onsets on the song lane. */
+    WORM_UI_COMPOSE_INPUT_SET_AUDIO_ONSETS_VISIBLE,
 } WormUiComposeInputKind;
 
 typedef enum WormUiComposeNavigationAction {
@@ -168,6 +172,7 @@ struct compose_input_action_t {
     /* Raw Compose transport selector. Admission preserves note-paint 0 as the legacy toggle,
        while semantic paint accepts only 1 add and 2 remove. */
     uint8_t paint_intent;
+    compose_audio_analysis_mode_t audio_analysis_mode{};
     auto operator==(const compose_input_action_t&) const -> bool = default;
 };
 } // namespace wormedit::ui
@@ -227,6 +232,7 @@ struct hover_source_input_t {
     bool frame_valid;
     uint64_t total_frames;
     uint32_t sample_rate;
+    bool from_minimap{};
 };
 /* Input the frontend sampled this frame. Read by the shortcut and Compose input dispatch; not a request. */
 struct frame_input_t {

@@ -291,6 +291,8 @@ struct application_command_state_t {
             // Session-only, like the bar-line time policy below: never persisted.
             bool measure_lane_visible{false};
             wormedit::bar_line_time_t bar_line_time{wormedit::bar_line_time_t::keep_song_time};
+            wormedit::ui::compose_audio_analysis_mode_t audio_analysis_mode{};
+            bool audio_onsets_visible{};
             bool player_preview_visible{};
             wormedit::player_preview_settings_t player_preview_settings{};
         } compose_view;
@@ -302,6 +304,7 @@ struct application_command_state_t {
             std::optional<bgm_bar_pan_override_t> bgm_bar_pan_override;
             std::optional<bgm_bar_window_capture_t> bgm_bar_window_capture;
             std::optional<bool> bgm_bar_hidden;
+            bool bgm_bar_nps_visible{true};
         } bgm;
 
         struct generator_state_t {

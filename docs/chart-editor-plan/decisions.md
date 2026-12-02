@@ -96,6 +96,7 @@
 ## Related working sets
 
 - [Code style and structure rules](decisions/code-style.md) — ownership, types, naming, commands/results, shared helpers and the review checklist
+- [Code style: frontend boundary](decisions/code-style-frontend.md) — the rules that apply only to code crossing into the UI frontend
 - [Open product and compatibility questions](decisions/open-questions.md)
 - [Immediate cross-turn work](../../memory/chart-editor-status/resume.md)
 

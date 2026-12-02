@@ -12,6 +12,8 @@
 
 #include "wormedit/nuklear_config.h"
 #include "ui/nuklear/chrome/scroll_group.h"
+#include "ui/nuklear/app/sdl_backend.h"
+#include "ui/nuklear/render/waveform_rows.h"
 
 #include <algorithm>
 #include <cmath>
@@ -141,7 +143,7 @@ void render_audio_asset_catalog(struct nk_context* context, const wormedit::ui::
 void update_offset_pointer_drag(struct nk_context* context, const wormedit::ui::audio_slices_view_t& view,
                                 wormedit::ui::audio_ui_window_t& action, struct nk_rect bounds) {
     if (context->current->flags & NK_WINDOW_NO_INPUT) return;
-    const bool can_drag_offset = view.has_chart && !view.timing_locked;
+    const bool can_drag_offset = view.has_chart && !view.timing_locked && view.selected_asset_is_song;
     const auto& left_button = context->input.mouse.buttons[NK_BUTTON_LEFT];
     const bool left_released = nk_input_is_mouse_released(&context->input, NK_BUTTON_LEFT);
     if (audio.offset_drag_active) {
@@ -215,18 +217,28 @@ auto sound_usage_view_valid(const wormedit::ui::audio_slices_view_t& view) -> bo
 
 } // namespace
 
+namespace {
+auto is_waveform_row_valid(const wormedit::ui::waveform_row_view_t& row) -> bool {
+    if (!std::isfinite(row.y_pixels)) return false;
+    return std::ranges::all_of(std::array{0, 1}, [&row](int channel) {
+        return std::isfinite(row.absolute_peak[channel]) && std::isfinite(row.rms[channel]) &&
+               std::isfinite(row.samples[channel]) && row.absolute_peak[channel] >= 0.0f && row.rms[channel] >= 0.0f;
+    });
+}
+} // namespace
+
 int worm_ui_nuklear_audio_slices_view_valid(const wormedit::ui::audio_slices_view_t* view) {
-    if (!view || view->waveform_columns.size() > wormedit::ui::audio_waveform_column_limit ||
+    if (!view || view->waveform_rows.size() > wormedit::ui::audio_waveform_row_limit ||
         view->sound_rows.size() > wormedit::ui::audio_sound_row_limit ||
         !sound_usage_view_valid(*view) ||
         (view->has_selected_asset && view->selected_asset_id.value == 0) ||
         (view->analysis_pending && view->waveform_available) ||
-        (!view->waveform_available && view->waveform_columns.size() != 0) ||
-        (view->waveform_available && (view->waveform_columns.size() == 0 || view->total_frames == 0 ||
+        (!view->waveform_available && view->waveform_rows.size() != 0) ||
+        (view->waveform_available && (view->waveform_rows.size() == 0 || view->total_frames == 0 ||
                                       view->sample_rate == 0 || !view->has_selected_asset)) ||
         (view->has_chart && (view->chart_id.value == 0 || view->offset_denominator == 0)) ||
         (view->offset_drag_active &&
-         (!view->has_chart || !view->waveform_available || view->timing_locked ||
+         (!view->has_chart || !view->waveform_available || view->timing_locked || !view->selected_asset_is_song ||
           view->proposed_offset_denominator == 0))) {
         return 0;
     }
@@ -235,19 +247,7 @@ int worm_ui_nuklear_audio_slices_view_valid(const wormedit::ui::audio_slices_vie
             return 0;
         }
     }
-    for (std::size_t index = 0; index < view->waveform_columns.size(); ++index) {
-        for (std::size_t channel = 0; channel < 2; ++channel) {
-            const auto& column = view->waveform_columns[index];
-            if (!std::isfinite(column.minimum[channel]) ||
-                !std::isfinite(column.maximum[channel]) ||
-                !std::isfinite(column.absolute_peak[channel]) ||
-                !std::isfinite(column.rms[channel]) ||
-                column.minimum[channel] > column.maximum[channel] ||
-                column.absolute_peak[channel] < 0.0f || column.rms[channel] < 0.0f) {
-                return 0;
-            }
-        }
-    }
+    if (!std::ranges::all_of(view->waveform_rows, is_waveform_row_valid)) return 0;
     return 1;
 }
 
@@ -337,9 +337,64 @@ void render_slicer_cuts(nk_command_buffer* canvas, struct nk_rect bounds,
     }
 }
 
+// The offset preview while dragging, otherwise the navigation hint and what a drag would do.
+void render_waveform_status(struct nk_context* context, const wormedit::ui::audio_slices_view_t& view,
+                            std::int64_t displayed_delta, bool embedded) {
+    if (audio.offset_drag_active || view.offset_drag_active) {
+        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+        nk_labelf(context, NK_TEXT_LEFT, "Offset preview: %lld frames (%+.6f s)",
+                  static_cast<long long>(displayed_delta),
+                  static_cast<double>(displayed_delta) / view.sample_rate);
+        if (view.offset_drag_active) {
+            nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+            nk_labelf(context, NK_TEXT_LEFT, "Proposed beat-zero offset: %lld/%llu s",
+                      static_cast<long long>(view.proposed_offset_numerator),
+                      static_cast<unsigned long long>(view.proposed_offset_denominator));
+        }
+    } else if (view.timing_locked) {
+        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+        nk_label(context, waveform_navigation_hint(embedded), NK_TEXT_LEFT);
+        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+        nk_label(context, "Timing locked", NK_TEXT_LEFT);
+    } else if (view.has_chart && view.selected_asset_is_song) {
+        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+        nk_label(context, waveform_navigation_hint(embedded), NK_TEXT_LEFT);
+        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+        nk_label(context, "Shift-drag: align", NK_TEXT_LEFT);
+    } else {
+        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+        nk_label(context, waveform_navigation_hint(embedded), NK_TEXT_LEFT);
+    }
+}
+
+// Compose's song waveform turned on its side, through the same field renderer: the left
+// channel above the centre line and the right below, each as its absolute peak with its RMS
+// inside; once zoomed past one frame per pixel, the PCM sample points of both channels.
+void draw_waveform_rows(nk_context* context, nk_command_buffer* canvas, struct nk_rect bounds,
+                        std::span<const wormedit::ui::waveform_row_view_t> source, float scale, float shift) {
+    using namespace wormedit::ui;
+    const auto center = bounds.y + bounds.h * 0.5f;
+    nk_stroke_line(canvas, bounds.x, center, bounds.x + bounds.w, center, 1.0f,
+                   theme::ui(theme::UiColor::waveform_guide));
+    // Rows sit at their pixel's place; the plot keeps Compose's margin around the peaks.
+    const auto plot = nk_rect(bounds.x, bounds.y + bounds.h * 0.03f, bounds.w, bounds.h * 0.94f);
+    const auto origin = -static_cast<double>(shift);
+    static std::vector<field::envelope_row_t> rows;
+    static std::vector<field::sample_row_t> samples;
+    nuklear::collect_sample_rows(source, 0.0, scale, samples);
+    if (samples.empty()) nuklear::collect_envelope_rows(source, 0.0, scale, rows);
+    else rows.clear();
+    const auto color = [](nk_color value) { return field::color_t{value.r, value.g, value.b, value.a}; };
+    const field::envelope_style_t style{color(theme::ui(theme::UiColor::waveform_rms)),
+                                        color(theme::ui(theme::UiColor::waveform_peak)), false};
+    (void)nuklear::draw_compose_envelope_overlay(context, canvas, plot, rows, origin, style,
+        field::envelope_axis_t::horizontal, samples,
+        {color(theme::waveform_sample_color(0)), color(theme::waveform_sample_color(1))});
+}
+
 void render_waveform_column(struct nk_context* context, const wormedit::ui::audio_slices_view_t* view,
                             wormedit::ui::audio_ui_window_t* action, bool embedded,
-                            std::span<const wormedit::ui::audio_waveform_column_view_t> columns) {
+                            std::span<const wormedit::ui::waveform_row_view_t> rows) {
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
     if (!view->has_selected_asset) {
         nk_label(context, "Select an asset to build its waveform overview.", NK_TEXT_LEFT);
@@ -387,8 +442,6 @@ void render_waveform_column(struct nk_context* context, const wormedit::ui::audi
         {parent_clip.x, parent_clip.y, parent_clip.w, parent_clip.h});
     nk_push_scissor(canvas, nk_rect(overlap.x, overlap.y, overlap.w, overlap.h));
     nk_fill_rect(canvas, bounds, 2.0f, wormedit::ui::theme::ui(wormedit::ui::theme::UiColor::waveform_background));
-    const auto channel_height = bounds.h * 0.5f;
-    const auto column_width = bounds.w / static_cast<float>(columns.size());
     const auto displayed_delta = audio.offset_drag_active   ? audio.offset_drag_delta_frames
                                  : view->offset_drag_active ? view->offset_drag_delta_frames
                                                             : 0;
@@ -397,24 +450,8 @@ void render_waveform_column(struct nk_context* context, const wormedit::ui::audi
                                                        view->waveform_end_frame > view->waveform_begin_frame
                                                            ? view->waveform_end_frame - view->waveform_begin_frame
                                                            : view->total_frames) * bounds.w);
-    for (std::size_t channel = 0; channel < 2; ++channel) {
-        const auto center = bounds.y + channel_height * (static_cast<float>(channel) + 0.5f);
-        const auto amplitude = channel_height * 0.42f;
-        nk_stroke_line(canvas, bounds.x, center, bounds.x + bounds.w, center, 1.0f,
-                       wormedit::ui::theme::ui(wormedit::ui::theme::UiColor::waveform_guide));
-        for (std::size_t index = 0; index < columns.size(); ++index) {
-            const auto& column = columns[index];
-            const auto x =
-                bounds.x + (static_cast<float>(index) + 0.5f) * column_width + waveform_shift;
-            const auto minimum = std::clamp(column.minimum[channel], -1.0f, 1.0f);
-            const auto maximum = std::clamp(column.maximum[channel], -1.0f, 1.0f);
-            const auto rms = std::clamp(column.rms[channel], 0.0f, 1.0f);
-            nk_stroke_line(canvas, x, center - rms * amplitude, x, center + rms * amplitude,
-                           std::max(1.0f, column_width), wormedit::ui::theme::ui(wormedit::ui::theme::UiColor::waveform_rms));
-            nk_stroke_line(canvas, x, center - maximum * amplitude, x, center - minimum * amplitude,
-                           std::max(1.0f, column_width), wormedit::ui::theme::ui(wormedit::ui::theme::UiColor::waveform_peak));
-        }
-    }
+    draw_waveform_rows(context, canvas, bounds, rows,
+                       bounds.w / static_cast<float>(std::max(1U, view->waveform_pixel_width)), waveform_shift);
     if (audio.offset_drag_active || view->offset_drag_active) {
         nk_stroke_line(canvas, audio.offset_drag_anchor_x, bounds.y, audio.offset_drag_anchor_x,
                        bounds.y + bounds.h, 1.0f, wormedit::ui::theme::ui(wormedit::ui::theme::UiColor::waveform_playhead));
@@ -423,31 +460,7 @@ void render_waveform_column(struct nk_context* context, const wormedit::ui::audi
     nk_push_scissor(canvas, parent_clip);
     render_slicer_controls(context, *view, *action, embedded);
 
-    if (audio.offset_drag_active || view->offset_drag_active) {
-        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-        nk_labelf(context, NK_TEXT_LEFT, "Offset preview: %lld frames (%+.6f s)",
-                  static_cast<long long>(displayed_delta),
-                  static_cast<double>(displayed_delta) / view->sample_rate);
-        if (view->offset_drag_active) {
-            nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-            nk_labelf(context, NK_TEXT_LEFT, "Proposed beat-zero offset: %lld/%llu s",
-                      static_cast<long long>(view->proposed_offset_numerator),
-                      static_cast<unsigned long long>(view->proposed_offset_denominator));
-        }
-    } else if (view->timing_locked) {
-        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-        nk_label(context, waveform_navigation_hint(embedded), NK_TEXT_LEFT);
-        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-        nk_label(context, "Timing locked", NK_TEXT_LEFT);
-    } else if (view->has_chart) {
-        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-        nk_label(context, waveform_navigation_hint(embedded), NK_TEXT_LEFT);
-        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-        nk_label(context, "Shift-drag: align", NK_TEXT_LEFT);
-    } else {
-        nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-        nk_label(context, waveform_navigation_hint(embedded), NK_TEXT_LEFT);
-    }
+    render_waveform_status(context, *view, displayed_delta, embedded);
 }
 
 auto sound_usage_kind_name(wormedit::sound_usage_kind_t kind) -> const char* {
@@ -865,7 +878,7 @@ void render_sound_columns(struct nk_context* context, const wormedit::ui::audio_
         (height < 380.0f ? 0U : static_cast<nk_flags>(NK_WINDOW_NO_SCROLLBAR));
     if (nk_group_begin(context, "sound_wave", waveform_flags)) {
         wormedit::ui::chrome::panel_header(context, "Waveform");
-        render_waveform_column(context, &view, &action, false, view.waveform_columns);
+        render_waveform_column(context, &view, &action, false, view.waveform_rows);
         nk_group_end(context);
     }
     if (wormedit::ui::chrome::scroll_group_begin(context, "sound_properties", NK_WINDOW_BORDER)) {
@@ -881,7 +894,7 @@ void worm_ui_nuklear_render_audio_slices(struct nk_context* context,
                                          const wormedit::ui::audio_slices_view_t* view,
                                          wormedit::ui::audio_ui_window_t* action, bool show_asset_catalog,
                                          bool window_focused,
-                                         std::span<const wormedit::ui::audio_waveform_column_view_t> columns) {
+                                         std::span<const wormedit::ui::waveform_row_view_t> columns) {
     if (!context || !view || !action) {
         return;
     }
@@ -932,7 +945,7 @@ void worm_ui_nuklear_render_audio_slices(struct nk_context* context,
         render_audio_asset_catalog(context, *view, *action);
     }
     render_waveform_column(context, view, action, !show_asset_catalog,
-        columns.empty() ? std::span<const wormedit::ui::audio_waveform_column_view_t>{view->waveform_columns} : columns);
+        columns.empty() ? std::span<const wormedit::ui::waveform_row_view_t>{view->waveform_rows} : columns);
 }
 
 void worm_ui_frontend_sound_usage_request(wormedit::ui::sound_usage_request_t* request) {

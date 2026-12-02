@@ -1,5 +1,6 @@
 #include "ui/field/rect.h"
 
+#include <algorithm>
 #include <wormedit/core/rational.h>
 #include "core/text_util.h"
 #include "ui/nuklear/compose/compose_state.h"
@@ -125,7 +126,9 @@ auto worm_ui_nuklear_normalize_compose_wheel(double x, double y, double mouse_x,
     return worm_ui_nuklear_compose_wheel_event_t{
         .delta_x = x * sign, .delta_y = y * sign,
         .mouse_x = mouse_x, .mouse_y = mouse_y, .modifiers = modifiers,
-        .coarse_steps = !(fractional_is_smooth && (wheel_has_fraction(x) || wheel_has_fraction(y)))};
+        .coarse_steps = !(fractional_is_smooth && (wheel_has_fraction(x) || wheel_has_fraction(y)) &&
+                          (!worm_ui_nuklear_wheel_smooth_below_one_unit ||
+                           std::max(std::abs(x), std::abs(y)) < 1.0))};
 }
 
 auto worm_ui_nuklear_compose_canvas_input_available(const wormedit::ui::compose_view_t* view,
@@ -742,6 +745,44 @@ auto worm_ui_nuklear_overview_window_for_capture(
     return {projected_begin, projected_end};
 }
 
+// Updates that share an anchor compose by multiplication, so adjacent ones merge without losing
+// scale. A merge that would overflow is skipped.
+static void compact_pinch_updates(worm_ui_nuklear_pinch_gesture_t& gesture) {
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < gesture.count; ++i) {
+        const auto update = gesture.pending[i];
+        if (kept > 0) {
+            auto& previous = gesture.pending[kept - 1];
+            const auto merged = previous.factor * update.factor;
+            if (previous.mouse_x == update.mouse_x && previous.mouse_y == update.mouse_y &&
+                std::isfinite(merged) && merged > 0.0) {
+                previous.factor = merged;
+                continue;
+            }
+        }
+        gesture.pending[kept++] = update;
+    }
+    gesture.count = kept;
+}
+
+// The consumer fell behind (a stalled frame loop) and the queue is full. Returns false when the
+// gesture must be cancelled; true when the update was admitted or deliberately dropped.
+static bool admit_pinch_update_when_full(worm_ui_nuklear_pinch_gesture_t& gesture, double factor) {
+    compact_pinch_updates(gesture);
+    if (gesture.count < gesture.pending.size()) {
+        gesture.pending[gesture.count++] = {factor, gesture.mouse_x, gesture.mouse_y};
+        return true;
+    }
+    // Every slot has its own anchor. Fold into the last one only when the anchor matches; otherwise
+    // keep what was admitted and drop this update rather than the whole queue.
+    auto& last = gesture.pending[gesture.count - 1];
+    if (last.mouse_x != gesture.mouse_x || last.mouse_y != gesture.mouse_y) return true;
+    const auto merged = last.factor * factor;
+    if (!std::isfinite(merged) || merged <= 0.0) return false;
+    last.factor = merged;
+    return true;
+}
+
 void worm_ui_nuklear_pinch_input(worm_ui_nuklear_pinch_gesture_t& gesture,
     worm_ui_nuklear_pinch_phase_t phase, double factor, double mouse_x,
     double mouse_y, std::uint64_t project_id, std::uint64_t chart_id) {
@@ -762,9 +803,12 @@ void worm_ui_nuklear_pinch_input(worm_ui_nuklear_pinch_gesture_t& gesture,
     }
     if (!gesture.active) return;
     if (!std::isfinite(factor) || factor <= 0.0 ||
-        gesture.project_id != project_id || gesture.chart_id != chart_id ||
-        gesture.count == gesture.pending.size()) { gesture = {}; return; }
-    gesture.pending[gesture.count++] = {factor, gesture.mouse_x, gesture.mouse_y};
+        gesture.project_id != project_id || gesture.chart_id != chart_id) { gesture = {}; return; }
+    if (gesture.count < gesture.pending.size()) {
+        gesture.pending[gesture.count++] = {factor, gesture.mouse_x, gesture.mouse_y};
+        return;
+    }
+    if (!admit_pinch_update_when_full(gesture, factor)) gesture = {};
 }
 
 void worm_ui_nuklear_pick_draw_source(worm_ui_nuklear_compose_state_t& state,

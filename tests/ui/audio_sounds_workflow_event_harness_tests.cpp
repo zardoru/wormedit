@@ -34,7 +34,7 @@ struct fixture_t {
         {.resource_id=wormedit::resource_id_t{101}, .asset_id=wormedit::asset_id_t{11}, .name="Kick", .kind=static_cast<wormedit::sound_kind_t>(2)},
         {.resource_id=wormedit::resource_id_t{102}, .asset_id=wormedit::asset_id_t{22}, .name="Snare", .kind=static_cast<wormedit::sound_kind_t>(2)},
         {.resource_id=wormedit::resource_id_t{103}, .asset_id=wormedit::asset_id_t{33}, .name="Missing", .kind=static_cast<wormedit::sound_kind_t>(2), .missing=true}}};
-    std::array<wormedit::ui::audio_waveform_column_view_t, 8> columns{};
+    std::array<wormedit::ui::waveform_row_view_t, 8> columns{};
     std::size_t release_shortcuts{}, release_compose_inputs{};
     explicit fixture_t(int width = 1280, int height = 900) : harness{width, height} {
         auto& workspace = harness.view();
@@ -47,7 +47,7 @@ struct fixture_t {
         view.sound_rows.assign(rows.data(), rows.data() + rows.size());
         view.has_selected_asset=true; view.selected_asset_id=wormedit::asset_id_t{11}; view.selected_resource_id=wormedit::resource_id_t{101};
         view.waveform_available=true; view.total_frames=480000; view.sample_rate=48000;
-        view.waveform_columns.assign(columns.data(), columns.data() + columns.size());
+        view.waveform_rows.assign(columns.data(), columns.data() + columns.size());
         view.waveform_end_frame=view.total_frames;
         (void)harness.frame(); (void)harness.frame();
     }

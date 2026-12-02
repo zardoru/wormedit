@@ -19,6 +19,11 @@ void append_file(workspace_menu_t& menu, const wormedit::ui::workspace_view_t& v
     menu.push_back({"File", "Export…", Action::export_output_group, "document.export_output_group",
                     !blocked && view.project_loaded && view.selected_chart_id.value != 0});
     menu.push_back({"File", "Options…", Action::options, "workspace.options", !blocked});
+#ifdef __EMSCRIPTEN__
+    menu.push_back({"File", "", Action::none, nullptr, false});
+    menu.push_back({"File", "Download workspace files", Action::download_workspace, nullptr, !blocked});
+    menu.push_back({"File", "Relink missing sounds…", Action::relink_sounds, nullptr, !blocked && view.project_loaded});
+#endif
     menu.push_back({"File", "Quit", Action::quit, "app.quit", !blocked});
     if (view.recent_files.size()) menu.push_back({"File", "", Action::none, nullptr, false});
     for (std::size_t index = 0; index < view.recent_files.size(); ++index) {
@@ -166,6 +171,7 @@ auto build_workspace_menu(const wormedit::ui::workspace_view_t& view, bool block
     append_playback(menu, !blocked && !text_owner);
     menu.push_back({"Help", "User manual", Action::manual, nullptr, !blocked});
 #ifdef __EMSCRIPTEN__
+    menu.push_back({"Help", "About the browser workspace", Action::browser_workspace_info, nullptr, !blocked});
     menu.push_back({"Help", "Download native app", Action::download_native, nullptr, !blocked});
 #endif
     menu.push_back({"Help", "Shortcut cheat sheet", Action::shortcuts, nullptr, !blocked});

@@ -1,4 +1,7 @@
 #include "sys/audio/waveform_analysis_runtime.h"
+#include "sys/audio/compose_audio_analysis.h"
+#include "sys/audio/compose_onset_analysis.h"
+#include "sys/audio/whole_song_task.h"
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 
@@ -30,6 +33,21 @@ auto waveform_source_recovered(std::optional<asset_id_t> asset,
            analysis->status == wormedit::failure_code_t::unavailable &&
            sources.binding(*asset).has_value();
 }
+
+auto minimap_frames_per_bin(double frames_per_pixel) -> std::uint32_t {
+    if (frames_per_pixel <= 8.0) return 1;
+    if (frames_per_pixel <= 32.0) return 8;
+    return 32;
+}
+
+auto minimap_detail_covering(const audio::waveform_analysis_result_t* analysis,
+    const audio::waveform_t& overview, audio::aligned_waveform_window_t window)
+    -> const audio::waveform_t* {
+    if (!analysis || !analysis->waveform) return nullptr;
+    const auto& detail = *analysis->waveform;
+    const audio::aligned_waveform_detail_range_t coverage{detail.key.begin_frame, detail.key.end_frame};
+    return detail.key.source == overview.key.source && coverage.is_covering_window(window) ? &detail : nullptr;
+}
 } // namespace
 
 waveform_analysis_t::waveform_analysis_t(audio::decoded_source_registry_t& sources,
@@ -39,7 +57,11 @@ waveform_analysis_t::waveform_analysis_t(audio::decoded_source_registry_t& sourc
       waveform_job_(sources_, coarse_blocks_, waveform_cache_, scheduler_),
       channel_waveform_job_(sources_, coarse_blocks_, waveform_cache_, scheduler_),
       detail_job_(sources_, decoded_blocks_, waveform_cache_, scheduler_),
+      minimap_detail_job_(sources_, coarse_blocks_, waveform_cache_, scheduler_),
       stem_budget_bytes_(stem_budget_bytes) {
+    compose_audio_detail_ = std::make_unique<compose_audio_detail_job_t>();
+    compose_audio_analysis_ = std::make_unique<whole_song_task_t<compose_audio_analysis_t>>();
+    compose_onsets_ = std::make_unique<whole_song_task_t<compose_onset_analysis_t>>();
     for (std::size_t slot = 0; slot < stem_slot_count; ++slot)
         stem_slots_.push_back(std::make_unique<stem_slot_t>(sources_, coarse_blocks_, waveform_cache_, scheduler_));
     for (std::size_t slot = 0; slot < stem_detail_slot_count; ++slot)
@@ -53,10 +75,16 @@ waveform_analysis_t::~waveform_analysis_t() {
 void waveform_analysis_t::shutdown() noexcept {
     if (shutdown_started_) return;
     shutdown_started_ = true;
+    reset_compose_audio_analysis();
+    compose_onsets_->reset();
+    compose_audio_analysis_scheduler_.shutdown();
+    compose_onsets_scheduler_.shutdown();
+    compose_audio_detail_scheduler_.shutdown();
     cancel_detail_worker();
     waveform_job_.cancel();
     channel_waveform_job_.cancel();
     detail_job_.cancel();
+    minimap_detail_job_.cancel();
     for (auto& slot : stem_slots_) slot->job.cancel();
     for (auto& slot : stem_detail_slots_) slot->job.cancel();
     scheduler_.shutdown();
@@ -150,6 +178,9 @@ void waveform_analysis_t::reset_sources() {
     detail_key_.reset();
     detail_analysis_.reset();
     detail_style_ = {};
+    minimap_detail_job_.cancel();
+    minimap_detail_requested_.reset();
+    minimap_detail_analysis_.reset();
     playing_detail_ = false;
     decoded_blocks_.clear();
     coarse_blocks_.clear();
@@ -329,13 +360,36 @@ void waveform_analysis_t::service_idle_detail(
     (void)started; // A busy bounded scheduler retries next frame and retains coarse rendering.
 }
 
+auto waveform_analysis_t::minimap_detail(asset_id_t asset, const audio::waveform_t& overview,
+    audio::aligned_waveform_window_t window) -> const audio::waveform_t* {
+    if (const auto completed = minimap_detail_job_.poll(); completed && *completed)
+        minimap_detail_analysis_ = completed->value().payload;
+    if (!asset || window.frames_per_pixel >= overview.key.frames_per_bin) return nullptr;
+
+    const auto resolution = minimap_frames_per_bin(window.frames_per_pixel);
+    const auto* detail = minimap_detail_covering(minimap_detail_analysis_.get(), overview, window);
+    if (detail && detail->key.frames_per_bin <= resolution) return detail;
+
+    const auto padded = audio::padded_aligned_waveform_range(window);
+    if (!padded) return detail;
+    const audio::waveform_key_t key{overview.key.source, resolution, padded->begin_frame,
+        std::min(padded->end_frame, overview.total_frames)};
+    if (minimap_detail_requested_ != key &&
+        minimap_detail_job_.request(asset, key.frames_per_bin,
+            {.begin_frame = key.begin_frame, .end_frame = key.end_frame}))
+        minimap_detail_requested_ = key;
+    return detail;
+}
+
 auto waveform_analysis_t::selected_channel_asset(
     const song_document_t& document, const workspace_controller_t& workspace,
     compose_scene_cache_t& compose_scene_cache,
     const editor_interaction_state_t* compose_interaction_state) const
     -> std::optional<asset_id_t> {
     std::optional<asset_id_t> selected_channel_waveform_asset;
-    if (workspace.active_tab == workspace_tab_t::compose && workspace.selected_chart &&
+    if (workspace.active_tab == workspace_tab_t::audio_slices)
+        selected_channel_waveform_asset = workspace.audio_slices_asset;
+    else if (workspace.active_tab == workspace_tab_t::compose && workspace.selected_chart &&
         compose_interaction_state &&
         compose_interaction_state->chart == *workspace.selected_chart &&
         compose_interaction_state->selected_objects.size() == 1 &&
@@ -370,14 +424,22 @@ void waveform_analysis_t::service_channel_waveform(
         channel_waveform_analysis_.reset();
         request_selected_waveform(selected_channel_waveform_asset, channel_waveform_job_,
             channel_waveform_job_asset_, attempted_channel_asset_,
-            "Channel waveform analysis could not start.");
+            "Sound waveform analysis could not start.");
     }
     if (const auto completed = channel_waveform_job_.poll(); completed) {
         const auto asset = *completed ? completed->value().identity : completed->error().identity;
         if (channel_waveform_job_asset_ != asset) return;
         if (*completed && completed->value().payload) channel_waveform_analysis_ = completed->value().payload;
-        report_waveform_completion(*completed, "Selected BMSON channel waveform could not be analyzed.");
+        report_waveform_completion(*completed, "The selected sound's waveform could not be analyzed.");
     }
+}
+
+auto waveform_analysis_t::analysis_of(std::optional<asset_id_t> asset) const -> waveform_slot_view_t {
+    if (!asset) return {};
+    if (asset == waveform_job_asset_) return {waveform_analysis_.get(), waveform_job_.is_busy()};
+    if (asset == channel_waveform_job_asset_)
+        return {channel_waveform_analysis_.get(), channel_waveform_job_.is_busy()};
+    return {};
 }
 
 auto waveform_analysis_t::stem_waveform_analysis(asset_id_t asset) const
@@ -602,10 +664,10 @@ auto waveform_analysis_t::stem_detail(asset_id_t asset) -> stem_detail_view_t {
             found->second.style, found->second.generation};
 }
 
-// Requests the 32-frame window each zoomed-in stem asset needs. The song, the stems and the
-// selected channel all read their detail from here, and choose it with the same style policy
-// (update_aligned_waveform_style) as the song's own detail.
-void waveform_analysis_t::service_stem_details(const compose_scene_cache_t& cache) {
+namespace {
+auto build_stem_detail_demands(const compose_scene_cache_t& cache,
+    const std::optional<waveform_analysis_t::panel_detail_demand_t>& panel)
+    -> std::map<asset_id_t, audio::channel_detail_demand_t> {
     std::map<asset_id_t, audio::channel_detail_demand_t> demands;
     // Pieces of one asset share a single window; a piece whose frames would stretch it past what
     // one detail analysis can hold (far-apart clips) is left on the overview.
@@ -624,6 +686,13 @@ void waveform_analysis_t::service_stem_details(const compose_scene_cache_t& cach
             if (entry.detail_demand && entry.detail_asset) add(entry.detail_asset, *entry.detail_demand);
     if (cache.waveform.channel_detail_demand && cache.waveform.channel_detail_asset)
         add(cache.waveform.channel_detail_asset, *cache.waveform.channel_detail_demand);
+    if (panel) add(panel->asset, panel->demand);
+    return demands;
+}
+}
+
+void waveform_analysis_t::collect_stem_details(
+    const std::map<asset_id_t, audio::channel_detail_demand_t>& demands) {
     for (auto& slot : stem_detail_slots_) {
         if (!slot->asset) continue;
         if (!demands.contains(*slot->asset)) {
@@ -642,36 +711,44 @@ void waveform_analysis_t::service_stem_details(const compose_scene_cache_t& cach
         entry->second.generation = ++stem_detail_counter_;
     }
     std::erase_if(stem_details_, [&demands](const auto& item) { return !demands.contains(item.first); });
-    for (const auto& [asset, demand] : demands) {
-        auto& entry = stem_details_.try_emplace(asset).first->second;
-        const auto before = entry.style;
-        audio::update_aligned_waveform_style(entry.style, demand.frames_per_pixel);
-        if (entry.style != before) {
-            entry.generation = ++stem_detail_counter_;
-            if (!entry.style.detail_level) entry.analysis.reset();
-        }
-        if (!entry.style.detail_level) continue;
-        const auto binding = sources_.binding(asset);
-        if (!binding) continue;
-        const audio::aligned_waveform_window_t window{demand.begin_frame, demand.end_frame, demand.frames_per_pixel};
-        std::optional<audio::aligned_waveform_detail_range_t> retained;
-        if (entry.analysis && entry.analysis->waveform && entry.analysis->waveform->key.source == binding->source)
-            retained = audio::aligned_waveform_detail_range_t{entry.analysis->waveform->key.begin_frame,
-                                                              entry.analysis->waveform->key.end_frame};
-        const bool pcm_ready = !entry.style.sample_points || cached_detail_window({binding->source, 32}, window);
-        if (retained && pcm_ready && !retained->is_refill_needed(window, 1)) continue;
-        if (std::ranges::any_of(stem_detail_slots_, [&](const auto& slot) { return slot->asset == asset; })) continue;
-        const auto free_slot = std::ranges::find_if(stem_detail_slots_, [](const auto& slot) { return !slot->asset; });
-        if (free_slot == stem_detail_slots_.end()) continue;
-        auto range = audio::padded_aligned_waveform_range(window, 1);
-        if (!range) continue;
-        range->end_frame = std::min(range->end_frame, binding->output_frame_count);
-        if (retained == range && retained->is_covering_window(window) && pcm_ready) continue;
-        const auto started = (*free_slot)->job.request(asset, 32,
-            {.begin_frame = range->begin_frame, .end_frame = range->end_frame,
-             .require_cached_pcm = entry.style.sample_points});
-        if (started) (*free_slot)->asset = asset; // A busy scheduler retries next frame.
+}
+
+void waveform_analysis_t::request_stem_detail(asset_id_t asset, const audio::channel_detail_demand_t& demand) {
+    auto& entry = stem_details_.try_emplace(asset).first->second;
+    const auto before = entry.style;
+    audio::update_aligned_waveform_style(entry.style, demand.frames_per_pixel);
+    if (entry.style != before) {
+        entry.generation = ++stem_detail_counter_;
+        if (!entry.style.detail_level) entry.analysis.reset();
     }
+    if (!entry.style.detail_level) return;
+    const auto binding = sources_.binding(asset);
+    if (!binding) return;
+    const audio::aligned_waveform_window_t window{demand.begin_frame, demand.end_frame, demand.frames_per_pixel};
+    std::optional<audio::aligned_waveform_detail_range_t> retained;
+    if (entry.analysis && entry.analysis->waveform && entry.analysis->waveform->key.source == binding->source)
+        retained = audio::aligned_waveform_detail_range_t{entry.analysis->waveform->key.begin_frame,
+                                                          entry.analysis->waveform->key.end_frame};
+    const bool pcm_ready = !entry.style.sample_points || cached_detail_window({binding->source, 32}, window);
+    if (retained && pcm_ready && !retained->is_refill_needed(window, 1)) return;
+    if (std::ranges::any_of(stem_detail_slots_, [&](const auto& slot) { return slot->asset == asset; })) return;
+    const auto free_slot = std::ranges::find_if(stem_detail_slots_, [](const auto& slot) { return !slot->asset; });
+    if (free_slot == stem_detail_slots_.end()) return;
+    auto range = audio::padded_aligned_waveform_range(window, 1);
+    if (!range) return;
+    range->end_frame = std::min(range->end_frame, binding->output_frame_count);
+    if (retained == range && retained->is_covering_window(window) && pcm_ready) return;
+    const auto started = (*free_slot)->job.request(asset, 32,
+        {.begin_frame = range->begin_frame, .end_frame = range->end_frame,
+         .require_cached_pcm = entry.style.sample_points});
+    if (started) (*free_slot)->asset = asset; // A busy scheduler retries next frame.
+}
+
+void waveform_analysis_t::service_stem_details(const compose_scene_cache_t& cache) {
+    const auto demands = build_stem_detail_demands(cache, panel_detail_demand_);
+    collect_stem_details(demands);
+    for (const auto& [asset, demand] : demands)
+        request_stem_detail(asset, demand);
 }
 
 } // namespace wormedit::sys::runtime

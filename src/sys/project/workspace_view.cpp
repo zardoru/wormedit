@@ -1046,8 +1046,9 @@ void populate_audio_slices_tab(const workspace_projection_context_t& projection,
     populate_sound_rows(projection);
     populate_sound_usage(projection);
     audio.asset_ids.assign(tab.audio_assets.begin(), tab.audio_assets.end());
-    audio.has_selected_asset = tab.transport.audio_asset.has_value();
-    audio.selected_asset_id = tab.transport.audio_asset.value_or(asset_id_t{});
+    audio.has_selected_asset = tab.selected_asset.has_value();
+    audio.selected_asset_id = tab.selected_asset.value_or(asset_id_t{});
+    audio.selected_asset_is_song = tab.selected_asset && tab.selected_asset == tab.transport.audio_asset;
     append_workspace_count(projection, "Audio assets: ", tab.audio_assets.size());
     append_workspace_count(projection, "Clips: ", tab.clip_count);
     append_workspace_count(projection, "Selected chart sound channels: ", tab.sound_channel_count);
@@ -1331,7 +1332,7 @@ void metadata_view_t::reset() {
         chart_author, project_directory, selected_music_source,
         dropped_music_path, dropped_output_relative_path, copy_preview_text,
         copy_preview_source, channel_map_preview_message, lane_profile_preview_message,
-        audio_waveform_columns, search_tags, format_fields,
+        audio_waveform_rows, search_tags, format_fields,
         format_targets, output_groups, channel_map_lanes,
         lane_profile_choices, chart_choices, format_families.entries, inheritance, timing_links);
     title.clear();
@@ -1346,15 +1347,15 @@ void metadata_view_t::reset() {
     copy_preview_source.clear();
     channel_map_preview_message.clear();
     lane_profile_preview_message.clear();
-    audio_waveform_columns.clear();
+    audio_waveform_rows.clear();
 }
 
 void audio_slices_view_t::reset() {
     sys::reset_workspace_storage(*this,
         sound_rows, usage_rows, asset_ids, slicer.cut_frames, slicer.message,
-        waveform_columns, sound_kinds.entries);
+        waveform_rows, sound_kinds.entries);
     asset_ids.clear();
-    waveform_columns.clear();
+    waveform_rows.clear();
 }
 
 } // namespace wormedit::ui
@@ -1401,6 +1402,7 @@ void wormedit::ui::compose_view_t::reset() {
         channel_waveform_rows,
         waveform_overview_rows,
         bgm_bar_rows,
+        bgm_bar_nps,
         bgm_bar_marks,
         bgm_bar_bookmarks,
         bmson_marker_drafts,
@@ -1498,6 +1500,7 @@ void wormedit::ui::compose_view_t::reset() {
     waveform_rows.clear();
     waveform_overview_rows.clear();
     bgm_bar_rows.clear();
+    bgm_bar_nps.clear();
     bgm_bar_marks.clear();
     bgm_bar_bookmarks.clear();
     bmson_marker_drafts.clear();

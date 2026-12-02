@@ -182,14 +182,23 @@ struct worm_ui_nuklear_compose_wheel_event_t {
 // Where `fractional_is_smooth` is set (macOS: trackpads and Magic Mice send precise fractional
 // units), an event with a fractional component is smooth pixel motion; whole-unit events are
 // notches everywhere, and other platforms treat every event as a notch.
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__EMSCRIPTEN__)
 inline constexpr bool worm_ui_nuklear_wheel_fractional_is_smooth = true;
 #else
 inline constexpr bool worm_ui_nuklear_wheel_fractional_is_smooth = false;
 #endif
+#if defined(__EMSCRIPTEN__)
+// SDL's Emscripten backend sends DOM pixel deltas as pixels / 100, so a mouse notch (100 px, or
+// 120/125/150 under display scaling) is a whole unit or more, while trackpad and inertia events
+// are fractions below one unit. A fractional event of a full unit or more is a notch.
+inline constexpr bool worm_ui_nuklear_wheel_smooth_below_one_unit = true;
+inline constexpr double worm_ui_nuklear_smooth_wheel_pixels_per_unit = 100.0;
+#else
+inline constexpr bool worm_ui_nuklear_wheel_smooth_below_one_unit = false;
 // SDL's macOS precise-scroll units are a tenth of a pixel; a smooth event scrolls the content by
 // the finger's own distance.
 inline constexpr double worm_ui_nuklear_smooth_wheel_pixels_per_unit = 10.0;
+#endif
 auto worm_ui_nuklear_normalize_compose_wheel(double x, double y, double mouse_x,
     double mouse_y, std::uint16_t modifiers, bool flipped,
     bool fractional_is_smooth = worm_ui_nuklear_wheel_fractional_is_smooth)

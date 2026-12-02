@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdio>
 #include <string>
+#include <string_view>
 #include <source_location>
 
 namespace {
@@ -17,6 +18,21 @@ auto hover(nuklear_event_harness_t& harness, float x, float y)
     -> workspace_action_snapshot_t {
     const std::array events{mouse_motion(x, y)};
     return harness.frame(events);
+}
+
+void check_tooltip_text(nuklear_event_harness_t& harness, std::string_view text, bool visible = true) {
+    CAPTURE(text);
+    CHECK((harness.drawn_text().find(text) != std::string::npos) == visible);
+}
+
+void check_minimap_hover_request(const workspace_action_snapshot_t& action,
+                                 const wormedit::ui::compose_view_t& compose) {
+    const auto& request = action.get().input.hover_source;
+    REQUIRE(request.frame_valid);
+    CHECK(request.from_minimap);
+    CHECK(action.get().kind == WORM_UI_WORKSPACE_ACTION_NONE);
+    CHECK(request.total_frames == compose.waveform_overview_total_frames);
+    CHECK(request.sample_rate == compose.waveform_overview_sample_rate);
 }
 
 } // namespace
@@ -58,7 +74,7 @@ TEST_CASE("Seek bar reports the clicked source frame without seeking and accepts
     CHECK_FALSE(outside.get().input.hover_source.frame_valid);
 }
 
-TEST_CASE("Overview hover uses the click frame and rejects labels from another audio context",
+TEST_CASE("Minimap hover updates timing without hiding the tooltip between frames",
           "[unit][frontend-state][event-harness][hover-timing]") {
     nuklear_event_harness_t harness{1280, 900};
     REQUIRE(harness.ready());
@@ -75,10 +91,8 @@ TEST_CASE("Overview hover uses the click frame and rejects labels from another a
     compose.waveform_overview_sample_rate = 48'000;
 
     const auto first = hover(harness, 351, 120);
-    REQUIRE(first.get().input.hover_source.frame_valid);
-    CHECK(first.get().kind == WORM_UI_WORKSPACE_ACTION_NONE);
-    CHECK(first.get().input.hover_source.total_frames == compose.waveform_overview_total_frames);
-    CHECK(first.get().input.hover_source.sample_rate == compose.waveform_overview_sample_rate);
+    check_minimap_hover_request(first, compose);
+    check_tooltip_text(harness, "Song overview");
 
     compose.hover_timing_valid = true;
     compose.hover_timing_source_frame = first.get().input.hover_source.frame;
@@ -86,16 +100,33 @@ TEST_CASE("Overview hover uses the click frame and rejects labels from another a
     compose.hover_timing_sample_rate = compose.waveform_overview_sample_rate;
     compose.hover_timing_label = "Measure 2 · beat 4 · 0:08.000";
     (void)hover(harness, 351, 120);
-    CHECK(harness.drawn_text().find("Measure 2 · beat 4 · 0:08.000") != std::string::npos);
-
-    compose.hover_timing_sample_rate += 1;
+    check_tooltip_text(harness, "Measure 2 · beat 4 · 0:08.000", false);
+    compose.hover_timing_from_minimap = first.get().input.hover_source.from_minimap;
     (void)hover(harness, 351, 120);
-    CHECK(harness.drawn_text().find("Measure 2 · beat 4 · 0:08.000") == std::string::npos);
+    check_tooltip_text(harness, "Measure 2 · beat 4 · 0:08.000");
+
+    compose.bgm_bar_nps = {1, 3};
+    const auto moved = hover(harness, 850, 120);
+    CHECK(moved.get().input.hover_source.frame != first.get().input.hover_source.frame);
+    check_tooltip_text(harness, "Measure 2 · beat 4 · 0:08.000");
+    check_tooltip_text(harness, "3 NPS");
+    compose.hover_timing_source_frame = moved.get().input.hover_source.frame;
+    compose.hover_timing_label = "Measure 4 · beat 2 · 0:12.000";
+    (void)hover(harness, 860, 120);
+    check_tooltip_text(harness, "Measure 4 · beat 2 · 0:12.000");
+    (void)hover(harness, 860, 500);
+    check_tooltip_text(harness, "Measure 4 · beat 2 · 0:12.000", false);
+
+    compose.bgm_bar_nps.clear();
+    compose.hover_timing_sample_rate += 1;
+    (void)hover(harness, 860, 120);
+    check_tooltip_text(harness, "Measure 4 · beat 2 · 0:12.000", false);
+    check_tooltip_text(harness, "Song overview");
 
     compose.selected_audio_asset_id.value = 0;
-    const auto no_audio = hover(harness, 351, 120);
+    const auto no_audio = hover(harness, 860, 120);
     CHECK_FALSE(no_audio.get().input.hover_source.frame_valid);
-    CHECK(harness.drawn_text().find("Measure 2 · beat 4 · 0:08.000") == std::string::npos);
+    check_tooltip_text(harness, "Song overview", false);
 }
 
 TEST_CASE("Seek bar hover uses Nuklear's padded one-third click position",
@@ -129,12 +160,14 @@ TEST_CASE("Song bar native toolbar availability controls exactly one toggle",
     REQUIRE(harness.ready());
     const bool available = GENERATE(false, true);
     harness.view().compose.bgm_bar_available = available;
+    harness.view().compose.bgm_bar_nps_available = available;
     (void)harness.frame();
-    const auto* tooltip = available ? "Show song bar" : "Song audio is unavailable";
+    const auto* tooltip = available ? "Show song overview · Right-click overview for NPS"
+                                    : "Song overview is unavailable";
     (void)harness.hover_widget(tooltip);
     const auto [x, y] = harness.widget_center(tooltip);
     if (!available)
-        check_native_toolbar(harness.drawn_text().find("Song audio is unavailable") != std::string::npos);
+        check_native_toolbar(harness.drawn_text().find("Song overview is unavailable") != std::string::npos);
     const std::array down{mouse_motion(x, y), mouse_button(true, x, y)};
     const auto clicked = harness.frame(down);
     const auto& action = clicked.get();

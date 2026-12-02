@@ -115,8 +115,10 @@ The headless core and its tests need no window or GPU:
 cmake --preset headless && cmake --build --preset headless && ctest --preset headless
 ```
 
-Offline builds, cross-compiling, Windows packaging and crash backtraces are covered in
-[`docs/building.md`](docs/building.md).
+Offline builds, cross-compiling, packaging and crash backtraces are covered in
+[`docs/building.md`](docs/building.md), with per-platform pages for
+[Linux](docs/building/linux.md), [Windows](docs/building/windows.md),
+[macOS](docs/building/macos.md) and the [browser (WebAssembly)](docs/building/wasm.md).
 
 ## Documentation
 
@@ -130,7 +132,8 @@ Offline builds, cross-compiling, Windows packaging and crash backtraces are cove
 ## Contributing
 
 Start with [`docs/architecture.md`](docs/architecture.md) (the edit pipeline) and
-[the code style](docs/chart-editor-plan/decisions/code-style.md).
+[the code style](docs/chart-editor-plan/decisions/code-style.md)
+(UI-boundary rules: [frontend style](docs/chart-editor-plan/decisions/code-style-frontend.md)).
 
 | Path | Contents |
 | --- | --- |

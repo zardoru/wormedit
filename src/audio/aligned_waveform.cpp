@@ -1,6 +1,7 @@
 #include <wormedit/core/rational.h>
 #include <wormedit/core/export_cut_frames.h>
 #include <wormedit/audio/aligned_waveform.h>
+#include <wormedit/audio/waveform_viewport.h>
 
 #include <algorithm>
 #include <cmath>
@@ -698,6 +699,53 @@ auto aligned_waveform_view_result_t::from(const waveform_t& overview, const wave
 }
 
 namespace {
+// Exact cached PCM across the viewport, one point per frame at its centre.
+auto append_linear_samples(const waveform_t& overview, decoded_block_cache_t& blocks,
+                           const waveform_viewport_t& viewport, aligned_waveform_view_result_t& result) -> bool {
+    const auto samples = build_cached_waveform_samples_view(blocks, overview.key.source, viewport.begin_frame,
+        waveform_viewport_end_frame(viewport), maximum_waveform_projection_columns);
+    if (!samples) return false;
+    for (const auto& sample : *samples)
+        result.rows.push_back({.y_pixels = (static_cast<double>(sample.frame - viewport.begin_frame) + 0.5) /
+                                           viewport.frames_per_pixel,
+                               .sample_point = true, .samples = sample.samples});
+    result.pcm_spans = 1;
+    return true;
+}
+void count_layer(aligned_waveform_view_result_t& result, std::uint32_t source_level) {
+    if (source_level == 1) ++result.pcm_spans;
+    else if (source_level == 32) ++result.detail_spans;
+    else ++result.overview_spans;
+}
+} // namespace
+
+auto aligned_waveform_view_result_t::from(const waveform_t& overview, const waveform_layers_t& layers,
+                                          const waveform_viewport_t& viewport) -> aligned_waveform_view_result_t {
+    aligned_waveform_view_result_t result;
+    if (!is_waveform_viewport_valid(viewport) || viewport.total_frames != overview.total_frames ||
+        viewport.pixel_width > maximum_aligned_waveform_rows)
+        return result;
+    result.status = std::monostate{};
+    result.chosen_frames_per_bin = layers.style.detail_level ? 32 : 256;
+    if (layers.style.sample_points && layers.blocks &&
+        append_linear_samples(overview, *layers.blocks, viewport, result))
+        return result;
+    const auto origin = static_cast<long double>(viewport.begin_frame);
+    for (std::uint32_t pixel = 0; pixel < viewport.pixel_width; ++pixel) {
+        const auto begin = static_cast<std::uint64_t>(std::floor(origin + pixel * static_cast<long double>(viewport.frames_per_pixel)));
+        const auto end = std::min(overview.total_frames, static_cast<std::uint64_t>(
+            std::ceil(origin + (pixel + 1) * static_cast<long double>(viewport.frames_per_pixel))));
+        if (begin >= end) break;
+        const auto column = sample_layered_waveform_span(overview, layers, begin, end, result.sampled_bins);
+        if (!column) continue;
+        count_layer(result, column->source_level);
+        result.rows.push_back({.y_pixels = pixel + 0.5,
+                               .absolute_peak = column->column.absolute_peak, .rms = column->column.rms});
+    }
+    return result;
+}
+
+namespace {
 auto display_song_span(const waveform_t& overview, const waveform_t* detail,
     const display_row_time_t& row, decoded_block_cache_t* blocks,
     aligned_waveform_style_t style, aligned_waveform_view_result_t& result, bool physical = false)
@@ -775,15 +823,17 @@ auto aligned_waveform_view_result_t::from(const waveform_t& overview, const wave
 }
 
 namespace {
-auto cut_overview_peak(const waveform_t& waveform, const export_cut_frame_timeline_t& frames,
-    std::uint64_t begin, std::uint64_t end) -> float {
-    float peak{};
+auto cut_overview_row(const waveform_t& waveform, const export_cut_frame_timeline_t& frames,
+    std::uint64_t begin, std::uint64_t end, double fraction) -> waveform_overview_row_t {
+    waveform_overview_row_t row{.audio_fraction = fraction};
     std::size_t sampled{};
     for (const auto& kept : frames.kept_intervals(frames.source_frame(begin), frames.source_frame(end))) {
         const auto span = sample_display_waveform_span(waveform, kept.begin_frame, kept.end_frame, sampled);
-        if (span) peak = std::max({peak, span->absolute_peak[0], span->absolute_peak[1]});
+        if (!span) continue;
+        row.absolute_peak = std::max({row.absolute_peak, span->absolute_peak[0], span->absolute_peak[1]});
+        row.rms = std::max({row.rms, span->rms[0], span->rms[1]});
     }
-    return peak;
+    return row;
 }
 
 auto build_cut_overview(const waveform_t& waveform, const timing_index_t& timing,
@@ -822,8 +872,8 @@ auto waveform_overview_view_result_t::from(const waveform_t& waveform, const exp
         const auto begin = static_cast<std::uint64_t>(first + index * span / maximum_rows);
         const auto end = static_cast<std::uint64_t>(first + (index + 1) * span / maximum_rows);
         if (begin == end) continue;
-        result.rows.push_back({(static_cast<double>(begin) + static_cast<double>(end)) / 2 / count,
-            cut_overview_peak(waveform, frames, begin, end)});
+        const auto fraction = (static_cast<double>(begin) + static_cast<double>(end)) / 2 / count;
+        result.rows.push_back(cut_overview_row(waveform, frames, begin, end, fraction));
     }
     result.status = std::monostate{};
     return result;
@@ -908,8 +958,9 @@ auto waveform_overview_view_result_t::from(const waveform_t& waveform, const tim
     result.rows.reserve(projection->columns.size());
     for (const auto& column : projection->columns) {
         const auto midpoint = column.begin_frame + (column.end_frame - column.begin_frame) / 2U;
-        result.rows.push_back({static_cast<double>(midpoint) / waveform.total_frames,
-                               std::max(column.absolute_peak[0], column.absolute_peak[1])});
+        result.rows.push_back({.audio_fraction = static_cast<double>(midpoint) / waveform.total_frames,
+                               .absolute_peak = std::max(column.absolute_peak[0], column.absolute_peak[1]),
+                               .rms = std::max(column.rms[0], column.rms[1])});
     }
     result.status = std::monostate{};
     return result;
@@ -938,24 +989,29 @@ auto waveform_overview_view_result_t::from(const waveform_t& waveform, double be
         result.status = failure_code_t::invalid_geometry;
         return result;
     }
-    const auto projection = waveform_view_t::from(waveform, {.begin_frame = begin_frame,
-                                                           .end_frame = end_frame,
-                                                           .pixel_width = maximum_rows,
-                                                           .maximum_columns = maximum_rows});
-    if (!projection) {
-        result.status = projection.error() == failure_code_t::capacity_exceeded
-                            ? failure_code_t::capacity_exceeded
-                            : failure_code_t::invalid_geometry;
-        return result;
+    const auto span = end_frame - begin_frame;
+    const auto count = std::min<std::uint64_t>(span, maximum_rows);
+    const auto frames_per_row = span / count;
+    const auto extra_frames = span % count;
+    result.rows.reserve(count);
+    auto begin = begin_frame;
+    std::size_t sampled_bins{};
+    for (std::uint64_t index = 0; index < count; ++index) {
+        const auto end = begin + frames_per_row + (index < extra_frames);
+        const auto column = sample_display_waveform_span(waveform, begin, end, sampled_bins);
+        if (!column) {
+            result.rows.clear();
+            result.status = failure_code_t::invalid_geometry;
+            return result;
+        }
+        const auto midpoint = (static_cast<long double>(begin) + end) / 2;
+        result.rows.push_back({.audio_fraction = static_cast<double>(midpoint / total),
+                               .absolute_peak = std::max(column->absolute_peak[0], column->absolute_peak[1]),
+                               .rms = std::max(column->rms[0], column->rms[1])});
+        begin = end;
     }
     result.visible_begin_fraction = begin_fraction;
     result.visible_end_fraction = end_fraction;
-    result.rows.reserve(projection->columns.size());
-    for (const auto& column : projection->columns) {
-        const auto midpoint = column.begin_frame + (column.end_frame - column.begin_frame) / 2U;
-        result.rows.push_back({static_cast<double>(midpoint) / waveform.total_frames,
-                               std::max(column.absolute_peak[0], column.absolute_peak[1])});
-    }
     result.status = std::monostate{};
     return result;
 }

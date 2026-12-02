@@ -62,7 +62,7 @@ auto dispatch_sound_usage_action(const wormedit::ui::request_stamp_t& stamp,
         if (!apply_workspace_action(
                 next_workspace, history.document,
                 workspace_select_asset_action_t{.asset = usage.asset,
-                                                .slot = wormedit::workspace_asset_slot_t::audio})
+                                                .slot = wormedit::workspace_asset_slot_t::audio_slices})
                  .is_accepted(diagnostic_acceptance_policy_t::require_empty))
             return rejection("The sound source is no longer available.");
         workspace = std::move(next_workspace);

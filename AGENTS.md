@@ -2,7 +2,7 @@
 
 ## Code style
 
-- Follow [docs/chart-editor-plan/decisions/code-style.md](docs/chart-editor-plan/decisions/code-style.md): one owner per concept, construction and queries on the type (`T::from`), the naming table (`is_`/`has_`/`can_`, `build_<x>_view`, `make_`/`build_`/`create_`), the command transaction, shared result types, one table per fact, and dependencies over hand-rolled parsers. Use its review checklist before finishing a change.
+- Follow [docs/chart-editor-plan/decisions/code-style.md](docs/chart-editor-plan/decisions/code-style.md): one owner per concept, construction and queries on the type (`T::from`), the naming table (`is_`/`has_`/`can_`, `build_<x>_view`, `make_`/`build_`/`create_`), the command transaction, shared result types, one table per fact, and dependencies over hand-rolled parsers. Use its review checklist before finishing a change. When touching `src/ui/` or frontend view/action types, also follow [code-style-frontend.md](docs/chart-editor-plan/decisions/code-style-frontend.md).
 - Read [docs/architecture.md](docs/architecture.md) first: the edit pipeline (direct commands and gesture dispatch into one transaction). A chart edit contains only its validation, data change and effect; lifecycle, stamp, transaction and result plumbing belong to the shared runners.
 - Before writing a helper, search for an existing one by what it does, not just by name.
 
@@ -12,7 +12,7 @@
 - Check affected files with `clang-tidy -p build <source-file>` (or point `-p` to the directory containing `compile_commands.json`).
 - Compare with `scripts/check-complexity.py [--build-dir build] [file.cpp ...]`. With no files it checks changed tracked and untracked first-party `.cpp` files against HEAD; `--base-ref REF` selects another base. Header changes need explicit consuming `.cpp` files or `--all`; the changed-file scan does not infer header dependencies.
 - `cmake/complexity_baseline.txt` records the existing per-function limits. The checker rejects new/increased violations and ambiguous attribution, and prints decreases for review. It uses Clang USRs for overloads, Catch macro literals instead of generated counters, and named variable/call contexts for lambdas. File moves and renames require a reviewed baseline change, never a skipped finding.
-- Full check: `scripts/check-complexity.py --all --jobs 8`. It needs Python 3.9+, PyYAML, the Python `clang.cindex` bindings, `libclang`, and matching `clang`/`clang-tidy` (the measured version is in the baseline). Compiler errors and missing compile commands fail the check. `--all --write-baseline /tmp/candidate.txt` writes a candidate for review without accepting increases or overwriting the tracked limits. Do not regenerate allowances to hide an increase.
+- Full check: `scripts/check-complexity.py --all --jobs 8`. It needs Python 3.9+, PyYAML, the Python `clang.cindex` bindings, `libclang`, and `clang`/`clang-tidy` 23 or newer (any version above 22.x; the baseline records the one that measured it). Compiler errors and missing compile commands fail the check. `--all --write-baseline /tmp/candidate.txt` writes a candidate for review without accepting increases or overwriting the tracked limits. Do not regenerate allowances to hide an increase.
 - When a function exceeds the threshold, extract cohesive helper functions that clarify responsibilities. Do not add `NOLINT` solely to silence a complexity warning.
 - Existing violations may be addressed incrementally; avoid increasing their complexity while working nearby.
 

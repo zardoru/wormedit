@@ -16,7 +16,9 @@ inline auto validate_audio_offset_drag_binding(const wormedit::ui::audio_offset_
     const auto supported_tab = workspace.active_tab == workspace_tab_t::audio_slices ||
                                workspace.active_tab == workspace_tab_t::metadata ||
                                workspace.active_tab == workspace_tab_t::compose;
-    if (!supported_tab || !workspace.selected_chart || !selected_sample_rate ||
+    const auto inspects_other_sound = workspace.active_tab == workspace_tab_t::audio_slices &&
+                                      workspace.audio_slices_asset != workspace.transport.audio_asset;
+    if (!supported_tab || inspects_other_sound || !workspace.selected_chart || !selected_sample_rate ||
         *selected_sample_rate != drag.sample_rate)
         return "Audio offset drag expired after its chart or waveform changed.";
     const chart_stamp_t stamp{

@@ -123,6 +123,24 @@ beat. After four taps an estimate appears; keep tapping until it settles, pick h
 offset to match the tapped downbeat; later BPM changes keep their musical positions. The song needs
 a music track, and timing must be unlocked.
 
+=== Spectrum and filtered waveforms
+
+In the Compose Inspector, open *Audio view* and choose a *Display*: *Waveform* or *Spectrum*.
+For a waveform, choose a *Frequency band*: *Full*, *Low* (40-250 Hz), *Mid* (250 Hz-2.5 kHz) or
+*High* (2.5-16 kHz); hover a band to see what it holds. Spectrum shows the song's spectrogram
+across the lane, from 30 Hz on the left to 16 kHz on the right: sustained notes read as lines,
+drums as short bursts. Its colours are scaled to the song, from dark purple for quiet to pale
+yellow for its loudest parts. The whole song is analyzed first, which can take a moment; as you
+zoom in, the part in view is analyzed again in finer steps, down to single samples, where a band
+draws as a curve like the full waveform does. Both use the same timeline as the original
+waveform. Playback, export and onset snapping use the original audio.
+
+Turn on *Show onsets* to mark where notes and hits start, with amber ticks at the edges of the
+song lane. These are the same points kbd:[Ctrl+Alt] snaps a beat fit to. Wormedit finds them from
+the song's spectrum, band by band, so a quiet hi-hat over a loud chord still counts while a slow
+swell or a singer's vibrato does not. The song is scanned once in the background when it opens in
+Compose; until that finishes, the marks and the snap fall back to jumps in the overall level. Each screen row shows at most one mark, so zoom in to tell close onsets apart. Onsets are not shown while export cuts are folded out of the timeline.
+
 === Beat fitting
 
 With the song's waveform shown in Timing focus, drag a beat line from the narrow rail immediately
@@ -141,6 +159,10 @@ it, so earlier fits stay in place.
 
 The toolbar's *Audio offset* (in seconds) moves the whole song against the chart. Its buttons
 nudge it by one audio frame or by 10 ms; the lock button stops it from changing by accident.
+
+To set it by ear, hold kbd:[Shift] and drag a beat line from the beat-fit rail onto the matching
+hit in the waveform: the song slides so that hit lands on the beat, without changing any BPM.
+Hold kbd:[Ctrl+Alt] while dragging to snap to the onsets Wormedit detects, as with beat fitting.
 
 == Locking timing
 

@@ -52,7 +52,7 @@ TEST_CASE("compose onset capture returns exact cached source frames in its visib
     const auto waveform = analyzed(samples);
     REQUIRE(waveform_analysis_t::find_waveform(waveform));
 
-    const auto captured = capture_compose_onsets(*waveform_analysis_t::find_waveform(waveform), window_frames, window_frames * 3);
+    const auto captured = capture_compose_level_onsets(*waveform_analysis_t::find_waveform(waveform), window_frames, window_frames * 3);
     CHECK((captured.frames == std::vector<std::uint64_t>{expected_frame}));
 }
 
@@ -61,13 +61,13 @@ TEST_CASE("compose onset capture returns empty for silence, invalid ranges, and 
     const auto samples = click_track(2'048, {});
     const auto waveform = analyzed(samples);
     REQUIRE(waveform_analysis_t::find_waveform(waveform));
-    CHECK(capture_compose_onsets(*waveform_analysis_t::find_waveform(waveform), 0, 2'048).frames.empty());
-    CHECK(capture_compose_onsets(*waveform_analysis_t::find_waveform(waveform), 512, 512).frames.empty());
+    CHECK(capture_compose_level_onsets(*waveform_analysis_t::find_waveform(waveform), 0, 2'048).frames.empty());
+    CHECK(capture_compose_level_onsets(*waveform_analysis_t::find_waveform(waveform), 512, 512).frames.empty());
 
     auto unfinished = *waveform_analysis_t::find_waveform(waveform);
     unfinished.key.end_frame = 512;
     unfinished.bins.resize(8);
-    CHECK(capture_compose_onsets(unfinished, 0, 2'048).frames.empty());
+    CHECK(capture_compose_level_onsets(unfinished, 0, 2'048).frames.empty());
 }
 
 TEST_CASE("nearest compose onset accepts the 30 ms edge and breaks ties earlier",

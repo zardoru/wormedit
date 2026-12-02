@@ -121,7 +121,8 @@ function installEditorInput(module) {
   // editor must tell a 110 px trackpad event from a 125 px mouse notch. Notches report a legacy
   // wheelDelta in multiples of 120 (or a line/page delta mode); trackpads do not. Firefox has no
   // wheelDelta, so there the class stays unknown. The class rides with its own event.
-  const wheel = (x, y, kind) => module.ccall('wormedit_browser_wheel', null, ['number', 'number', 'number'], [x, y, kind]);
+  const wheel = (x, y, pointerX, pointerY, kind) =>
+    module.ccall('wormedit_browser_wheel', null, ['number', 'number', 'number', 'number', 'number'], [x, y, pointerX, pointerY, kind]);
   canvas.addEventListener('wheel', event => {
     event.preventDefault();
     if (event.ctrlKey && !controlKeys.size) {
@@ -138,7 +139,9 @@ function installEditorInput(module) {
     const legacy = event.wheelDeltaY || event.wheelDeltaX;
     const kind = event.deltaMode !== 0 ? 2
       : typeof legacy === 'number' && legacy !== 0 ? (legacy % 120 === 0 ? 2 : 1) : 0;
-    wheel(event.deltaX * scale, -event.deltaY * scale, kind);
+    // SDL window coordinates are the canvas's CSS pixels; capture them now, the pointer moves on.
+    const bounds = canvas.getBoundingClientRect();
+    wheel(event.deltaX * scale, -event.deltaY * scale, event.clientX - bounds.left, event.clientY - bounds.top, kind);
   }, {capture: true, passive: false});
   // Safari reports pinch as cumulative gesture scale instead of wheel events.
   canvas.addEventListener('gesturestart', event => { event.preventDefault(); gestureScale = 1; pinchBy(1); });

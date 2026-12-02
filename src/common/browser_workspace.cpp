@@ -139,8 +139,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_reset_keyboard() {
 // A wheel event the page has already converted to SDL units (its Emscripten handler is bypassed
 // so the classification can ride in `which`). kind: 0 unknown, 1 trackpad, 2 notch. Only a
 // thread-safe enqueue happens here: this runs on the browser thread while SDL lives on the editor
-// worker, which fills in the window and pointer position (see logical_frontend_event).
-extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_wheel(float x, float y, int kind) {
+// worker, which fills in the window (see logical_frontend_event).
+extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_wheel(float x, float y, float pointer_x, float pointer_y, int kind) {
     SDL_Event event{};
     event.type = SDL_EVENT_MOUSE_WHEEL;
     event.wheel.timestamp = SDL_GetTicksNS();
@@ -150,6 +150,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_wheel(float x, float y, in
     event.wheel.x = x;
     event.wheel.y = y;
     event.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
+    // The pointer position of this event, in window (CSS pixel) coordinates; the pointer may have moved
+    // on by the time the editor drains its queue.
+    event.wheel.mouse_x = pointer_x;
+    event.wheel.mouse_y = pointer_y;
     event.wheel.integer_x = static_cast<Sint32>(std::lround(x));
     event.wheel.integer_y = static_cast<Sint32>(std::lround(y));
     SDL_PushEvent(&event);

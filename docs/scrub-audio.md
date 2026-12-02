@@ -1,6 +1,7 @@
 # Scrub audio (needle-on-record scrolling)
 
-Smooth scrolling (macOS touchpad and Magic Mouse, inertia included) plays the song like a needle
+Smooth scrolling (macOS touchpad and Magic Mouse, inertia included, and latched middle-click
+autoscroll) plays the song like a needle
 on a record: speed follows the scroll, reverses when scrolling backwards, pitch follows speed,
 and the sound is held silent while fingers rest on the pad. Wheel notches stay silent.
 Preference: Options > Editor > "Scrub audio while scrolling" (`editor.scrub_audio_on_scroll`,

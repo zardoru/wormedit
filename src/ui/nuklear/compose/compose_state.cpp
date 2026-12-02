@@ -767,11 +767,29 @@ void worm_ui_nuklear_pinch_input(worm_ui_nuklear_pinch_gesture_t& gesture,
     if (!std::isfinite(factor) || factor <= 0.0 ||
         gesture.project_id != project_id || gesture.chart_id != chart_id) { gesture = {}; return; }
     if (gesture.count == gesture.pending.size()) {
-        // The consumer fell behind (a stalled frame loop): every update shares the gesture anchor,
-        // so folding into the last pending one keeps the total scale instead of losing the gesture.
+        // The consumer fell behind (a stalled frame loop). Updates that share an anchor compose by
+        // multiplication, so adjacent ones are compacted to free slots without losing scale.
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < gesture.count; ++i) {
+            auto& update = gesture.pending[i];
+            if (kept > 0) {
+                auto& previous = gesture.pending[kept - 1];
+                const auto merged = previous.factor * update.factor;
+                if (previous.mouse_x == update.mouse_x && previous.mouse_y == update.mouse_y &&
+                    std::isfinite(merged) && merged > 0.0) {
+                    previous.factor = merged;
+                    continue;
+                }
+            }
+            gesture.pending[kept++] = update;
+        }
+        gesture.count = kept;
+    }
+    if (gesture.count == gesture.pending.size()) {
+        // Still full: every slot has its own anchor. Fold into the last update only when the anchor
+        // matches; otherwise keep what was admitted and drop this one rather than the whole queue.
         auto& last = gesture.pending[gesture.count - 1];
-        // A new gesture began before the queue drained: its anchor differs, so it cannot fold.
-        if (last.mouse_x != gesture.mouse_x || last.mouse_y != gesture.mouse_y) { gesture = {}; return; }
+        if (last.mouse_x != gesture.mouse_x || last.mouse_y != gesture.mouse_y) return;
         const auto merged = last.factor * factor;
         if (!std::isfinite(merged) || merged <= 0.0) { gesture = {}; return; }
         last.factor = merged;

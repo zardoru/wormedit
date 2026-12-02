@@ -79,9 +79,78 @@ function installEditorInput(module) {
     if (key === 'z' || key === 's' || (key === 'o' && !event.shiftKey))
       event.preventDefault();
   }, {capture: true});
+  // A trackpad pinch is not a mouse wheel with Ctrl held: browsers send ctrl+wheel with no Ctrl key
+  // pressed (Chrome, Firefox) or gesture events (Safari). Forward both as pinch begin/update/end so
+  // the editor zooms the way the native build does, and keep the browser from zooming the page.
+  const pinch = (phase, scale) => module.ccall('wormedit_browser_pinch', null, ['number', 'number'], [phase, scale]);
+  // Updates are summed in log space and sent once per animation frame: the editor queues at most 16
+  // updates per frame, and a burst must not depend on how the browser batches input. A frame's
+  // share is bounded, but the excess stays pending for the next frame instead of being dropped.
+  const maxStep = 1.5;
+  let pinching = false, pinchTimer = 0, gestureScale = 1, pendingLog = 0, endRequested = false, flushing = 0;
+  function flushPinch() {
+    flushing = 0;
+    if (pendingLog) {
+      const step = Math.max(-maxStep, Math.min(maxStep, pendingLog));
+      pendingLog -= step;
+      if (!pinching) { pinching = true; pinch(0, 1); }
+      pinch(1, Math.exp(step));
+    }
+    if (pendingLog) flushing = requestAnimationFrame(flushPinch);
+    else if (endRequested) {
+      endRequested = false;
+      if (pinching) { pinching = false; pinch(2, 1); }
+    }
+  }
+  function pinchBy(scale) {
+    pendingLog += Math.log(scale);
+    if (!flushing) flushing = requestAnimationFrame(flushPinch);
+  }
+  function pinchEnd() {
+    clearTimeout(pinchTimer);
+    endRequested = true;
+    if (!flushing) flushing = requestAnimationFrame(flushPinch);
+  }
+  // Both Control keys count: releasing one while the other is held must keep Ctrl+wheel on SDL's route.
+  const controlKeys = new Set();
+  window.addEventListener('keydown', event => { if (event.key === 'Control') controlKeys.add(event.code); }, true);
+  window.addEventListener('keyup', event => { if (event.key === 'Control') controlKeys.delete(event.code); }, true);
+  window.addEventListener('blur', () => controlKeys.clear());
+  // Every other wheel event is converted here, exactly as SDL's Emscripten handler would (pixels / 100,
+  // lines / 3, pages * 80, y inverted), and injected with a classification SDL cannot derive: the
+  // editor must tell a 110 px trackpad event from a 125 px mouse notch. Notches report a legacy
+  // wheelDelta in multiples of 120 (or a line/page delta mode); trackpads do not. Firefox has no
+  // wheelDelta, so there the class stays unknown. The class rides with its own event.
+  const wheel = (x, y, pointerX, pointerY, kind) =>
+    module.ccall('wormedit_browser_wheel', null, ['number', 'number', 'number', 'number', 'number'], [x, y, pointerX, pointerY, kind]);
   canvas.addEventListener('wheel', event => {
-    if (event.ctrlKey && document.activeElement === canvas) event.preventDefault();
+    event.preventDefault();
+    if (event.ctrlKey && !controlKeys.size) {
+      event.stopImmediatePropagation();
+      // deltaY is negative when fingers spread; line/page modes only occur with real wheels.
+      const pixels = event.deltaMode === 0 ? event.deltaY : event.deltaY * 16;
+      pinchBy(Math.exp(-pixels * 0.01));
+      clearTimeout(pinchTimer);
+      pinchTimer = setTimeout(pinchEnd, 140);
+      return;
+    }
+    event.stopImmediatePropagation();
+    const scale = event.deltaMode === 0 ? 1 / 100 : event.deltaMode === 1 ? 1 / 3 : 80;
+    const legacy = event.wheelDeltaY || event.wheelDeltaX;
+    const kind = event.deltaMode !== 0 ? 2
+      : typeof legacy === 'number' && legacy !== 0 ? (legacy % 120 === 0 ? 2 : 1) : 0;
+    // SDL window coordinates are the canvas's CSS pixels; capture them now, the pointer moves on.
+    const bounds = canvas.getBoundingClientRect();
+    wheel(event.deltaX * scale, -event.deltaY * scale, event.clientX - bounds.left, event.clientY - bounds.top, kind);
   }, {capture: true, passive: false});
+  // Safari reports pinch as cumulative gesture scale instead of wheel events.
+  canvas.addEventListener('gesturestart', event => { event.preventDefault(); gestureScale = 1; pinchBy(1); });
+  canvas.addEventListener('gesturechange', event => {
+    event.preventDefault();
+    pinchBy(event.scale / gestureScale);
+    gestureScale = event.scale;
+  });
+  canvas.addEventListener('gestureend', event => { event.preventDefault(); pinchEnd(); });
 }
 (async () => {
   try {

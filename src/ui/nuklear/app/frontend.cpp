@@ -1,4 +1,5 @@
 #include "common/file_dialog.h"
+#include "common/browser_wheel.h"
 #ifdef __EMSCRIPTEN__
 #include "common/browser_workspace.h"
 #endif
@@ -681,8 +682,27 @@ static void queue_compose_wheel_event(const SDL_MouseWheelEvent* event) {
         event->mouse_x, event->mouse_y, static_cast<std::uint16_t>(SDL_GetModState()),
         event->direction == SDL_MOUSEWHEEL_FLIPPED);
     if (!wheel) return;
+    auto coarse = wheel->coarse_steps;
+    if constexpr (worm_ui_nuklear_wheel_smooth_below_one_unit) {
+        // A strong flick can emit an event of a full unit or more between smooth ones. Once a
+        // gesture has established smooth scrolling, its next events stay smooth until it goes quiet.
+        constexpr std::uint64_t smooth_gesture_hold_ms = 250;
+        static std::uint64_t smooth_until_ms{};
+        const auto now_ms = SDL_GetTicks();
+        // The page knows whether this came from a trackpad or a notched wheel and says so in `which`;
+        // that wins over magnitude.
+        const auto hint = event->which == wormedit::platform::browser_wheel_trackpad ? 1
+                        : event->which == wormedit::platform::browser_wheel_notch ? 2 : 0;
+        if (hint == 1 || (hint == 0 && (!coarse || now_ms < smooth_until_ms))) {
+            coarse = false;
+            smooth_until_ms = now_ms + smooth_gesture_hold_ms;
+        } else if (hint == 2) {
+            coarse = true;
+            smooth_until_ms = 0;
+        }
+    }
     worm_ui_nuklear_queue_compose_wheel(wheel->delta_x, wheel->delta_y,
-        wheel->mouse_x, wheel->mouse_y, wheel->modifiers, wheel->coarse_steps);
+        wheel->mouse_x, wheel->mouse_y, wheel->modifiers, coarse);
 }
 
 static void set_recovery_action(wormedit::ui::workspace_action_t* action,
@@ -1896,6 +1916,12 @@ static auto logical_frontend_event(const SDL_Event& native) -> SDL_Event {
         event.button.y = g_interface_scale.logical(event.button.y);
         break;
     case SDL_EVENT_MOUSE_WHEEL:
+        if (wormedit::platform::is_browser_wheel(event.wheel.which)) {
+            // Injected by the browser page, which cannot read SDL's window state from its own thread;
+            // the window is resolved here on the editor thread. The pointer position and `which`
+            // (the wheel class) travelled with the event.
+            if (g_window) event.wheel.windowID = SDL_GetWindowID(g_window);
+        }
         event.wheel.mouse_x = g_interface_scale.logical(event.wheel.mouse_x);
         event.wheel.mouse_y = g_interface_scale.logical(event.wheel.mouse_y);
         break;

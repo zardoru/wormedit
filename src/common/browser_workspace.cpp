@@ -1,11 +1,17 @@
 #include "common/browser_workspace.h"
+#include "common/browser_wheel.h"
 
 #include "core/resource_asset_relinks.h"
 
+#include <SDL3/SDL_events.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_version.h>
 #include <atomic>
 #include <charconv>
+#include <cmath>
 #include <emscripten.h>
 #include <map>
 #include <mutex>
@@ -128,6 +134,47 @@ void process_repair(const std::string& payload, document_history_t& history,
 
 extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_reset_keyboard() {
     SDL_RunOnMainThread([](void*) { SDL_ResetKeyboard(); }, nullptr, false);
+}
+
+// A wheel event the page has already converted to SDL units (its Emscripten handler is bypassed
+// so the classification can ride in `which`). kind: 0 unknown, 1 trackpad, 2 notch. Only a
+// thread-safe enqueue happens here: this runs on the browser thread while SDL lives on the editor
+// worker, which fills in the window (see logical_frontend_event).
+extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_wheel(float x, float y, float pointer_x, float pointer_y, int kind) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_WHEEL;
+    event.wheel.timestamp = SDL_GetTicksNS();
+    event.wheel.which = kind == 1 ? wormedit::platform::browser_wheel_trackpad
+                      : kind == 2 ? wormedit::platform::browser_wheel_notch
+                                  : wormedit::platform::browser_wheel_unknown;
+    event.wheel.x = x;
+    event.wheel.y = y;
+    event.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
+    // The pointer position of this event, in window (CSS pixel) coordinates; the pointer may have moved
+    // on by the time the editor drains its queue.
+    event.wheel.mouse_x = pointer_x;
+    event.wheel.mouse_y = pointer_y;
+    event.wheel.integer_x = static_cast<Sint32>(std::lround(x));
+    event.wheel.integer_y = static_cast<Sint32>(std::lround(y));
+    SDL_PushEvent(&event);
+}
+
+// Browsers deliver a trackpad pinch as ctrl+wheel (or Safari's gesture events), never as SDL
+// touch/pinch input, and SDL's Emscripten backend does not translate either. The page turns
+// them into begin/update/end with a per-update scale, the contract of SDL's own pinch events.
+// phase: 0 begin, 1 update, 2 end. SDL_PushEvent is thread-safe.
+extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_pinch(int phase, float scale) {
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    SDL_Event event{};
+    event.type = phase == 0 ? SDL_EVENT_PINCH_BEGIN : phase == 2 ? SDL_EVENT_PINCH_END : SDL_EVENT_PINCH_UPDATE;
+    event.pinch.timestamp = SDL_GetTicksNS();
+    event.pinch.scale = scale;
+    event.pinch.windowID = 0;
+    SDL_PushEvent(&event);
+#else
+    (void)phase;
+    (void)scale;
+#endif
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_watch_assets(int enabled) {

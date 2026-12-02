@@ -552,6 +552,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
         ui/popup_lifecycle_tests.cpp
         ui/content_margin_tests.cpp
         ui/nuklear_compose_state_tests.cpp
+        ui/nuklear_pinch_tests.cpp
         ui/nuklear_metadata_state_tests.cpp
         ui/nuklear_setup_state_tests.cpp
         ui/sound_import_state_tests.cpp

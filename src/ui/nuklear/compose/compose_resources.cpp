@@ -1,4 +1,5 @@
 #include "ui/nuklear/compose/compose_resources.h"
+#include "ui/nuklear/compose/compose_layers_panel.h"
 
 #include "core/text_util.h"
 #include "ui/nuklear/chrome/chrome.h"
@@ -284,6 +285,7 @@ void worm_ui_nuklear_render_compose_dialogs(nk_context* context, const wormedit:
     render_export_dialog(panel);
     render_export_confirmation(panel);
     render_layer_creation(panel);
+    worm_ui_nuklear_render_compose_layer_dialogs(context, &view, &action, &state);
 }
 
 void worm_ui_nuklear_render_compose_resources(nk_context* context, const wormedit::ui::compose_view_t* view,

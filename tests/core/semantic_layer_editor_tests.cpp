@@ -1199,10 +1199,10 @@ TEST_CASE("layer name filter windows match case-insensitively in filtered coordi
     CHECK(matched("ドラ").layer_indices == std::vector<std::size_t>{2});
     CHECK(matched("zzz").total_count == 0);
     CHECK(matched("zzz").layer_indices.empty());
-    const auto many = matched("e", 1, 1);  // Vocal lead, DRUMS kick, Empty
-    CHECK(many.total_count == 3);
+    const auto many = matched("e", 1, 1);  // Vocal lead and Empty
+    CHECK(many.total_count == 2);
     CHECK(many.first_row == 1);
-    CHECK(many.layer_indices == std::vector<std::size_t>{1});
-    CHECK(matched("e", 99, 2).first_row == 2);  // clamped inside the matches
+    CHECK(many.layer_indices == std::vector<std::size_t>{3});
+    CHECK(matched("e", 99, 2).first_row == 1);  // clamped inside the matches
     CHECK_FALSE(semantic_layer_palette_window_t::from(chart, 0, 0, "e"));
 }

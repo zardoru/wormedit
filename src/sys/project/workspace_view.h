@@ -122,8 +122,11 @@ struct frontend_workspace_view_t {
     keyed_cache_t<std::tuple<const song_document_t*, document_stamp_t, chart_id_t,
         std::uint64_t, bool>, bool> output_group_binding;
     using semantic_window_cache_t = keyed_cache_t<std::tuple<const chart_document_t*, chart_id_t,
-        std::uint64_t, std::uint64_t, std::size_t, std::size_t>, std::optional<semantic_layer_palette_window_t>>;
+        std::uint64_t, std::uint64_t, std::size_t, std::size_t, std::string>, std::optional<semantic_layer_palette_window_t>>;
     semantic_window_cache_t semantic_window_cache, note_layer_window_cache;
+    // The "Unlink small layers" preview for one threshold of one chart revision.
+    keyed_cache_t<std::tuple<const chart_document_t*, chart_id_t, std::uint64_t, std::uint64_t, std::size_t>,
+        small_semantic_layers_t> unlink_preview_cache;
     wormedit::ui::keysound_dock_request_t keysound_request;
     std::uint64_t query_session_generation{};
     keyed_cache_t<std::tuple<document_stamp_t, chart_id_t, std::uint64_t>,

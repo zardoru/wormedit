@@ -502,6 +502,7 @@ struct compose_scene_cache_t {
         std::optional<std::pair<double, double>> paint_pointer;
         std::unordered_map<std::uint64_t, std::size_t> semantic_layer_membership_counts;
         std::unordered_map<std::uint64_t, std::size_t> semantic_layer_bgm_membership_counts;
+        std::unordered_map<std::uint64_t, std::size_t> semantic_layer_bgm_sound_counts;
         std::vector<std::uint64_t> muted_bgm_lanes;
         bool focus_note_label_editor{};
         // The song has audio (decided last frame; the surface height is needed before the

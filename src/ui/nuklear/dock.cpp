@@ -16,6 +16,7 @@ constexpr float minimum_field_width = 400.0f;
 // The icon rail is flush with the window's right edge and full height; panels keep an 8 px gap to it.
 constexpr float dock_strip_width = 40.0f;
 constexpr float dock_panel_gap = 8.0f;
+constexpr const char* layers_button_tip = "Layers panel (Ctrl/Cmd+L; Shift-click to add)";
 auto rect(const compose_rect_t& r) -> struct nk_rect {
     return nk_rect(static_cast<float>(r.left), static_cast<float>(r.top),
                    static_cast<float>(r.right - r.left), static_cast<float>(r.bottom - r.top));
@@ -141,7 +142,17 @@ void render_strip(nk_context* context, const dock_geometry_t& geometry,
     nk_style_pop_vec2(context);
     if (!visible) return;
     std::optional<dock_panel_t> hovered;
+    // Layers has its own fixed button above the reorderable panels: toggling it needs no menu.
+    constexpr auto layers_index = static_cast<std::size_t>(dock_panel_t::layers);
+    nk_layout_row_dynamic(context, dock_button_height, 1);
+    if (!available[layers_index]) nk_widget_disable_begin(context);
+    const auto layers_clicked = chrome::IconButton{lucide::Glyph::layers, layers_button_tip,
+                                                   geometry.is_visible(dock_panel_t::layers)}.render(context);
+    if (!available[layers_index]) nk_widget_disable_end(context);
+    if (layers_clicked && available[layers_index])
+        activate_panel(layout, dock_panel_t::layers, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
     for (const auto panel : layout.order()) {
+        if (panel == dock_panel_t::layers) continue;
         const auto index = static_cast<std::size_t>(panel);
         const auto& tip = tips[index];
         nk_layout_row_dynamic(context, dock_button_height, 1);

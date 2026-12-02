@@ -2,9 +2,9 @@
 
 ## Layers panel follow-ups (Zar, 2026-11-15)
 
-[T-787–T-791](../../docs/chart-editor-plan/tasks/layers-panel-followups.md) record five requested Layers panel features,
-all `ready` and not started: multi-select merge, name filter, unlink layers below N elements, a
-dock top-bar button and a delete-notes-in-layer popup action. Each card lists its open questions for Zar; none implemented.
+[T-787–T-791](../../docs/chart-editor-plan/tasks/layers-panel-followups.md) are done (2026-12-02): multi-select merge,
+name filter, unlink layers below N elements, a fixed dock-rail Layers button and delete-notes-in-layer. Core and event-harness
+cases pass; none was seen in a real window yet. Open for Zar: confirm the "top bar" reading of T-790.
 
 ## Independent review follow-ups (owner, 2026-10-30)
 

@@ -1,4 +1,5 @@
 #include "sys/updates/update_checker.h"
+#include "../support/temporary_directory.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -77,11 +78,10 @@ TEST_CASE("a hostile manifest is rejected", "[sys][updates]") {
 }
 
 TEST_CASE("a failed automatic attempt still counts against the daily limit", "[sys][updates]") {
-    const auto directory = std::filesystem::temp_directory_path() / "wormedit-update-state-test";
-    std::filesystem::remove_all(directory);
-    std::filesystem::create_directories(directory);
+    auto directory = wormedit::test::temporary_directory_t::from();
+    REQUIRE(directory.has_value());
     fixture_t fixture;
-    fixture.state_path = directory / "update-check.txt";
+    fixture.state_path = directory->path() / "update-check.txt";
     fixture.network_up = false;
     {
         auto first = fixture.make();
@@ -100,5 +100,4 @@ TEST_CASE("a failed automatic attempt still counts against the daily limit", "[s
         CHECK(next_launch.start(false, 1000 + 24 * 3600 + 1)); // A day after the failed attempt it is due again.
         next_launch.join();
     }
-    std::filesystem::remove_all(directory);
 }

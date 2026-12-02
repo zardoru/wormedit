@@ -6,7 +6,8 @@ notice names the version and *Help → Download the new version…* opens the re
 ## What is sent and when
 
 - One HTTPS `GET` of `https://zardoru.github.io/wormedit/latest.json`, at most once every 24 hours
-  (the time of the last successful check is kept in `update-check.txt` beside `preferences.json`).
+  (the time of the last automatic attempt, successful or not, is kept in `update-check.txt` beside
+  `preferences.json`; *Help → Check for updates…* always asks and leaves it unchanged).
 - The request carries a generic `User-Agent` (`wormedit-update-check`). No version, platform, project
   or identifier is sent. Redirects stay on https, the body is capped at 16 KiB, the whole request
   times out after 10 seconds, and any failure of an automatic check is silent.

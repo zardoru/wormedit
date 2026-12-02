@@ -80,6 +80,11 @@ async function main() {
       await page.mouse.click(bounds.x + x, bounds.y + y, {delay: 70});
       await page.waitForTimeout(200);
     }
+    // The first-start notice is modal; Enter takes its primary "Got it" button.
+    await canvas.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    await page.screenshot({path: '/tmp/wormedit-browser-after-notice.png'});
     await click(640, 200);
     await page.screenshot({path: '/tmp/wormedit-browser-wizard.png'});
     await click(943, 512);
@@ -205,7 +210,11 @@ async function main() {
     assert.ok(exported.files[path.posix.join(path.posix.dirname(exportedChart), exportedAudio)]);
     console.log('PASS: native export target creation, actual osu!mania chart export with media');
     const workspaceDownload = page.waitForEvent('download');
-    await page.evaluate(() => window.wormedit.browserFiles.downloadWorkspace());
+    // File > Download workspace files. The menu rows are 24 px apart by 4 px of spacing; the row sits
+    // after Options and a separator. If the menu layout changes, adjust from the screenshot below.
+    await click(60, 18);
+    await page.screenshot({path: '/tmp/wormedit-browser-file-menu.png'});
+    await click(110, 291);
     const workspace = await workspaceDownload;
     assert.equal(await workspace.failure(), null);
     const workspaceFiles = unzipSync(await fs.readFile(await workspace.path()));

@@ -115,8 +115,10 @@ using wormedit::ui::lucide::Glyph;
 static bool g_menu_popup_open{};
 enum class HelpDialog { none, about, shortcuts, browser_workspace };
 static HelpDialog g_help_dialog{};
+#ifdef __EMSCRIPTEN__
 // "Do not show again" on the browser workspace notice; written to the browser when it closes.
 static bool g_browser_notice_remember{};
+#endif
 static wormedit::ui::chrome::Dialog g_about_dialog;
 static bool g_menu_popup_release_pending{};
 

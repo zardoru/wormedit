@@ -1175,3 +1175,34 @@ TEST_CASE("merging layers rejects locked, duplicate, missing and too few layers 
     CHECK(history.undo.empty());
     CHECK(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 8, 9, 10});
 }
+
+TEST_CASE("layer name filter windows match case-insensitively in filtered coordinates",
+          "[unit][core][semantic-layer-editor][filter]") {
+    auto song = bulk_layers_song();
+    auto& layers = song.charts.front().semantic_layers;
+    layers[0].name = "Vocal lead";
+    layers[1].name = "DRUMS kick";
+    layers[2].name = "ドラム";
+    layers[3].name = "Empty";
+    const auto& chart = song.charts.front();
+    const auto matched = [&](std::string_view filter, std::size_t first = 0, std::size_t rows = 10) {
+        const auto window = semantic_layer_palette_window_t::from(chart, first, rows, filter);
+        REQUIRE(window);
+        return *window;
+    };
+    CHECK(matched("").total_count == 4);
+    const auto drums = matched("drums");
+    CHECK(drums.total_count == 1);
+    CHECK(drums.catalog_count == 4);
+    CHECK(drums.layer_indices == std::vector<std::size_t>{1});
+    CHECK(matched("KICK").layer_indices == std::vector<std::size_t>{1});
+    CHECK(matched("ドラ").layer_indices == std::vector<std::size_t>{2});
+    CHECK(matched("zzz").total_count == 0);
+    CHECK(matched("zzz").layer_indices.empty());
+    const auto many = matched("e", 1, 1);  // Vocal lead, DRUMS kick, Empty
+    CHECK(many.total_count == 3);
+    CHECK(many.first_row == 1);
+    CHECK(many.layer_indices == std::vector<std::size_t>{1});
+    CHECK(matched("e", 99, 2).first_row == 2);  // clamped inside the matches
+    CHECK_FALSE(semantic_layer_palette_window_t::from(chart, 0, 0, "e"));
+}

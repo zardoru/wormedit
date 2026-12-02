@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <span>
 #include <variant>
 #include <vector>
@@ -53,7 +54,21 @@ struct semantic_layer_palette_window_t {
                                    std::size_t row_count, std::size_t maximum_layers = 100'000)
         -> std::optional<semantic_layer_palette_window_t>;
 
+    // The scrolling window over only the layers whose name contains name_filter, in chart order.
+    // Matching is case-insensitive for ASCII and byte-exact otherwise, so CJK and other UTF-8
+    // names match their own text without any per-layer allocation. Text past
+    // maximum_layer_filter_bytes is dropped at a character boundary. first_row and total_count
+    // are in filtered coordinates; catalog_count is the whole catalog. An empty filter is the
+    // plain window. Rejects like the unfiltered window.
+    [[nodiscard]] static auto from(const chart_document_t& chart, std::size_t first_row,
+                                   std::size_t row_count, std::string_view name_filter,
+                                   std::size_t maximum_layers = 100'000)
+        -> std::optional<semantic_layer_palette_window_t>;
+
+    static constexpr std::size_t maximum_layer_filter_bytes = 256;
+
     std::size_t first_row{};
+    std::size_t catalog_count{};
     std::size_t page{};
     std::size_t page_count{};
     std::size_t total_count{};

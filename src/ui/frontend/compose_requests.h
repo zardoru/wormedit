@@ -79,6 +79,14 @@ struct compose_layer_request_t {
     uint8_t green;
     uint8_t blue;
     uint8_t alpha;
+    // SET_SEMANTIC_LAYER_FILTER: case-insensitive name filter (empty clears it).
+    std::string filter;
+    // SET_SEMANTIC_LAYER_UNLINK_THRESHOLD / UNLINK_SMALL_SEMANTIC_LAYERS: the "fewer than N elements"
+    // threshold. Zero closes the preview.
+    size_t minimum_elements{};
+    // MERGE_SEMANTIC_LAYERS: the selected layers (stable IDs) and the one that survives.
+    std::vector<wormedit::layer_id_t> merge_ids;
+    wormedit::layer_id_t merge_destination;
 };
 /* Bookmarks, sections, export cuts, note labels and marker text. */
 struct compose_marker_request_t {

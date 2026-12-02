@@ -975,12 +975,60 @@ auto semantic_layer_palette_window_t::from(const chart_document_t& chart,
     return result;
 }
 
+namespace {
+
+auto ascii_lower(char value) -> char {
+    return value >= 'A' && value <= 'Z' ? static_cast<char>(value - 'A' + 'a') : value;
+}
+
+auto name_contains(std::string_view name, std::string_view needle) -> bool {
+    if (needle.size() > name.size()) return false;
+    for (std::size_t start = 0; start + needle.size() <= name.size(); ++start) {
+        std::size_t matched = 0;
+        while (matched < needle.size() && ascii_lower(name[start + matched]) == ascii_lower(needle[matched]))
+            ++matched;
+        if (matched == needle.size()) return true;
+    }
+    return false;
+}
+
+auto capped_filter(std::string_view filter) -> std::string_view {
+    if (filter.size() <= semantic_layer_palette_window_t::maximum_layer_filter_bytes) return filter;
+    auto size = semantic_layer_palette_window_t::maximum_layer_filter_bytes;
+    while (size > 0 && (static_cast<unsigned char>(filter[size]) & 0xC0U) == 0x80U) --size;
+    return filter.substr(0, size);
+}
+
+} // namespace
+
+auto semantic_layer_palette_window_t::from(const chart_document_t& chart, std::size_t first_row,
+                                           std::size_t row_count, std::string_view name_filter,
+                                           std::size_t maximum_layers)
+    -> std::optional<semantic_layer_palette_window_t> {
+    const auto needle = capped_filter(name_filter);
+    if (needle.empty()) return from(chart, first_row, row_count, maximum_layers);
+    const auto count = chart.semantic_layers.size();
+    if (row_count == 0 || maximum_layers == 0 || count > maximum_layers) return std::nullopt;
+    std::vector<std::size_t> matches;
+    for (std::size_t index = 0; index < count; ++index)
+        if (name_contains(chart.semantic_layers[index].name, needle)) matches.push_back(index);
+    semantic_layer_palette_window_t result;
+    result.catalog_count = count;
+    result.total_count = matches.size();
+    result.first_row = matches.empty() ? 0 : std::min(first_row, matches.size() - 1);
+    const auto window_count = std::min(row_count, matches.size() - result.first_row);
+    result.layer_indices.assign(matches.begin() + static_cast<std::ptrdiff_t>(result.first_row),
+                                matches.begin() + static_cast<std::ptrdiff_t>(result.first_row + window_count));
+    return result;
+}
+
 auto semantic_layer_palette_window_t::from(const chart_document_t& chart, std::size_t first_row,
                                            std::size_t row_count, std::size_t maximum_layers)
     -> std::optional<semantic_layer_palette_window_t> {
     const auto count = chart.semantic_layers.size();
     if (row_count == 0 || maximum_layers == 0 || count > maximum_layers) return std::nullopt;
     semantic_layer_palette_window_t result;
+    result.catalog_count = count;
     result.total_count = count;
     result.first_row = count == 0 ? 0 : std::min(first_row, count - 1);
     const auto window_count = std::min(row_count, count - result.first_row);

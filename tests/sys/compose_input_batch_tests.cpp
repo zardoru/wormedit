@@ -360,6 +360,8 @@ TEST_CASE("Compose latched autoscroll preserves pixel speed during playback",
         expect_compose_test(state.viewport_scroll_pixels == Catch::Approx(1000.0 + pixels));
         expect_compose_test(seeks == 0);
     }
+    // Latched autoscroll drives the same audio scrub as touchpad motion.
+    expect_compose_test(fixture.application.project.transport.scrub_scrolled);
     expect_compose_test(fixture.history.undo.empty());
 }
 

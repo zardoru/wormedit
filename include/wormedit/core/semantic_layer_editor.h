@@ -12,6 +12,9 @@
 
 namespace wormedit {
 
+struct editor_interaction_state_t;
+struct editor_interaction_result_t;
+
 struct semantic_layer_edit_limits_t {
     std::size_t maximum_layers{100'000};
     std::size_t maximum_note_selection{100'000};
@@ -107,12 +110,57 @@ struct replace_notes_semantic_layer_action_t {
     std::vector<object_id_t> bgm_events;
 };
 
+// Everything one layer holds across the whole chart, never a scrolled window. Only notes and BGM
+// events carry layer memberships, so these are every "element" of a layer.
+struct semantic_layer_members_t {
+    [[nodiscard]] static auto from(const chart_document_t& chart, layer_id_t layer)
+        -> semantic_layer_members_t;
+    [[nodiscard]] auto element_count() const -> std::size_t {
+        return notes.size() + bgm_events_without_sound.size() + bgm_events_with_sound;
+    }
+
+    std::vector<object_id_t> notes;
+    // BGM events with no sound bound; "Delete notes in layer" removes these with the notes.
+    std::vector<object_id_t> bgm_events_without_sound;
+    // BGM events with a sound; "Delete notes in layer" always keeps these.
+    std::size_t bgm_events_with_sound{};
+};
+
+// The unlocked layers whose element count (notes plus BGM events, chart-wide) is below a threshold.
+// One query shared by the "Unlink small layers" preview and its edit. Locked layers are only counted.
+struct small_semantic_layers_t {
+    [[nodiscard]] static auto from(const chart_document_t& chart, std::size_t minimum_elements)
+        -> small_semantic_layers_t;
+
+    std::vector<layer_id_t> layers;
+    std::size_t elements{};
+    std::size_t locked_skipped{};
+};
+
+// Removes the memberships of every unlocked layer below minimum_elements and deletes those layers,
+// in one history step. Notes and BGM events stay in the chart unassigned. Sound defaults pointing
+// at a removed layer are cleared. No qualifying layer is a no-op without a history entry.
+struct unlink_small_semantic_layers_action_t {
+    chart_id_t chart;
+    std::size_t minimum_elements{};
+};
+
+// Moves the memberships and sound defaults of every layer in `layers` into `destination` (which
+// must be one of them) and deletes the others, in one history step. The destination keeps its name,
+// color and order. All listed layers must exist, be unique and be unlocked.
+struct merge_semantic_layers_action_t {
+    chart_id_t chart;
+    std::vector<layer_id_t> layers;
+    layer_id_t destination;
+};
+
 using semantic_layer_edit_action_t =
     std::variant<wormedit::insert_edit_t<wormedit::semantic_layer_edit_value_t>,
                  wormedit::update_edit_t<wormedit::semantic_layer_edit_value_t>,
                  wormedit::delete_edit_t<wormedit::semantic_layer_edit_value_t>,
                  reorder_semantic_layers_action_t, semantic_layer_membership_edit_t,
-                 clear_semantic_layer_membership_action_t, replace_notes_semantic_layer_action_t>;
+                 clear_semantic_layer_membership_action_t, replace_notes_semantic_layer_action_t,
+                 unlink_small_semantic_layers_action_t, merge_semantic_layers_action_t>;
 
 // Applies one layer edit through shared document history. Layer IDs are stable,
 // nonzero, chart-local values. Membership actions affect only the explicitly
@@ -124,6 +172,20 @@ using semantic_layer_edit_action_t =
                                              const semantic_layer_edit_action_t& action,
                                              semantic_layer_edit_limits_t limits = {})
     -> document_command_result_t;
+
+struct delete_semantic_layer_members_action_t {
+    chart_id_t chart;
+    layer_id_t layer;
+};
+
+// Deletes every note assigned to the layer plus its BGM events that have no sound, in one history
+// step, through the shared selection delete (hold tails and links follow its rules). The layer
+// stays, now holding only BGM events with sounds. A locked layer or a member that also belongs to
+// another locked layer rejects. The prior selection is kept minus what was deleted. No members is
+// an accepted no-op without a history entry.
+[[nodiscard]] auto delete_semantic_layer_members(document_history_t& history,
+    editor_interaction_state_t& state, const delete_semantic_layer_members_action_t& action,
+    semantic_layer_edit_limits_t limits = {}) -> editor_interaction_result_t;
 
 struct sound_layer_defaults_action_t {
     chart_id_t chart;

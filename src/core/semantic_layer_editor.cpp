@@ -4,6 +4,8 @@
 #include "checked_math.h"
 #include <wormedit/core/semantic_layer_editor.h>
 #include <wormedit/core/bms_program_edit.h>
+#include <wormedit/core/chart_clipboard.h>
+#include <wormedit/core/interaction_state.h>
 
 #include <algorithm>
 #include <cmath>
@@ -610,6 +612,128 @@ auto delete_semantic_layer(
     return true;
 }
 
+auto layer_element_counts(const chart_document_t& chart) -> std::unordered_map<std::uint64_t, std::size_t> {
+    std::unordered_map<std::uint64_t, std::size_t> counts;
+    const auto count_layers = [&counts](const std::vector<layer_id_t>& layers) {
+        for (const auto layer : layers) ++counts[layer.value];
+    };
+    for (const auto& measure : chart.measures) {
+        for (const auto& note : measure.notes) count_layers(note.semantic_layers);
+        for (const auto& event : measure.bgm_events) count_layers(event.semantic_layers);
+    }
+    return counts;
+}
+
+void strip_layers_from_objects(chart_document_t& chart, const std::unordered_set<std::uint64_t>& removed) {
+    const auto strip = [&removed](std::vector<layer_id_t>& layers) {
+        std::erase_if(layers, [&removed](layer_id_t id) { return removed.contains(id.value); });
+    };
+    for (auto& measure : chart.measures) {
+        for (auto& note : measure.notes) strip(note.semantic_layers);
+        for (auto& event : measure.bgm_events) strip(event.semantic_layers);
+    }
+    for (auto& entry : chart.sound_layer_defaults) strip(entry.layers);
+    std::erase_if(chart.sound_layer_defaults, [](const auto& entry) { return entry.layers.empty(); });
+    std::erase_if(chart.semantic_layers,
+                  [&removed](const auto& layer) { return removed.contains(layer.id.value); });
+}
+
+auto unlink_small_semantic_layers(chart_document_t& chart,
+                                  const unlink_small_semantic_layers_action_t& edit,
+                                  const semantic_layer_edit_limits_t& limits,
+                                  document_command_result_t& result) -> bool {
+    if (edit.minimum_elements == 0 || edit.minimum_elements > limits.maximum_chart_objects) {
+        reject(result, diagnostic_code_t::invalid_resolution,
+               "the unlink threshold must be between one and the configured object cap");
+        return false;
+    }
+    const auto small = small_semantic_layers_t::from(chart, edit.minimum_elements);
+    if (small.layers.empty()) return false;
+    if (small.elements > limits.maximum_note_selection) {
+        reject(result, diagnostic_code_t::invalid_resolution,
+               "unlinking small semantic layers exceeds the configured note removal cap");
+        return false;
+    }
+    std::unordered_set<std::uint64_t> removed;
+    for (const auto id : small.layers) removed.insert(id.value);
+    strip_layers_from_objects(chart, removed);
+    return true;
+}
+
+auto validate_merge_layers(const chart_document_t& chart, const merge_semantic_layers_action_t& edit,
+                           const semantic_layer_edit_limits_t& limits,
+                           document_command_result_t& result) -> bool {
+    if (edit.layers.size() < 2 || edit.layers.size() > chart.semantic_layers.size()) {
+        reject(result, diagnostic_code_t::invalid_resolution,
+               "merging semantic layers needs at least two existing layers");
+        return false;
+    }
+    const auto layers = membership_layer_index(chart);
+    std::unordered_set<std::uint64_t> seen;
+    for (const auto id : edit.layers) {
+        if (!seen.insert(id.value).second) {
+            reject(result, diagnostic_code_t::duplicate_id,
+                   "semantic layer merge lists a layer more than once");
+            return false;
+        }
+        if (!is_editable_membership_layer(layers, id, result)) return false;
+    }
+    if (!seen.contains(edit.destination.value)) {
+        reject(result, diagnostic_code_t::invalid_id,
+               "the merge destination must be one of the merged layers");
+        return false;
+    }
+    std::size_t elements{};
+    const auto counts = layer_element_counts(chart);
+    for (const auto id : edit.layers) {
+        const auto found = counts.find(id.value);
+        elements += found == counts.end() ? 0 : found->second;
+    }
+    if (elements > limits.maximum_note_selection) {
+        reject(result, diagnostic_code_t::invalid_resolution,
+               "merging semantic layers exceeds the configured note selection cap");
+        return false;
+    }
+    return true;
+}
+
+// Replaces any merged layer in `layers` by the destination, once, where the first merged layer was.
+void retarget_merged_layers(std::vector<layer_id_t>& layers,
+                            const std::unordered_set<std::uint64_t>& merged, layer_id_t destination) {
+    bool placed{};
+    std::vector<layer_id_t> result;
+    result.reserve(layers.size());
+    for (const auto id : layers) {
+        if (!merged.contains(id.value)) {
+            if (id != destination || !placed) result.push_back(id);
+            placed = placed || id == destination;
+            continue;
+        }
+        if (!placed) result.push_back(destination);
+        placed = true;
+    }
+    layers = std::move(result);
+}
+
+auto merge_semantic_layers(chart_document_t& chart, const merge_semantic_layers_action_t& edit,
+                           const semantic_layer_edit_limits_t& limits,
+                           document_command_result_t& result) -> bool {
+    if (!validate_merge_layers(chart, edit, limits, result)) return false;
+    std::unordered_set<std::uint64_t> merged;
+    for (const auto id : edit.layers) merged.insert(id.value);
+    for (auto& measure : chart.measures) {
+        for (auto& note : measure.notes) retarget_merged_layers(note.semantic_layers, merged, edit.destination);
+        for (auto& event : measure.bgm_events)
+            retarget_merged_layers(event.semantic_layers, merged, edit.destination);
+    }
+    for (auto& entry : chart.sound_layer_defaults)
+        retarget_merged_layers(entry.layers, merged, edit.destination);
+    merged.erase(edit.destination.value);
+    std::erase_if(chart.semantic_layers,
+                  [&merged](const auto& layer) { return merged.contains(layer.id.value); });
+    return true;
+}
+
 auto reorder_semantic_layers(chart_document_t& chart,
                              const reorder_semantic_layers_action_t& edit,
                              const semantic_layer_edit_limits_t& limits,
@@ -674,6 +798,10 @@ auto semantic_edit_label(membership_operation_t operation = membership_operation
         return "Delete semantic layer";
     } else if constexpr (std::is_same_v<edit_t, reorder_semantic_layers_action_t>) {
         return "Reorder semantic layers";
+    } else if constexpr (std::is_same_v<edit_t, unlink_small_semantic_layers_action_t>) {
+        return "Unlink small semantic layers";
+    } else if constexpr (std::is_same_v<edit_t, merge_semantic_layers_action_t>) {
+        return "Merge semantic layers";
     } else if (operation == membership_operation_t::assign) {
         return "Assign notes to semantic layer";
     } else if (operation == membership_operation_t::remove) {
@@ -707,6 +835,12 @@ auto apply_typed_semantic_edit(chart_document_t& chart, const edit_t& edit,
     } else if constexpr (std::is_same_v<edit_t, reorder_semantic_layers_action_t>) {
         return {.label = semantic_edit_label<edit_t>(),
                 .changed = reorder_semantic_layers(chart, edit, limits, result)};
+    } else if constexpr (std::is_same_v<edit_t, unlink_small_semantic_layers_action_t>) {
+        return {.label = semantic_edit_label<edit_t>(),
+                .changed = unlink_small_semantic_layers(chart, edit, limits, result)};
+    } else if constexpr (std::is_same_v<edit_t, merge_semantic_layers_action_t>) {
+        return {.label = semantic_edit_label<edit_t>(),
+                .changed = merge_semantic_layers(chart, edit, limits, result)};
     } else if constexpr (std::is_same_v<edit_t, clear_semantic_layer_membership_action_t>) {
         return {.label = "Clear semantic layer membership",
                 .changed = apply_mixed_membership(chart, edit.notes, edit.bgm_events,
@@ -778,6 +912,10 @@ struct scoped_semantic_editor_t {
             auto objects = value.notes;
             objects.insert(objects.end(), value.bgm_events.begin(), value.bgm_events.end());
             return transaction.stage_bms_native_objects(value.chart, objects, bms_existing_edit_kind_t::update, apply);
+        } else if constexpr (std::same_as<Edit, unlink_small_semantic_layers_action_t> ||
+                             std::same_as<Edit, merge_semantic_layers_action_t>) {
+            return {.diagnostics = {error(diagnostic_code_t::unsupported_feature,
+                "Scoped layer edits cannot bulk-edit memberships across semantic owners.")}};
         } else {
             if constexpr (std::same_as<Edit, delete_edit_t<semantic_layer_edit_value_t>>) {
                 if (value.options.remove_from_notes) return {.diagnostics = {error(diagnostic_code_t::unsupported_feature,
@@ -850,6 +988,131 @@ auto semantic_layer_palette_window_t::from(const chart_document_t& chart, std::s
     for (std::size_t offset = 0; offset < window_count; ++offset)
         result.layer_indices.push_back(result.first_row + offset);
     return result;
+}
+
+auto semantic_layer_members_t::from(const chart_document_t& chart, layer_id_t layer)
+    -> semantic_layer_members_t {
+    semantic_layer_members_t members;
+    const auto has_layer = [layer](const std::vector<layer_id_t>& layers) {
+        return std::ranges::find(layers, layer) != layers.end();
+    };
+    for (const auto& measure : chart.measures) {
+        for (const auto& note : measure.notes)
+            if (has_layer(note.semantic_layers)) members.notes.push_back(note.id);
+        for (const auto& event : measure.bgm_events) {
+            if (!has_layer(event.semantic_layers)) continue;
+            if (event.sound) ++members.bgm_events_with_sound;
+            else members.bgm_events_without_sound.push_back(event.id);
+        }
+    }
+    return members;
+}
+
+auto small_semantic_layers_t::from(const chart_document_t& chart, std::size_t minimum_elements)
+    -> small_semantic_layers_t {
+    small_semantic_layers_t small;
+    const auto counts = layer_element_counts(chart);
+    for (const auto& layer : chart.semantic_layers) {
+        const auto found = counts.find(layer.id.value);
+        const auto count = found == counts.end() ? std::size_t{} : found->second;
+        if (count >= minimum_elements) continue;
+        if (layer.locked) {
+            ++small.locked_skipped;
+            continue;
+        }
+        small.layers.push_back(layer.id);
+        small.elements += count;
+    }
+    return small;
+}
+
+namespace {
+
+auto layer_members_touch_locked_layer(const chart_document_t& chart, layer_id_t layer) -> bool {
+    std::unordered_set<std::uint64_t> locked;
+    for (const auto& item : chart.semantic_layers)
+        if (item.locked) locked.insert(item.id.value);
+    const auto touches = [&](const std::vector<layer_id_t>& layers) {
+        return std::ranges::contains(layers, layer) &&
+               std::ranges::any_of(layers, [&](layer_id_t id) { return locked.contains(id.value); });
+    };
+    for (const auto& measure : chart.measures) {
+        if (std::ranges::any_of(measure.notes, [&](const note_t& note) { return touches(note.semantic_layers); }))
+            return true;
+        if (std::ranges::any_of(measure.bgm_events, [&](const bgm_event_t& event) {
+                return !event.sound && touches(event.semantic_layers); }))
+            return true;
+    }
+    return false;
+}
+
+auto layer_members_rejection(diagnostic_code_t code, std::string message) -> editor_interaction_result_t {
+    return editor_interaction_result_t::from(diagnostic_list_t{error(code, std::move(message))});
+}
+
+// The layer's own rules before any delete is staged: a known unlocked layer on a native chart whose
+// members do not also sit in a locked layer.
+auto layer_members_blocked(const song_document_t& document, const delete_semantic_layer_members_action_t& action,
+                           const semantic_layer_edit_limits_t& limits, const semantic_layer_members_t& members,
+                           const chart_document_t& chart) -> std::optional<editor_interaction_result_t> {
+    if (document.find_bms_program(action.chart) != nullptr)
+        return layer_members_rejection(diagnostic_code_t::unsupported_feature,
+            "Scoped layers cannot delete their notes across semantic owners.");
+    if (members.notes.size() + members.bgm_events_without_sound.size() > limits.maximum_note_selection)
+        return layer_members_rejection(diagnostic_code_t::invalid_resolution,
+            "Deleting the layer's notes exceeds the configured selection cap.");
+    if (layer_members_touch_locked_layer(chart, action.layer))
+        return layer_members_rejection(diagnostic_code_t::unsupported_feature,
+            "A note in this layer also belongs to a locked layer.");
+    return std::nullopt;
+}
+
+} // namespace
+
+auto delete_semantic_layer_members(document_history_t& history, editor_interaction_state_t& state,
+                                   const delete_semantic_layer_members_action_t& action,
+                                   semantic_layer_edit_limits_t limits) -> editor_interaction_result_t {
+    const auto* chart = history.document.find_chart(action.chart);
+    if (!action.chart || chart == nullptr)
+        return layer_members_rejection(diagnostic_code_t::invalid_id,
+                                       "Semantic layer deletion refers to an unknown chart.");
+    const auto layer = std::ranges::find(chart->semantic_layers, action.layer, &semantic_layer_t::id);
+    if (!action.layer || layer == chart->semantic_layers.end())
+        return layer_members_rejection(diagnostic_code_t::invalid_id, "The semantic layer no longer exists.");
+    if (layer->locked)
+        return layer_members_rejection(diagnostic_code_t::unsupported_feature,
+                                       "A locked semantic layer cannot lose its notes.");
+    const auto members = semantic_layer_members_t::from(*chart, action.layer);
+    if (members.notes.empty() && members.bgm_events_without_sound.empty())
+        return editor_interaction_result_t::from(history, state);
+    if (auto blocked = layer_members_blocked(history.document, action, limits, members, *chart))
+        return std::move(*blocked);
+    auto proposed = state;
+    proposed.selected_notes.clear();
+    proposed.selected_objects.clear();
+    for (const auto id : members.notes)
+        proposed.selected_objects.push_back({editor_selection_object_kind_t::note, id});
+    for (const auto id : members.bgm_events_without_sound)
+        proposed.selected_objects.push_back({editor_selection_object_kind_t::bgm_event, id});
+    const auto deleted = proposed.selected_objects;
+    auto outcome = delete_selection_all(history, proposed, {.label = "Delete notes in semantic layer"});
+    if (!outcome.accepted) {
+        outcome.view.reset();
+        outcome.ensure_view(history, state);
+        return outcome;
+    }
+    auto kept = state.selected_objects;
+    std::erase_if(kept, [&](const editor_selection_object_t& object) {
+        return std::ranges::contains(deleted, object);
+    });
+    auto kept_notes = state.selected_notes;
+    std::erase_if(kept_notes, [&](object_id_t id) { return std::ranges::contains(members.notes, id); });
+    state = std::move(proposed);
+    state.selected_objects = std::move(kept);
+    state.selected_notes = std::move(kept_notes);
+    auto published = editor_interaction_result_t::from(history, state, outcome.document_changed);
+    published.diagnostics = std::move(outcome.diagnostics);
+    return published;
 }
 
 auto apply_semantic_layer_edit(document_history_t& history,

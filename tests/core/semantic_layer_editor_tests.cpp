@@ -1,10 +1,12 @@
 #include <wormedit/core/semantic_layer_editor.h>
+#include <wormedit/core/interaction_state.h>
 #include <wormedit/core/resource_assignment.h>
 #include <wormedit/formats/native_project.h>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <limits>
@@ -964,4 +966,281 @@ TEST_CASE("semantic layer allocation preserves exhausted-ID rejection",
            result.diagnostics.front().message == "semantic layer ID sequence is exhausted"));
     CHECK((history.undo.empty() && history.document.revision == 4 &&
            write_native_project(history.document).value == before));
+}
+
+namespace {
+
+// Layers: 7 Vocal (note 20), 8 Drums (notes 22 and 24, BGM 26 silent, BGM 27 with a sound),
+// 9 Locked (note 25), 10 Empty. The sound's defaults point at Drums.
+auto bulk_layers_song() -> song_document_t {
+    auto song = bgm_placement_song();
+    auto& chart = song.charts.front();
+    chart.sound_layer_defaults.front().layers = {layer_id_t{8}};
+    chart.semantic_layers.push_back({.id = layer_id_t{8}, .name = "Drums", .color = {1, 2, 3, 255}, .visible = true});
+    chart.semantic_layers.push_back({.id = layer_id_t{9}, .name = "Locked", .color = {1, 2, 3, 255}, .visible = true, .locked = true});
+    chart.semantic_layers.push_back({.id = layer_id_t{10}, .name = "Empty", .color = {1, 2, 3, 255}, .visible = true});
+    chart.bgm_source_lanes.push_back({.id = object_id_t{33}, .name = "Music"});
+    auto& measure = chart.measures.front();
+    for (const auto [id, row, layer] : {std::tuple{22U, 600U, 8U}, {24U, 720U, 8U}, {25U, 840U, 9U}})
+        measure.notes.push_back({.id = object_id_t{id}, .position = {measure_id_t{3}, row},
+                                 .lane = lane_id_t{1}, .kind = note_kind_t::tap,
+                                 .semantic_layers = {layer_id_t{layer}}});
+    measure.bgm_events.push_back({.id = object_id_t{26}, .position = {measure_id_t{3}, 100},
+        .source_lane = object_id_t{33}, .semantic_layers = {layer_id_t{8}}});
+    measure.bgm_events.push_back({.id = object_id_t{27}, .position = {measure_id_t{3}, 200},
+        .source_lane = object_id_t{33}, .sound = resource_id_t{51}, .semantic_layers = {layer_id_t{8}}});
+    REQUIRE(validate_document(song).empty());
+    return song;
+}
+
+auto bulk_state(const document_history_t& history) -> editor_interaction_state_t {
+    const std::array snaps{std::uint64_t{4}};
+    auto setup = editor_interaction_state_t::from(history, chart_id_t{2}, lane_id_t{1},
+                                                  {measure_id_t{3}, 0}, snaps, 4);
+    REQUIRE(static_cast<bool>(setup));
+    return std::move(*setup.state);
+}
+
+auto bulk_layer_ids(const document_history_t& history) -> std::vector<std::uint64_t> {
+    std::vector<std::uint64_t> ids;
+    for (const auto& layer : history.document.charts.front().semantic_layers) ids.push_back(layer.id.value);
+    return ids;
+}
+
+auto bulk_note_ids(const document_history_t& history) -> std::vector<std::uint64_t> {
+    std::vector<std::uint64_t> ids;
+    for (const auto& note : history.document.charts.front().measures.front().notes) ids.push_back(note.id.value);
+    return ids;
+}
+
+} // namespace
+
+TEST_CASE("layer members span the chart and split BGM events by sound",
+          "[unit][core][semantic-layer-editor][members]") {
+    const auto song = bulk_layers_song();
+    const auto members = semantic_layer_members_t::from(song.charts.front(), layer_id_t{8});
+    CHECK(members.notes == std::vector{object_id_t{22}, object_id_t{24}});
+    CHECK(members.bgm_events_without_sound == std::vector{object_id_t{26}});
+    CHECK(members.bgm_events_with_sound == 1);
+    CHECK(members.element_count() == 4);
+    CHECK(semantic_layer_members_t::from(song.charts.front(), layer_id_t{10}).element_count() == 0);
+}
+
+TEST_CASE("deleting a layer's notes keeps the layer, its sounded BGM and other layers",
+          "[unit][core][semantic-layer-editor][members]") {
+    auto history = document_history_t::from(bulk_layers_song());
+    auto state = bulk_state(history);
+    state.selected_notes = {object_id_t{20}};
+    state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{20}}};
+    const auto result = delete_semantic_layer_members(history, state,
+        {.chart = chart_id_t{2}, .layer = layer_id_t{8}});
+    REQUIRE(result.accepted);
+    CHECK(result.document_changed);
+    CHECK(history.undo.size() == 1);
+    CHECK(bulk_note_ids(history) == std::vector<std::uint64_t>{20, 21, 25});
+    const auto& events = history.document.charts.front().measures.front().bgm_events;
+    REQUIRE(events.size() == 1);
+    CHECK(events.front().id == object_id_t{27});
+    CHECK(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 8, 9, 10});
+    CHECK(state.selected_notes == std::vector{object_id_t{20}});
+    REQUIRE(undo_document_command(history));
+    CHECK(bulk_note_ids(history) == std::vector<std::uint64_t>{20, 21, 22, 24, 25});
+    CHECK(history.document.charts.front().measures.front().bgm_events.size() == 2);
+}
+
+TEST_CASE("deleting a layer's notes rejects locked layers and does nothing for empty ones",
+          "[unit][core][semantic-layer-editor][members][locked]") {
+    auto history = document_history_t::from(bulk_layers_song());
+    auto state = bulk_state(history);
+    const auto locked = delete_semantic_layer_members(history, state,
+        {.chart = chart_id_t{2}, .layer = layer_id_t{9}});
+    CHECK_FALSE(locked.accepted);
+    CHECK_FALSE(locked.diagnostics.empty());
+    const auto missing = delete_semantic_layer_members(history, state,
+        {.chart = chart_id_t{2}, .layer = layer_id_t{99}});
+    CHECK_FALSE(missing.accepted);
+    const auto empty = delete_semantic_layer_members(history, state,
+        {.chart = chart_id_t{2}, .layer = layer_id_t{10}});
+    CHECK(empty.accepted);
+    CHECK_FALSE(empty.document_changed);
+    CHECK(history.undo.empty());
+    CHECK(bulk_note_ids(history) == std::vector<std::uint64_t>{20, 21, 22, 24, 25});
+}
+
+TEST_CASE("deleting a layer's notes rejects members that also sit in a locked layer",
+          "[unit][core][semantic-layer-editor][members][locked]") {
+    auto song = bulk_layers_song();
+    song.charts.front().measures.front().notes.front().semantic_layers = {layer_id_t{8}, layer_id_t{9}};
+    auto history = document_history_t::from(std::move(song));
+    auto state = bulk_state(history);
+    const auto result = delete_semantic_layer_members(history, state,
+        {.chart = chart_id_t{2}, .layer = layer_id_t{8}});
+    CHECK_FALSE(result.accepted);
+    CHECK(history.undo.empty());
+}
+
+TEST_CASE("small layers are found chart-wide at the threshold and locked ones only counted",
+          "[unit][core][semantic-layer-editor][unlink]") {
+    const auto song = bulk_layers_song();
+    const auto& chart = song.charts.front();
+    const auto ids = [&](std::size_t minimum) {
+        std::vector<std::uint64_t> result;
+        for (const auto id : small_semantic_layers_t::from(chart, minimum).layers) result.push_back(id.value);
+        return result;
+    };
+    CHECK(ids(1) == std::vector<std::uint64_t>{10});
+    CHECK(ids(2) == std::vector<std::uint64_t>{7, 10});
+    CHECK(ids(4) == std::vector<std::uint64_t>{7, 10});
+    CHECK(ids(5) == std::vector<std::uint64_t>{7, 8, 10});
+    const auto small = small_semantic_layers_t::from(chart, 5);
+    CHECK(small.elements == 5);
+    CHECK(small.locked_skipped == 1);
+}
+
+TEST_CASE("unlinking small layers keeps the notes, clears defaults and is one undo step",
+          "[unit][core][semantic-layer-editor][unlink]") {
+    auto history = document_history_t::from(bulk_layers_song());
+    const auto result = apply_semantic_layer_edit(history,
+        unlink_small_semantic_layers_action_t{.chart = chart_id_t{2}, .minimum_elements = 5});
+    REQUIRE(result);
+    CHECK(history.undo.size() == 1);
+    CHECK(bulk_layer_ids(history) == std::vector<std::uint64_t>{9});
+    CHECK(bulk_note_ids(history) == std::vector<std::uint64_t>{20, 21, 22, 24, 25});
+    auto& chart = history.document.charts.front();
+    CHECK(note_by_id(chart, object_id_t{20}).semantic_layers.empty());
+    CHECK(note_by_id(chart, object_id_t{22}).semantic_layers.empty());
+    CHECK(note_by_id(chart, object_id_t{25}).semantic_layers == std::vector{layer_id_t{9}});
+    CHECK(chart.sound_layer_defaults.empty());
+    REQUIRE(undo_document_command(history));
+    CHECK(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 8, 9, 10});
+    CHECK(note_by_id(history.document.charts.front(), object_id_t{22}).semantic_layers ==
+          std::vector{layer_id_t{8}});
+    REQUIRE(history.document.charts.front().sound_layer_defaults.size() == 1);
+}
+
+TEST_CASE("unlinking small layers is a no-op without matches and rejects bad thresholds",
+          "[unit][core][semantic-layer-editor][unlink]") {
+    auto history = document_history_t::from(bulk_layers_song());
+    CHECK(history.undo.empty());
+    const auto first = apply_semantic_layer_edit(history,
+        unlink_small_semantic_layers_action_t{.chart = chart_id_t{2}, .minimum_elements = 1});
+    CHECK(history.undo.size() == 1);  // the empty layer 10 qualifies
+    CHECK(first);
+    const auto again = apply_semantic_layer_edit(history,
+        unlink_small_semantic_layers_action_t{.chart = chart_id_t{2}, .minimum_elements = 1});
+    CHECK(history.undo.size() == 1);
+    CHECK_FALSE(again.applied);
+    const auto zero = apply_semantic_layer_edit(history,
+        unlink_small_semantic_layers_action_t{.chart = chart_id_t{2}, .minimum_elements = 0});
+    CHECK_FALSE(zero);
+    CHECK(history.undo.size() == 1);
+}
+
+TEST_CASE("merging layers moves memberships and sound defaults into the destination",
+          "[unit][core][semantic-layer-editor][merge]") {
+    auto history = document_history_t::from(bulk_layers_song());
+    const auto result = apply_semantic_layer_edit(history,
+        merge_semantic_layers_action_t{.chart = chart_id_t{2},
+            .layers = {layer_id_t{7}, layer_id_t{8}}, .destination = layer_id_t{7}});
+    REQUIRE(result);
+    CHECK(history.undo.size() == 1);
+    CHECK(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 9, 10});
+    auto& chart = history.document.charts.front();
+    for (const auto id : {20U, 22U, 24U})
+        CHECK(note_by_id(chart, object_id_t{id}).semantic_layers == std::vector{layer_id_t{7}});
+    for (const auto& event : chart.measures.front().bgm_events)
+        CHECK(event.semantic_layers == std::vector{layer_id_t{7}});
+    REQUIRE(chart.sound_layer_defaults.size() == 1);
+    CHECK(chart.sound_layer_defaults.front().layers == std::vector{layer_id_t{7}});
+    CHECK(chart.semantic_layers.front().name == "Vocal");
+    REQUIRE(undo_document_command(history));
+    CHECK(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 8, 9, 10});
+    CHECK(note_by_id(history.document.charts.front(), object_id_t{22}).semantic_layers ==
+          std::vector{layer_id_t{8}});
+}
+
+TEST_CASE("merging layers rejects locked, duplicate, missing and too few layers atomically",
+          "[unit][core][semantic-layer-editor][merge][locked]") {
+    auto history = document_history_t::from(bulk_layers_song());
+    const auto merge = [&](std::vector<layer_id_t> layers, layer_id_t destination) {
+        return apply_semantic_layer_edit(history,
+            merge_semantic_layers_action_t{.chart = chart_id_t{2}, .layers = std::move(layers),
+                                           .destination = destination});
+    };
+    CHECK_FALSE(merge({layer_id_t{7}, layer_id_t{9}}, layer_id_t{7}));
+    CHECK_FALSE(merge({layer_id_t{7}, layer_id_t{7}}, layer_id_t{7}));
+    CHECK_FALSE(merge({layer_id_t{7}, layer_id_t{99}}, layer_id_t{7}));
+    CHECK_FALSE(merge({layer_id_t{7}}, layer_id_t{7}));
+    CHECK_FALSE(merge({layer_id_t{7}, layer_id_t{8}}, layer_id_t{10}));
+    CHECK(history.undo.empty());
+    CHECK(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 8, 9, 10});
+}
+
+TEST_CASE("layer name filter windows match case-insensitively in filtered coordinates",
+          "[unit][core][semantic-layer-editor][filter]") {
+    auto song = bulk_layers_song();
+    auto& layers = song.charts.front().semantic_layers;
+    layers[0].name = "Vocal lead";
+    layers[1].name = "DRUMS kick";
+    layers[2].name = "ドラム";
+    layers[3].name = "Empty";
+    const auto& chart = song.charts.front();
+    const auto matched = [&](std::string_view filter, std::size_t first = 0, std::size_t rows = 10) {
+        const auto window = semantic_layer_palette_window_t::from(chart, first, rows, filter);
+        REQUIRE(window);
+        return *window;
+    };
+    CHECK(matched("").total_count == 4);
+    const auto drums = matched("drums");
+    CHECK(drums.total_count == 1);
+    CHECK(drums.catalog_count == 4);
+    CHECK(drums.layer_indices == std::vector<std::size_t>{1});
+    CHECK(matched("KICK").layer_indices == std::vector<std::size_t>{1});
+    CHECK(matched("ドラ").layer_indices == std::vector<std::size_t>{2});
+    CHECK(matched("zzz").total_count == 0);
+    CHECK(matched("zzz").layer_indices.empty());
+    const auto many = matched("e", 1, 1);  // Vocal lead and Empty
+    CHECK(many.total_count == 2);
+    CHECK(many.first_row == 1);
+    CHECK(many.layer_indices == std::vector<std::size_t>{3});
+    CHECK(matched("e", 99, 2).first_row == 1);  // clamped inside the matches
+    CHECK_FALSE(semantic_layer_palette_window_t::from(chart, 0, 0, "e"));
+}
+
+TEST_CASE("deleting a layer's notes rejects an interaction state on another chart",
+          "[unit][core][semantic-layer-editor][members]") {
+    auto history = document_history_t::from(bulk_layers_song());
+    auto state = bulk_state(history);
+    state.chart = chart_id_t{3};
+    const auto before = bulk_note_ids(history);
+    const auto result = delete_semantic_layer_members(history, state,
+        {.chart = chart_id_t{2}, .layer = layer_id_t{8}});
+    CHECK_FALSE(result.accepted);
+    CHECK_FALSE(result.document_changed);
+    CHECK(history.undo.empty());
+    CHECK(bulk_note_ids(history) == before);
+    CHECK(history.document.charts.front().measures.front().bgm_events.size() == 2);
+}
+
+TEST_CASE("filtered layer ranges follow chart order across the whole filtered list",
+          "[unit][core][semantic-layer-editor][filter]") {
+    auto song = bulk_layers_song();
+    auto& layers = song.charts.front().semantic_layers;
+    layers[0].name = "Vocal lead";
+    layers[1].name = "DRUMS kick";
+    layers[2].name = "Pad";
+    layers[3].name = "Lead 2";
+    const auto& chart = song.charts.front();
+    const auto ids = [&](std::string_view filter, std::uint64_t a, std::uint64_t b) {
+        std::vector<std::uint64_t> result;
+        for (const auto id : semantic_layer_filtered_range(chart, filter, layer_id_t{a}, layer_id_t{b}))
+            result.push_back(id.value);
+        return result;
+    };
+    CHECK(ids("", 7, 10) == std::vector<std::uint64_t>{7, 8, 9, 10});
+    CHECK(ids("", 10, 8) == std::vector<std::uint64_t>{8, 9, 10});  // either order
+    CHECK(ids("", 9, 9) == std::vector<std::uint64_t>{9});
+    CHECK(ids("lead", 7, 10) == std::vector<std::uint64_t>{7, 10});  // skips rows the filter hides
+    CHECK(ids("lead", 7, 8).empty());                                 // an end outside the filter
+    CHECK(ids("", 7, 99).empty());                                    // an unknown layer
 }

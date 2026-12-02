@@ -642,6 +642,24 @@ struct worm_ui_nuklear_compose_state_t {
         std::size_t layers_panel_total_count{};
         std::uint64_t layers_panel_chart_id{};
         std::uint64_t layers_panel_project_id{};
+        // Rows picked with Ctrl/Cmd or Shift, by stable layer ID so the picks survive scrolling
+        // the windowed list. Kept sorted so a row check is a binary search even for a 100k-layer
+        // range. Chart-scoped UI state; the paint target stays separate.
+        std::vector<std::uint64_t> multi_selected_layers;
+        std::uint64_t multi_selection_anchor{};
+        // A Shift-click whose anchor or end is outside the loaded rows; sys resolves it against
+        // the whole filtered list and the answer is applied when it comes back through the view.
+        std::uint64_t pending_range_anchor{};
+        std::uint64_t pending_range_target{};
+        // Name filter text; the sys state echoes it back through the view.
+        std::array<char, 256> layers_filter_text{};
+        // "Delete notes in layer" confirmation for the captured menu layer.
+        bool delete_notes_confirmation_visible{};
+        // "Unlink small layers" dialog and its threshold text; opened at a document revision.
+        bool unlink_dialog_open{};
+        std::uint64_t unlink_dialog_revision{};
+        std::array<char, 12> unlink_threshold_text{};
+        wormedit::ui::chrome::Dialog layer_action_dialog{};
     } layer_editor;
 
     struct stem_lanes_t {

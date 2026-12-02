@@ -740,6 +740,16 @@ bool initialize_compose_view_state(
 
     view.semantic_layer_total_count = 0;
     view.semantic_layer_first_row = 0;
+    view.semantic_layer_catalog_count = 0;
+    view.semantic_layer_filter.clear();
+    view.semantic_layer_unlink_threshold = 0;
+    view.semantic_layer_unlink_layer_count = 0;
+    view.semantic_layer_unlink_element_count = 0;
+    view.semantic_layer_unlink_locked_skipped = 0;
+    view.semantic_layer_unlink_threshold_limit = 0;
+    view.semantic_layer_range_anchor = view.semantic_layer_range_target = {};
+    view.semantic_layer_range_revision = 0;
+    view.semantic_layer_range_ids.clear();
     view.note_menu_layers.clear();
 
     view.note_menu_layer_first_row = 0;

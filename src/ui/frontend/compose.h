@@ -532,6 +532,10 @@ struct compose_semantic_layer_view_t {
     bool selected{};
     size_t assigned_bgm_count{};
     bool assist_tick_enabled{};
+    // BGM events of the layer with a sound; "Delete notes in layer" keeps those.
+    size_t assigned_bgm_with_sound_count{};
+    // Position in the whole catalog (chart order), whatever the name filter shows.
+    size_t catalog_index{};
     auto operator==(const compose_semantic_layer_view_t&) const -> bool = default;
 };
 } // namespace wormedit::ui
@@ -1310,6 +1314,23 @@ struct compose_view_t {
     std::vector<wormedit::ui::compose_semantic_layer_view_t> semantic_layers;
     size_t semantic_layer_total_count{};
     size_t semantic_layer_first_row{};
+    // Whole catalog size and the active name filter; the total above counts matches only.
+    size_t semantic_layer_catalog_count{};
+    std::string semantic_layer_filter;
+    // "Unlink small layers" preview for the threshold being edited (zero = no dialog).
+    size_t semantic_layer_unlink_threshold{};
+    size_t semantic_layer_unlink_layer_count{};
+    size_t semantic_layer_unlink_element_count{};
+    size_t semantic_layer_unlink_locked_skipped{};
+    // Largest threshold the edit accepts; the preview is empty beyond it.
+    size_t semantic_layer_unlink_threshold_limit{};
+    // Answer to the last SELECT_SEMANTIC_LAYER_RANGE: the layers between the two ends within the
+    // filtered list (empty when an end is missing or filtered out).
+    wormedit::layer_id_t semantic_layer_range_anchor;
+    wormedit::layer_id_t semantic_layer_range_target;
+    // Document revision the answer was computed at; an older answer is stale after any edit.
+    uint64_t semantic_layer_range_revision{};
+    std::vector<wormedit::layer_id_t> semantic_layer_range_ids;
     std::vector<wormedit::ui::compose_semantic_layer_view_t> note_menu_layers;
     size_t note_menu_layer_first_row{};
     size_t note_menu_layer_total_count{};

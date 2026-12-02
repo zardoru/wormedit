@@ -1401,8 +1401,8 @@ TEST_CASE("Unavailable overview tooltip stays on its row and preserves panel too
     (void)harness.hover_widget("Sounds panel (Shift-click to add; drag to reorder)");
     check_tooltip_text(harness, "Sounds panel (Shift-click to add; drag to reorder)");
     check_no_tooltip_text(harness, "Audio is unavailable for this chart overview.");
-    (void)harness.hover_widget("Layers panel (Shift-click to add; drag to reorder)");
-    check_tooltip_text(harness, "Layers panel (Shift-click to add; drag to reorder)");
+    (void)harness.hover_widget("Layers panel (Ctrl/Cmd+L; Shift-click to add)");
+    check_tooltip_text(harness, "Layers panel (Ctrl/Cmd+L; Shift-click to add)");
     check_no_tooltip_text(harness, "Audio is unavailable for this chart overview.");
     hover_at(harness, 351, 120);
     check_tooltip_text(harness, "Audio is unavailable for this chart overview.");

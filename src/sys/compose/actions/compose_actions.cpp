@@ -1825,6 +1825,230 @@ auto delete_semantic_layer_catalog_entry_action_t::perform(compose_action_contex
     return outcome;
 }
 
+struct delete_semantic_layer_notes_action_t {
+    std::pair<const chart_document_t*, const semantic_layer_t*> target{};
+    auto operator==(const delete_semantic_layer_notes_action_t&) const -> bool = default;
+    auto validate(compose_action_context_t& context) -> std::optional<compose_action_outcome_t>;
+    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
+};
+static_assert(compose_action<delete_semantic_layer_notes_action_t, compose_action_context_t>);
+
+auto delete_semantic_layer_notes_action_t::validate(compose_action_context_t& context)
+    -> std::optional<compose_action_outcome_t> {
+    using namespace wormedit;
+    if (auto blocked = context.require_no_gesture(
+            "Finish or cancel the active Compose gesture before deleting a layer's notes.")) {
+        blocked->source = notification_source_t::edit;
+        return std::move(*blocked);
+    }
+    target = selected_catalog_layer(context);
+    if (!target.first || !target.second)
+        return compose_action_outcome_t::blocked("The selected semantic layer is no longer visible.",
+                                                 notification_source_t::edit);
+    return std::nullopt;
+}
+
+auto delete_semantic_layer_notes_action_t::perform(compose_action_context_t& context) const
+    -> compose_action_outcome_t {
+    using namespace wormedit;
+    auto result = delete_semantic_layer_members(
+        context.environment.document.history, context.state,
+        {.chart = context.state.chart, .layer = target.second->id});
+    if (result.accepted && !result.document_changed)
+        return compose_action_outcome_t::from("The layer has no notes to delete.",
+                                              notification_severity_t::info,
+                                              notification_source_t::edit);
+    auto outcome = compose_action_outcome_t::from(std::move(result), "Notes in the layer deleted.",
+                                                  notification_source_t::edit);
+    outcome.rebind_failure = "Layer notes deleted, but workspace rebinding failed.";
+    return outcome;
+}
+
+struct set_semantic_layer_filter_action_t {
+    auto operator==(const set_semantic_layer_filter_action_t&) const -> bool = default;
+    auto validate(compose_action_context_t&) const -> std::optional<compose_action_outcome_t> {
+        return std::nullopt;
+    }
+    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
+};
+static_assert(compose_action<set_semantic_layer_filter_action_t, compose_action_context_t>);
+
+auto set_semantic_layer_filter_action_t::perform(compose_action_context_t& context) const
+    -> compose_action_outcome_t {
+    auto& layers = context.environment.editor.commands.project.semantic_layer;
+    const auto& request = context.action.compose.layer;
+    if (request.filter != layers.semantic_layer_name_filter) {
+        layers.semantic_layer_name_filter = request.filter.substr(
+            0, wormedit::semantic_layer_palette_window_t::maximum_layer_filter_bytes);
+        layers.semantic_layer_first_row = 0;
+        layers.semantic_layer_range_anchor = layers.semantic_layer_range_target = {};
+        layers.semantic_layer_range_ids.clear();
+    }
+    return compose_action_outcome_t::from({}, notification_severity_t::hint);
+}
+
+struct select_semantic_layer_range_action_t {
+    auto operator==(const select_semantic_layer_range_action_t&) const -> bool = default;
+    auto validate(compose_action_context_t&) const -> std::optional<compose_action_outcome_t> {
+        return std::nullopt;
+    }
+    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t {
+        auto& layers = context.environment.editor.commands.project.semantic_layer;
+        const auto& request = context.action.compose.layer;
+        const auto* chart = selected_chart(context.environment.document.history,
+                                           context.environment.document.workspace);
+        layers.semantic_layer_range_anchor = request.range_anchor;
+        layers.semantic_layer_range_target = request.range_target;
+        layers.semantic_layer_range_revision = context.environment.document.history.document.revision;
+        layers.semantic_layer_range_ids = chart
+            ? wormedit::semantic_layer_filtered_range(*chart, layers.semantic_layer_name_filter,
+                                                      request.range_anchor, request.range_target)
+            : std::vector<wormedit::layer_id_t>{};
+        return compose_action_outcome_t::from({}, notification_severity_t::hint);
+    }
+};
+static_assert(compose_action<select_semantic_layer_range_action_t, compose_action_context_t>);
+
+struct set_semantic_layer_unlink_threshold_action_t {
+    auto operator==(const set_semantic_layer_unlink_threshold_action_t&) const -> bool = default;
+    auto validate(compose_action_context_t&) const -> std::optional<compose_action_outcome_t> {
+        return std::nullopt;
+    }
+    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t {
+        context.environment.editor.commands.project.semantic_layer.semantic_layer_unlink_threshold =
+            context.action.compose.layer.minimum_elements;
+        return compose_action_outcome_t::from({}, notification_severity_t::hint);
+    }
+};
+static_assert(compose_action<set_semantic_layer_unlink_threshold_action_t, compose_action_context_t>);
+
+struct unlink_small_layers_compose_action_t {
+    auto operator==(const unlink_small_layers_compose_action_t&) const -> bool = default;
+    auto validate(compose_action_context_t& context) const -> std::optional<compose_action_outcome_t>;
+    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
+};
+static_assert(compose_action<unlink_small_layers_compose_action_t, compose_action_context_t>);
+
+auto unlink_small_layers_compose_action_t::validate(compose_action_context_t& context) const
+    -> std::optional<compose_action_outcome_t> {
+    if (auto blocked = context.require_no_gesture(
+            "Finish or cancel the active Compose gesture before unlinking layers.")) {
+        blocked->source = notification_source_t::edit;
+        return std::move(*blocked);
+    }
+    return std::nullopt;
+}
+
+auto unlink_small_layers_compose_action_t::perform(compose_action_context_t& context) const
+    -> compose_action_outcome_t {
+    using namespace wormedit;
+    auto& layers = context.environment.editor.commands.project.semantic_layer;
+    const auto minimum = context.action.compose.layer.minimum_elements;
+    auto applied = apply_semantic_layer_edit(
+        context.environment.document.history,
+        wormedit::unlink_small_semantic_layers_action_t{.chart = context.state.chart,
+                                                        .minimum_elements = minimum});
+    layers.semantic_layer_unlink_threshold = 0;
+    if (!applied.applied)
+        return applied.diagnostics.empty()
+                   ? compose_action_outcome_t::from("No layers had fewer than that many elements.",
+                                                    notification_severity_t::info,
+                                                    notification_source_t::edit)
+                   : compose_action_outcome_t::from(std::move(applied.diagnostics),
+                                                    notification_source_t::edit,
+                                                    compose_feedback_delivery_t::message);
+    const auto* chart = selected_chart(context.environment.document.history,
+                                       context.environment.document.workspace);
+    const auto exists = [&](layer_id_t id) {
+        return chart && catalog_semantic_layer_by_id(*chart, id) != nullptr;
+    };
+    if (layers.semantic_layer_target && !exists(*layers.semantic_layer_target)) {
+        layers.semantic_layer_target.reset();
+        layers.semantic_layer_target_none = false;
+        context.environment.editor.commands.project.compose_gesture.semantic_layer_paint_mode_active = false;
+        layers.semantic_layer_solo_active = false;
+    }
+    std::erase_if(layers.required_semantic_layer_filters, [&](layer_id_t id) { return !exists(id); });
+    std::erase_if(layers.excluded_semantic_layer_filters, [&](layer_id_t id) { return !exists(id); });
+    auto outcome = compose_action_outcome_t::from(std::string{"Small layers unlinked."},
+                                                  notification_severity_t::success,
+                                                  notification_source_t::edit, applied.applied);
+    outcome.rebind_failure = "Small layers unlinked, but workspace rebinding failed.";
+    outcome.diagnostics = std::move(applied.diagnostics);
+    return outcome;
+}
+
+struct merge_layers_compose_action_t {
+    auto operator==(const merge_layers_compose_action_t&) const -> bool = default;
+    auto validate(compose_action_context_t& context) const -> std::optional<compose_action_outcome_t>;
+    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
+};
+static_assert(compose_action<merge_layers_compose_action_t, compose_action_context_t>);
+
+auto merge_layers_compose_action_t::validate(compose_action_context_t& context) const
+    -> std::optional<compose_action_outcome_t> {
+    if (auto blocked = context.require_no_gesture(
+            "Finish or cancel the active Compose gesture before merging layers.")) {
+        blocked->source = notification_source_t::edit;
+        return std::move(*blocked);
+    }
+    return std::nullopt;
+}
+
+auto merge_layers_compose_action_t::perform(compose_action_context_t& context) const
+    -> compose_action_outcome_t {
+    using namespace wormedit;
+    const auto* chart = selected_chart(context.environment.document.history,
+                                       context.environment.document.workspace);
+    const auto& request = context.action.compose.layer;
+    // Selected rows that were deleted meanwhile just drop out of the merge.
+    // They are kept in chart order, so the default destination is the first selected layer there.
+    // A hash set keeps this linear even when the range covers the whole 100k-layer catalog.
+    std::unordered_set<std::uint64_t> requested;
+    requested.reserve(request.merge_ids.size());
+    for (const auto id : request.merge_ids) requested.insert(id.value);
+    std::vector<layer_id_t> layers;
+    std::unordered_set<std::uint64_t> present;
+    if (chart)
+        for (const auto& layer : chart->semantic_layers)
+            if (requested.contains(layer.id.value)) {
+                layers.push_back(layer.id);
+                present.insert(layer.id.value);
+            }
+    if (layers.size() < 2)
+        return compose_action_outcome_t::blocked("Select at least two layers to merge.",
+                                                 notification_source_t::edit);
+    auto destination = request.merge_destination;
+    if (!present.contains(destination.value)) destination = layers.front();
+    auto applied = apply_semantic_layer_edit(
+        context.environment.document.history,
+        wormedit::merge_semantic_layers_action_t{.chart = context.state.chart, .layers = layers,
+                                                 .destination = destination});
+    if (!applied.applied)
+        return applied.diagnostics.empty()
+                   ? compose_action_outcome_t::from("The layers were not merged.",
+                                                    notification_severity_t::info,
+                                                    notification_source_t::edit)
+                   : compose_action_outcome_t::from(std::move(applied.diagnostics),
+                                                    notification_source_t::edit,
+                                                    compose_feedback_delivery_t::message);
+    auto& state = context.environment.editor.commands.project.semantic_layer;
+    const auto merged_away = [&](layer_id_t id) {
+        return id != destination && present.contains(id.value);
+    };
+    if (state.semantic_layer_target && merged_away(*state.semantic_layer_target))
+        state.semantic_layer_target = destination;
+    std::erase_if(state.required_semantic_layer_filters, merged_away);
+    std::erase_if(state.excluded_semantic_layer_filters, merged_away);
+    std::erase_if(state.layer_assist_layers, merged_away);
+    auto outcome = compose_action_outcome_t::from(std::string{"Layers merged."},
+                                                  notification_severity_t::success,
+                                                  notification_source_t::edit, applied.applied);
+    outcome.rebind_failure = "Layers merged, but workspace rebinding failed.";
+    outcome.diagnostics = std::move(applied.diagnostics);
+    return outcome;
+}
+
 struct move_semantic_layer_catalog_entry_action_t {
     std::pair<const chart_document_t*, const semantic_layer_t*> target{};
     std::size_t index{};
@@ -2654,6 +2878,22 @@ constexpr auto local_route_entries = std::array{
         .operation = run_routed_compose_action<delete_semantic_layer_catalog_entry_action_t>,
         .captures_semantic_target = true,
         .rejects_locked_target = true},
+    compose_action_route_t{
+        .kind = WORM_UI_COMPOSE_ACTION_DELETE_SEMANTIC_LAYER_NOTES,
+        .operation = run_routed_compose_action<delete_semantic_layer_notes_action_t>,
+        .captures_semantic_target = true,
+        .rejects_locked_target = true},
+    compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_FILTER,
+                           .operation = run_routed_compose_action<set_semantic_layer_filter_action_t>},
+    compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER_RANGE,
+                           .operation = run_routed_compose_action<select_semantic_layer_range_action_t>},
+    compose_action_route_t{
+        .kind = WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_UNLINK_THRESHOLD,
+        .operation = run_routed_compose_action<set_semantic_layer_unlink_threshold_action_t>},
+    compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_UNLINK_SMALL_SEMANTIC_LAYERS,
+                           .operation = run_routed_compose_action<unlink_small_layers_compose_action_t>},
+    compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_MERGE_SEMANTIC_LAYERS,
+                           .operation = run_routed_compose_action<merge_layers_compose_action_t>},
     compose_action_route_t{
         .kind = WORM_UI_COMPOSE_ACTION_MOVE_SEMANTIC_LAYER_UP,
         .operation = run_routed_compose_action<move_semantic_layer_catalog_entry_action_t>,

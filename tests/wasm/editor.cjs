@@ -113,7 +113,7 @@ async function main() {
     }
     const countNotes = document => document.charts.flatMap(chart => chart.measures).flatMap(measure => measure.notes).length;
     await page.keyboard.press('Alt+2');
-    await click(490, 581);
+    await click(490, 568);
     await click(538, 534);
     const drawn = await save(true);
     console.log('NOTES AFTER DRAW:', countNotes(drawn.document));
@@ -130,10 +130,10 @@ async function main() {
     console.log('PASS: creation, drawing, native ZIP save, undo, redo');
     await click(320, 55);
     await page.screenshot({path: '/tmp/wormedit-browser-metadata.png'});
-    await click(500, 168);
+    await click(500, 231);
     await page.keyboard.press('Control+a');
     await page.keyboard.type('Browser edited', {delay: 25});
-    await click(1180, 256);
+    await click(1197, 343);
     const titled = await save(false);
     assert.equal(titled.document.metadata.title, 'Browser edited');
     console.log('PASS: real metadata text input and Apply');

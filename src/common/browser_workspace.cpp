@@ -1,4 +1,5 @@
 #include "common/browser_workspace.h"
+#include "common/browser_wheel.h"
 
 #include "core/resource_asset_relinks.h"
 
@@ -6,8 +7,6 @@
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_mouse.h>
-#include <SDL3/SDL_stdinc.h>
-#include <SDL3/SDL_video.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_version.h>
 #include <atomic>
@@ -138,22 +137,19 @@ extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_reset_keyboard() {
 }
 
 // A wheel event the page has already converted to SDL units (its Emscripten handler is bypassed
-// so the classification can ride in `which`). kind: 0 unknown, 1 trackpad, 2 notch.
+// so the classification can ride in `which`). kind: 0 unknown, 1 trackpad, 2 notch. Only a
+// thread-safe enqueue happens here: this runs on the browser thread while SDL lives on the editor
+// worker, which fills in the window and pointer position (see logical_frontend_event).
 extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_wheel(float x, float y, int kind) {
     SDL_Event event{};
     event.type = SDL_EVENT_MOUSE_WHEEL;
     event.wheel.timestamp = SDL_GetTicksNS();
-    const auto windows = SDL_GetWindows(nullptr);
-    if (windows) {
-        event.wheel.windowID = windows[0] ? SDL_GetWindowID(windows[0]) : 0;
-        SDL_free(windows);
-    }
     event.wheel.which = kind == 1 ? wormedit::platform::browser_wheel_trackpad
-                      : kind == 2 ? wormedit::platform::browser_wheel_notch : 0;
+                      : kind == 2 ? wormedit::platform::browser_wheel_notch
+                                  : wormedit::platform::browser_wheel_unknown;
     event.wheel.x = x;
     event.wheel.y = y;
     event.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
-    SDL_GetMouseState(&event.wheel.mouse_x, &event.wheel.mouse_y);
     event.wheel.integer_x = static_cast<Sint32>(std::lround(x));
     event.wheel.integer_y = static_cast<Sint32>(std::lround(y));
     SDL_PushEvent(&event);

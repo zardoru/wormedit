@@ -32,43 +32,65 @@ TEST_CASE("Pinch ratios preserve begin anchor and end-frame updates", "[frontend
     expect_inline(gesture.count == 0);
 }
 
-TEST_CASE("Pinch invalid ratios and context changes cancel retained input; overflow folds into the last update", "[frontend][pinch]") {
-    using phase = worm_ui_nuklear_pinch_phase_t;
+namespace {
+using pinch_phase = worm_ui_nuklear_pinch_phase_t;
+
+auto begun_gesture(double x, double y) -> worm_ui_nuklear_pinch_gesture_t {
+    worm_ui_nuklear_pinch_gesture_t gesture;
+    worm_ui_nuklear_pinch_input(gesture, pinch_phase::begin, 0, x, y, 7, 9);
+    return gesture;
+}
+
+void fill_queue(worm_ui_nuklear_pinch_gesture_t& gesture, double factor) {
+    for (std::size_t i = 0; i < gesture.pending.size(); ++i)
+        worm_ui_nuklear_pinch_input(gesture, pinch_phase::update, factor, 0, 0, 7, 9);
+}
+} // namespace
+
+TEST_CASE("Pinch invalid ratios and context changes cancel retained input", "[frontend][pinch]") {
     const auto invalid = GENERATE(0.0, -1.0, std::numeric_limits<double>::infinity(),
         std::numeric_limits<double>::quiet_NaN());
-    worm_ui_nuklear_pinch_gesture_t gesture;
-    worm_ui_nuklear_pinch_input(gesture, phase::begin, 0, 10, 20, 7, 9);
-    worm_ui_nuklear_pinch_input(gesture, phase::update, invalid, 0, 0, 7, 9);
+    auto gesture = begun_gesture(10, 20);
+    worm_ui_nuklear_pinch_input(gesture, pinch_phase::update, invalid, 0, 0, 7, 9);
     expect_inline(!gesture.active && gesture.count == 0);
-    worm_ui_nuklear_pinch_input(gesture, phase::begin, 0, 10, 20, 7, 9);
-    worm_ui_nuklear_pinch_input(gesture, phase::update, 1.1, 0, 0, 7, 10);
+    gesture = begun_gesture(10, 20);
+    worm_ui_nuklear_pinch_input(gesture, pinch_phase::update, 1.1, 0, 0, 7, 10);
     expect_inline(!gesture.active && gesture.count == 0);
-    worm_ui_nuklear_pinch_input(gesture, phase::begin, 0, 10, 20, 7, 9);
-    for (std::size_t i = 0; i < gesture.pending.size(); ++i)
-        worm_ui_nuklear_pinch_input(gesture, phase::update, 1.1, 0, 0, 7, 9);
+    gesture = begun_gesture(10, 20);
+    worm_ui_nuklear_pinch_input(gesture, pinch_phase::update, 1.1, 0, 0, 7, 9);
+    worm_ui_nuklear_pinch_input(gesture, pinch_phase::cancel, 0, 0, 0, 7, 9);
+    expect_inline(!gesture.active && gesture.count == 0);
+}
+
+TEST_CASE("A full pinch queue compacts same-anchor updates and keeps the total scale", "[frontend][pinch]") {
+    auto gesture = begun_gesture(10, 20);
+    fill_queue(gesture, 1.1);
     expect_inline(gesture.count == gesture.pending.size());
-    // A consumer that fell behind keeps the gesture: the overflow folds into the last update.
-    worm_ui_nuklear_pinch_input(gesture, phase::update, 1.1, 0, 0, 7, 9);
-    expect_inline(gesture.active && gesture.count == gesture.pending.size());
-    expect_inline(std::abs(gesture.pending.back().factor - 1.21) < 1e-12);
-    expect_inline(gesture.pending.back().mouse_x == 10 && gesture.pending.back().mouse_y == 20);
-    worm_ui_nuklear_pinch_input(gesture, phase::update, 1e200, 0, 0, 7, 9);
-    worm_ui_nuklear_pinch_input(gesture, phase::update, 1e200, 0, 0, 7, 9);
-    expect_inline(!gesture.active && gesture.count == 0);
-    // A second pinch that begins while the queue is still full has another anchor: it is not folded.
-    worm_ui_nuklear_pinch_input(gesture, phase::begin, 0, 10, 20, 7, 9);
-    for (std::size_t i = 0; i < gesture.pending.size(); ++i)
-        worm_ui_nuklear_pinch_input(gesture, phase::update, 1.1, 0, 0, 7, 9);
-    worm_ui_nuklear_pinch_input(gesture, phase::end, 0, 0, 0, 7, 9);
-    worm_ui_nuklear_pinch_input(gesture, phase::begin, 0, 210, 290, 7, 9);
-    worm_ui_nuklear_pinch_input(gesture, phase::update, 1.1, 0, 0, 7, 9);
-    // The first gesture's queue compacts to one update to make room; the new anchor is queued.
+    worm_ui_nuklear_pinch_input(gesture, pinch_phase::update, 1.1, 0, 0, 7, 9);
+    // The sixteen queued updates share the anchor, so they compact to one and free the slots.
     expect_inline(gesture.active && gesture.count == 2);
     expect_inline(std::abs(gesture.pending[0].factor - std::pow(1.1, gesture.pending.size())) < 1e-9);
-    expect_inline(gesture.pending[0].mouse_x == 10 && gesture.pending[1].mouse_x == 210 &&
-                  gesture.pending[1].mouse_y == 290 && gesture.pending[1].factor == 1.1);
-    worm_ui_nuklear_pinch_input(gesture, phase::begin, 0, 10, 20, 7, 9);
-    worm_ui_nuklear_pinch_input(gesture, phase::update, 1.1, 0, 0, 7, 9);
-    worm_ui_nuklear_pinch_input(gesture, phase::cancel, 0, 0, 0, 7, 9);
+    expect_inline(gesture.pending[1].factor == 1.1);
+    expect_inline(gesture.pending[1].mouse_x == 10 && gesture.pending[1].mouse_y == 20);
+}
+
+TEST_CASE("A pinch that begins at a new anchor before the queue drains keeps both anchors", "[frontend][pinch]") {
+    auto gesture = begun_gesture(10, 20);
+    fill_queue(gesture, 1.1);
+    worm_ui_nuklear_pinch_input(gesture, pinch_phase::end, 0, 0, 0, 7, 9);
+    worm_ui_nuklear_pinch_input(gesture, pinch_phase::begin, 0, 210, 290, 7, 9);
+    worm_ui_nuklear_pinch_input(gesture, pinch_phase::update, 1.1, 0, 0, 7, 9);
+    expect_inline(gesture.active && gesture.count == 2);
+    expect_inline(std::abs(gesture.pending[0].factor - std::pow(1.1, gesture.pending.size())) < 1e-9);
+    expect_inline(gesture.pending[0].mouse_x == 10 && gesture.pending[0].mouse_y == 20);
+    expect_inline(gesture.pending[1].mouse_x == 210 && gesture.pending[1].mouse_y == 290 &&
+                  gesture.pending[1].factor == 1.1);
+}
+
+TEST_CASE("A pinch scale that overflows the compacted queue cancels the gesture", "[frontend][pinch]") {
+    auto gesture = begun_gesture(10, 20);
+    fill_queue(gesture, 1e200); // Each factor is finite, but no two can be multiplied.
+    expect_inline(gesture.count == gesture.pending.size());
+    worm_ui_nuklear_pinch_input(gesture, pinch_phase::update, 1e200, 0, 0, 7, 9);
     expect_inline(!gesture.active && gesture.count == 0);
 }

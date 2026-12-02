@@ -1,6 +1,7 @@
 #include "common/file_dialog.h"
 #ifdef __EMSCRIPTEN__
 #include "common/browser_workspace.h"
+#include "common/browser_wheel.h"
 #endif
 #include "ui/nuklear/compose/compose_generator_form.h"
 #include "ui/nuklear/compose/compose_ui_window_of.h"
@@ -1915,6 +1916,12 @@ static auto logical_frontend_event(const SDL_Event& native) -> SDL_Event {
         event.button.y = g_interface_scale.logical(event.button.y);
         break;
     case SDL_EVENT_MOUSE_WHEEL:
+        if (wormedit::platform::is_browser_wheel(event.wheel.which)) {
+            // Injected by the browser page, which cannot read SDL's window or pointer state from its
+            // own thread; resolve both here on the editor thread. `which` keeps its wheel class.
+            if (g_window) event.wheel.windowID = SDL_GetWindowID(g_window);
+            SDL_GetMouseState(&event.wheel.mouse_x, &event.wheel.mouse_y);
+        }
         event.wheel.mouse_x = g_interface_scale.logical(event.wheel.mouse_x);
         event.wheel.mouse_y = g_interface_scale.logical(event.wheel.mouse_y);
         break;

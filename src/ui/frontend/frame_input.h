@@ -149,6 +149,8 @@ struct compose_input_action_t {
     bool successive;
     bool razor_stroke_start;
     bool note_move_to_bgm;
+    /* Move inputs: Ctrl is held, so this frame keeps the dragged objects' rows (a temporary Y-lock). */
+    bool move_y_lock_held;
     WormUiComposeSelectionMode selection_mode;
     WormUiComposeNavigationAction navigation_action;
     double x_pixels;

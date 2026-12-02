@@ -1,4 +1,5 @@
 #include "common/file_dialog.h"
+#include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/chrome/catalog_chrome.h"
 #include "ui/nuklear/compose/compose_menu_command.h"
 #include "ui/nuklear/chrome/content_layout.h"
@@ -233,7 +234,7 @@ void row(nk_context* context, const wormedit::ui::compose_view_t& view, worm_ui_
     const bool available = !view.input_occluded && !state.bga_catalog.bga_renumber_confirmation_open &&
                            !state.bga_catalog.bga_renumber_release_pending;
     const auto hovered = nk_widget_is_hovered(context);
-    const auto clicked = nk_widget_is_mouse_clicked(context, NK_BUTTON_LEFT) && available;
+    const auto clicked = wormedit::ui::chrome::widget_is_clicked(context, NK_BUTTON_LEFT) && available;
     struct nk_rect bounds{};
     const auto widget = nk_widget(&bounds, context);
     if (widget != NK_WIDGET_INVALID) {

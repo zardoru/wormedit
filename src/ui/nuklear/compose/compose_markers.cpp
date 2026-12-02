@@ -1,3 +1,4 @@
+#include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/chrome/text_fit.h"
 #include "ui/nuklear/compose/compose_menu_command.h"
 #include "ui/nuklear/chrome/chrome.h"
@@ -234,7 +235,7 @@ auto render_list_row(struct nk_context* context, const row_spec_t& spec, bool oc
     row_result_t result;
     const auto hovered = nk_widget_is_hovered(context);
     const auto clicked = spec.interactive && !occluded &&
-                         nk_widget_is_mouse_clicked(context, NK_BUTTON_LEFT);
+                         wormedit::ui::chrome::widget_is_clicked(context, NK_BUTTON_LEFT);
     if (nk_widget(&result.bounds, context) == NK_WIDGET_INVALID) return result;
     auto* canvas = nk_window_get_canvas(context);
     using wormedit::ui::theme::UiColor;

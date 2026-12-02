@@ -1284,25 +1284,41 @@ auto apply_bgm_move(chart_document_t& chart, bgm_event_t value) -> attempt_t<doc
     chart.find_measure(value.position.measure)->bgm_events.push_back(std::move(value));
     return {.value = document_edit_effect_t{.changed = true, .command_label = "Move BGM event"}};
 }
+} // namespace
+namespace {
+// A BMS program edits the event inside the chart of the branch that owns it, so an event in an
+// #IF block stays there. The visible chart only decides whether a new BGM column is needed first.
+auto stage_scoped_bgm_event_move(document_command_transaction_t& transaction, const chart_document_t& visible,
+                                 move_bgm_event_action_t action) -> attempt_t<document_edit_effect_t> {
+    if (visible.find_bgm_event(action.event)) {
+        const auto preview = plan_bgm_event_move(visible, action);
+        if (preview.value && !preview.value->source_lane) {
+            const auto column = transaction.stage_bms_bgm_column(action.chart);
+            if (!column.value || !column.ok()) return {.diagnostics = column.diagnostics};
+            action.source_lane = *column.value;
+        }
+    }
+    return transaction.stage_bms_native_edit(action.chart, action.event,
+        [&](chart_document_t& chart) -> attempt_t<bms_native_edit_effect_t> {
+            auto plan = plan_bgm_event_move(chart, action);
+            if (!plan.value || !plan.ok()) return {.diagnostics = plan.diagnostics};
+            if (!plan.value->source_lane)
+                return {.diagnostics = {error(diagnostic_code_t::collision,
+                    "Every BGM column is taken at that row. Add a BGM column first.")}};
+            const auto changed = apply_bgm_move(chart, *plan.value);
+            if (!changed.value || !changed.ok()) return {.diagnostics = changed.diagnostics};
+            return {.value = bms_native_edit_effect_t{.effect = *changed.value, .event = *plan.value}};
+        });
+}
+
+} // namespace
 auto stage_bgm_event_move(document_command_transaction_t& transaction, const move_bgm_event_action_t& action)
     -> attempt_t<document_edit_effect_t> {
     const auto* source = transaction.read_chart(action.chart);
     if (!source || !action.event) return {.diagnostics = {error(diagnostic_code_t::invalid_id, "BGM move chart or event is missing")}};
+    if (transaction.has_bms_program(action.chart)) return stage_scoped_bgm_event_move(transaction, *source, action);
     auto plan = plan_bgm_event_move(*source, action);
     if (!plan.value || !plan.ok()) return {.diagnostics = plan.diagnostics};
-    if (transaction.has_bms_program(action.chart)) {
-        if (!plan.value->source_lane) {
-            const auto column = transaction.stage_bms_bgm_column(action.chart);
-            if (!column.value || !column.ok()) return {.diagnostics = column.diagnostics};
-            plan.value->source_lane = *column.value;
-        }
-        return transaction.stage_bms_native_edit(action.chart, action.event,
-            [&](chart_document_t& chart) -> attempt_t<bms_native_edit_effect_t> {
-                const auto changed = apply_bgm_move(chart, *plan.value);
-                if (!changed.value || !changed.ok()) return {.diagnostics = changed.diagnostics};
-                return {.value = bms_native_edit_effect_t{.effect = *changed.value, .event = *plan.value}};
-            });
-    }
     return transaction.stage(action.chart, "BGM move chart is missing", [&](chart_document_t& chart, song_document_t&) -> attempt_t<document_edit_effect_t> {
         if (!plan.value->source_lane) {
             plan.value->source_lane = create_bgm_source_lane(chart, transaction.outcome());
@@ -1311,6 +1327,7 @@ auto stage_bgm_event_move(document_command_transaction_t& transaction, const mov
         return apply_bgm_move(chart, std::move(*plan.value));
     });
 }
+namespace {
 auto plan_bga_event_move(const song_document_t& catalog, const chart_document_t& chart,
     const move_bga_event_action_t& action) -> attempt_t<bga_event_t> {
     const auto found = std::ranges::find(chart.bga_events, action.event, &bga_event_t::id);

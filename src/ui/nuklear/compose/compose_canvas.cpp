@@ -3171,6 +3171,26 @@ static void draw_compose_bmson_move_preview(const ComposePaintContext& paint) {
                    marker.valid ? nk_rgb(255, 224, 156) : nk_rgb(255, 132, 144), 3);
 }
 
+// A BGM drag over the playfield: the note it becomes keeps its row and takes the hovered lane.
+static void draw_compose_bgm_drop_preview(const ComposePaintContext& paint) {
+    const auto& input = state.bmson_input;
+    if (!input.bmson_marker_move_active || input.bmson_marker_drop_lane == 0) return;
+    const auto events = std::span(paint.view->bgm_events);
+    const auto event = std::ranges::find(events, input.bmson_marker_move_event_id,
+                                         [](const auto& candidate) { return candidate.event_id.value; });
+    const auto lanes = std::span(paint.view->lanes);
+    const auto lane = std::ranges::find(lanes, input.bmson_marker_drop_lane,
+                                        [](const auto& candidate) { return candidate.lane_id.value; });
+    if (event == events.end() || lane == lanes.end()) return;
+    auto bounds = compose_bgm_head_bounds(*event);
+    bounds.left = lane->bounds.left;
+    bounds.right = lane->bounds.right;
+    const auto rect = compose_screen_rect(&bounds, paint.view, paint.viewport);
+    if (rect.w <= 0.0f || rect.h <= 0.0f) return;
+    field_rect(paint, rect, 1.5f, nk_rgba(240, 171, 71, 112), 3);
+    field_stroke_rect(paint, rect, 1.5f, 2.0f, nk_rgb(255, 224, 156), 3);
+}
+
 static void draw_compose_stem_filename(const ComposePaintContext& paint,
     std::string_view filename, struct nk_rect rect) {
     const auto* font = paint.context->style.font;
@@ -3445,6 +3465,7 @@ static ComposeHoveredBgm draw_compose_audio_markers(const ComposePaintContext& p
     }
     draw_compose_bmson_marker_drafts(paint);
     draw_compose_bmson_move_preview(paint);
+    draw_compose_bgm_drop_preview(paint);
     draw_compose_stem_resize_edge(paint);
     draw_compose_timing_resize_edge(paint);
     if (const auto filename = draw_compose_bgm_lane_labels(paint); !filename.empty()) {
@@ -3775,7 +3796,7 @@ auto compose_editor_status_hint(const wormedit::ui::compose_view_t* view, const 
     if (state.waveform_drag.waveform_beat_zero_drag_active)
         return "Move beat zero on waveform overview · release to commit · Esc cancels";
     if (state.bmson_input.bmson_marker_move_active)
-        return "Move BMSON BGM marker · release to commit · Esc cancels";
+        return "Move BGM event · drop on a playfield lane to make it a note · hold Ctrl to keep its row · Esc cancels";
     if (state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::place)
         return "Resource placement armed · click a chart lane · Esc disarms";
     if (state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::replace)

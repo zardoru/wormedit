@@ -51,6 +51,7 @@ void reset_bmson_marker_move_capture() {
     state.bmson_input.bmson_marker_move_candidate_active = false;
     state.bmson_input.bmson_marker_move_active = false;
     state.bmson_input.bmson_marker_move_event_id = 0;
+    state.bmson_input.bmson_marker_drop_lane = 0;
 }
 
 static void reset_timing_marker_drag_capture() {

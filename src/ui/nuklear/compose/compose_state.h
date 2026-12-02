@@ -342,6 +342,10 @@ struct worm_ui_nuklear_compose_state_t {
         double bmson_razor_last_y_pixels{};
         bool bmson_marker_move_candidate_active{};
         bool bmson_marker_move_active{};
+        // Ctrl as of the last move input, so pressing or releasing it re-sends the drag.
+        bool bmson_marker_move_y_lock_held{};
+        // The playfield lane a BGM drag would drop into, for its preview; 0 when not over one.
+        std::uint64_t bmson_marker_drop_lane{};
         std::uint64_t bmson_marker_move_event_id{};
         double bmson_marker_move_anchor_x{};
         double bmson_marker_move_anchor_y{};
@@ -365,6 +369,8 @@ struct worm_ui_nuklear_compose_state_t {
         bool note_move_select_on_release{};
         WormUiComposeSelectionMode selection_mode{WORM_UI_COMPOSE_SELECTION_REPLACE};
         bool note_move_active{};
+        // Ctrl as of the last move input, so pressing or releasing it re-sends the drag.
+        bool note_move_y_lock_held{};
         double note_move_anchor_x{};
         double note_move_anchor_y{};
         float note_move_anchor_screen_x{};

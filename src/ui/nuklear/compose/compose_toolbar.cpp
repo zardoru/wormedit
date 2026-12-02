@@ -204,8 +204,8 @@ static void render_tool_group(const ComposeToolbarContext& toolbar) {
         action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         action->compose.kind = WORM_UI_COMPOSE_ACTION_TOGGLE_EDIT_SNAP;
     if (wormedit::ui::chrome::DrawnIconButton{wormedit::ui::vector_icons::y_lock,
-            view->y_lock ? "Y-lock on: dragged notes keep their rows (click to turn off)"
-                         : "Y-lock off: lock dragged notes to their rows (click to turn on)",
+            view->y_lock ? "Y-lock on: dragged objects keep their rows (click to turn off)"
+                         : "Y-lock off: click to keep dragged objects on their rows, or hold Ctrl while dragging",
             view->y_lock}.render(context) &&
         action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         action->compose.kind = WORM_UI_COMPOSE_ACTION_TOGGLE_Y_LOCK;

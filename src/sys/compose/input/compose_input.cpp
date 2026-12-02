@@ -1823,10 +1823,25 @@ auto lane_key_places_inside_warp(const wormedit::ui::compose_input_action_t& inp
                                                     state.armed_note_kind);
 }
 
+// Ctrl held during a drag turns Y-lock on for that one input; the toolbar setting comes back after.
+class held_y_lock_t {
+public:
+    held_y_lock_t(wormedit::editor_interaction_state_t& state, bool held) : state_(state), saved_(state.y_lock) {
+        state_.y_lock = saved_ || held;
+    }
+    held_y_lock_t(const held_y_lock_t&) = delete;
+    auto operator=(const held_y_lock_t&) -> held_y_lock_t& = delete;
+    ~held_y_lock_t() { state_.y_lock = saved_; }
+private:
+    wormedit::editor_interaction_state_t& state_;
+    bool saved_;
+};
+
 auto dispatch_compose_input_families(const wormedit::ui::compose_input_action_t& input,
                                      compose_input_context_t& context,
                                      wormedit::editor_interaction_result_t& result,
                                      std::string_view& accepted) -> compose_input_family_result_t {
+    const held_y_lock_t held_y_lock{context.state, input.move_y_lock_held};
     if (compose_input_edits_notes(input.kind) &&
         !wormedit::ui::compose_notes_editable(
             compose_mode_of(context.environment.commands)))

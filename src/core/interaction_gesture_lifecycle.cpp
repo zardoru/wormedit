@@ -106,8 +106,10 @@ void prepare_selected_bgm_preview(editor_edit_context_t& context, const note_mov
     if (plan.bgm_moves.empty() || (plan.notes.empty() && plan.bgm_moves.size() == 1))
         return;
     if (context.history.document.find_bms_program(context.state.chart)) {
-        pending.bgm_diagnostics.push_back("Scoped mixed BGM moves require an explicit semantic batch.");
-        pending.conflicting_notes = std::max(std::size_t{1}, pending.conflicting_notes);
+        if (find_bgm_move_collision(context.scope.chart, plan)) {
+            pending.bgm_diagnostics.push_back("Two BGM events would land on the same row of one BGM column.");
+            pending.conflicting_notes = std::max(std::size_t{1}, pending.conflicting_notes);
+        }
         return;
     }
     auto proposed = context.history.document;
@@ -130,7 +132,7 @@ auto prepare_bgm_move_preview(editor_edit_context_t& context, const note_move_pl
         prepare_selected_bgm_preview(context, plan, pending);
         return;
     }
-    auto staged = stage_bgm_note_move(context.history, context.state, plan, pending);
+    auto staged = stage_bgm_note_move(context, plan, pending);
     if (const auto* failures = std::get_if<diagnostic_list_t>(&staged)) {
         for (const auto& failure : *failures)
             pending.bgm_diagnostics.push_back(failure.message);
@@ -138,7 +140,13 @@ auto prepare_bgm_move_preview(editor_edit_context_t& context, const note_move_pl
         prepare_rejected_bgm_preview(context.scope.chart, plan, pending);
         return;
     }
-    const auto& chart = *(std::get<song_document_t>(staged)).find_chart(context.state.chart);
+    // read_chart also reaches a chart held by a BMS program.
+    const auto* staged_chart = std::get<song_document_t>(staged).read_chart(context.state.chart);
+    if (!staged_chart) {
+        pending.bgm_diagnostics.push_back("The chart is no longer available.");
+        return;
+    }
+    const auto& chart = *staged_chart;
     const auto& ids = pending.to_bgm ? pending.notes : plan.occupants;
     for (const auto& lane : chart.bgm_source_lanes)
         if (std::ranges::find(context.scope.chart.bgm_source_lanes, lane.id,
@@ -171,6 +179,12 @@ auto pending_note_move_gesture_t::begin(editor_edit_context_t& context, object_i
         (reference && reference->kind != note_kind_t::tap && reference->kind != note_kind_t::hold))
         return {.diagnostics = {error(diagnostic_code_t::invalid_id,
                    "Move requires a tap, hold or BGM reference", reference_id)}};
+    // Grabbing an unselected BGM event drags that event alone, as grabbing an unselected note does.
+    const editor_selection_object_t grabbed{editor_selection_object_kind_t::bgm_event, reference_id};
+    if (bgm_reference && std::ranges::find(state.selected_objects, grabbed) == state.selected_objects.end()) {
+        state.selected_notes.clear();
+        state.selected_objects = {grabbed};
+    }
     auto targets = editor_quantize_selection(state).notes;
     const bool standalone_note = !bgm_reference &&
         std::ranges::find(targets, reference_id) == targets.end();
@@ -256,7 +270,7 @@ auto commit_bgm_note_move(editor_edit_context_t& context, const pending_note_mov
                           const note_move_plan_t& plan,
                           const std::optional<shift_selection_action_t>& bar_line_shift)
     -> editor_interaction_result_t {
-    auto staged = stage_bgm_note_move(context.history, context.state, plan, pending);
+    auto staged = stage_bgm_note_move(context, plan, pending);
     if (auto* failures = std::get_if<diagnostic_list_t>(&staged))
         return editor_interaction_result_t{.diagnostics = *failures};
     if (auto failures = stage_drag_bar_lines(std::get<song_document_t>(staged), bar_line_shift);

@@ -129,10 +129,15 @@ TEST_CASE("Sounds group filter updates request before paging without editing the
     (void)harness.frame();
     worm_ui_frontend_keysound_dock_request(&request);
     check_filter(request.group_filter_active);
+    // The open Groups popup is wider than its button and covers Clear filters; its header closes it.
+    if (worm_ui_nuklear_compose_state().keysound_filters.is_popup_open()) {
+        const auto header = harness.drawn_text_center("Groups: custom");
+        require_filter(header.has_value());
+        (void)click_filter(harness, header->first, header->second);
+    }
+    (void)harness.frame();
+    check_filter(!worm_ui_nuklear_compose_state().keysound_filters.is_popup_open());
     auto clear = harness.drawn_text_center("Clear filters");
-    require_filter(clear.has_value());
-    (void)click_filter(harness, clear->first, clear->second);
-    clear = harness.drawn_text_center("Clear filters");
     require_filter(clear.has_value());
     (void)click_filter(harness, clear->first, clear->second);
     worm_ui_frontend_keysound_dock_request(&request);
@@ -251,7 +256,7 @@ TEST_CASE("Sounds group headers collapse by stable group ID",
     seed_sound_filter_view(harness.view().compose);
     REQUIRE(harness.ready());
     (void)harness.frame();
-    const auto header = harness.drawn_text_center("v Percussion (2)");
+    const auto header = harness.drawn_text_center("Percussion (2)");
     REQUIRE(header.has_value());
     (void)click_filter(harness, header->first, header->second);
     wormedit::ui::keysound_dock_request_t request{};
@@ -280,4 +285,271 @@ TEST_CASE("Dock requests retain typed selection and group buffers on warmed read
     check_filter(request.primary_resource_id == wormedit::resource_id_t{9});
     check_filter(request.group_filter_ids == std::vector{wormedit::sound_group_id_t{80}, wormedit::sound_group_id_t{81}});
     check_filter(request.collapsed_group_ids == std::vector{wormedit::sound_group_id_t{81}});
+}
+
+namespace {
+// Centre of the "Only" button on the same filter row as label.
+auto only_button_beside(const nuklear_event_harness_t& harness, std::string_view label)
+    -> std::optional<std::pair<float, float>> {
+    const auto row = harness.drawn_text_center(label);
+    if (!row) return std::nullopt;
+    for (const auto& text : harness.drawn_text_bounds()) {
+        const auto y = text.y + text.height * 0.5f;
+        if (text.text == "Only" && y > row->second - 4.0f && y < row->second + 4.0f)
+            return std::pair{text.x + text.width * 0.5f, y};
+    }
+    return std::nullopt;
+}
+} // namespace
+
+TEST_CASE("Sounds group filter Only narrows the search to one group or to the ungrouped sounds",
+          "[frontend-state][event-harness][sound-groups]") {
+    nuklear_event_harness_t harness{1280, 900};
+    seed_sound_filter_view(harness.view().compose);
+    require_filter(harness.ready());
+    (void)harness.frame();
+    const auto group_filter = harness.drawn_text_center("Groups: all");
+    require_filter(group_filter.has_value());
+    (void)click_filter(harness, group_filter->first, group_filter->second);
+    auto only = only_button_beside(harness, "Piano");
+    require_filter(only.has_value());
+    const auto actions = click_filter(harness, only->first, only->second);
+    check_filter(actions[1].get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
+    wormedit::ui::keysound_dock_request_t request{};
+    worm_ui_frontend_keysound_dock_request(&request);
+    check_filter(request.group_filter_active && !request.include_ungrouped);
+    require_filter(request.group_filter_ids.size() == 1);
+    check_filter(request.group_filter_ids[0].value == 81);
+    (void)harness.frame();
+    only = only_button_beside(harness, "Ungrouped");
+    require_filter(only.has_value());
+    (void)click_filter(harness, only->first, only->second);
+    worm_ui_frontend_keysound_dock_request(&request);
+    check_filter(request.group_filter_active && request.include_ungrouped);
+    check_filter(request.group_filter_ids.size() == 0);
+}
+
+namespace {
+void seed_group_members(wormedit::ui::compose_view_t& view) {
+    static const std::array advance{
+        wormedit::ui::compose_keysound_advance_row_view_t{.resource_id = wormedit::resource_id_t{5},
+                                                          .group_id = wormedit::sound_group_id_t{80}},
+        wormedit::ui::compose_keysound_advance_row_view_t{.resource_id = wormedit::resource_id_t{9},
+                                                          .group_id = wormedit::sound_group_id_t{80}},
+        wormedit::ui::compose_keysound_advance_row_view_t{.resource_id = wormedit::resource_id_t{12}}};
+    view.keysound_advance_rows.assign(std::begin(advance), std::end(advance));
+    view.keysound_advance_rows.resize(advance.size());
+}
+} // namespace
+
+TEST_CASE("Sounds group header selects every sound in its group and opens their layers",
+          "[frontend-state][event-harness][sound-groups]") {
+    nuklear_event_harness_t harness{1280, 900};
+    auto& view = harness.view().compose;
+    seed_sound_filter_view(view);
+    seed_group_members(view);
+    require_filter(harness.ready());
+    auto& state = worm_ui_nuklear_compose_state();
+    state.keysound_catalog.keysound_selection.selected = {12};
+    state.keysound_catalog.keysound_selection.primary = 12;
+    state.dock_layout.sounds_layers_open = false;
+    (void)harness.frame();
+    const auto clicked = harness.click_widget("Select every sound in this group");
+    check_filter(clicked.back().get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
+    check_filter(state.keysound_catalog.keysound_selection.selected == std::vector<std::uint64_t>{5, 9});
+    check_filter(state.keysound_catalog.keysound_selection.primary == 5);
+    check_filter(!state.dock_layout.sounds_layers_open);
+    worm_ui_keysound_clear(state.keysound_catalog.keysound_selection);
+    (void)harness.frame();
+    (void)harness.click_widget(
+        "Select this group's sounds and set their layers, so notes painted from them join the layers");
+    check_filter(state.keysound_catalog.keysound_selection.selected == std::vector<std::uint64_t>{5, 9});
+    check_filter(state.dock_layout.sounds_layers_open);
+    (void)harness.frame();
+    check_filter(harness.drawn_text_center("Blue").has_value());
+}
+
+TEST_CASE("Sounds group header stays pinned above its scrolled sounds",
+          "[frontend-state][event-harness][sound-groups]") {
+    nuklear_event_harness_t harness{1280, 900};
+    auto& view = harness.view().compose;
+    seed_sound_filter_view(view);
+    constexpr std::size_t sounds = 60;
+    view.keysounds.clear();
+    view.keysound_display_rows.clear();
+    view.keysound_listed_resource_ids.clear();
+    view.keysound_display_rows.push_back({.kind = WORM_UI_COMPOSE_KEYSOUND_GROUP_HEADER,
+        .group_id = wormedit::sound_group_id_t{80}, .group_name = "Percussion", .group_sound_count = sounds,
+        .expanded = true});
+    for (std::size_t index = 0; index < sounds; ++index) {
+        const std::uint64_t id = 100 + index;
+        view.keysounds.push_back({.resource_id = wormedit::resource_id_t{id}, .slot = "01",
+            .name = "Hit " + std::to_string(index), .sound_group_id = wormedit::sound_group_id_t{80}});
+        view.keysound_display_rows.push_back({.kind = WORM_UI_COMPOSE_KEYSOUND_SOUND_ROW,
+            .group_id = wormedit::sound_group_id_t{80}, .group_name = "Percussion", .group_sound_count = sounds,
+            .expanded = true, .resource_id = wormedit::resource_id_t{id}});
+        view.keysound_listed_resource_ids.push_back(id);
+    }
+    view.keysound_total_count = sounds;
+    view.keysound_display_total_count = sounds + 1;
+    require_filter(harness.ready());
+    (void)harness.frame();
+    const auto header = harness.drawn_text_center("Percussion (60)");
+    const auto first = harness.drawn_text_center("Hit 0");
+    require_filter(header.has_value() && first.has_value());
+    SDL_Event wheel{};
+    wheel.type = SDL_EVENT_MOUSE_WHEEL;
+    wheel.wheel.type = SDL_EVENT_MOUSE_WHEEL;
+    wheel.wheel.y = -3.0F;
+    wheel.wheel.mouse_x = first->first;
+    wheel.wheel.mouse_y = first->second;
+    SDL_Event motion{};
+    motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.x = first->first;
+    motion.motion.y = first->second;
+    const std::array events{motion, wheel};
+    (void)harness.frame(events);
+    (void)harness.frame();
+    (void)harness.frame();
+    check_filter(!harness.drawn_text_center("Hit 0").has_value());
+    const auto pinned = harness.drawn_text_center("Percussion (60)");
+    require_filter(pinned.has_value());
+    check_filter(pinned->second == header->second);
+}
+
+TEST_CASE("Sounds layer strip keeps to a share of the dock so the list stays usable",
+          "[frontend-state][event-harness][sound-groups]") {
+    nuklear_event_harness_t harness{1280, 600};
+    auto& view = harness.view().compose;
+    seed_sound_filter_view(view);
+    worm_ui_nuklear_compose_state().dock_layout.layout.show(wormedit::dock_panel_t::inspector, false);
+    std::vector<wormedit::ui::compose_keysound_layer_view_t> layers;
+    for (std::uint64_t index = 0; index < 12; ++index)
+        layers.push_back({.layer_id = wormedit::layer_id_t{600 + index}, .name = "Strip " + std::to_string(index)});
+    view.keysound_layers.assign(layers.begin(), layers.end());
+    view.keysound_layers.resize(layers.size());
+    require_filter(harness.ready());
+    worm_ui_nuklear_compose_state().dock_layout.sounds_layers_open = true;
+    (void)harness.frame();
+    (void)harness.frame();
+    check_filter(harness.drawn_text_center("Strip 0").has_value());
+    check_filter(!harness.drawn_text_center("Strip 4").has_value());
+    check_filter(harness.drawn_text_center("Kick").has_value());
+}
+
+TEST_CASE("Opening the layer strip from a group header ignores the release over a layer row",
+          "[frontend-state][event-harness][sound-groups]") {
+    nuklear_event_harness_t harness{1280, 900};
+    auto& view = harness.view().compose;
+    seed_sound_filter_view(view);
+    seed_group_members(view);
+    require_filter(harness.ready());
+    auto& state = worm_ui_nuklear_compose_state();
+    state.dock_layout.sounds_layers_open = false;
+    (void)harness.frame();
+    const auto [x, y] = harness.widget_center(
+        "Select this group's sounds and set their layers, so notes painted from them join the layers");
+    const auto pointer = [](SDL_EventType type, float px, float py) {
+        SDL_Event event{};
+        event.type = type;
+        if (type == SDL_EVENT_MOUSE_MOTION) {
+            event.motion.type = type;
+            event.motion.x = px;
+            event.motion.y = py;
+        } else {
+            event.button.type = type;
+            event.button.button = SDL_BUTTON_LEFT;
+            event.button.down = type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            event.button.clicks = 1;
+            event.button.x = px;
+            event.button.y = py;
+        }
+        return event;
+    };
+    const std::array press{pointer(SDL_EVENT_MOUSE_MOTION, x, y), pointer(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y)};
+    const auto pressed = harness.frame(press);
+    const auto settled = harness.frame();
+    require_filter(state.dock_layout.sounds_layers_open);
+    const auto blue = harness.drawn_text_center("Blue");
+    require_filter(blue.has_value());
+    // The strip pushed the list down, so the held pointer now drags onto a layer row and lets go.
+    const std::array drag{pointer(SDL_EVENT_MOUSE_MOTION, blue->first, blue->second)};
+    const auto dragged = harness.frame(drag);
+    const std::array release{pointer(SDL_EVENT_MOUSE_MOTION, blue->first, blue->second),
+                             pointer(SDL_EVENT_MOUSE_BUTTON_UP, blue->first, blue->second)};
+    const auto released = harness.frame(release);
+    const auto after = harness.frame();
+    for (const auto* frame : {&pressed, &settled, &dragged, &released, &after})
+        check_filter(frame->get().compose.kind != WORM_UI_COMPOSE_ACTION_ADD_SOUND_LAYER);
+    check_filter(state.keysound_catalog.keysound_selection.selected == std::vector<std::uint64_t>{5, 9});
+    // A fresh click on the row still assigns the layer.
+    const auto clicked = click_filter(harness, blue->first, blue->second);
+    check_filter(clicked[0].get().compose.kind == WORM_UI_COMPOSE_ACTION_ADD_SOUND_LAYER ||
+                 clicked[1].get().compose.kind == WORM_UI_COMPOSE_ACTION_ADD_SOUND_LAYER);
+}
+
+namespace {
+auto raises_sound_layer_action(std::span<const workspace_action_snapshot_t> frames) -> bool {
+    return std::ranges::any_of(frames, [](const auto& frame) {
+        const auto kind = frame.get().compose.kind;
+        return kind == WORM_UI_COMPOSE_ACTION_ADD_SOUND_LAYER || kind == WORM_UI_COMPOSE_ACTION_REMOVE_SOUND_LAYER ||
+               kind == WORM_UI_COMPOSE_ACTION_CLEAR_SOUND_LAYERS;
+    });
+}
+
+auto strip_row_at(const nuklear_event_harness_t& harness, float y) -> bool {
+    return std::ranges::any_of(harness.drawn_text_bounds(), [y](const auto& text) {
+        return text.text.starts_with("Strip ") && y > text.y - 4.0f && y < text.y + text.height + 4.0f;
+    });
+}
+} // namespace
+
+TEST_CASE("A still click on a group's layers button ignores the layer row that opens under it",
+          "[frontend-state][event-harness][sound-groups]") {
+    // Tall enough that the strip shows several rows and one of them opens under the pointer.
+    nuklear_event_harness_t harness{1280, 1500};
+    auto& view = harness.view().compose;
+    seed_sound_filter_view(view);
+    seed_group_members(view);
+    std::vector<wormedit::ui::compose_keysound_layer_view_t> layers;
+    for (std::uint64_t index = 0; index < 5; ++index)
+        layers.push_back({.layer_id = wormedit::layer_id_t{700 + index}, .name = "Strip " + std::to_string(index)});
+    view.keysound_layers.assign(layers.begin(), layers.end());
+    view.keysound_layers.resize(layers.size());
+    require_filter(harness.ready());
+    auto& state = worm_ui_nuklear_compose_state();
+    state.dock_layout.sounds_layers_open = false;
+    (void)harness.frame();
+    const auto [x, y] = harness.widget_center(
+        "Select this group's sounds and set their layers, so notes painted from them join the layers");
+    SDL_Event motion{};
+    motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.x = x;
+    motion.motion.y = y;
+    SDL_Event down{};
+    down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    down.button.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    down.button.button = SDL_BUTTON_LEFT;
+    down.button.down = true;
+    down.button.clicks = 1;
+    down.button.x = x;
+    down.button.y = y;
+    SDL_Event up = down;
+    up.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    up.button.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    up.button.down = false;
+    const std::array press{motion, down};
+    const std::array release{motion, up};
+    std::vector<workspace_action_snapshot_t> frames;
+    frames.push_back(harness.frame(press));
+    frames.push_back(harness.frame());
+    require_filter(state.dock_layout.sounds_layers_open);
+    // The strip opened where the header was, so the unmoved pointer now rests on it.
+    require_filter(strip_row_at(harness, y));
+    frames.push_back(harness.frame(release));
+    frames.push_back(harness.frame());
+    check_filter(!raises_sound_layer_action(frames));
+    check_filter(state.keysound_catalog.keysound_selection.selected == std::vector<std::uint64_t>{5, 9});
 }

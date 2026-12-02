@@ -520,8 +520,8 @@ void setup_mixed_bgm_input(compose_notification_fixture_t& fixture) {
     fixture.state.pixels_per_standard_measure = 240;
     fixture.state.viewport_scroll_pixels = 0;
 }
-auto mixed_bgm_input(compose_notification_fixture_t& fixture, WormUiComposeInputKind kind, double y, std::uint64_t lane = 4)
-    -> std::string {
+auto mixed_bgm_input(compose_notification_fixture_t& fixture, WormUiComposeInputKind kind, double y, std::uint64_t lane = 4,
+                     bool ctrl_held = false) -> std::string {
     wormedit::ui::workspace_action_t action{};
     action.stamp.chart_id.value = fixture.state.chart.value;
     action.stamp.document_revision = fixture.history.document.revision;
@@ -531,6 +531,7 @@ auto mixed_bgm_input(compose_notification_fixture_t& fixture, WormUiComposeInput
     action.input.compose_inputs[0].y_pixels = y;
     action.input.compose_inputs[0].lane_id.value = lane;
     action.input.compose_inputs[0].object_id.value = 45;
+    action.input.compose_inputs[0].move_y_lock_held = ctrl_held;
     return dispatch_compose_input_action(action, fixture.history, fixture.workspace, fixture.state,
         fixture.viewport, fixture.navigation, fixture.application, fixture.cache, 0, &fixture.sink);
 }
@@ -586,6 +587,72 @@ TEST_CASE("BGM drag Y-lock holds the origin even outside authored chart rows",
     (void)mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_RELEASE, -10000);
     check_mixed_input(fixture.history.undo.empty());
     check_mixed_input(fixture.history.document.charts.front().measures.front().bgm_events.front().position == local_position_t{measure_id_t{1}, 240});
+}
+
+TEST_CASE("Holding Ctrl during a BGM drag keeps its row without turning Y-lock on",
+          "[unit][sys][compose-notification][mixed-move][y-lock]") {
+    compose_notification_fixture_t fixture;
+    setup_mixed_bgm_input(fixture);
+    fixture.state.selected_notes.clear();
+    fixture.state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{45}}};
+    (void)mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_BEGIN, 60);
+    REQUIRE(fixture.state.gesture<wormedit::pending_note_move_gesture_t>());
+    (void)mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_RELEASE, 120, 4, true);
+    check_mixed_input(fixture.history.document.charts.front().measures.front().bgm_events.front().position ==
+                      local_position_t{measure_id_t{1}, 240});
+    check_mixed_input(!fixture.state.y_lock);
+    // Without Ctrl the same drag moves the event.
+    (void)mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_BEGIN, 60);
+    (void)mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_RELEASE, 120);
+    check_mixed_input(fixture.history.document.charts.front().measures.front().bgm_events.front().position !=
+                      local_position_t{measure_id_t{1}, 240});
+}
+
+TEST_CASE("Dropping a dragged BGM event on a playfield lane turns it into a note there",
+          "[unit][sys][compose-notification][bgm-to-lane]") {
+    compose_notification_fixture_t fixture;
+    setup_mixed_bgm_input(fixture);
+    fixture.state.selected_notes.clear();
+    fixture.state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{45}}};
+    const auto lane = fixture.history.document.charts.front().lane_layouts.front().layout.lanes.front().id;
+    const auto status = mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BGM_MOVE_TO_LANE, 60, lane.value);
+    INFO(status);
+    const auto& measure = fixture.history.document.charts.front().measures.front();
+    check_mixed_input(std::ranges::none_of(measure.bgm_events, [](const auto& event) { return event.id == object_id_t{45}; }));
+    check_mixed_input(std::ranges::any_of(measure.notes, [&](const auto& note) {
+        return note.lane == lane && note.position == local_position_t{measure_id_t{1}, 240};
+    }));
+    check_mixed_input(fixture.history.undo.size() == 1);
+}
+
+TEST_CASE("Releasing a BGM drag over a playfield lane turns it into a note in the same frame as the cancel",
+          "[unit][sys][compose-notification][bgm-to-lane]") {
+    const auto y_lock = GENERATE(false, true);
+    compose_notification_fixture_t fixture;
+    setup_mixed_bgm_input(fixture);
+    fixture.state.y_lock = y_lock;
+    fixture.state.selected_notes.clear();
+    fixture.state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{45}}};
+    const auto lane = fixture.history.document.charts.front().lane_layouts.front().layout.lanes.front().id;
+    (void)mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_BEGIN, 60);
+    // The pointer UI sends the drag's cancel and the lane drop together on release.
+    wormedit::ui::workspace_action_t action{};
+    action.stamp.chart_id.value = fixture.state.chart.value;
+    action.stamp.document_revision = fixture.history.document.revision;
+    action.input.compose_input_viewport_width_pixels = 800;
+    action.input.compose_inputs.resize(2);
+    action.input.compose_inputs[0].kind = WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_CANCEL;
+    action.input.compose_inputs[0].object_id.value = 45;
+    action.input.compose_inputs[1].kind = WORM_UI_COMPOSE_INPUT_BGM_MOVE_TO_LANE;
+    action.input.compose_inputs[1].object_id.value = 45;
+    action.input.compose_inputs[1].lane_id.value = lane.value;
+    action.input.compose_inputs[1].y_pixels = 60;
+    const auto status = dispatch_compose_input_action(action, fixture.history, fixture.workspace, fixture.state,
+        fixture.viewport, fixture.navigation, fixture.application, fixture.cache, 0, &fixture.sink);
+    INFO(status);
+    const auto& measure = fixture.history.document.charts.front().measures.front();
+    check_mixed_input(std::ranges::any_of(measure.notes, [&](const auto& note) { return note.lane == lane; }));
+    check_mixed_input(std::ranges::none_of(measure.bgm_events, [](const auto& event) { return event.id == object_id_t{45}; }));
 }
 
 TEST_CASE("Single BGM dispatcher routes horizontal and virtual targets through the shared gesture",

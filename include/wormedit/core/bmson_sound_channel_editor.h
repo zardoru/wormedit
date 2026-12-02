@@ -23,10 +23,15 @@ namespace wormedit {
     chart_id_t chart, object_id_t sound_channel_event, bool restart) -> document_command_result_t;
 
 // Moves one semantic BMSON BGM marker and its retained source event together.
-// The target must be an exact chart row free within that sound channel.
+// The target must be an exact chart row free within that sound channel. A marker in
+// a packed column also moves to source_lane when that is another packed column whose
+// row is free; a stem marker stays in its channel's lane, and so does a packed marker
+// asked to enter a stem lane.
 [[nodiscard]] auto move_bmson_bgm_marker(document_history_t& history,
                                          chart_id_t chart, object_id_t bgm_event,
-                                         local_position_t target) -> document_command_result_t;
+                                         local_position_t target,
+                                         std::optional<object_id_t> source_lane = {})
+    -> document_command_result_t;
 
 // Inserts a retained non-playable event and its semantic BGM projection in the
 // selected marker's sound channel. The new pulse either continues or restarts.

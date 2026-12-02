@@ -56,9 +56,22 @@ auto editor_presented_lanes(const lane_layout_t& layout, const editor_scratch_pr
     });
     return lanes;
 }
+namespace {
+// Each player side numbers its lanes from 0, so a two-sided layout takes its columns from the
+// presented order (left side, then right side) rather than from display_order.
+auto has_both_sides(const lane_layout_t& layout) -> bool {
+    const auto has = [&](stage_group_t stage) {
+        return std::ranges::any_of(layout.lanes, [stage](const auto& lane) { return lane.is_editable() && lane.stage == stage; });
+    };
+    return has(stage_group_t::left) && has(stage_group_t::right);
+}
+auto uses_display_order_columns(const lane_layout_t& layout, const editor_scratch_presentation_t& sides) -> bool {
+    return !is_editor_scratch_presentation_active(layout, sides) && !has_both_sides(layout);
+}
+}
 auto editor_presented_column(const lane_layout_t& layout, lane_id_t lane,
                               const editor_scratch_presentation_t& sides) -> std::int64_t {
-    if (!is_editor_scratch_presentation_active(layout, sides)) {
+    if (uses_display_order_columns(layout, sides)) {
         const auto found = layout.find(lane);
         return found != nullptr && (*found).is_editable()
             ? static_cast<std::int64_t>(found->display_order) : -1;
@@ -75,7 +88,7 @@ auto editor_lane_across_presented_layouts(const lane_layout_t& source, const lan
     if (original == nullptr) return std::nullopt;
     const auto source_column = editor_presented_column(source, lane, sides);
     std::unordered_map<std::uint64_t, std::int64_t> columns;
-    if (is_editor_scratch_presentation_active(target, sides)) {
+    if (!uses_display_order_columns(target, sides)) {
         const auto ordered = editor_presented_lanes(target, sides);
         for (std::size_t index = 0; index < ordered.size(); ++index)
             columns.emplace(ordered[index]->id.value, index);
@@ -100,7 +113,7 @@ auto editor_lane_across_presented_layouts(const lane_layout_t& source, const lan
 auto editor_lane_at_presented_column(const lane_layout_t& layout, std::int64_t column,
                                      const editor_scratch_presentation_t& sides)
     -> const lane_definition_t* {
-    if (!is_editor_scratch_presentation_active(layout, sides)) {
+    if (uses_display_order_columns(layout, sides)) {
         const auto found = std::ranges::find_if(layout.lanes, [&](const auto& lane) {
             return (lane).is_editable() && static_cast<std::int64_t>(lane.display_order) == column;
         });

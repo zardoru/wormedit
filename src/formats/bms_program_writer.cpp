@@ -42,6 +42,10 @@ struct program_emission_t {
     std::map<asset_id_t, std::pair<bms_resource_namespace_t, const std::filesystem::path*>> assets;
     std::map<lane_id_t, const lane_definition_t*> lanes;
     std::set<object_id_t> bgm_columns;
+    // Each BGM column's place in the editor, and how many #xxx01 lines each measure has written so
+    // far: a line's place among its measure's lines is the column it reads back into.
+    std::map<object_id_t, std::size_t> bgm_column_order;
+    std::map<std::size_t, std::size_t> bgm_lines_written;
     std::map<std::pair<branch_id_t, std::optional<branch_id_t>>, std::size_t> skips;
     std::set<std::pair<measure_id_t, object_id_t>> emitted_bgm;
     std::set<branch_id_t> active_charts, active_scopes, selected_controls;
@@ -87,6 +91,10 @@ struct program_emission_t {
     void open(const bms_chart_content_t&) {}
     void open(const bms_text_t&) {}
     void emit_content(const bms_chart_content_t& content);
+    using bgm_line_key_t = std::pair<std::size_t, std::size_t>;
+    auto bgm_line_key(const bms_content_item_t& item) -> std::optional<bgm_line_key_t>;
+    using bgm_lines_t = std::map<bgm_line_key_t, std::vector<const bms_content_item_t*>>;
+    void emit_bgm_line(bgm_line_key_t key, const bgm_lines_t& lines, std::set<bgm_line_key_t>& done);
     void emit(const bms_note_content_t& value);
     void emit(const bms_hold_endpoint_t& value);
     void emit(const bms_bgm_content_t& value);
@@ -271,9 +279,11 @@ void program_emission_t::index_inputs() {
             fail(bms_write_diagnostic_code_t::invalid_geometry, "Shared measure identities are ambiguous.", "$.program.measures");
     index_catalogs();
     account_input(prepared.bgm_columns.size());
-    for (const auto& column : prepared.bgm_columns)
+    for (const auto& column : prepared.bgm_columns) {
         if (!column.id || !bgm_columns.insert(column.id).second)
             fail(bms_write_diagnostic_code_t::invalid_document, "BGM column identities are ambiguous.", "$.bgm_columns");
+        bgm_column_order.emplace(column.id, bgm_column_order.size());
+    }
     index_lanes();
     index_content();
 }
@@ -440,8 +450,61 @@ void program_emission_t::emit_node(const bms_program_node_t& node, std::size_t d
     if (!flatten && std::holds_alternative<bms_random_scope_t>(node.value)) statement("ENDRANDOM", {}, true);
     if (!flatten && std::holds_alternative<bms_switch_scope_t>(node.value)) statement("ENDSW", {}, true);
 }
+// The (measure, column) line a BGM item belongs to; other content has none.
+auto program_emission_t::bgm_line_key(const bms_content_item_t& item) -> std::optional<bgm_line_key_t> {
+    std::optional<std::pair<measure_id_t, object_id_t>> line;
+    if (const auto* bgm = std::get_if<bms_bgm_content_t>(&item.value)) line = std::pair{bgm->position.measure, bgm->column};
+    else if (const auto* native = std::get_if<bms_native_content_t>(&item.value))
+        if (const auto* event = std::get_if<bgm_event_t>(&native->payload()); event && native->position())
+            line = std::pair{native->position()->measure, event->source_lane};
+    if (!line) return std::nullopt;
+    const auto column = bgm_column_order.find(line->second);
+    if (column == bgm_column_order.end()) return std::nullopt;
+    return bgm_line_key_t{measure_index(line->first), column->second};
+}
+
+// Writes one column's line after every lower column of its measure: this content's own line for
+// that column when it has one, otherwise an all-00 line. Each event then reads back into the column
+// it has in the editor (e X e e Y becomes 00, X, 00, 00, Y).
+void program_emission_t::emit_bgm_line(bgm_line_key_t key, const bgm_lines_t& lines, std::set<bgm_line_key_t>& done) {
+    const auto [measure, column] = key;
+    if (!done.insert(key).second) return;
+    flush();
+    for (auto lower = bgm_lines_written[measure]; lower < column; lower = bgm_lines_written[measure]) {
+        const bgm_line_key_t below{measure, lower};
+        if (lines.contains(below) && !done.contains(below)) {
+            emit_bgm_line(below, lines, done);
+            continue;
+        }
+        slot({.measure = prepared.measures[measure], .fraction = {0, 1}}, "01", "00", prepared.bgm_columns[lower].id, 0);
+        flush();
+        bgm_lines_written[measure] = lower + 1;
+    }
+    for (const auto* item : lines.at(key)) std::visit([&](const auto& value) { emit(value); }, item->value);
+    flush();
+    bgm_lines_written[measure] = std::max(bgm_lines_written[measure], column + 1);
+}
+
 void program_emission_t::emit_content(const bms_chart_content_t& content) {
-    for (const auto& item : content.items) std::visit([&](const auto& value) { emit(value); }, item.value);
+    // A column's items are written together where the first of them appears, so an event moved
+    // into a column joins that measure's line instead of splitting it.
+    bgm_lines_t lines;
+    for (const auto& item : content.items)
+        if (const auto key = bgm_line_key(item)) lines[*key].push_back(&item);
+    // A line with no sound left in it is not written for its own sake; a higher column of its
+    // measure still gets the short 00 line it needs.
+    std::erase_if(lines, [](const auto& line) {
+        return std::ranges::all_of(line.second, [](const auto* item) {
+            const auto* bgm = std::get_if<bms_bgm_content_t>(&item->value);
+            return bgm && !bgm->wav;
+        });
+    });
+    std::set<bgm_line_key_t> done;
+    for (const auto& item : content.items) {
+        const auto key = bgm_line_key(item);
+        if (!key) std::visit([&](const auto& value) { emit(value); }, item.value);
+        else if (lines.contains(*key)) emit_bgm_line(*key, lines, done);
+    }
     // Chart boundaries must not collapse independently authored channel lines.
     flush();
 }
@@ -508,7 +571,7 @@ void program_emission_t::prepare_line(std::size_t measure, std::string channel,
     }
     if (!pending) {
         if (column && !emitted_bgm.emplace(prepared.measures[measure], *column).second)
-            fail(bms_write_diagnostic_code_t::invalid_document, "A BGM line is fragmented across content boundaries.", "$.program.BGM");
+            fail(bms_write_diagnostic_code_t::invalid_document, "Two #IF/#RANDOM branches put BGM in the same column of one measure. Move one of them to another column, then export again.", "$.program.BGM");
         pending = channel_line_t{.measure = measure, .channel = std::move(channel)};
         pending_column = column;
     }

@@ -641,7 +641,8 @@ void refill_keysound_metadata(wormedit::ui::compose_view_t& view, const keysound
 void refill_keysound_indices(wormedit::ui::compose_view_t& view, const keysound_list_view_t& list) {
     view.keysound_advance_rows.clear();
     for (const auto& row : list.advance_rows)
-        view.keysound_advance_rows.push_back({.resource_id = row.resource, .missing = row.missing});
+        view.keysound_advance_rows.push_back({.resource_id = row.resource, .missing = row.missing,
+                                              .group_id = sound_group_id_t{row.group_id}});
     view.keysound_listed_resource_ids.clear();
     for (const auto id : list.listed_resources) view.keysound_listed_resource_ids.push_back(id.value);
     view.keysound_all_resource_ids.clear();

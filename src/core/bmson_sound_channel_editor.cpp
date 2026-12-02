@@ -201,10 +201,33 @@ auto translate_hold_end(const measure_index_t& index, local_position_t start,
     return translated;
 }
 
+auto is_packed_column(const chart_document_t& chart, object_id_t lane) -> bool {
+    const auto found = std::ranges::find(chart.bgm_source_lanes, lane, &bgm_source_lane_t::id);
+    return found != chart.bgm_source_lanes.end() && !found->stem_channel;
+}
+
+// The column a marker ends in: the requested one only when it leaves one packed column for another.
+auto marker_destination_lane(const chart_document_t& chart, const bgm_event_t& marker,
+                             std::optional<object_id_t> requested) -> object_id_t {
+    if (!requested || *requested == marker.source_lane) return marker.source_lane;
+    return is_packed_column(chart, marker.source_lane) && is_packed_column(chart, *requested)
+        ? *requested : marker.source_lane;
+}
+
+auto packed_column_occupied(const chart_document_t& chart, const bgm_event_t& marker,
+                            object_id_t lane, local_position_t target) -> bool {
+    return std::ranges::any_of(chart.measures, [&](const auto& measure) {
+        return std::ranges::any_of(measure.bgm_events, [&](const auto& event) {
+            return event.id != marker.id && event.source_lane == lane && event.position == target;
+        });
+    });
+}
+
 } // namespace
 
 auto move_bmson_bgm_marker(document_history_t& history,
-                           chart_id_t chart, object_id_t bgm_event, local_position_t target)
+                           chart_id_t chart, object_id_t bgm_event, local_position_t target,
+                           std::optional<object_id_t> source_lane)
     -> document_command_result_t {
     const auto found_chart = history.read_chart(chart);
     if (!chart || found_chart == nullptr ||
@@ -222,8 +245,13 @@ auto move_bmson_bgm_marker(document_history_t& history,
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_id,
                         "BGM marker has no retained BMSON sound-channel event");
     }
-    if (semantic->position == target) {
+    const auto lane = marker_destination_lane(*found_chart, *semantic, source_lane);
+    if (semantic->position == target && lane == semantic->source_lane) {
         return {.revision = history.document.revision, .diagnostics = {}};
+    }
+    if (lane != semantic->source_lane && packed_column_occupied(*found_chart, *semantic, lane, target)) {
+        return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::collision,
+                        "Another event occupies the target row in that packed column");
     }
     const auto channel = std::ranges::find_if(found_chart->sound_channels,
         [&](const auto& candidate) {
@@ -276,6 +304,7 @@ auto move_bmson_bgm_marker(document_history_t& history,
     auto moved = *semantic;
     moved.position = target;
     moved.end = translated_end;
+    moved.source_lane = lane;
     destination->bgm_events.push_back(std::move(moved));
     const auto asset = proposed.find_audio_asset(changed_chart.sound_channels[channel_offset].source_clip.source);
     if (asset != nullptr && asset->stream.sample_rate != 0) {

@@ -677,12 +677,15 @@ void projection_builder_t::emit_bgm() {
         const auto* value = std::get_if<bms_bgm_content_t>(&entry.item->value);
         if (!value) continue;
         auto& measure_lines = lines[value->position.measure.value];
-        // Authored column identity groups a line independently of source offsets.
-        // Active ranks follow program order rather than all-scope column order.
+        // A line keeps the column it was read into: the editor's BGM columns are fixed places, and
+        // BMS line order only matters when the file is read again. A column identity the chart does
+        // not list falls back to its rank among this measure's lines.
         const auto key = value->column;
+        const auto known = std::ranges::find(prepared.bgm_columns, key, &bgm_source_lane_t::id);
         const auto [line, inserted] = measure_lines.try_emplace(key, measure_lines.size());
         (void)inserted;
-        const auto rank = line->second;
+        const auto rank = known != prepared.bgm_columns.end()
+            ? static_cast<std::size_t>(known - prepared.bgm_columns.begin()) : line->second;
         if (rank >= prepared.bgm_columns.size()) {
             diagnose(failure_code_t::not_found, "BGM content has no shared column identity.", entry.owner.chart, entry.item->id);
             return;

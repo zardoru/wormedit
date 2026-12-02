@@ -155,6 +155,8 @@ struct keysound_row_t {
 struct keysound_advance_row_t {
     resource_id_t resource;
     bool missing{};
+    // The section the sound is listed under (0 = Ungrouped), collapsed or not.
+    std::uint64_t group_id{};
     auto operator==(const keysound_advance_row_t&) const -> bool = default;
 };
 

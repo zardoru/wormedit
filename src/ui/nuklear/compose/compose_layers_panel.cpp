@@ -1,3 +1,4 @@
+#include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/chrome/color.h"
 #include "ui/nuklear/chrome/content_layout.h"
 #include "ui/nuklear/compose/compose_layers_panel.h"
@@ -471,7 +472,7 @@ void render_row_name(const LayersPanel& panel, const wormedit::ui::compose_seman
                       std::size_t index) {
     auto* context = panel.context;
     const auto hovered = nk_widget_is_hovered(context);
-    const auto clicked = nk_widget_is_mouse_clicked(context, NK_BUTTON_LEFT) &&
+    const auto clicked = wormedit::ui::chrome::widget_is_clicked(context, NK_BUTTON_LEFT) &&
                          !panel.view->input_occluded && !layer_menu_blocks_row_input(panel);
     struct nk_rect bounds{};
     if (nk_widget(&bounds, context) == NK_WIDGET_INVALID) return;

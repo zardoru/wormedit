@@ -1,3 +1,4 @@
+#include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/chrome/catalog_chrome.h"
 #include <wormedit/core/bms36.h>
 #include "ui/nuklear/compose/compose_menu_command.h"
@@ -664,7 +665,7 @@ void render_sound_slot_row(const SoundsPanel& panel, std::size_t index) {
     auto& state = *panel.state;
     nk_layout_row_dynamic(context, 27, 1);
     const auto hovered = nk_widget_is_hovered(context);
-    const auto clicked = nk_widget_is_mouse_clicked(context, NK_BUTTON_LEFT) &&
+    const auto clicked = wormedit::ui::chrome::widget_is_clicked(context, NK_BUTTON_LEFT) &&
                          !view.input_occluded && !state.keysound_slots.keysound_slot_confirmation_open &&
                          !state.keysound_slots.keysound_slot_release_pending;
     struct nk_rect bounds{};
@@ -799,15 +800,38 @@ auto close_filter_popup_if_requested(const SoundsPanel& panel, bool group_popup,
     return true;
 }
 
+// Narrows the filter to one group (0 = the ungrouped sounds).
+void filter_only_group(const SoundsPanel& panel, std::uint64_t group_id) {
+    auto& filters = panel.state->keysound_filters.keysound_filters;
+    filters.group_filter_active = true;
+    filters.group_ids.clear();
+    if (group_id) filters.group_ids.push_back(group_id);
+    filters.include_ungrouped = group_id == 0;
+    wormedit::ui::chrome::popup_arm_release(panel.state->keysound_filters.keysound_filter_release_pending);
+    reset_automatic_window(panel);
+}
+
+// One checkbox row with an "Only" button beside it; returns the new checkbox value.
+auto group_filter_row(const SoundsPanel& panel, const char* name, bool selected, std::uint64_t group_id) -> bool {
+    auto* context = panel.context;
+    nk_layout_row_template_begin(context, wormedit::ui::metrics::control_compact);
+    nk_layout_row_template_push_dynamic(context);
+    nk_layout_row_template_push_static(context, 48);
+    nk_layout_row_template_end(context);
+    const auto checked = wormedit::ui::chrome::checkbox_value(context, name, selected);
+    const auto tip = nk_widget_is_hovered(context);
+    if (wormedit::ui::chrome::button_label(context, "Only")) filter_only_group(panel, group_id);
+    if (tip) wormedit::ui::nuklear::tooltip::text(context, "Show only this group");
+    return checked;
+}
+
 void render_group_filter_items(const SoundsPanel& panel) {
     auto& filters = panel.state->keysound_filters.keysound_filters;
-    auto* context = panel.context;
-    nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
     for (std::size_t index = 0; index < panel.view->compose_sound_groups.size(); ++index) {
         const auto& group = panel.view->compose_sound_groups[index];
         const auto selected = !filters.group_filter_active ||
             std::ranges::find(filters.group_ids, group.group_id.value) != filters.group_ids.end();
-        const auto checked = wormedit::ui::chrome::checkbox_value(context, group.name.c_str(), selected);
+        const auto checked = group_filter_row(panel, group.name.c_str(), selected, group.group_id.value);
         if (checked == selected) continue;
         if (!filters.group_filter_active) start_group_filter_from_all(panel);
         if (checked) filters.group_ids.push_back(group.group_id.value);
@@ -816,7 +840,7 @@ void render_group_filter_items(const SoundsPanel& panel) {
         reset_automatic_window(panel);
     }
     const auto ungrouped = !filters.group_filter_active || filters.include_ungrouped;
-    const auto checked_ungrouped = wormedit::ui::chrome::checkbox_value(context, "Ungrouped", ungrouped);
+    const auto checked_ungrouped = group_filter_row(panel, "Ungrouped", ungrouped, 0);
     if (checked_ungrouped != ungrouped) {
         if (!filters.group_filter_active) start_group_filter_from_all(panel);
         filters.include_ungrouped = checked_ungrouped;
@@ -872,9 +896,10 @@ void render_group_filter_choices(const SoundsPanel& panel) {
     auto* context = panel.context;
     const auto was_open = state.keysound_filters.keysound_filter_group_popup_open;
     const char* label = filters.group_filter_active ? "Groups: custom" : "Groups: all";
+    // Wider than its half-row button so a name still fits beside the Only button.
+    const auto width = std::max(nk_widget_width(context), 240.0f);
     const auto began = (!state.keysound_filters.keysound_filter_release_pending || was_open) &&
-        wormedit::ui::chrome::safe_combo_begin_label(
-            context, label, nk_vec2(nk_widget_width(context), 240));
+        wormedit::ui::chrome::safe_combo_begin_label(context, label, nk_vec2(width, 240));
     state.keysound_filters.keysound_filter_group_popup_open = began;
     if (!began && was_open &&
         (nk_input_is_mouse_pressed(&context->input, NK_BUTTON_LEFT) ||
@@ -1046,7 +1071,7 @@ void render_layer_row(const SoundsPanel& panel, std::size_t index) {
     const auto enabled = has_selection && !(adding && layer.locked);
     nk_layout_row_dynamic(context, layer_row_height, 1);
     const auto hovered = nk_widget_is_hovered(context);
-    const auto clicked = nk_widget_is_mouse_clicked(context, NK_BUTTON_LEFT);
+    const auto clicked = wormedit::ui::chrome::widget_is_clicked(context, NK_BUTTON_LEFT);
     struct nk_rect bounds{};
     if (nk_widget(&bounds, context) == NK_WIDGET_INVALID) return;
     auto* canvas = nk_window_get_canvas(context);
@@ -1071,7 +1096,9 @@ void render_layer_row(const SoundsPanel& panel, std::size_t index) {
     }
 }
 
-void render_layer_section(const SoundsPanel& panel) {
+// The strip takes at most max_height (its Clear button included) and scrolls inside it, so the
+// sound list below always keeps most of the dock.
+void render_layer_section(const SoundsPanel& panel, float max_height) {
     auto* context = panel.context;
     const auto& view = *panel.view;
     if (view.keysound_layers.size() == 0) {
@@ -1080,9 +1107,10 @@ void render_layer_section(const SoundsPanel& panel) {
                                "the inspector.");
         return;
     }
+    const auto pitch = layer_row_height + context->style.window.spacing.y;
     const auto visible = std::min<std::size_t>(view.keysound_layers.size(), 5);
-    const auto height = static_cast<float>(visible) * (layer_row_height +
-                        context->style.window.spacing.y) + 6.0f;
+    const auto budget = max_height - wormedit::ui::metrics::control_compact - 2.0f * context->style.window.spacing.y;
+    const auto height = std::max(pitch + 6.0f, std::min(static_cast<float>(visible) * pitch + 6.0f, budget));
     nk_layout_row_dynamic(context, height, 1);
     if (wormedit::ui::chrome::scroll_group_begin(context, "Sound layers", NK_WINDOW_BORDER)) {
         for (std::size_t index = 0; index < view.keysound_layers.size(); ++index)
@@ -1250,7 +1278,7 @@ void render_row(const SoundsPanel& panel, std::size_t shown_index) {
     nk_layout_row_begin(context, NK_STATIC, row_height, 3);
     nk_layout_row_push(context, std::max(32.0f, width - 44.0f - 2 * context->style.window.spacing.x));
     const auto hovered = nk_widget_is_hovered(context);
-    const auto clicked = nk_widget_is_mouse_clicked(context, NK_BUTTON_LEFT) &&
+    const auto clicked = wormedit::ui::chrome::widget_is_clicked(context, NK_BUTTON_LEFT) &&
                          keysound_row_input_available(panel);
     struct nk_rect bounds{};
     if (nk_widget(&bounds, context) == NK_WIDGET_INVALID) return;
@@ -1315,19 +1343,66 @@ void toggle_collapsed_group(const SoundsPanel& panel, std::uint64_t group_id) {
     state.keysound_filters.keysound_filter_states_by_project[panel.view->project_id.value] = state.keysound_filters.keysound_filters;
 }
 
+// Selects every sound listed under the section, including the rows of a collapsed group.
+void select_group_sounds(const SoundsPanel& panel, std::uint64_t group_id) {
+    std::vector<std::uint64_t> members;
+    for (const auto& row : panel.view->keysound_advance_rows)
+        if (row.group_id.value == group_id) members.push_back(row.resource_id.value);
+    if (members.empty()) return;
+    auto& selection = panel.state->keysound_catalog.keysound_selection;
+    worm_ui_keysound_select_all(selection, members);
+    selection.anchor = selection.primary = members.front();
+}
+
+// The chevron and title: one hit area that collapses or expands the section.
+void render_group_title(const SoundsPanel& panel, const wormedit::ui::compose_keysound_display_row_view_t& row,
+                        bool input) {
+    auto* context = panel.context;
+    const auto hovered = input && nk_widget_is_hovered(context);
+    const auto clicked = input && wormedit::ui::chrome::widget_is_clicked(context, NK_BUTTON_LEFT);
+    struct nk_rect bounds{};
+    if (nk_widget(&bounds, context) == NK_WIDGET_INVALID) return;
+    auto* canvas = nk_window_get_canvas(context);
+    nk_fill_rect(canvas, bounds, 3.0f, hovered ? color(UiColor::surface_hover)
+                                               : wormedit::ui::chrome::section_header_color());
+    const auto tint = color(hovered ? UiColor::text_bright : UiColor::text);
+    wormedit::ui::lucide::draw(context, nk_rect(bounds.x + 2, bounds.y, 20, bounds.h),
+                               row.expanded ? Glyph::chevron_down : Glyph::chevron_right, tint, 14.0f);
+    char label[192];
+    std::snprintf(label, sizeof(label), "%s (%zu)", row.group_name.c_str(), row.group_sound_count);
+    const auto font_height = context->style.font->height;
+    nk_draw_text(canvas, nk_rect(bounds.x + 24, bounds.y + (bounds.h - font_height) * 0.5f,
+                                 std::max(1.0f, bounds.w - 28), font_height),
+                 label, static_cast<int>(std::strlen(label)), context->style.font, nk_rgba(0, 0, 0, 0), tint);
+    if (hovered) wormedit::ui::nuklear::tooltip::text(context, row.expanded ? "Collapse group" : "Expand group");
+    if (clicked) toggle_collapsed_group(panel, row.group_id.value);
+}
+
+// Shared by the in-list header and the copy pinned above a scrolled group's sounds.
 void render_group_header(const SoundsPanel& panel,
                          const wormedit::ui::compose_keysound_display_row_view_t& row) {
     auto* context = panel.context;
-    nk_layout_row_dynamic(context, row_height, 1);
-    char label[192];
-    std::snprintf(label, sizeof(label), "%s %s (%zu)", row.expanded ? "v" : ">",
-                  row.group_name.c_str(), row.group_sound_count);
-    if (wormedit::ui::chrome::button_label(context, label)) toggle_collapsed_group(panel, row.group_id.value);
+    const bool input = keysound_row_input_available(panel);
+    nk_layout_row_template_begin(context, row_height);
+    nk_layout_row_template_push_dynamic(context);
+    nk_layout_row_template_push_static(context, 22);
+    nk_layout_row_template_push_static(context, 22);
+    nk_layout_row_template_end(context);
+    render_group_title(panel, row, input);
+    if (toolbar_button(context, input, DrawnIconButton{icons::select_all, input ? "Select every sound in this group" : nullptr}))
+        select_group_sounds(panel, row.group_id.value);
+    if (toolbar_button(context, input, IconButton{Glyph::layers, input
+            ? "Select this group's sounds and set their layers, so notes painted from them join the layers"
+            : nullptr})) {
+        select_group_sounds(panel, row.group_id.value);
+        panel.state->dock_layout.sounds_layers_open = true;
+    }
 }
 
 void render_display_row(const SoundsPanel& panel,
-                        const wormedit::ui::compose_keysound_display_row_view_t& display) {
-    if (display.kind == WORM_UI_COMPOSE_KEYSOUND_GROUP_HEADER) {
+                        const wormedit::ui::compose_keysound_display_row_view_t& display, bool top) {
+    // The top slot of a scrolled list shows the header of the group whose sounds fill it.
+    if (display.kind == WORM_UI_COMPOSE_KEYSOUND_GROUP_HEADER || top) {
         render_group_header(panel, display);
         return;
     }
@@ -1437,9 +1512,10 @@ void reveal_sound_primary(const SoundsPanel& panel) {
     if (!panel.state->keysound_filters.keysound_slots_mode &&
         panel.view->keysound_section_projection_available &&
         panel.view->keysound_primary_display_index_valid) {
+        // One row above the sound: the top slot shows its group's pinned header.
+        const auto top = panel.view->keysound_primary_display_index > 0 ? panel.view->keysound_primary_display_index - 1 : 0;
         nk_group_set_scroll(context, "Compose sound list", 0,
-            static_cast<nk_uint>(panel.view->keysound_primary_display_index *
-                (row_height + context->style.window.spacing.y)));
+            static_cast<nk_uint>(top * (row_height + context->style.window.spacing.y)));
     } else {
         const auto primary = std::ranges::find(panel.state->keysound_catalog.keysound_shown,
                                                panel.state->keysound_catalog.keysound_selection.primary);
@@ -1488,7 +1564,8 @@ void render_list(const SoundsPanel& panel, float height) {
                 nk_spacing(context, 1);
                 continue;
             }
-            render_display_row(panel, panel.view->keysound_display_rows[absolute - first]);
+            render_display_row(panel, panel.view->keysound_display_rows[absolute - first],
+                               index == list.begin && index > 0);
         }
     } else {
         for (int index = list.begin; index < std::min(list.end, count); ++index)
@@ -1585,9 +1662,13 @@ void worm_ui_nuklear_render_compose_sounds(struct nk_context* context,
     process_pending_slot_file(panel);
     render_sound_panel_controls(panel);
     render_section_add_buttons(panel);
-    if (state->dock_layout.sounds_layers_open) render_layer_section(panel);
     const auto footer_height = (view->keysound_ids_available ? 44.0f : 0.0f) +
                                (state->keysound_slots.keysound_slot_feedback.empty() ? 0.0f : 24.0f);
+    if (state->dock_layout.sounds_layers_open) {
+        const auto free_height = wormedit::ui::layout::remaining_content_height(context,
+            {.reserved = footer_height, .include_spacing = true});
+        render_layer_section(panel, free_height * 0.35f);
+    }
     const auto height = wormedit::ui::layout::remaining_content_height(context,
         {.minimum = 60.0f, .reserved = footer_height, .include_spacing = true,
          .clamp_order = wormedit::ui::layout::content_height_clamp_order_t::available_first});

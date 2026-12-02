@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
 #include <array>
 #include <source_location>
 
@@ -378,4 +379,120 @@ TEST_CASE("BMSON armed source chip distinguishes stems and packed keysounds",
     check_layer_brush(harness.drawn_text().find(stem ? "Draw stem" : "Draw packed keysound") != std::string::npos);
     check_chip_inputs_empty(click_chip(harness, "voice.wav"));
     check_layer_brush(worm_ui_nuklear_compose_state().dock_layout.layout.is_visible(wormedit::dock_panel_t::sounds));
+}
+
+TEST_CASE("Adding a layer to a short Layers list keeps every row visible",
+          "[unit][frontend-state][event-harness][semantic-layer]") {
+    nuklear_event_harness_t harness{1280, 900};
+    REQUIRE(harness.ready());
+    auto& state = worm_ui_nuklear_compose_state();
+    state.dock_layout.layout.show(wormedit::dock_panel_t::inspector, false);
+    state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, false);
+    state.dock_layout.layout.show(wormedit::dock_panel_t::layers, true);
+    auto& view = harness.view().compose;
+    const std::array<const char*, 4> names{"Verse", "Chorus", "Bridge", "Added"};
+    for (std::size_t index = 0; index < 3; ++index)
+        view.semantic_layers.push_back({.layer_id = {index + 1}, .name = names[index], .visible = true});
+    view.semantic_layer_total_count = 3;
+    (void)harness.frame();
+    (void)harness.frame();
+    REQUIRE(harness.drawn_text_center("Verse").has_value());
+    // The new layer becomes the target; the panel reveals its row, which must not scroll the rest away.
+    view.semantic_layers.push_back({.layer_id = {4}, .name = names[3], .visible = true, .selected = true});
+    view.semantic_layer_total_count = 4;
+    view.semantic_layer_target = view.semantic_layers.back();
+    view.semantic_layer_target_row = 3;
+    (void)harness.frame();
+    (void)harness.frame();
+    CHECK(harness.drawn_text_center("No layer").has_value());
+    for (const auto* name : names) CHECK(harness.drawn_text_center(name).has_value());
+}
+
+namespace {
+auto raises_layer_row_action(const std::vector<workspace_action_snapshot_t>& frames) -> bool {
+    return std::ranges::any_of(frames, [](const auto& frame) {
+        const auto kind = frame.get().compose.kind;
+        return kind == WORM_UI_COMPOSE_ACTION_APPLY_SEMANTIC_LAYER || kind == WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER ||
+               kind == WORM_UI_COMPOSE_ACTION_SELECT_NO_SEMANTIC_LAYER;
+    });
+}
+} // namespace
+
+TEST_CASE("A Layers row ignores a release whose press began elsewhere as in a color-picker drag",
+          "[unit][frontend-state][event-harness][semantic-layer]") {
+    nuklear_event_harness_t harness{1280, 900};
+    REQUIRE(harness.ready());
+    auto& state = worm_ui_nuklear_compose_state();
+    state.dock_layout.layout.show(wormedit::dock_panel_t::inspector, false);
+    state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, false);
+    state.dock_layout.layout.show(wormedit::dock_panel_t::layers, true);
+    auto& view = harness.view().compose;
+    view.semantic_layers.push_back({.layer_id = {7}, .name = "Verse", .visible = true});
+    view.semantic_layer_total_count = 1;
+    view.selected_note_count = 3;
+    (void)harness.frame();
+    const auto row = harness.drawn_text_center("Verse");
+    REQUIRE(row.has_value());
+    // Pressed well below the rows (the picker in the bug), dragged up and let go over the row.
+    const float start_y = row->second + 200.0f;
+    const std::array<event_step_t, 3> drag{{
+        {.events = {motion_event(row->first, start_y), button_event(true, row->first, start_y)}},
+        {.events = {motion_event(row->first, row->second)}},
+        {.events = {motion_event(row->first, row->second), button_event(false, row->first, row->second)}}}};
+    CHECK_FALSE(raises_layer_row_action(harness.run_script(drag)));
+    const auto clicked = click_at(harness, row->first, row->second);
+    REQUIRE_FALSE(clicked.empty());
+    CHECK(clicked.back().get().compose.kind == WORM_UI_COMPOSE_ACTION_APPLY_SEMANTIC_LAYER);
+}
+
+namespace {
+// Opens the layer color editor for layer the way its row menu does.
+void open_layer_color_editor(const wormedit::ui::compose_view_t& view,
+                             const wormedit::ui::compose_semantic_layer_view_t& layer) {
+    auto& editor = worm_ui_nuklear_compose_state().layer_editor;
+    editor.layers_menu.stamp = wormedit::ui::chrome::PopupContextStamp::from(view, layer.layer_id.value);
+    editor.layers_menu_layer = layer;
+    editor.layers_menu_layer_name = layer.name.data();
+    editor.semantic_layer_color_editor_visible = true;
+}
+
+auto layer_row_at(const nuklear_event_harness_t& harness, float y) -> bool {
+    return std::ranges::any_of(harness.drawn_text_bounds(), [y](const auto& text) {
+        return text.text.ends_with(" objects") && y > text.y - 22.0f && y < text.y + 18.0f;
+    });
+}
+} // namespace
+
+TEST_CASE("Applying a layer color does not click the row that slides under the held pointer",
+          "[unit][frontend-state][event-harness][semantic-layer]") {
+    nuklear_event_harness_t harness{1280, 900};
+    REQUIRE(harness.ready());
+    auto& state = worm_ui_nuklear_compose_state();
+    state.dock_layout.layout.show(wormedit::dock_panel_t::inspector, false);
+    state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, false);
+    state.dock_layout.layout.show(wormedit::dock_panel_t::layers, true);
+    auto& view = harness.view().compose;
+    view.scene_available = true;
+    for (std::uint64_t index = 1; index <= 8; ++index)
+        view.semantic_layers.push_back({.layer_id = {index}, .name = "Part " + std::to_string(index), .visible = true});
+    view.semantic_layer_total_count = view.semantic_layers.size();
+    view.selected_note_count = 2;
+    (void)harness.frame();
+    open_layer_color_editor(view, view.semantic_layers[0]);
+    (void)harness.frame();
+    const auto apply = harness.drawn_text_center("Apply");
+    REQUIRE(apply.has_value());
+    const auto [x, y] = *apply;
+    const std::array<event_step_t, 2> press{{
+        {.events = {motion_event(x, y), button_event(true, x, y)}},
+        {.events = {motion_event(x, y)}}}};
+    const auto pressed = harness.run_script(press);
+    CHECK(pressed.front().get().compose.kind == WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_COLOR);
+    // The editor closed on the press, so a layer row now sits under the pointer.
+    REQUIRE(layer_row_at(harness, y));
+    const std::array<event_step_t, 2> release{{
+        {.events = {motion_event(x, y), button_event(false, x, y)}},
+        {.events = {motion_event(x, y)}}}};
+    const auto released = harness.run_script(release);
+    CHECK_FALSE(raises_layer_row_action(released));
 }

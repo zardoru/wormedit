@@ -428,13 +428,22 @@ auto process_bmson_razor_pointer(const ComposePointerEventContext& input,
     return true;
 }
 
+// Holding Ctrl during a drag keeps the dragged objects on their rows, like Y-lock. It reads the
+// live keyboard state: input.pointer_modifiers stays latched from the press for the whole drag.
+static auto move_y_lock_held(const ComposePointerEventContext&) -> bool {
+    return (state.input_queue.pointer_modifiers & SDL_KMOD_CTRL) != 0;
+}
+
 static void append_bmson_move_input(const ComposePointerEventContext& input,
                                     WormUiComposeInputKind kind, double x, double y,
                                     uint64_t lane_id) {
+    const auto count = input.action->input.compose_inputs.size();
     append_compose_input(input.action, kind, x, y, lane_id, false,
                          WORM_UI_COMPOSE_SELECTION_REPLACE,
                          WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD,
                          state.bmson_input.bmson_marker_move_event_id);
+    if (input.action->input.compose_inputs.size() > count)
+        input.action->input.compose_inputs[count].move_y_lock_held = move_y_lock_held(input);
 }
 
 // The playfield lane whose column holds the pointer, or 0 outside the playable field.
@@ -449,38 +458,44 @@ static auto field_lane_under_pointer(const ComposePointerEventContext& input) ->
     return 0;
 }
 
+// Releasing a BGM drag: into a BGM column it moves there, onto a playfield lane it becomes a note,
+// anywhere else it is canceled.
+static void release_bmson_marker_move(const ComposePointerEventContext& input, uint64_t bgm_lane, uint64_t field_lane) {
+    if (bgm_lane != 0) {
+        append_bmson_move_input(input, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_RELEASE, input.pointer_x, input.pointer_y, bgm_lane);
+    } else {
+        append_bmson_move_input(input, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_CANCEL, input.pointer_x, input.pointer_y, 0);
+        if (field_lane != 0)
+            append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_BGM_MOVE_TO_LANE, input.pointer_x, input.pointer_y,
+                                 field_lane, false, WORM_UI_COMPOSE_SELECTION_REPLACE,
+                                 WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, state.bmson_input.bmson_marker_move_event_id);
+    }
+    reset_bmson_marker_move_capture();
+}
+
 static void update_active_bmson_marker_move(const ComposePointerEventContext& input) {
     const auto lane_id = bmson_move_lane_at(input, input.pointer_x, input.pointer_y);
-    if (lane_id == 0 && field_lane_under_pointer(input) != 0 && input.window_focused &&
-        input.view->scene_available && input.shortcut_event_count == 0 &&
-        (input.pointer_modifiers & input.any_pointer_modifier) == 0 && (input.left_down || input.left_released)) {
-        // Over the playfield the marker waits; dropping it there turns it into a tap in that lane.
-        if (input.left_released) {
-            append_bmson_move_input(input, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_CANCEL,
-                                    input.pointer_x, input.pointer_y, 0);
-            append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_BGM_MOVE_TO_LANE, input.pointer_x,
-                                 input.pointer_y, field_lane_under_pointer(input), false,
-                                 WORM_UI_COMPOSE_SELECTION_REPLACE, WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD,
-                                 state.bmson_input.bmson_marker_move_event_id);
-            reset_bmson_marker_move_capture();
-        }
-        return;
-    }
-    if (!input.window_focused || !input.view->scene_available ||
-        input.shortcut_event_count != 0 ||
-        (input.pointer_modifiers & input.any_pointer_modifier) != 0 ||
-        (!input.left_down && !input.left_released) || !input.pointer_inside || lane_id == 0) {
+    const auto field_lane = lane_id == 0 ? field_lane_under_pointer(input) : 0;
+    state.bmson_input.bmson_marker_drop_lane = field_lane;
+    if (!input.window_focused || !input.view->scene_available || input.shortcut_event_count != 0 ||
+        (input.pointer_modifiers & input.any_pointer_modifier & ~SDL_KMOD_CTRL) != 0 ||
+        (!input.left_down && !input.left_released)) {
         append_bmson_move_input(input, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_CANCEL,
                                 input.pointer_x, input.pointer_y, lane_id);
         reset_bmson_marker_move_capture();
-    } else if (input.left_released) {
-        append_bmson_move_input(input, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_RELEASE,
-                                input.pointer_x, input.pointer_y, lane_id);
-        reset_bmson_marker_move_capture();
-    } else if (input.left_down && nk_input_is_mouse_moved(&input.context->input)) {
+        return;
+    }
+    if (input.left_released) {
+        release_bmson_marker_move(input, input.pointer_inside ? lane_id : 0, input.pointer_inside ? field_lane : 0);
+        return;
+    }
+    // Over a BGM column the drag previews its move; over a playfield lane it previews its drop;
+    // over anything else (the gap between player sides, outside the field) it simply waits.
+    if (lane_id != 0 && (nk_input_is_mouse_moved(&input.context->input) ||
+                         move_y_lock_held(input) != state.bmson_input.bmson_marker_move_y_lock_held))
         append_bmson_move_input(input, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_UPDATE,
                                 input.pointer_x, input.pointer_y, lane_id);
-    }
+    state.bmson_input.bmson_marker_move_y_lock_held = move_y_lock_held(input);
 }
 
 static void update_bmson_marker_move_candidate(const ComposePointerEventContext& input) {
@@ -526,11 +541,9 @@ static void update_bmson_marker_move_candidate(const ComposePointerEventContext&
     }
 }
 
-static auto selected_bgm_drag_reference(const ComposePointerEventContext& input) -> uint64_t {
-    const auto id = compose_bgm_event_at(input.view, input.pointer_started_x, input.pointer_started_y);
-    for (const auto& event : std::span(input.view->bgm_events))
-        if (event.event_id.value == id && event.selected) return id;
-    return 0;
+// The BGM event under the press, selected or not: dragging an unselected one moves it alone.
+static auto bgm_drag_reference(const ComposePointerEventContext& input) -> uint64_t {
+    return compose_bgm_event_at(input.view, input.pointer_started_x, input.pointer_started_y);
 }
 
 static auto bmson_marker_move_can_start(const ComposePointerEventContext& input,
@@ -543,12 +556,12 @@ static auto bmson_marker_move_can_start(const ComposePointerEventContext& input,
            state.bmson_input.bmson_razor_mode == worm_ui_nuklear_bmson_razor_mode_t::off &&
            state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off &&
            !view.note_paint_mode_active && !view.semantic_layer_paint_mode_active && !view.resource_paint_mode_active &&
-           selected_bgm_drag_reference(input) != 0;
+           bgm_drag_reference(input) != 0;
 }
 
 static void begin_bmson_marker_move_candidate(const ComposePointerEventContext& input) {
     state.bmson_input.bmson_marker_move_candidate_active = true;
-    state.bmson_input.bmson_marker_move_event_id = selected_bgm_drag_reference(input);
+    state.bmson_input.bmson_marker_move_event_id = bgm_drag_reference(input);
     state.bmson_input.bmson_marker_move_anchor_x = input.pointer_started_x;
     state.bmson_input.bmson_marker_move_anchor_y = input.pointer_started_y;
     state.bmson_input.bmson_marker_move_anchor_screen_x = input.left_clicked_screen_x;
@@ -972,8 +985,10 @@ static void append_note_move_input(const ComposePointerEventContext& input,
     const auto count = input.action->input.compose_inputs.size();
     append_compose_input(input.action, kind, input.pointer_x, input.pointer_y,
                          bgm_lane_under_pointer(input));
-    if (input.action->input.compose_inputs.size() > count)
+    if (input.action->input.compose_inputs.size() > count) {
         input.action->input.compose_inputs[count].note_move_to_bgm = note_move_over_bgm_pane(input);
+        input.action->input.compose_inputs[count].move_y_lock_held = move_y_lock_held(input);
+    }
 }
 
 static auto update_note_move_candidate(const ComposePointerEventContext& input,
@@ -1015,9 +1030,11 @@ static auto update_note_move_active(const ComposePointerEventContext& input,
     } else if (input.left_released) {
         append_note_move_input(input, WORM_UI_COMPOSE_INPUT_NOTE_MOVE_RELEASE);
         state.note_move.note_move_active = false;
-    } else if (input.left_down && nk_input_is_mouse_moved(&input.context->input)) {
+    } else if (input.left_down && (nk_input_is_mouse_moved(&input.context->input) ||
+                                   move_y_lock_held(input) != state.note_move.note_move_y_lock_held)) {
         append_note_move_input(input, WORM_UI_COMPOSE_INPUT_NOTE_MOVE_UPDATE);
     }
+    state.note_move.note_move_y_lock_held = move_y_lock_held(input);
     return true;
 }
 

@@ -977,11 +977,11 @@ auto bms_program_edit_target_t::for_authoring(const song_document_t& document,
     const auto& items = std::get<bms_chart_content_t>(owner->prepared().program.find(target->chart)->value).items;
     if (std::ranges::find(items, *existing, &bms_content_item_t::id) == items.end())
         return std::unexpected(error_t<failure_code_t>{failure_code_t::unavailable,
-            "Inherited content is read-only; select its owning node to edit it."});
+            "This object belongs to another BMS branch. Select that branch in the BMS branches panel to edit it."});
     const auto* view = owner->read_authoring_chart(target->chart);
     if (!view || view->is_bms_authoring_read_only(*existing))
         return std::unexpected(error_t<failure_code_t>{failure_code_t::unavailable,
-            "This object is read-only context in the authoring view."});
+            "This object is only shown for reference here. Select its branch in the BMS branches panel to edit it."});
     return target;
 }
 

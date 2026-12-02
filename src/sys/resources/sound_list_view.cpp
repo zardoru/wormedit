@@ -372,15 +372,17 @@ void append_section_projection(keysound_list_view_t& list,
             .group_id = section.id, .group_name = section.name,
             .group_sound_count = section.members.size(), .expanded = !section.collapsed});
     for (const auto* member : section.members) {
-        list.advance_rows.push_back({.resource = member->id, .missing = member->missing});
+        list.advance_rows.push_back({.resource = member->id, .missing = member->missing, .group_id = section.id});
         if (section.collapsed) continue;
         if (member->id.value == primary_resource_id)
             list.primary_display_index = list.display_total;
         list.listed_resources.push_back(member->id);
         display_index = list.display_total++;
         if (display_index >= first && display_index < last) {
+            // Sound rows carry their section's header so the list can pin it above them.
             list.display_rows.push_back({.kind = keysound_list_view_t::display_row_t::kind_t::sound,
-                .group_id = section.id, .resource = member->id});
+                .group_id = section.id, .group_name = section.name,
+                .group_sound_count = section.members.size(), .resource = member->id});
             list.rows.push_back(keysound_row_from_resource(chart, list, *member, bindings));
         }
     }

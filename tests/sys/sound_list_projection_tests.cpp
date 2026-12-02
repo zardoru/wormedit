@@ -473,6 +473,13 @@ TEST_CASE("keysound section projection filters before windowing and advances acr
     check_sound_projection(collapsed.rows.empty());
     check_sound_projection(collapsed.listed_resources.empty());
     check_sound_projection(collapsed.advance_rows.size() == 4);
+    // Every member row names its section (listed by name), collapsed or not, so a header can select its group.
+    std::vector<std::uint64_t> member_groups;
+    for (const auto& row : collapsed.advance_rows) member_groups.push_back(row.group_id);
+    check_sound_projection((member_groups == std::vector<std::uint64_t>{20, 20, 10, 0}));
+    // Sound rows carry their section header so the list can pin it above them.
+    check_sound_projection(page.display_rows[1].group_name == "Percussion");
+    check_sound_projection(page.display_rows[1].group_sound_count == 2);
     const auto no_matches = keysound_list_view_t::from(song, &chart,
         keysound_list_request_t{.search = "not present"});
     check_sound_projection(no_matches.display_total == 0);

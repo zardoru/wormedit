@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <span>
 #include <variant>
 #include <wormedit/core/sound_selection.h>
 
@@ -85,6 +86,23 @@ inline auto compose_same_sound_objects(const wormedit::song_document_t& song,
     result.erase(std::unique(result.begin(), result.end()), result.end());
     return result;
 }
+// A Sounds-dock menu row stands for the whole dock selection when it is one of the selected
+// sounds, and for itself otherwise.
+inline auto compose_sound_menu_keys(const song_document_t& song, const chart_document_t& chart,
+    const application_command_state_t& application, resource_id_t clicked)
+    -> std::vector<sound_selection_key_t> {
+    const auto& selection = application.project.sound_selection;
+    const bool current = selection.sound_selection_chart == chart.id && selection.sound_selection_revision == song.revision;
+    const bool in_selection = current && std::ranges::find(selection.sound_selection_dock, clicked) != selection.sound_selection_dock.end();
+    const std::span<const resource_id_t> resources = in_selection
+        ? std::span<const resource_id_t>{selection.sound_selection_dock} : std::span<const resource_id_t>{&clicked, 1};
+    std::vector<sound_selection_key_t> keys;
+    for (const auto resource : resources) {
+        const auto key = sound_selection_resource_key(song, chart, resource);
+        if (key && std::ranges::find(keys, *key) == keys.end()) keys.push_back(*key);
+    }
+    return keys;
+}
 // The menu supplies its clicked source; shortcuts use hover/selection/dock order.
 // Scope changes the query range, never the guards or empty-source behavior.
 inline auto compose_same_sound_request(const song_document_t& song, const chart_document_t& chart,
@@ -95,10 +113,10 @@ inline auto compose_same_sound_request(const song_document_t& song, const chart_
     if (state.is_pending() || application.project.clipboard.paste_session)
         return "Finish or cancel the active Compose gesture before selecting sounds.";
     std::vector<sound_selection_key_t> keys;
-    if (object || resource) {
-        const auto key = resource ? sound_selection_resource_key(song, chart, *resource)
-                                  : sound_selection_object_key(song, chart, *object);
-        if (key) keys.push_back(*key);
+    if (resource) {
+        keys = compose_sound_menu_keys(song, chart, application, *resource);
+    } else if (object) {
+        if (const auto key = sound_selection_object_key(song, chart, *object)) keys.push_back(*key);
     } else {
         keys = compose_sound_selection_keys(song, chart, state, application);
     }

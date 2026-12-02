@@ -108,6 +108,8 @@ add_executable(wormedit_core_tests
     core/bmson_sound_channel_editor_tests.cpp
     core/note_to_bgm_tests.cpp
     core/bmson_lane_mode_tests.cpp
+    core/bmson_packed_move_tests.cpp
+    core/bms_bgm_move_tests.cpp
     core/bmson_slice_reset_tests.cpp
     core/timing_reposition_tests.cpp
     core/bpm_editor_tests.cpp
@@ -907,6 +909,7 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         ui/resource_paint_event_harness_tests.cpp
         ui/bga_advance_workflow_tests.cpp
         ui/bga_lane_event_harness_tests.cpp
+        ui/bgm_drag_event_harness_tests.cpp
         ui/timing_controls_event_harness_tests.cpp
         ui/playback_status_event_harness_tests.cpp
         ui/live_resource_table_event_harness_tests.cpp

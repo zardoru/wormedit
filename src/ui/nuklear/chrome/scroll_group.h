@@ -2,6 +2,7 @@
 
 #include "wormedit/nuklear_config.h"
 
+#include <algorithm>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -35,6 +36,19 @@ inline auto flags_for(const char* id, nk_flags flags) -> nk_flags {
     return flags;
 }
 
+// Judges content whose height is known before the group begins, against the widget it will fill.
+// Without a scrollbar Nuklear never clamps the stored offset, so a reveal that scrolled a row to
+// the top (or an offset left from a longer list) would hide the rows above it for good. Content
+// that fits has nothing to scroll, so its offset goes back to zero. Only this same-frame verdict
+// may reset: the lagging one from record() can miss content that has just grown.
+inline void settle(nk_context* context, const char* id, nk_flags flags, float content_height) {
+    const auto& style = context->style.window;
+    const float frame = 2.0f * (style.group_padding.y + ((flags & NK_WINDOW_BORDER) ? style.group_border : 0.0f));
+    const bool fits = content_height + frame <= nk_widget_bounds(context).h + 0.5f;
+    state().fits[id] = fits;
+    if (fits) nk_group_set_scroll(context, id, 0, 0);
+}
+
 // content_height is measured from the group's top; the visible height ignores the footer strip
 // that Nuklear takes for the horizontal scrollbar, so the verdict is the same with or without it.
 inline void record(nk_context* context, const std::string& id, float content_height) {
@@ -49,11 +63,7 @@ inline void record(nk_context* context, const std::string& id, float content_hei
 // group's own padding and border), settles the scrollbar on the first frame instead of the next.
 inline auto scroll_group_begin(nk_context* context, const char* id, nk_flags flags = 0,
                                float content_height = -1.0f) -> bool {
-    if (content_height >= 0.0f) {
-        const auto& style = context->style.window;
-        const float frame = 2.0f * (style.group_padding.y + ((flags & NK_WINDOW_BORDER) ? style.group_border : 0.0f));
-        scroll_group_detail::state().fits[id] = content_height + frame <= nk_widget_bounds(context).h + 0.5f;
-    }
+    if (content_height >= 0.0f) scroll_group_detail::settle(context, id, flags, content_height);
     const bool open = nk_group_begin(context, id, scroll_group_detail::flags_for(id, flags)) != 0;
     if (open) scroll_group_detail::state().open.emplace_back(id);
     return open;
@@ -72,6 +82,9 @@ inline void scroll_group_end(nk_context* context) {
 
 inline auto scroll_list_view_begin(nk_context* context, nk_list_view* view, const char* id,
                                    nk_flags flags, int row_height, int row_count) -> bool {
+    // nk_list_view_begin spaces rows by row_height plus the whole-pixel vertical item spacing.
+    const int row_pitch = row_height + std::max(0, static_cast<int>(context->style.window.spacing.y));
+    scroll_group_detail::settle(context, id, flags, static_cast<float>(row_pitch * std::max(0, row_count)));
     const bool open = nk_list_view_begin(context, view, id, scroll_group_detail::flags_for(id, flags),
                                          row_height, row_count) != 0;
     if (open) scroll_group_detail::state().open.emplace_back(id);

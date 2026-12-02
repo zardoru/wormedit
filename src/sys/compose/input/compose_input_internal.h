@@ -379,8 +379,12 @@ auto update_bmson_bgm_move(const wormedit::ui::compose_input_action_t& input, bm
     auto position = chart != nullptr && view ? position_at_compose_y(*chart, *view, input.y_pixels)
                                              : std::nullopt;
     std::optional<std::uint64_t> virtual_row;
-    if (state.y_lock)
-        position = state.gesture<wormedit::pending_note_move_gesture_t>()->preview_position;
+    // Y-lock (or Ctrl held mid-drag) puts the event back on the row it started from.
+    if (state.y_lock) {
+        const auto* grabbed = chart != nullptr ? chart->find_bgm_event(input.object_id) : nullptr;
+        position = grabbed ? grabbed->position
+                           : state.gesture<wormedit::pending_note_move_gesture_t>()->preview_position;
+    }
     else if (!position && chart != nullptr && view)
         virtual_row =
             virtual_bms_move_target(*chart, *view, input.y_pixels,
@@ -506,9 +510,8 @@ auto dispatch_bmson_compose_input(const wormedit::ui::compose_input_window_t& ui
         if (context.state.gesture<wormedit::pending_note_move_gesture_t>())
             (void)wormedit::dispatch_editor_action(context.environment.document.history, context.state,
                                                    wormedit::cancel_editor_gesture_action_t{});
-        return compose_input_family_result_t::stop_with_feedback(
-            "BMSON BGM marker drag canceled.", wormedit::notification_severity_t::hint,
-            wormedit::notification_source_t::input);
+        // The pointer sends a lane drop right after this cancel in the same frame; let it run.
+        return compose_input_family_result_t::continue_batch("BGM drag canceled.");
     case WORM_UI_COMPOSE_INPUT_BMSON_RAZOR_CONTINUE:
     case WORM_UI_COMPOSE_INPUT_BMSON_RAZOR_RESTART: {
         auto severity = wormedit::notification_severity_t::warning;

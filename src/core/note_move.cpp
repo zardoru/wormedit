@@ -2,6 +2,10 @@
 #include "interaction_internal.h"
 #include <wormedit/core/interaction_cursor_pose.h>
 #include <wormedit/core/time_shift.h>
+
+#include <set>
+#include <string_view>
+#include <tuple>
 namespace wormedit::interaction_detail {
 auto resolve_resize_parameters(const chart_document_t& chart, const measure_index_t& index,
                                std::vector<object_id_t>& targets, object_id_t reference_id,
@@ -520,9 +524,40 @@ auto translated_object_position(const measure_index_t& index, local_position_t p
     return index.position_at(target >= origin ? *row + delta : *row - delta);
 }
 
+// BGM columns a group can slide across, in on-screen order. Stem lanes belong to their sound
+// channel and never take part.
+auto movable_bgm_columns(const chart_document_t& chart) -> std::vector<object_id_t> {
+    std::vector<object_id_t> columns;
+    for (const auto& lane : chart.bgm_source_lanes)
+        if (!lane.stem_channel) columns.push_back(lane.id);
+    return columns;
+}
+
+// How many columns the grabbed event moves when dropped over `hovered`; zero when either is not
+// a movable column.
+auto bgm_column_shift(const chart_document_t& chart, object_id_t grabbed, std::optional<object_id_t> hovered)
+    -> std::ptrdiff_t {
+    if (!hovered) return 0;
+    const auto columns = movable_bgm_columns(chart);
+    const auto from = std::ranges::find(columns, grabbed);
+    const auto to = std::ranges::find(columns, *hovered);
+    return from == columns.end() || to == columns.end() ? 0 : to - from;
+}
+
+auto shifted_bgm_column(const chart_document_t& chart, object_id_t lane, std::ptrdiff_t shift)
+    -> std::optional<object_id_t> {
+    if (shift == 0) return lane;
+    const auto columns = movable_bgm_columns(chart);
+    const auto at = std::ranges::find(columns, lane);
+    if (at == columns.end()) return lane;
+    const auto index = (at - columns.begin()) + shift;
+    if (index < 0 || index >= std::ssize(columns)) return std::nullopt;
+    return columns[static_cast<std::size_t>(index)];
+}
+
 auto append_selected_bgm_moves(const chart_document_t& chart, const measure_index_t& index,
                                std::span<const object_id_t> ids, local_position_t origin,
-                               note_move_plan_t& plan) -> diagnostic_list_t {
+                               note_move_plan_t& plan, std::ptrdiff_t column_shift) -> diagnostic_list_t {
     const auto from = index.row_of(origin);
     const auto to = index.row_of(plan.reference_position);
     if (!from || !to)
@@ -538,7 +573,11 @@ auto append_selected_bgm_moves(const chart_document_t& chart, const measure_inde
         if (!position || (event->end && !end))
             return {error(diagnostic_code_t::row_out_of_range,
                           "Mixed move would place a BGM head or tail outside the chart", id)};
-        plan.bgm_moves.push_back({.note = id, .lane = event->source_lane, .position = *position, .end = end, .sound = event->sound});
+        const auto lane = shifted_bgm_column(chart, event->source_lane, column_shift);
+        if (!lane)
+            return {error(diagnostic_code_t::row_out_of_range,
+                          "There's no BGM column that far over for every selected event.", id)};
+        plan.bgm_moves.push_back({.note = id, .lane = *lane, .position = *position, .end = end, .sound = event->sound});
     }
     return {};
 }
@@ -547,7 +586,8 @@ auto plan_selected_object_move(const chart_document_t& chart, const measure_inde
                                const editor_interaction_state_t& state,
                                std::vector<object_id_t> notes, object_id_t reference,
                                local_position_t position, lane_id_t lane, snap_grid_t snap,
-                               bool exact) -> std::variant<note_move_plan_t, diagnostic_list_t> {
+                               bool exact, std::optional<object_id_t> bgm_lane)
+    -> std::variant<note_move_plan_t, diagnostic_list_t> {
     const auto bgm_ids = selected_move_bgm_ids(state, reference, notes);
     const auto* reference_note = chart.find_note(reference);
     const auto* reference_bgm = chart.find_bgm_event(reference);
@@ -597,8 +637,9 @@ auto plan_selected_object_move(const chart_document_t& chart, const measure_inde
         plan.reference_note = reference;
         plan.reference_position = *target;
     }
-    auto diagnostics =
-        append_selected_bgm_moves(chart, index, bgm_ids, reference_bgm->position, plan);
+    // Sideways, every selected BGM event slides by the grabbed event's column offset.
+    auto diagnostics = append_selected_bgm_moves(chart, index, bgm_ids, reference_bgm->position, plan,
+                                                 bgm_column_shift(chart, reference_bgm->source_lane, bgm_lane));
     if (!diagnostics.empty())
         return diagnostics;
     return plan;
@@ -614,7 +655,7 @@ auto stage_single_bgm_move(document_history_t& scratch, chart_id_t chart, const 
                     .diagnostics = {error(diagnostic_code_t::row_out_of_range,
                                           "Stem markers cannot move into virtual BMS rows")}};
         return move_bmson_bgm_marker(scratch, chart, source.id,
-                                     position);
+                                     position, lane);
     }
     if (canvas_row)
         return apply_virtual_bms_bgm_event_move(scratch,
@@ -633,10 +674,6 @@ auto plan_single_bgm_move(const document_history_t& history,
                           local_position_t requested, std::optional<object_id_t> lane,
                           std::optional<std::uint64_t> canvas_row, bool exact)
     -> std::variant<note_move_plan_t, diagnostic_list_t> {
-    if (history.document.find_bms_program(state.chart))
-        return diagnostic_list_t{error(diagnostic_code_t::unsupported_feature,
-            "Scoped move planning requires an explicit owner-aware edit.")};
-
     const auto& chart = *history.read_chart(state.chart);
     const auto target =
         state.y_lock ? std::optional{source.position}
@@ -652,8 +689,12 @@ auto plan_single_bgm_move(const document_history_t& history,
         state.y_lock ? std::nullopt : canvas_row, exact ? snap_grid_t{} : edit_snap_grid(chart, state));
     if (!moved.diagnostics.empty())
         return moved.diagnostics;
-    const auto& destination = *scratch.document.find_chart(state.chart);
-    const auto* event = destination.find_bgm_event(source.id);
+    // read_chart also reaches charts held by a BMS program.
+    const auto* destination_chart = scratch.read_chart(state.chart);
+    const auto* event = destination_chart ? destination_chart->find_bgm_event(source.id) : nullptr;
+    if (!event)
+        return diagnostic_list_t{error(diagnostic_code_t::invalid_id, "The BGM event disappeared while moving it.", source.id)};
+    const auto& destination = *destination_chart;
     const auto built = measure_index_t::from(destination);
     if (!built)
         return built.error();
@@ -694,7 +735,22 @@ auto plan_move_gesture(const editor_edit_context_t& context,
             error(diagnostic_code_t::row_out_of_range, "Mixed moves require authored chart rows")};
     return plan_selected_object_move(chart, context.scope.measures, state, std::move(targets),
                                      reference, position, lane, edit_snap_grid(chart, state),
-                                     exact_position);
+                                     exact_position, bgm_lane);
+}
+
+auto find_bgm_move_collision(const chart_document_t& chart, const note_move_plan_t& plan)
+    -> std::optional<object_id_t> {
+    std::set<std::tuple<std::uint64_t, std::uint64_t, std::uint64_t>> taken;
+    std::optional<object_id_t> collision;
+    for (const auto& measure : chart.measures)
+        for (const auto& event : measure.bgm_events) {
+            const auto moved = std::ranges::find(plan.bgm_moves, event.id, &note_move_bgm_preview_t::note);
+            const auto lane = moved == plan.bgm_moves.end() ? event.source_lane : moved->lane;
+            const auto position = moved == plan.bgm_moves.end() ? event.position : moved->position;
+            if (!taken.emplace(lane.value, position.measure.value, position.row).second && !collision)
+                collision = event.id;
+        }
+    return collision;
 }
 
 auto relocate_selected_bgm(song_document_t& proposed, chart_id_t chart_id,
@@ -711,17 +767,19 @@ auto relocate_selected_bgm(song_document_t& proposed, chart_id_t chart_id,
                           preview.note)};
         if (source->sound_channel_event) {
             const auto moved = move_bmson_bgm_marker(scratch, chart_id,
-                                                     preview.note, preview.position);
+                                                     preview.note, preview.position, preview.lane);
             if (!moved.diagnostics.empty())
                 return moved.diagnostics;
         } else {
             auto moved = *source;
-            if (moved.position != preview.position || moved.end != preview.end) {
+            if (moved.position != preview.position || moved.end != preview.end ||
+                moved.source_lane != preview.lane) {
                 moved.structural_slot = 0;
                 moved.provenance = {};
             }
             moved.position = preview.position;
             moved.end = preview.end;
+            moved.source_lane = preview.lane;
             ordinary.push_back(std::move(moved));
         }
     }
@@ -895,31 +953,38 @@ auto relocate_moved_notes(chart_document_t& chart, const note_move_plan_t& plan,
     return sync_linked_sound_events(chart, plan, history.document);
 }
 
-auto stage_bgm_note_move(const document_history_t& history, editor_interaction_state_t& state,
-                         const note_move_plan_t& plan, const pending_note_move_gesture_t& pending)
-    -> std::variant<song_document_t, diagnostic_list_t> {
-    if (history.document.find_bms_program(state.chart))
-        return diagnostic_list_t{error(diagnostic_code_t::unsupported_feature,
-            "Scoped displacement requires an explicit semantic conversion.")};
+auto stage_scoped_note_move(chart_document_t& chart, const note_move_plan_t& plan,
+    document_history_t& history, editor_interaction_state_t& state) -> attempt_t<document_edit_effect_t>;
 
+// A move into BGM accepts lanes left empty and cells whose occupant it displaces, nothing else.
+auto bgm_note_move_conflicts(const note_move_plan_t& plan, const pending_note_move_gesture_t& pending)
+    -> diagnostic_list_t {
     for (const auto& moved : plan.moved) {
         if (moved.conflict == note_move_conflict_t::none ||
             (pending.to_bgm && moved.conflict == note_move_conflict_t::out_of_lane))
             continue;
         if (moved.conflict != note_move_conflict_t::occupied)
-            return diagnostic_list_t{
-                error(diagnostic_code_t::collision, "Note move lies outside chart geometry")};
+            return {error(diagnostic_code_t::collision, "Note move lies outside chart geometry")};
         if (!pending.to_bgm && (!pending.displace_to_bgm || !moved.occupant ||
                                 std::ranges::find(plan.notes, *moved.occupant) != plan.notes.end()))
-            return diagnostic_list_t{
-                error(diagnostic_code_t::collision, "Selected notes would overlap")};
+            return {error(diagnostic_code_t::collision, "Selected notes would overlap")};
     }
-    auto scratch = document_history_t::from(history.document);
+    return {};
+}
+
+auto stage_bgm_note_move(const document_history_t& history, editor_interaction_state_t& state,
+                         const note_move_plan_t& plan, const pending_note_move_gesture_t& pending)
+    -> std::variant<song_document_t, diagnostic_list_t> {
+    if (auto failures = bgm_note_move_conflicts(plan, pending); !failures.empty()) return failures;
     const auto* source = history.read_chart(state.chart);
     const note_to_bgm_policy_t policy{.allow_new_lanes =
                                           source->source_family == format_family_t::bms ||
                                           source->source_family == format_family_t::bmson ||
                                           source->source_family == format_family_t::native_project};
+    if (history.document.find_bms_program(state.chart))
+        return diagnostic_list_t{error(diagnostic_code_t::unsupported_feature,
+            "A BMS chart moves notes into BGM through its owner.")};
+    auto scratch = document_history_t::from(history.document);
     if (!pending.to_bgm) {
         auto converted = move_notes_to_bgm(scratch, state.chart,
                                            plan.occupants, std::nullopt, policy);
@@ -956,13 +1021,13 @@ auto stage_scoped_note_move(chart_document_t& chart, const note_move_plan_t& pla
     for (const auto id : plan.notes) {
         const auto* note = chart.find_note(id);
         if (!note || note->sound_channel_event) return {.diagnostics = {error(diagnostic_code_t::unsupported_feature,
-            "Scoped note movement requires an ordinary authored note.", id)}};
+            "This note is tied to a sliced sound and can't be moved this way.", id)}};
     }
     if (auto failure = relocate_moved_notes(chart, plan, history, state)) return {.diagnostics = {*failure}};
     for (const auto& candidate : plan.bgm_moves) {
         auto* event = chart.find_bgm_event(candidate.note);
         if (!event || event->sound_channel_event) return {.diagnostics = {error(diagnostic_code_t::unsupported_feature,
-            "Scoped BGM movement requires an ordinary authored event.", candidate.note)}};
+            "This BGM event is tied to a sliced sound and can't be moved this way.", candidate.note)}};
         event->position = candidate.position;
         event->end = candidate.end;
         event->source_lane = candidate.lane;
@@ -970,12 +1035,80 @@ auto stage_scoped_note_move(chart_document_t& chart, const note_move_plan_t& pla
     return {.value = document_edit_effect_t{.changed = changed, .command_label = "Move chart objects"}};
 }
 
+auto scoped_move_refusal(const note_move_plan_t& plan, const chart_document_t& chart,
+                         const shift_selection_action_t* bar_line_shift) -> std::optional<std::string_view> {
+    if (plan.staged_bgm_document) return "Can't move this past the last measure of a BMS chart yet.";
+    if (!plan.occupants.empty() || move_conflict_count(plan))
+        return "Something is already in that spot. Move the selection to an empty spot.";
+    if (bar_line_shift && bar_line_shift->rows != 0)
+        return "Bar lines can't move together with notes in a BMS chart. Move them on their own.";
+    if (find_bgm_move_collision(chart, plan)) return "Two BGM events would land on the same row of one BGM column.";
+    return std::nullopt;
+}
+
+// A BMS program converts through its owner, staged by the shared runner without committing:
+// notes dropped on the BGM area become BGM events where they are and then take the drag's rows in
+// their new columns; notes displaced by a drag become BGM first, so the moved notes land on free cells.
+auto stage_scoped_bgm_note_move(editor_edit_context_t& context, const note_move_plan_t& plan,
+                                const pending_note_move_gesture_t& pending)
+    -> std::variant<song_document_t, diagnostic_list_t> {
+    auto& state = context.state;
+    auto prepared = prepare_editor_edit(context, [&](document_command_transaction_t& transaction) -> attempt_t<editor_edit_effect_t> {
+        const auto& converted_ids = pending.to_bgm ? plan.notes : plan.occupants;
+        auto converted = stage_move_notes_to_bgm(transaction, state.chart, converted_ids,
+            pending.to_bgm ? pending.preferred_bgm_lane : std::nullopt, {.allow_new_lanes = true});
+        if (!converted.value || !converted.ok()) return {.diagnostics = std::move(converted.diagnostics)};
+        if (pending.to_bgm) {
+            for (const auto& moved : plan.moved) {
+                auto relocated = stage_bgm_event_move(transaction, {.chart = state.chart, .event = moved.id, .position = moved.position});
+                if (!relocated.value || !relocated.ok()) return {.diagnostics = std::move(relocated.diagnostics)};
+            }
+        } else {
+            auto relocated = transaction.stage_bms_native_objects(state.chart, plan.notes, bms_existing_edit_kind_t::update,
+                [&](chart_document_t& chart) { return stage_scoped_note_move(chart, plan, context.history, state); });
+            if (!relocated.value || !relocated.ok()) return {.diagnostics = std::move(relocated.diagnostics)};
+        }
+        return {.value = editor_edit_effect_t{.label = "Move selected notes to BGM", .has_document_changes = true}};
+    });
+    if (!prepared.value || !prepared.ok()) return std::move(prepared.diagnostics);
+    if (!prepared.value->document) return context.history.document;
+    return std::move(*prepared.value->document);
+}
+
+auto stage_bgm_note_move(editor_edit_context_t& context, const note_move_plan_t& plan,
+                         const pending_note_move_gesture_t& pending)
+    -> std::variant<song_document_t, diagnostic_list_t> {
+    if (!context.history.document.find_bms_program(context.state.chart))
+        return stage_bgm_note_move(context.history, context.state, plan, pending);
+    if (auto failures = bgm_note_move_conflicts(plan, pending); !failures.empty()) return failures;
+    return stage_scoped_bgm_note_move(context, plan, pending);
+}
+
+// One BGM event in a BMS program goes through the owner-aware BGM move, which keeps its
+// WAV value and changes its row and column together.
+auto apply_scoped_single_bgm_move(editor_edit_context_t& context, const note_move_bgm_preview_t& move)
+    -> editor_interaction_result_t {
+    return run_editor_edit(context, [&](document_command_transaction_t& transaction) -> attempt_t<editor_edit_effect_t> {
+        auto staged = stage_bgm_event_move(transaction,
+            {.chart = context.state.chart, .event = move.note, .position = move.position, .source_lane = move.lane});
+        if (!staged.value || !staged.ok()) return {.diagnostics = std::move(staged.diagnostics)};
+        return {.value = editor_edit_effect_t{.label = "Move BGM event", .has_document_changes = staged.value->changed,
+            .cursor = move.position}};
+    }, [&](editor_interaction_state_t& selected) {
+        selected.selected_objects.push_back({editor_selection_object_kind_t::bgm_event, move.note});
+    });
+}
+
+auto is_single_bgm_plan(const note_move_plan_t& plan, const shift_selection_action_t* bar_line_shift) -> bool {
+    return plan.notes.empty() && plan.occupants.empty() && plan.bgm_moves.size() == 1 &&
+           (!bar_line_shift || bar_line_shift->rows == 0);
+}
+
 auto apply_scoped_note_move(editor_edit_context_t& context, const note_move_plan_t& plan,
     const shift_selection_action_t* bar_line_shift) -> editor_interaction_result_t {
-    if (plan.staged_bgm_document || !plan.occupants.empty() || !plan.bgm_moves.empty() || move_conflict_count(plan) ||
-        (bar_line_shift && bar_line_shift->rows != 0))
-        return {.diagnostics = {error(diagnostic_code_t::unsupported_feature,
-            "Scoped moves cannot implicitly convert owners, displace content or change shared geometry.")}};
+    if (is_single_bgm_plan(plan, bar_line_shift)) return apply_scoped_single_bgm_move(context, plan.bgm_moves.front());
+    if (const auto refusal = scoped_move_refusal(plan, context.scope.chart, bar_line_shift))
+        return {.diagnostics = {error(diagnostic_code_t::unsupported_feature, std::string{*refusal})}};
     return run_editor_edit(context, [&](document_command_transaction_t& transaction) -> attempt_t<editor_edit_effect_t> {
         auto objects = plan.notes;
         for (const auto& event : plan.bgm_moves) objects.push_back(event.note);

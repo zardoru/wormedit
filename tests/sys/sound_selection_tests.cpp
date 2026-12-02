@@ -156,6 +156,33 @@ TEST_CASE("same sound command adds uses hover selection then dock without histor
     expect_sound(history.document.revision == revision);
     expect_sound(!undo_document_command(history));
 }
+TEST_CASE("Sounds menu same sound selects every dock-selected sound when the clicked row is one of them",
+          "[sys][select-same-sound]") {
+    auto history = document_history_t::from(sound_song());
+    const std::array snaps{std::uint64_t{4}};
+    const auto setup = editor_interaction_state_t::from(history, chart_id_t{1}, lane_id_t{1},
+                                               {measure_id_t{1}, 0}, snaps, 4, 192);
+    REQUIRE(setup);
+    auto state = *setup.state;
+    wormedit::sys::application_command_state_t application;
+    application.project.sound_selection.sound_selection_chart = chart_id_t{1};
+    application.project.sound_selection.sound_selection_revision = history.document.revision;
+    application.project.sound_selection.sound_selection_dock = {resource_id_t{1}, resource_id_t{3}};
+    const auto& chart = history.document.charts[0];
+    const auto request_for = [&](resource_id_t clicked) {
+        auto request = wormedit::sys::compose_same_sound_request(history.document, chart, state, application,
+            false, editor_area_selection_mode_t::add, std::nullopt, clicked);
+        REQUIRE(std::holds_alternative<select_editor_objects_action_t>(request));
+        return ids(std::get<select_editor_objects_action_t>(request).objects);
+    };
+    // Resource 1 is a file-labelled kick (asset key) and resource 3 the snare: both come along.
+    expect_sound(request_for(resource_id_t{3}) == std::vector<std::uint64_t>{10, 11, 12, 13, 14, 16, 20, 21});
+    // A row outside the dock selection stands for itself.
+    expect_sound(request_for(resource_id_t{2}) == std::vector<std::uint64_t>{10, 11, 12, 13, 14, 20, 21});
+    // A selection from another revision is stale and ignored.
+    application.project.sound_selection.sound_selection_revision = history.document.revision + 1;
+    expect_sound(request_for(resource_id_t{3}) == std::vector<std::uint64_t>{16});
+}
 TEST_CASE("BMSON same sound selection follows three retained channels across notes BGM and cuts",
           "[sys][select-same-sound][bmson]") {
     auto song = sound_song();

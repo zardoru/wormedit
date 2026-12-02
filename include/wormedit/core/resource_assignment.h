@@ -335,6 +335,10 @@ struct move_virtual_bms_bgm_event_action_t {
 [[nodiscard]] auto apply_bgm_event_move(document_history_t& history,
                                         const move_bgm_event_action_t& action)
     -> document_command_result_t;
+// The same move staged into a caller's transaction (a BMS program edit goes through its owner).
+[[nodiscard]] auto stage_bgm_event_move(document_command_transaction_t& transaction,
+                                        const move_bgm_event_action_t& action)
+    -> attempt_t<document_edit_effect_t>;
 
 // Materializes a virtual BMS destination and moves the BGM event in one undo
 // command. Rejections leave both the chart and its authored extent untouched.

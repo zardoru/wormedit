@@ -1001,6 +1001,8 @@ namespace wormedit::ui {
 struct compose_keysound_advance_row_view_t {
     wormedit::resource_id_t resource_id{};
     bool missing{};
+    // The section the sound is listed under (0 = Ungrouped), collapsed or not.
+    wormedit::sound_group_id_t group_id{};
     auto operator==(const compose_keysound_advance_row_view_t&) const -> bool = default;
 };
 } // namespace wormedit::ui

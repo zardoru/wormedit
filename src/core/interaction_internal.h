@@ -868,13 +868,16 @@ auto translated_object_position(const measure_index_t& index, local_position_t p
 
 auto append_selected_bgm_moves(const chart_document_t& chart, const measure_index_t& index,
                                std::span<const object_id_t> ids, local_position_t origin,
-                               note_move_plan_t& plan) -> diagnostic_list_t;
+                               note_move_plan_t& plan, std::ptrdiff_t column_shift = 0) -> diagnostic_list_t;
 
+// bgm_lane is the BGM column under the pointer; a BGM reference slides the selected BGM events
+// by its column offset.
 auto plan_selected_object_move(const chart_document_t& chart, const measure_index_t& index,
                                const editor_interaction_state_t& state,
                                std::vector<object_id_t> notes, object_id_t reference,
-                               local_position_t position, lane_id_t lane, std::uint64_t snap,
-                               bool exact) -> std::variant<note_move_plan_t, diagnostic_list_t>;
+                               local_position_t position, lane_id_t lane, snap_grid_t snap,
+                               bool exact, std::optional<object_id_t> bgm_lane = std::nullopt)
+    -> std::variant<note_move_plan_t, diagnostic_list_t>;
 
 auto stage_single_bgm_move(document_history_t& scratch, chart_id_t chart, const bgm_event_t& source,
                            local_position_t position, object_id_t lane,
@@ -896,6 +899,11 @@ auto plan_move_gesture(const editor_edit_context_t& context,
 
 auto relocate_selected_bgm(song_document_t& proposed, chart_id_t chart_id,
                            const note_move_plan_t& plan) -> diagnostic_list_t;
+
+// A group move keeps each BGM event in its column; this names the first event that would
+// land on a row another BGM event holds in the same column.
+auto find_bgm_move_collision(const chart_document_t& chart, const note_move_plan_t& plan)
+    -> std::optional<object_id_t>;
 
 auto move_previews(const note_move_plan_t& plan) -> std::vector<note_move_preview_t>;
 
@@ -960,6 +968,10 @@ auto relocate_moved_notes(chart_document_t& chart, const note_move_plan_t& plan,
     -> std::optional<diagnostic_t>;
 auto stage_bgm_note_move(const document_history_t& history, editor_interaction_state_t& state,
                          const note_move_plan_t& plan, const pending_note_move_gesture_t& pending)
+    -> std::variant<song_document_t, diagnostic_list_t>;
+// The same, routing a BMS program through its owner with the shared staging runner.
+auto stage_bgm_note_move(editor_edit_context_t& context, const note_move_plan_t& plan,
+                         const pending_note_move_gesture_t& pending)
     -> std::variant<song_document_t, diagnostic_list_t>;
 void prepare_rejected_bgm_preview(const chart_document_t& chart, const note_move_plan_t& plan,
                                   pending_note_move_gesture_t& pending);

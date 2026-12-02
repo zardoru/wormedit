@@ -35,6 +35,7 @@
 #endif
 #include <wormedit/core/keyed_cache.h>
 #include "ui/frontend.h"
+#include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/chrome/text_input.h"
 #include "ui/nuklear/render/image_quad.h"
 #include "ui/nuklear/render/sdl_region_scope.h"
@@ -1089,9 +1090,21 @@ NK_API void nk_sdl_font_stash_end(struct nk_context* ctx) {
 }
 #endif
 
+// Where each press began, for chrome::widget_is_clicked.
+static void record_button_press(const SDL_Event& event) {
+    if (!event.button.down) return;
+    switch (event.button.button) {
+    case SDL_BUTTON_LEFT: wormedit::ui::chrome::record_pointer_press(NK_BUTTON_LEFT); break;
+    case SDL_BUTTON_MIDDLE: wormedit::ui::chrome::record_pointer_press(NK_BUTTON_MIDDLE); break;
+    case SDL_BUTTON_RIGHT: wormedit::ui::chrome::record_pointer_press(NK_BUTTON_RIGHT); break;
+    default: break;
+    }
+}
+
 static int handle_sdl_mouse_button(nk_context* ctx, const SDL_Event& event) {
     const int x = event.button.x, y = event.button.y;
     const int down = event.button.down;
+    record_button_press(event);
     switch (event.button.button) {
     case SDL_BUTTON_LEFT:
         if (event.button.clicks > 1)

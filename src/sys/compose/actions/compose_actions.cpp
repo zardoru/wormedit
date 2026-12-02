@@ -2003,15 +2003,23 @@ auto merge_layers_compose_action_t::perform(compose_action_context_t& context) c
     const auto& request = context.action.compose.layer;
     // Selected rows that were deleted meanwhile just drop out of the merge.
     // They are kept in chart order, so the default destination is the first selected layer there.
+    // A hash set keeps this linear even when the range covers the whole 100k-layer catalog.
+    std::unordered_set<std::uint64_t> requested;
+    requested.reserve(request.merge_ids.size());
+    for (const auto id : request.merge_ids) requested.insert(id.value);
     std::vector<layer_id_t> layers;
+    std::unordered_set<std::uint64_t> present;
     if (chart)
         for (const auto& layer : chart->semantic_layers)
-            if (std::ranges::contains(request.merge_ids, layer.id)) layers.push_back(layer.id);
+            if (requested.contains(layer.id.value)) {
+                layers.push_back(layer.id);
+                present.insert(layer.id.value);
+            }
     if (layers.size() < 2)
         return compose_action_outcome_t::blocked("Select at least two layers to merge.",
                                                  notification_source_t::edit);
     auto destination = request.merge_destination;
-    if (!std::ranges::contains(layers, destination)) destination = layers.front();
+    if (!present.contains(destination.value)) destination = layers.front();
     auto applied = apply_semantic_layer_edit(
         context.environment.document.history,
         wormedit::merge_semantic_layers_action_t{.chart = context.state.chart, .layers = layers,
@@ -2026,7 +2034,7 @@ auto merge_layers_compose_action_t::perform(compose_action_context_t& context) c
                                                     compose_feedback_delivery_t::message);
     auto& state = context.environment.editor.commands.project.semantic_layer;
     const auto merged_away = [&](layer_id_t id) {
-        return id != destination && std::ranges::contains(layers, id);
+        return id != destination && present.contains(id.value);
     };
     if (state.semantic_layer_target && merged_away(*state.semantic_layer_target))
         state.semantic_layer_target = destination;

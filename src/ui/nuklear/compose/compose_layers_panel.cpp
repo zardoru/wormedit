@@ -89,7 +89,7 @@ auto selected_layer_count(const LayersPanel& panel) -> std::size_t {
 
 auto layer_is_multi_selected(const LayersPanel& panel, std::uint64_t id) -> bool {
     const auto& picked = panel.state->layer_editor.multi_selected_layers;
-    return id != 0 && std::ranges::find(picked, id) != picked.end();
+    return id != 0 && std::ranges::binary_search(picked, id);
 }
 
 // Merging is offered on a row that is part of a pick of two or more layers.
@@ -439,9 +439,10 @@ void pick_layer_row(const LayersPanel& panel, const wormedit::ui::compose_semant
     auto& editor = panel.state->layer_editor;
     const auto id = layer.layer_id.value;
     if (toggle) {
-        const auto found = std::ranges::find(editor.multi_selected_layers, id);
-        if (found == editor.multi_selected_layers.end()) editor.multi_selected_layers.push_back(id);
-        else editor.multi_selected_layers.erase(found);
+        auto& picked = editor.multi_selected_layers;
+        const auto found = std::ranges::lower_bound(picked, id);
+        if (found == picked.end() || *found != id) picked.insert(found, id);
+        else picked.erase(found);
         editor.multi_selection_anchor = id;
         return;
     }
@@ -463,6 +464,7 @@ void pick_layer_row(const LayersPanel& panel, const wormedit::ui::compose_semant
     const auto [first, last] = std::minmax(anchor, clicked);
     editor.multi_selected_layers.clear();
     for (auto row = first; row <= last; ++row) editor.multi_selected_layers.push_back(row->layer_id.value);
+    std::ranges::sort(editor.multi_selected_layers);
 }
 
 void render_row_name(const LayersPanel& panel, const wormedit::ui::compose_semantic_layer_view_t& layer,
@@ -716,6 +718,7 @@ void sync_pending_range(const LayersPanel& panel) {
     }
     editor.multi_selected_layers.clear();
     for (const auto id : view.semantic_layer_range_ids) editor.multi_selected_layers.push_back(id.value);
+    std::ranges::sort(editor.multi_selected_layers);
     if (editor.multi_selected_layers.empty()) editor.multi_selected_layers = {editor.pending_range_target};
     editor.pending_range_anchor = editor.pending_range_target = 0;
 }

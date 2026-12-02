@@ -634,7 +634,8 @@ struct worm_ui_nuklear_compose_state_t {
         std::uint64_t layers_panel_chart_id{};
         std::uint64_t layers_panel_project_id{};
         // Rows picked with Ctrl/Cmd or Shift, by stable layer ID so the picks survive scrolling
-        // the windowed list. Chart-scoped UI state; the paint target stays separate.
+        // the windowed list. Kept sorted so a row check is a binary search even for a 100k-layer
+        // range. Chart-scoped UI state; the paint target stays separate.
         std::vector<std::uint64_t> multi_selected_layers;
         std::uint64_t multi_selection_anchor{};
         // A Shift-click whose anchor or end is outside the loaded rows; sys resolves it against

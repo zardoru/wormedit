@@ -231,12 +231,24 @@ function installWormeditBrowserFiles(module, report) {
       complete([path]);
     } catch (error) { report(String(error), 'failed'); }
   });
-  document.getElementById('download-workspace').addEventListener('click', () => {
+  function downloadWorkspace() {
     try { downloadTree([['/outputs', 'outputs/'], ['/imports', 'imports/']], 'wormedit-workspace.zip'); }
     catch (error) { report(String(error), 'failed'); }
-  });
+  }
+  // The one-time "this workspace is temporary" notice is remembered per browser. Storage can be
+  // blocked (private windows, site settings), in which case the notice simply shows every time.
+  const noticeKey = 'wormedit.browserWorkspaceNotice';
+  function noticeDismissed() {
+    try { return localStorage.getItem(noticeKey) === '1'; } catch { return false; }
+  }
+  function dismissNotice() {
+    try { localStorage.setItem(noticeKey, '1'); } catch { /* shown again next time */ }
+  }
   function revealLink(id) {
     const link = document.getElementById(id);
+    const bar = document.getElementById('browser-status-bar');
+    bar.hidden = false;
+    document.getElementById('browser-status').hidden = document.getElementById('browser-status').dataset.state === 'ready';
     link.hidden = false;
     link.focus();
     return link;
@@ -249,6 +261,6 @@ function installWormeditBrowserFiles(module, report) {
 
   module.browserFiles = {
     showDialog, downloadProject, showManual: () => revealLink('browser-manual'),
-    showNativeDownloads, stageFiles,
+    showNativeDownloads, stageFiles, downloadWorkspace, noticeDismissed, dismissNotice,
   };
 }

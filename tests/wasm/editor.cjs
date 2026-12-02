@@ -205,7 +205,7 @@ async function main() {
     assert.ok(exported.files[path.posix.join(path.posix.dirname(exportedChart), exportedAudio)]);
     console.log('PASS: native export target creation, actual osu!mania chart export with media');
     const workspaceDownload = page.waitForEvent('download');
-    await page.locator('#download-workspace').click();
+    await page.evaluate(() => window.wormedit.browserFiles.downloadWorkspace());
     const workspace = await workspaceDownload;
     assert.equal(await workspace.failure(), null);
     const workspaceFiles = unzipSync(await fs.readFile(await workspace.path()));

@@ -116,26 +116,29 @@ function installEditorInput(module) {
   window.addEventListener('keydown', event => { if (event.key === 'Control') controlKeys.add(event.code); }, true);
   window.addEventListener('keyup', event => { if (event.key === 'Control') controlKeys.delete(event.code); }, true);
   window.addEventListener('blur', () => controlKeys.clear());
-  // SDL reports DOM pixel deltas as pixels / 100, so a 110 px trackpad event and a 125 px mouse notch
-  // look alike to the editor. The browser can tell: notches report a legacy wheelDelta in multiples
-  // of 120 (or a line/page delta mode); trackpads do not. Firefox has no wheelDelta, so it stays unknown.
-  const wheelHint = (kind => module.ccall('wormedit_browser_wheel_hint', null, ['number'], [kind]));
+  // Every other wheel event is converted here, exactly as SDL's Emscripten handler would (pixels / 100,
+  // lines / 3, pages * 80, y inverted), and injected with a classification SDL cannot derive: the
+  // editor must tell a 110 px trackpad event from a 125 px mouse notch. Notches report a legacy
+  // wheelDelta in multiples of 120 (or a line/page delta mode); trackpads do not. Firefox has no
+  // wheelDelta, so there the class stays unknown. The class rides with its own event.
+  const wheel = (x, y, kind) => module.ccall('wormedit_browser_wheel', null, ['number', 'number', 'number'], [x, y, kind]);
   canvas.addEventListener('wheel', event => {
-    if (event.ctrlKey) return;
-    if (event.deltaMode !== 0) return wheelHint(2);
-    const legacy = event.wheelDeltaY || event.wheelDeltaX;
-    wheelHint(typeof legacy === 'number' && legacy !== 0 ? (legacy % 120 === 0 ? 2 : 1) : 0);
-  }, {capture: true, passive: true});
-  canvas.addEventListener('wheel', event => {
-    if (!event.ctrlKey) return;
     event.preventDefault();
-    if (controlKeys.size) return; // a real Ctrl+wheel reaches SDL as a wheel with the Ctrl modifier
+    if (event.ctrlKey && !controlKeys.size) {
+      event.stopImmediatePropagation();
+      // deltaY is negative when fingers spread; line/page modes only occur with real wheels.
+      const pixels = event.deltaMode === 0 ? event.deltaY : event.deltaY * 16;
+      pinchBy(Math.exp(-pixels * 0.01));
+      clearTimeout(pinchTimer);
+      pinchTimer = setTimeout(pinchEnd, 140);
+      return;
+    }
     event.stopImmediatePropagation();
-    // deltaY is negative when fingers spread; line/page modes only occur with real wheels.
-    const pixels = event.deltaMode === 0 ? event.deltaY : event.deltaY * 16;
-    pinchBy(Math.exp(-pixels * 0.01));
-    clearTimeout(pinchTimer);
-    pinchTimer = setTimeout(pinchEnd, 140);
+    const scale = event.deltaMode === 0 ? 1 / 100 : event.deltaMode === 1 ? 1 / 3 : 80;
+    const legacy = event.wheelDeltaY || event.wheelDeltaX;
+    const kind = event.deltaMode !== 0 ? 2
+      : typeof legacy === 'number' && legacy !== 0 ? (legacy % 120 === 0 ? 2 : 1) : 0;
+    wheel(event.deltaX * scale, -event.deltaY * scale, kind);
   }, {capture: true, passive: false});
   // Safari reports pinch as cumulative gesture scale instead of wheel events.
   canvas.addEventListener('gesturestart', event => { event.preventDefault(); gestureScale = 1; pinchBy(1); });

@@ -688,12 +688,10 @@ static void queue_compose_wheel_event(const SDL_MouseWheelEvent* event) {
         constexpr std::uint64_t smooth_gesture_hold_ms = 250;
         static std::uint64_t smooth_until_ms{};
         const auto now_ms = SDL_GetTicks();
-#ifdef __EMSCRIPTEN__
-        // The page knows whether this came from a trackpad or a notched wheel; it wins over magnitude.
-        const auto hint = wormedit::platform::browser_wheel_hint();
-#else
-        const auto hint = 0;
-#endif
+        // The page knows whether this came from a trackpad or a notched wheel and says so in `which`;
+        // that wins over magnitude.
+        const auto hint = event->which == wormedit::platform::browser_wheel_trackpad ? 1
+                        : event->which == wormedit::platform::browser_wheel_notch ? 2 : 0;
         if (hint == 1 || (hint == 0 && (!coarse || now_ms < smooth_until_ms))) {
             coarse = false;
             smooth_until_ms = now_ms + smooth_gesture_hold_ms;

@@ -5,10 +5,14 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_video.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_version.h>
 #include <atomic>
 #include <charconv>
+#include <cmath>
 #include <emscripten.h>
 #include <map>
 #include <mutex>
@@ -133,12 +137,26 @@ extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_reset_keyboard() {
     SDL_RunOnMainThread([](void*) { SDL_ResetKeyboard(); }, nullptr, false);
 }
 
-namespace {
-std::atomic<int> wheel_hint{0};
-} // namespace
-
-extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_wheel_hint(int hint) {
-    wheel_hint.store(hint, std::memory_order_relaxed);
+// A wheel event the page has already converted to SDL units (its Emscripten handler is bypassed
+// so the classification can ride in `which`). kind: 0 unknown, 1 trackpad, 2 notch.
+extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_wheel(float x, float y, int kind) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_WHEEL;
+    event.wheel.timestamp = SDL_GetTicksNS();
+    const auto windows = SDL_GetWindows(nullptr);
+    if (windows) {
+        event.wheel.windowID = windows[0] ? SDL_GetWindowID(windows[0]) : 0;
+        SDL_free(windows);
+    }
+    event.wheel.which = kind == 1 ? wormedit::platform::browser_wheel_trackpad
+                      : kind == 2 ? wormedit::platform::browser_wheel_notch : 0;
+    event.wheel.x = x;
+    event.wheel.y = y;
+    event.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
+    SDL_GetMouseState(&event.wheel.mouse_x, &event.wheel.mouse_y);
+    event.wheel.integer_x = static_cast<Sint32>(std::lround(x));
+    event.wheel.integer_y = static_cast<Sint32>(std::lround(y));
+    SDL_PushEvent(&event);
 }
 
 // Browsers deliver a trackpad pinch as ctrl+wheel (or Safari's gesture events), never as SDL
@@ -193,10 +211,6 @@ auto browser_workspace_notice_dismissed() -> bool {
 
 void dismiss_browser_workspace_notice() {
     MAIN_THREAD_ASYNC_EM_ASM({ Module.browserFiles.dismissNotice(); });
-}
-
-auto browser_wheel_hint() -> int {
-    return wheel_hint.load(std::memory_order_relaxed);
 }
 
 void service_browser_assets(document_history_t& history, const std::filesystem::path& asset_base,

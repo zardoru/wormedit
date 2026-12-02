@@ -360,11 +360,16 @@ void render_layer_editors(const LayersPanel& panel) {
 
 auto filter_active(const LayersPanel& panel) -> bool { return !panel.view->semantic_layer_filter.empty(); }
 
+// The edit accepts at most the chart-object cap; preview and commit both use the view's limit.
+auto threshold_in_range(const LayersPanel& panel, std::size_t threshold) -> bool {
+    return threshold != 0 && threshold <= panel.view->semantic_layer_unlink_threshold_limit;
+}
+
 auto parsed_threshold(const LayersPanel& panel) -> std::size_t {
     const std::string_view text{panel.state->layer_editor.unlink_threshold_text.data()};
     std::size_t value{};
     for (const char digit : text) {
-        if (digit < '0' || digit > '9' || value > 100'000'000) return 0;
+        if (digit < '0' || digit > '9') return 0;
         value = value * 10 + static_cast<std::size_t>(digit - '0');
     }
     return value;
@@ -426,8 +431,9 @@ void render_header(const LayersPanel& panel) {
     render_filter_row(panel);
 }
 
-// Ctrl/Cmd toggles one layer; Shift picks every row between the anchor and this one when both are
-// in the loaded window (otherwise just this one). Neither moves the paint target.
+// Ctrl/Cmd toggles one layer; Shift picks every row between the anchor and this one. Rows inside
+// the loaded window resolve here; an end that has scrolled out is resolved by sys against the full
+// filtered list (see sync_pending_range). Neither moves the paint target.
 void pick_layer_row(const LayersPanel& panel, const wormedit::ui::compose_semantic_layer_view_t& layer,
                     bool toggle) {
     auto& editor = panel.state->layer_editor;
@@ -442,12 +448,18 @@ void pick_layer_row(const LayersPanel& panel, const wormedit::ui::compose_semant
     const auto& rows = panel.view->semantic_layers;
     const auto anchor = std::ranges::find(rows, editor.multi_selection_anchor,
                                           [](const auto& row) { return row.layer_id.value; });
-    if (anchor == rows.end() || editor.multi_selection_anchor == 0) {
+    if (editor.multi_selection_anchor == 0) {
         editor.multi_selected_layers = {id};
         editor.multi_selection_anchor = id;
         return;
     }
     const auto clicked = std::ranges::find(rows, id, [](const auto& row) { return row.layer_id.value; });
+    if (anchor == rows.end() || clicked == rows.end()) {
+        editor.pending_range_anchor = editor.multi_selection_anchor;
+        editor.pending_range_target = id;
+        return;
+    }
+    editor.pending_range_anchor = editor.pending_range_target = 0;
     const auto [first, last] = std::minmax(anchor, clicked);
     editor.multi_selected_layers.clear();
     for (auto row = first; row <= last; ++row) editor.multi_selected_layers.push_back(row->layer_id.value);
@@ -620,7 +632,10 @@ auto unlink_preview_text(const LayersPanel& panel, bool previewed) -> UnlinkPrev
     UnlinkPreviewText text;
     const auto& view = *panel.view;
     if (!previewed) {
-        std::snprintf(text.summary, sizeof(text.summary), "Enter a threshold of 1 or more.");
+        const auto limit = panel.view->semantic_layer_unlink_threshold_limit;
+        if (parsed_threshold(panel) > limit)
+            std::snprintf(text.summary, sizeof(text.summary), "Enter a threshold of at most %zu.", limit);
+        else std::snprintf(text.summary, sizeof(text.summary), "Enter a threshold of 1 or more.");
         return text;
     }
     std::snprintf(text.summary, sizeof(text.summary), "%zu layer(s), %zu element(s) will be unlinked.",
@@ -663,7 +678,8 @@ void render_unlink_dialog(const LayersPanel& panel) {
         return;
     }
     const auto threshold = parsed_threshold(panel);
-    const auto previewed = threshold != 0 && panel.view->semantic_layer_unlink_threshold == threshold;
+    const auto previewed = threshold != 0 && threshold_in_range(panel, threshold) &&
+                           panel.view->semantic_layer_unlink_threshold == threshold;
     const bool confirmed = wormedit::ui::chrome::dialog_begin(editor.layer_action_dialog, panel.context,
         "Unlink small layers", "Unlink small layers", {.enter_confirms = false}) &&
         render_unlink_dialog_body(panel, previewed);
@@ -676,10 +692,30 @@ void render_unlink_dialog(const LayersPanel& panel) {
 
 // The preview needs the threshold in sys state; send it whenever it differs, and 0 once closed.
 void sync_unlink_threshold(const LayersPanel& panel) {
-    const auto desired = panel.state->layer_editor.unlink_dialog_open ? parsed_threshold(panel) : 0;
+    const auto parsed = panel.state->layer_editor.unlink_dialog_open ? parsed_threshold(panel) : 0;
+    const auto desired = threshold_in_range(panel, parsed) ? parsed : 0;
     if (desired != panel.view->semantic_layer_unlink_threshold && panel.view->scene_available &&
         raise(panel, WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_UNLINK_THRESHOLD))
         panel.compose->layer.minimum_elements = desired;
+}
+
+// Applies a Shift-click range that reached past the loaded rows once sys has answered it.
+void sync_pending_range(const LayersPanel& panel) {
+    auto& editor = panel.state->layer_editor;
+    if (editor.pending_range_anchor == 0 || !panel.view->scene_available) return;
+    const auto& view = *panel.view;
+    if (view.semantic_layer_range_anchor.value != editor.pending_range_anchor ||
+        view.semantic_layer_range_target.value != editor.pending_range_target) {
+        if (raise(panel, WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER_RANGE)) {
+            panel.compose->layer.range_anchor = wormedit::layer_id_t{editor.pending_range_anchor};
+            panel.compose->layer.range_target = wormedit::layer_id_t{editor.pending_range_target};
+        }
+        return;
+    }
+    editor.multi_selected_layers.clear();
+    for (const auto id : view.semantic_layer_range_ids) editor.multi_selected_layers.push_back(id.value);
+    if (editor.multi_selected_layers.empty()) editor.multi_selected_layers = {editor.pending_range_target};
+    editor.pending_range_anchor = editor.pending_range_target = 0;
 }
 
 void reveal_added_layer(const LayersPanel& panel) {
@@ -713,6 +749,7 @@ void worm_ui_nuklear_render_compose_layers(struct nk_context* context,
         state->layer_editor.layers_panel_chart_id = view->chart_id.value;
         state->layer_editor.multi_selected_layers.clear();
         state->layer_editor.multi_selection_anchor = 0;
+        state->layer_editor.pending_range_anchor = state->layer_editor.pending_range_target = 0;
         state->layer_editor.layers_filter_text.fill('\0');
         state->layer_editor.delete_notes_confirmation_visible = false;
         state->layer_editor.unlink_dialog_open = false;
@@ -748,4 +785,5 @@ void worm_ui_nuklear_render_compose_layer_dialogs(struct nk_context* context,
     render_delete_notes_dialog(panel);
     render_unlink_dialog(panel);
     sync_unlink_threshold(panel);
+    sync_pending_range(panel);
 }

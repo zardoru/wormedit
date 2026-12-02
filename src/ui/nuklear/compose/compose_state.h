@@ -637,6 +637,10 @@ struct worm_ui_nuklear_compose_state_t {
         // the windowed list. Chart-scoped UI state; the paint target stays separate.
         std::vector<std::uint64_t> multi_selected_layers;
         std::uint64_t multi_selection_anchor{};
+        // A Shift-click whose anchor or end is outside the loaded rows; sys resolves it against
+        // the whole filtered list and the answer is applied when it comes back through the view.
+        std::uint64_t pending_range_anchor{};
+        std::uint64_t pending_range_target{};
         // Name filter text; the sys state echoes it back through the view.
         std::array<char, 256> layers_filter_text{};
         // "Delete notes in layer" confirmation for the captured menu layer.

@@ -842,9 +842,10 @@ void populate_unlink_preview(frontend_workspace_view_t& flattened, const wormedi
     auto& view = flattened.view.compose;
     const auto threshold = app.project.semantic_layer.semantic_layer_unlink_threshold;
     view.semantic_layer_unlink_threshold = threshold;
+    view.semantic_layer_unlink_threshold_limit = wormedit::semantic_layer_edit_limits_t{}.maximum_chart_objects;
     view.semantic_layer_unlink_layer_count = view.semantic_layer_unlink_element_count =
         view.semantic_layer_unlink_locked_skipped = 0;
-    if (threshold == 0) return;
+    if (threshold == 0 || threshold > view.semantic_layer_unlink_threshold_limit) return;
     const auto key = std::tuple{&chart, chart.id, revision, flattened.query_session_generation, threshold};
     const auto& small = flattened.unlink_preview_cache.get_or_build(key, [&] {
         return wormedit::small_semantic_layers_t::from(chart, threshold);
@@ -867,6 +868,9 @@ bool populate_semantic_layer_palette(
         application_state.project.semantic_layer.semantic_layer_first_row = 0;
         application_state.project.semantic_layer.semantic_layer_name_filter.clear();
         application_state.project.semantic_layer.semantic_layer_unlink_threshold = 0;
+        application_state.project.semantic_layer.semantic_layer_range_anchor = {};
+        application_state.project.semantic_layer.semantic_layer_range_target = {};
+        application_state.project.semantic_layer.semantic_layer_range_ids.clear();
     }
     view.semantic_layer_assist_available = application_state.metronome_settings().available &&
                                            static_cast<bool>(application_state.services.transport_set_layer_assist);
@@ -894,6 +898,9 @@ bool populate_semantic_layer_palette(
     view.semantic_layer_total_count = palette->total_count;
     view.semantic_layer_catalog_count = palette->catalog_count;
     view.semantic_layer_filter = application_state.project.semantic_layer.semantic_layer_name_filter;
+    view.semantic_layer_range_anchor = application_state.project.semantic_layer.semantic_layer_range_anchor;
+    view.semantic_layer_range_target = application_state.project.semantic_layer.semantic_layer_range_target;
+    view.semantic_layer_range_ids = application_state.project.semantic_layer.semantic_layer_range_ids;
     populate_unlink_preview(flattened, chart, history.document.revision, application_state);
     const auto target = std::ranges::find(chart.semantic_layers,
         application_state.project.semantic_layer.semantic_layer_target.value_or(wormedit::layer_id_t{}),

@@ -1206,3 +1206,41 @@ TEST_CASE("layer name filter windows match case-insensitively in filtered coordi
     CHECK(matched("e", 99, 2).first_row == 1);  // clamped inside the matches
     CHECK_FALSE(semantic_layer_palette_window_t::from(chart, 0, 0, "e"));
 }
+
+TEST_CASE("deleting a layer's notes rejects an interaction state on another chart",
+          "[unit][core][semantic-layer-editor][members]") {
+    auto history = document_history_t::from(bulk_layers_song());
+    auto state = bulk_state(history);
+    state.chart = chart_id_t{3};
+    const auto before = bulk_note_ids(history);
+    const auto result = delete_semantic_layer_members(history, state,
+        {.chart = chart_id_t{2}, .layer = layer_id_t{8}});
+    CHECK_FALSE(result.accepted);
+    CHECK_FALSE(result.document_changed);
+    CHECK(history.undo.empty());
+    CHECK(bulk_note_ids(history) == before);
+    CHECK(history.document.charts.front().measures.front().bgm_events.size() == 2);
+}
+
+TEST_CASE("filtered layer ranges follow chart order across the whole filtered list",
+          "[unit][core][semantic-layer-editor][filter]") {
+    auto song = bulk_layers_song();
+    auto& layers = song.charts.front().semantic_layers;
+    layers[0].name = "Vocal lead";
+    layers[1].name = "DRUMS kick";
+    layers[2].name = "Pad";
+    layers[3].name = "Lead 2";
+    const auto& chart = song.charts.front();
+    const auto ids = [&](std::string_view filter, std::uint64_t a, std::uint64_t b) {
+        std::vector<std::uint64_t> result;
+        for (const auto id : semantic_layer_filtered_range(chart, filter, layer_id_t{a}, layer_id_t{b}))
+            result.push_back(id.value);
+        return result;
+    };
+    CHECK(ids("", 7, 10) == std::vector<std::uint64_t>{7, 8, 9, 10});
+    CHECK(ids("", 10, 8) == std::vector<std::uint64_t>{8, 9, 10});  // either order
+    CHECK(ids("", 9, 9) == std::vector<std::uint64_t>{9});
+    CHECK(ids("lead", 7, 10) == std::vector<std::uint64_t>{7, 10});  // skips rows the filter hides
+    CHECK(ids("lead", 7, 8).empty());                                 // an end outside the filter
+    CHECK(ids("", 7, 99).empty());                                    // an unknown layer
+}

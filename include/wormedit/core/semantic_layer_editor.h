@@ -188,6 +188,12 @@ using semantic_layer_edit_action_t =
                                              semantic_layer_edit_limits_t limits = {})
     -> document_command_result_t;
 
+// Every layer between two layers (inclusive, chart order) among those whose name contains
+// name_filter. Empty when either layer is missing or filtered out. Same matching and cap as the
+// filtered window; this is what Shift-click ranges resolve against, off-window ends included.
+[[nodiscard]] auto semantic_layer_filtered_range(const chart_document_t& chart, std::string_view name_filter,
+                                                 layer_id_t first, layer_id_t second) -> std::vector<layer_id_t>;
+
 struct delete_semantic_layer_members_action_t {
     chart_id_t chart;
     layer_id_t layer;

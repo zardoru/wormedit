@@ -87,6 +87,9 @@ struct compose_layer_request_t {
     // MERGE_SEMANTIC_LAYERS: the selected layers (stable IDs) and the one that survives.
     std::vector<wormedit::layer_id_t> merge_ids;
     wormedit::layer_id_t merge_destination;
+    // SELECT_SEMANTIC_LAYER_RANGE: Shift-click ends, resolved against the full filtered list.
+    wormedit::layer_id_t range_anchor;
+    wormedit::layer_id_t range_target;
 };
 /* Bookmarks, sections, export cuts, note labels and marker text. */
 struct compose_marker_request_t {

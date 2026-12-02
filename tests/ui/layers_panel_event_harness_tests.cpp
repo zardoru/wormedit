@@ -6,6 +6,7 @@
 #include <array>
 #include <source_location>
 #include <string>
+#include <string_view>
 
 using namespace wormedit;
 using namespace wormedit::test;
@@ -36,6 +37,7 @@ struct layers_fixture_t {
         auto& view = harness.view().compose;
         view.semantic_layers.assign(layers.begin(), layers.end());
         view.semantic_layer_total_count = view.semantic_layer_catalog_count = layers.size();
+        view.semantic_layer_unlink_threshold_limit = 1'000'000;
         (void)harness.frame();
     }
 
@@ -271,4 +273,44 @@ TEST_CASE("Typing in the layer filter field keeps Compose shortcuts out",
     // The key still reaches the shortcut list, flagged so the dispatcher ignores it.
     check_layers(frame.get().input.shortcuts.text_entry_active);
     check_layers(std::string_view{f.state().layer_editor.layers_filter_text.data()} == "k");
+}
+
+TEST_CASE("Shift-click resolves a range whose anchor has scrolled out of the loaded rows",
+          "[frontend-state][event-harness][layers-panel]") {
+    layers_fixture_t f;
+    // Layer 4 was picked earlier and is no longer among the loaded rows.
+    f.state().layer_editor.multi_selected_layers = {4};
+    f.state().layer_editor.multi_selection_anchor = 4;
+    (void)f.click("Beta", SDL_KMOD_SHIFT);
+    const auto requested = f.harness.frame();
+    check_layers(requested.get().compose.kind == WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER_RANGE);
+    check_layers(requested.get().compose.layer.range_anchor == layer_id_t{4});
+    check_layers(requested.get().compose.layer.range_target == layer_id_t{9});
+    // The old pick stays until the answer arrives.
+    check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{4});
+    f.view().semantic_layer_range_anchor = layer_id_t{4};
+    f.view().semantic_layer_range_target = layer_id_t{9};
+    f.view().semantic_layer_range_ids = {layer_id_t{4}, layer_id_t{5}, layer_id_t{7}, layer_id_t{9}};
+    (void)f.harness.frame();
+    check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{4, 5, 7, 9});
+    check_layers(f.state().layer_editor.pending_range_anchor == 0);
+}
+
+TEST_CASE("Unlink small layers refuses a threshold above the object cap in preview and commit",
+          "[frontend-state][event-harness][layers-panel]") {
+    layers_fixture_t f;
+    (void)f.click("Unlink…");
+    auto& text = f.state().layer_editor.unlink_threshold_text;
+    text.fill('\0');
+    std::string_view{"1000001"}.copy(text.data(), 7);
+    // Even a stale preview for that value must not enable the button.
+    f.view().semantic_layer_unlink_threshold = 1'000'001;
+    f.view().semantic_layer_unlink_layer_count = 1;
+    for (const auto& frame : f.harness.run_script(std::array<event_step_t, 2>{}))
+        check_layers(frame.get().compose.kind != WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_UNLINK_THRESHOLD ||
+                     frame.get().compose.layer.minimum_elements != 1'000'001);
+    check_layers(f.harness.drawn_text().find("at most 1000000") != std::string::npos);
+    for (const auto& frame : f.click("Unlink"))
+        check_layers(frame.get().compose.kind != WORM_UI_COMPOSE_ACTION_UNLINK_SMALL_SEMANTIC_LAYERS);
+    check_layers(f.state().layer_editor.unlink_dialog_open);
 }

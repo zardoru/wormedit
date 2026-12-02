@@ -1038,6 +1038,26 @@ auto semantic_layer_palette_window_t::from(const chart_document_t& chart, std::s
     return result;
 }
 
+auto semantic_layer_filtered_range(const chart_document_t& chart, std::string_view name_filter,
+                                   layer_id_t first, layer_id_t second) -> std::vector<layer_id_t> {
+    const auto needle = capped_filter(name_filter);
+    std::vector<layer_id_t> matches;
+    std::optional<std::size_t> from, to;
+    for (const auto& layer : chart.semantic_layers) {
+        if (!needle.empty() && !name_contains(layer.name, needle)) continue;
+        if (layer.id == first || layer.id == second) {
+            if (!from) from = matches.size();
+            else to = matches.size();
+        }
+        matches.push_back(layer.id);
+    }
+    if (!from) return {};
+    if (first == second) to = from;
+    if (!to) return {};
+    return {matches.begin() + static_cast<std::ptrdiff_t>(*from),
+            matches.begin() + static_cast<std::ptrdiff_t>(*to) + 1};
+}
+
 auto semantic_layer_members_t::from(const chart_document_t& chart, layer_id_t layer)
     -> semantic_layer_members_t {
     semantic_layer_members_t members;
@@ -1124,6 +1144,11 @@ auto delete_semantic_layer_members(document_history_t& history, editor_interacti
     if (!action.chart || chart == nullptr)
         return layer_members_rejection(diagnostic_code_t::invalid_id,
                                        "Semantic layer deletion refers to an unknown chart.");
+    // The shared delete works on the chart the interaction state points at, so both must agree
+    // before any member ID is collected from the action's chart.
+    if (state.chart != action.chart)
+        return layer_members_rejection(diagnostic_code_t::invalid_id,
+                                       "Semantic layer deletion does not target the chart being edited.");
     const auto layer = std::ranges::find(chart->semantic_layers, action.layer, &semantic_layer_t::id);
     if (!action.layer || layer == chart->semantic_layers.end())
         return layer_members_rejection(diagnostic_code_t::invalid_id, "The semantic layer no longer exists.");

@@ -1881,9 +1881,32 @@ auto set_semantic_layer_filter_action_t::perform(compose_action_context_t& conte
         layers.semantic_layer_name_filter = request.filter.substr(
             0, wormedit::semantic_layer_palette_window_t::maximum_layer_filter_bytes);
         layers.semantic_layer_first_row = 0;
+        layers.semantic_layer_range_anchor = layers.semantic_layer_range_target = {};
+        layers.semantic_layer_range_ids.clear();
     }
     return compose_action_outcome_t::from({}, notification_severity_t::hint);
 }
+
+struct select_semantic_layer_range_action_t {
+    auto operator==(const select_semantic_layer_range_action_t&) const -> bool = default;
+    auto validate(compose_action_context_t&) const -> std::optional<compose_action_outcome_t> {
+        return std::nullopt;
+    }
+    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t {
+        auto& layers = context.environment.editor.commands.project.semantic_layer;
+        const auto& request = context.action.compose.layer;
+        const auto* chart = selected_chart(context.environment.document.history,
+                                           context.environment.document.workspace);
+        layers.semantic_layer_range_anchor = request.range_anchor;
+        layers.semantic_layer_range_target = request.range_target;
+        layers.semantic_layer_range_ids = chart
+            ? wormedit::semantic_layer_filtered_range(*chart, layers.semantic_layer_name_filter,
+                                                      request.range_anchor, request.range_target)
+            : std::vector<wormedit::layer_id_t>{};
+        return compose_action_outcome_t::from({}, notification_severity_t::hint);
+    }
+};
+static_assert(compose_action<select_semantic_layer_range_action_t, compose_action_context_t>);
 
 struct set_semantic_layer_unlink_threshold_action_t {
     auto operator==(const set_semantic_layer_unlink_threshold_action_t&) const -> bool = default;
@@ -2853,6 +2876,8 @@ constexpr auto local_route_entries = std::array{
         .rejects_locked_target = true},
     compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_FILTER,
                            .operation = run_routed_compose_action<set_semantic_layer_filter_action_t>},
+    compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER_RANGE,
+                           .operation = run_routed_compose_action<select_semantic_layer_range_action_t>},
     compose_action_route_t{
         .kind = WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_UNLINK_THRESHOLD,
         .operation = run_routed_compose_action<set_semantic_layer_unlink_threshold_action_t>},

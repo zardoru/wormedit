@@ -274,6 +274,10 @@ struct application_command_state_t {
             // semantic_layer_palette_chart and reset when the chart changes.
             std::string semantic_layer_name_filter;
             std::size_t semantic_layer_unlink_threshold{};
+            // Last Shift-click range (answered through the view) for the same chart.
+            wormedit::layer_id_t semantic_layer_range_anchor;
+            wormedit::layer_id_t semantic_layer_range_target;
+            std::vector<wormedit::layer_id_t> semantic_layer_range_ids;
             wormedit::chart_id_t note_layer_menu_chart{};
             std::uint64_t note_layer_menu_revision{};
             std::size_t note_layer_menu_first_row{};

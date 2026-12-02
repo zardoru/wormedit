@@ -1322,6 +1322,13 @@ struct compose_view_t {
     size_t semantic_layer_unlink_layer_count{};
     size_t semantic_layer_unlink_element_count{};
     size_t semantic_layer_unlink_locked_skipped{};
+    // Largest threshold the edit accepts; the preview is empty beyond it.
+    size_t semantic_layer_unlink_threshold_limit{};
+    // Answer to the last SELECT_SEMANTIC_LAYER_RANGE: the layers between the two ends within the
+    // filtered list (empty when an end is missing or filtered out).
+    wormedit::layer_id_t semantic_layer_range_anchor;
+    wormedit::layer_id_t semantic_layer_range_target;
+    std::vector<wormedit::layer_id_t> semantic_layer_range_ids;
     std::vector<wormedit::ui::compose_semantic_layer_view_t> note_menu_layers;
     size_t note_menu_layer_first_row{};
     size_t note_menu_layer_total_count{};

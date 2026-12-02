@@ -681,8 +681,20 @@ static void queue_compose_wheel_event(const SDL_MouseWheelEvent* event) {
         event->mouse_x, event->mouse_y, static_cast<std::uint16_t>(SDL_GetModState()),
         event->direction == SDL_MOUSEWHEEL_FLIPPED);
     if (!wheel) return;
+    auto coarse = wheel->coarse_steps;
+    if constexpr (worm_ui_nuklear_wheel_smooth_below_one_unit) {
+        // A strong flick can emit an event of a full unit or more between smooth ones. Once a
+        // gesture has established smooth scrolling, its next events stay smooth until it goes quiet.
+        constexpr std::uint64_t smooth_gesture_hold_ms = 250;
+        static std::uint64_t smooth_until_ms{};
+        const auto now_ms = SDL_GetTicks();
+        if (!coarse || now_ms < smooth_until_ms) {
+            coarse = false;
+            smooth_until_ms = now_ms + smooth_gesture_hold_ms;
+        }
+    }
     worm_ui_nuklear_queue_compose_wheel(wheel->delta_x, wheel->delta_y,
-        wheel->mouse_x, wheel->mouse_y, wheel->modifiers, wheel->coarse_steps);
+        wheel->mouse_x, wheel->mouse_y, wheel->modifiers, coarse);
 }
 
 static void set_recovery_action(wormedit::ui::workspace_action_t* action,

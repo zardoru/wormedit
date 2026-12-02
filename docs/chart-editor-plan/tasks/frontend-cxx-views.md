@@ -2,7 +2,7 @@
 
 [Back to task cards](../tasks.md).
 
-The C ABI stopped being a requirement on 2026-10-17 ([code-style.md, "Frontend boundary"](../decisions/code-style.md)). Until now the move to plain C++ view types was gradual and held by four ceremony-ratchet rows. On 2026-10-18 the owner asked for a closing lane instead, under the rule "A migration finishes in its card, or it ratchets". These cards convert every remaining `WormUi*` C surface and take the rows to 0. They also replace [T-653](state-ownership.md#t-653-map-each-c-abi-type-through-one-ui_codec): a C++ view needs no codec.
+The C ABI stopped being a requirement on 2026-10-17 ([code-style-frontend.md](../decisions/code-style-frontend.md)). Until now the move to plain C++ view types was gradual and held by four ceremony-ratchet rows. On 2026-10-18 the owner asked for a closing lane instead, under the rule "A migration finishes in its card, or it ratchets". These cards convert every remaining `WormUi*` C surface and take the rows to 0. They also replace [T-653](state-ownership.md#t-653-map-each-c-abi-type-through-one-ui_codec): a C++ view needs no codec.
 
 **Counts at `7160520`:** 133 `typedef struct WormUi` (ratchet `frontend_c_struct`), 77 `WORM_UI_*_CAPACITY` (`frontend_fixed_capacity`), 183 `*_count;` fields (`frontend_pointer_count_field`), 1 `ui_codec<WormUi…>` (`frontend_ui_codec`). By header: `compose.h` 64 structs and 93 count fields; `metadata_audio.h` 13 and 24; `timing_preview.h` 13 and 22; `project.h` 10 and 12; `options_notifications.h` 9 and 7; `actions.h` 8 and 16; `runtime.h` 6 and 1; `workspace.h` 6 and 8; `catalog.h` 4 and 0. `common.h` holds 69 of the capacities.
 
@@ -27,7 +27,7 @@ The worked example is T-672: `compose_measure_lane_view_t` in `src/ui/frontend/c
 9. **Ratchet:** lower `frontend_c_struct`, `frontend_fixed_capacity`, `frontend_pointer_count_field` and `frontend_ui_codec` in the same checkpoint that lowers their counts. Never raise one.
 
 **Card fields shared by T-690–T-698**, so each card lists only its differences:
-- **Read first:** this section, `src/ui/frontend/compose_measure_lane.h`, `docs/chart-editor-plan/decisions/code-style.md` ("Frontend boundary"), `docs/architecture.md`, the card's header.
+- **Read first:** this section, `src/ui/frontend/compose_measure_lane.h`, `docs/chart-editor-plan/decisions/code-style-frontend.md`, `docs/architecture.md`, the card's header.
 - **Files owned:** the card's headers, plus their sys producers, `src/ui/nuklear` consumers and tests, as listed by step 1's grep and recorded on the card; `src/ui/frontend/common.h` (only the capacities this card retires); `cmake/ceremony_ratchet.txt`; this card.
 - **Invariants:** the same pixels, hit targets, text, ordering and actions as before. Removing a truncation path is the only intended behavior change: a list that used to stop at its capacity now shows every row, and that difference is recorded. No per-frame allocation or copy in steady state.
 - **Reject/failure behavior:** a producer failure still yields the same empty, disabled or error view as today. An oversized input is still rejected wherever a real bound existed (recipe step 6).
@@ -863,8 +863,8 @@ omitted its optional `space` member; use named denominator initializers to retai
 ## T-699 Retire the C boundary leftovers
 
 - **Status:** done (2026-10-21)
-- **Outcome:** all four frontend ratchet rows are 0 and their rows are deleted. `common.h` keeps only real bounds and SDL forward declarations. `frame_span` storage for frontend views is gone, along with `rebind_view_pointers` and the side storage in `frontend_workspace_view_t`: what remains is the persistent C++ root view that T-690 introduced, holding only view data. The `ui_codec` naming row and T-653 are retired, and code-style.md's "Frontend boundary" says the migration is finished.
-- **Read first:** this file, `src/sys/project/workspace_view.h`, `src/sys/application_frame_view.*`, code-style.md ("Frontend boundary", naming table).
+- **Outcome:** all four frontend ratchet rows are 0 and their rows are deleted. `common.h` keeps only real bounds and SDL forward declarations. `frame_span` storage for frontend views is gone, along with `rebind_view_pointers` and the side storage in `frontend_workspace_view_t`: what remains is the persistent C++ root view that T-690 introduced, holding only view data. The `ui_codec` naming row and T-653 are retired, and code-style-frontend.md says the migration is finished.
+- **Read first:** this file, `src/sys/project/workspace_view.h`, `src/sys/application_frame_view.*`, code-style.md and code-style-frontend.md ("Frontend boundary", naming table).
 - **Files owned:** `src/ui/frontend/common.h`, `src/ui/frontend.h`, `src/sys/workspace_view.h/.cpp`, `src/sys/application_frame_view.h/.cpp`, `cmake/ceremony_ratchet.txt`, `docs/chart-editor-plan/decisions/code-style.md`, `docs/architecture.md`, T-653's status line in `state-ownership.md`, this card.
 - **Steps:**
   1. Stale-plan check: all four rows read 0. `grep -rn "frame_span" src` lists only users that are not frontend views (`src/core/arena.cpp`, storyboard preview); record them.

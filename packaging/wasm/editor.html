@@ -79,9 +79,41 @@ function installEditorInput(module) {
     if (key === 'z' || key === 's' || (key === 'o' && !event.shiftKey))
       event.preventDefault();
   }, {capture: true});
+  // A trackpad pinch is not a mouse wheel with Ctrl held: browsers send ctrl+wheel with no Ctrl key
+  // pressed (Chrome, Firefox) or gesture events (Safari). Forward both as pinch begin/update/end so
+  // the editor zooms the way the native build does, and keep the browser from zooming the page.
+  const pinch = (phase, scale) => module.ccall('wormedit_browser_pinch', null, ['number', 'number'], [phase, scale]);
+  let pinching = false, pinchTimer = 0, ctrlDown = false, gestureScale = 1;
+  function pinchBy(scale) {
+    if (!pinching) { pinching = true; pinch(0, 1); }
+    pinch(1, scale);
+  }
+  function pinchEnd() {
+    clearTimeout(pinchTimer);
+    if (pinching) { pinching = false; pinch(2, 1); }
+  }
+  window.addEventListener('keydown', event => { if (event.key === 'Control') ctrlDown = true; }, true);
+  window.addEventListener('keyup', event => { if (event.key === 'Control') ctrlDown = false; }, true);
+  window.addEventListener('blur', () => { ctrlDown = false; });
   canvas.addEventListener('wheel', event => {
-    if (event.ctrlKey && document.activeElement === canvas) event.preventDefault();
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    if (ctrlDown) return; // a real Ctrl+wheel reaches SDL as a wheel with the Ctrl modifier
+    event.stopImmediatePropagation();
+    // deltaY is negative when fingers spread; line/page modes only occur with real wheels.
+    const pixels = event.deltaMode === 0 ? event.deltaY : event.deltaY * 16;
+    pinchBy(Math.exp(-Math.max(-60, Math.min(60, pixels)) * 0.01));
+    clearTimeout(pinchTimer);
+    pinchTimer = setTimeout(pinchEnd, 140);
   }, {capture: true, passive: false});
+  // Safari reports pinch as cumulative gesture scale instead of wheel events.
+  canvas.addEventListener('gesturestart', event => { event.preventDefault(); gestureScale = 1; pinchBy(1); });
+  canvas.addEventListener('gesturechange', event => {
+    event.preventDefault();
+    pinchBy(event.scale / gestureScale);
+    gestureScale = event.scale;
+  });
+  canvas.addEventListener('gestureend', event => { event.preventDefault(); pinchEnd(); });
 }
 (async () => {
   try {

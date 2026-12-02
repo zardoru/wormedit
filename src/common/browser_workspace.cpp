@@ -2,6 +2,7 @@
 
 #include "core/resource_asset_relinks.h"
 
+#include <SDL3/SDL_events.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
 #include <atomic>
@@ -128,6 +129,24 @@ void process_repair(const std::string& payload, document_history_t& history,
 
 extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_reset_keyboard() {
     SDL_RunOnMainThread([](void*) { SDL_ResetKeyboard(); }, nullptr, false);
+}
+
+// Browsers deliver a trackpad pinch as ctrl+wheel (or Safari's gesture events), never as SDL
+// touch/pinch input, and SDL's Emscripten backend does not translate either. The page turns
+// them into begin/update/end with a per-update scale, the contract of SDL's own pinch events.
+// phase: 0 begin, 1 update, 2 end. SDL_PushEvent is thread-safe.
+extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_pinch(int phase, float scale) {
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    SDL_Event event{};
+    event.type = phase == 0 ? SDL_EVENT_PINCH_BEGIN : phase == 2 ? SDL_EVENT_PINCH_END : SDL_EVENT_PINCH_UPDATE;
+    event.pinch.timestamp = SDL_GetTicksNS();
+    event.pinch.scale = scale;
+    event.pinch.windowID = 0;
+    SDL_PushEvent(&event);
+#else
+    (void)phase;
+    (void)scale;
+#endif
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_watch_assets(int enabled) {

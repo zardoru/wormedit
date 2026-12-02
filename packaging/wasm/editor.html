@@ -83,7 +83,7 @@ function installEditorInput(module) {
   // pressed (Chrome, Firefox) or gesture events (Safari). Forward both as pinch begin/update/end so
   // the editor zooms the way the native build does, and keep the browser from zooming the page.
   const pinch = (phase, scale) => module.ccall('wormedit_browser_pinch', null, ['number', 'number'], [phase, scale]);
-  let pinching = false, pinchTimer = 0, ctrlDown = false, gestureScale = 1;
+  let pinching = false, pinchTimer = 0, gestureScale = 1;
   function pinchBy(scale) {
     if (!pinching) { pinching = true; pinch(0, 1); }
     pinch(1, scale);
@@ -92,13 +92,15 @@ function installEditorInput(module) {
     clearTimeout(pinchTimer);
     if (pinching) { pinching = false; pinch(2, 1); }
   }
-  window.addEventListener('keydown', event => { if (event.key === 'Control') ctrlDown = true; }, true);
-  window.addEventListener('keyup', event => { if (event.key === 'Control') ctrlDown = false; }, true);
-  window.addEventListener('blur', () => { ctrlDown = false; });
+  // Both Control keys count: releasing one while the other is held must keep Ctrl+wheel on SDL's route.
+  const controlKeys = new Set();
+  window.addEventListener('keydown', event => { if (event.key === 'Control') controlKeys.add(event.code); }, true);
+  window.addEventListener('keyup', event => { if (event.key === 'Control') controlKeys.delete(event.code); }, true);
+  window.addEventListener('blur', () => controlKeys.clear());
   canvas.addEventListener('wheel', event => {
     if (!event.ctrlKey) return;
     event.preventDefault();
-    if (ctrlDown) return; // a real Ctrl+wheel reaches SDL as a wheel with the Ctrl modifier
+    if (controlKeys.size) return; // a real Ctrl+wheel reaches SDL as a wheel with the Ctrl modifier
     event.stopImmediatePropagation();
     // deltaY is negative when fingers spread; line/page modes only occur with real wheels.
     const pixels = event.deltaMode === 0 ? event.deltaY : event.deltaY * 16;

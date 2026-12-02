@@ -1,5 +1,6 @@
 #include "ui/field/rect.h"
 
+#include <algorithm>
 #include <wormedit/core/rational.h>
 #include "core/text_util.h"
 #include "ui/nuklear/compose/compose_state.h"
@@ -125,7 +126,9 @@ auto worm_ui_nuklear_normalize_compose_wheel(double x, double y, double mouse_x,
     return worm_ui_nuklear_compose_wheel_event_t{
         .delta_x = x * sign, .delta_y = y * sign,
         .mouse_x = mouse_x, .mouse_y = mouse_y, .modifiers = modifiers,
-        .coarse_steps = !(fractional_is_smooth && (wheel_has_fraction(x) || wheel_has_fraction(y)))};
+        .coarse_steps = !(fractional_is_smooth && (wheel_has_fraction(x) || wheel_has_fraction(y)) &&
+                          (!worm_ui_nuklear_wheel_smooth_below_one_unit ||
+                           std::max(std::abs(x), std::abs(y)) < 1.0))};
 }
 
 auto worm_ui_nuklear_compose_canvas_input_available(const wormedit::ui::compose_view_t* view,

@@ -83,14 +83,33 @@ function installEditorInput(module) {
   // pressed (Chrome, Firefox) or gesture events (Safari). Forward both as pinch begin/update/end so
   // the editor zooms the way the native build does, and keep the browser from zooming the page.
   const pinch = (phase, scale) => module.ccall('wormedit_browser_pinch', null, ['number', 'number'], [phase, scale]);
-  let pinching = false, pinchTimer = 0, gestureScale = 1;
+  // Updates are summed in log space and sent once per animation frame: the editor queues at most 16
+  // updates per frame, and a burst must not depend on how the browser batches input. A frame's
+  // share is bounded, but the excess stays pending for the next frame instead of being dropped.
+  const maxStep = 1.5;
+  let pinching = false, pinchTimer = 0, gestureScale = 1, pendingLog = 0, endRequested = false, flushing = 0;
+  function flushPinch() {
+    flushing = 0;
+    if (pendingLog) {
+      const step = Math.max(-maxStep, Math.min(maxStep, pendingLog));
+      pendingLog -= step;
+      if (!pinching) { pinching = true; pinch(0, 1); }
+      pinch(1, Math.exp(step));
+    }
+    if (pendingLog) flushing = requestAnimationFrame(flushPinch);
+    else if (endRequested) {
+      endRequested = false;
+      if (pinching) { pinching = false; pinch(2, 1); }
+    }
+  }
   function pinchBy(scale) {
-    if (!pinching) { pinching = true; pinch(0, 1); }
-    pinch(1, scale);
+    pendingLog += Math.log(scale);
+    if (!flushing) flushing = requestAnimationFrame(flushPinch);
   }
   function pinchEnd() {
     clearTimeout(pinchTimer);
-    if (pinching) { pinching = false; pinch(2, 1); }
+    endRequested = true;
+    if (!flushing) flushing = requestAnimationFrame(flushPinch);
   }
   // Both Control keys count: releasing one while the other is held must keep Ctrl+wheel on SDL's route.
   const controlKeys = new Set();
@@ -104,7 +123,7 @@ function installEditorInput(module) {
     event.stopImmediatePropagation();
     // deltaY is negative when fingers spread; line/page modes only occur with real wheels.
     const pixels = event.deltaMode === 0 ? event.deltaY : event.deltaY * 16;
-    pinchBy(Math.exp(-Math.max(-60, Math.min(60, pixels)) * 0.01));
+    pinchBy(Math.exp(-pixels * 0.01));
     clearTimeout(pinchTimer);
     pinchTimer = setTimeout(pinchEnd, 140);
   }, {capture: true, passive: false});

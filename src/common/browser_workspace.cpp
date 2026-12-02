@@ -150,6 +150,22 @@ void show_browser_native_downloads() {
     MAIN_THREAD_ASYNC_EM_ASM({ Module.browserFiles.showNativeDownloads(); });
 }
 
+void download_browser_workspace() {
+    MAIN_THREAD_ASYNC_EM_ASM({ Module.browserFiles.downloadWorkspace(); });
+}
+
+void show_browser_asset_relinker() {
+    MAIN_THREAD_ASYNC_EM_ASM({ Module.browserAssets.show(); });
+}
+
+auto browser_workspace_notice_dismissed() -> bool {
+    return MAIN_THREAD_EM_ASM_INT({ return Module.browserFiles.noticeDismissed() ? 1 : 0; }) != 0;
+}
+
+void dismiss_browser_workspace_notice() {
+    MAIN_THREAD_ASYNC_EM_ASM({ Module.browserFiles.dismissNotice(); });
+}
+
 void service_browser_assets(document_history_t& history, const std::filesystem::path& asset_base,
                             std::uint64_t session, bool loaded, bool busy) {
     if (!watching.load()) return;

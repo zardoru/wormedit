@@ -61,7 +61,7 @@ void check_clipped_wide_stem_canvas(bool selected) {
     expect_field(fixture.context != nullptr);
     wormedit::ui::compose_bgm_lane_view_t lane{.bounds = {80, 0, 128, 128}, .source_lane_id = wormedit::object_id_t{44},
         .stem = true, .width_pixels = 96, .resize_edge_pixels = 128};
-    const std::array<wormedit::ui::compose_waveform_row_view_t, 2> rows{{
+    const std::array<wormedit::ui::waveform_row_view_t, 2> rows{{
         {.y_pixels = 40, .absolute_peak = {1, 1}, .rms = {.5f, .5f}},
         {.y_pixels = 41, .absolute_peak = {1, 1}, .rms = {.5f, .5f}}}};
     wormedit::ui::compose_stem_waveform_view_t stem{.stem_key = 45, .source_lane_id = wormedit::object_id_t{44},

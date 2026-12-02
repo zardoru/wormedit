@@ -22,10 +22,11 @@ namespace wormedit { struct sound_slice_result_t; }
 namespace wormedit::audio {
 
 struct channel_waveform_source_geometry_t;
+struct waveform_viewport_t;
 
 inline constexpr std::size_t maximum_aligned_waveform_rows = 4'096;
 inline constexpr std::size_t maximum_waveform_overview_rows = 512;
-inline constexpr std::size_t maximum_waveform_range_rows = 1'024;
+inline constexpr std::size_t maximum_waveform_range_rows = 2'048;
 
 struct aligned_waveform_request_t {
     double viewport_scroll_pixels{};
@@ -205,6 +206,12 @@ struct aligned_waveform_view_result_t {
                                    const display_row_table_t& table, aligned_waveform_request_t request,
                                    decoded_block_cache_t* blocks, aligned_waveform_style_t style)
         -> aligned_waveform_view_result_t;
+    // The same layered reader along a plain time axis (Audio Slices, Metadata): one envelope row
+    // per pixel of `viewport`, `y_pixels` being the pixel's centre along the axis, or the exact
+    // cached PCM samples once the style asks for sample points.
+    [[nodiscard]] static auto from(const waveform_t& overview, const waveform_layers_t& layers,
+                                   const waveform_viewport_t& viewport)
+        -> aligned_waveform_view_result_t;
     operation_state_t<std::monostate> status{failure_code_t::invalid_request};
     std::vector<aligned_waveform_row_t> rows;
     // Composition diagnostics distinguish drawing mode from per-span data availability.
@@ -247,6 +254,7 @@ struct aligned_waveform_view_result_t {
 struct waveform_overview_row_t {
     double audio_fraction{};
     float absolute_peak{};
+    float rms{};
     auto operator==(const waveform_overview_row_t&) const -> bool = default;
 };
 

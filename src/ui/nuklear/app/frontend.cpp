@@ -44,6 +44,7 @@
 #include "ui/nuklear/compose/compose_snap_grid.h"
 #include "ui/nuklear/resources/sound_import_runtime.h"
 #include "ui/nuklear/compose/compose_bga_panel.h"
+#include "ui/nuklear/compose/compose_spectrogram_texture.h"
 #include "ui/nuklear/compose/compose_input_panel.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/dialog.h"
@@ -112,8 +113,12 @@ class RenderSubphaseScope {
 
 using wormedit::ui::lucide::Glyph;
 static bool g_menu_popup_open{};
-enum class HelpDialog { none, about, shortcuts };
+enum class HelpDialog { none, about, shortcuts, browser_workspace };
 static HelpDialog g_help_dialog{};
+#ifdef __EMSCRIPTEN__
+// "Do not show again" on the browser workspace notice; written to the browser when it closes.
+static bool g_browser_notice_remember{};
+#endif
 static wormedit::ui::chrome::Dialog g_about_dialog;
 static bool g_menu_popup_release_pending{};
 
@@ -741,6 +746,11 @@ static auto initialize_frontend(SDL_Window* window, SDL_Renderer* renderer,
     g_menu_popup_release_pending = false;
     g_help_dialog = HelpDialog::none;
     g_about_dialog = {};
+#ifdef __EMSCRIPTEN__
+    // The browser editor has no header explaining that its workspace is temporary.
+    if (!headless && !wormedit::platform::browser_workspace_notice_dismissed())
+        g_help_dialog = HelpDialog::browser_workspace;
+#endif
 
     static struct nk_user_font test_font{
         .userdata = nk_handle_ptr(nullptr),
@@ -792,6 +802,7 @@ static auto initialize_frontend(SDL_Window* window, SDL_Renderer* renderer,
     g_window = window;
     g_renderer = renderer;
     worm_ui_nuklear_bga_set_renderer(renderer);
+    worm_ui_nuklear_spectrogram_set_renderer(renderer);
     g_context = context;
     g_headless = headless;
     g_headless_width = headless ? width : 0;
@@ -860,6 +871,7 @@ void worm_ui_frontend_shutdown(void) {
         SDL_StopTextInput(g_window);
     }
     worm_ui_nuklear_bga_set_renderer(nullptr);
+    worm_ui_nuklear_spectrogram_set_renderer(nullptr);
     worm_ui_nuklear_shutdown_player_preview();
     wormedit::ui::lucide::shutdown();
     nk_sdl_shutdown(g_context);
@@ -2056,6 +2068,13 @@ static void apply_workspace_menu_action(MenuAction chosen,
     case MenuAction::manual: open_user_manual(); break;
 #ifdef __EMSCRIPTEN__
     case MenuAction::download_native: wormedit::platform::show_browser_native_downloads(); break;
+    case MenuAction::download_workspace: wormedit::platform::download_browser_workspace(); break;
+    case MenuAction::relink_sounds: wormedit::platform::show_browser_asset_relinker(); break;
+    case MenuAction::browser_workspace_info:
+        g_help_dialog = HelpDialog::browser_workspace;
+        g_browser_notice_remember = false;
+        g_about_dialog = {};
+        break;
 #endif
     case MenuAction::open: start_project_file_dialog(WORM_UI_WORKSPACE_ACTION_OPEN_FILE); break;
     case MenuAction::save_as: start_project_file_dialog(WORM_UI_WORKSPACE_ACTION_SAVE_PROJECT); break;
@@ -2191,6 +2210,10 @@ static void render_menu_titles(wormedit::ui::workspace_action_t& action) {
     }
 }
 
+#ifdef __EMSCRIPTEN__
+static constexpr float browser_native_download_width = 176.0f;
+#endif
+
 static void render_title_bar(const wormedit::ui::workspace_view_t* view,
                              wormedit::ui::workspace_action_t* action) {
     const bool menu_was_open = g_menu_popup_open;
@@ -2206,6 +2229,9 @@ static void render_title_bar(const wormedit::ui::workspace_view_t* view,
     for (const auto width : wormedit::ui::workspace_menu_title_widths)
         nk_layout_row_template_push_static(g_context, width);
     nk_layout_row_template_push_dynamic(g_context);
+#ifdef __EMSCRIPTEN__
+    nk_layout_row_template_push_static(g_context, browser_native_download_width);
+#endif
     if (custom_controls) wormedit::ui::chrome::IconButton::layout_columns(g_context, 3);
     nk_layout_row_template_end(g_context);
     struct nk_rect app_icon{};
@@ -2214,6 +2240,13 @@ static void render_title_bar(const wormedit::ui::workspace_view_t* view,
             wormedit::ui::chrome::color(wormedit::ui::chrome::UiColor::text_muted));
     render_menu_titles(*action);
     render_title_label(*view);
+#ifdef __EMSCRIPTEN__
+    // Where a native window keeps its controls, the browser build offers the native app.
+    if (wormedit::ui::chrome::Button{"Download native version", wormedit::ui::chrome::ButtonKind::primary,
+                                     "Get the desktop editor: faster, with real files and folders"}
+            .render(g_context))
+        wormedit::platform::show_browser_native_downloads();
+#endif
     if (custom_controls) {
         if (wormedit::ui::chrome::IconButton{Glyph::minus, "Minimize window"}.render(g_context))
             SDL_MinimizeWindow(g_window);
@@ -2257,11 +2290,23 @@ static void render_workspace_tabs(const wormedit::ui::workspace_view_t* view,
 }
 
 static bool status_minimap_available(const wormedit::ui::compose_view_t& view) {
-    // Any song waveform enables the bar, whether or not the chart has BGM events.
-    const bool has_audio = view.has_bgm_events || view.bgm_bar_rows.size() != 0 ||
-                           view.waveform_overview_rows.size() != 0;
-    return view.visible && view.scene_available && has_audio &&
+    const bool has_timeline = view.bgm_bar_chart_timeline || view.has_bgm_events ||
+        !view.bgm_bar_rows.empty() || !view.waveform_overview_rows.empty();
+    return view.visible && view.scene_available && has_timeline &&
            worm_ui_nuklear_compose_overview_valid(&view);
+}
+
+static bool render_minimap_option(wormedit::ui::workspace_action_t& action, const char* label,
+                                  WormUiComposeInputKind kind, bool checked) {
+    nk_layout_row_dynamic(g_context, wormedit::ui::metrics::control_primary, 1);
+    if (!wormedit::ui::chrome::button_label(g_context, label) ||
+        action.input.compose_inputs.size() >= wormedit::ui::compose_input_admission_limit)
+        return false;
+    auto& input = action.input.compose_inputs.emplace_back();
+    input = {};
+    input.kind = kind;
+    input.overview_primary = !checked;
+    return true;
 }
 
 static void render_minimap_preferences(const wormedit::ui::workspace_view_t& view,
@@ -2270,10 +2315,11 @@ static void render_minimap_preferences(const wormedit::ui::workspace_view_t& vie
     static struct nk_rect popup_bounds{};
     if (nk_input_mouse_clicked(&g_context->input, NK_BUTTON_RIGHT, bounds)) {
         const auto content = nk_window_get_content_region(g_context);
+        const auto height = (view.compose.bgm_bar_nps_available ? 90.0f : 60.0f)
+            + 2 * wormedit::ui::chrome::menu_padding;
         popup_bounds = nk_rect(
             std::clamp(bounds.x - content.x, 0.0f, std::max(0.0f, content.w - 340.0f)),
-            std::max(0.0f, bounds.y - content.y - 70.0f), 340,
-            60 + 2 * wormedit::ui::chrome::menu_padding);
+            std::max(0.0f, bounds.y - content.y - height), 340, height);
         open = true;
     }
     if (!open) return;
@@ -2283,15 +2329,15 @@ static void render_minimap_preferences(const wormedit::ui::workspace_view_t& vie
         open = false;
         return;
     }
-    nk_layout_row_dynamic(g_context, wormedit::ui::metrics::control_primary, 1);
     const char* label = view.minimap_click_moves_paused_playhead
         ? "[x] Plain click moves paused playhead" : "[ ] Plain click moves paused playhead";
-    if (wormedit::ui::chrome::button_label(g_context, label) &&
-        action->input.compose_inputs.size() < wormedit::ui::compose_input_admission_limit) {
-        auto& input = action->input.compose_inputs.emplace_back();
-        input = {};
-        input.kind = WORM_UI_COMPOSE_INPUT_SET_MINIMAP_PAUSED_BEHAVIOR;
-        input.overview_primary = !view.minimap_click_moves_paused_playhead;
+    const bool density_visible = view.compose.bgm_bar_nps_visible;
+    if (render_minimap_option(*action, label, WORM_UI_COMPOSE_INPUT_SET_MINIMAP_PAUSED_BEHAVIOR,
+                              view.minimap_click_moves_paused_playhead) ||
+        (view.compose.bgm_bar_nps_available &&
+         render_minimap_option(*action,
+            density_visible ? "[x] Show notes per second" : "[ ] Show notes per second",
+            WORM_UI_COMPOSE_INPUT_SET_MINIMAP_NPS, density_visible))) {
         open = false;
         nk_popup_close(g_context);
     }
@@ -2300,7 +2346,7 @@ static void render_minimap_preferences(const wormedit::ui::workspace_view_t& vie
 
 static void render_status_minimap(const wormedit::ui::workspace_view_t& view,
                                   wormedit::ui::workspace_action_t* action, bool available) {
-    if (available && view.compose.bgm_bar_rows.size() == 0) {
+    if (available && view.compose.bgm_bar_rows.empty() && !view.compose.bgm_bar_chart_timeline) {
         const auto bounds = nk_widget_bounds(g_context);
         nk_widget_disable_begin(g_context);
         nk_label(g_context, "Overview unavailable", NK_TEXT_CENTERED);
@@ -2592,13 +2638,15 @@ static void render_status_bar(const wormedit::ui::workspace_view_t* view,
     if (layout.show_details) render_elided_status_label(status.details(), NK_TEXT_RIGHT, g_context->style.text.color);
 }
 
-static auto workspace_content_flags(bool compose_visible, bool form_screen) -> nk_flags {
+// Compose and Audio Slices size themselves to the viewport and never scroll. The group is shared
+// with the scrolling tabs (Metadata, Project), so they must not inherit its scroll offset.
+static auto workspace_content_flags(bool fixed_viewport, bool form_screen) -> nk_flags {
     if (form_screen) return 0;
-    return compose_visible ? NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR : NK_WINDOW_BORDER;
+    return fixed_viewport ? NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR : NK_WINDOW_BORDER;
 }
 
-static void prepare_workspace_content_scroll(nk_context* context, bool compose_visible) {
-    if (compose_visible) nk_group_set_scroll(context, "workspace-content", 0, 0);
+static void prepare_workspace_content_scroll(nk_context* context, bool fixed_viewport) {
+    if (fixed_viewport) nk_group_set_scroll(context, "workspace-content", 0, 0);
 }
 
 struct WorkspaceRenderContext {
@@ -2921,7 +2969,9 @@ static void render_workspace_content(wormedit::ui::workspace_view_t& view,
         !options_owns_content_input(view) && !project_modal_active(view) &&
         !project_dialog_active() && !g_notification_modal && !g_menu_popup_open;
     if (!metadata_interactive) worm_ui_nuklear_cancel_metadata_tag_drag();
-    prepare_workspace_content_scroll(g_context, view.compose.visible);
+    const bool fixed_viewport = view.compose.visible ||
+        (view.audio_slices.visible && !view.setup.visible && !view.metadata.visible);
+    prepare_workspace_content_scroll(g_context, fixed_viewport);
     // Project and Metadata share the form column and its margins.
     const bool padded = view.metadata.visible || view.setup.visible;
     if (padded) {
@@ -2930,7 +2980,7 @@ static void render_workspace_content(wormedit::ui::workspace_view_t& view,
                            nk_vec2(margin, wormedit::ui::layout::vertical_margin));
     }
     const bool open = nk_group_begin(g_context, "workspace-content",
-                                     workspace_content_flags(view.compose.visible, padded)) != 0;
+                                     workspace_content_flags(fixed_viewport, padded)) != 0;
     if (padded) nk_style_pop_vec2(g_context);
     if (!open) return;
     retire_sound_picker(view, action);
@@ -2972,11 +3022,11 @@ static auto workspace_base_view_valid(const wormedit::ui::workspace_view_t& view
 
 static auto metadata_workspace_view_valid(const wormedit::ui::metadata_view_t& metadata) -> bool {
     return !metadata.visible ||
-           (metadata.audio_waveform_columns.size() <= wormedit::ui::audio_waveform_column_limit &&
+           (metadata.audio_waveform_rows.size() <= wormedit::ui::audio_waveform_row_limit &&
             !(metadata.audio_waveform_analysis_pending && metadata.audio_waveform_available) &&
-            (metadata.audio_waveform_available || metadata.audio_waveform_columns.size() == 0) &&
+            (metadata.audio_waveform_available || metadata.audio_waveform_rows.size() == 0) &&
             (!metadata.audio_waveform_available ||
-             (metadata.audio_waveform_columns.size() != 0 &&
+             (metadata.audio_waveform_rows.size() != 0 &&
               metadata.audio_waveform_total_frames != 0 &&
               metadata.audio_waveform_sample_rate != 0 &&
               metadata.audio_waveform_has_selected_asset)));
@@ -3049,7 +3099,8 @@ static void report_transport_seek_hover(const wormedit::ui::workspace_view_t& vi
     action.input.hover_source.total_frames = view.transport_end_frame;
     action.input.hover_source.sample_rate = view.transport_sample_rate;
     const auto& compose = view.compose;
-    if (compose.hover_timing_valid && compose.hover_timing_source_frame == action.input.hover_source.frame &&
+    if (compose.hover_timing_valid && !compose.hover_timing_from_minimap &&
+        compose.hover_timing_source_frame == action.input.hover_source.frame &&
         compose.hover_timing_total_frames == view.transport_end_frame &&
         compose.hover_timing_sample_rate == view.transport_sample_rate &&
         wormedit::ui::nuklear::tooltip::hovered(g_context, bounds))
@@ -3113,7 +3164,7 @@ static void render_bgm_bar_placeholder() {
 static void render_transport_seek_control(const wormedit::ui::workspace_view_t& view,
                                          wormedit::ui::workspace_action_t& action) {
     render_transport_seek_bar(view, action);
-    // Without song audio, on other tabs, or when hidden from the toolbar the row does not exist.
+    // Compose reserves the row when the toolbar shows the song overview.
     if (!view.compose.visible || !view.compose.bgm_bar_reserved) return;
     nk_layout_row_dynamic(g_context, bgm_bar_row_height, 1);
     if (status_minimap_available(view.compose)) render_status_minimap(view, &action, true);
@@ -3291,9 +3342,47 @@ static void render_shortcut_sheet(const wormedit::ui::workspace_view_t& view) {
         "Draw: press/release for a tap; move the cursor while held for a hold.", chrome::color(chrome::UiColor::text));
 }
 
+#ifdef __EMSCRIPTEN__
+static void render_browser_workspace_notice() {
+    namespace chrome = wormedit::ui::chrome;
+    const auto* title = "Browser workspace";
+    if (chrome::dialog_begin(g_about_dialog, g_context, title, title, {.width = 520.0f})) {
+        const auto text = chrome::color(chrome::UiColor::text);
+        const auto muted = chrome::color(chrome::UiColor::text_muted);
+        chrome::dialog_text(g_about_dialog, g_context,
+            "Your files live in this browser tab only. Reloading or closing the tab discards the session.", text);
+        chrome::dialog_text(g_about_dialog, g_context,
+            "File > Save project downloads your edits as a ZIP. File > Download workspace files "
+            "downloads everything the editor has staged, including exports.", muted);
+        chrome::dialog_text(g_about_dialog, g_context,
+            "File > Relink missing sounds finds audio files for a project that opened without them.", muted);
+        nk_layout_row_dynamic(g_context, wormedit::ui::metrics::control_default, 1);
+        if (chrome::Checkbox{"Do not show this again", g_browser_notice_remember ? chrome::CheckState::on
+                                                                                  : chrome::CheckState::off}
+                .render(g_context))
+            g_browser_notice_remember = !g_browser_notice_remember;
+        chrome::dialog_footer_begin(g_about_dialog, g_context, 2, false, 168.0f);
+        chrome::dialog_button(g_about_dialog, g_context, "Download workspace", chrome::DialogButtonRole::secondary);
+        chrome::dialog_button(g_about_dialog, g_context, "Got it", chrome::DialogButtonRole::primary);
+    }
+    const auto result = chrome::dialog_end(g_about_dialog, g_context);
+    if (result == chrome::DialogResult::secondary) wormedit::platform::download_browser_workspace();
+    if (result == chrome::DialogResult::primary || result == chrome::DialogResult::cancel) {
+        if (g_browser_notice_remember) wormedit::platform::dismiss_browser_workspace_notice();
+        g_help_dialog = HelpDialog::none;
+    }
+}
+#endif
+
 static void render_about(const wormedit::ui::workspace_view_t& view) {
     if (g_help_dialog == HelpDialog::none) return;
     namespace chrome = wormedit::ui::chrome;
+#ifdef __EMSCRIPTEN__
+    if (g_help_dialog == HelpDialog::browser_workspace) {
+        render_browser_workspace_notice();
+        return;
+    }
+#endif
     const bool shortcuts = g_help_dialog == HelpDialog::shortcuts;
     const auto* title = shortcuts ? "Shortcut cheat sheet" : "About WormEdit";
     if (chrome::dialog_begin(g_about_dialog, g_context, title, title, {.width = 560.0f})) {

@@ -159,7 +159,7 @@ void check_waveform_axis(envelope_projection_fixture_t& fixture, bool sample_poi
     view.downscroll = false;
     fixture.project();
     const auto& source = fixture.flattened.view.compose.waveform_rows;
-    const std::vector<wormedit::ui::compose_waveform_row_view_t> upscroll(source.begin(), source.end());
+    const std::vector<wormedit::ui::waveform_row_view_t> upscroll(source.begin(), source.end());
     expect_gpu_work(!upscroll.empty());
     view.downscroll = true;
     fixture.project();

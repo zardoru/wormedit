@@ -456,25 +456,41 @@ struct compose_bgm_draft_view_t {
 } // namespace wormedit::ui
 
 namespace wormedit::ui {
-struct compose_waveform_row_view_t {
-    double y_pixels{};
-    std::array<float, 2> absolute_peak{};
-    std::array<float, 2> rms{};
-    bool sample_point{};
-    std::array<float, 2> samples{};
-    auto operator==(const compose_waveform_row_view_t&) const -> bool = default;
+// The song lane's audio display: the waveform, one band of it, or its spectrogram.
+enum class compose_audio_analysis_mode_t { waveform, spectrum, lows, mids, highs };
+// Spectrogram columns, log-spaced from low (left) to high (right) frequencies.
+inline constexpr std::size_t compose_spectrum_band_count = 96;
+
+// A spectrogram band level coded in one byte: half-decibel steps above -120 dB full scale.
+struct compose_spectrum_level_t {
+    static constexpr double floor_db = -120.0;
+    static constexpr double step_db = 0.5;
+    [[nodiscard]] static constexpr auto db(std::uint8_t code) -> double { return floor_db + code * step_db; }
+    [[nodiscard]] static constexpr auto from_db(double db) -> std::uint8_t {
+        const auto steps = (db - floor_db) / step_db + 0.5;
+        return static_cast<std::uint8_t>(!(steps > 0.0) ? 0.0 : steps > 255.0 ? 255.0 : steps);
+    }
 };
+
+struct compose_spectrum_row_view_t {
+    double y_pixels{};
+    std::array<std::uint8_t, compose_spectrum_band_count> bands{};
+};
+
 } // namespace wormedit::ui
 
 namespace wormedit::ui {
 struct compose_waveform_overview_row_view_t {
     double audio_fraction{};
     float absolute_peak{};
+    float rms{};
     auto operator==(const compose_waveform_overview_row_view_t&) const -> bool = default;
 };
 } // namespace wormedit::ui
 
 namespace wormedit::ui {
+inline constexpr std::size_t compose_bgm_bar_nps_sample_count = 1025;
+
 struct compose_bgm_bar_mark_view_t {
     double audio_fraction{};
     uint32_t measure{};
@@ -664,7 +680,7 @@ struct compose_stem_waveform_view_t {
     /* Stable channel identity, independent of visible ordering and lane position. */
     uint64_t stem_key{};
     wormedit::object_id_t source_lane_id{};
-    std::span<const compose_waveform_row_view_t> rows{};
+    std::span<const waveform_row_view_t> rows{};
     /* The audio is still decoding or missing: draw a placeholder band instead of a waveform. */
     bool pending{};
     compose_waveform_piece_kind_t piece_kind{};
@@ -1363,6 +1379,7 @@ struct compose_view_t {
     uint64_t hover_timing_total_frames{};
     uint32_t hover_timing_sample_rate{};
     bool hover_timing_valid{};
+    bool hover_timing_from_minimap{};
     std::string hover_timing_label;
     bool viewport_autoscroll_active{};
     double viewport_autoscroll_anchor_x_pixels{};
@@ -1460,13 +1477,25 @@ struct compose_view_t {
     std::vector<wormedit::ui::compose_bgm_lane_view_t> bgm_lanes;
     bool bgm_mix_available{};
     std::vector<wormedit::ui::compose_bgm_event_view_t> bgm_events;
-    std::vector<wormedit::ui::compose_waveform_row_view_t> waveform_rows;
+    std::vector<wormedit::ui::waveform_row_view_t> waveform_rows;
+    bool can_select_audio_analysis_mode{};
+    wormedit::ui::compose_audio_analysis_mode_t audio_analysis_mode{};
+    std::vector<wormedit::ui::compose_spectrum_row_view_t> spectrum_rows;
+    // The song's loud spectrogram level (a compose_spectrum_level_t code): the top of the colours.
+    std::uint8_t spectrum_reference{};
+    std::vector<wormedit::ui::waveform_row_view_t> filtered_waveform_rows;
+    // Detected onsets in view, one per screen row, on the same y as the waveform rows.
+    bool audio_onsets_visible{};
+    std::vector<double> audio_onset_y_pixels;
+    unsigned compose_audio_analysis_percent{};
+    bool compose_audio_analysis_pending{};
+    bool compose_audio_analysis_unavailable{};
     // Cached canvas passes need presence without copying waveform rows.
     bool has_waveform_geometry{};
     /* BMSON stems other than the selected one, each drawn in its BGM lane. */
     std::vector<wormedit::ui::compose_stem_waveform_view_t> stem_waveforms;
     std::vector<wormedit::ui::compose_stem_cut_view_t> stem_cuts;
-    std::vector<wormedit::ui::compose_waveform_row_view_t> channel_waveform_rows;
+    std::vector<wormedit::ui::waveform_row_view_t> channel_waveform_rows;
     wormedit::object_id_t channel_waveform_source_lane_id{};
     std::vector<wormedit::ui::compose_waveform_overview_row_view_t> waveform_overview_rows;
     uint64_t waveform_overview_generation{};
@@ -1482,8 +1511,13 @@ struct compose_view_t {
     double bgm_bar_end_fraction{};
     std::vector<wormedit::ui::compose_bgm_bar_mark_view_t> bgm_bar_marks;
     std::vector<wormedit::ui::compose_bgm_bar_bookmark_view_t> bgm_bar_bookmarks;
-    // The bar row exists only for songs with audio and while the toolbar toggle keeps it on:
-    // available = the song has audio, reserved = the row is laid out (and takes vertical space).
+    // Uniformly spaced across the BGM bar window, including both ends.
+    std::vector<std::uint32_t> bgm_bar_nps;
+    std::uint32_t bgm_bar_peak_nps{};
+    bool bgm_bar_nps_available{};
+    bool bgm_bar_nps_visible{};
+    bool bgm_bar_chart_timeline{};
+    // The toolbar can hide the bar even when the chart supplies a timeline.
     bool bgm_bar_available{};
     bool bgm_bar_reserved{};
     bool source_playhead_available{};

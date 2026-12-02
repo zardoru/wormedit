@@ -149,7 +149,8 @@ void verify_source_identity(const sound_usage_action_result_t& result) {
 void verify_source_workspace(const workspace_controller_t& workspace) {
     CHECK(workspace.selected_chart == chart_id_t{7});
     CHECK(workspace.active_tab == workspace_tab_t::audio_slices);
-    CHECK(workspace.transport.audio_asset == asset_id_t{10});
+    CHECK(workspace.audio_slices_asset == asset_id_t{10});
+    CHECK_FALSE(workspace.transport.audio_asset.has_value());
 }
 
 void verify_source_cursor(const std::optional<editor_interaction_state_t>& interaction,

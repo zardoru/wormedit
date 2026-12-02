@@ -226,6 +226,7 @@ add_executable(wormedit_core_tests
     sys/tap_timing_apply_tests.cpp
     sys/timing_settings_tests.cpp
     core/timing_tests.cpp
+    core/timing_fractional_row_tests.cpp
     ui/compose_timing_region_tests.cpp
     core/timing_discontinuity_tests.cpp
     core/timing_anchor_editor_tests.cpp
@@ -1009,7 +1010,6 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
             WORMEDIT_HAS_VIDEO_DECODER=1)
     endif()
     if(WORMEDIT_ENABLE_AUDIO_DECODER)
-        
         wormedit_shared_sys_sources(wormedit_frontend_event_harness_tests
             ../src/sys/audio/audio_source_registration.cpp
             ../src/sys/audio/project_audio_sources.cpp
@@ -1169,6 +1169,12 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             sys/manual_sound_group_command_tests.cpp
             sys/sound_properties_actions_tests.cpp
             sys/audio_waveform_projection_tests.cpp
+            sys/compose_audio_analysis_tests.cpp
+            sys/compose_onset_analysis_tests.cpp
+            ../src/sys/audio/compose_audio_analysis.cpp
+            ../src/sys/audio/compose_spectrogram.cpp
+            ../src/sys/audio/compose_onset_analysis.cpp
+            ../src/sys/audio/stft_power.cpp
             sys/bmson_projection_cache_tests.cpp
             ../src/sys/audio/waveform_view.cpp
             ../src/sys/audio/waveform_analysis_runtime.cpp
@@ -1209,7 +1215,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             ../src/sys/compose/input/compose_navigation.cpp
             ../src/sys/compose/input/compose_playhead_skip.cpp
             ../src/sys/compose/compose_bgm_bar.cpp)
-        
+
         wormedit_shared_sys_sources(wormedit_frame_timing_tests
             ../src/sys/audio/chart_preview_state.cpp
             ../src/sys/audio/export_cut_preview.cpp
@@ -1217,7 +1223,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             ../src/sys/audio/sdl_preview_output.cpp)
         target_compile_definitions(wormedit_frame_timing_tests PRIVATE WORMEDIT_HAS_AUDIO_DECODER=1
             WORMEDIT_FIXTURE_DIR="${WORMEDIT_TEST_PATH_PREFIX}${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-        target_link_libraries(wormedit_frame_timing_tests PRIVATE wormedit::audio_decoder)
+        target_link_libraries(wormedit_frame_timing_tests PRIVATE wormedit::audio_decoder wormedit::pocketfft)
     endif()
     target_compile_definitions(wormedit_frame_timing_tests PRIVATE
         WORMEDIT_TEST_APPLICATION_COMMAND_DISPATCH_ONLY=1)

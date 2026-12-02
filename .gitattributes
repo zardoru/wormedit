@@ -35,3 +35,6 @@ CMakeLists.txt text eol=lf
 *.webp binary
 *.mp4 binary
 *.webm binary
+
+# Vendored sources stay byte-identical to upstream.
+third_party/pocketfft/** -whitespace

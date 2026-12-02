@@ -91,6 +91,13 @@ struct proposed_grid_context_t {
         return compose_project_y(row, scope.pixels_per_row, interaction.viewport_scroll_pixels,
                                  view().viewport_height_pixels, scope.downscroll, interaction.cut_axis.get());
     }
+    // The proposed scene is composed with its own scroll and height (just the rows the proposal
+    // reaches); this places one of its screen y values in the visible viewport.
+    auto visible_y(double scene_y) const -> double {
+        const auto source = compose_source_y(scene_y, scope.interaction_view.viewport_height_pixels, scope.downscroll);
+        return compose_source_y(source + scope.interaction_view.viewport_scroll_pixels - interaction.viewport_scroll_pixels,
+                                view().viewport_height_pixels, scope.downscroll);
+    }
     auto projected_geometry_y(double old_screen_y) const -> std::optional<double> {
         const auto source_y = compose_source_y(
             old_screen_y, scope.interaction_view.viewport_height_pixels, scope.downscroll);
@@ -151,6 +158,9 @@ void append_preview_rect(proposed_grid_context_t& projection, wormedit::ui::comp
     auto& rects = projection.preview_rects();
     const auto y = projection.proposed_y(row);
     if (!y) return;
+    const auto top = projection.visible_y(bounds.top), bottom = projection.visible_y(bounds.bottom);
+    bounds.top = std::min(top, bottom);
+    bounds.bottom = std::max(top, bottom);
     const auto shift = *y - projection.old_y(row);
     if (std::abs(shift) < 0.5 || bounds.bottom + shift < 0.0 ||
         bounds.top + shift > projection.view().viewport_height_pixels) return;
@@ -186,20 +196,8 @@ void append_hold_preview_rect(proposed_grid_context_t& projection,
     auto& rects = projection.preview_rects();
     const auto top = projection.projected_geometry_y(hold.bounds.top);
     const auto bottom = projection.projected_geometry_y(hold.bounds.bottom);
-    const auto old_top_source =
-        compose_source_y(hold.bounds.top, projection.scope.interaction_view.viewport_height_pixels,
-                         projection.scope.downscroll);
-    const auto old_bottom_source = compose_source_y(
-        hold.bounds.bottom, projection.scope.interaction_view.viewport_height_pixels,
-        projection.scope.downscroll);
-    const auto old_top =
-        compose_source_y(old_top_source + projection.scope.interaction_view.viewport_scroll_pixels -
-                             projection.interaction.viewport_scroll_pixels,
-                         projection.view().viewport_height_pixels, projection.scope.downscroll);
-    const auto old_bottom = compose_source_y(
-        old_bottom_source + projection.scope.interaction_view.viewport_scroll_pixels -
-            projection.interaction.viewport_scroll_pixels,
-        projection.view().viewport_height_pixels, projection.scope.downscroll);
+    const auto old_top = projection.visible_y(hold.bounds.top);
+    const auto old_bottom = projection.visible_y(hold.bounds.bottom);
     if (!top || !bottom || std::abs(*bottom - *top) < 0.5 ||
         (std::abs(*top - old_top) < 0.5 && std::abs(*bottom - old_bottom) < 0.5) ||
         std::max(*top, *bottom) < 0.0 ||
@@ -360,7 +358,8 @@ void build_compose_proposed_grid_view(frontend_workspace_view_t& flattened,
     view.timing_preview_rects.clear();
     view.timing_preview_markers.clear();
     if (!cache.scene.index.value() || !cache.frame.interaction_view) return;
-    const auto downscroll = compose_field_downscroll(chart);
+    // The direction the field is drawn in (the editor's choice, else the chart's layout).
+    const auto downscroll = view.downscroll;
     const auto rows = proposed_visible_source_rows(
         original, proposed, interaction.viewport_scroll_pixels,
         view.viewport_height_pixels, view.pixels_per_standard_measure);
@@ -509,7 +508,6 @@ auto make_proposed_beat_chart(const wormedit::chart_document_t& chart,
 
 void build_beat_fit_positions_view(wormedit::ui::compose_view_t& compose,
                                 const compose_scene_cache_t& cache,
-                                const wormedit::chart_document_t& chart,
                                 const editor_interaction_state_t& interaction,
                                 const beat_interval_drag_t& drag) {
     const auto& timing = *cache.timing.marker_timing_index;
@@ -517,7 +515,7 @@ void build_beat_fit_positions_view(wormedit::ui::compose_view_t& compose,
     const auto anchor_row = (cache.scene.index.value()->measures).row_of(drag.original_bpm_position);
     const auto pixels_per_row = compose.pixels_per_standard_measure /
                                 timing.divisions_per_standard_measure;
-    const auto downscroll = compose_field_downscroll(chart);
+    const auto downscroll = compose.downscroll;
     if (anchor_row)
         compose.beat_fit_anchor_y_pixels = compose_project_y(
             *anchor_row, pixels_per_row, interaction.viewport_scroll_pixels,
@@ -547,7 +545,7 @@ void populate_beat_fit_overlay(frontend_workspace_view_t& flattened,
     const auto chart = history.read_chart(drag.stamp.chart);
     if (chart == nullptr || !cache.scene.index.value() || !interaction ||
         !cache.timing.marker_timing_index) return;
-    build_beat_fit_positions_view(compose, cache, *chart, *interaction, drag.payload);
+    build_beat_fit_positions_view(compose, cache, *interaction, drag.payload);
     auto make_candidate = std::bind_front(make_proposed_beat_chart, std::cref(*chart), std::cref(drag.payload));
     static_cast<void>(cache.timing.proposed_beat_timing_index.get_or_build(
         std::pair{drag.payload.proposed_bpm, drag.payload.bpm_event},

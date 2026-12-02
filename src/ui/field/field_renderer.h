@@ -76,29 +76,10 @@ struct envelope_style_t {
     bool joined_channels{};
 };
 enum class envelope_axis_t { vertical, horizontal };
-class renderer_t;
-struct envelope_raster_region_t {
-    SDL_FRect clip{};
-    std::int64_t first_world{};
-    std::size_t count{};
-    double time_offset{};
-    float amplitude_offset{};
-    envelope_axis_t axis{envelope_axis_t::vertical};
-    bool is_screen{};
-};
-using envelope_painter_t = bool (*)(renderer_t&, const envelope_raster_region_t&, void*);
-// Bounds are display pixels; the ring retains rows along the selected time axis.
-// Fingerprints cover first_world through first_world+count, including the
-// caller's antialias halo. Painter data remains alive through submission.
-struct envelope_strip_view_t {
-    SDL_FRect bounds{};
-    double origin{};
-    std::int64_t first_world{};
-    std::span<const std::uint64_t> fingerprints;
-    std::uint64_t generation{};
-    envelope_axis_t axis{envelope_axis_t::vertical};
-    envelope_painter_t painter{};
-    void* data{};
+// One PCM frame of both channels, at its place along the time axis.
+struct sample_row_t {
+    double world_y{};
+    std::array<float, 2> samples{};
 };
 struct envelope_work_t {
     std::size_t retained_rows{}, regenerated_rows{}, raster_vertices{}, composites{};
@@ -116,8 +97,8 @@ class renderer_t {
                SDL_Renderer* device = nullptr);
     auto envelope(std::size_t slot, layer_t layer, std::span<const envelope_row_t> rows,
                   SDL_FRect bounds, double world_origin, std::uint64_t generation,
-                  envelope_style_t style, float y_scale = 1) -> bool;
-    auto envelope_strip(std::size_t slot, layer_t layer, const envelope_strip_view_t&) -> bool;
+                  envelope_style_t style, float y_scale = 1,
+                  envelope_axis_t axis = envelope_axis_t::vertical) -> bool;
     // Pin the complete next visible set before any stem admission or drawing.
     auto reserve_envelope(std::size_t slot, SDL_FRect bounds, float y_scale = 1) -> bool;
     void pin_stem_envelopes(std::span<const std::uint64_t> keys);
@@ -223,7 +204,8 @@ class renderer_t {
     auto prepare_envelope_cache(envelope_key_t key, int width, int height, envelope_axis_t axis = envelope_axis_t::vertical) -> envelope_cache_t*;
     auto envelope_for_key(envelope_key_t key, layer_t layer, std::span<const envelope_row_t> rows,
                           SDL_FRect bounds, double origin, std::uint64_t generation,
-                          envelope_style_t style, float y_scale) -> bool;
+                          envelope_style_t style, float y_scale,
+                          envelope_axis_t axis = envelope_axis_t::vertical) -> bool;
     std::unique_ptr<field_tile_cache_t> tiles_;
     auto submit_envelope_fallback(SDL_Renderer* renderer, SDL_Texture* texture,
                                    submission_t hooks, bool& fallback) const -> bool;
@@ -241,4 +223,12 @@ class renderer_t {
     void polygon_fringe(layer_t layer, std::span<const SDL_FPoint> points, color_t color,
                         float width, std::uint32_t base);
 };
+void draw_envelope_rows(renderer_t& renderer, layer_t layer, std::span<const envelope_row_t> rows,
+                        SDL_FRect bounds, double origin, envelope_style_t style,
+                        float time_scale = 1, envelope_axis_t axis = envelope_axis_t::vertical);
+// Every waveform view's PCM sample points: each channel as one line through its samples, about
+// the centre of `bounds` and across its whole width (its height on the horizontal axis).
+void draw_sample_rows(renderer_t& renderer, layer_t layer, std::span<const sample_row_t> rows,
+                      SDL_FRect bounds, double origin, std::array<color_t, 2> colors,
+                      float time_scale = 1, envelope_axis_t axis = envelope_axis_t::vertical);
 } // namespace wormedit::ui::field

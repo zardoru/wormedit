@@ -36,7 +36,7 @@ TEST_CASE("Fit drag switches literal Ctrl Alt onset mode without pointer motion"
     nuklear_event_harness_t h{1280, 900};
     verify_fit_event(h.ready());
     auto& v = h.view().compose;
-    wormedit::ui::compose_waveform_row_view_t wave{};
+    wormedit::ui::waveform_row_view_t wave{};
     wormedit::ui::compose_grid_line_view_t beat{};
     beat.chart_row = 4; beat.kind = wormedit::editor_grid_line_kind_t::beat;
     beat.y_pixels = 120;
@@ -91,7 +91,7 @@ TEST_CASE("Group beat rail handles start fitting with the same guards as other b
     nuklear_event_harness_t h{1280, 900};
     verify_fit_event(h.ready());
     auto& v = h.view().compose;
-    wormedit::ui::compose_waveform_row_view_t wave{};
+    wormedit::ui::waveform_row_view_t wave{};
     wormedit::ui::compose_grid_line_view_t beat{};
     beat.chart_row = 480; beat.kind = static_cast<wormedit::editor_grid_line_kind_t>(kind); beat.y_pixels = 120;
     v.waveform_rows = {wave};
@@ -239,6 +239,37 @@ TEST_CASE("Staged timing uses the shared lock and threshold while retaining Appl
     verify_fit_event(!worm_ui_nuklear_compose_state().timing_drag.timing_stage_capture.active);
 }
 
+TEST_CASE("Offset fit sends the Ctrl Alt onset snap without the BPM snap",
+          "[frontend-state][event-harness][onset-snap]") {
+    nuklear_event_harness_t h{1280, 900};
+    verify_fit_event(h.ready());
+    auto& v = h.view().compose;
+    wormedit::ui::compose_grid_line_view_t beat{};
+    beat.chart_row = 480; beat.kind = wormedit::editor_grid_line_kind_t::beat; beat.y_pixels = 120;
+    v.waveform_rows = {wormedit::ui::waveform_row_view_t{}};
+    v.grid_lines = {beat};
+    v.selected_audio_asset_id.value = 6; v.waveform_overview_sample_rate = 44100;
+    (void)h.frame();
+    wormedit::ui::testing_rect_view_t rect{};
+    verify_fit_event(worm_ui_frontend_compose_viewport_for_testing(&rect));
+    const auto x = rect.x + static_cast<float>(32 * rect.width / v.viewport_width_pixels);
+    const auto y = rect.y + static_cast<float>(120 * rect.height / v.viewport_height_pixels);
+    const auto begun = h.frame(std::array{fit_motion(x, y), fit_button(x, y, true)}, SDL_KMOD_SHIFT);
+    verify_fit_event(find_fit_input(begun.get(), WORM_UI_COMPOSE_INPUT_OFFSET_FIT_BEGIN));
+    v.offset_fit_drag_active = true;
+    v.waveform_overview_total_frames = 441000;
+    const auto onset = h.frame({}, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_ALT));
+    const auto* oi = find_fit_input(onset.get(), WORM_UI_COMPOSE_INPUT_OFFSET_FIT_UPDATE);
+    verify_fit_event(oi); verify_fit_event(oi->beat_fit_onset_snap_held); verify_fit_event(!oi->beat_fit_ctrl_held);
+    const auto plain = h.frame({}, SDL_KMOD_CTRL);
+    const auto* pi = find_fit_input(plain.get(), WORM_UI_COMPOSE_INPUT_OFFSET_FIT_UPDATE);
+    verify_fit_event(pi); verify_fit_event(!pi->beat_fit_onset_snap_held);
+    const auto released = h.frame(std::array{fit_motion(x, y + 20), fit_button(x, y + 20, false)},
+                                  static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_ALT));
+    const auto* end = find_fit_input(released.get(), WORM_UI_COMPOSE_INPUT_OFFSET_FIT_RELEASE);
+    verify_fit_event(end); verify_fit_event(end->beat_fit_onset_snap_held);
+}
+
 TEST_CASE("Beat and offset fit share zero movement and source change cancellation",
           "[event-harness][drag-capture]") {
     const auto offset = GENERATE(false, true);
@@ -246,7 +277,7 @@ TEST_CASE("Beat and offset fit share zero movement and source change cancellatio
     CAPTURE(offset, interruption);
     nuklear_event_harness_t h{1280, 900};
     auto& v = h.view().compose;
-    wormedit::ui::compose_waveform_row_view_t wave{};
+    wormedit::ui::waveform_row_view_t wave{};
     wormedit::ui::compose_grid_line_view_t beat{};
     beat.chart_row = 480; beat.kind = wormedit::editor_grid_line_kind_t::beat; beat.y_pixels = 120;
     v.waveform_rows = {wave};

@@ -8,6 +8,7 @@
 #include "ui/nuklear/compose/compose_state.h"
 #include "ui/nuklear/compose/compose_canvas.h"
 #include "ui/nuklear/compose/compose_export_cuts.h"
+#include "ui/nuklear/compose/compose_spectrogram_texture.h"
 #include "ui/compose_timing_geometry.h"
 #include "ui/nuklear/compose/compose_timing_input.h"
 #include "ui/nuklear/compose/compose_input_queries.h"
@@ -22,6 +23,7 @@
 #include "ui/nuklear/compose/compose_input_internal.h"
 #include "ui/nuklear/compose/compose_panel_internal.h"
 #include "ui/nuklear/render/theme.h"
+#include "ui/nuklear/render/waveform_rows.h"
 #include "ui/nuklear/app/sdl_backend.h"
 
 #include "wormedit/nuklear_config.h"
@@ -30,6 +32,7 @@
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
+#include <span>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -1550,13 +1553,13 @@ static void draw_compose_scene_background(const ComposePaintContext& paint,
     draw_compose_play_lane_titles(paint);
 }
 
-static auto finite_envelope_row(const wormedit::ui::compose_waveform_row_view_t& row) -> bool {
+static auto finite_envelope_row(const wormedit::ui::waveform_row_view_t& row) -> bool {
     return std::isfinite(row.y_pixels) && std::isfinite(row.rms[0]) && std::isfinite(row.rms[1]) &&
            std::isfinite(row.absolute_peak[0]) && std::isfinite(row.absolute_peak[1]);
 }
 
 static void draw_compose_retained_gaps(const ComposePaintContext& paint,
-        const wormedit::ui::compose_waveform_row_view_t* source, size_t count, float center,
+        const wormedit::ui::waveform_row_view_t* source, size_t count, float center,
         float half_width, nk_color color, SDL_FRect coverage) {
     for (size_t index = 0; index < count; ++index) {
         const auto& row = source[index];
@@ -1568,13 +1571,15 @@ static void draw_compose_retained_gaps(const ComposePaintContext& paint,
     }
 }
 
-static auto draw_compose_envelope_texture(const ComposePaintContext& paint,
-        const wormedit::ui::compose_waveform_row_view_t* source, size_t count, float center, float half_width,
+// The texture the field renderer keeps of an envelope, or its rows drawn directly when it has
+// none to give (budget, device).
+static void draw_compose_envelope(const ComposePaintContext& paint,
+        std::span<const wormedit::ui::waveform_row_view_t> source, float center, float half_width,
         size_t slot, nk_color rms, nk_color peak, bool joined, uint64_t lane_key = 0,
-        std::optional<wormedit::ui::field::waveform_piece_key_t> stem_key = std::nullopt) -> bool {
+        std::optional<wormedit::ui::field::waveform_piece_key_t> stem_key = std::nullopt) {
     const auto& view = *paint.view;
     const auto y_scale = paint.viewport.h / static_cast<float>(view.viewport_height_pixels);
-    if (!std::isfinite(y_scale) || y_scale <= 0) return false;
+    if (!std::isfinite(y_scale) || y_scale <= 0) return;
     // Envelope texels describe whole world pixels. PCM points keep their exact
     // projected coordinates in draw_compose_waveform_samples.
     const auto scroll = std::floor(view.area_scroll_pixels);
@@ -1597,73 +1602,79 @@ static auto draw_compose_envelope_texture(const ComposePaintContext& paint,
     if (stem_key && renderer.retain_piece_envelope(*stem_key, 6, bounds,
             origin, key, style, y_scale, coverage)) {
         if (coverage.y > paint.viewport.y || coverage.y + coverage.h < paint.viewport.y + paint.viewport.h)
-            draw_compose_retained_gaps(paint, source, count, center, half_width, peak, coverage);
-        return true;
+            draw_compose_retained_gaps(paint, source.data(), source.size(), center, half_width, peak, coverage);
+        return;
     }
     static std::vector<wormedit::ui::field::envelope_row_t> rows;
-    rows.clear();
-    rows.reserve(count);
-    for (size_t index = 0; index < count; ++index) {
-        const auto& row = source[index];
-        rows.push_back({row.y_pixels + origin, {row.rms[0], row.rms[1]},
-                                               {row.absolute_peak[0], row.absolute_peak[1]}});
-    }
-    if (stem_key)
-        return renderer.piece_envelope(*stem_key, 6, rows, bounds, origin, key, style, y_scale);
-    return renderer.envelope(slot, 6, rows, bounds, origin, key, style, y_scale);
+    wormedit::ui::nuklear::collect_envelope_rows(source, origin, 1.0, rows);
+    const bool cached = stem_key ? renderer.piece_envelope(*stem_key, 6, rows, bounds, origin, key, style, y_scale)
+                                 : renderer.envelope(slot, 6, rows, bounds, origin, key, style, y_scale);
+    if (!cached) wormedit::ui::field::draw_envelope_rows(renderer, 6, rows, bounds, origin, style, y_scale);
 }
 
 static void draw_compose_waveform_samples(const ComposePaintContext& paint,
-                                          float center, float half_width) {
-    const auto& view = *paint.view;
-    for (size_t index = 1; index < view.waveform_rows.size(); ++index) {
-        const auto& before = view.waveform_rows[index - 1U];
-        const auto& after = view.waveform_rows[index];
-        if (!before.sample_point || !after.sample_point || !std::isfinite(before.y_pixels) ||
-            !std::isfinite(after.y_pixels)) continue;
-        for (size_t channel = 0; channel < 2; ++channel) {
-            if (!std::isfinite(before.samples[channel]) || !std::isfinite(after.samples[channel]))
-                continue;
-            const auto color = channel == 0 ? wormedit::ui::theme::field_waveform_color(nk_rgba(114, 222, 239, 190))
-                                            : wormedit::ui::theme::field_waveform_color(nk_rgba(238, 160, 114, 190));
-            field_line(paint,
-                center + std::clamp(before.samples[channel], -1.0f, 1.0f) * half_width,
-                compose_projected_y(paint, before.y_pixels),
-                center + std::clamp(after.samples[channel], -1.0f, 1.0f) * half_width,
-                compose_projected_y(paint, after.y_pixels), 1.0f, color, 6);
-        }
-    }
+        std::span<const wormedit::ui::waveform_row_view_t> source, float center, float half_width) {
+    const auto y_scale = paint.viewport.h / static_cast<float>(paint.view->viewport_height_pixels);
+    if (!std::isfinite(y_scale) || y_scale <= 0) return;
+    static std::vector<wormedit::ui::field::sample_row_t> rows;
+    wormedit::ui::nuklear::collect_sample_rows(source, 0.0, 1.0, rows);
+    const std::array colors{field_color(wormedit::ui::theme::field_waveform_color(wormedit::ui::theme::waveform_sample_color(0))),
+                            field_color(wormedit::ui::theme::field_waveform_color(wormedit::ui::theme::waveform_sample_color(1)))};
+    wormedit::ui::field::draw_sample_rows(paint_field(paint.context), 6, rows,
+        {center - half_width, paint.viewport.y, half_width * 2, paint.viewport.h}, 0.0, colors, y_scale);
 }
-static void draw_compose_waveform(const ComposePaintContext& paint) {
+// The spectrogram fills the song's field: low frequencies on the left, one texture row per
+// viewport row, stretched (and smoothed) to the field's width.
+static void draw_compose_spectrum(const ComposePaintContext& paint, float left, float right) {
+    auto* texture = compose_spectrogram_texture(paint.view->spectrum_rows,
+                                                static_cast<int>(std::lround(paint.view->viewport_height_pixels)),
+                                                paint.view->spectrum_reference);
+    if (!texture) return;
+    paint_field(paint.context).image(6, {left, paint.viewport.y, right - left, paint.viewport.h}, texture,
+                                     field_color(nk_rgba(255, 255, 255, 255)));
+}
+
+// Onsets: a faint line across the song's field, with solid ticks at both edges so they read over
+// a dense waveform or spectrum without hiding it.
+static void draw_compose_onsets(const ComposePaintContext& paint) {
     const auto& view = *paint.view;
-    if (view.waveform_rows.size() == 0) {
-        return;
-    }
+    if (view.audio_onset_y_pixels.empty()) return;
     const auto scale = paint.viewport.w / static_cast<float>(view.viewport_width_pixels);
     const auto left = paint.viewport.x + static_cast<float>(view.playable_field_left_pixels) * scale;
     const auto right = paint.viewport.x + static_cast<float>(view.playable_field_right_pixels) * scale;
+    const auto tick = std::min(10.0f, (right - left) * .08f);
+    const auto line = wormedit::ui::theme::field_waveform_color(nk_rgba(255, 196, 92, 70));
+    const auto mark = wormedit::ui::theme::field_waveform_color(nk_rgba(255, 196, 92, 230));
+    for (const auto y_pixels : view.audio_onset_y_pixels) {
+        const auto y = compose_projected_y(paint, y_pixels);
+        field_line(paint, left + tick, y, right - tick, y, 1.0f, line, 6);
+        field_line(paint, left, y, left + tick, y, 2.0f, mark, 6);
+        field_line(paint, right - tick, y, right, y, 2.0f, mark, 6);
+    }
+}
+
+static void draw_compose_waveform(const ComposePaintContext& paint) {
+    const auto& view = *paint.view;
+    const auto& rows = view.audio_analysis_mode == wormedit::ui::compose_audio_analysis_mode_t::waveform
+        ? view.waveform_rows : view.filtered_waveform_rows;
+    if (rows.empty() && view.spectrum_rows.empty()) return;
+    const auto scale = paint.viewport.w / static_cast<float>(view.viewport_width_pixels);
+    const auto left = paint.viewport.x + static_cast<float>(view.playable_field_left_pixels) * scale;
+    const auto right = paint.viewport.x + static_cast<float>(view.playable_field_right_pixels) * scale;
+    if (!view.spectrum_rows.empty()) {
+        draw_compose_spectrum(paint, left, right);
+        return;
+    }
     const auto center = (left + right) * 0.5f;
     const auto half_width = std::max(0.0f, (right - left) * 0.47f);
-    if (view.waveform_rows[0].sample_point) {
-        draw_compose_waveform_samples(paint, center, half_width);
+    if (rows[0].sample_point) {
+        draw_compose_waveform_samples(paint, rows, center, half_width);
         return;
     }
-    if (draw_compose_envelope_texture(paint, view.waveform_rows.data(), view.waveform_rows.size(),
-            center, half_width, 0, wormedit::ui::theme::field_waveform_color(nk_rgba(57, 137, 167, 96)), wormedit::ui::theme::field_waveform_color(nk_rgba(114, 222, 239, 142)), false))
-        return;
-    for (size_t index = 0; index < view.waveform_rows.size(); ++index) {
-        const auto& row = view.waveform_rows[index];
-        if (!finite_envelope_row(row)) continue;
-        const auto y = compose_projected_y(paint, row.y_pixels);
-        field_line(paint, center - row.rms[0] * half_width, y, center, y, 2.0f,
-                       wormedit::ui::theme::field_waveform_color(nk_rgba(57, 137, 167, 96)), 6);
-        field_line(paint, center, y, center + row.rms[1] * half_width, y, 2.0f,
-                       wormedit::ui::theme::field_waveform_color(nk_rgba(57, 137, 167, 96)), 6);
-        field_line(paint, center - row.absolute_peak[0] * half_width, y, center, y,
-                       1.0f, wormedit::ui::theme::field_waveform_color(nk_rgba(114, 222, 239, 142)), 6);
-        field_line(paint, center, y, center + row.absolute_peak[1] * half_width, y,
-                       1.0f, wormedit::ui::theme::field_waveform_color(nk_rgba(114, 222, 239, 142)), 6);
-    }
+    const auto band_key = view.filtered_waveform_rows.empty() ? 0U : static_cast<unsigned>(view.audio_analysis_mode);
+    draw_compose_envelope(paint, rows, center, half_width, 0,
+        wormedit::ui::theme::field_waveform_color(nk_rgba(57, 137, 167, 96)),
+        wormedit::ui::theme::field_waveform_color(nk_rgba(114, 222, 239, 142)), false, band_key);
 }
 
 static auto compose_waveform_lane_rect(const ComposePaintContext& paint,
@@ -1711,19 +1722,9 @@ static void draw_compose_channel_waveform(const ComposePaintContext& paint) {
     }
     const auto center = rect.x + rect.w * 0.5f;
     const auto half_width = rect.w * 0.43f;
-    if (draw_compose_envelope_texture(paint, view.channel_waveform_rows.data(),
-            view.channel_waveform_rows.size(), center, half_width, 1,
-            wormedit::ui::theme::field_waveform_color(nk_rgba(87, 157, 196, 126)), wormedit::ui::theme::field_waveform_color(nk_rgba(146, 230, 251, 224)), true)) return;
-    for (size_t index = 0; index < view.channel_waveform_rows.size(); ++index) {
-        const auto& row = view.channel_waveform_rows[index];
-        if (!finite_envelope_row(row)) continue;
-        const auto y = compose_projected_y(paint, row.y_pixels);
-        field_line(paint, center - row.rms[0] * half_width, y,
-                       center + row.rms[1] * half_width, y, 2.0f, wormedit::ui::theme::field_waveform_color(nk_rgba(87, 157, 196, 126)), 6);
-        field_line(paint, center - row.absolute_peak[0] * half_width, y,
-                       center + row.absolute_peak[1] * half_width, y, 1.0f,
-                       wormedit::ui::theme::field_waveform_color(nk_rgba(146, 230, 251, 224)), 6);
-    }
+    draw_compose_envelope(paint, view.channel_waveform_rows, center, half_width, 1,
+        wormedit::ui::theme::field_waveform_color(nk_rgba(87, 157, 196, 126)),
+        wormedit::ui::theme::field_waveform_color(nk_rgba(146, 230, 251, 224)), true);
 }
 
 // The BGM lane column a stem piece or cut sits in, in screen coordinates; nullopt when that lane
@@ -1767,17 +1768,11 @@ static void draw_compose_stem_piece(const ComposePaintContext& paint, const worm
     const compose_waveform_lane_clip_t clip(paint, *lane);
     const auto center = waveform_rect.x + waveform_rect.w * 0.5f;
     const auto half_width = waveform_rect.w * 0.43f;
-    if (draw_compose_envelope_texture(paint, stem.rows.data(), stem.rows.size(), center, half_width,
-            0, wormedit::ui::theme::field_waveform_color(nk_rgba(87, 157, 196, 96)), wormedit::ui::theme::field_waveform_color(nk_rgba(146, 230, 251, 190)), true,
-            stem.source_lane_id.value, wormedit::ui::field::waveform_piece_key_t{
-                static_cast<wormedit::ui::field::waveform_piece_kind_t>(stem.piece_kind), stem.stem_key})) return;
-    for (size_t row_index = 0; row_index < stem.rows.size(); ++row_index) {
-        const auto& row = stem.rows[row_index];
-        if (!finite_envelope_row(row)) continue;
-        const auto y = compose_projected_y(paint, row.y_pixels);
-        field_line(paint, center - row.absolute_peak[0] * half_width, y,
-                   center + row.absolute_peak[1] * half_width, y, 1.0f, wormedit::ui::theme::field_waveform_color(nk_rgba(146, 230, 251, 190)), 6);
-    }
+    draw_compose_envelope(paint, stem.rows, center, half_width, 0,
+        wormedit::ui::theme::field_waveform_color(nk_rgba(87, 157, 196, 96)),
+        wormedit::ui::theme::field_waveform_color(nk_rgba(146, 230, 251, 190)), true,
+        stem.source_lane_id.value, wormedit::ui::field::waveform_piece_key_t{
+            static_cast<wormedit::ui::field::waveform_piece_kind_t>(stem.piece_kind), stem.stem_key});
 }
 
 static auto compose_stem_point_tile(const ComposePaintContext& paint, wormedit::object_id_t object_id, bool playable)
@@ -1925,6 +1920,7 @@ static void draw_compose_waveforms_outside_pauses(const ComposePaintContext& pai
         const auto previous = field.push_clip(
             {paint.viewport.x, strip.top, paint.viewport.w, strip.bottom - strip.top});
         draw_compose_waveform(paint);
+        draw_compose_onsets(paint);
         draw_compose_stem_waveforms(paint);
         draw_compose_channel_waveform(paint);
         field.pop_clip(previous);

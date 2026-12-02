@@ -106,7 +106,10 @@ struct workspace_controller_t {
     std::optional<chart_id_t> selected_chart;
     std::optional<asset_id_t> selected_visual_asset;
     std::vector<chart_id_t> comparison_charts;
+    // Compose's song audio: its song lane, seek/minimap bar and playback.
     workspace_transport_t transport;
+    // The sound inspected in Audio Slices; selecting one there never changes the transport.
+    std::optional<asset_id_t> audio_slices_asset;
     workspace_history_summary_t history;
     std::array<workspace_tab_focus_t, workspace_tab_count> tab_focus;
     workspace_limits_t limits;
@@ -131,7 +134,8 @@ struct workspace_set_focus_action_t {
 struct workspace_clear_focus_action_t {
     workspace_tab_t tab{workspace_tab_t::setup};
 };
-enum class workspace_asset_slot_t { audio, visual };
+// `audio` is Compose's song audio (the transport), `audio_slices` the sound inspected in Audio Slices.
+enum class workspace_asset_slot_t { audio, visual, audio_slices };
 
 struct workspace_select_asset_action_t {
     std::optional<asset_id_t> asset;
@@ -334,6 +338,7 @@ struct workspace_audio_slices_view_t {
     std::vector<asset_id_t> audio_assets;
     std::size_t clip_count{};
     std::size_t sound_channel_count{};
+    std::optional<asset_id_t> selected_asset;
     workspace_transport_t transport;
 };
 

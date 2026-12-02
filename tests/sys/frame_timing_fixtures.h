@@ -176,7 +176,7 @@ struct envelope_projection_fixture_t {
     }
 };
 
-inline void expect_published_waveform_rows(std::span<const wormedit::ui::compose_waveform_row_view_t> rows, double height) {
+inline void expect_published_waveform_rows(std::span<const wormedit::ui::waveform_row_view_t> rows, double height) {
     for (const auto& row : rows)
         expect_gpu_work(std::isfinite(row.y_pixels) && row.y_pixels >= 0 && row.y_pixels <= height);
 }

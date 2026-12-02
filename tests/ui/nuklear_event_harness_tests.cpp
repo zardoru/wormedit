@@ -6415,8 +6415,8 @@ TEST_CASE("Metadata wheel scroll leaves its embedded waveform zoom and audio off
     metadata.audio_waveform_available = true;
     metadata.audio_waveform_total_frames = 441000;
     metadata.audio_waveform_sample_rate = 44100;
-    const std::array<wormedit::ui::audio_waveform_column_view_t, 2> columns{};
-    metadata.audio_waveform_columns.assign(columns.data(), columns.data() + columns.size());
+    const std::array<wormedit::ui::waveform_row_view_t, 2> columns{};
+    metadata.audio_waveform_rows.assign(columns.data(), columns.data() + columns.size());
     (void)harness.frame();
     // Collapse Song so the waveform overview fits; its header also carries a summary.
     if (const auto center = harness.drawn_text_center("Song · "))

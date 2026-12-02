@@ -1283,7 +1283,7 @@ auto begin_compose_beat_fit(const wormedit::ui::compose_input_action_t&, wormedi
     -> compose_input_family_result_t;
 
 auto fit_onset_target(compose_scene_cache_t& cache, const wormedit::ui::compose_input_action_t& input,
-                      std::uint64_t frame) -> std::uint64_t;
+                      std::uint64_t frame, std::uint32_t sample_rate) -> std::uint64_t;
 
 auto revise_compose_beat_fit(const wormedit::ui::compose_input_action_t&, wormedit::document_history_t&,
                              wormedit::workspace_controller_t&,

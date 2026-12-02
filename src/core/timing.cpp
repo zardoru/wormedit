@@ -262,8 +262,11 @@ auto seconds_inside_bounded_segment(const timing_segment_t& segment, signed_rati
 
 auto seconds_inside_segment(const timing_index_t& timing, const timing_segment_t& segment,
                             signed_rational_t row) -> timing_query_result_t {
-    return timing.bounded_clock ? seconds_inside_bounded_segment(segment, row)
-                                : seconds_inside_exact_segment(segment, row);
+    if (timing.bounded_clock) return seconds_inside_bounded_segment(segment, row);
+    // Whole rows fit exact arithmetic here, but an unreduced fraction (a cursor between grid rows)
+    // can overflow it on large tempo and offset denominators; the bounded clock still places it.
+    auto exact = seconds_inside_exact_segment(segment, row);
+    return exact ? exact : seconds_inside_bounded_segment(segment, row);
 }
 
 auto timing_seconds_at_row(const timing_index_t& timing, signed_rational_t absolute_row,

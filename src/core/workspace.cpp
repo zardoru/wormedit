@@ -848,7 +848,7 @@ auto workspace_controller_t::from(const song_document_t& document, const workspa
     const auto music = std::ranges::find_if(document.resources,
         std::bind_back(&resource_entry_t::has_role, resource_role_t::music));
     if (music != document.resources.end() && document.find_audio_asset(music->asset))
-        workspace.transport.audio_asset = music->asset;
+        workspace.transport.audio_asset = workspace.audio_slices_asset = music->asset;
     workspace.comparison_charts =
         default_comparison_charts(document, limits.maximum_comparison_charts);
     result.value = std::move(workspace);
@@ -923,6 +923,8 @@ auto rebind_selection(workspace_controller_t& workspace, const song_document_t& 
         })) {
         workspace.selected_visual_asset.reset();
     }
+    if (workspace.audio_slices_asset && document.find_audio_asset(*workspace.audio_slices_asset) == nullptr)
+        workspace.audio_slices_asset.reset();
 }
 
 auto rebind_workspace(workspace_controller_t& workspace, const song_document_t& document)
@@ -1052,6 +1054,15 @@ auto apply_audio_selection(workspace_action_context_t& context,
     }
 }
 
+auto apply_audio_slices_selection(workspace_action_context_t& context,
+                                  const workspace_select_asset_action_t& action) -> void {
+    if (action.asset && (!*action.asset || context.document.find_audio_asset(*action.asset) == nullptr))
+        context.reject(diagnostic_code_t::invalid_id,
+                       "selected audio asset does not exist in the bound document");
+    else
+        context.proposal.audio_slices_asset = action.asset;
+}
+
 auto apply_visual_selection(workspace_action_context_t& context,
                             const workspace_select_asset_action_t& action) -> void {
     if (action.asset &&
@@ -1068,10 +1079,11 @@ auto apply_visual_selection(workspace_action_context_t& context,
 
 auto apply_action(workspace_action_context_t& context,
                   const workspace_select_asset_action_t& action) -> void {
-    if (action.slot == workspace_asset_slot_t::visual)
-        apply_visual_selection(context, action);
-    else
-        apply_audio_selection(context, action);
+    switch (action.slot) {
+    case workspace_asset_slot_t::visual: apply_visual_selection(context, action); break;
+    case workspace_asset_slot_t::audio_slices: apply_audio_slices_selection(context, action); break;
+    case workspace_asset_slot_t::audio: apply_audio_selection(context, action); break;
+    }
 }
 
 auto apply_action(workspace_action_context_t& context, const workspace_select_clip_action_t& action)
@@ -1413,6 +1425,7 @@ auto build_audio_slices_tab(workspace_view_build_context_t& context) -> bool {
     }
     workspace_audio_slices_view_t content{
         .clip_count = clip_count,
+        .selected_asset = workspace.audio_slices_asset,
         .transport = workspace.transport,
     };
     content.audio_assets.reserve(document.audio_assets.size());

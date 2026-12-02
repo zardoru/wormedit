@@ -63,7 +63,9 @@ if [[ ! -f $build_dir/CMakeCache.txt ]]; then
     echo "gate: $build_dir is not a configured build directory" >&2
     exit 2
 fi
-if ! grep -q '^BUILD_TESTING:BOOL=ON' "$build_dir/CMakeCache.txt"; then
+# CMake reads the cache value as a boolean: ON, TRUE, YES, Y and non-zero numbers are true.
+testing_value=$(sed -n 's/^BUILD_TESTING:[A-Z]*=//p' "$build_dir/CMakeCache.txt" | tail -n 1)
+if ! [[ ${testing_value^^} =~ ^(ON|TRUE|YES|Y|[1-9][0-9]*)$ ]]; then
     echo "gate: $build_dir was configured without tests (BUILD_TESTING is OFF by default)." >&2
     echo "gate: reconfigure with -DBUILD_TESTING=ON or use a test preset (cmake --preset headless)." >&2
     exit 2

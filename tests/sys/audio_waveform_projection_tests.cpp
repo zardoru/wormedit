@@ -3,6 +3,7 @@
 #include "sys/app/frame_timing.h"
 #include <catch2/catch_test_macros.hpp>
 #include <limits>
+#include <tuple>
 
 namespace {
 auto analysis_fixture() -> wormedit::audio::waveform_analysis_result_t {
@@ -40,11 +41,11 @@ TEST_CASE("Sounds waveform projection uses the visible source-frame viewport",
     REQUIRE(frame.view.audio_slices.waveform_available);
     CHECK(frame.view.audio_slices.waveform_begin_frame == 6'000);
     CHECK(frame.view.audio_slices.waveform_end_frame == 7'000);
-    REQUIRE(frame.view.audio_slices.waveform_columns.size() == 100);
-    CHECK(frame.view.audio_slices.waveform_columns.front().maximum[0] == 0.75F);
+    REQUIRE(frame.view.audio_slices.waveform_rows.size() == 100);
+    CHECK(frame.view.audio_slices.waveform_rows.front().absolute_peak[0] == 0.75F);
 }
 
-TEST_CASE("Sounds waveform projection rejects stale malformed requests and keeps Metadata fitted",
+TEST_CASE("Sounds waveform projection rejects stale and malformed requests",
           "[sys][audio-waveform-projection]") {
     auto frame = frame_fixture();
     const auto analysis = analysis_fixture();
@@ -54,7 +55,7 @@ TEST_CASE("Sounds waveform projection rejects stale malformed requests and keeps
     SECTION("invalid zoom") { request.frames_per_pixel = std::numeric_limits<double>::quiet_NaN(); }
     SECTION("invalid width") { request.pixel_width = 0; }
     SECTION("inactive") { request.valid = false; }
-    SECTION("Metadata") { frame.view.audio_slices.visible = false; frame.view.metadata.visible = true; }
+    SECTION("Metadata shows another sound") { frame.view.audio_slices.visible = false; frame.view.metadata.visible = true; }
     wormedit::sys::populate_audio_waveform_views(frame, &analysis, false, 1280, &request);
     REQUIRE(frame.view.audio_slices.waveform_available);
     CHECK(frame.view.audio_slices.waveform_begin_frame == 0);
@@ -72,9 +73,26 @@ TEST_CASE("Repeated Sounds waveform refill retains one projection without accumu
     wormedit::sys::populate_audio_waveform_views(frame, &analysis, false, 1280, &request);
     const auto after = wormedit::sys::frame_heap_allocation_snapshot();
     CHECK(after.count == before.count);
-    REQUIRE(frame.view.audio_slices.waveform_columns.size() == 100);
-    CHECK(frame.view.audio_slices.waveform_columns.front().maximum[0] == 0.75F);
+    REQUIRE(frame.view.audio_slices.waveform_rows.size() == 100);
+    CHECK(frame.view.audio_slices.waveform_rows.front().absolute_peak[0] == 0.75F);
     CHECK(frame.view.audio_slices.waveform_begin_frame == 6'000);
     CHECK(frame.view.audio_slices.waveform_end_frame == 7'000);
-    CHECK(frame.view.metadata.audio_waveform_columns.size() == 100);
+    CHECK(frame.view.metadata.audio_waveform_rows.size() == 100);
+}
+
+TEST_CASE("Metadata waveform follows the window its widget asks for", "[sys][audio-waveform-projection]") {
+    auto frame = frame_fixture();
+    frame.view.audio_slices.visible = false;
+    frame.view.metadata.visible = true;
+    frame.view.metadata.audio_waveform_selected_asset_id = wormedit::asset_id_t{7};
+    const auto analysis = analysis_fixture();
+    const wormedit::ui::audio_waveform_viewport_request_t request{wormedit::asset_id_t{7}, 10'000, 6'000, 10.0, 100, true};
+    wormedit::sys::populate_audio_waveform_views(frame, &analysis, false, 1280, &request);
+    const auto& metadata = frame.view.metadata;
+    REQUIRE(metadata.audio_waveform_available);
+    CHECK(std::tuple{metadata.audio_waveform_begin_frame, metadata.audio_waveform_end_frame,
+                     metadata.audio_waveform_pixel_width, metadata.audio_waveform_rows.size()} ==
+          std::tuple{std::uint64_t{6'000}, std::uint64_t{7'000}, std::uint32_t{100}, std::size_t{100}});
+    CHECK(metadata.audio_waveform_rows.front() ==
+          wormedit::ui::waveform_row_view_t{.y_pixels = 0.5, .absolute_peak = {0.75F, 0.75F}, .rms = {0.75F, 0.75F}});
 }

@@ -522,7 +522,7 @@ static bool compose_waveform_overview_valid(const wormedit::ui::compose_view_t* 
 }
 
 static bool compose_bgm_bar_valid(const wormedit::ui::compose_view_t* view) {
-    if (view->bgm_bar_rows.size() == 0)
+    if (view->bgm_bar_rows.empty() && !view->bgm_bar_chart_timeline)
         return view->bgm_bar_marks.size() == 0 && view->bgm_bar_bookmarks.size() == 0;
     if (!std::isfinite(view->bgm_bar_begin_fraction) || !std::isfinite(view->bgm_bar_end_fraction) ||
         view->bgm_bar_begin_fraction < 0.0 || view->bgm_bar_end_fraction > 1.0 ||
@@ -561,7 +561,8 @@ static bool overview_rows_valid(std::span<const wormedit::ui::compose_waveform_o
     for (std::size_t index = 0; index < rows.size(); ++index) {
         const auto& row = rows[index];
         if (!std::isfinite(row.audio_fraction) || row.audio_fraction < 0 || row.audio_fraction > 1 ||
-            !std::isfinite(row.absolute_peak) || row.absolute_peak < 0 || row.absolute_peak > 1)
+            !std::isfinite(row.absolute_peak) || row.absolute_peak < 0 || row.absolute_peak > 1 ||
+            !std::isfinite(row.rms) || row.rms < 0 || row.rms > 1)
             return false;
     }
     return true;
@@ -724,21 +725,70 @@ double bgm_bar_pixels_per_measure(const wormedit::ui::compose_view_t& view, cons
            geometry.bounds.w / measures;
 }
 
-void draw_bgm_bar_waveform(struct nk_context* context, struct nk_command_buffer* canvas, const wormedit::ui::compose_view_t& view,
-                           const BgmBarGeometry& geometry) {
-    if (wormedit::ui::nuklear::draw_compose_bgm_waveform(context,canvas,view,geometry.bounds,
-            geometry.begin,geometry.end,
-            wormedit::ui::theme::compose(wormedit::ui::theme::ComposeColor::overview),nk_rgba(114,222,239,190))) return;
-    const auto center = geometry.bounds.y + geometry.bounds.h * 0.5f;
-    const auto half_height = geometry.bounds.h * 0.43f;
-    const auto width = std::max(1.0f, geometry.bounds.w / static_cast<float>(view.bgm_bar_rows.size()));
-    const auto color = nk_rgba(114, 222, 239, 190);
-    for (size_t index = 0; index < view.bgm_bar_rows.size(); ++index) {
-        const auto& row = view.bgm_bar_rows[index];
-        const auto x = geometry.x_of(row.audio_fraction);
-        nk_stroke_line(canvas, x, center - row.absolute_peak * half_height,
-                       x, center + row.absolute_peak * half_height, width, color);
+void build_bgm_bar_envelope_rows(std::span<const wormedit::ui::compose_waveform_overview_row_view_t> source,
+    const BgmBarGeometry& geometry, double origin, std::vector<wormedit::ui::field::envelope_row_t>& rows) {
+    const auto columns = static_cast<std::size_t>(std::min(std::ceil(geometry.bounds.w), 4096.0f));
+    const auto column_width = static_cast<double>(geometry.bounds.w) / columns;
+    auto next = source.begin();
+    rows.clear();
+    rows.reserve(columns);
+    for (std::size_t column = 0; column < columns; ++column) {
+        const auto x = geometry.bounds.x + column * column_width;
+        const auto edge = geometry.fraction_at(x + column_width);
+        const auto first = next;
+        float rms{}, peak{};
+        while (next != source.end() && next->audio_fraction < edge) {
+            rms = std::max(rms, next->rms);
+            peak = std::max(peak, next->absolute_peak);
+            ++next;
+        }
+        if (next == first) {
+            const auto& sample = next == source.end() ? source.back() : *next;
+            rms = sample.rms;
+            peak = sample.absolute_peak;
+        }
+        rows.push_back({origin + column * column_width, {rms, rms}, {peak, peak}});
     }
+}
+
+void draw_bgm_bar_waveform(struct nk_context* context, struct nk_command_buffer* canvas,
+                          const wormedit::ui::compose_view_t& view, const BgmBarGeometry& geometry) {
+    using namespace wormedit::ui;
+    static std::vector<field::envelope_row_t> rows;
+    const auto& bounds = geometry.bounds;
+    const auto origin = std::floor(geometry.begin / (geometry.end - geometry.begin) * bounds.w);
+    build_bgm_bar_envelope_rows(view.bgm_bar_rows, geometry, origin, rows);
+    const auto plot = nk_rect(bounds.x, bounds.y + bounds.h * 0.07f, bounds.w, bounds.h * 0.86f);
+    const auto rms = theme::field_waveform_color(nk_rgba(87, 157, 196, 96));
+    const auto peak = theme::field_waveform_color(nk_rgba(146, 230, 251, 190));
+    const field::envelope_style_t style{{rms.r, rms.g, rms.b, rms.a}, {peak.r, peak.g, peak.b, peak.a}, true};
+    (void)nuklear::draw_compose_envelope_overlay(context, canvas, plot, rows, origin, style,
+                                                field::envelope_axis_t::horizontal);
+}
+
+void draw_bgm_bar_note_density(struct nk_context* context, struct nk_command_buffer* canvas,
+                               const wormedit::ui::compose_view_t& view, const BgmBarGeometry& geometry) {
+    const auto& samples = view.bgm_bar_nps;
+    if (samples.size() != wormedit::ui::compose_bgm_bar_nps_sample_count) return;
+    const auto& bounds = geometry.bounds;
+    const auto color = nk_rgb(188, 238, 128);
+    const auto base = bounds.y + bounds.h - 2.0f;
+    const auto height = std::max(0.0f, bounds.h - 4.0f) / std::max(1U, view.bgm_bar_peak_nps);
+    const auto step = bounds.w / static_cast<float>(samples.size() - 1);
+    std::array<float, 2 * wormedit::ui::compose_bgm_bar_nps_sample_count> points;
+    for (std::size_t index = 0; index < samples.size(); ++index) {
+        points[2 * index] = bounds.x + std::min(step * static_cast<float>(index), bounds.w - 1.0f);
+        points[2 * index + 1] = base - height * std::min(view.bgm_bar_peak_nps, samples[index]);
+    }
+    nk_stroke_polyline(canvas, points.data(), static_cast<int>(samples.size()), 1.5f, color);
+    const auto* font = context->style.font;
+    if (!font) return;
+    char text[32];
+    const auto length = std::snprintf(text, sizeof(text), "Song peak %u NPS", view.bgm_bar_peak_nps);
+    const auto width = font->width(font->userdata, font->height, text, length);
+    if (width + 8.0f <= bounds.w)
+        nk_draw_text(canvas, nk_rect(bounds.x + bounds.w - width - 4.0f, bounds.y + 1.0f, width, font->height),
+                     text, length, font, nk_rgba(0, 0, 0, 180), color);
 }
 
 void draw_bgm_bar_grid(struct nk_context* context, struct nk_command_buffer* canvas,
@@ -865,16 +915,33 @@ void process_bgm_bar_view_input(struct nk_context* context, const wormedit::ui::
     }
 }
 
+void show_bgm_bar_tooltip(struct nk_context* context, const wormedit::ui::compose_view_t& view,
+                          const BgmBarGeometry& geometry, double fraction, std::string_view timing) {
+    if (!wormedit::ui::nuklear::tooltip::hovered(context, geometry.bounds)) return;
+    std::string label{timing};
+    if (!view.bgm_bar_nps.empty()) {
+        const auto ratio = (fraction - geometry.begin) / (geometry.end - geometry.begin);
+        const auto index = static_cast<std::size_t>(std::round(ratio * (view.bgm_bar_nps.size() - 1)));
+        if (!label.empty()) label += '\n';
+        label += std::to_string(view.bgm_bar_nps[index]) + " NPS (1-second window)";
+    }
+    constexpr char instructions[] =
+        "Wheel to zoom, Shift+wheel or middle-drag to pan, middle-click for whole song, right-click for options.";
+    wormedit::ui::chrome::timing_tooltip(context, label.empty() ? "Song overview" : label.c_str(), instructions);
+}
+
 void report_compose_bgm_hover(struct nk_context* context, const wormedit::ui::compose_view_t* view,
                               wormedit::ui::compose_ui_window_t* action, const BgmBarGeometry& geometry) {
     if (!nk_input_is_mouse_hovering_rect(&context->input, geometry.bounds)) return;
-    constexpr char instructions[] =
-        "Wheel: zoom   Shift+wheel or middle-drag: pan   Middle-click: whole song";
+    const auto fraction = geometry.fraction_at(context->input.mouse.pos.x);
+    if (view->bgm_bar_chart_timeline) {
+        show_bgm_bar_tooltip(context, *view, geometry, fraction, {});
+        return;
+    }
     if (view->selected_audio_asset_id.value == 0 || view->waveform_overview_total_frames == 0 ||
         view->waveform_overview_sample_rate == 0) {
         return;
     }
-    const auto fraction = geometry.fraction_at(context->input.mouse.pos.x);
     const auto frame_value = view->waveform_cut_frames
         ? static_cast<long double>(view->waveform_cut_frames->source_frame_at_fraction(fraction, view->waveform_overview_total_frames).value_or(0))
         : static_cast<long double>(fraction) * (view->waveform_overview_total_frames - 1);
@@ -886,13 +953,13 @@ void report_compose_bgm_hover(struct nk_context* context, const wormedit::ui::co
     action->input.hover_source.frame_valid = true;
     action->input.hover_source.total_frames = view->waveform_overview_total_frames;
     action->input.hover_source.sample_rate = view->waveform_overview_sample_rate;
-    if (!view->hover_timing_valid || view->hover_timing_source_frame != source_frame ||
-        view->hover_timing_total_frames != view->waveform_overview_total_frames ||
-        view->hover_timing_sample_rate != view->waveform_overview_sample_rate) {
-        return;
-    }
-    if (!wormedit::ui::nuklear::tooltip::hovered(context, geometry.bounds)) return;
-    wormedit::ui::chrome::timing_tooltip(context, view->hover_timing_label.c_str(), instructions);
+    action->input.hover_source.from_minimap = true;
+    // Timing arrives on the next frame. Keep the last minimap label visible during motion.
+    const bool has_label = view->hover_timing_valid && view->hover_timing_from_minimap &&
+        view->hover_timing_total_frames == view->waveform_overview_total_frames &&
+        view->hover_timing_sample_rate == view->waveform_overview_sample_rate;
+    show_bgm_bar_tooltip(context, *view, geometry, fraction,
+        has_label ? std::string_view{view->hover_timing_label} : std::string_view{});
 }
 
 } // namespace
@@ -905,7 +972,8 @@ void worm_ui_nuklear_render_compose_bgm_bar(
     action->input.minimap.visible_begin_fraction = overview_valid ? view->waveform_overview_visible_begin_fraction : 0;
     action->input.minimap.visible_end_fraction = overview_valid ? view->waveform_overview_visible_end_fraction : 0;
     const bool available = view->visible && overview_valid &&
-        view->scene_available && view->bgm_bar_rows.size() != 0 && bounds.w > 1.0f && bounds.h > 1.0f;
+        view->scene_available && (!view->bgm_bar_rows.empty() || view->bgm_bar_chart_timeline) &&
+        bounds.w > 1.0f && bounds.h > 1.0f;
     auto* canvas = nk_window_get_canvas(context);
     const auto capture_valid = state.waveform_drag.waveform_overview_drag_active &&
         state.waveform_drag.waveform_overview_capture.window_capture &&
@@ -918,8 +986,9 @@ void worm_ui_nuklear_render_compose_bgm_bar(
     if (available && canvas) {
         nk_fill_rect(canvas, bounds, 0.0f,
                      wormedit::ui::theme::compose(wormedit::ui::theme::ComposeColor::overview));
-        draw_bgm_bar_waveform(context, canvas, *view, geometry);
+        if (!view->bgm_bar_rows.empty()) draw_bgm_bar_waveform(context, canvas, *view, geometry);
         draw_bgm_bar_grid(context, canvas, *view, geometry);
+        draw_bgm_bar_note_density(context, canvas, *view, geometry);
         draw_bgm_bar_bookmarks(context, canvas, *view, geometry);
         draw_bgm_bar_markers(canvas, *view, geometry);
         report_compose_bgm_hover(context, view, action, geometry);
@@ -1474,6 +1543,7 @@ static void render_compose_inspector_contents(nk_context* context,
     render_compose_quantize_section(inspector);
     render_compose_transform_section(inspector);
     render_compose_measure_section(inspector);
+    render_compose_audio_view_section(inspector);
 
     render_compose_timing_inspector(inspector);
     render_compose_label_search(inspector);

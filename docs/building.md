@@ -551,14 +551,17 @@ open; all selected companions remain available. Files enter an isolated virtual
 folder, then the normal asynchronous native importer validates them. Rejected
 imports leave the active document unchanged.
 
-The canvas fills the available browser viewport. Open the **Assets** panel below
-it to inspect missing sounds. **Find sounds in folder** compares the files'
+The canvas fills the whole browser window; the page has no header or status bar.
+A first-start dialog explains that the workspace is temporary (it can be
+silenced, and **Help → About the browser workspace** reopens it). The title bar
+ends with a **Download native version** button. Loading and failure messages
+float over the canvas. Choose **File → Relink missing sounds…** to inspect missing sounds. **Find sounds in folder** compares the files'
 relative names with the project paths. A unique match is preselected and
 ambiguous matches require a choice. **Relink selected sounds** stages the
 selected files and updates their asset paths in one undoable edit. Save the
 project to include those files in its ZIP. **Help → User manual** reveals a link
-to the online manual beside the browser status. **Help → Download native app**
-opens the official GitHub releases and exposes their link beside the status.
+to the online manual in a small floating bar. **Help → Download native app** and the
+title-bar button open the official GitHub releases and expose their link there.
 
 **File → Save project / Save project as** runs the normal project save and asset
 copy. After successful publication, it requests a ZIP download containing the
@@ -567,7 +570,7 @@ File → Open to resume editing. A download request is not confirmation that the
 browser wrote a file: check its download UI. The native status explicitly says
 that the project is stored in the temporary browser workspace.
 
-**Download workspace files** collects staged uploads and outputs, including
+**File → Download workspace files** collects staged uploads and outputs, including
 format exports. It does **not** serialize unsaved in-memory edits: use File →
 Save project for those first. The workspace is volatile; reload or closing the
 tab discards it. A before-unload confirmation is requested after interaction or

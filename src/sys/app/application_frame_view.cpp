@@ -8,6 +8,9 @@
 #include "sys/compose/views/compose_waveform_overlays.h"
 #include "sys/metadata/metadata_view.h"
 #include "sys/audio/waveform_view.h"
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+#include "sys/audio/compose_audio_analysis.h"
+#endif
 
 #include <wormedit/audio/playback_rate.h>
 #include <wormedit/core/row_step.h>
@@ -19,6 +22,20 @@
 
 namespace wormedit::sys {
 namespace {
+
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+void populate_compose_audio_analysis_view(const runtime::waveform_analysis_t& runtime,
+                                           ui::compose_view_t& view,
+                                           const audio::display_row_table_t* table,
+                                           ui::compose_audio_analysis_mode_t mode) {
+    view.compose_audio_analysis_pending = runtime.is_compose_audio_analysis_pending() ||
+        view.waveform_analysis_pending;
+    view.compose_audio_analysis_percent = runtime.compose_audio_analysis_percent();
+    const auto* analysis = runtime.compose_audio_analysis();
+    view.compose_audio_analysis_unavailable = !analysis && !view.compose_audio_analysis_pending;
+    if (analysis && table) analysis->populate_view(view, *table, mode, runtime.compose_audio_detail());
+}
+#endif
 
 void build_transport_position_view(frontend_workspace_view_t& flattened,
                                    const application_frame_projection_context_t& context,
@@ -67,6 +84,7 @@ void build_hover_timing_view(frontend_workspace_view_t& flattened, const documen
                           const workspace_controller_t& workspace, compose_scene_cache_t& cache) {
     auto& view = flattened.view.compose;
     view.hover_timing_valid = false;
+    view.hover_timing_from_minimap = false;
     view.hover_timing_source_frame = 0;
     view.hover_timing_total_frames = 0;
     view.hover_timing_sample_rate = 0;
@@ -95,6 +113,7 @@ void build_hover_timing_view(frontend_workspace_view_t& flattened, const documen
     view.hover_timing_total_frames = hover.total_frames;
     view.hover_timing_sample_rate = hover.sample_rate;
     view.hover_timing_label = timing_label.data();
+    view.hover_timing_from_minimap = hover.from_minimap;
     view.hover_timing_valid = true;
 }
 
@@ -102,6 +121,16 @@ void build_hover_timing_view(frontend_workspace_view_t& flattened, const documen
 namespace {
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
+
+void populate_frame_minimap_density(frontend_workspace_view_t& flattened,
+                                    const application_frame_projection_context_t& context) {
+    if (!context.compose_interaction_state) return;
+    auto& bgm = context.application_command_state.project.bgm;
+    populate_compose_minimap_density(flattened, context.compose_scene_cache,
+        *context.compose_interaction_state, bgm.bgm_bar_range, &bgm.bgm_bar_pan_override,
+        &bgm.bgm_bar_window_capture);
+}
+
 // While stopped, the seek bar shows the Compose cursor as the playhead. Uses the previous
 // frame's cached indexes, so it is absent until Compose has built a scene.
 struct stopped_playhead_t {
@@ -290,9 +319,13 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
         frame_phase_scope_t audio_waveforms(frame_phase_t::workspace_audio_waveforms);
         wormedit::ui::audio_waveform_viewport_request_t viewport_request{};
         worm_ui_frontend_audio_waveform_viewport_request(&viewport_request);
-        populate_audio_waveform_views(flattened, context.waveform_runtime.waveform_analysis().get(),
-                                      context.waveform_runtime.waveform_job().is_busy(),
-                                      compose_window_width, &viewport_request);
+        // Audio Slices shows the sound it inspects; Metadata shows the song audio.
+        const auto shown_asset = flattened.view.audio_slices.visible
+            ? context.workspace.audio_slices_asset : context.workspace.transport.audio_asset;
+        const auto shown = context.waveform_runtime.analysis_of(shown_asset);
+        populate_audio_waveform_views(flattened, shown.analysis, shown.pending,
+                                      compose_window_width, &viewport_request,
+                                      &context.waveform_runtime, shown_asset);
     }
 #endif
     {
@@ -323,6 +356,19 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
         context.waveform_runtime.waveform_asset() == context.workspace.transport.audio_asset
             ? context.waveform_runtime.waveform_analysis().get()
             : nullptr;
+    auto& compose = flattened.view.compose;
+    const auto analysis_mode = context.application_command_state.project.compose_view.audio_analysis_mode;
+    compose.can_select_audio_analysis_mode = compose.selected_audio_asset_id.value != 0;
+    compose.audio_analysis_mode = analysis_mode;
+    compose.audio_onsets_visible = context.application_command_state.project.compose_view.audio_onsets_visible;
+    const bool inspect_audio = flattened.view.compose.visible &&
+        analysis_mode != ui::compose_audio_analysis_mode_t::waveform;
+    const auto* song_waveform = compose_waveform_analysis && compose_waveform_analysis->waveform
+        ? &*compose_waveform_analysis->waveform : nullptr;
+    context.waveform_runtime.service_compose_audio_analysis(context.workspace.transport.audio_asset,
+        song_waveform, inspect_audio);
+    context.waveform_runtime.service_compose_onsets(context.workspace.transport.audio_asset,
+        song_waveform, flattened.view.compose.visible);
     bool compose_waveform_overview_available = false;
     {
         frame_phase_scope_t compose_waveform(frame_phase_t::workspace_compose_waveform);
@@ -346,6 +392,7 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
         context.waveform_runtime.service_compose_detail(
             context.workspace.transport.audio_asset, detail_window,
             flattened.view.transport_playing, wormedit::to_double(audio::playback_rates[rate_index]));
+        context.waveform_runtime.service_compose_audio_detail(detail_window, inspect_audio);
         compose_waveform_overview_available = populate_compose_waveform_projection(
             flattened, context.compose_scene_cache, compose_waveform_analysis,
             context.waveform_runtime.waveform_job().is_busy(),
@@ -355,7 +402,17 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
             &context.waveform_runtime.decoded_blocks(), context.waveform_runtime.playback_style(),
             context.application_command_state.project.bgm.bgm_bar_range,
             &context.application_command_state.project.bgm.bgm_bar_pan_override,
-            &context.application_command_state.project.bgm.bgm_bar_window_capture);
+            &context.application_command_state.project.bgm.bgm_bar_window_capture,
+            &context.waveform_runtime);
+        if (inspect_audio)
+            populate_compose_audio_analysis_view(context.waveform_runtime, flattened.view.compose,
+                compose_waveform_overview_available ? &context.compose_scene_cache.waveform.waveform_row_table : nullptr,
+                analysis_mode);
+        if (compose.audio_onsets_visible && compose.visible && compose_waveform_overview_available &&
+            compose_waveform_analysis && compose_waveform_analysis->waveform)
+            populate_compose_onset_view(compose, context.compose_scene_cache.waveform.waveform_row_table,
+                                        *compose_waveform_analysis->waveform,
+                                        context.waveform_runtime.compose_onsets().get());
     }
     {
         frame_phase_scope_t overlays(frame_phase_t::workspace_waveform_overlays);
@@ -364,6 +421,7 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
             context.compose_scene_cache,
             context.compose_interaction_state ? &*context.compose_interaction_state : nullptr,
             context.audio_offset_drag, context.audio_offset_drag_tab, compose_waveform_analysis);
+        populate_frame_minimap_density(flattened, context);
     }
     {
         frame_phase_scope_t source_playhead(frame_phase_t::workspace_source_playhead);
@@ -399,8 +457,7 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
         });
     }
 #endif
-    // Sticky across the waveform's analysis flicker: the row only goes away when the song has no
-    // audio.
+    // Preserve availability from the selected audio or BGM while waveform analysis catches up.
     if (flattened.view.compose.visible) {
         context.compose_scene_cache.frame.bgm_bar_audio_seen =
             flattened.view.compose.has_bgm_events ||

@@ -5,24 +5,32 @@
 <link rel="icon" href="data:,">
 <title>Wormedit — browser editor (experimental)</title>
 <style>
-body {margin:0;height:100dvh;display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto;background:#171b24;color:#e8ecf3;font:14px/1.4 system-ui,sans-serif;user-select:none}
-header, #browser-picker, #browser-status-bar {padding:8px 14px} header {background:#252d3b;display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap}
+body {margin:0;height:100dvh;overflow:hidden;background:#171b24;color:#e8ecf3;font:14px/1.4 system-ui,sans-serif;user-select:none}
 button,input,select {font:inherit} input,select {user-select:text} button {padding:5px 12px} a {color:#9fc8ff}
-#browser-picker {background:#31405b} [hidden] {display:none!important}
-#editor-view {grid-row:4;min-width:0;min-height:0}
-canvas {display:block;width:100%;height:100%;outline:none}
-#browser-assets {grid-row:5;background:#252d3b;padding:6px 14px;max-height:35dvh;overflow:auto}
-#browser-assets summary {cursor:pointer;width:fit-content}
+[hidden] {display:none!important}
+/* The editor owns the whole window. Safari treats height:100% inside a grid item as auto and keeps
+   the canvas at its 1280x720 attribute size, pinned top-left, so the canvas is filled absolutely. */
+#editor-view {position:fixed;inset:0;overflow:hidden}
+/* SDL writes inline width/height (the 1280x720 creation size) on the canvas; the editor view, not SDL,
+   decides the size, so !important keeps SDL reading the real CSS size on resize. */
+canvas {position:absolute;inset:0;display:block;width:100%!important;height:100%!important;outline:none}
+/* Loading, failure and link hand-offs float over the canvas; the ready state shows nothing. */
+#browser-status-bar {position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:min(90vw,640px);
+  padding:8px 14px;border-radius:8px;background:#252d3bee;box-shadow:0 4px 18px #0008;z-index:2}
+#browser-status-bar a {margin-inline-start:12px} #browser-status[data-state=failed] {color:#ffb3aa}
+#browser-picker {position:fixed;left:50%;top:15%;transform:translateX(-50%);width:min(92vw,560px);z-index:3;
+  display:grid;gap:10px;padding:14px;border-radius:8px;background:#31405b;box-shadow:0 8px 28px #000a}
+#browser-assets {width:min(92vw,720px);max-height:80dvh;overflow:auto;padding:14px;border:0;border-radius:8px;
+  background:#252d3b;color:inherit;box-shadow:0 8px 28px #000a}
+#browser-assets::backdrop {background:#0006}
+#asset-header {display:flex;align-items:center;justify-content:space-between;gap:8px}
+#asset-summary {margin:0;font-size:16px}
 #asset-controls {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:8px 0}
 #asset-rows {display:grid;gap:6px;user-select:text}
 #asset-rows label {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center}
 #asset-rows span {overflow-wrap:anywhere}
 #asset-rows select {width:100%;min-width:0}
-#browser-status-bar {min-height:20px} #browser-status-bar a {margin-inline-start:12px} #browser-status[data-state=failed] {color:#ffb3aa}
 </style>
-<header><strong>Wormedit · experimental browser editor</strong>
-<span>Temporary workspace. File → Save project downloads current edits as a ZIP. Confirm it in your browser. Reload discards this session.</span>
-<button id="download-workspace" disabled>Download workspace files</button></header>
 <div id="browser-status-bar"><span role="status" data-state="loading" id="browser-status">Loading editor…</span>
 <a id="browser-manual" href="https://github.com/zardoru/wormedit/tree/main/docs/manual" target="_blank" rel="noopener" hidden>Open user manual ↗</a>
 <a id="browser-native-downloads" href="https://github.com/zardoru/wormedit/releases" target="_blank" rel="noopener" hidden>Download native app ↗</a></div>
@@ -36,15 +44,15 @@ canvas {display:block;width:100%;height:100%;outline:none}
 <button id="browser-confirm" hidden>Continue</button><button id="browser-cancel">Cancel</button>
 </section>
 <div id="editor-view"><canvas id="canvas" width="1280" height="720" tabindex="0" aria-label="Wormedit main editor"></canvas></div>
-<details id="browser-assets">
-<summary id="asset-summary">Assets</summary>
+<dialog id="browser-assets" aria-labelledby="asset-summary">
+<div id="asset-header"><h2 id="asset-summary">Relink sounds</h2><button id="asset-close">Close</button></div>
 <div id="asset-controls">
 <label>Find sounds in folder <input id="asset-folder" type="file" webkitdirectory disabled></label>
 <button id="asset-apply" disabled>Relink selected sounds</button>
 <span id="asset-status" role="status"></span>
 </div>
 <div id="asset-rows"></div>
-</details>
+</dialog>
 <script src="fflate.js"></script>
 <script src="editor-files.js"></script>
 <script src="editor-assets.js"></script>
@@ -52,7 +60,13 @@ canvas {display:block;width:100%;height:100%;outline:none}
 <script>
 'use strict';
 const browserStatus = document.getElementById('browser-status');
-function editorStatus(message, state) { browserStatus.textContent = message; browserStatus.dataset.state = state; }
+const statusBar = document.getElementById('browser-status-bar');
+function editorStatus(message, state) {
+  browserStatus.textContent = message; browserStatus.dataset.state = state;
+  // The ready message lives in the editor's own dialog; the bar only reports loading, failure or closing.
+  browserStatus.hidden = state === 'ready';
+  statusBar.hidden = state === 'ready' && !statusBar.querySelector('a:not([hidden])');
+}
 function installEditorInput(module) {
   const canvas = module.canvas;
   canvas.addEventListener('contextmenu', event => event.preventDefault());
@@ -93,15 +107,12 @@ function installEditorInput(module) {
       if (module.editorStarted) {
         const observer = new ResizeObserver(() => window.dispatchEvent(new Event('resize')));
         observer.observe(document.getElementById('editor-view'));
-        const panel = document.getElementById('browser-assets');
-        if (panel.open) panel.dispatchEvent(new Event('toggle'));
       } else if (browserStatus.dataset.state === 'loading') {
         requestAnimationFrame(observeCanvasSize);
       }
     }
     observeCanvasSize();
     document.getElementById('canvas').focus();
-    document.getElementById('download-workspace').disabled = false;
   } catch (error) { editorStatus('Startup failed: ' + String(error), 'failed'); }
 })();
 </script>

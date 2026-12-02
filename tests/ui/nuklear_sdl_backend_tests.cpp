@@ -620,163 +620,52 @@ TEST_CASE("SDL text input decodes multi-codepoint UTF-8 commits", "[frontend-sta
 }
 
 namespace {
-struct BgmFrameOptions {
-    std::uint64_t generation{1};
-    std::size_t rows{1024};
-    float gain{1};
-    double begin{},end{1};
-    nk_color background{nk_rgb(20,25,30)},peak{nk_rgba(114,222,239,190)};
-};
-auto bgm_waveform_frame(backend_fixture_t& backend, bool cached, float scale=1,
-                         float phase=0, float marker=55,const BgmFrameOptions& options={}) -> bool {
-    SDL_SetRenderScale(backend.renderer,scale,scale);
-    SDL_SetRenderDrawColor(backend.renderer,45,35,55,255);
+void draw_horizontal_field_envelope(backend_fixture_t& backend, float playhead, float gain) {
+    using namespace wormedit::ui::field;
+    nk_sdl_begin_frame(backend.context);
+    SDL_SetRenderDrawColor(backend.renderer, 45, 35, 55, 255);
     SDL_RenderClear(backend.renderer);
-    nk_input_begin(backend.context); nk_input_end(backend.context);
-    wormedit::ui::compose_view_t view{};
-    view.waveform_overview_generation=options.generation;
-    for (std::size_t index=0; index<options.rows; ++index)
-        view.bgm_bar_rows.push_back({options.begin+(index+.5)/options.rows*(options.end-options.begin),
-            options.gain*(.1f+.8f*std::abs(std::sin(static_cast<float>(index*.173f+options.begin*1024*.173f))))});
-    bool retained=false;
-    if (nk_begin(backend.context,"bgm",nk_rect(0,0,128,128),NK_WINDOW_NO_SCROLLBAR)) {
-        auto* canvas=nk_window_get_canvas(backend.context);
-        const auto bounds=nk_rect(14+phase,30+phase,90,32);
-        const auto peak=options.peak;
-        nk_fill_rect(canvas,bounds,0,options.background);
-        if (cached) retained=draw_compose_bgm_waveform(backend.context,canvas,view,bounds,options.begin,options.end,options.background,peak);
-        if (!retained) for (const auto& row:view.bgm_bar_rows) {
-            const auto x=bounds.x+static_cast<float>((row.audio_fraction-options.begin)/(options.end-options.begin))*bounds.w;
-            nk_stroke_line(canvas,x,bounds.y+16-row.absolute_peak*32*.43f,
-                x,bounds.y+16+row.absolute_peak*32*.43f,
-                std::max(1.f,bounds.w/static_cast<float>(view.bgm_bar_rows.size())),peak);
-        }
-        nk_fill_rect(canvas,nk_rect(marker,31,2,30),0,nk_rgb(255,0,0));
+    nk_input_begin(backend.context);
+    nk_input_end(backend.context);
+    std::array<envelope_row_t, 90> rows;
+    for (std::size_t index = 0; index < rows.size(); ++index)
+        rows[index] = {static_cast<double>(index), {gain * .5f, gain * .5f}, {gain, gain}};
+    const auto bounds = nk_rect(14, 30, 90, 32);
+    if (nk_begin(backend.context, "field and overlay", nk_rect(0, 0, 128, 128), NK_WINDOW_NO_SCROLLBAR)) {
+        auto* canvas = nk_window_get_canvas(backend.context);
+        nk_fill_rect(canvas, bounds, 0, nk_rgb(20, 25, 30));
+        expect_backend(draw_compose_envelope_overlay(backend.context, canvas, bounds, rows, 0,
+            {{80, 160, 230, 120}, {114, 222, 239, 255}, true}, envelope_axis_t::horizontal));
+        nk_fill_rect(canvas, nk_rect(playhead, 31, 4, 30), 0, nk_rgb(255, 0, 0));
+        auto& field = begin_compose_field(backend.context, {14, 70, 90, 32});
+        expect_backend(field.can_retain_tiles());
+        field.rect(0, {14, 70, 90, 32}, {0, 255, 0, 255});
+        insert_compose_field(backend.context, canvas, nk_rect(14, 70, 90, 32));
     }
     nk_end(backend.context);
-    render_sdl_backend(backend.context,NK_ANTI_ALIASING_ON);
-    return retained;
+    render_sdl_backend(backend.context, NK_ANTI_ALIASING_ON);
 }
-void expect_bgm_pixels(const std::vector<unsigned char>& expected,
-                       const std::vector<unsigned char>& actual,float scale=1) {
-    expect_backend(expected.size()==actual.size());
-    using namespace wormedit::ui::testing;
-    field_pixels_t expected_pixels(expected.size()/4),actual_pixels(actual.size()/4);
-    std::memcpy(expected_pixels.data(),expected.data(),expected.size());
-    std::memcpy(actual_pixels.data(),actual.data(),actual.size());
-    const auto width=static_cast<int>(std::sqrt(expected_pixels.size()));
-    const auto difference=static_pixel_difference(expected_pixels,actual_pixels,width,width,scale);
-    INFO("interior=" << difference.interior << " coverage=" << difference.coverage);
-    expect_backend(difference.interior==0);
-    expect_backend(difference.coverage==0);
+auto field_pixel(const std::vector<unsigned char>& pixels, int x, int y) {
+    return std::span(pixels).subspan(static_cast<std::size_t>((y * 128 + x) * 4), 4);
 }
 }
-TEST_CASE("SDL BGM waveform reuses shared envelope ring with live overlays and whole-window pixels",
-          "[ui][sdl-backend][bgm-ring]") {
-    backend_fixture_t backend(256);
-    for (const float scale : {1.f,1.25f,2.f}) for (const float phase : {0.f,.25f,.75f}) {
-        INFO("scale=" << scale << " phase=" << phase);
-        bgm_waveform_frame(backend,false,scale,phase);
-        const auto direct=backend_pixels(backend);
-        expect_backend(bgm_waveform_frame(backend,true,scale,phase));
-        expect_bgm_pixels(direct,backend_pixels(backend),scale);
-        const auto before=compose_bgm_waveform_work(backend.context);
-        expect_backend(bgm_waveform_frame(backend,true,scale,phase));
-        expect_bgm_pixels(direct,backend_pixels(backend),scale);
-        const auto after=compose_bgm_waveform_work(backend.context);
-        expect_backend(after.reused_frames==before.reused_frames+1);
-        expect_backend(after.target_rasters==before.target_rasters);
-        expect_backend(after.warm_vertices<=8);
-    }
-}
-TEST_CASE("SDL BGM waveform keeps the playhead live outside its shared ring",
-          "[ui][sdl-backend][bgm-ring]") {
+TEST_CASE("A horizontal waveform uses the Compose field renderer and preserves overlay order",
+          "[ui][sdl-backend][field-envelope]") {
     backend_fixture_t backend;
-    expect_backend(bgm_waveform_frame(backend,true));
-    bgm_waveform_frame(backend,false,1,0,65);
-    const auto direct=backend_pixels(backend);
-    expect_backend(bgm_waveform_frame(backend,true,1,0,65));
-    expect_bgm_pixels(direct,backend_pixels(backend));
-    expect_backend(compose_bgm_waveform_work(backend.context).readbacks==0);
-}
-TEST_CASE("SDL BGM ring invalidates source background style and keeps selected overview independent",
-          "[ui][sdl-backend][bgm-ring]") {
-    backend_fixture_t backend;
-    expect_backend(bgm_waveform_frame(backend,true));
-    auto previous=compose_bgm_waveform_work(backend.context).target_rasters;
-    for (const auto options : {BgmFrameOptions{.generation=2},
-            BgmFrameOptions{.gain=.7f},BgmFrameOptions{.background=nk_rgb(35,45,55)},
-            BgmFrameOptions{.peak=nk_rgba(230,120,70,190)}}) {
-        bgm_waveform_frame(backend,false,1,0,55,options);
-        const auto direct=backend_pixels(backend);
-        expect_backend(bgm_waveform_frame(backend,true,1,0,55,options));
-        expect_bgm_pixels(direct,backend_pixels(backend));
-        const auto work=compose_bgm_waveform_work(backend.context);
-        expect_backend(work.target_rasters==previous+1);
-        previous=work.target_rasters;
-    }
-    overview_frame(backend,1);
-    const auto selected=compose_overview_work(backend.context);
-    expect_backend(bgm_waveform_frame(backend,true));
-    expect_backend(compose_overview_work(backend.context).uploads==selected.uploads);
-}
-TEST_CASE("SDL BGM ring rejects transparent oversized and custom-target cases without readback",
-          "[ui][sdl-backend][bgm-ring]") {
-    backend_fixture_t backend;
-    expect_backend(!bgm_waveform_frame(backend,true,1,0,55,{.rows=2049}));
-    expect_backend(!bgm_waveform_frame(backend,true,1,0,55,{.background=nk_rgba(20,25,30,200)}));
-    expect_backend(!bgm_waveform_frame(backend,true,1,0,55,{.gain=2}));
-    auto* target=SDL_CreateTexture(backend.renderer,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_TARGET,128,128);
-    expect_backend(target);
-    expect_backend(SDL_SetRenderTarget(backend.renderer,target));
-    expect_backend(!bgm_waveform_frame(backend,true));
-    expect_backend(SDL_GetRenderTarget(backend.renderer)==target);
-    expect_backend(SDL_SetRenderTarget(backend.renderer,nullptr));
-    SDL_DestroyTexture(target);
-    expect_backend(compose_bgm_waveform_work(backend.context).readbacks==0);
-}
-TEST_CASE("SDL BGM ring stable frames allocate no new Nuklear buffers",
-          "[ui][sdl-backend][bgm-ring]") {
-    backend_fixture_t backend;
-    for (unsigned frame=0;frame<8;++frame) expect_backend(bgm_waveform_frame(backend,true));
-    const auto allocations=backend.allocations.calls;
-    expect_backend(bgm_waveform_frame(backend,true));
-    expect_backend(backend.allocations.calls==allocations);
-    expect_backend(compose_bgm_waveform_work(backend.context).warm_vertices<=8);
-}
-TEST_CASE("SDL BGM ring admits the full published row limit and preserves thick peak artwork",
-          "[ui][sdl-backend][bgm-ring]") {
-    backend_fixture_t backend;
-    for (const auto count : {std::size_t{16},std::size_t{2048}}) {
-        INFO("rows=" << count);
-        const BgmFrameOptions options{.rows=count};
-        bgm_waveform_frame(backend,false,1,0,55,options);
-        const auto direct=backend_pixels(backend);
-        expect_backend(bgm_waveform_frame(backend,true,1,0,55,options));
-        expect_bgm_pixels(direct,backend_pixels(backend));
-    }
-}
+    draw_horizontal_field_envelope(backend, 55, .8f);
+    const auto first = backend_pixels(backend);
+    expect_backend(field_pixel(first, 40, 40)[2] == 239);
+    CAPTURE(field_pixel(first, 56, 40)[0], field_pixel(first, 56, 40)[1], field_pixel(first, 56, 40)[2]);
+    expect_backend(field_pixel(first, 56, 40)[0] == 255);
+    expect_backend(field_pixel(first, 40, 80)[1] == 255);
 
-TEST_CASE("SDL BGM ring canonicalizes ULP window noise while preserving real pan changes",
-          "[ui][sdl-backend][bgm-ring]") {
-    backend_fixture_t backend;
-    expect_backend(bgm_waveform_frame(backend,true));
-    const auto before=compose_bgm_waveform_work(backend.context);
-    const BgmFrameOptions noise{.begin=1.1102230246251565e-16};
-    bgm_waveform_frame(backend,false,1,0,55,noise);
-    const auto direct=backend_pixels(backend);
-    expect_backend(bgm_waveform_frame(backend,true,1,0,55,noise));
-    expect_bgm_pixels(direct,backend_pixels(backend));
-    const auto after=compose_bgm_waveform_work(backend.context);
-    expect_backend(after.target_rasters==before.target_rasters);
-    expect_backend(after.warm_vertices<=8);
-    expect_backend(!bgm_waveform_frame(backend,true,1,0,55,{.begin=.005}));
-    const BgmFrameOptions changed{.begin=.25,.end=.75};
-    bgm_waveform_frame(backend,false,1,0,55,changed);
-    const auto changed_direct=backend_pixels(backend);
-    expect_backend(bgm_waveform_frame(backend,true,1,0,55,changed));
-    expect_bgm_pixels(changed_direct,backend_pixels(backend));
-    expect_backend(compose_bgm_waveform_work(backend.context).target_rasters==after.target_rasters+1);
+    draw_horizontal_field_envelope(backend, 55, .8f);
+    expect_backend(backend_pixels(backend) == first);
+    draw_horizontal_field_envelope(backend, 65, .3f);
+    const auto changed = backend_pixels(backend);
+    expect_backend(field_pixel(changed, 40, 40)[2] == 30);
+    expect_backend(field_pixel(changed, 66, 40)[0] == 255);
+    expect_backend(field_pixel(changed, 56, 40)[0] != 255);
 }
 
 namespace {

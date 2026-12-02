@@ -71,6 +71,7 @@ class generator_runtime_t;
 struct frontend_workspace_view_t;
 struct bmson_projection_cache_t;
 namespace compose_input_detail { struct compose_input_context_t; }
+struct compose_onset_analysis_t;
 
 struct compose_bga_move_preview_input_t {
     std::uint64_t project_id{};
@@ -123,7 +124,7 @@ struct envelope_projection_geometry_t {
 struct envelope_projection_data_t {
     struct row_t {
         std::int64_t world_row{std::numeric_limits<std::int64_t>::min()};
-        wormedit::ui::compose_waveform_row_view_t value{};
+        wormedit::ui::waveform_row_view_t value{};
         bool present{}, incomplete{};
     };
     std::vector<row_t> rows;
@@ -139,17 +140,18 @@ using envelope_projection_ring_t = wormedit::keyed_cache_t<
 using envelope_projection_lookup_t = std::tuple<const audio::waveform_key_t&, const void*,
                                                envelope_projection_geometry_t>;
 struct compose_channel_projection_data_t {
-    std::vector<wormedit::ui::compose_waveform_row_view_t> rows;
+    std::vector<wormedit::ui::waveform_row_view_t> rows;
     struct piece_t {
         std::uint64_t lane{};
         bool playable{};
-        std::vector<wormedit::ui::compose_waveform_row_view_t> rows;
+        std::vector<wormedit::ui::waveform_row_view_t> rows;
     };
     std::vector<piece_t> pieces;
     std::vector<wormedit::ui::compose_stem_cut_view_t> cuts;
 };
 struct compose_channel_projection_t {
-    wormedit::keyed_cache_t<std::tuple<double, double, double, std::uint64_t>, compose_channel_projection_data_t> view;
+    // Keyed on scroll, height, zoom, detail generation and scroll direction.
+    wormedit::keyed_cache_t<std::tuple<double, double, double, std::uint64_t, bool>, compose_channel_projection_data_t> view;
     envelope_projection_ring_t ring;
     void invalidate(bool clear_rows) {
         view.invalidate([clear_rows](auto& data) { if (clear_rows) data.rows.clear(); });
@@ -309,12 +311,22 @@ struct compose_scene_cache_t {
         std::optional<audio::channel_detail_demand_t> detail_demand;
     };
     struct bgm_bar_cache_t {
+        using timeline_key_t = std::tuple<compose_scene_source_key_t, std::uint64_t, std::uint32_t,
+            std::shared_ptr<const export_cut_frame_timeline_t>>;
+        struct note_density_t {
+            std::vector<double> head_seconds;
+            std::uint32_t peak{};
+            wormedit::keyed_cache_t<bgm_bar_range_t, std::vector<std::uint32_t>> samples;
+        };
         wormedit::keyed_cache_t<
             std::tuple<audio::waveform_key_t, const void*, bgm_bar_range_t>,
             std::vector<wormedit::ui::compose_waveform_overview_row_view_t>> rows;
         wormedit::keyed_cache_t<
-            std::tuple<std::uint64_t, std::uint64_t, bgm_bar_range_t>,
+            std::tuple<timeline_key_t, bgm_bar_range_t>,
             std::vector<wormedit::ui::compose_bgm_bar_mark_view_t>> marks;
+        wormedit::keyed_cache_t<timeline_key_t, note_density_t> note_density;
+        wormedit::keyed_cache_t<std::shared_ptr<const export_cut_axis_t>,
+            std::shared_ptr<const export_cut_frame_timeline_t>> chart_timeline_cuts;
     };
 #endif
     struct hover_timing_snapshot_t {
@@ -326,6 +338,7 @@ struct compose_scene_cache_t {
         std::uint64_t total_frames{};
         std::uint32_t sample_rate{};
         bool valid{};
+        bool from_minimap{};
     };
 
     // Retained chart geometry and reusable projections share the document/chart stamp.
@@ -398,6 +411,7 @@ struct compose_scene_cache_t {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         std::shared_ptr<const audio::waveform_analysis_result_t> fit_waveform;
         std::optional<wormedit::asset_id_t> fit_waveform_asset;
+        std::shared_ptr<const compose_onset_analysis_t> fit_onsets;
         compose_onset_snap_t beat_fit_onsets;
         std::optional<audio::waveform_key_t> beat_fit_onset_source;
 #endif
@@ -464,7 +478,7 @@ struct compose_scene_cache_t {
             bool, audio::aligned_waveform_style_t,
             const audio::waveform_key_t&, const audio::waveform_key_t&, const audio::waveform_key_t&>;
         wormedit::keyed_cache_t<direct_projection_key_t,
-            std::vector<wormedit::ui::compose_waveform_row_view_t>> direct_projection;
+            std::vector<wormedit::ui::waveform_row_view_t>> direct_projection;
         struct overview_data_t {
             std::shared_ptr<const wormedit::export_cut_frame_timeline_t> cut_frames;
             std::uint64_t generation{};

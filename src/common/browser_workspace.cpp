@@ -133,6 +133,14 @@ extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_reset_keyboard() {
     SDL_RunOnMainThread([](void*) { SDL_ResetKeyboard(); }, nullptr, false);
 }
 
+namespace {
+std::atomic<int> wheel_hint{0};
+} // namespace
+
+extern "C" EMSCRIPTEN_KEEPALIVE void wormedit_browser_wheel_hint(int hint) {
+    wheel_hint.store(hint, std::memory_order_relaxed);
+}
+
 // Browsers deliver a trackpad pinch as ctrl+wheel (or Safari's gesture events), never as SDL
 // touch/pinch input, and SDL's Emscripten backend does not translate either. The page turns
 // them into begin/update/end with a per-update scale, the contract of SDL's own pinch events.
@@ -185,6 +193,10 @@ auto browser_workspace_notice_dismissed() -> bool {
 
 void dismiss_browser_workspace_notice() {
     MAIN_THREAD_ASYNC_EM_ASM({ Module.browserFiles.dismissNotice(); });
+}
+
+auto browser_wheel_hint() -> int {
+    return wheel_hint.load(std::memory_order_relaxed);
 }
 
 void service_browser_assets(document_history_t& history, const std::filesystem::path& asset_base,

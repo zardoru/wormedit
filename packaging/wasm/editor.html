@@ -116,6 +116,16 @@ function installEditorInput(module) {
   window.addEventListener('keydown', event => { if (event.key === 'Control') controlKeys.add(event.code); }, true);
   window.addEventListener('keyup', event => { if (event.key === 'Control') controlKeys.delete(event.code); }, true);
   window.addEventListener('blur', () => controlKeys.clear());
+  // SDL reports DOM pixel deltas as pixels / 100, so a 110 px trackpad event and a 125 px mouse notch
+  // look alike to the editor. The browser can tell: notches report a legacy wheelDelta in multiples
+  // of 120 (or a line/page delta mode); trackpads do not. Firefox has no wheelDelta, so it stays unknown.
+  const wheelHint = (kind => module.ccall('wormedit_browser_wheel_hint', null, ['number'], [kind]));
+  canvas.addEventListener('wheel', event => {
+    if (event.ctrlKey) return;
+    if (event.deltaMode !== 0) return wheelHint(2);
+    const legacy = event.wheelDeltaY || event.wheelDeltaX;
+    wheelHint(typeof legacy === 'number' && legacy !== 0 ? (legacy % 120 === 0 ? 2 : 1) : 0);
+  }, {capture: true, passive: true});
   canvas.addEventListener('wheel', event => {
     if (!event.ctrlKey) return;
     event.preventDefault();

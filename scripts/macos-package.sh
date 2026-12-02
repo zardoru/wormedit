@@ -100,4 +100,4 @@ ditto -c -k --sequesterRsrc --keepParent "$app" "$archive/$name"
 mv -f "$archive/$name" "$out/$name"
 (cd "$out" && shasum -a 256 "$name" > "$name.sha256")
 echo "macos-package: $out/$name"
-echo "STOP: run the macOS owner checklist in docs/building.md; this Mac build is not yet verified."
+echo "STOP: run the macOS owner checklist in docs/building/macos.md; this Mac build is not yet verified."

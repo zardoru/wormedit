@@ -10,7 +10,7 @@ fixed version URLs. GCC 14 comes from the Ubuntu toolchain PPA because the
 application uses C++23. Ubuntu/PPA security updates are intentionally permitted;
 this is a pinned compatibility baseline, not a bit-reproducible package lock.
 
-See `docs/building.md` for release commands and system requirements.
+See `docs/building/linux.md` for release commands and system requirements.
 
 The container enables `WORMEDIT_WARNINGS_AS_ERRORS=ON`, using the shared policy
 in `cmake/warnings.cmake`. GCC's optimizer-dependent `maybe-uninitialized` and

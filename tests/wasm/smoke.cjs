@@ -1,4 +1,4 @@
-// Run with Playwright installed separately; see docs/building.md. No browser download required.
+// Run with Playwright installed separately; see docs/building/wasm.md. No browser download required.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const http = require('node:http');

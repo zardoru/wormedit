@@ -28,7 +28,9 @@ async function main() {
   try {
     browser = await chromium.launch({executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
       headless: true, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
-    page = await browser.newPage({viewport: {width: 1320, height: 900}, acceptDownloads: true});
+    // The canvas fills the window, and this test clicks fixed canvas coordinates (centered dialogs move with
+    // its size), so the viewport is the 1296x708 canvas those coordinates were recorded on.
+    page = await browser.newPage({viewport: {width: 1296, height: 708}, acceptDownloads: true});
     await page.addInitScript(() => {
       window.__wormeditAudio = {callbacks: 0, nonzero: 0, peak: 0, contexts: []};
       const NativeContext = window.AudioContext || window.webkitAudioContext;

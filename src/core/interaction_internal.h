@@ -45,7 +45,9 @@ struct hold_start_t {
     [[nodiscard]] static auto from(const editor_interaction_state_t& state, const Action& action) -> hold_start_t {
         hold_start_t start{.lane = state.active_lane, .position = state.cursor};
         if constexpr (requires { action.position; }) start.position = action.position;
-        if constexpr (requires { action.lane; }) start.lane = action.lane;
+        if constexpr (requires { action.lane.has_value(); }) {
+            if (action.lane) start.lane = *action.lane;
+        } else if constexpr (requires { action.lane; }) start.lane = action.lane;
         if constexpr (requires { action.sound; }) start.sound = action.sound;
         if constexpr (requires { action.source_geometry; }) start.geometry = action.source_geometry;
         if constexpr (requires { action.displace_to_bgm; }) start.is_displacing = action.displace_to_bgm;

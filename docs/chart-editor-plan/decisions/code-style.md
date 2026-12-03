@@ -147,6 +147,15 @@ it in new code even before the card lands.
   the grid from `edit_snap_grid` (edits) or `active_snap_grid` (drawn lines, cursor steps); they
   do not check divisibility, compute `divisions / denominator` steps, or wrap the snap functions.
   Exact edits pass a zero denominator to the `_or_exact` helpers.
+- **Pointer edits leave the cursor alone (owner, 2026-12-03).** Keyboard edits work at the
+  cursor/playhead and may move it; mouse edits (clicks, holds, drags, paints) change notes without
+  moving it, so stopped playback still starts where the cursor was. Each editor action handler
+  declares `edit_cursor` beside `virtual_cursor`; dispatch puts it on `editor_edit_context_t`, and
+  `commit_editor_edit` turns the effect's cursor into a `kept_editor_cursor_t` for
+  `edit_cursor_policy_t::kept`: the cursor keeps its canvas row (through bar-line moves and
+  measures authored over a virtual row) and adopts the edit's lane only where it is active there.
+  Gesture code that moves the cursor mid-gesture checks the same policy; Compose input does not
+  move or restore the cursor around pointer edits.
 - **Use the dependency instead of hand-rolling:** FFmpeg, miniaudio, iconv, nlohmann::json,
   stb_image and SDL3 already cover their formats and utilities. A new hand-written binary or
   file-format parser needs a stated reason in this file.

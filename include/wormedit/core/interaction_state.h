@@ -87,6 +87,12 @@ struct editor_interaction_state_t {
     [[nodiscard]] auto cursor_canvas_row(const measure_index_t& index) const -> std::optional<std::uint64_t> {
         return virtual_bms_cursor_row ? virtual_bms_cursor_row : index.row_of(cursor);
     }
+    // Where the active lane must exist: the cursor, or past the authored measures their last row.
+    [[nodiscard]] auto lane_position(const measure_index_t& index) const -> local_position_t {
+        return virtual_bms_cursor_row && !index.entries.empty()
+            ? local_position_t{index.entries.back().id, index.entries.back().row_capacity - 1}
+            : cursor;
+    }
     [[nodiscard]] auto is_pending() const -> bool { return active_gesture.has_value(); }
     [[nodiscard]] auto has_latched_range() const -> bool {
         const auto* range = gesture<pending_space_range_selection_t>();

@@ -54,4 +54,21 @@ auto prune_stale_selection(const chart_document_t& chart, std::uint64_t document
 [[nodiscard]] auto editor_shift_selection(const editor_interaction_state_t& state, std::int64_t rows)
     -> shift_selection_action_t;
 
+// A pointer edit's cursor: the canvas row it held before the edit (a virtual BMS row past the
+// authored measures included), and the lane the edit chose. Editor dispatch keeps it for actions
+// whose cursor policy is kept; edits made outside dispatch keep it with `from`.
+struct kept_editor_cursor_t {
+    [[nodiscard]] static auto from(const document_history_t& history, const editor_interaction_state_t& state)
+        -> kept_editor_cursor_t;
+
+    std::optional<std::uint64_t> row;
+    double subrow{};
+    std::optional<lane_id_t> lane;
+};
+// After a pointer edit, returns the cursor to its canvas row if bar lines moved under it or measures
+// were authored over its virtual row, keeps the viewport inside the committed chart, and adopts the
+// edit's lane only where that lane is active at the cursor.
+void settle_kept_editor_cursor(const document_history_t& history, editor_interaction_state_t& state,
+                               const kept_editor_cursor_t& kept);
+
 } // namespace wormedit

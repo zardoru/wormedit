@@ -1208,9 +1208,8 @@ auto select_compose_pointer_target(const wormedit::ui::compose_input_action_t& i
         finish_virtual_hold_at_authored_row(input, context, *chart, target->position, target->lane,
                                             result, accepted))
         return std::nullopt;
-    context.state.active_lane = target->lane;
     // A click never moves the cursor: it keeps its fixed station and only keys and the
-    // transport move it.
+    // transport move it. A placing click names its lane and lets the edit settle the active lane.
     const bool clicked_hold_end = context.state.hold() &&
                                   !context.state.hold()->gesture_source;
     if (*mode == editor_area_selection_mode_t::replace && places_notes &&
@@ -1218,6 +1217,7 @@ auto select_compose_pointer_target(const wormedit::ui::compose_input_action_t& i
         place_note_from_pointer(input, context, *target, result, accepted);
         return std::nullopt;
     }
+    context.state.active_lane = target->lane;
     const auto selection =
         target->note
             ? select_editor_objects_action_t{{{editor_selection_object_kind_t::note,
@@ -2159,33 +2159,6 @@ auto dispatch_compose_input_event(const wormedit::ui::compose_input_action_t& in
     return dispatch_unhandled_compose_input(input, context, result, accepted);
 }
 
-auto pointer_placement_keeps_cursor(const wormedit::ui::compose_input_action_t& input,
-                                   const wormedit::editor_interaction_result_t& result) -> bool {
-    if (!result.accepted) return false;
-    switch (input.kind) {
-    case WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN:
-    case WORM_UI_COMPOSE_INPUT_NOTE_PAINT_UPDATE:
-    case WORM_UI_COMPOSE_INPUT_NOTE_PAINT_RELEASE:
-        return true;
-    case WORM_UI_COMPOSE_INPUT_POINTER_CLICK:
-        return result.document_changed;
-    case WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_PLACE:
-    case WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_REPLACE:
-        return input.resource_role == wormedit::resource_role_t::sample;
-    default: return false;
-    }
-}
-
-void restore_pointer_placement_cursor(compose_input_context_t& context,
-                                     const wormedit::cursor_pose_t& cursor,
-                                     wormedit::editor_interaction_result_t& result) {
-    wormedit::restore_cursor_pose(context.state, cursor);
-    if (result.view) {
-        const auto view = compose_view_for_state(context.environment.document.history, context.state);
-        if (view) result.view = *view;
-    }
-}
-
 auto process_compose_input_result(const wormedit::ui::compose_input_action_t& input,
                                   compose_input_context_t& context,
                                   compose_input_family_result_t&& dispatched,
@@ -2285,10 +2258,7 @@ auto dispatch_compose_input_step(const wormedit::ui::compose_input_action_t& inp
     compose_input_context_t& context, wormedit::chart_stamp_t& lane_stamp) -> compose_input_step_t {
     wormedit::editor_interaction_result_t result;
     std::string_view accepted = "Compose interaction applied.";
-    const auto cursor = capture_cursor_pose(context.state);
     auto dispatched = dispatch_compose_input_with_travel(input, context, result, accepted);
-    if (pointer_placement_keeps_cursor(input, result))
-        restore_pointer_placement_cursor(context, cursor, result);
     finish_interrupted_compose_travel(input, context);
     // Capture the edit's revision before feedback callbacks can change the document.
     if (is_lane_key_input(input) && result.accepted && result.document_changed) {

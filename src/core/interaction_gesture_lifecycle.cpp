@@ -475,8 +475,6 @@ auto pending_note_paint_gesture_t::revise(editor_edit_context_t& context, lane_i
     last_lane = lane;
     last_position = target.position;
     last_canvas_row = target.canvas_row;
-    context.state.active_lane = lane;
-    place_cursor_on_canvas_row(context.state, target.canvas_row ? std::nullopt : std::optional{target.position}, *target_row);
     if (!source_geometry) source_geometry = geometry;
     return {};
 }
@@ -535,8 +533,6 @@ auto pending_note_paint_gesture_t::begin(editor_edit_context_t& context,
     };
     pending.visited.reserve(64);
     pending.visited.insert({lane, *row});
-    state.active_lane = lane;
-    place_cursor_on_canvas_row(state, target->canvas_row ? std::nullopt : std::optional{target->position}, *row);
     return {.value = std::move(pending)};
 }
 
@@ -835,7 +831,8 @@ auto hold_gesture_t::begin(editor_edit_context_t& context, const hold_start_t& s
     }
     auto planned = pending_hold_t::from(context, start);
     if (!planned.ok() || !planned.value) return {.diagnostics = std::move(planned.diagnostics)};
-    if (!(start.source == hold_gesture_source_t::keyboard_lane && context.state.virtual_bms_cursor_row)) {
+    if (context.edit_cursor == edit_cursor_policy_t::follows_edit &&
+        !(start.source == hold_gesture_source_t::keyboard_lane && context.state.virtual_bms_cursor_row)) {
         context.state.active_lane = planned.value->lane;
         place_cursor_at(context.state, planned.value->position);
     }
@@ -870,8 +867,10 @@ auto hold_gesture_t::revise_primary(editor_edit_context_t& context, local_positi
     editor_gesture_state_transaction_t transaction(context, keep_visible);
     auto diagnostics = primary_->revise(context, position);
     if (!diagnostics.empty()) return diagnostics;
-    place_cursor_at(context.state, primary_->preview_end.value_or(primary_->position));
-    context.state.active_lane = primary_->lane;
+    if (context.edit_cursor == edit_cursor_policy_t::follows_edit) {
+        place_cursor_at(context.state, primary_->preview_end.value_or(primary_->position));
+        context.state.active_lane = primary_->lane;
+    }
     if (keep_visible) {
         primary_->preview_canvas_row.reset();
         if (!keep_cursor_visible(context.scope.chart, context.scope.measures, context.state))

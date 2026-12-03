@@ -770,8 +770,6 @@ auto begin_alt_pointer_gesture(const wormedit::ui::compose_input_action_t& input
             "Alt/Option-drag must begin over an editable lane.");
     if (target->note && target->note_kind &&
         (*target->note_kind == note_kind_t::tap || *target->note_kind == note_kind_t::hold)) {
-        state.active_lane = target->lane;
-        place_cursor_on_picked_row(state, target->position);
         result = dispatch_editor_action(history, state,
                                         begin_note_duration_gesture_action_t{*target->note});
         accepted = "Note resize started; drag to change duration and release to finish.";
@@ -1067,8 +1065,6 @@ auto dispatch_note_move_gesture(const wormedit::ui::compose_input_action_t& inpu
         if (!target || !target->note)
             return compose_input_family_result_t::from(
                 "Begin a note move by dragging a playable note.");
-        state.active_lane = target->lane;
-        place_cursor_on_picked_row(state, target->position);
         result = dispatch_editor_action(
             history, state,
             begin_note_move_gesture_action_t{
@@ -1417,7 +1413,8 @@ auto place_note_from_pointer(const wormedit::ui::compose_input_action_t& input,
             : editor_interaction_action_t{place_tap_action_t{
                   target.position, sound,
                   compose_stem_geometry(context.environment.document.history, context.state,
-                                        context.environment.controls.cache, sound)}});
+                                        context.environment.controls.cache, sound),
+                  target.lane}});
     advance_sound_after_paint_commit(result, sound, result.created_note.has_value());
     audition_created_note(
         context.environment.commands.preferences.editor_preferences.audition_on_click,
@@ -1636,13 +1633,6 @@ auto dispatch_compose_input_event(const wormedit::ui::compose_input_action_t& in
                                   compose_input_context_t& context,
                                   wormedit::editor_interaction_result_t& result,
                                   std::string_view& accepted) -> compose_input_family_result_t;
-
-auto pointer_placement_keeps_cursor(const wormedit::ui::compose_input_action_t& input,
-                                    const wormedit::editor_interaction_result_t& result) -> bool;
-
-void restore_pointer_placement_cursor(compose_input_context_t& context,
-                                      const wormedit::cursor_pose_t& cursor,
-                                      wormedit::editor_interaction_result_t& result);
 
 struct compose_input_step_t {
     bool handled{};

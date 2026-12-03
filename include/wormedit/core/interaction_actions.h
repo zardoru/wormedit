@@ -67,6 +67,9 @@ struct place_tap_action_t {
     // the pending gesture and is written when the end click commits.
     std::optional<resource_id_t> sound;
     std::optional<bmson_source_geometry_t> source_geometry;
+    // The clicked lane; without one the tap goes in the active lane. A clicked lane need not
+    // exist at the cursor, which a pointer edit leaves where it is.
+    std::optional<lane_id_t> lane;
 };
 
 // Absolute row in the sparse BMS canvas. A successful first edit extends the

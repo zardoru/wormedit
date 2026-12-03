@@ -691,13 +691,14 @@ auto adjust_editor_zoom(document_history_t& history, editor_interaction_state_t&
 auto stage_editor_tap(editor_edit_context_t& context, document_command_transaction_t& transaction,
                       const place_tap_action_t& action) -> attempt_t<editor_edit_effect_t> {
     auto& state = context.state;
+    const auto lane = action.lane.value_or(state.active_lane);
     const auto resolved = resolve_row_placement(context.scope.chart, context.scope.measures, state,
-                                                state.active_lane, action.position);
+                                                lane, action.position);
     const auto* target = std::get_if<local_position_t>(&resolved);
     if (!target)
         return attempt_t<editor_edit_effect_t>{.diagnostics =
                                                    std::get<diagnostic_list_t>(resolved)};
-    const std::array targets{note_paint_target_t{.lane = state.active_lane, .position = *target}};
+    const std::array targets{note_paint_target_t{.lane = lane, .position = *target}};
     const auto planned = plan_note_paint(context.scope.chart, context.scope.measures, targets,
                                          state.armed_note_kind, note_paint_intent_t::toggle);
     if (const auto* failure = std::get_if<diagnostic_list_t>(&planned))
@@ -712,7 +713,7 @@ auto stage_editor_tap(editor_edit_context_t& context, document_command_transacti
         const auto created = staged.value->empty() ? std::optional<object_id_t>{}
             : std::optional{staged.value->front()};
         return {.value = editor_edit_effect_t{.label = created ? "Place note" : "Remove note",
-            .cursor = *target, .created_note = created}};
+            .cursor = *target, .lane = lane, .created_note = created}};
     }
     auto prepared =
         prepare_note_paint_document(context.history, state.chart, plan, state.armed_note_kind,
@@ -727,6 +728,7 @@ auto stage_editor_tap(editor_edit_context_t& context, document_command_transacti
     transaction.adopt_document(std::move(document.document));
     return {.value = editor_edit_effect_t{.label = created ? "Place note" : "Remove note",
                                           .cursor = *target,
+                                          .lane = lane,
                                           .created_note = created}};
 }
 

@@ -2,6 +2,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <compare>
+
 using namespace wormedit;
 
 namespace {
@@ -23,12 +25,12 @@ TEST_CASE("release versions parse and round-trip", "[core][updates]") {
 }
 
 TEST_CASE("release candidates order by number, then below the final release", "[core][updates]") {
-    CHECK(version("1.0.0-rc3").compare(version("1.0.0-rc4")) < 0);
-    CHECK(version("1.0.0-rc9").compare(version("1.0.0-rc10")) < 0);
-    CHECK(version("1.0.0-rc4").compare(version("1.0.0")) < 0);
-    CHECK(version("1.0.0").compare(version("1.0.1-rc1")) < 0);
-    CHECK(version("1.1.0").compare(version("1.0.9")) > 0);
-    CHECK(version("1.0.0-rc4").compare(version("1.0.0-rc4")) == 0);
-    CHECK(version("1.0.0-alpha").compare(version("1.0.0-alpha.1")) < 0);
-    CHECK(version("1.0.0-alpha.1").compare(version("1.0.0-alpha.beta")) < 0);
+    CHECK(std::is_lt(version("1.0.0-rc3").compare(version("1.0.0-rc4"))));
+    CHECK(std::is_lt(version("1.0.0-rc9").compare(version("1.0.0-rc10"))));
+    CHECK(std::is_lt(version("1.0.0-rc4").compare(version("1.0.0"))));
+    CHECK(std::is_lt(version("1.0.0").compare(version("1.0.1-rc1"))));
+    CHECK(std::is_gt(version("1.1.0").compare(version("1.0.9"))));
+    CHECK(std::is_eq(version("1.0.0-rc4").compare(version("1.0.0-rc4"))));
+    CHECK(std::is_lt(version("1.0.0-alpha").compare(version("1.0.0-alpha.1"))));
+    CHECK(std::is_lt(version("1.0.0-alpha.1").compare(version("1.0.0-alpha.beta"))));
 }

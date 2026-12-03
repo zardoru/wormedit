@@ -14,8 +14,14 @@ using atomic_file_save_outcome_t = result_t<void, std::string>;
 class prepared_atomic_file_t {
   public:
     using validator_t = std::function<atomic_file_save_outcome_t(const std::filesystem::path&)>;
+    // Fills the empty same-directory temporary at the given path (for streaming encoders).
+    using writer_t = std::function<atomic_file_save_outcome_t(const std::filesystem::path&)>;
     [[nodiscard]] static auto from(const std::filesystem::path& path, std::string_view bytes,
         std::size_t maximum_bytes, validator_t validate = {}, std::stop_token stop = {})
+        -> result_t<prepared_atomic_file_t, std::string>;
+    // Like from(), but the writer produces the content; it is then flushed and validated.
+    [[nodiscard]] static auto from_writer(const std::filesystem::path& path, const writer_t& write,
+        validator_t validate = {}, std::stop_token stop = {})
         -> result_t<prepared_atomic_file_t, std::string>;
     prepared_atomic_file_t(prepared_atomic_file_t&&) noexcept;
     auto operator=(prepared_atomic_file_t&&) noexcept -> prepared_atomic_file_t&;

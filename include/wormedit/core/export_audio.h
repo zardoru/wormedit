@@ -7,6 +7,19 @@
 
 namespace wormedit {
 enum class export_audio_codec_t { mp3, ogg, wav };
+struct export_audio_codec_entry_t {
+    export_audio_codec_t codec;
+    std::string_view label;
+};
+// Every codec, in enum order, with its user-facing name.
+inline constexpr std::array export_audio_codecs{
+    export_audio_codec_entry_t{export_audio_codec_t::mp3, "MP3"},
+    export_audio_codec_entry_t{export_audio_codec_t::ogg, "Ogg Vorbis"},
+    export_audio_codec_entry_t{export_audio_codec_t::wav, "WAV (32-bit float)"},
+};
+static_assert(export_audio_codecs[0].codec == export_audio_codec_t::mp3 &&
+    export_audio_codecs[1].codec == export_audio_codec_t::ogg &&
+    export_audio_codecs[2].codec == export_audio_codec_t::wav && export_audio_codecs.size() == 3);
 inline constexpr std::array<std::uint32_t, 14> mp3_bitrates_kbps{
     32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320};
 

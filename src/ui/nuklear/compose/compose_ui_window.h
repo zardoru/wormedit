@@ -25,7 +25,8 @@ namespace wormedit::ui {
    - audio_offset_drag: the waveform offset handle drag.
    - kind: shell requests Compose raises (marker navigation, BGA usage jump) and checks as "busy".
    - sound_import: sound import review. menu_command_id: Compose popup commands.
-   - preview_mix, preview_audio_export, timing_settings: Mixer dock, preview export, timing lane toggle. */
+   - preview_mix, audio_export, timing_settings: Mixer dock, preview and whole-chart audio export,
+     timing lane toggle. */
 struct compose_ui_window_t {
     compose_request_t& compose;
     request_stamp_t& stamp;
@@ -37,7 +38,7 @@ struct compose_ui_window_t {
     std::string& menu_command_id;
     bga_usage_activation_t& bga_usage;
     std::optional<preview_mix_t>& preview_mix;
-    std::optional<preview_audio_export_action_t>& preview_audio_export;
+    audio_export_request_t& audio_export;
     timing_settings_action_t& timing_settings;
 };
 

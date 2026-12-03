@@ -1,4 +1,5 @@
 #include <wormedit/audio/stream_encoder.h>
+#include <wormedit/audio/slice_render.h>
 #include "ogg_encoder_internal.h"
 #include "../core/text_util.h"
 #include <cstdio>
@@ -17,6 +18,41 @@ extern "C" {
 namespace wormedit::audio {
 namespace {
 constexpr std::size_t maximum_encoded_bytes = 128U * 1024U * 1024U;
+// IEEE float32 stereo WAV. The header is rewritten with the final frame count on finish,
+// so the length need not be known when the stream opens.
+class wav_encoder_t {
+  public:
+    auto open(const std::filesystem::path& path, std::uint32_t rate) -> bool {
+        rate_ = rate;
+        placeholder_ = encode_wav_float32_header(1, rate);
+        if (placeholder_.empty()) return false;
+        file_.open(path, std::ios::binary | std::ios::trunc);
+        file_.write(placeholder_.data(), static_cast<std::streamsize>(placeholder_.size()));
+        return static_cast<bool>(file_);
+    }
+    auto write(std::span<const float> pcm, std::stop_token stop) -> bool {
+        if (stop.stop_requested()) return false;
+        if (pcm.empty()) return true;
+        const auto bytes = encode_wav_float32_data(pcm);
+        if (bytes.empty()) return false;
+        file_.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        frames_ += pcm.size() / 2;
+        return static_cast<bool>(file_);
+    }
+    auto finish() -> bool {
+        const auto header = encode_wav_float32_header(frames_, rate_);
+        if (header.size() != placeholder_.size()) return false;
+        file_.seekp(0);
+        file_.write(header.data(), static_cast<std::streamsize>(header.size()));
+        file_.close();
+        return static_cast<bool>(file_);
+    }
+  private:
+    std::ofstream file_;
+    std::string placeholder_;
+    std::uint64_t frames_{};
+    std::uint32_t rate_{};
+};
 #if defined(WORMEDIT_HAS_FFMPEG)
 class mp3_encoder_t {
   public:
@@ -107,6 +143,7 @@ struct stream_encoder_t::impl_t {
     export_audio_codec_t codec{};
     std::filesystem::path path;
     detail::vorbis_encoder_t vorbis;
+    wav_encoder_t wav;
 #if defined(WORMEDIT_HAS_FFMPEG)
     mp3_encoder_t mp3;
 #endif
@@ -115,7 +152,7 @@ struct stream_encoder_t::impl_t {
 stream_encoder_t::stream_encoder_t() : impl_(std::make_unique<impl_t>()) {}
 stream_encoder_t::~stream_encoder_t() = default;
 auto stream_encoder_t::can_encode(export_audio_codec_t codec) -> bool {
-    if (codec == export_audio_codec_t::ogg) return true;
+    if (codec == export_audio_codec_t::ogg || codec == export_audio_codec_t::wav) return true;
 #if defined(WORMEDIT_HAS_FFMPEG)
     return codec == export_audio_codec_t::mp3 && avcodec_find_encoder_by_name("libmp3lame");
 #else
@@ -129,6 +166,8 @@ auto stream_encoder_t::open(const std::filesystem::path& path, export_audio_sett
     impl_->path = path;
     if (settings.codec == export_audio_codec_t::ogg)
         impl_->opened = impl_->vorbis.start(settings.ogg_quality, maximum_encoded_bytes, rate);
+    else if (settings.codec == export_audio_codec_t::wav)
+        impl_->opened = impl_->wav.open(path, rate);
 #if defined(WORMEDIT_HAS_FFMPEG)
     else if (settings.codec == export_audio_codec_t::mp3)
         impl_->opened = impl_->mp3.open(path, rate, settings.bitrate_for(0));
@@ -139,6 +178,7 @@ auto stream_encoder_t::write(std::span<const float> pcm, std::stop_token stop) -
     if (!impl_->opened || impl_->finished || pcm.size() % 2 ||
         !std::ranges::all_of(pcm, [](float value) { return std::isfinite(value); })) return false;
     if (impl_->codec == export_audio_codec_t::ogg) return impl_->vorbis.feed(pcm, stop);
+    if (impl_->codec == export_audio_codec_t::wav) return impl_->wav.write(pcm, stop);
 #if defined(WORMEDIT_HAS_FFMPEG)
     return impl_->mp3.write(pcm, stop);
 #else
@@ -147,6 +187,7 @@ auto stream_encoder_t::write(std::span<const float> pcm, std::stop_token stop) -
 }
 auto stream_encoder_t::finish() -> bool {
     if (!impl_->opened || std::exchange(impl_->finished, true)) return false;
+    if (impl_->codec == export_audio_codec_t::wav) return impl_->wav.finish();
     if (impl_->codec == export_audio_codec_t::ogg) {
         if (!impl_->vorbis.feed({}, {})) return false;
         const auto bytes = impl_->vorbis.finish();

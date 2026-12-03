@@ -190,6 +190,24 @@ cannot be overwritten. Click *Export* to mix chart autoplay in the background; t
 offers cancellation. The encoder's result is decoded and checked before publication. A failed,
 cancelled or stale request leaves any existing output unchanged and never edits the chart.
 
+== Exporting chart audio
+
+Choose *File › Export chart audio…* to render the selected chart to one audio file, for example
+to listen to a BMS or BMSON chart outside Wormedit or to share a demo. The render is chart
+autoplay: BGM, every playable note's keysound and the song's music, mixed as playback mixes
+them. It starts at the chart's beginning and ends when the last sound has finished, so tails are
+kept. Export cuts are applied.
+
+The *Format* list offers only the encoders this build has. WAV (32-bit float) is lossless and
+keeps peaks above full scale, so a loud keysound mix does not clip. Ogg Vorbis takes a quality
+setting. MP3 needs FFmpeg with the LAME encoder and takes a bitrate; _Auto_ uses 192 kbps.
+Changing the format updates the filename's extension. Relative filenames are next to the
+project. A chart can render for at most 30 minutes.
+
+The job runs in the background with the same replacement, cancellation and verification rules
+as preview audio: the encoded file is decoded and its length checked before it replaces
+anything.
+
 [#layers]
 == Layers
 

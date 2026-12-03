@@ -34,6 +34,7 @@
 #include "sys/app/application_startup_feedback.h"
 #include "sys/app/frontend_notification_sink.h"
 #include "sys/app/application_frame_services.h"
+#include "sys/audio/chart_audio_export.h"
 #include "sys/app/application_frame_view.h"
 #include "sys/commands/application_command_dispatch.h"
 #include "sys/app/application_defaults.h"
@@ -1717,9 +1718,11 @@ struct application_t::implementation_t {
         task_scheduler_t resource_copy_scheduler{1, 4, background_scheduler_options()};
         runtime::resource_copy_t resource_copy_runtime{resource_copy_scheduler, notifications};
         runtime::preview_audio_export_t preview_audio_runtime{resource_copy_scheduler, notifications};
+        runtime::chart_audio_export_t chart_audio_runtime{resource_copy_scheduler, notifications};
         runtime::audio_slicer_t audio_slicer_runtime{resource_copy_scheduler, notifications};
         [[nodiscard]] auto is_resource_worker_busy() const -> bool {
-            return resource_copy_runtime.is_busy() || preview_audio_runtime.is_busy() || audio_slicer_runtime.is_busy();
+            return resource_copy_runtime.is_busy() || preview_audio_runtime.is_busy() ||
+                chart_audio_runtime.is_busy() || audio_slicer_runtime.is_busy();
         }
         runtime::metadata_asset_t metadata_asset_runtime{notifications};
         runtime::output_group_export_t export_runtime{notifications};
@@ -3760,6 +3763,7 @@ struct application_t::implementation_t {
         jobs.project_open_runtime.shutdown();
         jobs.resource_copy_runtime.cancel();
         jobs.preview_audio_runtime.cancel();
+        jobs.chart_audio_runtime.cancel();
         jobs.audio_slicer_runtime.cancel();
         jobs.metadata_asset_runtime.cancel();
         jobs.export_runtime.cancel();
@@ -4288,7 +4292,7 @@ struct application_t::implementation_t {
                 wormedit::sys::frame_phase_t::events_jobs);
             wormedit::sys::poll_application_jobs(
                 jobs.metadata_asset_runtime, jobs.resource_copy_runtime, jobs.export_runtime,
-                jobs.preview_audio_runtime,
+                jobs.preview_audio_runtime, jobs.chart_audio_runtime,
                 session.history, session.workspace, session.project_identity.asset_base);
             poll_recipe_evaluation();
             poll_generator_jobs();
@@ -4461,6 +4465,9 @@ struct application_t::implementation_t {
         flattened.view.file_jobs.opening = jobs.project_open_runtime.view();
         const auto preview_audio = jobs.preview_audio_runtime.view();
         flattened.view.file_jobs.exporting = preview_audio.active ? preview_audio : jobs.export_runtime.view();
+        const auto chart_audio = jobs.chart_audio_runtime.view();
+        if (chart_audio.active) flattened.view.file_jobs.exporting = chart_audio;
+        flattened.view.compose.chart_audio_codecs = jobs.chart_audio_runtime.codecs();
         const auto slicer = jobs.audio_slicer_runtime.view();
         if (slicer.active) flattened.view.file_jobs.exporting = slicer;
         auto& audio = flattened.view.audio_slices;
@@ -4549,7 +4556,7 @@ struct application_t::implementation_t {
     }
 
     void dispatch_preview_audio_export(const wormedit::ui::workspace_action_t& action) {
-        if (!action.preview_audio_export) return;
+        if (!action.audio_export.preview) return;
         if (jobs.is_file_job_busy()) {
             platform.notification_sink.post(notification_severity_t::warning, notification_source_t::export_,
                 "Wait for the current import or export to finish.");
@@ -4557,11 +4564,27 @@ struct application_t::implementation_t {
         }
         const auto* base = SDL_GetBasePath();
         const auto started = jobs.preview_audio_runtime.start(session.history.document,
-            *action.preview_audio_export, session.project_identity.asset_base,
+            *action.audio_export.preview, session.project_identity.asset_base,
             preferences.program_preferences.preferences.audio.osu_skin_directory,
             std::filesystem::path{base ? base : ""} / "assets/hitsounds");
         platform.notification_sink.post(started ? notification_severity_t::info : notification_severity_t::warning,
             notification_source_t::export_, started ? "Preview audio export started." : started.error().message);
+    }
+
+    void dispatch_chart_audio_export(const wormedit::ui::workspace_action_t& action) {
+        if (!action.audio_export.chart) return;
+        if (jobs.is_file_job_busy()) {
+            platform.notification_sink.post(notification_severity_t::warning, notification_source_t::export_,
+                "Wait for the current import or export to finish.");
+            return;
+        }
+        const auto* base = SDL_GetBasePath();
+        const auto started = jobs.chart_audio_runtime.start(session.history.document, *action.audio_export.chart,
+            {.asset_base = session.project_identity.asset_base,
+             .skin_directory = preferences.program_preferences.preferences.audio.osu_skin_directory,
+             .bundle_directory = std::filesystem::path{base ? base : ""} / "assets/hitsounds"});
+        platform.notification_sink.post(started ? notification_severity_t::info : notification_severity_t::warning,
+            notification_source_t::export_, started ? "Chart audio export started." : started.error().message);
     }
 
     void dispatch_confirmed_workspace_actions(
@@ -4571,6 +4594,7 @@ struct application_t::implementation_t {
         dispatch_options_page_action(action.options);
         if (update_service) update_service->handle(action.options.updates, preferences.program_preferences, unix_seconds_now());
         dispatch_preview_audio_export(action);
+        dispatch_chart_audio_export(action);
         dispatch_audio_slicer(action);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         const auto& skin = preferences.program_preferences.preferences.audio.osu_skin_directory;
@@ -4626,6 +4650,7 @@ struct application_t::implementation_t {
             if (action.file_jobs.cancel_export) {
                 if (jobs.audio_slicer_runtime.is_busy()) jobs.audio_slicer_runtime.cancel();
                 else if (jobs.preview_audio_runtime.is_busy()) jobs.preview_audio_runtime.cancel();
+                else if (jobs.chart_audio_runtime.is_busy()) jobs.chart_audio_runtime.cancel();
                 else jobs.export_runtime.cancel();
             }
             if (action.file_jobs.cancel_preview) views.project_chart_runtime.request_cancel_preview();

@@ -75,7 +75,7 @@ struct workspace_action_t {
     frame_input_t input;
     wormedit::ui::request_stamp_t stamp;
     wormedit::ui::sound_properties_request_t sound_properties;
-    std::optional<wormedit::ui::preview_audio_export_action_t> preview_audio_export;
+    wormedit::ui::audio_export_request_t audio_export;
     wormedit::ui::sound_import_request_t sound_import;
 
     wormedit::ui::timing_edit_request_t timing;

@@ -32,7 +32,7 @@ metadata
 input
 stamp
 sound_properties
-preview_audio_export
+audio_export
 sound_import
 timing
 command_menu_invoked

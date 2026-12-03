@@ -213,3 +213,55 @@ TEST_CASE("Offline interval reports cancellation without a PCM value", "[unit][a
     REQUIRE_FALSE(cancelled.has_value());
     REQUIRE(cancelled.error().code == failure_code_t::cancelled);
 }
+
+// Collects streamed chunks and records whether each began where the previous one ended.
+struct stream_collector_t {
+    std::vector<float> received;
+    std::uint64_t next_frame{};
+    bool contiguous{true};
+    auto accept(std::uint64_t first, std::span<const float> samples) -> bool {
+        contiguous = contiguous && first == next_frame;
+        next_frame += samples.size() / output_channel_count;
+        received.insert(received.end(), samples.begin(), samples.end());
+        return true;
+    }
+};
+
+// A 40-frame tone at frame 50 in a stream that ends with the 16-frame chunk holding frame 90.
+auto expected_tone_stream(const std::vector<float>& received) -> bool {
+    return received.size() == 96U * output_channel_count && received[49 * 2] == 0.0F &&
+           received[50 * 2] == 0.25F && received[89 * 2 + 1] == 0.125F && received[90 * 2] == 0.0F;
+}
+
+TEST_CASE("Offline stream renders from zero until the last voice ends", "[unit][audio][offline]") {
+    decoded_source_registry_t sources;
+    const auto key = register_tone(sources, 11, 40, 0.25F, 0.125F);
+    preview_schedule_t schedule{.sample_rate = output_sample_rate};
+    schedule.bgm = {{.sample_frame = 50, .object = object_id_t{11}, .resource = resource_id_t{1'111}}};
+    const std::array objects{bgm_binding(key, 11)};
+    stream_collector_t collector;
+    const auto frames = stream_offline_mix(sources, schedule, objects,
+        [&](std::uint64_t first, std::span<const float> samples) { return collector.accept(first, samples); },
+        {.maximum_read_frames = 16});
+    REQUIRE(frames);
+    CHECK(collector.contiguous);
+    CHECK(*frames == 96);
+    CHECK(expected_tone_stream(collector.received));
+}
+
+TEST_CASE("Offline stream reports a sink failure and a render past its length limit", "[unit][audio][offline]") {
+    decoded_source_registry_t sources;
+    const auto key = register_tone(sources, 12, 200, 0.25F, 0.125F);
+    preview_schedule_t schedule{.sample_rate = output_sample_rate};
+    schedule.bgm = {{.sample_frame = 0, .object = object_id_t{12}, .resource = resource_id_t{1'212}}};
+    const std::array objects{bgm_binding(key, 12)};
+    const auto refused = stream_offline_mix(sources, schedule, objects,
+        [](std::uint64_t, std::span<const float>) { return false; }, {.maximum_read_frames = 16});
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().code == failure_code_t::io_failed);
+    const auto too_long = stream_offline_mix(sources, schedule, objects,
+        [](std::uint64_t, std::span<const float>) { return true; },
+        {.maximum_timeline_frames = 64, .maximum_read_frames = 16});
+    REQUIRE_FALSE(too_long);
+    CHECK(too_long.error().code == failure_code_t::capacity_exceeded);
+}

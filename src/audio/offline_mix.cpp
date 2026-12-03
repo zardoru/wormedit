@@ -1,6 +1,7 @@
 #include <wormedit/audio/offline_mix.h>
 
 #include <algorithm>
+#include <optional>
 #include <limits>
 #include <new>
 
@@ -86,13 +87,14 @@ auto pump_session(preview_session_t& session, preview_pump_options_t options,
 }
 
 auto render_chunk(preview_session_t& session, std::span<float> samples,
-                  std::size_t expected_frames) -> bool {
-    const auto rendered = session.render_frames(samples);
+                  std::size_t expected_frames) -> std::optional<session_render_effect_t> {
+    auto rendered = session.render_frames(samples);
     const bool valid_status = rendered.status.is_in_phase(session_render_phase_t::mixed) ||
                               rendered.status.is_in_phase(session_render_phase_t::complete);
-    return valid_status && rendered.mix.frames == expected_frames &&
-           rendered.mix.missing_blocks == 0 && rendered.mix.dropped_voices == 0 &&
-           rendered.mix.dropped_music_voices == 0;
+    if (!valid_status || rendered.mix.frames != expected_frames || rendered.mix.missing_blocks != 0 ||
+        rendered.mix.dropped_voices != 0 || rendered.mix.dropped_music_voices != 0)
+        return std::nullopt;
+    return rendered;
 }
 
 auto copy_selected_frames(std::span<const float> rendered, std::uint64_t first_frame,
@@ -109,26 +111,108 @@ auto copy_selected_frames(std::span<const float> rendered, std::uint64_t first_f
                 output.begin() + static_cast<std::ptrdiff_t>(output_offset));
 }
 
-auto render_chunks(preview_session_t& session, std::span<float> chunk,
-                   std::vector<float>& output, std::uint64_t begin, std::uint64_t end,
-                   std::size_t maximum_chunk, preview_pump_options_t pump_options,
-                   std::stop_token stop) -> std::optional<failure_code_t> {
+// The render ends at end_frame, or when the session completes if until_complete is set.
+struct offline_render_bounds_t {
+    std::uint64_t end_frame{};
+    bool until_complete{};
+};
+
+auto render_chunks(preview_session_t& session, std::span<float> chunk, const offline_mix_sink_t& sink,
+                   offline_render_bounds_t bounds, std::size_t maximum_chunk,
+                   preview_pump_options_t pump_options, std::stop_token stop)
+    -> result_t<std::uint64_t, failure_code_t> {
     std::uint64_t current{};
-    while (current < end) {
-        if (stop.stop_requested()) return failure_code_t::cancelled;
+    while (current < bounds.end_frame) {
+        if (stop.stop_requested()) return std::unexpected(failure_code_t::cancelled);
         if (current != 0) {
-            const auto pumped = pump_session(session, pump_options, current, end, maximum_chunk);
-            if (pumped) return pumped;
+            const auto pumped = pump_session(session, pump_options, current, bounds.end_frame, maximum_chunk);
+            if (pumped) return std::unexpected(*pumped);
         }
         const auto frames = static_cast<std::size_t>(
-            std::min<std::uint64_t>(maximum_chunk, end - current));
+            std::min<std::uint64_t>(maximum_chunk, bounds.end_frame - current));
         auto samples = chunk.first(frames * output_channel_count);
-        if (!render_chunk(session, samples, frames)) return failure_code_t::render_failed;
-        copy_selected_frames(samples, current, begin, end, output);
+        const auto rendered = render_chunk(session, samples, frames);
+        if (!rendered) return std::unexpected(failure_code_t::render_failed);
+        if (!sink(current, samples)) return std::unexpected(failure_code_t::io_failed);
         current += frames;
-        if (!session.is_active() && current < end) return failure_code_t::render_failed;
+        if (bounds.until_complete && rendered->status.is_in_phase(session_render_phase_t::complete))
+            return current;
+        if (!session.is_active() && current < bounds.end_frame) return std::unexpected(failure_code_t::render_failed);
     }
-    return std::nullopt;
+    if (bounds.until_complete) return std::unexpected(failure_code_t::capacity_exceeded);
+    return current;
+}
+
+// Owns the playback pipeline for one offline render; members reference each other.
+struct offline_session_t {
+    decoded_block_cache_t cache{preview_block_cache_limits()};
+    transport_t transport{cache};
+    preview_transport_bridge_t bridge{transport};
+    preview_session_t session;
+
+    explicit offline_session_t(decoded_source_registry_t& sources) : session{sources, transport, bridge} {
+        session.set_metronome_enabled(false);
+    }
+    offline_session_t(const offline_session_t&) = delete;
+    auto operator=(const offline_session_t&) -> offline_session_t& = delete;
+    ~offline_session_t() { static_cast<void>(session.stop()); }
+
+    auto start(const preview_schedule_t& schedule, std::span<const preview_object_source_binding_t> objects,
+               std::uint64_t minimum_end_frame, preview_pump_options_t pump_options)
+        -> std::optional<error_t<failure_code_t>> {
+        const auto started = prime_offline_session(
+            session, session.start_session(schedule, objects, {}, 0, pump_options, minimum_end_frame), pump_options);
+        if (!started)
+            return error_t{prime_status(started.error()), std::string{"Could not start or prime offline preview session."}};
+        if (started.value().detail.materialize) {
+            if (const auto failure = materialization_status(*started.value().detail.materialize))
+                return error_t{*failure, std::string{"Preview schedule could not be fully materialized."}};
+        }
+        return std::nullopt;
+    }
+};
+
+auto validate_stream_options(std::uint32_t sample_rate, const offline_mix_options_t& options) -> bool {
+    return sample_rate == output_sample_rate && options.maximum_timeline_frames != 0 &&
+        options.maximum_read_frames != 0 && options.maximum_read_frames <= audio::maximum_read_frames &&
+        options.pump.maximum_voices != 0 && options.pump.maximum_blocks != 0;
+}
+
+auto run_offline_render(decoded_source_registry_t& sources, const preview_schedule_t& schedule,
+                        std::span<const preview_object_source_binding_t> objects, const offline_mix_sink_t& sink,
+                        offline_render_bounds_t bounds, const offline_mix_options_t& options, std::stop_token stop)
+    -> result_t<std::uint64_t, error_t<failure_code_t>> {
+    if (stop.stop_requested())
+        return std::unexpected(error_t{failure_code_t::cancelled, std::string{"Offline mix cancelled."}});
+    std::vector<float> chunk;
+    try {
+        chunk.resize(options.maximum_read_frames * output_channel_count);
+    } catch (const std::bad_alloc&) {
+        return std::unexpected(error_t{failure_code_t::capacity_exceeded,
+            std::string{"Could not allocate offline mix buffer."}});
+    }
+    offline_session_t pipeline{sources};
+    auto pump_options = options.pump;
+    pump_options.lookahead_frames = static_cast<std::size_t>(
+        std::min<std::uint64_t>(options.maximum_read_frames, bounds.end_frame));
+    if (auto failed = pipeline.start(schedule, objects, bounds.until_complete ? 0 : bounds.end_frame, pump_options))
+        return std::unexpected(std::move(*failed));
+    auto rendered = render_chunks(pipeline.session, chunk, sink, bounds, options.maximum_read_frames,
+                                  pump_options, stop);
+    if (rendered) return *rendered;
+    const auto failure = rendered.error();
+    switch (failure) {
+    case failure_code_t::cancelled:
+        return std::unexpected(error_t{failure, std::string{"Offline mix cancelled."}});
+    case failure_code_t::io_failed:
+        return std::unexpected(error_t{failure, std::string{"Offline mix output failed."}});
+    case failure_code_t::capacity_exceeded:
+        if (bounds.until_complete)
+            return std::unexpected(error_t{failure, std::string{"The chart audio exceeds the offline mix length limit."}});
+        break;
+    default: break;
+    }
+    return std::unexpected(error_t{failure, std::string{"Preview mix did not produce the complete selected interval."}});
 }
 
 auto apply_fade(std::vector<float>& samples, std::uint64_t frames, std::uint32_t fade_ms) -> void {
@@ -165,52 +249,32 @@ auto render_offline_interval(decoded_source_registry_t& sources, const preview_s
         return std::unexpected(error_t{*valid, valid == failure_code_t::capacity_exceeded
                                  ? "Selected interval exceeds offline mix limits."
                                  : std::string{"Invalid offline mix interval or options."}});
-    if (stop.stop_requested())
-        return std::unexpected(error_t{failure_code_t::cancelled, std::string{"Offline mix cancelled."}});
-
     offline_mix_t result;
-    std::vector<float> chunk;
     try {
         result.interleaved_stereo.resize(output_samples);
-        chunk.resize(options.maximum_read_frames * output_channel_count);
     } catch (const std::bad_alloc&) {
         return std::unexpected(error_t{failure_code_t::capacity_exceeded,
             std::string{"Could not allocate offline mix buffer."}});
     }
-
-    decoded_block_cache_t cache{preview_block_cache_limits()};
-    transport_t transport{cache};
-    preview_transport_bridge_t bridge{transport};
-    preview_session_t session{sources, transport, bridge};
-    session.set_metronome_enabled(false);
-    auto pump_options = options.pump;
-    pump_options.lookahead_frames = static_cast<std::size_t>(
-        std::min<std::uint64_t>(options.maximum_read_frames, end_frame));
-    const auto started = prime_offline_session(
-        session, session.start_session(schedule, objects, {}, 0, pump_options, end_frame), pump_options);
-    if (!started) {
-        const auto failure = prime_status(started.error());
-        static_cast<void>(session.stop());
-        result.interleaved_stereo.clear();
-        return std::unexpected(error_t{failure, std::string{"Could not start or prime offline preview session."}});
-    }
-    if (started.value().detail.materialize && materialization_status(*started.value().detail.materialize).has_value()) {
-        const auto failure = materialization_status(*started.value().detail.materialize);
-        static_cast<void>(session.stop());
-        result.interleaved_stereo.clear();
-        return std::unexpected(error_t{*failure, std::string{"Preview schedule could not be fully materialized."}});
-    }
-
-    const auto rendered = render_chunks(session, chunk, result.interleaved_stereo,
-                                        begin_frame, end_frame, options.maximum_read_frames,
-                                        pump_options, stop);
-    static_cast<void>(session.stop());
-    if (rendered)
-        return std::unexpected(error_t{*rendered, rendered == failure_code_t::cancelled
-                                    ? "Offline mix cancelled."
-                                    : std::string{"Preview mix did not produce the complete selected interval."}});
+    const offline_mix_sink_t sink = [&](std::uint64_t first_frame, std::span<const float> samples) {
+        copy_selected_frames(samples, first_frame, begin_frame, end_frame, result.interleaved_stereo);
+        return true;
+    };
+    const auto rendered = run_offline_render(sources, schedule, objects, sink,
+        {.end_frame = end_frame}, options, stop);
+    if (!rendered) return std::unexpected(rendered.error());
     apply_fade(result.interleaved_stereo, end_frame - begin_frame, options.fade_out_ms);
     return result;
+}
+
+auto stream_offline_mix(decoded_source_registry_t& sources, const preview_schedule_t& schedule,
+                        std::span<const preview_object_source_binding_t> objects, const offline_mix_sink_t& sink,
+                        offline_mix_options_t options, std::stop_token stop)
+    -> result_t<std::uint64_t, error_t<failure_code_t>> {
+    if (!sink || !validate_stream_options(schedule.sample_rate, options))
+        return std::unexpected(error_t{failure_code_t::invalid_request, std::string{"Invalid offline mix options."}});
+    return run_offline_render(sources, schedule, objects, sink,
+        {.end_frame = options.maximum_timeline_frames, .until_complete = true}, options, stop);
 }
 
 } // namespace wormedit::audio

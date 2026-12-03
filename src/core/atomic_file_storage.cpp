@@ -207,70 +207,100 @@ prepared_atomic_file_t::prepared_atomic_file_t(prepared_atomic_file_t&&) noexcep
 auto prepared_atomic_file_t::operator=(prepared_atomic_file_t&&) noexcept -> prepared_atomic_file_t& = default;
 prepared_atomic_file_t::~prepared_atomic_file_t() = default;
 
-auto prepared_atomic_file_t::from(const std::filesystem::path& path, std::string_view bytes,
-    std::size_t maximum_bytes, validator_t validate, std::stop_token stop)
-    -> result_t<prepared_atomic_file_t, std::string> {
-    std::string message;
-    if (path.empty() || path.filename().empty()) {
-        message = "destination must name a file";
-        return std::unexpected(std::move(message));
-    }
-    if (bytes.size() > maximum_bytes) {
-        message = "file exceeds its byte limit";
-        return std::unexpected(std::move(message));
-    }
+namespace {
+auto native_error_message(std::string_view what, int error) -> std::string {
+    return std::string{what} + std::error_code(error, native_error_category()).message();
+}
+
+auto create_temporary_beside(const std::filesystem::path& path, temporary_file_t& temporary)
+    -> atomic_file_save_outcome_t {
+    if (path.empty() || path.filename().empty()) return std::unexpected("destination must name a file");
     static std::atomic<std::uint64_t> temporary_sequence{1};
-    auto storage = std::make_unique<storage_t>();
-    storage->destination = path;
-    auto& temporary = storage->temporary;
-    if (stop.stop_requested()) return std::unexpected("File preparation cancelled.");
-    bool created{};
     for (int attempt = 0; attempt < 32; ++attempt) {
         const auto sequence = temporary_sequence.fetch_add(1, std::memory_order_relaxed);
         temporary.path = make_temporary_path(path, sequence);
         int error{};
         if (create_exclusive_file(temporary.path, temporary.handle, error)) {
-            created = true;
             temporary.owned = true;
-            break;
+            return {};
         }
 #ifdef _WIN32
         const auto collision = error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS;
 #else
         const auto collision = error == EEXIST;
 #endif
-        if (!collision) {
-            message = "could not create same-directory temporary file: " +
-                      std::error_code(error, native_error_category()).message();
-            return std::unexpected(std::move(message));
-        }
+        if (!collision) return std::unexpected(native_error_message("could not create same-directory temporary file: ", error));
     }
-    if (!created) {
-        message = "could not allocate a unique temporary file path";
-        return std::unexpected(std::move(message));
-    }
+    return std::unexpected("could not allocate a unique temporary file path");
+}
 
+auto flush_and_close(temporary_file_t& temporary) -> atomic_file_save_outcome_t {
     int error{};
-    if (!write_all(temporary.handle, bytes, error)) {
-        message = "could not write temporary file: " +
-                  std::error_code(error, native_error_category()).message();
-        return std::unexpected(std::move(message));
-    }
-    if (!flush_file(temporary.handle, error)) {
-        message = "could not flush temporary file: " +
-                  std::error_code(error, native_error_category()).message();
-        return std::unexpected(std::move(message));
-    }
-    if (!close_file(temporary.handle, error)) {
-        message = "could not close temporary file: " +
-                  std::error_code(error, native_error_category()).message();
-        return std::unexpected(std::move(message));
-    }
+    if (!flush_file(temporary.handle, error))
+        return std::unexpected(native_error_message("could not flush temporary file: ", error));
+    if (!close_file(temporary.handle, error))
+        return std::unexpected(native_error_message("could not close temporary file: ", error));
+    return {};
+}
+
+// Reopens a temporary that another writer filled by path, so it is flushed like ours.
+auto reopen_for_flush(temporary_file_t& temporary) -> atomic_file_save_outcome_t {
+#ifdef _WIN32
+    temporary.handle = CreateFileW(temporary.path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                   FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (temporary.handle == INVALID_HANDLE_VALUE)
+        return std::unexpected(native_error_message("could not reopen temporary file: ", static_cast<int>(GetLastError())));
+#else
+    temporary.handle = ::open(temporary.path.c_str(), O_WRONLY);
+    if (temporary.handle < 0) return std::unexpected(native_error_message("could not reopen temporary file: ", errno));
+#endif
+    return {};
+}
+
+auto finish_prepared(temporary_file_t& temporary, const prepared_atomic_file_t::validator_t& validate,
+                     std::stop_token stop) -> atomic_file_save_outcome_t {
     if (stop.stop_requested()) return std::unexpected("File preparation cancelled.");
     if (validate) {
-        if (auto verified = validate(temporary.path); !verified) return std::unexpected(std::move(verified.error()));
+        if (auto verified = validate(temporary.path); !verified) return verified;
     }
     if (stop.stop_requested()) return std::unexpected("File preparation cancelled.");
+    return {};
+}
+} // namespace
+
+auto prepared_atomic_file_t::from(const std::filesystem::path& path, std::string_view bytes,
+    std::size_t maximum_bytes, validator_t validate, std::stop_token stop)
+    -> result_t<prepared_atomic_file_t, std::string> {
+    if (path.empty() || path.filename().empty()) return std::unexpected("destination must name a file");
+    if (bytes.size() > maximum_bytes) return std::unexpected("file exceeds its byte limit");
+    if (stop.stop_requested()) return std::unexpected("File preparation cancelled.");
+    auto storage = std::make_unique<storage_t>();
+    storage->destination = path;
+    auto& temporary = storage->temporary;
+    if (auto created = create_temporary_beside(path, temporary); !created) return std::unexpected(std::move(created.error()));
+    int error{};
+    if (!write_all(temporary.handle, bytes, error))
+        return std::unexpected(native_error_message("could not write temporary file: ", error));
+    if (auto closed = flush_and_close(temporary); !closed) return std::unexpected(std::move(closed.error()));
+    if (auto finished = finish_prepared(temporary, validate, stop); !finished)
+        return std::unexpected(std::move(finished.error()));
+    return prepared_atomic_file_t{std::move(storage)};
+}
+
+auto prepared_atomic_file_t::from_writer(const std::filesystem::path& path, const writer_t& write,
+    validator_t validate, std::stop_token stop) -> result_t<prepared_atomic_file_t, std::string> {
+    if (!write) return std::unexpected("a file writer is required");
+    if (stop.stop_requested()) return std::unexpected("File preparation cancelled.");
+    auto storage = std::make_unique<storage_t>();
+    storage->destination = path;
+    auto& temporary = storage->temporary;
+    if (auto created = create_temporary_beside(path, temporary); !created) return std::unexpected(std::move(created.error()));
+    temporary.close_ignoring_errors();
+    if (auto written = write(temporary.path); !written) return std::unexpected(std::move(written.error()));
+    if (auto reopened = reopen_for_flush(temporary); !reopened) return std::unexpected(std::move(reopened.error()));
+    if (auto closed = flush_and_close(temporary); !closed) return std::unexpected(std::move(closed.error()));
+    if (auto finished = finish_prepared(temporary, validate, stop); !finished)
+        return std::unexpected(std::move(finished.error()));
     return prepared_atomic_file_t{std::move(storage)};
 }
 

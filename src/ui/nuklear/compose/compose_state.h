@@ -252,6 +252,7 @@ auto compose_note_base_fill(worm_ui_nuklear_compose_color_view_t color_view,
 
 struct worm_ui_nuklear_compose_state_t {
     wormedit::ui::preview_audio_dialog_t preview_audio;
+    wormedit::ui::chart_audio_dialog_t chart_audio;
     [[nodiscard]] auto has_palette_context_menu() const -> bool;
     void retire_palette_context_menus(nk_context* context);
     void abandon_palette_context_menus();

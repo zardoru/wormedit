@@ -1616,6 +1616,7 @@ static bool capture_snap_grid_key(const SDL_KeyboardEvent& event) {
 static bool capture_compose_modal_key(const SDL_KeyboardEvent& event) {
     const auto& compose = worm_ui_nuklear_compose_state();
     if (compose.layer_editor.layer_creation_context || compose.dialogs.export_dialog_open || compose.preview_audio.open ||
+        compose.chart_audio.open ||
         compose.dialogs.export_confirmation_dialog.open) {
         if (g_ime_composition_active && event.down &&
             (event.key == SDLK_RETURN || event.key == SDLK_KP_ENTER)) return true;
@@ -2112,6 +2113,7 @@ static void apply_workspace_menu_action(MenuAction chosen,
     case MenuAction::reset_view: action.compose.kind = WORM_UI_COMPOSE_ACTION_RESET_VIEW; break;
     case MenuAction::frame_timing: g_frame_timing_visible = !g_frame_timing_visible; break;
     case MenuAction::timing_settings: action.timing_settings.toggle = true; break;
+    case MenuAction::export_chart_audio: worm_ui_nuklear_compose_state().chart_audio.request_open(); break;
     case MenuAction::preview: action.kind = WORM_UI_WORKSPACE_ACTION_TOGGLE_PLAYER_PREVIEW; break;
     case MenuAction::external_preferences: action.external_player.kind = wormedit::ui::external_player_action_kind_t::open; break;
     case MenuAction::about:
@@ -3312,7 +3314,7 @@ static bool external_project_modal_active(const wormedit::ui::workspace_view_t& 
 static bool project_modal_active(const wormedit::ui::workspace_view_t& view) {
     const auto& state = worm_ui_nuklear_compose_state();
     return external_project_modal_active(view) || state.dialogs.export_dialog_open ||
-        view.compose.export_confirmation_required || state.preview_audio.open ||
+        view.compose.export_confirmation_required || state.preview_audio.open || state.chart_audio.open ||
         state.layer_editor.layer_creation_context.has_value();
 }
 
@@ -4183,6 +4185,8 @@ static void retire_unavailable_layer_actions(const wormedit::ui::workspace_view_
         worm_ui_nuklear_compose_state().dialogs.export_dialog_open = false;
     if (!g_window_focused || !view.project_loaded || view.options.visible || external_project_modal_active(view))
         worm_ui_nuklear_compose_state().preview_audio.open = false;
+    if (!g_window_focused || !view.project_loaded || view.options.visible || external_project_modal_active(view))
+        worm_ui_nuklear_compose_state().chart_audio.open = false;
     if (view.active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE && g_window_focused &&
         view.project_loaded && view.compose.visible && !view.compose.input_occluded &&
         !view.options.visible && !external_project_modal_active(view)) return;

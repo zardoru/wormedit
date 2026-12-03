@@ -677,6 +677,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_export_cuts.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_area_menu.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/preview_audio_dialog.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/chart_audio_dialog.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_recipe_menu.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_note_menu.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_recipe_form.cpp"
@@ -839,6 +840,8 @@ if(WORMEDIT_BUILD_APP)
         src/sys/compose/views/compose_waveform_overlays.cpp
         src/sys/resources/resource_job_state.cpp
         src/sys/audio/preview_audio_export.cpp
+        src/sys/audio/chart_audio_mix.cpp
+        src/sys/audio/chart_audio_export.cpp
         src/sys/audio/audio_slicer_runtime.cpp
         src/sys/project/output_group_export.cpp
         src/sys/audio/player_preview_presenter.cpp

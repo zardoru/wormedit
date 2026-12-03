@@ -313,6 +313,8 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
     add_executable(wormedit_audio_tests
         ../src/sys/commands/document_edit_feedback.cpp
         ../src/sys/audio/preview_audio_export.cpp
+        ../src/sys/audio/chart_audio_mix.cpp
+        ../src/sys/audio/chart_audio_export.cpp
         ../src/sys/audio/audio_slicer_runtime.cpp
         ../src/sys/project/project_open.cpp
         ../src/sys/app/application_defaults.cpp
@@ -350,6 +352,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
         core/audio_hitsound_resolver_tests.cpp
         core/audio_ogg_encoder_tests.cpp
         core/audio_preview_export_tests.cpp
+        core/audio_chart_export_tests.cpp
         core/audio_waveform_viewport_tests.cpp
         sys/audio_slicer_runtime_tests.cpp
         core/audio_slice_render_tests.cpp
@@ -830,6 +833,8 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         ../src/sys/audio/audio.cpp
         ../src/sys/app/window.cpp
         ../src/sys/audio/preview_audio_export.cpp
+        ../src/sys/audio/chart_audio_mix.cpp
+        ../src/sys/audio/chart_audio_export.cpp
         ../src/sys/project/output_group_export.cpp
         ui/compose_stem_lane_render_tests.cpp
         ui/nuklear_event_harness.cpp
@@ -1172,6 +1177,8 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             ../src/sys/compose/actions/compose_transform_actions.cpp
             ../src/sys/compose/actions/compose_bga_actions.cpp
             ../src/sys/audio/preview_audio_export.cpp
+            ../src/sys/audio/chart_audio_mix.cpp
+            ../src/sys/audio/chart_audio_export.cpp
             ../src/sys/project/output_group_export.cpp
             sys/minimap_center_tests.cpp
             sys/compose_beat_fit_tests.cpp
@@ -1247,6 +1254,8 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
         sys/frame_projection_arena_tests.cpp
         sys/resource_notification_tests.cpp
         ../src/sys/audio/preview_audio_export.cpp
+        ../src/sys/audio/chart_audio_mix.cpp
+        ../src/sys/audio/chart_audio_export.cpp
         ../src/sys/project/output_group_export.cpp
         sys/metadata_notification_tests.cpp
         ../src/sys/app/frame_timing.cpp

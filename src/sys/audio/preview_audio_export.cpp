@@ -2,13 +2,11 @@
 #include "core/text_util.h"
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-#include "sys/audio/audio_source_registration.h"
-#include <wormedit/audio/audition_resolver.h>
-#include <wormedit/audio/hitsound_resolver.h>
+#include "sys/audio/chart_audio_mix.h"
 #include <wormedit/audio/offline_mix.h>
 #include <wormedit/audio/ogg_encoder.h>
-#include <wormedit/formats/export_cut_audio.h>
 #include <wormedit/formats/conversion.h>
+#include <wormedit/formats/export_cut_audio.h>
 #if defined(WORMEDIT_HAS_LUA)
 #include "scripting/lua_curve.h"
 #include <wormedit/core/sv_recipe.h>
@@ -19,61 +17,109 @@
 
 namespace wormedit::sys {
 namespace {
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-auto is_preview_asset_destination(const preview_audio_export_request_t& request,
+auto is_project_asset_destination(const song_document_t& document, const std::filesystem::path& asset_base,
     const std::filesystem::path& destination) -> bool {
     const auto matches = [&](const std::filesystem::path& source) {
         if (source.empty()) return false;
         std::error_code error;
-        const auto path = std::filesystem::absolute(source.is_absolute() ? source : request.asset_base / source, error);
+        const auto path = std::filesystem::absolute(source.is_absolute() ? source : asset_base / source, error);
         if (!error && path.lexically_normal() == destination.lexically_normal()) return true;
         return std::filesystem::equivalent(path, destination, error) && !error;
     };
-    for (const auto& asset : request.document.audio_assets) if (matches(asset.source_path)) return true;
-    for (const auto& asset : request.document.visual_assets) if (matches(asset.source_path)) return true;
+    for (const auto& asset : document.audio_assets) if (matches(asset.source_path)) return true;
+    for (const auto& asset : document.visual_assets) if (matches(asset.source_path)) return true;
     return false;
 }
+} // namespace
 
-auto prepare_preview_audio_destination(const preview_audio_export_request_t& request)
+auto prepare_audio_export_destination(const audio_export_destination_request_t& request)
     -> result_t<std::filesystem::path, error_t<failure_code_t>> {
-    const auto& settings = request.settings;
-    if (!text_util::is_valid_bounded_text(settings.filename, 4096))
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request, "Invalid preview filename."});
-    auto destination = std::filesystem::path{settings.filename};
+    if (!text_util::is_valid_bounded_text(request.filename, 4096))
+        return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request, "Invalid output filename."});
+    auto destination = std::filesystem::path{request.filename};
     if (destination.empty() || (!destination.is_absolute() && request.asset_base.empty()))
         return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request, "Choose an output path or save the project first."});
-    if (destination.extension().empty()) destination += ".ogg";
-    if (text_util::ascii_lowercase(destination.extension().string()) != ".ogg")
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request, "Preview audio must use an .ogg filename."});
+    if (destination.extension().empty()) destination += std::string{request.extension};
+    if (text_util::ascii_lowercase(destination.extension().string()) != request.extension)
+        return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request,
+            "The output filename must end in " + std::string{request.extension} + "."});
     if (!destination.is_absolute()) destination = request.asset_base / destination;
     std::error_code error;
     destination = std::filesystem::absolute(destination, error).lexically_normal();
     if (error) return std::unexpected(error_t<failure_code_t>{failure_code_t::io_failed, error.message()});
-    if (is_preview_asset_destination(request, destination))
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::conflict, "Preview export cannot overwrite a project asset."});
-    if (std::filesystem::exists(destination, error) && !settings.replace_existing)
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::conflict, "The preview file already exists; enable replacement or choose another name."});
+    if (is_project_asset_destination(request.document, request.asset_base, destination))
+        return std::unexpected(error_t<failure_code_t>{failure_code_t::conflict, "Audio export cannot overwrite a project asset."});
+    if (std::filesystem::exists(destination, error) && !request.replace_existing)
+        return std::unexpected(error_t<failure_code_t>{failure_code_t::conflict, "The output file already exists; enable replacement or choose another name."});
     if (error) return std::unexpected(error_t<failure_code_t>{failure_code_t::io_failed, error.message()});
     return destination;
 }
 
-struct preview_audio_mix_t {
-    audio::decoded_source_registry_t sources;
-    preview_schedule_t schedule;
-    audio::preview_bindings_resolution_t bindings;
-    std::uint64_t begin{}, end{};
+auto validate_export_cut_audio(const song_document_t& document, chart_id_t chart,
+    const std::filesystem::path& asset_base, std::stop_token stop) -> result_t<void, error_t<failure_code_t>> {
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    if (document.export_cuts.empty()) return {};
+    const auto sources = prepare_export_cut_sources(document, asset_base, stop);
+    if (!sources.ok())
+        return std::unexpected(error_t<failure_code_t>{stop.stop_requested() ? failure_code_t::cancelled : failure_code_t::invalid_request,
+            sources.diagnostics.front().message});
+    conversion_request_t conversion{.target = format_family_t::native_project, .chart = chart,
+        .loss_policy = loss_policy_t::warn};
+    conversion.export_cut_sources = sources.value;
+    if (const auto problem = prepare_conversion_slice_sources(document, conversion, asset_base, stop))
+        return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request, *problem});
+#if defined(WORMEDIT_HAS_LUA)
+    scripting::lua_curve_backend_t scripts{{.cancellation = stop}};
+    sv_recipe_evaluation_scope_t script_scope{scripts};
+#endif
+    const auto diagnostics = diagnose_conversion_preparation(document, conversion, {.stop = stop});
+    if (!diagnostic_queries::has_errors(diagnostics)) return {};
+    const auto found = std::ranges::find(diagnostics, diagnostic_severity_t::error, &conversion_diagnostic_t::severity);
+    return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request,
+        found == diagnostics.end() ? "The export cuts cannot preserve the chart clock." : found->message});
+#else
+    static_cast<void>(document); static_cast<void>(chart); static_cast<void>(asset_base); static_cast<void>(stop);
+    return {};
+#endif
+}
 
-    auto include_music(const song_document_t& document, const chart_document_t& chart)
-        -> result_t<void, error_t<failure_code_t>> {
-        const auto selected = audio::preview_music_selection_t::from(document, chart);
-        if (!selected.ok()) return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request,
-            selected.diagnostics.front().message});
-        if (!selected.value) return {};
-        const auto source = sources.open_source_binding(selected.value->asset);
-        if (!source) return std::unexpected(source.error());
-        bindings.append_music(selected.value->resource, *source, schedule);
-        return {};
+auto publish_audio_export(const audio_export_completion_t& completed, bool cancelled,
+    const document_history_t& history, const workspace_controller_t& workspace,
+    notification_sink_t& notifications, std::string_view noun) -> std::string {
+    std::string message;
+    auto severity = notification_severity_t::error;
+    if (cancelled) {
+        message = std::string{noun} + " export cancelled.";
+        severity = notification_severity_t::info;
+    } else if (!completed) {
+        message = completed.error().cause.message;
+    } else if (!completed.value().identity.document.is_current(history.document) ||
+               workspace.selected_chart != completed.value().identity.chart) {
+        message = std::string{noun} + " export discarded because the document or chart changed.";
+        severity = notification_severity_t::warning;
+    } else {
+        const auto& prepared = *completed.value().payload;
+        const auto published = prepared.file->publish(prepared.replace_existing);
+        message = published ? std::string{noun} + " exported: " + prepared.destination.string() : published.error();
+        if (published) severity = notification_severity_t::success;
     }
+    notifications.post(severity, notification_source_t::export_, message);
+    return message;
+}
+
+namespace {
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+auto prepare_preview_audio_destination(const preview_audio_export_request_t& request)
+    -> result_t<std::filesystem::path, error_t<failure_code_t>> {
+    return prepare_audio_export_destination({.document = request.document, .asset_base = request.asset_base,
+        .filename = request.settings.filename, .extension = ".ogg",
+        .replace_existing = request.settings.replace_existing});
+}
+
+// The selected interval of the chart's autoplay mix.
+struct preview_audio_mix_t {
+    chart_audio_mix_t mix;
+    std::uint64_t begin{}, end{};
 
     auto prepare(const preview_audio_export_request_t& request) -> result_t<void, error_t<failure_code_t>> {
         const auto* chart = request.document.read_chart(chart_id_t{request.settings.chart});
@@ -92,50 +138,11 @@ struct preview_audio_mix_t {
             const auto frames = static_cast<std::uint64_t>(std::llround(request.settings.duration_seconds * audio::output_sample_rate));
             end = begin + std::min(frames, end - begin);
         }
-        (void)register_audition_sources(request.document, request.asset_base, 1, sources);
-        auto built = preview_schedule_t::from(*chart, *timing.value,
-            {.sample_rate = audio::output_sample_rate, .include_metronome = false});
-        if (!built.value) return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request, "Preview schedule is invalid."});
-        schedule = std::move(*built.value);
-        audio::hitsound_resolver_t hitsounds;
-        hitsounds.environment = {.map_directory = request.asset_base, .skin_directory = request.skin_directory,
-            .bundle_directory = request.bundle_directory};
-        const auto extras = hitsounds.bindings(request.document, *chart, sources, 1);
-        auto resolved = audio::preview_bindings_resolution_t::from(request.document, chart->id, schedule,
-            sources.bindings(), {.hitsounds = extras});
-        if (!resolved.diagnostics.empty())
-            return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request, resolved.diagnostics.front().message});
-        bindings = std::move(resolved.value);
-        return include_music(request.document, *chart);
+        return mix.prepare(request.document, *chart, *timing.value,
+            {.asset_base = request.asset_base, .skin_directory = request.skin_directory,
+             .bundle_directory = request.bundle_directory});
     }
 };
-
-
-auto validate_cut_preview(const preview_audio_export_request_t& request, std::stop_token stop)
-    -> result_t<void, error_t<failure_code_t>> {
-    if (request.document.export_cuts.empty()) return {};
-    const auto sources = prepare_export_cut_sources(request.document, request.asset_base, stop);
-    if (!sources.ok()) return std::unexpected(error_t<failure_code_t>{
-        stop.stop_requested() ? failure_code_t::cancelled : failure_code_t::invalid_request,
-        sources.diagnostics.front().message});
-    conversion_request_t conversion{.target = format_family_t::native_project,
-        .chart = chart_id_t{request.settings.chart}, .loss_policy = loss_policy_t::warn};
-    conversion.export_cut_sources = sources.value;
-    if (const auto failure = prepare_conversion_slice_sources(request.document, conversion, request.asset_base, stop))
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request, *failure});
-#if defined(WORMEDIT_HAS_LUA)
-    scripting::lua_curve_backend_t scripts{{.cancellation = stop}};
-    sv_recipe_evaluation_scope_t script_scope{scripts};
-#endif
-    const auto diagnostics = diagnose_conversion_preparation(request.document, conversion, {.stop = stop});
-    if (diagnostic_queries::has_errors(diagnostics)) {
-        const auto failure = std::ranges::find(diagnostics, diagnostic_severity_t::error,
-            &conversion_diagnostic_t::severity);
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request,
-            failure == diagnostics.end() ? "The selected preview cannot preserve the export-cut clock." : failure->message});
-    }
-    return {};
-}
 
 auto finish_cut_preview(std::vector<float>& pcm, const preview_audio_export_request_t& request,
     std::uint64_t source_begin) -> result_t<void, error_t<failure_code_t>> {
@@ -165,10 +172,11 @@ auto prepare_preview_audio_export(const preview_audio_export_request_t& request,
     const auto destination = prepare_preview_audio_destination(request);
     if (!destination) return std::unexpected(destination.error());
     if (stop.stop_requested()) return std::unexpected(error_t<failure_code_t>{failure_code_t::cancelled, "Preview export cancelled."});
-    if (auto valid = validate_cut_preview(request, stop); !valid) return std::unexpected(std::move(valid.error()));
+    if (auto valid = validate_export_cut_audio(request.document, chart_id_t{settings.chart}, request.asset_base, stop); !valid)
+        return std::unexpected(std::move(valid.error()));
     preview_audio_mix_t prepared;
     if (auto setup = prepared.prepare(request); !setup) return std::unexpected(std::move(setup.error()));
-    auto mixed = audio::render_offline_interval(prepared.sources, prepared.schedule, prepared.bindings.bindings,
+    auto mixed = audio::render_offline_interval(prepared.mix.sources, prepared.mix.schedule, prepared.mix.bindings.bindings,
         prepared.begin, prepared.end,
         {.fade_out_ms = request.document.export_cuts.empty() ? settings.fade_out_ms : 0}, stop);
     if (!mixed) return std::unexpected(std::move(mixed.error()));
@@ -188,7 +196,7 @@ auto prepare_preview_audio_export(const preview_audio_export_request_t& request,
         }, stop);
     if (!file) return std::unexpected(error_t<failure_code_t>{stop.stop_requested() ? failure_code_t::cancelled : failure_code_t::io_failed, file.error()});
     if (request.progress) request.progress->completed.store(1);
-    return preview_audio_prepared_t{.file = std::make_shared<prepared_atomic_file_t>(std::move(*file)),
+    return prepared_audio_export_t{.file = std::make_shared<prepared_atomic_file_t>(std::move(*file)),
         .destination = *destination, .replace_existing = settings.replace_existing};
 #else
     static_cast<void>(request); static_cast<void>(stop);
@@ -222,22 +230,7 @@ auto runtime::preview_audio_export_t::poll(const document_history_t& history,
     if (!completed) return {};
     preview_audio_progress_.reset();
     const auto cancelled = std::exchange(preview_audio_cancelling_, false);
-    std::string message;
-    auto severity = notification_severity_t::error;
-    if (cancelled) { message = "Preview export cancelled."; severity = notification_severity_t::info; }
-    else if (!*completed) message = completed->error().cause.message;
-    else if (!completed->value().identity.document.is_current(history.document) ||
-             workspace.selected_chart != completed->value().identity.chart) {
-        message = "Preview export discarded because the document or chart changed.";
-        severity = notification_severity_t::warning;
-    } else {
-        const auto& prepared = *completed->value().payload;
-        const auto published = prepared.file->publish(prepared.replace_existing);
-        message = published ? "Preview audio exported: " + prepared.destination.string() : published.error();
-        if (published) severity = notification_severity_t::success;
-    }
-    notifications_.post(severity, notification_source_t::export_, message);
-    return message;
+    return publish_audio_export(*completed, cancelled, history, workspace, notifications_, "Preview audio");
 }
 auto runtime::preview_audio_export_t::view() const -> ui::file_job_view_t {
     const auto* progress = preview_audio_progress_.get();

@@ -22,6 +22,7 @@
 struct WormWindow;
 
 namespace wormedit::sys {
+namespace runtime { class chart_audio_export_t; }
 
 // Returns false after receiving a window close or quit event.
 auto poll_frontend_events(WormWindow& window, frontend_event_batch_t& batch, const frontend_event_inputs_t& environment,
@@ -33,6 +34,7 @@ void poll_application_jobs(runtime::metadata_asset_t& metadata_assets,
                            runtime::resource_copy_t& resource_copy,
                            runtime::output_group_export_t& output_group_export,
                            runtime::preview_audio_export_t& preview_audio,
+                           runtime::chart_audio_export_t& chart_audio,
                            document_history_t& history,
                            workspace_controller_t& workspace,
                            const std::filesystem::path& asset_base);

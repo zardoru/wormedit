@@ -63,8 +63,8 @@ on Linux, Schannel on Windows); the AppImage and Windows packages do this.
 ## Release versions
 
 The numeric CMake `PROJECT_VERSION` is `1.0.0`. `WORMEDIT_VERSION_SUFFIX` defaults
-to `-rc4`; the normal CMake variable `WORMEDIT_VERSION_FULL` joins them as
-`1.0.0-rc4`. The configured `config.h` exposes that full `WORMEDIT_VERSION` and
+to `-rc5`; the normal CMake variable `WORMEDIT_VERSION_FULL` joins them as
+`1.0.0-rc5`. The configured `config.h` exposes that full `WORMEDIT_VERSION` and
 separate numeric `WORMEDIT_VERSION_MAJOR`, `MINOR` and `PATCH` macros. About and
 Windows archive names use the full version. Suffix characters are limited to
 `[-.0-9A-Za-z]`. The suffix is a cache variable, so an existing build directory keeps
@@ -74,7 +74,7 @@ the suffix it was first configured with after the default changes; pass
 For a final release, configure with `cmake -S . -B build -DWORMEDIT_VERSION_SUFFIX=`.
 For the Windows package, pass `CMAKE_ARGS=-DWORMEDIT_VERSION_SUFFIX=` to the
 package script. This produces `wormedit-1.0.0-windows-x64.zip`; RC2 produces
-`wormedit-1.0.0-rc4-windows-x64.zip`.
+`wormedit-1.0.0-rc5-windows-x64.zip`.
 
 ## Platform guides
 

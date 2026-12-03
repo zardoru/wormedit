@@ -52,7 +52,7 @@ WORMEDIT_BUILD_JOBS=3 scripts/windows-cross-package.sh
 
 The SDK is installed into `build/windows-ffmpeg/prefix`. The package script configures
 and builds `build/windows-cross-release`, stages into `build/windows-cross-stage`,
-and writes `build/dist/wormedit-1.0.0-rc4-windows-x64.zip` and its SHA-256 sidecar.
+and writes `build/dist/wormedit-1.0.0-rc5-windows-x64.zip` and its SHA-256 sidecar.
 Pass an output directory as the package script's first argument to change `build/dist`.
 The explicit three-job limit is suitable when sharing the machine with other release lanes.
 The package command reconfigures an existing build too; confirm
@@ -97,8 +97,8 @@ Wine's helper windows on the isolated display:
 
 ```sh
 wine_work=$(mktemp -d /tmp/wormedit-wine-release.XXXXXX)
-unzip -q build/dist/wormedit-1.0.0-rc4-windows-x64.zip -d "$wine_work"
-package="$wine_work/wormedit-1.0.0-rc4-windows-x64"
+unzip -q build/dist/wormedit-1.0.0-rc5-windows-x64.zip -d "$wine_work"
+package="$wine_work/wormedit-1.0.0-rc5-windows-x64"
 cp -R "$package/manual/fixtures/tutorial" "$wine_work/ascii"
 cp -R "$wine_work/ascii" "$wine_work/曲"
 xvfb-run -a -s '-screen 0 1440x1000x24 -nolisten tcp' \

@@ -18,7 +18,7 @@ brew install cmake ninja pkgconf asciidoctor python ffmpeg
 git submodule update --init --recursive
 scripts/macos-package.sh
 # Optional output directory and version override (empty suffix for a final release):
-# scripts/macos-package.sh build/dist -DWORMEDIT_VERSION_SUFFIX=-rc4
+# scripts/macos-package.sh build/dist -DWORMEDIT_VERSION_SUFFIX=-rc5
 ```
 
 CMake must be at least 4.2 (libotoworm's requirement). The script probes the
@@ -42,7 +42,7 @@ separate verification on that OS. This is a single-architecture build, with no
 claim of compatibility with older Macs or macOS versions.
 
 Output is `build/dist/Wormedit-<full-version>-macos-<arch>.zip` and a SHA-256
-sidecar. The full version is `WORMEDIT_VERSION_FULL` (`1.0.0-rc4`); both plist version fields stay
+sidecar. The full version is `WORMEDIT_VERSION_FULL` (`1.0.0-rc5`); both plist version fields stay
 numeric (`1.0.0`). The archive contains `Wormedit.app`; it has an ad-hoc signature, with no
 Developer ID, notarization, hardened runtime or entitlements. The script signs
 nested libraries after rewriting paths and verifies the complete signature.

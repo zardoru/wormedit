@@ -893,6 +893,7 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         ui/recipe_text_event_harness_tests.cpp
         ui/snap_grid_event_harness_tests.cpp
         ui/lane_keys_event_harness_tests.cpp
+        ui/close_confirmation_saving_event_harness_tests.cpp
         ../src/sys/preferences/lane_keys_runtime.cpp
         ui/sound_picker_event_harness_tests.cpp
         ui/bookmark_rename_event_harness_tests.cpp

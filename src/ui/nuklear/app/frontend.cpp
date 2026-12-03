@@ -158,7 +158,12 @@ static SDL_Window* g_window;
 static SDL_Renderer* g_renderer;
 static struct nk_context* g_context;
 static bool g_headless;
-static SDL_Cursor* g_resize_cursors[3];
+static SDL_Cursor* g_resize_cursors[4];
+// Set while composing each frame, read when the frame's pointer shape is applied.
+static bool g_project_saving;
+static void remember_project_saving(const wormedit::ui::workspace_view_t* view) {
+    g_project_saving = view && view->file_jobs.saving.active;
+}
 static bool g_resize_cursors_attempted;
 static wormedit::ui::nuklear::resize_cursor_t g_resize_cursor_applied;
 
@@ -173,6 +178,8 @@ static void apply_resize_cursor(wormedit::ui::nuklear::resize_cursor_t requested
             SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_EW_RESIZE);
         g_resize_cursors[static_cast<int>(resize_cursor_t::vertical)] =
             SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_NS_RESIZE);
+        g_resize_cursors[static_cast<int>(resize_cursor_t::progress)] =
+            SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_PROGRESS);
     }
     if (requested != resize_cursor_t::none && !g_resize_cursors[static_cast<int>(requested)])
         requested = resize_cursor_t::none;
@@ -1992,7 +1999,7 @@ static void apply_close_result(const wormedit::ui::close_confirmation_view_t& vi
 }
 
 static void render_close_confirmation(const wormedit::ui::close_confirmation_view_t& view,
-    wormedit::ui::workspace_action_t& action, int width, int height) {
+    const wormedit::ui::file_job_view_t& saving, wormedit::ui::workspace_action_t& action, int width, int height) {
     if (!view.visible) return;
     namespace chrome = wormedit::ui::chrome;
     auto& dialog = g_close_dialog;
@@ -2002,13 +2009,18 @@ static void render_close_confirmation(const wormedit::ui::close_confirmation_vie
         chrome::dialog_text(dialog, g_context, view.application
             ? "Save your changes before quitting WormEdit?"
             : "Save your changes before closing this project?", chrome::color(chrome::UiColor::text));
-        if (!view.status_text.empty())
+        // While the save runs, say so and keep the choices that would race it unavailable.
+        if (saving.active)
+            chrome::dialog_text(dialog, g_context, saving.label.data(), chrome::color(chrome::UiColor::text_muted));
+        else if (!view.status_text.empty())
             chrome::dialog_text(dialog, g_context, view.status_text.data(), chrome::color(chrome::UiColor::conflict));
         chrome::dialog_footer_begin(dialog, g_context, 3, true,
-            chrome::dialog_button_width_for(g_context, {"Discard changes", "Cancel", "Save"}));
-        chrome::dialog_button(dialog, g_context, "Discard changes", chrome::DialogButtonRole::destructive);
+            chrome::dialog_button_width_for(g_context, {"Discard changes", "Cancel", "Saving…"}));
+        chrome::dialog_button(dialog, g_context, "Discard changes", chrome::DialogButtonRole::destructive,
+                              !saving.active);
         chrome::dialog_button(dialog, g_context, "Cancel", chrome::DialogButtonRole::secondary);
-        chrome::dialog_button(dialog, g_context, "Save", chrome::DialogButtonRole::primary);
+        chrome::dialog_button(dialog, g_context, saving.active ? "Saving…" : "Save",
+                              chrome::DialogButtonRole::primary, !saving.active);
     }
     apply_close_result(view, action, chrome::dialog_end(dialog, g_context));
 }
@@ -2063,7 +2075,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_workspace_error(
     g_notification_modal = modal;
     g_notification_project_modal = modal;
     render_workspace_error(&action, width, height, diagnostic, modal);
-    if (close) render_close_confirmation(*close, action, width, height);
+    if (close) render_close_confirmation(*close, {}, action, width, height);
     render_notification_frame(g_notification_view, action, width, height, modal);
     return action;
 }
@@ -2429,8 +2441,8 @@ static void render_elided_status_label(std::string_view text, nk_flags alignment
 static auto workspace_status_text(const wormedit::ui::workspace_view_t& view, std::size_t selected)
     -> const wormedit::ui::transport_status_text_t& {
     static wormedit::ui::transport_status_text_t text;
-    const auto line = view.notifications.current_text.empty()
-        ? view.status_text : view.notifications.current_text;
+    const auto line = view.file_jobs.saving.active ? view.file_jobs.saving.label
+        : view.notifications.current_text.empty() ? view.status_text : view.notifications.current_text;
     const bool input = std::ranges::any_of(g_context->input.mouse.buttons,
         [](const auto& button) { return button.clicked != 0; }) ||
         std::ranges::any_of(g_context->input.keyboard.keys,
@@ -4082,7 +4094,8 @@ static void render_auxiliary_windows(const WorkspaceRenderContext& frame) {
     render_file_job(frame.view.file_jobs.preview, file_job_titles[2], frame.action.file_jobs.cancel_preview, jobs[2]);
     worm_ui_nuklear_render_setup_dialogs(g_context, frame.view.setup, frame.action);
     render_metadata_timing_link_confirmation(g_context, frame.view.metadata, frame.action.timing_link);
-    render_close_confirmation(frame.view.close_confirmation, frame.action, frame.width, frame.height);
+    render_close_confirmation(frame.view.close_confirmation, frame.view.file_jobs.saving, frame.action,
+                              frame.width, frame.height);
     if (frame.view.project_loaded &&
         worm_ui_nuklear_render_chart_import_dialog(g_context, frame.view.chart_import, frame.action.chart_import, frame.action.project_open,
                                                    frame.width, frame.height))
@@ -4246,6 +4259,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     worm_ui_nuklear_sync_setup_popups(g_context, view ? &view->setup : nullptr);
     remember_notification_frame(view);
     remember_context_menu_scope(view);
+    remember_project_saving(view);
     worm_ui_nuklear_begin_image_quad_frame();
     wormedit::ui::workspace_action_t action{};
     action.kind = WORM_UI_WORKSPACE_ACTION_NONE;
@@ -4298,7 +4312,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
         worm_ui_nuklear_compose_state().layer_editor.layer_creation_request.reset();
         worm_ui_nuklear_compose_state().abandon_palette_context_menus();
         render_workspace_error(&action, width, height, validation_error, view->close_confirmation.visible);
-        render_close_confirmation(view->close_confirmation, action, width, height);
+        render_close_confirmation(view->close_confirmation, view->file_jobs.saving, action, width, height);
         worm_ui_nuklear_render_keysound_group_review(g_context, view->compose, action.compose, action.stamp,
             worm_ui_nuklear_compose_state().keysound_catalog.keysound_group_review,
             worm_ui_nuklear_compose_state().keysound_catalog.keysound_group_menu.release_pending, width, height);
@@ -4462,6 +4476,7 @@ void worm_ui_frontend_render(int window_width, int window_height) {
         auto requested = wormedit::ui::nuklear::resize_cursor_request();
         if (worm_ui_nuklear_compose_state().stem_lanes.stem_lane_resize_cursor_requested)
             requested = resize_cursor_t::horizontal;
+        if (requested == resize_cursor_t::none && g_project_saving) requested = resize_cursor_t::progress;
         apply_resize_cursor(requested);
     }
     if (window_width <= 0 || window_height <= 0) {

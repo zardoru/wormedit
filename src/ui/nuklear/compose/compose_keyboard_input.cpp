@@ -39,15 +39,18 @@
 #include "ui/nuklear/compose/compose_measure_resize_input.h"
 #include "ui/nuklear/compose/compose_area_menu.h"
 
+static_assert(worm_ui_nuklear_lane_key_claims_t::scancode_count == SDL_SCANCODE_COUNT);
+
 void worm_ui_nuklear_queue_compose_key(std::uint32_t keycode, std::uint32_t scancode,
-                                       std::uint16_t modifiers, bool down, bool repeat) {
+                                       std::uint16_t modifiers, bool down, bool repeat,
+                                       std::uint64_t sequence) {
     if (state.input_queue.cancel_pending) {
         return;
     }
     if (!down && (modifiers & SDL_KMOD_ALT) == 0)
         state.range_selection.alt_wheel_last_event_ms.reset();
     if (state.input_queue.key_event_count == state.input_queue.key_events.size()) {
-        state.input_queue.key_event_count = 0;
+        worm_ui_nuklear_discard_compose_keys(state);
         cancel_compose_gestures(nullptr);
         state.input_queue.keyboard_focus = false;
         return;
@@ -60,6 +63,7 @@ void worm_ui_nuklear_queue_compose_key(std::uint32_t keycode, std::uint32_t scan
         .modifiers = modifiers,
         .down = down,
         .repeat = repeat,
+        .sequence = sequence,
     };
 }
 
@@ -105,6 +109,7 @@ static auto compose_shift_keys(uint16_t modifiers) -> std::uint8_t {
 }
 
 static bool release_compose_key_hold(const auto& key_event, wormedit::ui::compose_ui_window_t* action) {
+    if (!key_event.down) state.keyboard_navigation.lane_keys.release(key_event.scancode);
     if (!key_event.down) {
         const auto held = state.keyboard_navigation.tab_navigation.current_action();
         const bool tab_release = key_event.keycode == static_cast<std::uint32_t>(SDLK_TAB);
@@ -286,6 +291,7 @@ static void process_compose_lane_key(const auto& key_event, const wormedit::ui::
         if (binding.scancode != key_event.scancode || binding.lane_id.value == 0) continue;
         append_compose_input(action, WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS, 0.0, 0.0,
                              binding.lane_id.value, (key_event.modifiers & SDL_KMOD_SHIFT) != 0);
+        state.keyboard_navigation.lane_keys.take(key_event.scancode, key_event.sequence);
         if (!state.input_queue.action_overflowed && action->input.compose_inputs.size() > 0)
             action->input.compose_inputs[action->input.compose_inputs.size() - 1].resource_id.value =
                 view->selected_note_count != 0
@@ -346,7 +352,13 @@ static void process_compose_key_event(const auto& key_event, const wormedit::ui:
     if (release_compose_key_hold(key_event, action)) return;
     if (key_event.down && state.range_selection.space_range_hold_active && !state.range_selection.space_range_latched)
         state.range_selection.shift_range_keys |= compose_shift_key(key_event.keycode);
-    if (!keyboard_ready || !key_event.down || key_event.repeat) return;
+    if (!keyboard_ready || !key_event.down) return;
+    // A fresh press decides lane ownership anew: only the lane handler below takes it back.
+    if (key_event.repeat) {
+        state.keyboard_navigation.lane_keys.take_repeat(key_event.scancode, key_event.sequence);
+        return;
+    }
+    state.keyboard_navigation.lane_keys.release(key_event.scancode);
     if (view->paste_active && key_event.keycode == static_cast<uint32_t>(SDLK_RETURN)) {
         append_compose_input(action, WORM_UI_COMPOSE_INPUT_PASTE_COMMIT);
         return;
@@ -443,6 +455,7 @@ void process_compose_key_events(struct nk_context* context, const wormedit::ui::
         compose_text_owned(context)) {
         action->input.compose_input_ownership = state.dialogs.go_to_measure_open ? 1 : 2;
         cancel_compose_gestures(action);
+        state.keyboard_navigation.lane_keys.release_all();
     }
     if (process_go_to_measure_keys(context, *view, action, window_focused,
                                    ime_composition_active)) {
@@ -470,6 +483,7 @@ void process_compose_key_events(struct nk_context* context, const wormedit::ui::
     if (!keyboard_ready) {
         cancel_compose_navigation(action);
         cancel_compose_shift_range(action);
+        state.keyboard_navigation.lane_keys.release_all();
     }
     const bool pointer_paint_mode_active = compose_pointer_paint_mode_active(view, action);
     if (ime_composition_active) {

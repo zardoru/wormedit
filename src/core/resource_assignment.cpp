@@ -2219,6 +2219,12 @@ void append_program_reference_counts(const bms_prepared_program_t& prepared, res
 
 } // namespace
 
+auto count_chart_resource_references(const chart_document_t& chart) -> resource_reference_counts_t {
+    resource_reference_counts_t counts, retained;
+    append_chart_reference_counts(chart, counts, retained);
+    return counts;
+}
+
 auto count_resource_references(const song_document_t& document) -> resource_reference_counts_t {
     resource_reference_counts_t counts, retained;
     for (const auto& chart : document.charts) append_chart_reference_counts(chart, counts, retained);

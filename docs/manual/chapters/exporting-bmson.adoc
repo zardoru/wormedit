@@ -154,21 +154,20 @@ turns out to be only ever restarted, pack it: it exports as one file instead of 
 slice, and stops taking a lane.
 ====
 
-=== Known limitation: BMS slots are counted per export, not per chart
+=== BMS slots are counted per chart
 
-When you export several charts of one project to BMS together, the sound limit of 1295 is
-counted over the union of every sound any of those charts uses. Each BMS file then declares all
-of them, with the same slot numbers, even sounds that its own chart never plays. A sound that
-only chart A uses still takes a slot in chart B's file.
+When you export several charts of one project to BMS together, they share the sound files, but
+each BMS file declares only the sounds its own chart plays. The limit of 1295 sounds applies to
+each chart separately: a sound that only chart A uses takes no slot in chart B's file.
 
 For example, chart A cuts beats 1-4 of a stem and chart B cuts beats 1-2 of the same stem and
-never 1-4. These are two different slices, so they are two files. Exported together, both
-files declare both slices. Exported one at a time, each file declares only its own.
+never 1-4. These are two different slices, so they are two files in the export folder. Chart A's
+file declares the 1-4 slice and chart B's file declares the 1-2 slice; neither declares the other.
 
-Sounds are shared between the charts, as described above, but unused ones are not yet released
-from the slot count. If a project is close to the limit, export the charts one at a time, and
-use *Preview* to check the count first. This is planned to change: sounds will stay shared
-while the slots an individual chart does not use are left free.
+A sound keeps its slot number in every chart that uses it when it came from an imported BMS file.
+Other sounds are numbered per file, so the same sound can have different numbers in two charts.
+Charts with `#RANDOM` or `#SWITCH` branches kept intact still declare every sound of the project,
+because their branches can name sounds that the current outcome does not play.
 
 == What changes in other formats
 

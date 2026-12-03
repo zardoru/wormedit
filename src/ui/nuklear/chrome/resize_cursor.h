@@ -4,8 +4,9 @@ namespace wormedit::ui::nuklear {
 
 // Pointer shape a widget asks for while the pointer is over, or dragging, a resize handle.
 // The frontend clears the request when it begins reading input and applies it once per frame
-// before rendering, so widgets only call request_resize_cursor() while they draw.
-enum class resize_cursor_t { none, horizontal, vertical };
+// before rendering, so widgets only call request_resize_cursor() while they draw. Progress is
+// the frontend's own: an arrow with a busy mark while a save runs and no handle is requested.
+enum class resize_cursor_t { none, horizontal, vertical, progress };
 
 inline auto resize_cursor_request() noexcept -> resize_cursor_t& {
     static resize_cursor_t request{};

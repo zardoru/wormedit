@@ -20,6 +20,7 @@
 
 #include <wormedit/core/export_cut.h>
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -165,6 +166,7 @@ struct worm_ui_nuklear_compose_key_event_t {
     std::uint16_t modifiers{};
     bool down{};
     bool repeat{};
+    std::uint64_t sequence{};
 };
 
 struct worm_ui_nuklear_compose_wheel_event_t {
@@ -215,6 +217,46 @@ inline auto worm_ui_nuklear_compose_zoom_anchor(double visual_y, double height,
 struct worm_ui_nuklear_lane_hold_t {
     std::uint32_t scancode{};
     std::uint64_t lane_id{};
+};
+
+// Which key presses belong to lanes. A key is owned from the press the lane handler takes until
+// its release or until Compose stops taking keys; ordinary edits keep it. Each press it takes, and
+// each auto-repeat of an owned key, is claimed by its frontend sequence number, and only claimed
+// presses are kept from command shortcuts. A fresh press of a key the handler ignores (idle
+// Select, a modal open) is never claimed and stays a shortcut, even within the same frame.
+struct worm_ui_nuklear_lane_key_claims_t {
+    // Every physical key can be owned at once: SDL scancodes are below SDL_SCANCODE_COUNT (512).
+    static constexpr std::size_t scancode_count = 512;
+    void take(std::uint32_t scancode, std::uint64_t sequence) {
+        if (scancode < scancode_count) owned.set(scancode);
+        claim(sequence);
+    }
+    void take_repeat(std::uint32_t scancode, std::uint64_t sequence) {
+        if (is_owned(scancode)) claim(sequence);
+    }
+    void release(std::uint32_t scancode) {
+        if (scancode < scancode_count) owned.reset(scancode);
+    }
+    void release_all() { owned.reset(); }
+    [[nodiscard]] auto is_claimed(std::uint64_t sequence) const -> bool {
+        for (std::size_t index = 0; sequence != 0 && index < claim_count; ++index)
+            if (claims[index] == sequence) return true;
+        return false;
+    }
+    // Claims last for the frame whose shortcuts they filter.
+    void end_frame() { claim_count = 0; }
+
+private:
+    [[nodiscard]] auto is_owned(std::uint32_t scancode) const -> bool {
+        return scancode < scancode_count && owned.test(scancode);
+    }
+    void claim(std::uint64_t sequence) {
+        if (sequence != 0 && claim_count < claims.size()) claims[claim_count++] = sequence;
+    }
+    std::bitset<scancode_count> owned;
+    // At most one claim per queued Compose key event, and that queue holds 64 per frame.
+    std::array<std::uint64_t, 64> claims{};
+    std::size_t claim_count{};
 };
 
 enum class worm_ui_nuklear_compose_resource_filter_t : std::uint8_t {
@@ -605,6 +647,7 @@ struct worm_ui_nuklear_compose_state_t {
     struct keyboard_navigation_t {
         std::array<worm_ui_nuklear_lane_hold_t, 64> lane_holds{};
         std::size_t lane_hold_count{};
+        worm_ui_nuklear_lane_key_claims_t lane_keys{};
         worm_ui_nuklear_tab_navigation_t tab_navigation{};
         // Keep cancellation pending after key release until ownership changes notify the
         // dispatcher.
@@ -893,6 +936,14 @@ void worm_ui_nuklear_dispatch_compose_keys(worm_ui_nuklear_compose_state_t& stat
         consume(event);
     }
     state.input_queue.key_event_count = 0;
+}
+
+// Drops queued key events Compose will never see. Their key-ups go with them, so no key Compose
+// owned as lane input can still be known held: ownership ends here too. Ordinary edits never
+// come through here and keep it.
+inline void worm_ui_nuklear_discard_compose_keys(worm_ui_nuklear_compose_state_t& state) {
+    state.input_queue.key_event_count = 0;
+    state.keyboard_navigation.lane_keys.release_all();
 }
 
 [[nodiscard]] auto worm_ui_nuklear_compose_state() noexcept -> worm_ui_nuklear_compose_state_t&;

@@ -4463,6 +4463,8 @@ struct application_t::implementation_t {
     void complete_frame_view(frontend_workspace_view_t& flattened,
                              const composed_frame_inputs_t& frame) {
         flattened.view.file_jobs.opening = jobs.project_open_runtime.view();
+        flattened.view.file_jobs.saving = {.active = jobs.resource_copy_runtime.is_project_save_busy(),
+                                           .label = "Saving project…"};
         const auto preview_audio = jobs.preview_audio_runtime.view();
         flattened.view.file_jobs.exporting = preview_audio.active ? preview_audio : jobs.export_runtime.view();
         const auto chart_audio = jobs.chart_audio_runtime.view();

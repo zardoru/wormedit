@@ -42,10 +42,12 @@ song; the notes follow it.
 
 |VOL
 |Hitsound volume (0–100%). Zero silences inherited hitsounds.
+Hidden by default: click *VOL: Off* in *Timing Settings* to show it.
 |osu!mania.
 
 |SET
 |Sample bank: beatmap default, Normal, Soft or Drum. Points show each bank's glyph.
+Hidden by default: click *SET: Off* in *Timing Settings* to show it.
 |osu!mania.
 
 |Anchor
@@ -54,8 +56,10 @@ song; the notes follow it.
 |===
 
 *Timing Settings* (in the command menu, kbd:[Ctrl+Shift+P]) chooses which timing lanes are shown.
-Volume and Sample set are hidden by default and can be enabled independently here. Timing focus
-respects these two choices. Hiding a lane only hides it: its events keep working in playback and export.
+VOL and SET are hidden by default, in every project format. To show them, press
+kbd:[Ctrl+Shift+P], type `timing settings`, open *Timing Settings*, and click *VOL: Off* or
+*SET: Off* under *Timing lanes*; each button turns to *On* and its lane appears beside the
+others. Timing focus respects these two choices. Hiding a lane only hides it: its events keep working in playback and export.
 
 [#editing-timing-events]
 == Adding and editing timing events
@@ -174,13 +178,85 @@ Lock timing as soon as it is right.
 [#area-menu]
 == The area menu
 
-Drag across empty space with the Select tool to select an area (whole rows), then right-click it.
-Besides the timing tools below, the menu quantizes the selection, creates a section, sets the
-<<song-preview,song preview>> to the area, loops playback over the area,
-and adds the selected sounds to a layer.
+An *area* is a span of whole rows: a slice of time across every lane, rather than a set of
+objects. Many edits that are about _when_ something happens, not _which_ note, start from one.
+
+To make one, choose the Select tool (kbd:[Alt+1]) and drag up or down across empty space in the
+chart. A shaded band shows the area, snapped to the current grid. Drag either edge of the band to
+adjust it. Right-click inside the band to open the area menu (titled *Area actions*). A greyed
+item shows why it is unavailable when you point at it, for example
+_Select notes or BGM first_.
 
 .The area menu on an area selection (captured at {shot-area-menu-revision})
 image::area-menu.png[Right-click menu on an area with Convert to Stop, Convert to Delay, Add SV recipe and Add SPEEDS span]
+
+The items, from top to bottom:
+
+[cols="2,5",options="header"]
+|===
+|Item |What it does
+
+|*Quantize selection*
+|Moves the selected notes and BGM events onto the current snap. Needs a note selection.
+
+|*Add selected sounds to layer…*
+|Opens a list of your <<layers,layers>>; pick one to add the selected notes' sounds to it.
+
+|*Export preview audio…*
+|Renders the area's audio to an `.ogg` file once, without changing the song preview (see
+<<song-preview>>).
+
+|*Set song preview from selection*
+|Makes the area the song's <<song-preview,preview>>: where players hear it in song select.
+
+|*Create section*
+|Adds a named section marker spanning the area, for navigation.
+
+|*Create export cut*
+|Marks the area as an <<export-cuts,export cut>>: it is left out of the exported song, for every
+chart, without deleting anything from the project.
+
+|*Loop playback*
+|Plays the area over and over until you stop playback. Useful for practising a hard passage.
+
+|*Delete contents*
+|Deletes every note and BGM event inside the area. It is unavailable when the area also holds
+timing events, BGA events, bookmarks or sections; delete those separately first.
+
+|*Add SV recipe*
+|Starts a scroll-speed curve over the area (osu!mania and StepMania; see <<sv-recipes>>).
+
+|*Add SPEEDS span*
+|Like *Add SV recipe*, but writes StepMania `#SPEEDS` changes.
+
+|*Find fitting snap*
+|Switches the snap to the coarsest grid that every selected note sits on, so you can see the
+rhythm the notes were written at. Needs a note selection.
+
+|*Warp timing…*
+|Multiplies the tempo inside the area by a ratio you pick, such as 2/1 or 3/4 (see below).
+
+|*Convert to Stop* / *Convert to Delay*
+|Turns an empty area into a pause of the same length (see below).
+|===
+
+Areas beyond the last measure of a BMS chart are *virtual*. Most timing items ask you to
+materialize those measures first: place a note there.
+
+=== Warping the tempo of an area
+
+*Warp timing…* changes the BPM of every tempo segment inside the area by the same ratio. Choose the
+top and bottom of the ratio (from 1 to 120) and read the preview line, which shows how long the
+area lasts now and after the warp. Then click *Apply timing warp*.
+
+* With *Stretch measures to keep audio time* on, the area still lasts as long as before: the BPM
+  changes and the measures stretch or shrink to compensate, so notes keep playing at the same
+  moment of the song. Use this when a section was timed at the wrong tempo, for example at half
+  speed, and you want the grid to match the music without moving any note.
+* With it off, the measures keep their size and the area really plays faster or slower;
+  everything after it moves in the song. Use this to change the music's tempo on purpose.
+
+Timing must be unlocked. The whole warp is one Undo step.
 
 == Turning silence into a stop or delay
 
@@ -189,6 +265,7 @@ selected rows become a pause of the same length, and everything after moves earl
 does not change. The *shorten measures* variants also remove those rows from the measures they
 were in.
 
+[#sv-recipes]
 == SV recipes
 
 For osu!mania and StepMania scroll effects, select an area, right-click and choose *Add SV recipe*.

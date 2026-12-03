@@ -178,6 +178,10 @@ using resource_reference_counts_t = std::unordered_map<std::uint64_t, std::uint6
 [[nodiscard]] auto count_resource_references(const song_document_t& document)
     -> resource_reference_counts_t;
 
+// Direct note, BGM and BGA references of one chart. Retained channel events are not counted.
+[[nodiscard]] auto count_chart_resource_references(const chart_document_t& chart)
+    -> resource_reference_counts_t;
+
 // Removes one catalog entry only when it has no references. Notes, BGM and
 // BGA events count direct resource-ID references. Retained sound-channel events
 // count against every resource sharing their source asset; a linked semantic

@@ -3,6 +3,8 @@
 #include <wormedit/core/lane_profiles.h>
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
+#include <array>
+#include <span>
 #include <source_location>
 
 using namespace wormedit;
@@ -203,4 +205,216 @@ TEST_CASE("DP7 dialog offers the real interleaved preset and applies Wormedit ke
     fixture.dispatch(fixture.click("Apply"));
     check_lane_keys(!fixture.runtime.view().visible);
     check_lane_keys(fixture.program.preferences.lane_keys.layouts.size() == 1);
+}
+
+namespace {
+auto key_frame(nuklear_event_harness_t& harness, SDL_Scancode scancode, SDL_Keycode keycode, bool down,
+               SDL_Keymod modifiers = SDL_KMOD_NONE) -> workspace_action_snapshot_t {
+    SDL_Event key{};
+    key.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    key.key.key = keycode;
+    key.key.scancode = scancode;
+    key.key.down = down;
+    return harness.frame(std::span{&key, 1}, modifiers);
+}
+} // namespace
+
+TEST_CASE("A lane key press reaches its lane instead of a command bound to the same key",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    // DP7's left-hand lanes sit on Q/W/E/R, where osu! hitsound shortcuts also live.
+    harness.view().compose.lane_key_bindings = {{.scancode = SDL_SCANCODE_W, .lane_id = {1}}};
+    harness.view().compose.note_paint_mode_active = true;
+    (void)harness.frame();
+    const auto bare = key_frame(harness, SDL_SCANCODE_W, SDLK_W, true);
+    check_lane_keys(bare.get().input.shortcuts.events.empty());
+    check_lane_keys(std::ranges::any_of(bare.get().input.compose_inputs, [](const auto& input) {
+        return input.kind == WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS;
+    }));
+    (void)key_frame(harness, SDL_SCANCODE_W, SDLK_W, false);
+    // Alt is never a lane modifier, so Alt+W still reaches the command registry.
+    const auto alt = key_frame(harness, SDL_SCANCODE_W, SDLK_W, true, SDL_KMOD_ALT);
+    check_lane_keys(alt.get().input.shortcuts.events.size() == 1);
+}
+
+TEST_CASE("Lane-key dialog captures a key that Compose already uses as a lane key",
+          "[frontend-state][event-harness][lane-keys]") {
+    lane_keys_fixture_t fixture{1280, 900, true};
+    fixture.harness.view().compose.lane_key_bindings = {{.scancode = SDL_SCANCODE_W, .lane_id = {1}}};
+    fixture.harness.view().compose.note_paint_mode_active = true;
+    (void)fixture.harness.frame();
+    fixture.select_lane();
+    check_lane_keys(fixture.runtime.view().capturing);
+    fixture.key(SDLK_W, SDL_SCANCODE_W);
+    check_lane_keys(fixture.selected_usage() == SDL_SCANCODE_W);
+    check_lane_keys(!fixture.runtime.view().capturing);
+}
+
+TEST_CASE("A lane key Compose ignores in idle Select still reaches its command",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    // Select tool, nothing selected, Note Paint off: the lane handler takes no action.
+    harness.view().compose.lane_key_bindings = {{.scancode = SDL_SCANCODE_L, .lane_id = {1}}};
+    (void)harness.frame();
+    const auto shifted = key_frame(harness, SDL_SCANCODE_L, SDLK_L, true, SDL_KMOD_SHIFT);
+    check_lane_keys(shifted.get().input.compose_inputs.empty());
+    check_lane_keys(shifted.get().input.shortcuts.events.size() == 1);
+}
+
+namespace {
+auto lane_key_event(SDL_Scancode scancode, SDL_Keycode keycode, bool down, bool repeat = false) -> SDL_Event {
+    SDL_Event key{};
+    key.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    key.key.key = keycode;
+    key.key.scancode = scancode;
+    key.key.down = down;
+    key.key.repeat = repeat;
+    return key;
+}
+
+auto has_lane_press(const workspace_action_snapshot_t& snapshot) -> bool {
+    return std::ranges::any_of(snapshot.get().input.compose_inputs, [](const auto& input) {
+        return input.kind == WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS;
+    });
+}
+
+void paint_on_w(nuklear_event_harness_t& harness) {
+    harness.view().compose.lane_key_bindings = {{.scancode = SDL_SCANCODE_W, .lane_id = {1}}};
+    harness.view().compose.note_paint_mode_active = true;
+    (void)harness.frame();
+}
+} // namespace
+
+TEST_CASE("A held lane key keeps its auto-repeats away from commands until release",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    paint_on_w(harness);
+    check_lane_keys(key_frame(harness, SDL_SCANCODE_W, SDLK_W, true).get().input.shortcuts.events.empty());
+    (void)harness.frame();
+    const auto repeat_event = lane_key_event(SDL_SCANCODE_W, SDLK_W, true, true);
+    const auto repeat = harness.frame(std::span{&repeat_event, 1});
+    check_lane_keys(repeat.get().input.shortcuts.events.empty());
+    (void)key_frame(harness, SDL_SCANCODE_W, SDLK_W, false);
+    (void)harness.frame();
+    // Released and idle again: W is no longer owned, so with Note Paint off it is a shortcut.
+    harness.view().compose.note_paint_mode_active = false;
+    (void)harness.frame();
+    check_lane_keys(key_frame(harness, SDL_SCANCODE_W, SDLK_W, true).get().input.shortcuts.events.size() == 1);
+}
+
+TEST_CASE("A lane key pressed and released within one frame stays with the lane",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    paint_on_w(harness);
+    const std::array tap{lane_key_event(SDL_SCANCODE_W, SDLK_W, true),
+                         lane_key_event(SDL_SCANCODE_W, SDLK_W, false)};
+    const auto frame = harness.frame(std::span{tap});
+    check_lane_keys(has_lane_press(frame));
+    check_lane_keys(frame.get().input.shortcuts.events.empty());
+}
+
+TEST_CASE("A lane key stays owned through the edit its own press made",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    // Shift+I moves the selected note to I's lane; the edit advances the revision before key-up.
+    harness.view().compose.lane_key_bindings = {{.scancode = SDL_SCANCODE_I, .lane_id = {1}}};
+    harness.view().compose.selected_note_count = 1;
+    (void)harness.frame();
+    const auto press = key_frame(harness, SDL_SCANCODE_I, SDLK_I, true, SDL_KMOD_SHIFT);
+    check_lane_keys(has_lane_press(press));
+    check_lane_keys(press.get().input.shortcuts.events.empty());
+    ++harness.view().compose.document_revision;
+    harness.view().compose.selected_note_count = 0;
+    (void)harness.frame({}, SDL_KMOD_SHIFT);
+    const auto repeat_event = lane_key_event(SDL_SCANCODE_I, SDLK_I, true, true);
+    const auto repeat = harness.frame(std::span{&repeat_event, 1}, SDL_KMOD_SHIFT);
+    check_lane_keys(repeat.get().input.shortcuts.events.empty());
+}
+
+TEST_CASE("A fresh press after a lane key's release in the same frame reaches its command",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    harness.view().compose.lane_key_bindings = {{.scancode = SDL_SCANCODE_L, .lane_id = {1}}};
+    harness.view().compose.selected_note_count = 1;
+    (void)harness.frame();
+    const auto first = key_frame(harness, SDL_SCANCODE_L, SDLK_L, true, SDL_KMOD_SHIFT);
+    check_lane_keys(has_lane_press(first));
+    // The note was already in L's lane: the selection is used up and nothing else changes.
+    harness.view().compose.selected_note_count = 0;
+    (void)harness.frame({}, SDL_KMOD_SHIFT);
+    const std::array again{lane_key_event(SDL_SCANCODE_L, SDLK_L, false),
+                           lane_key_event(SDL_SCANCODE_L, SDLK_L, true)};
+    const auto frame = harness.frame(std::span{again}, SDL_KMOD_SHIFT);
+    check_lane_keys(!has_lane_press(frame));
+    check_lane_keys(frame.get().input.shortcuts.events.size() == 1);
+}
+
+TEST_CASE("A modal taking input ends ownership of a held lane key",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    paint_on_w(harness);
+    check_lane_keys(has_lane_press(key_frame(harness, SDL_SCANCODE_W, SDLK_W, true)));
+    // A project modal opens while W is held; its release and a fresh press go to the modal.
+    harness.view().close_confirmation.visible = true;
+    (void)harness.frame();
+    const std::array in_modal{lane_key_event(SDL_SCANCODE_W, SDLK_W, false),
+                              lane_key_event(SDL_SCANCODE_W, SDLK_W, true)};
+    (void)harness.frame(std::span{in_modal});
+    harness.view().close_confirmation.visible = false;
+    harness.view().compose.note_paint_mode_active = false;
+    (void)harness.frame();
+    const auto repeat_event = lane_key_event(SDL_SCANCODE_W, SDLK_W, true, true);
+    const auto repeat = harness.frame(std::span{&repeat_event, 1});
+    check_lane_keys(repeat.get().input.shortcuts.events.size() == 1);
+}
+
+TEST_CASE("Every held lane key of a wide layout keeps its repeats",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    constexpr int lanes = 17; // wider than a 16-key table; BMSON Generic 24K has more
+    auto& bindings = harness.view().compose.lane_key_bindings;
+    bindings.clear();
+    for (int lane = 0; lane < lanes; ++lane)
+        bindings.push_back({.scancode = static_cast<uint32_t>(SDL_SCANCODE_A + lane),
+                            .lane_id = {static_cast<uint64_t>(lane + 1)}});
+    harness.view().compose.note_paint_mode_active = true;
+    (void)harness.frame();
+    for (int lane = 0; lane < lanes; ++lane)
+        check_lane_keys(has_lane_press(key_frame(harness, static_cast<SDL_Scancode>(SDL_SCANCODE_A + lane),
+                                                 static_cast<SDL_Keycode>(SDLK_A + lane), true)));
+    const auto last = static_cast<SDL_Scancode>(SDL_SCANCODE_A + lanes - 1);
+    const auto repeat_event = lane_key_event(last, static_cast<SDL_Keycode>(SDLK_A + lanes - 1), true, true);
+    const auto repeat = harness.frame(std::span{&repeat_event, 1});
+    check_lane_keys(repeat.get().input.shortcuts.events.empty());
+}
+
+TEST_CASE("Losing focus ends ownership of a held lane key even if focus returns that frame",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    paint_on_w(harness);
+    check_lane_keys(has_lane_press(key_frame(harness, SDL_SCANCODE_W, SDLK_W, true)));
+    harness.view().compose.note_paint_mode_active = false;
+    (void)harness.frame();
+    // Focus leaves and comes back in one batch; W's release happened elsewhere and is pressed anew.
+    SDL_Event lost{};
+    lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    lost.window.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    SDL_Event gained{};
+    gained.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    gained.window.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    const std::array batch{lost, gained, lane_key_event(SDL_SCANCODE_W, SDLK_W, true)};
+    const auto fresh = harness.frame(std::span{batch});
+    check_lane_keys(fresh.get().input.shortcuts.events.size() == 1);
+    const auto repeat_event = lane_key_event(SDL_SCANCODE_W, SDLK_W, true, true);
+    const auto repeat = harness.frame(std::span{&repeat_event, 1});
+    check_lane_keys(repeat.get().input.shortcuts.events.size() == 1);
 }

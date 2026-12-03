@@ -388,7 +388,7 @@ void worm_ui_nuklear_queue_compose_wheel(double delta_x, double delta_y, double 
                                          bool coarse_steps) {
     if (state.input_queue.wheel_event_count == state.input_queue.wheel_events.size()) {
         cancel_compose_gestures(nullptr);
-        state.input_queue.key_event_count = 0;
+        worm_ui_nuklear_discard_compose_keys(state);
         state.input_queue.keyboard_focus = false;
         return;
     }
@@ -418,7 +418,7 @@ void worm_ui_nuklear_queue_compose_middle_click(float x, float y) {
 
 void worm_ui_nuklear_compose_handle_focus_lost() {
     cancel_compose_gestures(nullptr);
-    state.input_queue.key_event_count = 0;
+    worm_ui_nuklear_discard_compose_keys(state);
     state.input_queue.keyboard_focus = false;
 }
 
@@ -579,7 +579,7 @@ static void reset_compose_revision_state(bool, wormedit::ui::compose_ui_window_t
 static void clear_inactive_compose_panel(wormedit::ui::compose_ui_window_t* action) {
     cancel_compose_gestures(action);
     state.inline_offset.bgm_column_count_edit = {};
-    state.input_queue.key_event_count = 0;
+    worm_ui_nuklear_discard_compose_keys(state);
     state.input_queue.keyboard_focus = false;
     state.inline_timing.inline_timing_open = false;
     state.timing_marker.timing_missing_initial_selected = false;
@@ -679,7 +679,7 @@ void worm_ui_nuklear_prepare_compose_panel(const wormedit::ui::compose_view_t* v
             // Events received before the first frame for another chart still
             // target the previously visible geometry. Events after an ordinary
             // document edit already belong to the current frame/revision.
-            state.input_queue.key_event_count = 0;
+            worm_ui_nuklear_discard_compose_keys(state);
             state.input_queue.wheel_event_count = 0;
             state.input_queue.middle_click_pending = false;
             state.input_queue.keyboard_focus = false;

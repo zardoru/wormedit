@@ -16,6 +16,7 @@
 #include <numeric>
 #include <ranges>
 #include <set>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -316,6 +317,23 @@ void validate_transition(const sv_recipe_t& recipe, diagnostic_list_t& diagnosti
     }
 }
 
+// Count places points at equal steps, so count - 1 must divide the range's rows. Name the
+// nearest counts that fit, so the charter knows what to type instead.
+auto uneven_point_count_message(std::uint32_t count, std::uint64_t span) -> std::string {
+    if (count < 2 || count > maximum_sv_recipe_sample_points)
+        return "Count must be between 2 and " + std::to_string(maximum_sv_recipe_sample_points) + " points.";
+    const auto fits = [&](std::uint64_t candidate) { return candidate >= 2 && span % (candidate - 1) == 0; };
+    std::optional<std::uint64_t> below, above;
+    for (auto candidate = std::uint64_t{count} - 1; candidate >= 2 && !below; --candidate)
+        if (fits(candidate)) below = candidate;
+    for (auto candidate = std::uint64_t{count} + 1; candidate <= maximum_sv_recipe_sample_points && !above; ++candidate)
+        if (fits(candidate)) above = candidate;
+    std::string message = std::to_string(count) + " points cannot be spaced evenly across this range. Try ";
+    if (below && above) message += std::to_string(*below) + " or " + std::to_string(*above) + " points";
+    else message += std::to_string(below.value_or(above.value_or(2))) + " points";
+    return message + ", or set Points to Grid.";
+}
+
 void validate_sampling(const sv_recipe_t& recipe, std::uint64_t span,
                        diagnostic_list_t& diagnostics) {
     const auto& sampling = recipe.sampling;
@@ -328,7 +346,7 @@ void validate_sampling(const sv_recipe_t& recipe, std::uint64_t span,
             if (count < 2 || count > maximum_sv_recipe_sample_points ||
                 span % static_cast<std::uint64_t>(count - 1) != 0) {
                 reject(diagnostics, diagnostic_code_t::invalid_resolution,
-                       "fixed SV point count must be 2..4096 and divide the exact interval");
+                       uneven_point_count_message(count, span));
             }
         } else if (*sampling.fixed_step_rows == 0 ||
                    *sampling.fixed_step_rows > maximum_parameter_denominator ||

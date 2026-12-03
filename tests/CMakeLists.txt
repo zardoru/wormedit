@@ -243,10 +243,12 @@ add_executable(wormedit_core_tests
     core/visual_layout_tests.cpp
     core/bmson_layer_defaults_tests.cpp
     core/workspace_tests.cpp
+    core/sv_recipe_sampling_tests.cpp
     formats/bms_tests.cpp
     formats/bms_program_import_tests.cpp
     formats/bms_clipboard_tests.cpp
     formats/bms_writer_tests.cpp
+    formats/bms_writer_resource_tests.cpp
     formats/bms_program_writer_tests.cpp
     formats/bms_program_migration_tests.cpp
     formats/bmson_tests.cpp
@@ -891,6 +893,7 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         ui/recipe_text_event_harness_tests.cpp
         ui/snap_grid_event_harness_tests.cpp
         ui/lane_keys_event_harness_tests.cpp
+        ui/close_confirmation_saving_event_harness_tests.cpp
         ../src/sys/preferences/lane_keys_runtime.cpp
         ui/sound_picker_event_harness_tests.cpp
         ui/bookmark_rename_event_harness_tests.cpp

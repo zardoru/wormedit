@@ -664,6 +664,10 @@ struct shortcut_event_t {
     bool repeat{};
     uint64_t timestamp_ns{};
     bool tap_timing_space{};
+    // The frontend's number for the key press this came from, shared with the Compose key queue
+    // so a press Compose takes as lane input can be told apart from the next press of that key.
+    // Zero when the press never reached Compose.
+    uint64_t sequence{};
     auto operator==(const shortcut_event_t&) const -> bool = default;
 };
 } // namespace wormedit::ui
@@ -1590,6 +1594,8 @@ struct compose_view_t {
     double space_range_anchor_y_pixels{};
     double space_range_tail_y_pixels{};
     std::vector<wormedit::ui::compose_lane_key_binding_t> lane_key_bindings;
+    // Lane keys own their physical keys in Compose: a command bound to the same key must not
+    // swallow the press (osu! hitsound W/E/R against DP7's left-hand lanes, for example).
     bool lane_keys_unbound{};
     bms_program_view_t bms_program;
     bool branch_outline_available{};

@@ -16,6 +16,8 @@ struct file_jobs_view_t {
     file_job_view_t opening;
     file_job_view_t exporting;
     file_job_view_t preview;
+    // A project save has no progress steps; only active and label are used.
+    file_job_view_t saving;
 };
 struct file_jobs_action_t {
     bool cancel_open{};

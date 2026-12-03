@@ -541,17 +541,22 @@ auto prepare_bms_slice_resources(conversion_context_t& context, song_document_t&
     }
     const auto used = referenced_slice_export_resources(song, charts);
     std::erase_if(song.resources, [&](const auto& resource) { return !used.contains(resource.id.value); });
-    const auto count = std::ranges::count_if(song.resources, [&](const auto& resource) {
-        return song.find_audio_asset(resource.asset) != nullptr;
-    });
-    constexpr std::size_t capacity = bms_max_slot;
-    if (static_cast<std::size_t>(count) <= capacity) return true;
-    add_diagnostic(context.result, diagnostic_severity_t::error,
-                   conversion_diagnostic_code_t::transform_failed, conversion_stage_t::transform,
-                   context.request.target, {},
-                   "needs " + std::to_string(count) + " sounds, BMS holds " +
-                       std::to_string(capacity));
-    return false;
+    // Each BMS file declares only the sounds its own chart plays, so the limit applies per chart.
+    for (const auto id : charts) {
+        const auto own = referenced_slice_export_resources(song, {id});
+        const auto count = std::ranges::count_if(song.resources, [&](const auto& resource) {
+            return own.contains(resource.id.value) && song.find_audio_asset(resource.asset) != nullptr;
+        });
+        constexpr std::size_t capacity = bms_max_slot;
+        if (static_cast<std::size_t>(count) <= capacity) continue;
+        add_diagnostic(context.result, diagnostic_severity_t::error,
+                       conversion_diagnostic_code_t::transform_failed, conversion_stage_t::transform,
+                       context.request.target, id,
+                       "needs " + std::to_string(count) + " sounds, BMS holds " +
+                           std::to_string(capacity));
+        return false;
+    }
+    return true;
 }
 
 void map_bms_slice_lanes(lane_layout_t& source, const lane_layout_t& target) {

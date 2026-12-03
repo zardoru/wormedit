@@ -14,6 +14,9 @@
 #include <bit>
 #include <cmath>
 #include <numbers>
+#include <span>
+#include <utility>
+#include <vector>
 
 namespace wormedit::sys {
 namespace {
@@ -355,44 +358,90 @@ void compose_audio_analysis_t::populate_view(ui::compose_view_t& view,
 }
 
 namespace {
-// The visible rows, with their on-screen y; empty spans and rows out of view are skipped.
+// The visible rows' audio as half-open source frame spans, with their on-screen y; empty spans and
+// rows out of view are skipped. Under export cuts a row keeps only the audio the cuts keep, one
+// span per kept interval.
 struct visible_row_t {
     double y{};
-    double begin_seconds{};
-    double end_seconds{};
+    std::uint64_t begin_frame{};
+    std::uint64_t end_frame{};
 };
 
-auto visible_rows(const ui::compose_view_t& view, const audio::display_row_table_t& table)
-    -> std::vector<visible_row_t> {
+// A row boundary's frame: the first frame at or after it, so a row holds the frames inside its
+// time. A seam (a cut's end row) instead takes the frame the cut ends on, which rounded the same
+// time to the nearest frame: the first kept frame starts the row after the seam rather than
+// trailing the cut on the row before it.
+auto row_boundary_frame(const audio::display_row_table_t& table, double row, double seconds,
+                        std::uint32_t sample_rate) -> std::uint64_t {
+    const auto first = static_cast<std::uint64_t>(std::ceil(std::max(0.0, seconds * sample_rate)));
+    if (!table.cut_axis || !table.cut_frames) return first;
+    // Display rows project a pixel boundary on a seam to exactly the cut's end row; a boundary
+    // that misses it, however narrowly, holds its own audio.
+    const auto ends = table.cut_axis->intervals();
+    const auto seam = std::ranges::lower_bound(ends, row, {},
+        [](const export_cut_row_interval_t& cut) { return static_cast<double>(cut.end); });
+    if (seam == ends.end() || static_cast<double>(seam->end) != row) return first;
+    const auto cuts = table.cut_frames->intervals();
+    const auto after = std::ranges::upper_bound(cuts, first, {}, &export_cut_frame_interval_t::end_frame);
+    if (after == cuts.begin()) return first;
+    const auto end = std::prev(after)->end_frame;
+    return first - end <= 1 ? end : first;
+}
+
+auto visible_rows(const ui::compose_view_t& view, const audio::display_row_table_t& table,
+                  std::uint32_t sample_rate) -> std::vector<visible_row_t> {
+    const auto* frames = table.cut_frames.get();
     std::vector<visible_row_t> rows;
     for (const auto& row : table.viewport.value().rows) {
         const auto y = static_cast<double>(row.world_pixel) + .5 - std::floor(table.scroll());
         if (!row.valid || y < 0 || y >= view.viewport_height_pixels) continue;
-        rows.push_back({compose_source_y(y, view.viewport_height_pixels, view.downscroll),
-                        std::min(row.begin_seconds, row.end_seconds), std::max(row.begin_seconds, row.end_seconds)});
+        const auto oriented = compose_source_y(y, view.viewport_height_pixels, view.downscroll);
+        auto begin = row_boundary_frame(table, row.begin_row, row.begin_seconds, sample_rate);
+        const auto end = row_boundary_frame(table, row.end_row, row.end_seconds, sample_rate);
+        if (!frames) {
+            if (begin < end) rows.push_back({oriented, begin, end});
+            continue;
+        }
+        while (const auto kept = frames->next_kept_interval(begin, end)) {
+            rows.push_back({oriented, kept->begin_frame, kept->end_frame});
+            begin = kept->end_frame;
+        }
     }
     return rows;
+}
+
+// The onsets in the rows' audio, found one contiguous range at a time.
+auto visible_onsets(std::span<const visible_row_t> rows, const audio::waveform_t& waveform,
+                    const compose_onset_analysis_t* spectral) -> std::vector<std::uint64_t> {
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> ranges;
+    ranges.reserve(rows.size());
+    for (const auto& row : rows)
+        ranges.emplace_back(std::min(row.begin_frame, waveform.total_frames), std::min(row.end_frame, waveform.total_frames));
+    std::ranges::sort(ranges);
+    std::vector<std::uint64_t> onsets;
+    for (std::size_t index = 0; index < ranges.size();) {
+        auto [begin, end] = ranges[index];
+        for (++index; index < ranges.size() && ranges[index].first <= end; ++index)
+            end = std::max(end, ranges[index].second);
+        const auto found = capture_compose_onsets(waveform, begin, end, spectral).frames;
+        onsets.insert(onsets.end(), found.begin(), found.end());
+    }
+    return onsets;
 }
 } // namespace
 
 void populate_compose_onset_view(ui::compose_view_t& view, const audio::display_row_table_t& table,
                                  const audio::waveform_t& waveform, const compose_onset_analysis_t* spectral) {
-    if (table.cut_frames || waveform.sample_rate == 0 || waveform.total_frames == 0) return;
-    const auto rows = visible_rows(view, table);
-    if (rows.empty()) return;
-    const auto rate = static_cast<double>(waveform.sample_rate);
-    const auto total = static_cast<double>(waveform.total_frames);
-    auto first = rows.front().begin_seconds, last = rows.front().end_seconds;
+    if (waveform.sample_rate == 0 || waveform.total_frames == 0) return;
+    // The level fallback reads whole windows, removed audio included, so cut views wait for the
+    // spectral onsets.
+    if (table.cut_frames && !(spectral && spectral->is_for(waveform))) return;
+    const auto rows = visible_rows(view, table, waveform.sample_rate);
+    const auto onsets = visible_onsets(rows, waveform, spectral);
     for (const auto& row : rows) {
-        first = std::min(first, row.begin_seconds);
-        last = std::max(last, row.end_seconds);
-    }
-    const auto begin = static_cast<std::uint64_t>(std::clamp(std::floor(first * rate), 0.0, total));
-    const auto end = static_cast<std::uint64_t>(std::clamp(std::ceil(last * rate), 0.0, total));
-    const auto onsets = capture_compose_onsets(waveform, begin, end, spectral).frames;
-    for (const auto& row : rows) {
-        const auto at = std::ranges::lower_bound(onsets, static_cast<std::uint64_t>(std::max(0.0, std::ceil(row.begin_seconds * rate))));
-        if (at != onsets.end() && static_cast<double>(*at) < row.end_seconds * rate)
+        const auto at = std::ranges::lower_bound(onsets, row.begin_frame);
+        if (at == onsets.end() || *at >= row.end_frame) continue;
+        if (view.audio_onset_y_pixels.empty() || view.audio_onset_y_pixels.back() != row.y)
             view.audio_onset_y_pixels.push_back(row.y);
     }
 }
@@ -435,6 +484,9 @@ void runtime::waveform_analysis_t::service_compose_onsets(std::optional<asset_id
 namespace {
 // Wider views would make one detail pass too long to follow scrolling.
 constexpr std::uint64_t maximum_detail_window_frames = 1U << 20U;
+// A view across an export cut also spans the cut audio, which takes no rows; its bins widen to
+// keep the window within two bins for each of the tallest viewport's rows.
+constexpr std::uint64_t maximum_cut_detail_window_bins = 1U << 13U;
 
 // About two bins per screen row, at power-of-two widths so small zoom changes keep the detail;
 // two windows of margin on each side absorb scrolling.
@@ -442,8 +494,10 @@ auto detail_range(audio::aligned_waveform_window_t window, std::uint64_t total_f
                   std::uint64_t song_frames_per_bin) -> std::optional<compose_audio_analysis_t::range_t> {
     if (!std::isfinite(window.frames_per_pixel) || window.end_frame <= window.begin_frame) return std::nullopt;
     const auto span = window.end_frame - window.begin_frame;
-    const auto frames_per_bin = std::bit_floor(static_cast<std::uint64_t>(
-        std::clamp(window.frames_per_pixel / 2, 1.0, static_cast<double>(song_frames_per_bin))));
+    const auto cut_bin_floor = window.removed_frames == 0 ? std::uint64_t{1}
+        : std::bit_ceil((span + maximum_cut_detail_window_bins - 1) / maximum_cut_detail_window_bins);
+    const auto frames_per_bin = std::max(std::bit_floor(static_cast<std::uint64_t>(
+        std::clamp(window.frames_per_pixel / 2, 1.0, static_cast<double>(song_frames_per_bin)))), cut_bin_floor);
     if (frames_per_bin >= song_frames_per_bin || span > maximum_detail_window_frames) return std::nullopt;
     auto begin = window.begin_frame - std::min(window.begin_frame, 2 * span);
     begin -= begin % frames_per_bin;

@@ -9,6 +9,7 @@
 #include <wormedit/core/result.h>
 #include <wormedit/core/keyed_cache.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -124,10 +125,18 @@ struct display_row_table_t {
     std::uint64_t begin, std::uint64_t end, std::size_t& sampled_bins)
     -> std::optional<waveform_column_t>;
 
+// The source frames a view shows. Under export cuts the range spans the cut audio between its
+// sides, which takes no pixels: frames_per_pixel counts only the kept frames.
 struct aligned_waveform_window_t {
     std::uint64_t begin_frame{};
     std::uint64_t end_frame{};
     double frames_per_pixel{};
+    std::uint64_t removed_frames{};
+
+    [[nodiscard]] auto kept_frame_count() const noexcept -> std::uint64_t {
+        const auto span = end_frame - begin_frame;
+        return span - std::min(span, removed_frames);
+    }
 };
 
 [[nodiscard]] auto aligned_waveform_window(const waveform_t& waveform,

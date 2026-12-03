@@ -5,13 +5,21 @@
 #include <wormedit/audio/aligned_waveform.h>
 #include <wormedit/audio/source_registry.h>
 #include <wormedit/audio/waveform.h>
+#include <wormedit/core/document.h>
+#include <wormedit/core/export_cut.h>
+#include <wormedit/core/export_cut_axis.h>
+#include <wormedit/core/export_cut_frames.h>
+#include <wormedit/core/timing.h>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <memory>
 #include <numbers>
 #include <optional>
+#include <utility>
 
 namespace {
 using wormedit::audio::decoded_source_registry_t;
@@ -255,4 +263,114 @@ TEST_CASE("Compose onset marks use the song's spectral onsets once they are read
     // Another source's onsets are not this waveform's.
     spectral.source.source_identity = "pcm:v2";
     CHECK(fixture.marks(&spectral) == std::vector<double>{11.5});
+}
+
+namespace {
+// The click's row loses 216-220 ms (frames 9526-9702) to a cut and keeps both sides.
+auto cut_onset_fixture() -> std::pair<std::unique_ptr<onset_view_fixture_t>, wormedit::export_cut_frame_interval_t> {
+    auto fixture = std::make_unique<onset_view_fixture_t>();
+    const std::array cuts{wormedit::export_cut_t{.id = wormedit::object_id_t{1},
+        .begin_milliseconds = 216, .end_milliseconds = 220}};
+    const auto timeline = wormedit::export_cut_timeline_t::from(cuts);
+    REQUIRE(timeline.ok());
+    const auto frames = wormedit::export_cut_frame_timeline_t::from(
+        timeline.value, output_sample_rate, fixture->waveform->total_frames);
+    REQUIRE(frames.ok());
+    REQUIRE(frames.value.intervals().size() == 1);
+    fixture->table.cut_frames = std::make_shared<const wormedit::export_cut_frame_timeline_t>(frames.value);
+    return {std::move(fixture), frames.value.intervals().front()};
+}
+} // namespace
+
+TEST_CASE("Compose onset marks keep to the audio export cuts keep",
+          "[sys][compose-audio-analysis][export-cut]") {
+    const auto [fixture, cut] = cut_onset_fixture();
+    wormedit::sys::compose_onset_analysis_t spectral{.source = fixture->waveform->key.source,
+        .sample_rate = output_sample_rate, .frames = {click + 192}};
+    CHECK(fixture->marks(&spectral).empty());
+    spectral.frames = {click + 42, click + 392};
+    CHECK(fixture->marks(&spectral) == std::vector<double>{11.5});
+    spectral.frames = {click + 392, click + 600};
+    CHECK(fixture->marks(&spectral) == std::vector<double>{11.5, 12.5});
+}
+
+TEST_CASE("Compose onset marks under export cuts hold the first kept frame, not the last cut one",
+          "[sys][compose-audio-analysis][export-cut]") {
+    const auto [fixture, cut] = cut_onset_fixture();
+    wormedit::sys::compose_onset_analysis_t spectral{.source = fixture->waveform->key.source,
+        .sample_rate = output_sample_rate, .frames = {cut.begin_frame}};
+    CHECK(fixture->marks(&spectral).empty());
+    spectral.frames = {cut.end_frame - 1};
+    CHECK(fixture->marks(&spectral).empty());
+    spectral.frames = {cut.end_frame};
+    CHECK(fixture->marks(&spectral) == std::vector<double>{11.5});
+}
+
+TEST_CASE("Compose onset marks under export cuts wait for the spectral onsets",
+          "[sys][compose-audio-analysis][export-cut]") {
+    // The level detector's windows would read the removed audio too.
+    const auto [fixture, cut] = cut_onset_fixture();
+    CHECK(fixture->marks(nullptr).empty());
+}
+
+namespace {
+// Gives the fixture's table the axis and frames of a cut from 150 ms at 120 BPM.
+void cut_onset_table(onset_view_fixture_t& fixture, std::int64_t cut_end_ms) {
+    const std::array cuts{wormedit::export_cut_t{.id = wormedit::object_id_t{1},
+        .begin_milliseconds = 150, .end_milliseconds = cut_end_ms}};
+    const auto timeline = wormedit::export_cut_timeline_t::from(cuts);
+    REQUIRE(timeline.ok());
+    const wormedit::chart_document_t chart{.id = wormedit::chart_id_t{1}, .divisions_per_standard_measure = 960,
+        .measures = {{.id = wormedit::measure_id_t{1}}},
+        .bpms = {{.id = wormedit::object_id_t{2}, .position = {wormedit::measure_id_t{1}, 0}, .beats_per_minute = {120, 1}}}};
+    const auto timing = wormedit::timing_index_t::from(chart);
+    REQUIRE(timing.value);
+    const auto axis = wormedit::export_cut_axis_t::from(*timing.value, timeline.value);
+    REQUIRE(axis.ok());
+    fixture.table.cut_axis = std::make_shared<const wormedit::export_cut_axis_t>(axis.value);
+    const auto frames = wormedit::export_cut_frame_timeline_t::from(
+        timeline.value, output_sample_rate, fixture.waveform->total_frames);
+    REQUIRE(frames.ok());
+    fixture.table.cut_frames = std::make_shared<const wormedit::export_cut_frame_timeline_t>(frames.value);
+}
+
+// Rows 110 and 111 meet at `seam` seconds, near the end of a cut from 150 ms (none when
+// `cut_end_ms` is 0); the marks of an onset on `onset`. At 120 BPM a row is 2 s / 960.
+auto seam_onset_marks(std::int64_t cut_end_ms, double seam, std::uint64_t onset) -> std::vector<double> {
+    onset_view_fixture_t fixture;
+    if (cut_end_ms != 0) cut_onset_table(fixture, cut_end_ms);
+    // A boundary on the seam projects to exactly the cut's end row, as display rows do.
+    const auto row_at = [&](double seconds) {
+        if (fixture.table.cut_axis && seconds == static_cast<double>(cut_end_ms) / 1000)
+            return static_cast<double>(fixture.table.cut_axis->intervals().front().end);
+        return seconds * 480;
+    };
+    static_cast<void>(fixture.table.viewport.get_or_build(std::tuple{100., 40., 41.}, [&](auto& viewport) {
+        viewport.rows = {{.world_pixel = 110, .begin_row = row_at(seam - .011), .end_row = row_at(seam),
+                          .begin_seconds = seam - .011, .end_seconds = seam, .valid = true},
+                         {.world_pixel = 111, .begin_row = row_at(seam), .end_row = row_at(seam + .011),
+                          .begin_seconds = seam, .end_seconds = seam + .011, .valid = true}};
+    }));
+    const wormedit::sys::compose_onset_analysis_t spectral{.source = fixture.waveform->key.source,
+        .sample_rate = output_sample_rate, .frames = {onset}};
+    return fixture.marks(&spectral);
+}
+} // namespace
+
+TEST_CASE("Compose onset marks put a cut's first kept frame on the row after its seam",
+          "[sys][compose-audio-analysis][export-cut]") {
+    // At 44.1 kHz a 201 ms end rounds down to frame 8864, below 0.201 s × 44100; a 205 ms end
+    // is the tie 9040.5, which export cuts round to even.
+    CHECK(seam_onset_marks(201, .201, 8'864) == std::vector<double>{11.5});
+    CHECK(seam_onset_marks(205, .205, 9'040) == std::vector<double>{11.5});
+}
+
+TEST_CASE("Compose onset marks keep a frame before a row boundary on the row before it",
+          "[sys][compose-audio-analysis][export-cut]") {
+    // A boundary at 201 ms is frame 8864.1, so frame 8864 is row 110's, with or without a cut that
+    // ends there; a cut ending at 201 ms whose seam sits inside row 110 keeps its first frame there too.
+    CHECK(seam_onset_marks(0, .201, 8'864) == std::vector<double>{10.5});
+    CHECK(seam_onset_marks(201, .201001, 8'864) == std::vector<double>{10.5});
+    CHECK(seam_onset_marks(201, .2010000015, 8'864) == std::vector<double>{10.5});
+    CHECK(seam_onset_marks(201, .20102, 8'864) == std::vector<double>{10.5});
 }

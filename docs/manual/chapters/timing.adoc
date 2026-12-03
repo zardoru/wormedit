@@ -42,10 +42,12 @@ song; the notes follow it.
 
 |VOL
 |Hitsound volume (0–100%). Zero silences inherited hitsounds.
+Hidden by default: click *VOL: Off* in *Timing Settings* to show it.
 |osu!mania.
 
 |SET
 |Sample bank: beatmap default, Normal, Soft or Drum. Points show each bank's glyph.
+Hidden by default: click *SET: Off* in *Timing Settings* to show it.
 |osu!mania.
 
 |Anchor
@@ -54,8 +56,10 @@ song; the notes follow it.
 |===
 
 *Timing Settings* (in the command menu, kbd:[Ctrl+Shift+P]) chooses which timing lanes are shown.
-Volume and Sample set are hidden by default and can be enabled independently here. Timing focus
-respects these two choices. Hiding a lane only hides it: its events keep working in playback and export.
+VOL and SET are hidden by default, in every project format. To show them, press
+kbd:[Ctrl+Shift+P], type `timing settings`, open *Timing Settings*, and click *VOL: Off* or
+*SET: Off* under *Timing lanes*; each button turns to *On* and its lane appears beside the
+others. Timing focus respects these two choices. Hiding a lane only hides it: its events keep working in playback and export.
 
 [#editing-timing-events]
 == Adding and editing timing events

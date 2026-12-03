@@ -108,11 +108,14 @@ or right-click to choose a set.
 
 With notes selected, a tile edits the selection in one Undo step. With nothing selected, it
 sets defaults for the next notes you place, including painted notes and holds. These settings
-do not replace BMS keysound assignments. You can also add hitsounds to a native project:
-use *Show hitsound palette* in the command menu to enable the tiles, then select existing
-notes to edit them, or clear the selection to set defaults for new notes. There is no need
-to import an osu! chart first. Note settings are saved in `.wormedit` and used by playback
-and preview-audio export. The same command enables the tiles for other chart formats.
+do not replace BMS keysound assignments. Note settings are saved in `.wormedit` and used by
+playback and preview-audio export.
+
+TIP: Native projects and other chart formats hide these tiles until you ask for them. Press
+kbd:[Ctrl+Shift+P], type `hitsound` and choose *Show hitsound palette*. The tiles appear below
+the note-kind palette; select existing notes to edit them, or clear the selection to set
+defaults for new notes. You do not need to import an osu! chart first. The command is unbound
+by default; give it a key in *Options → Input & shortcuts* if you use it often.
 
 The default shortcuts are kbd:[W]/kbd:[E]/kbd:[R] for additions,
 kbd:[Shift+Q]/kbd:[Shift+W]/kbd:[Shift+E]/kbd:[Shift+R] for the normal set and the same letters

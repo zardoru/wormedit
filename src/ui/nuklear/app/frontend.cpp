@@ -503,7 +503,8 @@ static bool select_all_in_hovered_dock_list(const SDL_KeyboardEvent& event) {
     return true;
 }
 
-static void queue_shortcut_key_event(const SDL_KeyboardEvent* event, bool tap_capture = false) {
+static void queue_shortcut_key_event(const SDL_KeyboardEvent* event, bool tap_capture = false,
+                                     uint64_t sequence = 0) {
     if (!event || (!g_window && !g_headless) || !g_window_focused ||
         event->type != SDL_EVENT_KEY_DOWN || !event->down ||
         !frontend_event_window_matches(event->windowID) || g_shortcut_events_overflowed) {
@@ -566,6 +567,7 @@ static void queue_shortcut_key_event(const SDL_KeyboardEvent* event, bool tap_ca
         .repeat = event->repeat,
         .timestamp_ns = event->timestamp,
         .tap_timing_space = tap_capture && event->scancode == SDL_SCANCODE_SPACE,
+        .sequence = sequence,
     };
 }
 
@@ -576,21 +578,18 @@ static bool nuklear_text_entry_active(void) {
     return wormedit::ui::chrome::has_active_text_edit(g_context);
 }
 
-// A bare or Shift-modified press (or auto-repeat) of a key Compose owns as lane input belongs to
-// the lane, not to a command shortcut on the same key.
-static void drop_owned_lane_key_presses(std::vector<wormedit::ui::shortcut_event_t>& events) {
-    auto& owned = worm_ui_nuklear_compose_state().keyboard_navigation.owned_lane_keys;
-    std::erase_if(events, [&](const auto& event) {
-        return (event.modifiers & ~WORM_UI_SHORTCUT_MODIFIER_SHIFT) == 0 &&
-               owned.contains(static_cast<uint32_t>(event.hid_usage));
-    });
-    owned.end_frame();
+// A press (or auto-repeat) Compose claimed as lane input belongs to the lane, not to a command
+// shortcut on the same key.
+static void drop_lane_key_presses(std::vector<wormedit::ui::shortcut_event_t>& events) {
+    auto& lane_keys = worm_ui_nuklear_compose_state().keyboard_navigation.lane_keys;
+    std::erase_if(events, [&](const auto& event) { return lane_keys.is_claimed(event.sequence); });
+    lane_keys.end_frame();
 }
 
 static void expose_shortcut_input(wormedit::ui::workspace_action_t* action, bool compose_lane_focused = false,
                                   uint64_t focused_lane_id = 0) {
     if (!action) {
-        worm_ui_nuklear_compose_state().keyboard_navigation.owned_lane_keys.end_frame();
+        worm_ui_nuklear_compose_state().keyboard_navigation.lane_keys.end_frame();
         return;
     }
     action->input.shortcuts.events.resize((g_help_dialog != HelpDialog::none) || g_new_project_wizard.open || !g_bms_encoding_path_seen.empty() || worm_ui_nuklear_setup_popup_owns_input() || metadata_timing_links_own_input()
@@ -598,7 +597,7 @@ static void expose_shortcut_input(wormedit::ui::workspace_action_t* action, bool
     for (size_t index = 0; index < action->input.shortcuts.events.size(); ++index) {
         action->input.shortcuts.events[index] = g_shortcut_events[index];
     }
-    drop_owned_lane_key_presses(action->input.shortcuts.events);
+    drop_lane_key_presses(action->input.shortcuts.events);
     action->input.shortcuts.overflowed = g_shortcut_events_overflowed;
     action->input.shortcuts.window_focused = g_window_focused;
     action->input.shortcuts.notification_history_focused = notification_history_focused();
@@ -1743,13 +1742,15 @@ static void queue_uncaptured_keyboard_event(const SDL_KeyboardEvent& event) {
     const bool down = event.type == SDL_EVENT_KEY_DOWN;
     if (down && !event.repeat && event.key == SDLK_ESCAPE)
         g_audio.offset_escape_pending = true;
+    static uint64_t last_sequence = 0;
+    const auto sequence = down ? ++last_sequence : 0;
     if (down) worm_ui_nuklear_queue_compose_key(static_cast<std::uint32_t>(event.key),
                                               static_cast<std::uint32_t>(event.scancode),
                                               static_cast<std::uint16_t>(event.mod), down,
-                                              event.repeat);
+                                              event.repeat, sequence);
     const bool tab_horizontal = worm_ui_nuklear_compose_state().keyboard_navigation.raw_tab_down &&
         (event.key == SDLK_LEFT || event.key == SDLK_RIGHT);
-    if (!tab_horizontal) queue_shortcut_key_event(&event);
+    if (!tab_horizontal) queue_shortcut_key_event(&event, false, sequence);
 }
 
 static bool handle_frontend_keyboard_event(const SDL_KeyboardEvent& event) {

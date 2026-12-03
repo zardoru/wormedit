@@ -664,6 +664,10 @@ struct shortcut_event_t {
     bool repeat{};
     uint64_t timestamp_ns{};
     bool tap_timing_space{};
+    // The frontend's number for the key press this came from, shared with the Compose key queue
+    // so a press Compose takes as lane input can be told apart from the next press of that key.
+    // Zero when the press never reached Compose.
+    uint64_t sequence{};
     auto operator==(const shortcut_event_t&) const -> bool = default;
 };
 } // namespace wormedit::ui

@@ -165,6 +165,7 @@ struct worm_ui_nuklear_compose_key_event_t {
     std::uint16_t modifiers{};
     bool down{};
     bool repeat{};
+    std::uint64_t sequence{};
 };
 
 struct worm_ui_nuklear_compose_wheel_event_t {
@@ -217,44 +218,48 @@ struct worm_ui_nuklear_lane_hold_t {
     std::uint64_t lane_id{};
 };
 
-// Keys whose press the lane handler turned into lane input, held until their release or until
-// input is lost. Their presses and auto-repeats stay out of command shortcuts; a lane key Compose
-// ignored (idle Select, a modal open) is never owned and stays a shortcut. A release takes effect
-// at end_frame(), after that frame's shortcuts are filtered, so a press and release arriving in
-// one frame still keep the press from the shortcut.
-struct worm_ui_nuklear_owned_lane_keys_t {
-    struct key_t {
-        std::uint32_t scancode{};
-        bool released{};
-    };
-    std::array<key_t, 16> keys{};
-    std::size_t count{};
-    void own(std::uint32_t scancode) {
-        if (auto* key = find(scancode)) key->released = false;
-        else if (count < keys.size()) keys[count++] = {scancode};
+// Which key presses belong to lanes. A key is owned from the press the lane handler takes until
+// its release or until Compose stops taking keys; ordinary edits keep it. Each press it takes, and
+// each auto-repeat of an owned key, is claimed by its frontend sequence number, and only claimed
+// presses are kept from command shortcuts. A fresh press of a key the handler ignores (idle
+// Select, a modal open) is never claimed and stays a shortcut, even within the same frame.
+struct worm_ui_nuklear_lane_key_claims_t {
+    void take(std::uint32_t scancode, std::uint64_t sequence) {
+        if (!is_owned(scancode) && owned_count < owned.size()) owned[owned_count++] = scancode;
+        claim(sequence);
+    }
+    void take_repeat(std::uint32_t scancode, std::uint64_t sequence) {
+        if (is_owned(scancode)) claim(sequence);
     }
     void release(std::uint32_t scancode) {
-        if (auto* key = find(scancode)) key->released = true;
+        for (std::size_t index = 0; index < owned_count; ++index)
+            if (owned[index] == scancode) {
+                owned[index] = owned[--owned_count];
+                return;
+            }
     }
-    [[nodiscard]] auto contains(std::uint32_t scancode) const -> bool {
-        for (std::size_t index = 0; index < count; ++index)
-            if (keys[index].scancode == scancode) return true;
+    void release_all() { owned_count = 0; }
+    [[nodiscard]] auto is_claimed(std::uint64_t sequence) const -> bool {
+        for (std::size_t index = 0; sequence != 0 && index < claim_count; ++index)
+            if (claims[index] == sequence) return true;
         return false;
     }
-    void end_frame() {
-        std::size_t kept = 0;
-        for (std::size_t index = 0; index < count; ++index)
-            if (!keys[index].released) keys[kept++] = keys[index];
-        count = kept;
-    }
-    void clear() { count = 0; }
+    // Claims last for the frame whose shortcuts they filter.
+    void end_frame() { claim_count = 0; }
 
 private:
-    auto find(std::uint32_t scancode) -> key_t* {
-        for (std::size_t index = 0; index < count; ++index)
-            if (keys[index].scancode == scancode) return &keys[index];
-        return nullptr;
+    [[nodiscard]] auto is_owned(std::uint32_t scancode) const -> bool {
+        for (std::size_t index = 0; index < owned_count; ++index)
+            if (owned[index] == scancode) return true;
+        return false;
     }
+    void claim(std::uint64_t sequence) {
+        if (sequence != 0 && claim_count < claims.size()) claims[claim_count++] = sequence;
+    }
+    std::array<std::uint32_t, 16> owned{};
+    std::size_t owned_count{};
+    std::array<std::uint64_t, 64> claims{};
+    std::size_t claim_count{};
 };
 
 enum class worm_ui_nuklear_compose_resource_filter_t : std::uint8_t {
@@ -645,7 +650,7 @@ struct worm_ui_nuklear_compose_state_t {
     struct keyboard_navigation_t {
         std::array<worm_ui_nuklear_lane_hold_t, 64> lane_holds{};
         std::size_t lane_hold_count{};
-        worm_ui_nuklear_owned_lane_keys_t owned_lane_keys{};
+        worm_ui_nuklear_lane_key_claims_t lane_keys{};
         worm_ui_nuklear_tab_navigation_t tab_navigation{};
         // Keep cancellation pending after key release until ownership changes notify the
         // dispatcher.

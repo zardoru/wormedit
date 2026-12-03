@@ -21,7 +21,8 @@ struct nk_rect;
 void worm_ui_nuklear_reset_compose_panel();
 
 void worm_ui_nuklear_queue_compose_key(std::uint32_t keycode, std::uint32_t scancode,
-                                       std::uint16_t modifiers, bool down, bool repeat);
+                                       std::uint16_t modifiers, bool down, bool repeat,
+                                       std::uint64_t sequence = 0);
 
 void worm_ui_nuklear_queue_compose_wheel(double delta_x, double delta_y, double mouse_x,
                                          double mouse_y, std::uint16_t modifiers,

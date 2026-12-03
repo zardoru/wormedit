@@ -316,3 +316,41 @@ TEST_CASE("A lane key pressed and released within one frame stays with the lane"
     check_lane_keys(has_lane_press(frame));
     check_lane_keys(frame.get().input.shortcuts.events.empty());
 }
+
+TEST_CASE("A lane key stays owned through the edit its own press made",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    // Shift+I moves the selected note to I's lane; the edit advances the revision before key-up.
+    harness.view().compose.lane_key_bindings = {{.scancode = SDL_SCANCODE_I, .lane_id = {1}}};
+    harness.view().compose.selected_note_count = 1;
+    (void)harness.frame();
+    const auto press = key_frame(harness, SDL_SCANCODE_I, SDLK_I, true, SDL_KMOD_SHIFT);
+    check_lane_keys(has_lane_press(press));
+    check_lane_keys(press.get().input.shortcuts.events.empty());
+    ++harness.view().compose.document_revision;
+    harness.view().compose.selected_note_count = 0;
+    (void)harness.frame({}, SDL_KMOD_SHIFT);
+    const auto repeat_event = lane_key_event(SDL_SCANCODE_I, SDLK_I, true, true);
+    const auto repeat = harness.frame(std::span{&repeat_event, 1}, SDL_KMOD_SHIFT);
+    check_lane_keys(repeat.get().input.shortcuts.events.empty());
+}
+
+TEST_CASE("A fresh press after a lane key's release in the same frame reaches its command",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    harness.view().compose.lane_key_bindings = {{.scancode = SDL_SCANCODE_L, .lane_id = {1}}};
+    harness.view().compose.selected_note_count = 1;
+    (void)harness.frame();
+    const auto first = key_frame(harness, SDL_SCANCODE_L, SDLK_L, true, SDL_KMOD_SHIFT);
+    check_lane_keys(has_lane_press(first));
+    // The note was already in L's lane: the selection is used up and nothing else changes.
+    harness.view().compose.selected_note_count = 0;
+    (void)harness.frame({}, SDL_KMOD_SHIFT);
+    const std::array again{lane_key_event(SDL_SCANCODE_L, SDLK_L, false),
+                           lane_key_event(SDL_SCANCODE_L, SDLK_L, true)};
+    const auto frame = harness.frame(std::span{again}, SDL_KMOD_SHIFT);
+    check_lane_keys(!has_lane_press(frame));
+    check_lane_keys(frame.get().input.shortcuts.events.size() == 1);
+}

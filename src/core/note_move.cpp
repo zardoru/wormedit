@@ -904,7 +904,7 @@ auto apply_duration_resize_plan(editor_edit_context_t& context, const duration_r
         note->kind = kind;
         note->end = candidate.end_position;
     }
-    return commit_editor_edit(history, state, transaction,
+    return commit_editor_edit(context, transaction,
                               {.label = plan.notes.size() == 1 ? "Resize note duration"
                                                                : "Resize selected note durations",
                                .has_document_changes = changed,
@@ -1158,7 +1158,7 @@ auto apply_note_move_plan(editor_edit_context_t& context, const note_move_plan_t
         }
     }
     return commit_editor_edit(
-        history, state, transaction,
+        context, transaction,
         {.label = plan.bgm_moves.empty()
                       ? (plan.notes.size() == 1 ? "Move note" : "Move selected notes")
                       : "Move selected chart objects",

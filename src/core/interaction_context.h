@@ -7,6 +7,10 @@
 
 namespace wormedit {
 
+// Where a committed edit leaves the cursor: keyboard edits follow it to the edit, while pointer
+// edits change notes without moving the cursor, which is where stopped playback starts.
+enum class edit_cursor_policy_t { follows_edit, kept };
+
 // Synchronous dispatch references only. Nested mutations must rebuild the scope.
 struct chart_scope_t {
     const chart_document_t& chart;
@@ -23,6 +27,8 @@ struct editor_edit_context_t {
     std::optional<std::uint64_t> dispatch_capture_revision{};
 
     std::optional<document_stamp_t> gesture_capture{};
+    // Dispatch sets this from the action's declared policy; the edit finisher honours it.
+    edit_cursor_policy_t edit_cursor{edit_cursor_policy_t::follows_edit};
 
     // Dispatched gestures defer feedback until the outer action boundary has finished cleanup.
     void ensure_failure_view(editor_interaction_result_t& result) const {

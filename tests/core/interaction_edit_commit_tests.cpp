@@ -258,3 +258,221 @@ TEST_CASE("Editor staging retains transaction rejection without publishing",
     CHECK(staged.diagnostics.front().code == diagnostic_code_t::collision);
     fixture.check_unpublished(before.value);
 }
+
+TEST_CASE("Pointer note placement leaves the cursor where it was", "[core][edit-commit]") {
+    auto fixture = edit_fixture_t::from();
+    const auto placed = dispatch_editor_action(fixture.history, fixture.state,
+                                               place_tap_action_t{.position = {measure_id_t{1}, 480}});
+    fixture.check_published(placed, "Place note");
+    CHECK(placed.created_note);
+    CHECK(fixture.state.cursor == local_position_t{measure_id_t{1}, 0});
+    REQUIRE(placed.view);
+    CHECK(placed.view->cursor == fixture.state.cursor);
+}
+
+TEST_CASE("Pointer note removal leaves the cursor where it was", "[core][edit-commit]") {
+    auto fixture = edit_fixture_t::from();
+    REQUIRE(dispatch_editor_action(fixture.history, fixture.state, move_edit_cursor_action_t{interaction_direction_t::forward}));
+    const auto cursor = fixture.state.cursor;
+    REQUIRE(cursor != local_position_t{measure_id_t{1}, 0});
+    const auto removed = dispatch_editor_action(fixture.history, fixture.state,
+                                                place_tap_action_t{.position = {measure_id_t{1}, 0}});
+    REQUIRE(removed);
+    CHECK(removed.document_changed);
+    CHECK_FALSE(removed.created_note);
+    CHECK(fixture.state.cursor == cursor);
+}
+
+namespace {
+// Three measures: lanes 1 and 2 in the first, lanes 1 and 3 from the second on.
+auto make_two_layout_fixture(local_position_t cursor) -> std::pair<document_history_t, editor_interaction_state_t> {
+    const auto layout = [](std::uint64_t id, measure_id_t measure, lane_id_t other) {
+        return lane_layout_segment_t{.id = object_id_t{id}, .position = {measure, 0},
+            .layout = {.profile_id = "edit-test", .lanes = {{.id = lane_id_t{1}, .name = "Key"}, {.id = other, .name = "Other"}}}};
+    };
+    auto history = document_history_t::from(
+        {.id = song_id_t{1},
+         .charts = {{.id = chart_id_t{1}, .divisions_per_standard_measure = 960,
+                     .measures = {{.id = measure_id_t{1}}, {.id = measure_id_t{2}}, {.id = measure_id_t{3}}},
+                     .lane_layouts = {layout(100, measure_id_t{1}, lane_id_t{2}), layout(101, measure_id_t{2}, lane_id_t{3})}}}});
+    const std::array snaps{std::uint64_t{4}};
+    auto setup = editor_interaction_state_t::from(history, chart_id_t{1}, lane_id_t{1}, cursor, snaps, 4);
+    REQUIRE(setup);
+    return {std::move(history), std::move(*setup.state)};
+}
+
+// Drags a measure's opening bar line to `to` with the pointer.
+void drag_bar_line(document_history_t& history, editor_interaction_state_t& state, measure_id_t bar,
+                   local_position_t to) {
+    const std::array<editor_interaction_action_t, 4> drag{
+        select_editor_objects_action_t{{{editor_selection_object_kind_t::bar_line, object_id_t{bar.value}}}},
+        begin_bar_line_move_gesture_action_t{bar},
+        update_bar_line_move_gesture_action_t{to},
+        update_bar_line_move_gesture_action_t{to, proposal_operation_t::apply}};
+    for (const auto& action : drag) REQUIRE(dispatch_editor_action(history, state, action));
+}
+} // namespace
+
+TEST_CASE("A pointer hold keeps a lane the cursor's layout lacks out of the active lane", "[core][edit-commit]") {
+    auto [history, state] = make_two_layout_fixture({measure_id_t{1}, 0});
+    REQUIRE(dispatch_editor_action(history, state,
+        begin_alt_pointer_hold_gesture_action_t{.lane = lane_id_t{3}, .position = {measure_id_t{2}, 0}}));
+    CHECK(state.active_lane == lane_id_t{1});
+    const auto committed = dispatch_editor_action(history, state,
+        release_alt_pointer_hold_gesture_action_t{.position = {measure_id_t{2}, 480}});
+    REQUIRE(committed);
+    CHECK(committed.document_changed);
+    CHECK(state.active_lane == lane_id_t{1});
+    CHECK(state.cursor == local_position_t{measure_id_t{1}, 0});
+}
+
+TEST_CASE("A pointer bar-line drag keeps the cursor on its chart row", "[core][edit-commit]") {
+    auto [history, state] = make_two_layout_fixture({measure_id_t{2}, 720});
+    drag_bar_line(history, state, measure_id_t{2}, {measure_id_t{2}, 240});
+    CHECK(history.undo.size() == 1);
+    const auto index = measure_index_t::from(history.document.charts.front()).value();
+    CHECK(index.entries[1].absolute_begin_row == 1200);
+    CHECK(index.row_of(state.cursor) == std::optional<std::uint64_t>{1680});
+}
+
+namespace {
+// One authored BMS measure holding a note, with the cursor on virtual row 1440 past it.
+auto make_virtual_cursor_fixture() -> std::pair<document_history_t, editor_interaction_state_t> {
+    auto history = document_history_t::from(song_document_t{.id = song_id_t{1},
+        .charts = {{.id = chart_id_t{1}, .source_family = format_family_t::bms, .divisions_per_standard_measure = 960,
+                    .measures = {{.id = measure_id_t{1}, .notes = {{.id = object_id_t{101}, .position = {measure_id_t{1}, 0},
+                                                                     .lane = lane_id_t{1}}}}},
+                    .lane_layouts = {{.id = object_id_t{100}, .position = {measure_id_t{1}, 0},
+                                      .layout = {.profile_id = "edit-test", .lanes = {{.id = lane_id_t{1}, .name = "Key"}}}}}}}});
+    const std::array snaps{std::uint64_t{4}};
+    auto setup = editor_interaction_state_t::from(history, chart_id_t{1}, lane_id_t{1}, {measure_id_t{1}, 0}, snaps, 4);
+    REQUIRE(setup);
+    auto state = std::move(*setup.state);
+    state.virtual_bms_cursor_row = 1'440;
+    return {std::move(history), std::move(state)};
+}
+} // namespace
+
+TEST_CASE("A pointer note move works while the cursor sits on a virtual BMS row", "[core][edit-commit][virtual-canvas]") {
+    auto [history, state] = make_virtual_cursor_fixture();
+    REQUIRE(dispatch_editor_action(history, state, begin_note_move_gesture_action_t{object_id_t{101}}));
+    const auto committed = dispatch_editor_action(history, state,
+        update_note_move_gesture_action_t{.reference_position = {measure_id_t{1}, 480}, .operation = proposal_operation_t::apply});
+    REQUIRE(committed);
+    CHECK(history.document.charts.front().measures.front().notes.front().position == local_position_t{measure_id_t{1}, 480});
+    CHECK(state.virtual_bms_cursor_row == std::optional<std::uint64_t>{1'440});
+}
+
+TEST_CASE("A pointer bar-line drag carries the active lane into the cursor's new layout", "[core][edit-commit]") {
+    // The cursor at row 1080 is in lane 3; dragging bar line 2 to row 1200 puts that row in
+    // measure 1, whose layout has no lane 3.
+    auto [history, state] = make_two_layout_fixture({measure_id_t{2}, 120});
+    REQUIRE(dispatch_editor_action(history, state, select_editor_lane_action_t{lane_id_t{3}}));
+    drag_bar_line(history, state, measure_id_t{2}, {measure_id_t{2}, 240});
+    CHECK(state.active_lane != lane_id_t{3});
+    CHECK(std::holds_alternative<editor_interaction_view_model_t>(inspect_editor_interaction(history, state)));
+}
+
+TEST_CASE("A pointer bar-line drag keeps the cursor's fractional row", "[core][edit-commit]") {
+    auto [history, state] = make_two_layout_fixture({measure_id_t{2}, 720});
+    state.cursor_subrow = .75;
+    drag_bar_line(history, state, measure_id_t{2}, {measure_id_t{2}, 240});
+    CHECK(measure_index_t::from(history.document.charts.front()).value().row_of(state.cursor) == std::optional<std::uint64_t>{1680});
+    CHECK(state.cursor_subrow == .75);
+}
+
+TEST_CASE("A pointer bar-line drag picks an editable lane when the cursor's old address is gone", "[core][edit-commit]") {
+    // Row 1440 was measure 2's row 480; after the drag measure 2 holds 240 rows and row 1440 is
+    // in measure 1, whose layout has no lane 3.
+    auto [history, state] = make_two_layout_fixture({measure_id_t{2}, 480});
+    REQUIRE(dispatch_editor_action(history, state, select_editor_lane_action_t{lane_id_t{3}}));
+    drag_bar_line(history, state, measure_id_t{2}, {measure_id_t{2}, 720});
+    CHECK(state.active_lane == lane_id_t{1});
+    CHECK(std::holds_alternative<editor_interaction_view_model_t>(inspect_editor_interaction(history, state)));
+}
+
+TEST_CASE("A pointer tap goes in its clicked lane even where the cursor's layout lacks it", "[core][edit-commit]") {
+    auto [history, state] = make_two_layout_fixture({measure_id_t{1}, 0});
+    const auto placed = dispatch_editor_action(history, state,
+        place_tap_action_t{.position = {measure_id_t{2}, 0}, .lane = lane_id_t{3}});
+    REQUIRE(placed.created_note);
+    CHECK(history.document.charts.front().find_note(*placed.created_note)->lane == lane_id_t{3});
+    CHECK(state.active_lane == lane_id_t{1});
+}
+
+TEST_CASE("A two-click pointer hold ends in its clicked lane away from the cursor's layout", "[core][edit-commit]") {
+    auto [history, state] = make_two_layout_fixture({measure_id_t{1}, 0});
+    state.armed_note_kind = note_kind_t::hold;
+    REQUIRE(dispatch_editor_action(history, state,
+        place_tap_action_t{.position = {measure_id_t{2}, 0}, .lane = lane_id_t{3}}));
+    const auto committed = dispatch_editor_action(history, state, commit_hold_action_t{{measure_id_t{2}, 480}});
+    REQUIRE(committed.created_note);
+    CHECK(history.document.charts.front().find_note(*committed.created_note)->lane == lane_id_t{3});
+    CHECK(state.active_lane == lane_id_t{1});
+}
+
+TEST_CASE("A kept virtual cursor becomes authored when an edit authors its measure", "[core][edit-commit][virtual-canvas]") {
+    auto [history, state] = make_virtual_cursor_fixture();
+    const auto kept = kept_editor_cursor_t::from(history, state);
+    auto transaction = document_command_transaction_t(history);
+    transaction.document().charts.front().measures.push_back({.id = measure_id_t{2}});
+    REQUIRE(transaction.commit("Author measure 2").applied);
+    settle_kept_editor_cursor(history, state, kept);
+    CHECK_FALSE(state.virtual_bms_cursor_row);
+    CHECK(state.cursor == local_position_t{measure_id_t{2}, 480});
+    CHECK(std::holds_alternative<editor_interaction_view_model_t>(inspect_editor_interaction(history, state)));
+}
+
+TEST_CASE("A pointer bar-line drag that shortens the chart keeps the viewport inside it", "[core][edit-commit]") {
+    auto [history, state] = make_two_layout_fixture({measure_id_t{1}, 0});
+    state.bar_line_time = bar_line_time_t::propagate;
+    const auto& chart = history.document.charts.front();
+    const auto before = maximum_viewport_scroll(chart, measure_index_t::from(chart).value(), state.pixels_per_standard_measure,
+        state.viewport_height_pixels, state.viewport_end_margin_fraction, state.cut_axis.get());
+    REQUIRE(before);
+    set_viewport_scroll_pixels(state, *before);
+    // Measure 3 opens 240 rows earlier and carries the rest of the chart with it.
+    drag_bar_line(history, state, measure_id_t{3}, {measure_id_t{2}, 720});
+    CHECK(state.viewport_scroll_pixels < *before);
+    CHECK(std::holds_alternative<editor_interaction_view_model_t>(inspect_editor_interaction(history, state)));
+}
+
+TEST_CASE("A pointer bar-line drag keeps a cursor whose row moved past the authored end on the virtual tail",
+          "[core][edit-commit][virtual-canvas]") {
+    auto [history, state] = make_two_layout_fixture({measure_id_t{3}, 840});
+    REQUIRE(has_chart_virtual_tail(history.document.charts.front()));
+    state.bar_line_time = bar_line_time_t::propagate;
+    // The chart's authored end moves from row 2880 to 2640, past which row 2760 is virtual.
+    drag_bar_line(history, state, measure_id_t{3}, {measure_id_t{2}, 720});
+    CHECK(state.virtual_bms_cursor_row == std::optional<std::uint64_t>{2'760});
+    CHECK(std::holds_alternative<editor_interaction_view_model_t>(inspect_editor_interaction(history, state)));
+}
+
+TEST_CASE("A cursor a bar-line drag makes virtual gets an authored address the shorter chart still has",
+          "[core][edit-commit][virtual-canvas]") {
+    auto [history, state] = make_two_layout_fixture({measure_id_t{2}, 840});
+    auto transaction = document_command_transaction_t(history);
+    transaction.document().charts.front().measures.back().definition = {{1, 4}, meter_t{1, 4}};
+    REQUIRE(transaction.commit("Shorten measure 3").applied);
+    state.bar_line_time = bar_line_time_t::propagate;
+    // Measure 2 shrinks to 480 rows and the chart to 1680, so row 1800 is virtual and the old
+    // address, measure 2 row 840, is gone.
+    drag_bar_line(history, state, measure_id_t{3}, {measure_id_t{2}, 480});
+    CHECK(state.virtual_bms_cursor_row == std::optional<std::uint64_t>{1'800});
+    CHECK(std::holds_alternative<editor_interaction_view_model_t>(inspect_editor_interaction(history, state)));
+}
+
+TEST_CASE("A virtual cursor whose authored fallback an edit shortens away stays virtual with a valid fallback",
+          "[core][edit-commit][virtual-canvas]") {
+    auto [history, state] = make_two_layout_fixture({measure_id_t{2}, 840});
+    state.virtual_bms_cursor_row = 3'000;
+    state.cursor_subrow = .5;
+    const auto kept = kept_editor_cursor_t::from(history, state);
+    auto transaction = document_command_transaction_t(history);
+    transaction.document().charts.front().measures[1].definition = {{1, 2}, meter_t{2, 4}};
+    REQUIRE(transaction.commit("Shorten measure 2").applied);
+    settle_kept_editor_cursor(history, state, kept);
+    CHECK(state.virtual_bms_cursor_row == std::optional<std::uint64_t>{3'000});
+    CHECK(state.cursor_subrow == .5);
+    CHECK(std::holds_alternative<editor_interaction_view_model_t>(inspect_editor_interaction(history, state)));
+}

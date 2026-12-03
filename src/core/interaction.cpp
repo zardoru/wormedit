@@ -278,10 +278,7 @@ auto resolve_view_geometry(const document_history_t& history,
          *state.selected_canvas_measure >= virtual_tail_measure_limit(*chart)))
         return diagnostic_list_t{error(diagnostic_code_t::row_out_of_range,
                                        "selected BMS measure is outside #000-#999")};
-    const auto lane_position =
-        state.virtual_bms_cursor_row && !index.entries.empty()
-            ? local_position_t{index.entries.back().id, index.entries.back().row_capacity - 1}
-            : state.cursor;
+    const auto lane_position = state.lane_position(index);
     const auto* lane = find_active_lane(*chart, index, lane_position, state.active_lane);
     if (!lane)
         return diagnostic_list_t{error(diagnostic_code_t::unknown_lane,
@@ -1244,6 +1241,7 @@ template <class Action> struct editor_action_handler_t;
 
 template <> struct editor_action_handler_t<move_edit_cursor_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& context, const move_edit_cursor_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1254,6 +1252,7 @@ template <> struct editor_action_handler_t<move_edit_cursor_action_t> {
 
 template <> struct editor_action_handler_t<page_edit_cursor_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& context, const page_edit_cursor_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1264,6 +1263,7 @@ template <> struct editor_action_handler_t<page_edit_cursor_action_t> {
 
 template <> struct editor_action_handler_t<jump_edit_cursor_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& context, const jump_edit_cursor_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1274,6 +1274,7 @@ template <> struct editor_action_handler_t<jump_edit_cursor_action_t> {
 
 template <> struct editor_action_handler_t<select_bms_canvas_measure_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& context, const select_bms_canvas_measure_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1284,6 +1285,7 @@ template <> struct editor_action_handler_t<select_bms_canvas_measure_action_t> {
 
 template <> struct editor_action_handler_t<cycle_edit_snap_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& dispatch, const cycle_edit_snap_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1294,6 +1296,7 @@ template <> struct editor_action_handler_t<cycle_edit_snap_action_t> {
 
 template <> struct editor_action_handler_t<set_edit_snap_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& dispatch, const set_edit_snap_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1304,6 +1307,7 @@ template <> struct editor_action_handler_t<set_edit_snap_action_t> {
 
 template <> struct editor_action_handler_t<place_virtual_bms_hold_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const place_virtual_bms_hold_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1314,6 +1318,7 @@ template <> struct editor_action_handler_t<place_virtual_bms_hold_action_t> {
 
 template <> struct editor_action_handler_t<place_virtual_bms_tap_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const place_virtual_bms_tap_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1324,6 +1329,7 @@ template <> struct editor_action_handler_t<place_virtual_bms_tap_action_t> {
 
 template <> struct editor_action_handler_t<place_tap_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const place_tap_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1337,6 +1343,7 @@ template <> struct editor_action_handler_t<place_tap_action_t> {
 
 template <> struct editor_action_handler_t<begin_hold_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const begin_hold_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1347,6 +1354,7 @@ template <> struct editor_action_handler_t<begin_hold_action_t> {
 
 template <> struct editor_action_handler_t<update_hold_preview_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const update_hold_preview_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1357,6 +1365,7 @@ template <> struct editor_action_handler_t<update_hold_preview_action_t> {
 
 template <> struct editor_action_handler_t<commit_hold_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const commit_hold_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1367,6 +1376,7 @@ template <> struct editor_action_handler_t<commit_hold_action_t> {
 
 template <> struct editor_action_handler_t<begin_lane_key_hold_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& dispatch, const begin_lane_key_hold_gesture_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1379,6 +1389,7 @@ template <> struct editor_action_handler_t<begin_lane_key_hold_gesture_action_t>
 
 template <> struct editor_action_handler_t<release_lane_key_hold_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& dispatch, const release_lane_key_hold_gesture_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1390,6 +1401,7 @@ template <> struct editor_action_handler_t<release_lane_key_hold_gesture_action_
 
 template <> struct editor_action_handler_t<begin_alt_pointer_hold_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const begin_alt_pointer_hold_gesture_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1405,6 +1417,7 @@ template <> struct editor_action_handler_t<begin_alt_pointer_hold_gesture_action
 
 template <> struct editor_action_handler_t<update_alt_pointer_hold_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const update_alt_pointer_hold_gesture_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1423,6 +1436,7 @@ template <> struct editor_action_handler_t<update_alt_pointer_hold_gesture_actio
 
 template <> struct editor_action_handler_t<release_alt_pointer_hold_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const release_alt_pointer_hold_gesture_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1441,6 +1455,7 @@ template <> struct editor_action_handler_t<release_alt_pointer_hold_gesture_acti
 
 template <> struct editor_action_handler_t<begin_resource_paint_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
     static auto perform(editor_action_context_t& dispatch, const begin_resource_paint_gesture_action_t& request)
         -> editor_interaction_result_t {
         return begin_gesture<pending_resource_paint_gesture_t>(dispatch.edit, request);
@@ -1448,6 +1463,7 @@ template <> struct editor_action_handler_t<begin_resource_paint_gesture_action_t
 };
 template <> struct editor_action_handler_t<update_resource_paint_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
     static auto perform(editor_action_context_t& dispatch, const update_resource_paint_gesture_action_t& request)
         -> editor_interaction_result_t {
         if (!request.pointer_captured) return cancel_pointer_gesture(dispatch.edit);
@@ -1459,6 +1475,7 @@ template <> struct editor_action_handler_t<update_resource_paint_gesture_action_
 
 template <> struct editor_action_handler_t<begin_semantic_layer_paint_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const begin_semantic_layer_paint_gesture_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1469,6 +1486,7 @@ template <> struct editor_action_handler_t<begin_semantic_layer_paint_gesture_ac
 
 template <> struct editor_action_handler_t<update_semantic_layer_paint_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const update_semantic_layer_paint_gesture_action_t& request)
         -> editor_interaction_result_t {
@@ -1487,6 +1505,7 @@ template <> struct editor_action_handler_t<update_semantic_layer_paint_gesture_a
 
 template <> struct editor_action_handler_t<begin_editor_area_selection_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& dispatch, const begin_editor_area_selection_action_t& request)
         -> editor_interaction_result_t {
@@ -1497,6 +1516,7 @@ template <> struct editor_action_handler_t<begin_editor_area_selection_action_t>
 
 template <> struct editor_action_handler_t<update_editor_area_selection_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& dispatch, const update_editor_area_selection_action_t& request)
         -> editor_interaction_result_t {
@@ -1510,6 +1530,7 @@ template <> struct editor_action_handler_t<update_editor_area_selection_action_t
 
 template <> struct editor_action_handler_t<cancel_editor_area_selection_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t&, const cancel_editor_area_selection_action_t&)
         -> editor_interaction_result_t {
@@ -1519,6 +1540,7 @@ template <> struct editor_action_handler_t<cancel_editor_area_selection_action_t
 
 template <> struct editor_action_handler_t<space_range_selection_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& dispatch, const space_range_selection_action_t& action)
         -> editor_interaction_result_t {
@@ -1531,6 +1553,7 @@ template <> struct editor_action_handler_t<space_range_selection_action_t> {
 
 template <> struct editor_action_handler_t<cancel_editor_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t&, const cancel_editor_gesture_action_t&)
         -> editor_interaction_result_t {
@@ -1540,6 +1563,7 @@ template <> struct editor_action_handler_t<cancel_editor_gesture_action_t> {
 
 template <> struct editor_action_handler_t<select_editor_notes_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& dispatch, const select_editor_notes_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1550,6 +1574,7 @@ template <> struct editor_action_handler_t<select_editor_notes_action_t> {
 
 template <> struct editor_action_handler_t<select_editor_objects_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& dispatch, const select_editor_objects_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1560,6 +1585,7 @@ template <> struct editor_action_handler_t<select_editor_objects_action_t> {
 
 template <> struct editor_action_handler_t<delete_editor_selection_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::selection;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& dispatch, const delete_editor_selection_action_t&)
         -> editor_interaction_result_t {
@@ -1570,6 +1596,7 @@ template <> struct editor_action_handler_t<delete_editor_selection_action_t> {
 
 template <> struct editor_action_handler_t<select_editor_lane_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& dispatch, const select_editor_lane_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1581,6 +1608,7 @@ template <> struct editor_action_handler_t<select_editor_lane_action_t> {
 
 template <> struct editor_action_handler_t<assign_selected_objects_to_lane_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& dispatch, const assign_selected_objects_to_lane_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1591,6 +1619,7 @@ template <> struct editor_action_handler_t<assign_selected_objects_to_lane_actio
 
 template <> struct editor_action_handler_t<adjust_editor_zoom_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& context, const adjust_editor_zoom_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1601,6 +1630,7 @@ template <> struct editor_action_handler_t<adjust_editor_zoom_action_t> {
 
 template <> struct editor_action_handler_t<scroll_editor_view_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::follows_edit;
 
     static auto perform(editor_action_context_t& dispatch, const scroll_editor_view_action_t& typed_action)
         -> editor_interaction_result_t {
@@ -1610,7 +1640,8 @@ template <> struct editor_action_handler_t<scroll_editor_view_action_t> {
 };
 
 template <> struct editor_action_handler_t<begin_note_duration_gesture_action_t> {
-    static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const begin_note_duration_gesture_action_t& action)
         -> editor_interaction_result_t {
@@ -1620,7 +1651,8 @@ template <> struct editor_action_handler_t<begin_note_duration_gesture_action_t>
 };
 
 template <> struct editor_action_handler_t<update_note_duration_gesture_action_t> {
-    static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const update_note_duration_gesture_action_t& action)
         -> editor_interaction_result_t {
@@ -1633,7 +1665,8 @@ template <> struct editor_action_handler_t<update_note_duration_gesture_action_t
 };
 
 template <> struct editor_action_handler_t<begin_note_move_gesture_action_t> {
-    static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const begin_note_move_gesture_action_t& action)
         -> editor_interaction_result_t {
@@ -1643,7 +1676,8 @@ template <> struct editor_action_handler_t<begin_note_move_gesture_action_t> {
 };
 
 template <> struct editor_action_handler_t<update_note_move_gesture_action_t> {
-    static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const update_note_move_gesture_action_t& action)
         -> editor_interaction_result_t {
@@ -1661,6 +1695,7 @@ template <> struct editor_action_handler_t<update_note_move_gesture_action_t> {
 
 template <> struct editor_action_handler_t<begin_bar_line_move_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch,
                         const begin_bar_line_move_gesture_action_t& action)
@@ -1672,6 +1707,7 @@ template <> struct editor_action_handler_t<begin_bar_line_move_gesture_action_t>
 
 template <> struct editor_action_handler_t<update_bar_line_move_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::materialized;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch,
                         const update_bar_line_move_gesture_action_t& action)
@@ -1686,6 +1722,7 @@ template <> struct editor_action_handler_t<update_bar_line_move_gesture_action_t
 
 template <> struct editor_action_handler_t<begin_note_paint_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const begin_note_paint_gesture_action_t& action)
         -> editor_interaction_result_t {
@@ -1696,6 +1733,7 @@ template <> struct editor_action_handler_t<begin_note_paint_gesture_action_t> {
 
 template <> struct editor_action_handler_t<update_note_paint_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const update_note_paint_gesture_action_t& action)
         -> editor_interaction_result_t {
@@ -1707,6 +1745,7 @@ template <> struct editor_action_handler_t<update_note_paint_gesture_action_t> {
 
 template <> struct editor_action_handler_t<end_note_paint_gesture_action_t> {
     static constexpr auto virtual_cursor = virtual_cursor_policy_t::allowed;
+    static constexpr auto edit_cursor = edit_cursor_policy_t::kept;
 
     static auto perform(editor_action_context_t& dispatch, const end_note_paint_gesture_action_t& action)
         -> editor_interaction_result_t {
@@ -1720,6 +1759,7 @@ template <> struct editor_action_handler_t<end_note_paint_gesture_action_t> {
 template <class Action>
 concept editor_action_handler = requires(editor_action_context_t& context, const Action& action) {
     { editor_action_handler_t<Action>::virtual_cursor } -> std::convertible_to<virtual_cursor_policy_t>;
+    { editor_action_handler_t<Action>::edit_cursor } -> std::convertible_to<edit_cursor_policy_t>;
     { editor_action_handler_t<Action>::perform(context, action) } -> std::same_as<editor_interaction_result_t>;
 };
 
@@ -1758,6 +1798,7 @@ struct editor_action_dispatch_t {
             {history, state, {*chart, index},
              &std::get<editor_interaction_view_model_t>(initial_view), history.document.revision},
             *state.cursor_canvas_row(index)};
+        context.edit.edit_cursor = editor_action_handler_t<Action>::edit_cursor;
         return perform(context);
     }
     template <editor_action_handler Action>
@@ -1768,6 +1809,87 @@ struct editor_action_dispatch_t {
     }
 };
 } // namespace
+
+namespace {
+// Back to the kept canvas row when bar lines moved under the cursor's address, or when measures
+// were authored over its virtual row; the fractional row offset stays.
+// Whether `row`, past the authored measures, is still on the chart's virtual tail.
+auto is_virtual_tail_row(const chart_document_t& chart, std::uint64_t row) -> bool {
+    if (!has_chart_virtual_tail(chart)) return false;
+    const auto canvas = build_virtual_canvas(chart);
+    const auto* built = std::get_if<virtual_canvas_t>(&canvas);
+    return built && row < built->total_rows;
+}
+
+void relocate_kept_cursor(const chart_document_t& chart, const measure_index_t& index,
+                          editor_interaction_state_t& state, const kept_editor_cursor_t& kept) {
+    if (!kept.row) return;
+    const bool authored_over = state.virtual_bms_cursor_row && *kept.row < index.total_rows;
+    // A virtual cursor's authored fallback can fall outside a measure the edit shortened.
+    const bool fallback_valid = index.row_of(state.cursor).has_value();
+    if (!authored_over && fallback_valid && (state.virtual_bms_cursor_row || index.row_of(state.cursor) == kept.row))
+        return;
+    // A row past the new authored end stays virtual if the tail still has it; its authored
+    // address falls back to the last authored row, as a virtual cursor's does.
+    const auto is_virtual = *kept.row >= index.total_rows && is_virtual_tail_row(chart, *kept.row);
+    const auto position = index.position_at(std::min(*kept.row, index.total_rows - 1));
+    if (!position) return;
+    auto pose = capture_cursor_pose(state);
+    pose.cursor = *position;
+    pose.virtual_bms_cursor_row = is_virtual ? kept.row : std::nullopt;
+    pose.cursor_subrow = kept.subrow;
+    restore_cursor_pose(state, pose);
+}
+
+// The edit's lane where it is active at the cursor; otherwise the active lane, carried across the
+// layout change when the cursor's layout no longer has it, or that layout's first editable lane
+// when the old address no longer resolves.
+void settle_kept_lane(const chart_document_t& chart, const measure_index_t& index, editor_interaction_state_t& state,
+                      const kept_editor_cursor_t& kept, local_position_t before) {
+    const auto at = state.lane_position(index);
+    if (kept.lane && interaction_detail::find_active_lane(chart, index, at, *kept.lane)) {
+        state.active_lane = *kept.lane;
+        return;
+    }
+    if (interaction_detail::find_active_lane(chart, index, at, state.active_lane)) return;
+    if (const auto lane = interaction_detail::transition_lane(chart, index, before, at, state.active_lane, state.scratch_on_right)) {
+        state.active_lane = *lane;
+        return;
+    }
+    if (const auto* layout = layout_at(chart, index, at)) {
+        const auto editable = std::ranges::find_if(layout->lanes, &lane_definition_t::is_editable);
+        if (editable != layout->lanes.end()) state.active_lane = editable->id;
+    }
+}
+
+
+// A pointer edit that shortened the chart leaves the viewport scrolled no further than it now allows.
+void clamp_kept_viewport(const chart_document_t& chart, const measure_index_t& index, editor_interaction_state_t& state) {
+    const auto maximum = maximum_viewport_scroll(chart, index, state.pixels_per_standard_measure,
+        state.viewport_height_pixels, state.viewport_end_margin_fraction, state.cut_axis.get());
+    if (maximum && state.viewport_scroll_pixels > *maximum) set_viewport_scroll_pixels(state, *maximum);
+}
+} // namespace
+
+auto kept_editor_cursor_t::from(const document_history_t& history, const editor_interaction_state_t& state)
+    -> kept_editor_cursor_t {
+    const auto* chart = history.read_chart(state.chart);
+    if (!chart) return {state.virtual_bms_cursor_row, state.cursor_subrow, {}};
+    const auto built = measure_index_t::from(*chart);
+    return {built ? state.cursor_canvas_row(built.value()) : state.virtual_bms_cursor_row, state.cursor_subrow, {}};
+}
+
+void settle_kept_editor_cursor(const document_history_t& history, editor_interaction_state_t& state,
+                               const kept_editor_cursor_t& kept) {
+    const auto* chart = history.read_chart(state.chart);
+    if (!chart) return;
+    const auto built = measure_index_t::from(*chart);
+    if (!built || built.value().total_rows == 0) return;
+    const auto before = state.lane_position(built.value());
+    relocate_kept_cursor(*chart, built.value(), state, kept);
+    settle_kept_lane(*chart, built.value(), state, kept, before);
+    clamp_kept_viewport(*chart, built.value(), state);
+}
 
 template <class Action, class Stage>
 auto run_staged_editor_action(document_history_t& history, editor_interaction_state_t& state,

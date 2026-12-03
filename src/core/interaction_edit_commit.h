@@ -2,6 +2,7 @@
 
 #include "interaction_internal.h"
 #include <wormedit/core/interaction_cursor_pose.h>
+#include <wormedit/core/interaction_dispatch.h>
 
 namespace wormedit {
 
@@ -21,6 +22,7 @@ struct editor_edit_effect_t {
     bool retain_commit_diagnostics{};
     command_noop_policy_t noop_policy{command_noop_policy_t::reject};
     editor_edit_view_policy_t view_policy{editor_edit_view_policy_t::build};
+    std::optional<kept_editor_cursor_t> kept_cursor;
 
     void apply_capture(editor_interaction_state_t& state, std::uint64_t revision,
                        bool changed) const {
@@ -35,6 +37,16 @@ struct editor_edit_effect_t {
             std::visit(
                 [revision](auto& gesture) { gesture.stamp.revision = revision; },
                 *state.active_gesture);
+    }
+
+    // A pointer edit leaves the cursor where the edit found it; see settle_kept_editor_cursor.
+    void keep_cursor(const editor_edit_context_t& context) {
+        if (context.edit_cursor != edit_cursor_policy_t::kept) return;
+        kept_cursor = kept_editor_cursor_t{context.state.cursor_canvas_row(context.scope.measures),
+                                           context.state.cursor_subrow, lane};
+        cursor_pose.reset();
+        cursor.reset();
+        lane.reset();
     }
 
     void apply_cursor(editor_interaction_state_t& state) const {
@@ -73,6 +85,7 @@ finish_editor_edit(document_history_t& history, editor_interaction_state_t& stat
     select(state);
     effect.apply_capture(state, history.document.revision, changed);
     effect.apply_cursor(state);
+    if (effect.kept_cursor) settle_kept_editor_cursor(history, state, *effect.kept_cursor);
     if (effect.audition)
         effect.audition->document_revision = history.document.revision;
     auto result = effect.view_policy == editor_edit_view_policy_t::omit
@@ -103,6 +116,7 @@ template <class SelectionEffect = preserve_editor_selection_t>
                                       document_command_transaction_t& transaction,
                                       editor_edit_effect_t effect, SelectionEffect select = {})
     -> editor_interaction_result_t {
+    effect.keep_cursor(context);
     return commit_editor_edit(context.history, context.state, transaction, std::move(effect),
                               std::move(select));
 }
@@ -114,6 +128,7 @@ template <class Command, class SelectionEffect = preserve_editor_selection_t>
 [[nodiscard]] auto commit_editor_edit(editor_edit_context_t& context, editor_edit_effect_t effect,
                                       Command command, SelectionEffect select = {})
     -> editor_interaction_result_t {
+    effect.keep_cursor(context);
     const auto before_revision = context.history.document.revision;
     auto committed = effect.has_document_changes
                          ? command()

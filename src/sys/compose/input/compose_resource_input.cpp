@@ -89,6 +89,8 @@ auto place_virtual_source_resource(const wormedit::ui::compose_input_action_t& i
     const auto row = context.virtual_bms_row_at(chart, view, input.y_pixels);
     if (!row)
         return false;
+    // Authoring the destination can author the measure under a virtual cursor too.
+    const auto kept = kept_editor_cursor_t::from(context.environment.document.history, context.state);
     const auto applied = apply_virtual_bms_resource_placement(
         context.environment.document.history,
         {.chart = context.state.chart,
@@ -104,9 +106,11 @@ auto place_virtual_source_resource(const wormedit::ui::compose_input_action_t& i
     result.accepted = applied.applied;
     result.document_changed = applied.applied;
     result.diagnostics = applied.diagnostics;
-    if (applied.applied)
+    if (applied.applied) {
+        settle_kept_editor_cursor(context.environment.document.history, context.state, kept);
         advance_dock_after_placement(context.environment.document.history.document, spec.resource,
                                      spec.required_role);
+    }
     accepted = spec.kind == resource_placement_kind_t::bgm_event ? "BGM placed in BMS measure."
                                                                  : "BGA placed in BMS measure.";
     return true;
@@ -242,10 +246,11 @@ auto dispatch_resource_pointer(const wormedit::ui::compose_input_action_t& input
     result.accepted = applied.applied || unchanged;
     result.document_changed = applied.applied;
     result.diagnostics = applied.diagnostics;
-    if (result.accepted) {
-        place_cursor_at(context.state, *position);
-        if (pointer.lane)
-            context.state.active_lane = pointer.lane;
+    // The cursor stays put; the clicked lane becomes active where it exists at the cursor.
+    if (result.accepted && pointer.lane) {
+        auto kept = kept_editor_cursor_t::from(context.environment.document.history, context.state);
+        kept.lane = pointer.lane;
+        settle_kept_editor_cursor(context.environment.document.history, context.state, kept);
     }
     accepted = unchanged        ? "Object already uses the armed resource."
                : spec.replacing ? "Object resource replaced at the pointer."

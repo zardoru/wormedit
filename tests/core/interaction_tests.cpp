@@ -342,7 +342,7 @@ TEST_CASE("first tap in virtual BMS #999 commits geometry and note as one undo s
     REQUIRE(chart.measures.back().notes.size() == 1);
     CHECK((chart.measures.back().notes.front().position ==
            local_position_t{measure_id_t{1'000}, 0}));
-    CHECK((state.cursor == local_position_t{measure_id_t{1'000}, 0}));
+    CHECK((state.cursor == local_position_t{measure_id_t{1}, 840})); // a pointer edit keeps the cursor
     CHECK(std::ranges::all_of(chart.measures.begin(), std::prev(chart.measures.end()),
                               [](const auto& measure) { return measure.notes.empty(); }));
     CHECK(undo_document_command(history));
@@ -434,6 +434,7 @@ TEST_CASE("undoing a virtual BMS edit recovers the cursor without moving the vie
         dispatch_editor_action(history, state, scroll_editor_view_action_t{1'000'000.0});
     REQUIRE(scrolled);
     const auto saved_scroll = state.viewport_scroll_pixels;
+    state.virtual_bms_cursor_row = 959'040; // the tap authors the measure under the cursor
     REQUIRE(dispatch_editor_action(
         history, state, place_virtual_bms_tap_action_t{959'040, lane_id_t{1}}));
     state.bga_lane_visible = false;
@@ -660,7 +661,7 @@ TEST_CASE("virtual BMS hold spans rows in one undoable command",
     CHECK(notes.front().kind == note_kind_t::hold);
     CHECK((notes.front().position == local_position_t{measure_id_t{1'000}, 0}));
     CHECK((notes.front().end == local_position_t{measure_id_t{1'000}, 480}));
-    CHECK((state.cursor == local_position_t{measure_id_t{1'000}, 480}));
+    CHECK((state.cursor == local_position_t{measure_id_t{1}, 840})); // a pointer edit keeps the cursor
     REQUIRE(undo_document_command(history));
     CHECK(history.document.charts.front().measures.size() == 2);
     REQUIRE(redo_document_command(history));
@@ -1038,7 +1039,7 @@ TEST_CASE(
     REQUIRE(placed);
     CHECK(placed.document_changed);
     REQUIRE(placed.view.has_value());
-    CHECK(placed.view->cursor == local_position_t{measure_id_t{2}, 120});
+    CHECK(placed.view->cursor == local_position_t{measure_id_t{2}, 0}); // a pointer edit keeps the cursor
     CHECK(placed.view->document_revision == 2);
     REQUIRE(note_count(history) == 1);
     const auto& note = history.document.charts.front().measures.back().notes.front();
@@ -3473,7 +3474,7 @@ TEST_CASE("two-step hold placement previews, commits across measures, and cancel
     CHECK(committed.document_changed);
     REQUIRE(committed.view.has_value());
     CHECK_FALSE((committed.view->hold() != nullptr));
-    CHECK(committed.view->cursor == local_position_t{measure_id_t{2}, 240});
+    CHECK(committed.view->cursor == local_position_t{measure_id_t{1}, 840}); // a pointer hold keeps the cursor
     REQUIRE(note_count(history) == 1);
     const auto& hold = history.document.charts.front().measures.front().notes.front();
     CHECK(hold.kind == note_kind_t::hold);
@@ -4699,7 +4700,7 @@ struct bar_line_move_fixture_t {
         CHECK(absolute_row(history, 101) == 480);
         const auto index = measure_index_t::from(history.document.charts.front()).value();
         CHECK(index.entries[1].absolute_begin_row == 1200);
-        CHECK(state.cursor == local_position_t{measure_id_t{2}, 0});
+        CHECK(state.cursor == local_position_t{measure_id_t{1}, 840}); // a pointer drag keeps the cursor
         CHECK(history.undo.size() == 1);
         CHECK(validate_document(history.document).empty());
     }
@@ -5026,7 +5027,7 @@ TEST_CASE("hold completion restores its lane across layout transitions",
     REQUIRE(committed);
     REQUIRE(committed.view.has_value());
     CHECK(committed.view->active_lane == lane_id_t{1});
-    CHECK(committed.view->cursor == local_position_t{measure_id_t{2}, 240});
+    CHECK(committed.view->cursor == local_position_t{measure_id_t{1}, 840}); // a pointer hold keeps the cursor
     CHECK(note_count(history) == 1);
 }
 
@@ -8275,7 +8276,6 @@ TEST_CASE("lane-key same sound toggles to BGM and different sound replaces atomi
     check_lane_sound(find_note(history, original)->sound == resource_id_t{7});
     check_lane_sound(history.document.charts.front().measures.front().bgm_events.empty());
 }
-
 
 namespace {
 void require_specialstyle_pick(bool condition) { REQUIRE(condition); }

@@ -217,6 +217,22 @@ struct worm_ui_nuklear_lane_hold_t {
     std::uint64_t lane_id{};
 };
 
+// Keys the lane handler turned into lane input this frame. Only those presses are kept from
+// command shortcuts: a lane key Compose ignored (idle Select, a modal open) stays a shortcut.
+struct worm_ui_nuklear_lane_key_presses_t {
+    std::array<std::uint32_t, 16> scancodes{};
+    std::size_t count{};
+    void record(std::uint32_t scancode) {
+        if (count < scancodes.size()) scancodes[count++] = scancode;
+    }
+    [[nodiscard]] auto contains(std::uint32_t scancode) const -> bool {
+        for (std::size_t index = 0; index < count; ++index)
+            if (scancodes[index] == scancode) return true;
+        return false;
+    }
+    void clear() { count = 0; }
+};
+
 enum class worm_ui_nuklear_compose_resource_filter_t : std::uint8_t {
     sample,
     bgm,
@@ -605,6 +621,7 @@ struct worm_ui_nuklear_compose_state_t {
     struct keyboard_navigation_t {
         std::array<worm_ui_nuklear_lane_hold_t, 64> lane_holds{};
         std::size_t lane_hold_count{};
+        worm_ui_nuklear_lane_key_presses_t lane_key_presses{};
         worm_ui_nuklear_tab_navigation_t tab_navigation{};
         // Keep cancellation pending after key release until ownership changes notify the
         // dispatcher.

@@ -249,3 +249,15 @@ TEST_CASE("Lane-key dialog captures a key that Compose already uses as a lane ke
     check_lane_keys(fixture.selected_usage() == SDL_SCANCODE_W);
     check_lane_keys(!fixture.runtime.view().capturing);
 }
+
+TEST_CASE("A lane key Compose ignores in idle Select still reaches its command",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    // Select tool, nothing selected, Note Paint off: the lane handler takes no action.
+    harness.view().compose.lane_key_bindings = {{.scancode = SDL_SCANCODE_L, .lane_id = {1}}};
+    (void)harness.frame();
+    const auto shifted = key_frame(harness, SDL_SCANCODE_L, SDLK_L, true, SDL_KMOD_SHIFT);
+    check_lane_keys(shifted.get().input.compose_inputs.empty());
+    check_lane_keys(shifted.get().input.shortcuts.events.size() == 1);
+}

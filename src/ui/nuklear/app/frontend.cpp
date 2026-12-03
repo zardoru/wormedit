@@ -576,27 +576,21 @@ static bool nuklear_text_entry_active(void) {
     return wormedit::ui::chrome::has_active_text_edit(g_context);
 }
 
-// A bare or Shift-modified press of a lane key belongs to the lane, not to a command shortcut.
-static auto is_lane_key_press(const wormedit::ui::compose_view_t* lane_keys,
-                              const wormedit::ui::shortcut_event_t& event) -> bool {
-    return lane_keys && (event.modifiers & ~WORM_UI_SHORTCUT_MODIFIER_SHIFT) == 0 &&
-           lane_keys->is_lane_key(static_cast<uint32_t>(event.hid_usage));
-}
-
-// Lane keys act only while Compose takes keyboard input: not under a modal such as the Lane Keys
-// dialog (which captures those very keys), in Timing focus, or while painting sounds.
-static auto active_lane_keys(const wormedit::ui::workspace_view_t& view, bool compose_tab_active)
-    -> const wormedit::ui::compose_view_t* {
-    const auto& compose = view.compose;
-    return compose_tab_active && !project_modal_active(view) && !compose.timing_focus &&
-                   !compose.resource_paint_mode_active
-               ? &compose : nullptr;
+// A bare or Shift-modified press that Compose took as lane input this frame belongs to the lane,
+// not to a command shortcut on the same key. Reading the log also clears it for the next frame.
+static void drop_lane_key_presses(std::vector<wormedit::ui::shortcut_event_t>& events) {
+    auto& presses = worm_ui_nuklear_compose_state().keyboard_navigation.lane_key_presses;
+    std::erase_if(events, [&](const auto& event) {
+        return (event.modifiers & ~WORM_UI_SHORTCUT_MODIFIER_SHIFT) == 0 &&
+               presses.contains(static_cast<uint32_t>(event.hid_usage));
+    });
+    presses.clear();
 }
 
 static void expose_shortcut_input(wormedit::ui::workspace_action_t* action, bool compose_lane_focused = false,
-                                  uint64_t focused_lane_id = 0,
-                                  const wormedit::ui::compose_view_t* lane_keys = nullptr) {
+                                  uint64_t focused_lane_id = 0) {
     if (!action) {
+        worm_ui_nuklear_compose_state().keyboard_navigation.lane_key_presses.clear();
         return;
     }
     action->input.shortcuts.events.resize((g_help_dialog != HelpDialog::none) || g_new_project_wizard.open || !g_bms_encoding_path_seen.empty() || worm_ui_nuklear_setup_popup_owns_input() || metadata_timing_links_own_input()
@@ -604,8 +598,7 @@ static void expose_shortcut_input(wormedit::ui::workspace_action_t* action, bool
     for (size_t index = 0; index < action->input.shortcuts.events.size(); ++index) {
         action->input.shortcuts.events[index] = g_shortcut_events[index];
     }
-    std::erase_if(action->input.shortcuts.events,
-                  [&](const auto& event) { return is_lane_key_press(lane_keys, event); });
+    drop_lane_key_presses(action->input.shortcuts.events);
     action->input.shortcuts.overflowed = g_shortcut_events_overflowed;
     action->input.shortcuts.window_focused = g_window_focused;
     action->input.shortcuts.notification_history_focused = notification_history_focused();
@@ -4383,8 +4376,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     if (compose_tab_active) consume_compose_text_hotkeys(action);
     else g_compose_text_hotkey_count = 0;
     expose_shortcut_input(&action, compose_lane_focused,
-                          compose_lane_focused ? view->compose.cursor->lane_id.value : 0,
-                          active_lane_keys(*view, compose_tab_active));
+                          compose_lane_focused ? view->compose.cursor->lane_id.value : 0);
     if (view->active_tab == WORM_UI_WORKSPACE_TAB_SETUP && !context_invocation_blocked() &&
         !command_menu_owns_input() && !worm_ui_nuklear_setup_popup_owns_input())
         std::erase_if(action.input.shortcuts.events, [&](const auto& key) {

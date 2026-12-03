@@ -1592,11 +1592,6 @@ struct compose_view_t {
     std::vector<wormedit::ui::compose_lane_key_binding_t> lane_key_bindings;
     // Lane keys own their physical keys in Compose: a command bound to the same key must not
     // swallow the press (osu! hitsound W/E/R against DP7's left-hand lanes, for example).
-    [[nodiscard]] auto is_lane_key(uint32_t scancode) const -> bool {
-        for (const auto& binding : lane_key_bindings)
-            if (binding.scancode == scancode && binding.lane_id.value != 0) return true;
-        return false;
-    }
     bool lane_keys_unbound{};
     bms_program_view_t bms_program;
     bool branch_outline_available{};

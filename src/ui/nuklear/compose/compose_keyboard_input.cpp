@@ -286,6 +286,7 @@ static void process_compose_lane_key(const auto& key_event, const wormedit::ui::
         if (binding.scancode != key_event.scancode || binding.lane_id.value == 0) continue;
         append_compose_input(action, WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS, 0.0, 0.0,
                              binding.lane_id.value, (key_event.modifiers & SDL_KMOD_SHIFT) != 0);
+        state.keyboard_navigation.lane_key_presses.record(key_event.scancode);
         if (!state.input_queue.action_overflowed && action->input.compose_inputs.size() > 0)
             action->input.compose_inputs[action->input.compose_inputs.size() - 1].resource_id.value =
                 view->selected_note_count != 0

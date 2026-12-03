@@ -1369,22 +1369,37 @@ void retain_branch_resource(const resource_entry_t& resource, std::string_view n
         edits.emplace(resource.provenance.source_order, resource.name);
 }
 
+// Slot bookkeeping for one export: identifiers already declared, the identifiers that declared
+// resources carry from their source (kept free for them), and the next free slot to try.
+struct resource_id_allocator_t {
+    std::map<std::string, std::size_t> next_ids{{"WAV", 1}, {"BMP", 1}};
+    std::map<std::string, std::set<std::string>> assigned_ids;
+    std::map<std::string, std::set<std::string>> reserved_ids;
+
+    [[nodiscard]] auto is_free(const std::string& name_space, const std::string& identifier,
+                               const branch_tree_analysis_t& tree) const -> bool {
+        const auto taken = [&](const auto& ids) {
+            const auto found = ids.find(name_space);
+            return found != ids.end() && found->second.contains(identifier);
+        };
+        return !taken(assigned_ids) && !taken(reserved_ids) &&
+               !tree.branch_resource_ids.contains({name_space, identifier});
+    }
+};
+
 auto allocate_resource_identifier(const resource_entry_t& resource, std::string_view name_space,
                                   const branch_tree_analysis_t& tree,
-                                  std::map<std::string, std::size_t>& next_ids,
-                                  std::map<std::string, std::set<std::string>>& assigned_ids,
+                                  resource_id_allocator_t& allocator,
                                   std::vector<bms_write_diagnostic_t>& diagnostics)
     -> std::string {
+    const std::string space(name_space);
     auto identifier = bms_identity(resource, name_space);
-    if (identifier && !assigned_ids[std::string(name_space)].contains(*identifier) &&
-        !tree.branch_resource_ids.contains({std::string(name_space), *identifier}))
+    if (identifier && !allocator.assigned_ids[space].contains(*identifier) &&
+        !tree.branch_resource_ids.contains({space, *identifier}))
         return *identifier;
     const bool had_identifier = identifier.has_value();
-    auto& next = next_ids[std::string(name_space)];
-    while (next < bms_slot_count &&
-           (assigned_ids[std::string(name_space)].contains(base36_id(next)) ||
-            tree.branch_resource_ids.contains({std::string(name_space), base36_id(next)})))
-        ++next;
+    auto& next = allocator.next_ids[space];
+    while (next < bms_slot_count && !allocator.is_free(space, base36_id(next), tree)) ++next;
     if (next >= bms_slot_count)
         fail(bms_write_diagnostic_code_t::resource_limit,
              "BMS resource namespace exceeds 1295 nonzero two-digit identifiers", "$.resources");
@@ -1410,26 +1425,47 @@ auto declared_resource_filter(const song_document_t& song, const chart_document_
     return used;
 }
 
+auto is_declared_resource(const resource_entry_t& resource,
+                          const std::optional<resource_reference_counts_t>& used,
+                          const branch_tree_analysis_t& tree) -> bool {
+    return !used || is_branch_source(tree, resource.provenance) || used->contains(resource.id.value);
+}
+
+// Identifiers that declared resources bring from their source stay theirs, so a resource
+// without one never takes a slot that a later one in the catalog needs to keep.
+auto reserve_source_identifiers(const song_document_t& song,
+                                const std::optional<resource_reference_counts_t>& used,
+                                const branch_tree_analysis_t& tree)
+    -> std::map<std::string, std::set<std::string>> {
+    std::map<std::string, std::set<std::string>> reserved;
+    for (const auto& resource : song.resources) {
+        if (!is_declared_resource(resource, used, tree)) continue;
+        const auto [name_space, is_audio] = resource_namespace(song, resource);
+        if (const auto identifier = bms_identity(resource, name_space))
+            reserved[name_space].insert(*identifier);
+    }
+    return reserved;
+}
+
 auto export_resources(const song_document_t& song, const chart_document_t& chart,
                       const branch_tree_analysis_t& tree,
                       std::vector<bms_write_diagnostic_t>& diagnostics) -> resource_export_state_t {
     resource_export_state_t state;
-    std::map<std::string, std::size_t> next_ids{{"WAV", 1}, {"BMP", 1}};
-    std::map<std::string, std::set<std::string>> assigned_ids;
     const auto used = declared_resource_filter(song, chart, tree);
+    resource_id_allocator_t allocator{.reserved_ids = reserve_source_identifiers(song, used, tree)};
     state.declarations.reserve(song.resources.size());
     for (const auto& resource : song.resources) {
+        if (!is_declared_resource(resource, used, tree)) continue;
         const bool branch_scoped = is_branch_source(tree, resource.provenance);
-        if (used && !branch_scoped && !used->contains(resource.id.value)) continue;
         const auto [name_space, is_audio] = resource_namespace(song, resource);
         auto identifier = bms_identity(resource, name_space);
         if (branch_scoped)
-            retain_branch_resource(resource, name_space, identifier, tree, assigned_ids,
+            retain_branch_resource(resource, name_space, identifier, tree, allocator.assigned_ids,
                                   state.branch_resource_edits);
         else
-            identifier = allocate_resource_identifier(resource, name_space, tree, next_ids,
-                                                       assigned_ids, diagnostics);
-        assigned_ids[name_space].insert(*identifier);
+            identifier = allocate_resource_identifier(resource, name_space, tree, allocator,
+                                                       diagnostics);
+        allocator.assigned_ids[name_space].insert(*identifier);
         if (is_audio) state.audio_ids.emplace(resource.id.value, *identifier);
         else state.visual_ids.emplace(resource.id.value, *identifier);
         if (branch_scoped) state.branch_resource_ids.insert(resource.id.value);

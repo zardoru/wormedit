@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -41,6 +42,23 @@ auto shared_song() -> std::optional<wormedit::song_document_t> {
     return song;
 }
 
+// The shared song with the snare made unnumbered and moved ahead of the imported kick, plus a
+// renumbered copy of the first chart, which is written fresh instead of from its source.
+auto unnumbered_snare_first() -> std::optional<wormedit::song_document_t> {
+    auto song = shared_song();
+    if (!song) return std::nullopt;
+    auto& resources = song->resources;
+    const auto snare = std::ranges::find(resources, std::string{"snare.wav"},
+                                         &wormedit::resource_entry_t::name);
+    if (snare == resources.end()) return std::nullopt;
+    snare->target_identities.clear();
+    std::rotate(resources.begin(), snare, std::next(snare));
+    auto copy = song->charts.front();
+    copy.id = wormedit::chart_id_t{copy.id.value + 2000};
+    song->charts.push_back(std::move(copy));
+    return song;
+}
+
 auto written(const wormedit::song_document_t& song, wormedit::chart_id_t chart) -> std::string {
     auto result = wormedit::write_bms(song, {.chart = chart});
     return result.value ? std::move(*result.value) : std::string{};
@@ -59,4 +77,16 @@ TEST_CASE("each chart of a shared song declares only the sounds it plays",
     CHECK(second_file.find("snare.wav") == std::string::npos);
     // Imported slot numbers stay stable across the charts that keep them.
     CHECK(second_file.find("#WAV01 kick.wav") != std::string::npos);
+}
+
+TEST_CASE("an unnumbered sound never takes the slot an imported sound keeps",
+          "[unit][format][bms][writer]") {
+    const auto song = unnumbered_snare_first();
+    REQUIRE(song);
+    const auto both = written(*song, song->charts.back().id);
+    const auto kick_only = written(*song, song->charts.at(1).id);
+    CHECK(both.find("#WAV01 kick.wav") != std::string::npos);
+    CHECK(both.find("#WAV02 snare.wav") != std::string::npos);
+    CHECK(kick_only.find("#WAV01 kick.wav") != std::string::npos);
+    CHECK(count_lines(kick_only, "#WAV") == 1);
 }

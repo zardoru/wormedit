@@ -247,6 +247,7 @@ add_executable(wormedit_core_tests
     formats/bms_program_import_tests.cpp
     formats/bms_clipboard_tests.cpp
     formats/bms_writer_tests.cpp
+    formats/bms_writer_resource_tests.cpp
     formats/bms_program_writer_tests.cpp
     formats/bms_program_migration_tests.cpp
     formats/bmson_tests.cpp

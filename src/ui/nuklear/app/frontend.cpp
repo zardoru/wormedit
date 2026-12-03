@@ -583,10 +583,14 @@ static auto is_lane_key_press(const wormedit::ui::compose_view_t* lane_keys,
            lane_keys->is_lane_key(static_cast<uint32_t>(event.hid_usage));
 }
 
-// Lane keys act in ordinary Compose, not in Timing focus or while painting sounds.
-static auto active_lane_keys(const wormedit::ui::compose_view_t& compose, bool compose_tab_active)
+// Lane keys act only while Compose takes keyboard input: not under a modal such as the Lane Keys
+// dialog (which captures those very keys), in Timing focus, or while painting sounds.
+static auto active_lane_keys(const wormedit::ui::workspace_view_t& view, bool compose_tab_active)
     -> const wormedit::ui::compose_view_t* {
-    return compose_tab_active && !compose.timing_focus && !compose.resource_paint_mode_active ? &compose : nullptr;
+    const auto& compose = view.compose;
+    return compose_tab_active && !project_modal_active(view) && !compose.timing_focus &&
+                   !compose.resource_paint_mode_active
+               ? &compose : nullptr;
 }
 
 static void expose_shortcut_input(wormedit::ui::workspace_action_t* action, bool compose_lane_focused = false,
@@ -4380,7 +4384,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     else g_compose_text_hotkey_count = 0;
     expose_shortcut_input(&action, compose_lane_focused,
                           compose_lane_focused ? view->compose.cursor->lane_id.value : 0,
-                          active_lane_keys(view->compose, compose_tab_active));
+                          active_lane_keys(*view, compose_tab_active));
     if (view->active_tab == WORM_UI_WORKSPACE_TAB_SETUP && !context_invocation_blocked() &&
         !command_menu_owns_input() && !worm_ui_nuklear_setup_popup_owns_input())
         std::erase_if(action.input.shortcuts.events, [&](const auto& key) {

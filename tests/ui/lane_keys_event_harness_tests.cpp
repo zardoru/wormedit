@@ -236,3 +236,16 @@ TEST_CASE("A lane key press reaches its lane instead of a command bound to the s
     const auto alt = key_frame(harness, SDL_SCANCODE_W, SDLK_W, true, SDL_KMOD_ALT);
     check_lane_keys(alt.get().input.shortcuts.events.size() == 1);
 }
+
+TEST_CASE("Lane-key dialog captures a key that Compose already uses as a lane key",
+          "[frontend-state][event-harness][lane-keys]") {
+    lane_keys_fixture_t fixture{1280, 900, true};
+    fixture.harness.view().compose.lane_key_bindings = {{.scancode = SDL_SCANCODE_W, .lane_id = {1}}};
+    fixture.harness.view().compose.note_paint_mode_active = true;
+    (void)fixture.harness.frame();
+    fixture.select_lane();
+    check_lane_keys(fixture.runtime.view().capturing);
+    fixture.key(SDLK_W, SDL_SCANCODE_W);
+    check_lane_keys(fixture.selected_usage() == SDL_SCANCODE_W);
+    check_lane_keys(!fixture.runtime.view().capturing);
+}

@@ -3,6 +3,7 @@
 #include <wormedit/core/lane_profiles.h>
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
+#include <span>
 #include <source_location>
 
 using namespace wormedit;
@@ -203,4 +204,35 @@ TEST_CASE("DP7 dialog offers the real interleaved preset and applies Wormedit ke
     fixture.dispatch(fixture.click("Apply"));
     check_lane_keys(!fixture.runtime.view().visible);
     check_lane_keys(fixture.program.preferences.lane_keys.layouts.size() == 1);
+}
+
+namespace {
+auto key_frame(nuklear_event_harness_t& harness, SDL_Scancode scancode, SDL_Keycode keycode, bool down,
+               SDL_Keymod modifiers = SDL_KMOD_NONE) -> workspace_action_snapshot_t {
+    SDL_Event key{};
+    key.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    key.key.key = keycode;
+    key.key.scancode = scancode;
+    key.key.down = down;
+    return harness.frame(std::span{&key, 1}, modifiers);
+}
+} // namespace
+
+TEST_CASE("A lane key press reaches its lane instead of a command bound to the same key",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    // DP7's left-hand lanes sit on Q/W/E/R, where osu! hitsound shortcuts also live.
+    harness.view().compose.lane_key_bindings = {{.scancode = SDL_SCANCODE_W, .lane_id = {1}}};
+    harness.view().compose.note_paint_mode_active = true;
+    (void)harness.frame();
+    const auto bare = key_frame(harness, SDL_SCANCODE_W, SDLK_W, true);
+    check_lane_keys(bare.get().input.shortcuts.events.empty());
+    check_lane_keys(std::ranges::any_of(bare.get().input.compose_inputs, [](const auto& input) {
+        return input.kind == WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS;
+    }));
+    (void)key_frame(harness, SDL_SCANCODE_W, SDLK_W, false);
+    // Alt is never a lane modifier, so Alt+W still reaches the command registry.
+    const auto alt = key_frame(harness, SDL_SCANCODE_W, SDLK_W, true, SDL_KMOD_ALT);
+    check_lane_keys(alt.get().input.shortcuts.events.size() == 1);
 }

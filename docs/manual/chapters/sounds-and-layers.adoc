@@ -120,6 +120,8 @@ by default; give it a key in *Options → Input & shortcuts* if you use it often
 The default shortcuts are kbd:[W]/kbd:[E]/kbd:[R] for additions,
 kbd:[Shift+Q]/kbd:[Shift+W]/kbd:[Shift+E]/kbd:[Shift+R] for the normal set and the same letters
 with kbd:[Alt] for the addition set. They are remappable in *Options → Input & shortcuts*.
+Lane keys come first: in layouts whose lanes use these letters, such as BMS DP7, kbd:[W] places a
+note in its lane and the hitsound shortcut does nothing. The kbd:[Alt] shortcuts still work.
 
 Playback prefers map samples, then the folder set under *Options → Playback & audio → osu!
 hitsound skin folder*, then Wormedit's bundled samples. Auto sets, index zero and volume zero

@@ -575,7 +575,8 @@ auto place_virtual_bms_tap(editor_edit_context_t& context,
     const local_position_t position{chart->measures[resolved.measure].id,
                                     resolved.row - resolved.measure_begin_row};
     auto prepared = stage_editor_tap_placement(
-        scratch, staged, place_tap_action_t{position, action.sample, action.source_geometry});
+        scratch, staged, place_tap_action_t{.position = position, .sound = action.sample,
+                                         .source_geometry = action.source_geometry, .lane = action.lane});
     if (!prepared.value || !prepared.ok())
         return {.diagnostics = std::move(prepared.diagnostics)};
     if (staged.hold()) {

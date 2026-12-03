@@ -486,7 +486,7 @@ auto chart_minimap_clock(compose_scene_cache_t& cache, const audio::aligned_wave
     if (!end_frame || *end_frame.frame == 0 ||
         *end_frame.frame >= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
         return std::nullopt;
-    minimap_clock_t clock{*end_frame.frame + 1, rate};
+    minimap_clock_t clock{.total_frames = *end_frame.frame + 1, .sample_rate = rate};
     if (request.cut_axis) {
         clock.cuts = cache.waveform.bgm_bar.chart_timeline_cuts.get_or_build(request.cut_axis, [&] {
             auto cuts = export_cut_frame_timeline_t::from(request.cut_axis->timeline(), rate);

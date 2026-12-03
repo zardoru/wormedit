@@ -243,6 +243,7 @@ add_executable(wormedit_core_tests
     core/visual_layout_tests.cpp
     core/bmson_layer_defaults_tests.cpp
     core/workspace_tests.cpp
+    core/sv_recipe_sampling_tests.cpp
     formats/bms_tests.cpp
     formats/bms_program_import_tests.cpp
     formats/bms_clipboard_tests.cpp

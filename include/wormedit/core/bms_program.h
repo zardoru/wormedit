@@ -344,6 +344,10 @@ struct bms_program_projection_limits_t {
     std::size_t maximum_active_items{1'000'000};
     std::size_t maximum_diagnostics{256};
     std::uint64_t maximum_resolution{1'000'000'000};
+    // When no exact grid fits maximum_resolution, the grid that did fit is
+    // scaled by a whole factor toward this many divisions and the remaining
+    // positions snap to their nearest row.
+    std::uint64_t snapped_resolution_floor{1'000'000};
     auto operator==(const bms_program_projection_limits_t&) const -> bool = default;
 };
 struct bms_program_owner_t {

@@ -12,13 +12,12 @@ auto row_position(bms_program_position_t position, const chart_document_t& chart
     const auto* measure = chart.find_measure(position.measure);
     if (!measure || !position.fraction.denominator) return std::nullopt;
     const auto capacity = measure_capacity_t::from(chart.divisions_per_standard_measure, measure->definition);
-    const auto fraction = reduce_fraction(position.fraction);
     const bool is_end = allows_end && position.measure == chart.measures.back().id;
-    if (!capacity || fraction.numerator > fraction.denominator ||
-        (fraction.numerator == fraction.denominator && !is_end) ||
-        capacity->row_capacity % fraction.denominator) return std::nullopt;
-    return local_position_t{.measure = position.measure,
-        .row = capacity->row_capacity / fraction.denominator * fraction.numerator};
+    // A projection whose exact grid would exceed its limit snaps the rest to
+    // the nearest row; it reports that loss once, so this stays a plain query.
+    const auto fit = capacity ? capacity->nearest_row(position.fraction, is_end) : std::nullopt;
+    if (!fit) return std::nullopt;
+    return local_position_t{.measure = position.measure, .row = fit->row};
 }
 auto clear_resolved_reference(bms_native_event_t& event,
     const bms_native_resource_reference_t& reference) -> bool {

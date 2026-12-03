@@ -182,6 +182,16 @@ struct existing_event_normalizer_t {
         }
         return bms_native_content_t::from(event, geometry, std::move(reference));
     }
+    // A row that did not move keeps its authored fraction, so an edit to a
+    // snapped object's other fields does not round its position.
+    auto kept_position(bms_program_position_t authored, local_position_t previous, local_position_t after) const
+        -> std::optional<bms_program_position_t> {
+        const auto* was = original.find_measure(previous.measure);
+        const auto* now = geometry.find_measure(after.measure);
+        if (previous == after && was && now && was->definition == now->definition &&
+            original.divisions_per_standard_measure == geometry.divisions_per_standard_measure) return authored;
+        return bms_program_position_t::from(after, geometry);
+    }
     auto fallback(const bms_content_value_t& before, const bms_native_event_t& after,
         const std::optional<bms_native_event_t>& previous) const -> std::optional<bms_content_value_t> {
         auto reference = bms_content_item_t{.value = before}.resource_identifier();
@@ -193,7 +203,9 @@ struct existing_event_normalizer_t {
     auto note(const bms_note_content_t& before, const note_t& after,
         const bms_native_event_t& previous) const -> std::optional<bms_content_value_t> {
         if (after.end || after.sound_channel_event) return fallback(before, after, previous);
-        const auto position = bms_program_position_t::from(after.position, geometry);
+        const auto* old = std::get_if<note_t>(&previous);
+        const auto position = old ? kept_position(before.position, old->position, after.position)
+                                  : bms_program_position_t::from(after.position, geometry);
         if (!position) return std::nullopt;
         auto value = before;
         value.position = *position;
@@ -226,7 +238,9 @@ struct existing_event_normalizer_t {
     }
     auto bga(const bms_bga_content_t& before, const bga_event_t& after,
         const bms_native_event_t& previous) const -> std::optional<bms_content_value_t> {
-        const auto position = bms_program_position_t::from(after.position, geometry);
+        const auto* old = std::get_if<bga_event_t>(&previous);
+        const auto position = old ? kept_position(before.position, old->position, after.position)
+                                  : bms_program_position_t::from(after.position, geometry);
         if (!position) return std::nullopt;
         auto value = before;
         value.position = *position;

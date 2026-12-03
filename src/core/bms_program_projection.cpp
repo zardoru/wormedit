@@ -2,6 +2,10 @@
 #include "checked_math.h"
 #include "bms_native_content_internal.h"
 #include <wormedit/core/rational.h>
+#include <wormedit/core/timing.h>
+
+#include <cmath>
+#include <cstdio>
 
 #include <map>
 #include <set>
@@ -47,6 +51,9 @@ struct projection_builder_t {
     std::map<object_id_t, object_id_t> authoring_pairs;
     bool warned_authoring_endpoint{};
     std::set<std::pair<branch_id_t, std::optional<branch_id_t>>> skip_points;
+    struct snap_t { local_position_t at; double offset_rows{}; };
+    std::vector<snap_t> snaps;
+    std::set<object_id_t> snapped_items;
 
     auto chart() -> chart_document_t& { return song.charts.front(); }
     void diagnose(failure_code_t code, std::string message, branch_id_t node = {},
@@ -77,7 +84,11 @@ struct projection_builder_t {
     void declaration(contribution_t entry, const bms_metadata_declaration_t& value);
     template<class T> void declaration(contribution_t, const T&) {}
     auto build_geometry() -> bool;
-    auto promote(rational_t length, rational_t fraction) -> bool;
+    auto promote(std::uint64_t denominator) -> bool;
+    auto collect_denominators(std::set<std::uint64_t>& wanted, bool& is_unbounded) -> bool;
+    void widen_snapped_grid();
+    void record_snaps();
+    void report_snaps();
     auto position(bms_program_position_t value) -> std::optional<local_position_t>;
     auto is_lane(lane_id_t lane, contribution_t entry) -> bool;
     auto sound(const std::string& identifier, contribution_t entry) -> std::optional<resource_id_t>;
@@ -450,15 +461,17 @@ void projection_builder_t::collect_declarations() {
 
 // R * length * fraction must be integral. Cancel across both numerators
 // before multiplying denominators; use the existing checked arithmetic owner.
-auto projection_builder_t::promote(rational_t length, rational_t fraction) -> bool {
-    if (!length.denominator || !fraction.denominator) return false;
+auto required_denominator(rational_t length, rational_t fraction) -> std::optional<std::uint64_t> {
+    if (!length.denominator || !fraction.denominator) return std::nullopt;
     auto a = reduce_fraction(length), b = reduce_fraction(fraction);
     const auto cross_a = std::gcd(a.numerator, b.denominator);
     a.numerator /= cross_a; b.denominator /= cross_a;
     const auto cross_b = std::gcd(b.numerator, a.denominator);
     b.numerator /= cross_b; a.denominator /= cross_b;
-    const auto denominator = checked_math::checked_multiply(a.denominator, b.denominator);
-    const auto resolution = denominator ? checked_math::checked_lcm(chart().divisions_per_standard_measure, *denominator) : std::nullopt;
+    return checked_math::checked_multiply(a.denominator, b.denominator);
+}
+auto projection_builder_t::promote(std::uint64_t denominator) -> bool {
+    const auto resolution = checked_math::checked_lcm(chart().divisions_per_standard_measure, denominator);
     if (!resolution || *resolution > limits.maximum_resolution) return false;
     chart().divisions_per_standard_measure = *resolution;
     return true;
@@ -480,48 +493,128 @@ auto content_positions(const bms_content_item_t& item) -> std::vector<content_po
     }, item.value);
 }
 
+auto projection_builder_t::collect_denominators(std::set<std::uint64_t>& wanted, bool& is_unbounded) -> bool {
+    for (const auto entry : active) {
+        for (const auto source : content_positions(*entry.item)) {
+            const auto at = source.position;
+            const auto found = measures.find(at.measure.value);
+            const bool is_end = source.allows_chart_end && at.measure == prepared.measures.back();
+            if (found == measures.end() || !at.fraction.denominator ||
+                at.fraction.numerator > at.fraction.denominator ||
+                (at.fraction.numerator == at.fraction.denominator && !is_end)) {
+                diagnose(failure_code_t::invalid_geometry, "Content position is outside a shared measure.", entry.owner.chart, entry.item->id);
+                return false;
+            }
+            const auto denominator = required_denominator(chart().measures[found->second].definition.length, at.fraction);
+            if (denominator) wanted.insert(*denominator);
+            else is_unbounded = true;
+        }
+    }
+    return true;
+}
+
+// Some positions cannot share an exact grid under the limit. Scale the grid
+// that did fit by a whole factor, so its positions stay exact while the rest
+// snap to a finer row, up to the snapped-resolution floor.
+void projection_builder_t::widen_snapped_grid() {
+    auto& resolution = chart().divisions_per_standard_measure;
+    const auto target = std::min(limits.snapped_resolution_floor, limits.maximum_resolution);
+    if (resolution >= target) return;
+    resolution *= std::max<std::uint64_t>(1, target / resolution);
+}
+
+// Empty BGM slots keep a line's structure but never become events.
+auto is_empty_bgm_slot(const bms_content_item_t& item) -> bool {
+    const auto* bgm = std::get_if<bms_bgm_content_t>(&item.value);
+    return bgm && !bgm->wav;
+}
+
+void projection_builder_t::record_snaps() {
+    for (const auto entry : active) {
+        if (is_empty_bgm_slot(*entry.item)) continue;
+        for (const auto source : content_positions(*entry.item)) {
+            const auto& measure = chart().measures[measures.at(source.position.measure.value)];
+            const auto capacity = measure_capacity_t::from(chart().divisions_per_standard_measure, measure.definition);
+            const bool is_end = source.allows_chart_end && source.position.measure == prepared.measures.back();
+            const auto fit = capacity ? capacity->nearest_row(source.position.fraction, is_end) : std::nullopt;
+            if (!fit || fit->is_exact) continue;
+            snaps.push_back({.at = {source.position.measure, fit->row}, .offset_rows = fit->offset_rows});
+            snapped_items.insert(entry.item->id);
+        }
+    }
+}
+
 auto projection_builder_t::build_geometry() -> bool {
     for (const auto& measure : chart().measures) {
-        if (!promote(measure.definition.length, {1, 1})) {
+        const auto denominator = required_denominator(measure.definition.length, {1, 1});
+        if (!denominator || !promote(*denominator)) {
             diagnose(failure_code_t::capacity_exceeded, "Measure grid exceeds the exact resolution limit.");
             return false;
         }
     }
-    for (const auto entry : active) {
-        for (const auto source : content_positions(*entry.item)) {
-        const auto at = source.position;
-        const auto found = measures.find(at.measure.value);
-        const bool is_end = source.allows_chart_end && at.measure == prepared.measures.back();
-        if (found == measures.end() || !at.fraction.denominator ||
-            at.fraction.numerator > at.fraction.denominator ||
-            (at.fraction.numerator == at.fraction.denominator && !is_end)) {
-            diagnose(failure_code_t::invalid_geometry, "Content position is outside a shared measure.", entry.owner.chart, entry.item->id);
-            return false;
-        }
-        if (!promote(chart().measures[found->second].definition.length, at.fraction)) {
-            diagnose(failure_code_t::capacity_exceeded, "Content grid exceeds the exact resolution limit.", entry.owner.chart, entry.item->id);
-            return false;
-        }
-    }
-        }
+    std::set<std::uint64_t> wanted;
+    bool is_snapped{};
+    if (!collect_denominators(wanted, is_snapped)) return false;
+    // Smallest denominators first, so ordinary musical grids stay exact when
+    // a few arbitrary subdivisions cannot share the grid.
+    for (const auto denominator : wanted)
+        if (!promote(denominator)) is_snapped = true;
+    if (is_snapped) widen_snapped_grid();
     for (const auto& measure : chart().measures) {
         if (!measure_capacity_t::from(chart().divisions_per_standard_measure, measure.definition)) {
             diagnose(failure_code_t::invalid_geometry, "Measure capacity cannot be represented exactly.");
             return false;
         }
     }
+    if (is_snapped) record_snaps();
     return true;
+}
+
+// Approximate timing error for each snapped position: the offset in rows
+// times the local seconds-per-row slope on the side the exact position lies.
+auto snap_error_seconds(const timing_index_t& timing, std::uint64_t row, double offset_rows) -> std::optional<double> {
+    if (offset_rows < 0 && row == 0) return std::nullopt;
+    const auto neighbour = offset_rows < 0 ? row - 1 : row + 1;
+    const auto here = timing.seconds_at_approx(row, chart_end_policy_t::extrapolate_tail);
+    const auto there = timing.seconds_at_approx(neighbour, chart_end_policy_t::extrapolate_tail);
+    if (!here || !there) return std::nullopt;
+    return std::abs(*there - *here) * std::abs(offset_rows);
+}
+
+void projection_builder_t::report_snaps() {
+    if (snaps.empty()) return;
+    std::optional<double> worst;
+    const auto timing = timing_index_t::from(chart(), {.allow_bounded_clock = true});
+    const auto index = measure_index_t::from(chart());
+    if (timing.value && index) {
+        for (const auto& snap : snaps) {
+            const auto row = index->row_of(snap.at, measure_chart_end_policy_t::allow);
+            const auto error = row ? snap_error_seconds(*timing.value, *row, snap.offset_rows) : std::nullopt;
+            if (error) worst = std::max(worst.value_or(0.0), *error);
+        }
+    }
+    auto message = std::to_string(snapped_items.size()) +
+        " objects use subdivisions that cannot share one exact grid; they snap to the nearest of " +
+        std::to_string(chart().divisions_per_standard_measure) + " rows per standard measure";
+    if (worst) {
+        char text[32];
+        std::snprintf(text, sizeof text, "%.6f", *worst * 1000.0);
+        message += " (largest timing change " + std::string(text) + " ms)";
+    }
+    message += ". Unedited objects keep their exact positions when saved.";
+    diagnose(failure_code_t::capacity_exceeded, std::move(message), {}, {}, diagnostic_severity_t::warning);
 }
 
 auto projection_builder_t::position(bms_program_position_t value) -> std::optional<local_position_t> {
     const auto found = measures.find(value.measure.value);
     if (found == measures.end()) return std::nullopt;
-    const auto capacity = measure_capacity_t::from(chart().divisions_per_standard_measure, chart().measures[found->second].definition);
-    if (!capacity) return std::nullopt;
-    // Geometry already proves exact representability; divide before multiplying.
-    const auto fraction = reduce_fraction(value.fraction);
-    if (capacity->row_capacity % fraction.denominator != 0) return std::nullopt;
-    return local_position_t{value.measure, capacity->row_capacity / fraction.denominator * fraction.numerator};
+    const auto& measure = chart().measures[found->second];
+    const auto capacity = measure_capacity_t::from(chart().divisions_per_standard_measure, measure.definition);
+    const bool is_end = value.measure == prepared.measures.back();
+    // Geometry proves validity; positions it could not fit exactly snap here.
+    const auto fit = capacity ? capacity->nearest_row(value.fraction, is_end) : std::nullopt;
+    if (!fit) return std::nullopt;
+    return local_position_t{value.measure, fit->row};
 }
 
 auto projection_builder_t::is_lane(lane_id_t lane, contribution_t entry) -> bool {
@@ -865,6 +958,7 @@ auto bms_program_projection_t::build(const bms_prepared_program_t& prepared,
         for (const auto entry : builder.active) std::visit([&](const auto& value) { builder.emit(entry, value); }, entry.item->value);
         builder.emit_bgm();
         builder.pair_holds();
+        builder.report_snaps();
         if (authoring_chart) builder.mark_authoring_context(*authoring_chart);
     }
     if (builder.failed) return {std::nullopt, std::move(builder.diagnostics)};

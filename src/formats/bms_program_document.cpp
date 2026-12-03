@@ -102,6 +102,11 @@ auto parse_bms_bytes(std::span<const std::byte> bytes, bms_parse_options_t optio
         import_error(result, "All scoped outcomes require a grid above the configured BMS import limit.");
         return result;
     }
+    // The opened view may snap positions no exact grid can hold; say so on open.
+    for (const auto& diagnostic : (*owner.value)->read_projection((*owner.value)->evaluation())->diagnostics)
+        if (diagnostic.code == failure_code_t::capacity_exceeded && !diagnostic.is_error())
+            result.diagnostics.push_back({.severity = diagnostic_severity_t::warning,
+                .code = bms_parse_diagnostic_code_t::invalid_measure, .message = diagnostic.message});
     const auto& program = (*owner.value)->prepared();
     const auto common = bms_program_projection_t::for_authoring(program, *program.program.target_chart(program.program.root()));
     song_document_t song{.id = witness.value.song->id,

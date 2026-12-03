@@ -1,6 +1,7 @@
 #include <wormedit/core/rational.h>
 #include "../core/text_util.h"
 #include "../core/checked_math.h"
+#include "../core/wide_math.h"
 #include <wormedit/core/measure.h>
 
 #include <charconv>
@@ -198,6 +199,34 @@ auto measure_capacity_t::from(
         return std::unexpected(measure_error_t::overflow);
     }
     return measure_capacity_t{.row_capacity = capacity};
+}
+
+auto measure_capacity_t::nearest_row(rational_t fraction, bool allows_end) const
+    -> std::optional<measure_row_fit_t> {
+    if (!fraction.denominator || !row_capacity) return std::nullopt;
+    const auto reduced = reduce_fraction_parts(fraction.numerator, fraction.denominator);
+    if (reduced.numerator > reduced.denominator ||
+        (reduced.numerator == reduced.denominator && !allows_end)) return std::nullopt;
+    const auto split = wide_math::divide(wide_math::multiply(row_capacity, reduced.numerator),
+                                         {0, reduced.denominator});
+    // quotient <= row_capacity because numerator <= denominator.
+    auto fit = measure_row_fit_t{.row = split.quotient.low};
+    const auto remainder = split.remainder.low;
+    if (remainder == 0) return fit;
+    fit.is_exact = false;
+    const auto denominator = static_cast<double>(reduced.denominator);
+    if (remainder >= reduced.denominator - remainder) {
+        ++fit.row;
+        fit.offset_rows = -static_cast<double>(reduced.denominator - remainder) / denominator;
+    } else {
+        fit.offset_rows = static_cast<double>(remainder) / denominator;
+    }
+    // Only an exact 1 may reach the end row; a rounded fraction stays inside.
+    if (fit.row == row_capacity) {
+        --fit.row;
+        fit.offset_rows += 1.0;
+    }
+    return fit;
 }
 
 auto measure_validation_t::from(result_t<measure_capacity_t, measure_error_t>&& outcome)

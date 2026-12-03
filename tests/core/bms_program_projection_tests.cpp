@@ -1,8 +1,10 @@
 #include <wormedit/formats/bms.h>
+#include <wormedit/formats/bms_writer.h>
 #include "formats/bms_program_import_internal.h"
 #include "../support/bms_program_fixture.h"
 #include <wormedit/core/rational.h>
 #include <wormedit/core/bms_program_edit.h>
+#include <algorithm>
 #include <future>
 #include <map>
 #include <unordered_set>
@@ -356,4 +358,50 @@ TEST_CASE("A replacement owner cannot reuse projection settings from its predece
     CHECK(original != updated);
     CHECK(original->value->song().charts.front().metadata.name == "Initial");
     CHECK(updated->value->song().charts.front().metadata.name == "Changed");
+}
+namespace {
+// 1/4 fits any grid; 6/7 needs a factor of 7 that the 2000-division limit cannot add to 960.
+auto snapped_projection() {
+    const auto input = prepared("#BPM 120\n#WAV01 x.wav\n#00011:00010000\n#00012:00000000000001\n");
+    return bms_program_projection_t::from(input, {}, {.maximum_resolution = 2000, .snapped_resolution_floor = 2000});
+}
+}
+TEST_CASE("Positions that cannot share an exact grid snap to the nearest row", "[bms-program-projection]") {
+    const auto result = snapped_projection();
+    REQUIRE(result.value);
+    const auto& chart = result.value->song().charts.front();
+    CHECK(chart.divisions_per_standard_measure == 1920);
+    std::vector<std::uint64_t> rows;
+    for (const auto& note : chart.measures.front().notes) rows.push_back(note.position.row);
+    std::ranges::sort(rows);
+    CHECK(rows == std::vector<std::uint64_t>{480, 1646});
+}
+TEST_CASE("Snapped positions produce one warning with their count and timing change", "[bms-program-projection]") {
+    const auto result = snapped_projection();
+    CHECK(result.ok());
+    REQUIRE(result.diagnostics.size() == 1);
+    const auto& warning = result.diagnostics.front();
+    CHECK((warning.severity == diagnostic_severity_t::warning && warning.code == failure_code_t::capacity_exceeded));
+    CHECK(warning.message.starts_with("1 objects"));
+    CHECK(warning.message.find(" ms)") != std::string::npos);
+}
+TEST_CASE("A BMS whose subdivisions exceed one exact grid opens and saves untouched lines exactly", "[bms-program-projection]") {
+    // 11733 and 8555 slots per measure: each is fine alone, but with 960 their
+    // least common multiple passes the one-billion-division limit.
+    const auto line = [](std::string_view header, std::size_t slots) {
+        std::string text{header};
+        for (std::size_t slot = 1; slot < slots; ++slot) text += "00";
+        return text + "01\n";
+    };
+    const auto wide = line("#00112:", 8555);
+    const auto source = "#BPM 185\n#WAV01 x.wav\n#00011:01010101\n" + line("#00111:", 11733) + wide;
+    const auto parsed = parse_bms_bytes(bytes(source), {.lane_profile_id = "bme-7k-outside-scratch"});
+    REQUIRE(parsed.value.song);
+    CHECK(parsed.ok());
+    CHECK(std::ranges::any_of(parsed.diagnostics, [](const auto& diagnostic) {
+        return diagnostic.severity == diagnostic_severity_t::warning && diagnostic.message.find("snap") != std::string::npos;
+    }));
+    const auto written = write_bms(*parsed.value.song);
+    REQUIRE(written.value);
+    CHECK(written.value->find(wide.substr(0, wide.size() - 1)) != std::string::npos);
 }

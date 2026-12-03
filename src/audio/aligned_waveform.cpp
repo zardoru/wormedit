@@ -28,13 +28,37 @@ auto frame_at(signed_rational_t seconds, std::uint32_t sample_rate, std::uint64_
     return std::min(*frame.frame, total_frames);
 }
 
+// The cut holding `frame`, if any. A seam's time can fall inside its cut when a stop meets it.
+auto cut_holding(const export_cut_frame_timeline_t& frames, long double frame) -> const export_cut_frame_interval_t* {
+    const auto cuts = frames.intervals();
+    const auto at = std::ranges::upper_bound(cuts, static_cast<std::uint64_t>(std::max(0.0L, frame)), {},
+                                             &export_cut_frame_interval_t::begin_frame);
+    if (at == cuts.begin() || static_cast<long double>(std::prev(at)->end_frame) <= frame) return nullptr;
+    return &*std::prev(at);
+}
+
+// A window's leading edge inside a cut starts where the cut ends, and its exclusive end inside one
+// ends where the cut begins: none of the removed audio beyond the window's kept audio is drawn.
+auto kept_window_begin(const export_cut_frame_timeline_t& frames, long double begin) -> long double {
+    const auto* cut = cut_holding(frames, begin);
+    return cut ? static_cast<long double>(cut->end_frame) : begin;
+}
+auto kept_window_end(const export_cut_frame_timeline_t& frames, long double end) -> long double {
+    // An end at a trailing seam lands on the cut's end, or a rounding frame past it; either way
+    // there is no kept audio after that cut's start.
+    const auto* cut = cut_holding(frames, std::max(0.0L, end - 2));
+    return cut ? std::min(end, static_cast<long double>(cut->begin_frame)) : end;
+}
+
+// `end` rounds the frame up; `end_after_stops` makes a whole-row end take a stop's departure
+// (uncut views) rather than its arrival (cut views, as their display rows do).
 auto frame_at_fractional_row(const waveform_t& waveform, const timing_index_t& timing,
-                             long double row, bool end) -> std::optional<long double> {
+                             long double row, bool end, bool end_after_stops = true) -> std::optional<long double> {
     const auto floor_row = static_cast<std::uint64_t>(std::floor(row));
     const auto fraction = row - floor_row;
     const auto before = timing.seconds_at(floor_row,
-        fraction == 0.0L && !end ? timing_boundary_side_t::before_delays
-                                : timing_boundary_side_t::after_stops);
+        fraction == 0.0L && (!end || !end_after_stops) ? timing_boundary_side_t::before_delays
+                                                       : timing_boundary_side_t::after_stops);
     if (!before || !before.seconds) return std::nullopt;
     auto seconds = to_long_double(*before.seconds);
     if (fraction != 0.0L) {
@@ -511,22 +535,49 @@ auto aligned_waveform_window(const waveform_t& waveform, const timing_index_t& t
     const auto rows_per_pixel = static_cast<long double>(timing.divisions_per_standard_measure) /
                                 request.pixels_per_standard_measure;
     const auto source = [&](long double row) { return request.cut_axis ? request.cut_axis->source_boundary_row(row) : row; };
-    const auto first = std::clamp(source(std::floor(request.viewport_scroll_pixels * rows_per_pixel)),
+    // Uncut views widen to whole rows. Cut views keep to the pixels the renderers draw (whole world
+    // pixels from the floored scroll) and project their edges as the display rows do; the frames
+    // then trim the cut audio past the window's kept audio.
+    const auto leading_pixel = request.cut_axis ? std::floor(request.viewport_scroll_pixels) : request.viewport_scroll_pixels;
+    const auto trailing_pixel = request.cut_axis ? leading_pixel + std::ceil(request.viewport_height_pixels)
+                                                 : request.viewport_scroll_pixels + request.viewport_height_pixels;
+    const auto leading_row = leading_pixel * rows_per_pixel;
+    const auto trailing_row = trailing_pixel * rows_per_pixel;
+    const auto first = std::clamp(request.cut_axis ? source(leading_row) : std::floor(leading_row),
                                  0.0L, static_cast<long double>(timing.total_rows));
-    const auto last = std::clamp(source(std::ceil((request.viewport_scroll_pixels + request.viewport_height_pixels) *
-                                rows_per_pixel)), 0.0L, static_cast<long double>(timing.total_rows));
+    const auto last = std::clamp(request.cut_axis ? source(trailing_row) : std::ceil(trailing_row),
+                                 0.0L, static_cast<long double>(timing.total_rows));
     if (first >= last) return std::nullopt;
-    const auto begin = frame_at_fractional_row(waveform, timing, first, false);
-    const auto end = frame_at_fractional_row(waveform, timing, last, true);
+    const auto frames = request.cut_axis
+        ? std::optional{export_cut_frame_timeline_t::from(request.cut_axis->timeline(), waveform.sample_rate)}
+        : std::nullopt;
+    if (frames && !frames->ok()) return std::nullopt;
+    auto begin = frame_at_fractional_row(waveform, timing, first, false);
+    auto end = frame_at_fractional_row(waveform, timing, last, true, !request.cut_axis);
+    if (begin && frames) begin = kept_window_begin(frames->value, *begin);
+    if (end && frames) end = kept_window_end(frames->value, *end);
     if (!begin || !end || *begin >= *end) return std::nullopt;
     const auto clipped_begin = static_cast<std::uint64_t>(std::clamp(*begin,
         0.0L, static_cast<long double>(waveform.total_frames)));
-    const auto clipped_end = static_cast<std::uint64_t>(std::clamp(*end,
-        0.0L, static_cast<long double>(waveform.total_frames)));
+    // Clipping to the recording can land the end inside a cut that runs past it; trim again.
+    auto bounded_end = std::clamp(*end, 0.0L, static_cast<long double>(waveform.total_frames));
+    if (frames) bounded_end = kept_window_end(frames->value, bounded_end);
+    const auto clipped_end = static_cast<std::uint64_t>(bounded_end);
     if (clipped_begin >= clipped_end) return std::nullopt;
-    const auto visible_pixels = (last - first) / rows_per_pixel;
-    return aligned_waveform_window_t{clipped_begin, clipped_end,
-        static_cast<double>((*end - *begin) / visible_pixels)};
+    const auto visible_pixels = request.cut_axis
+        ? (request.cut_axis->collapsed_row(last) - request.cut_axis->collapsed_row(first)) / rows_per_pixel
+        : (last - first) / rows_per_pixel;
+    if (!(visible_pixels > 0)) return std::nullopt;
+    if (!request.cut_axis)
+        return aligned_waveform_window_t{clipped_begin, clipped_end, static_cast<double>((*end - *begin) / visible_pixels)};
+    // Frames per pixel measures zoom, so it counts the song's time past the end of its audio too;
+    // frame cuts cover audio-time cuts inside stops, which hide no rows.
+    const auto low = std::max(0.0L, *begin);
+    const auto timeline_frames = frames->value.kept_frame_count(static_cast<std::uint64_t>(std::floor(low)),
+        static_cast<std::uint64_t>(std::ceil(std::max(low, *end))));
+    const auto kept_frames = static_cast<long double>(timeline_frames) + (low - *begin);
+    return aligned_waveform_window_t{clipped_begin, clipped_end, static_cast<double>(kept_frames / visible_pixels),
+        clipped_end - clipped_begin - frames->value.kept_frame_count(clipped_begin, clipped_end)};
 }
 
 

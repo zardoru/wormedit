@@ -284,6 +284,18 @@ auto waveform_analysis_t::cached_detail_window(const audio::waveform_key_t& key,
     return true;
 }
 
+namespace {
+// Sample points need PCM cached for the frames a detail pass decodes. A seam across a long cut can
+// outgrow the cache, and waiting for it would decode the same frames again every frame (each pass
+// evicting the blocks the check wants); such a view draws envelopes instead.
+auto can_cache_pcm(const audio::decoded_block_cache_t& blocks, std::uint64_t begin, std::uint64_t end) -> bool {
+    if (end <= begin) return false;
+    const auto read = static_cast<std::uint64_t>(audio::maximum_read_frames);
+    const auto count = (end - 1U) / read - begin / read + 1U;
+    return count * read <= blocks.limits().maximum_frames_per_asset;
+}
+} // namespace
+
 void waveform_analysis_t::service_compose_detail(std::optional<asset_id_t> asset,
     std::optional<audio::aligned_waveform_window_t> window, bool playing, double playback_rate) {
     if (playing_detail_ != playing) {
@@ -316,22 +328,27 @@ void waveform_analysis_t::service_compose_detail(std::optional<asset_id_t> asset
     if (!detail_style_.detail_level || detail_task_) return;
     const int direction = playback_rate < 0 ? -1 : 1;
     const auto retained = retained_detail_range();
-    const bool pcm_ready = !detail_style_.sample_points ||
-        cached_detail_window({binding->source, 32}, *window);
-    if (retained && pcm_ready && !retained->is_refill_needed(*window, direction)) return;
     auto range = audio::padded_aligned_waveform_range(*window, direction);
+    if (range) range->end_frame = std::min(range->end_frame, binding->output_frame_count);
+    const bool wants_pcm = detail_style_.sample_points && range &&
+        can_cache_pcm(decoded_blocks_, range->begin_frame, range->end_frame);
+    const bool pcm_ready = !wants_pcm || cached_detail_window({binding->source, 32}, *window);
+    if (retained && pcm_ready && !retained->is_refill_needed(*window, direction)) return;
     if (!range) return;
-    range->end_frame = std::min(range->end_frame, binding->output_frame_count);
     if (retained == range && retained->is_covering_window(*window) && pcm_ready) return;
     const audio::waveform_key_t requested{binding->source, 32, range->begin_frame, range->end_frame};
-    if (request_detail_worker(*asset, requested, detail_style_.sample_points)) detail_key_ = requested;
+    if (request_detail_worker(*asset, requested, wants_pcm)) detail_key_ = requested;
 }
 
 void waveform_analysis_t::service_idle_detail(
     std::optional<asset_id_t> asset, std::optional<audio::aligned_waveform_window_t> window) {
     const auto binding = asset ? sources_.binding(*asset) : std::nullopt;
+    // A view across export cuts analyzes the cut audio between its sides as well, up to what one
+    // playback detail pass holds.
+    constexpr auto maximum_idle_detail_span = audio::maximum_waveform_projection_columns * 32ULL;
     if (!binding || !window || window->frames_per_pixel >= 256.0 ||
-        window->end_frame - window->begin_frame > audio::maximum_waveform_projection_columns) {
+        window->kept_frame_count() > audio::maximum_waveform_projection_columns ||
+        window->end_frame - window->begin_frame > maximum_idle_detail_span) {
         detail_job_.cancel();
         detail_asset_.reset();
         detail_key_.reset();
@@ -350,13 +367,12 @@ void waveform_analysis_t::service_idle_detail(
         completed->value().payload->waveform->key == key) {
         detail_analysis_ = completed->value().payload;
     }
-    const bool pcm_missing = window->frames_per_pixel < 1.0 &&
-        !audio::build_cached_waveform_samples_view(decoded_blocks_, key.source,
-            key.begin_frame, key.end_frame, audio::maximum_aligned_waveform_rows);
+    const bool wants_pcm = window->frames_per_pixel < 1.0 &&
+        can_cache_pcm(decoded_blocks_, window->begin_frame, window->end_frame);
+    const bool pcm_missing = wants_pcm && !cached_detail_window(key, *window);
     if (detail_job_.is_busy() || (detail_analysis_ && !pcm_missing)) return;
     const auto started = detail_job_.request(*asset, 32,
-        {.begin_frame = key.begin_frame, .end_frame = key.end_frame,
-         .require_cached_pcm = window->frames_per_pixel < 1.0});
+        {.begin_frame = key.begin_frame, .end_frame = key.end_frame, .require_cached_pcm = wants_pcm});
     (void)started; // A busy bounded scheduler retries next frame and retains coarse rendering.
 }
 

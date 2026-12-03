@@ -90,6 +90,7 @@ static void reset_hold_capture() {
     state.pointer_capture.pointer_hold_without_alt = false;
     state.keyboard_navigation.lane_hold_count = 0;
     state.keyboard_navigation.lane_holds = {};
+    state.keyboard_navigation.owned_lane_keys.clear();
 }
 
 static void reset_range_capture() {

@@ -3,6 +3,7 @@
 #include <wormedit/core/lane_profiles.h>
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
+#include <array>
 #include <span>
 #include <source_location>
 
@@ -260,4 +261,58 @@ TEST_CASE("A lane key Compose ignores in idle Select still reaches its command",
     const auto shifted = key_frame(harness, SDL_SCANCODE_L, SDLK_L, true, SDL_KMOD_SHIFT);
     check_lane_keys(shifted.get().input.compose_inputs.empty());
     check_lane_keys(shifted.get().input.shortcuts.events.size() == 1);
+}
+
+namespace {
+auto lane_key_event(SDL_Scancode scancode, SDL_Keycode keycode, bool down, bool repeat = false) -> SDL_Event {
+    SDL_Event key{};
+    key.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    key.key.key = keycode;
+    key.key.scancode = scancode;
+    key.key.down = down;
+    key.key.repeat = repeat;
+    return key;
+}
+
+auto has_lane_press(const workspace_action_snapshot_t& snapshot) -> bool {
+    return std::ranges::any_of(snapshot.get().input.compose_inputs, [](const auto& input) {
+        return input.kind == WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS;
+    });
+}
+
+void paint_on_w(nuklear_event_harness_t& harness) {
+    harness.view().compose.lane_key_bindings = {{.scancode = SDL_SCANCODE_W, .lane_id = {1}}};
+    harness.view().compose.note_paint_mode_active = true;
+    (void)harness.frame();
+}
+} // namespace
+
+TEST_CASE("A held lane key keeps its auto-repeats away from commands until release",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    paint_on_w(harness);
+    check_lane_keys(key_frame(harness, SDL_SCANCODE_W, SDLK_W, true).get().input.shortcuts.events.empty());
+    (void)harness.frame();
+    const auto repeat_event = lane_key_event(SDL_SCANCODE_W, SDLK_W, true, true);
+    const auto repeat = harness.frame(std::span{&repeat_event, 1});
+    check_lane_keys(repeat.get().input.shortcuts.events.empty());
+    (void)key_frame(harness, SDL_SCANCODE_W, SDLK_W, false);
+    (void)harness.frame();
+    // Released and idle again: W is no longer owned, so with Note Paint off it is a shortcut.
+    harness.view().compose.note_paint_mode_active = false;
+    (void)harness.frame();
+    check_lane_keys(key_frame(harness, SDL_SCANCODE_W, SDLK_W, true).get().input.shortcuts.events.size() == 1);
+}
+
+TEST_CASE("A lane key pressed and released within one frame stays with the lane",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    paint_on_w(harness);
+    const std::array tap{lane_key_event(SDL_SCANCODE_W, SDLK_W, true),
+                         lane_key_event(SDL_SCANCODE_W, SDLK_W, false)};
+    const auto frame = harness.frame(std::span{tap});
+    check_lane_keys(has_lane_press(frame));
+    check_lane_keys(frame.get().input.shortcuts.events.empty());
 }

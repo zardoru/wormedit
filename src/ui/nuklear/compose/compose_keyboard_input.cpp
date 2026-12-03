@@ -50,10 +50,9 @@ void worm_ui_nuklear_queue_compose_key(std::uint32_t keycode, std::uint32_t scan
     if (!down && (modifiers & SDL_KMOD_ALT) == 0)
         state.range_selection.alt_wheel_last_event_ms.reset();
     if (state.input_queue.key_event_count == state.input_queue.key_events.size()) {
-        state.input_queue.key_event_count = 0;
+        worm_ui_nuklear_discard_compose_keys(state);
         cancel_compose_gestures(nullptr);
         state.input_queue.keyboard_focus = false;
-        state.keyboard_navigation.lane_keys.release_all();
         return;
     }
     if (keycode == static_cast<std::uint32_t>(SDLK_TAB) && !repeat)

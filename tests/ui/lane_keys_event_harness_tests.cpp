@@ -395,3 +395,26 @@ TEST_CASE("Every held lane key of a wide layout keeps its repeats",
     const auto repeat = harness.frame(std::span{&repeat_event, 1});
     check_lane_keys(repeat.get().input.shortcuts.events.empty());
 }
+
+TEST_CASE("Losing focus ends ownership of a held lane key even if focus returns that frame",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    paint_on_w(harness);
+    check_lane_keys(has_lane_press(key_frame(harness, SDL_SCANCODE_W, SDLK_W, true)));
+    harness.view().compose.note_paint_mode_active = false;
+    (void)harness.frame();
+    // Focus leaves and comes back in one batch; W's release happened elsewhere and is pressed anew.
+    SDL_Event lost{};
+    lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    lost.window.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    SDL_Event gained{};
+    gained.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    gained.window.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    const std::array batch{lost, gained, lane_key_event(SDL_SCANCODE_W, SDLK_W, true)};
+    const auto fresh = harness.frame(std::span{batch});
+    check_lane_keys(fresh.get().input.shortcuts.events.size() == 1);
+    const auto repeat_event = lane_key_event(SDL_SCANCODE_W, SDLK_W, true, true);
+    const auto repeat = harness.frame(std::span{&repeat_event, 1});
+    check_lane_keys(repeat.get().input.shortcuts.events.size() == 1);
+}

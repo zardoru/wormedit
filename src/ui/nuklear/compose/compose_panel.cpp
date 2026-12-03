@@ -1157,7 +1157,7 @@ static void render_compose_inline_timing_editor(const ComposePanelRenderContext&
 static void discard_occluded_compose_input(const ComposePanelRenderContext& panel) {
     panel.action->input.compose_input_ownership = 1;
     cancel_compose_gestures(panel.action);
-    state.input_queue.key_event_count = 0;
+    worm_ui_nuklear_discard_compose_keys(state);
 }
 
 // Area and SV recipe popups occlude the rest of Compose input while they own it,

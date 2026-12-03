@@ -938,6 +938,14 @@ void worm_ui_nuklear_dispatch_compose_keys(worm_ui_nuklear_compose_state_t& stat
     state.input_queue.key_event_count = 0;
 }
 
+// Drops queued key events Compose will never see. Their key-ups go with them, so no key Compose
+// owned as lane input can still be known held: ownership ends here too. Ordinary edits never
+// come through here and keep it.
+inline void worm_ui_nuklear_discard_compose_keys(worm_ui_nuklear_compose_state_t& state) {
+    state.input_queue.key_event_count = 0;
+    state.keyboard_navigation.lane_keys.release_all();
+}
+
 [[nodiscard]] auto worm_ui_nuklear_compose_state() noexcept -> worm_ui_nuklear_compose_state_t&;
 auto worm_ui_nuklear_stem_lane_width(const worm_ui_nuklear_compose_state_t& state,
     std::uint64_t project, std::uint64_t chart, std::uint64_t lane) -> double;

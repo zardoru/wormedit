@@ -579,6 +579,8 @@ static void reset_compose_revision_state(bool, wormedit::ui::compose_ui_window_t
 static void clear_inactive_compose_panel(wormedit::ui::compose_ui_window_t* action) {
     cancel_compose_gestures(action);
     state.inline_offset.bgm_column_count_edit = {};
+    // The discarded queue may hold key-ups, so no key Compose owned can still be known held.
+    state.keyboard_navigation.lane_keys.release_all();
     state.input_queue.key_event_count = 0;
     state.input_queue.keyboard_focus = false;
     state.inline_timing.inline_timing_open = false;

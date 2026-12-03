@@ -39,6 +39,8 @@
 #include "ui/nuklear/compose/compose_measure_resize_input.h"
 #include "ui/nuklear/compose/compose_area_menu.h"
 
+static_assert(worm_ui_nuklear_lane_key_claims_t::scancode_count == SDL_SCANCODE_COUNT);
+
 void worm_ui_nuklear_queue_compose_key(std::uint32_t keycode, std::uint32_t scancode,
                                        std::uint16_t modifiers, bool down, bool repeat,
                                        std::uint64_t sequence) {
@@ -51,6 +53,7 @@ void worm_ui_nuklear_queue_compose_key(std::uint32_t keycode, std::uint32_t scan
         state.input_queue.key_event_count = 0;
         cancel_compose_gestures(nullptr);
         state.input_queue.keyboard_focus = false;
+        state.keyboard_navigation.lane_keys.release_all();
         return;
     }
     if (keycode == static_cast<std::uint32_t>(SDLK_TAB) && !repeat)

@@ -354,3 +354,44 @@ TEST_CASE("A fresh press after a lane key's release in the same frame reaches it
     check_lane_keys(!has_lane_press(frame));
     check_lane_keys(frame.get().input.shortcuts.events.size() == 1);
 }
+
+TEST_CASE("A modal taking input ends ownership of a held lane key",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    paint_on_w(harness);
+    check_lane_keys(has_lane_press(key_frame(harness, SDL_SCANCODE_W, SDLK_W, true)));
+    // A project modal opens while W is held; its release and a fresh press go to the modal.
+    harness.view().close_confirmation.visible = true;
+    (void)harness.frame();
+    const std::array in_modal{lane_key_event(SDL_SCANCODE_W, SDLK_W, false),
+                              lane_key_event(SDL_SCANCODE_W, SDLK_W, true)};
+    (void)harness.frame(std::span{in_modal});
+    harness.view().close_confirmation.visible = false;
+    harness.view().compose.note_paint_mode_active = false;
+    (void)harness.frame();
+    const auto repeat_event = lane_key_event(SDL_SCANCODE_W, SDLK_W, true, true);
+    const auto repeat = harness.frame(std::span{&repeat_event, 1});
+    check_lane_keys(repeat.get().input.shortcuts.events.size() == 1);
+}
+
+TEST_CASE("Every held lane key of a wide layout keeps its repeats",
+          "[frontend-state][event-harness][lane-keys]") {
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    constexpr int lanes = 17; // wider than a 16-key table; BMSON Generic 24K has more
+    auto& bindings = harness.view().compose.lane_key_bindings;
+    bindings.clear();
+    for (int lane = 0; lane < lanes; ++lane)
+        bindings.push_back({.scancode = static_cast<uint32_t>(SDL_SCANCODE_A + lane),
+                            .lane_id = {static_cast<uint64_t>(lane + 1)}});
+    harness.view().compose.note_paint_mode_active = true;
+    (void)harness.frame();
+    for (int lane = 0; lane < lanes; ++lane)
+        check_lane_keys(has_lane_press(key_frame(harness, static_cast<SDL_Scancode>(SDL_SCANCODE_A + lane),
+                                                 static_cast<SDL_Keycode>(SDLK_A + lane), true)));
+    const auto last = static_cast<SDL_Scancode>(SDL_SCANCODE_A + lanes - 1);
+    const auto repeat_event = lane_key_event(last, static_cast<SDL_Keycode>(SDLK_A + lanes - 1), true, true);
+    const auto repeat = harness.frame(std::span{&repeat_event, 1});
+    check_lane_keys(repeat.get().input.shortcuts.events.empty());
+}

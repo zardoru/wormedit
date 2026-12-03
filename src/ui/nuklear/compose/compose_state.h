@@ -20,6 +20,7 @@
 
 #include <wormedit/core/export_cut.h>
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -224,21 +225,19 @@ struct worm_ui_nuklear_lane_hold_t {
 // presses are kept from command shortcuts. A fresh press of a key the handler ignores (idle
 // Select, a modal open) is never claimed and stays a shortcut, even within the same frame.
 struct worm_ui_nuklear_lane_key_claims_t {
+    // Every physical key can be owned at once: SDL scancodes are below SDL_SCANCODE_COUNT (512).
+    static constexpr std::size_t scancode_count = 512;
     void take(std::uint32_t scancode, std::uint64_t sequence) {
-        if (!is_owned(scancode) && owned_count < owned.size()) owned[owned_count++] = scancode;
+        if (scancode < scancode_count) owned.set(scancode);
         claim(sequence);
     }
     void take_repeat(std::uint32_t scancode, std::uint64_t sequence) {
         if (is_owned(scancode)) claim(sequence);
     }
     void release(std::uint32_t scancode) {
-        for (std::size_t index = 0; index < owned_count; ++index)
-            if (owned[index] == scancode) {
-                owned[index] = owned[--owned_count];
-                return;
-            }
+        if (scancode < scancode_count) owned.reset(scancode);
     }
-    void release_all() { owned_count = 0; }
+    void release_all() { owned.reset(); }
     [[nodiscard]] auto is_claimed(std::uint64_t sequence) const -> bool {
         for (std::size_t index = 0; sequence != 0 && index < claim_count; ++index)
             if (claims[index] == sequence) return true;
@@ -249,15 +248,13 @@ struct worm_ui_nuklear_lane_key_claims_t {
 
 private:
     [[nodiscard]] auto is_owned(std::uint32_t scancode) const -> bool {
-        for (std::size_t index = 0; index < owned_count; ++index)
-            if (owned[index] == scancode) return true;
-        return false;
+        return scancode < scancode_count && owned.test(scancode);
     }
     void claim(std::uint64_t sequence) {
         if (sequence != 0 && claim_count < claims.size()) claims[claim_count++] = sequence;
     }
-    std::array<std::uint32_t, 16> owned{};
-    std::size_t owned_count{};
+    std::bitset<scancode_count> owned;
+    // At most one claim per queued Compose key event, and that queue holds 64 per frame.
     std::array<std::uint64_t, 64> claims{};
     std::size_t claim_count{};
 };

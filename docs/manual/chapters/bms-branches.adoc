@@ -6,6 +6,9 @@ and `CASE` decide which parts play together. Compose shows their structure in th
 *Scope tree*. A plain BMS chart has a Root and Chart too; you do not need to add branches to
 edit it normally.
 
+Click the *×* button in the panel's *BMS branches* header to hide it and give the canvas more
+room. The *Show BMS branches* button (double chevron) in the Compose toolbar brings it back.
+
 == Choose what to edit and what to hear
 
 There are three labels to watch:

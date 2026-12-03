@@ -1682,7 +1682,14 @@ void worm_ui_nuklear_render_compose_panel(struct nk_context* context, const worm
         render_compose_dock(context, nk_rect(branch_left, 0.0f, branch_width, compose_body_height),
             "BMS branches", NK_WINDOW_BORDER,
             [&] {
-                wormedit::ui::chrome::panel_header(context, "BMS branches");
+                nk_layout_row_template_begin(context, wormedit::ui::metrics::control_default);
+                nk_layout_row_template_push_dynamic(context);
+                nk_layout_row_template_push_static(context, wormedit::ui::chrome::IconButton::width);
+                nk_layout_row_template_end(context);
+                wormedit::ui::chrome::panel_header_cell(context, "BMS branches");
+                if (wormedit::ui::chrome::IconButton{wormedit::ui::lucide::Glyph::x, "Hide BMS branches"}
+                        .render(context))
+                    state.dock_layout.branch_panel_visible = false;
                 worm_ui_nuklear_render_bms_branch_panel(context, view, &action->compose);
             });
     nk_layout_space_push(context, nk_rect(editor_left, 0.0f, editor_width - editor_left,

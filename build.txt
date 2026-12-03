@@ -1,3 +1,2 @@
-Wormedit experimental browser editor
-Source commit: https://github.com/zardoru/wormedit/commit/f97e4ec4325d75f1df0b02c566aef7923905f714
-Toolchain: Emscripten 6.0.5 (wasm preset, C++ -O2, final link -O2)
+Release: v1.0.0-rc5
+Source: https://github.com/zardoru/wormedit/commit/9f41785bb4f1dcdd80d43eebb589a7a17f6a82b1

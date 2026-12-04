@@ -238,6 +238,7 @@ struct stepmania_export_policy_t {
     stepmania_timing_syntax_t timing_syntax{stepmania_timing_syntax_t::native_warps};
     stepmania_implementation_profile_t implementation_profile{
         stepmania_implementation_profile_t::unspecified};
+    [[nodiscard]] auto has_known_settings() const -> bool;
     [[nodiscard]] auto validate() const -> result_t<void, error_t<failure_code_t>>;
     auto operator==(const stepmania_export_policy_t&) const -> bool = default;
 };

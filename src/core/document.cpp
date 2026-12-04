@@ -25,6 +25,14 @@
 
 namespace wormedit {
 
+auto stepmania_export_policy_t::has_known_settings() const -> bool {
+    return file_profile >= stepmania_profile_t::sm && file_profile <= stepmania_profile_t::ssc &&
+           timing_syntax >= stepmania_timing_syntax_t::unspecified &&
+           timing_syntax <= stepmania_timing_syntax_t::legacy_negative_stop &&
+           implementation_profile >= stepmania_implementation_profile_t::unspecified &&
+           implementation_profile <= stepmania_implementation_profile_t::etterna_0_75_1;
+}
+
 auto stepmania_export_policy_t::validate() const -> result_t<void, error_t<failure_code_t>> {
     if (timing_syntax == stepmania_timing_syntax_t::unspecified)
         return std::unexpected(error_t<failure_code_t>{

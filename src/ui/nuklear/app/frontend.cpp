@@ -61,7 +61,6 @@
 #include "ui/nuklear/audio/player_preview.h"
 #include "ui/nuklear/project/setup_panel.h"
 #include "ui/nuklear/render/interface_scale.h"
-#include "ui/nuklear/project/setup_state.h"
 #include "ui/nuklear/timing/timing_stage_editor.h"
 #include "ui/nuklear/timing/timing_state.h"
 #include "ui/nuklear/render/theme.h"
@@ -3090,7 +3089,6 @@ static auto workspace_validation_error(const wormedit::ui::workspace_view_t& vie
     if (!view.project_loaded)
         return nullptr;
     if (!workspace_base_view_valid(view)) return "Workspace view data is invalid.";
-    if (!worm_ui_nuklear_setup_view_valid(&view.setup)) return "Project view data is invalid.";
     if (!metadata_workspace_view_valid(view.metadata)) return "Metadata view data is invalid.";
     if (view.compose.visible &&
         !worm_ui_nuklear_timing_view_valid(&view.timing))

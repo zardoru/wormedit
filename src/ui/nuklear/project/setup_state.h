@@ -2,7 +2,6 @@
 
 #include "ui/frontend.h"
 
-[[nodiscard]] bool worm_ui_nuklear_setup_view_valid(const wormedit::ui::setup_view_t* view);
 
 #include <array>
 #include <vector>

@@ -703,3 +703,30 @@ TEST_CASE("Tutorial BMS flattening is saved from Setup and publishes osu mania t
     }
     expect(write_native_project(flow.history.document).value == saved_project.value);
 }
+
+TEST_CASE("Setup shows an invalid legacy export policy alongside usable export targets",
+          "[frontend-state][event-harness][output-groups][project-view]") {
+    auto song = audio_project();
+    song.output_groups = {
+        {.name = "Legacy target", .family = format_family_t::stepmania,
+         .relative_output_path = "legacy.ssc",
+         .stepmania = stepmania_export_policy_t{.timing_syntax = stepmania_timing_syntax_t::unspecified}},
+        {.name = "Usable target", .family = format_family_t::osu_mania, .relative_output_path = "osu"}
+    };
+    project_chart_runtime_t runtime;
+    nuklear_event_harness_t harness{1600, 1100};
+    expect(harness.ready());
+    auto& view = harness.view();
+    view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
+    view.compose.visible = false;
+    view.setup.visible = true;
+    view.setup.refill(runtime, song);
+
+    (void)harness.frame();
+    expect(harness.drawn_text_center("Select a StepMania timing syntax explicitly"));
+    expect(harness.drawn_text_center("Usable target"));
+    expect(harness.drawn_text_center("+ New"));
+    (void)click_label(harness, "+ New");
+    (void)harness.frame();
+    expect(harness.drawn_text_center("Create export target"));
+}

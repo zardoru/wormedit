@@ -90,12 +90,35 @@ TEST_CASE("Project output action reports incompatible membership without changin
     CHECK(history.undo.empty());
 }
 
+TEST_CASE("Setup projects invalid export choices on their own row", "[unit][project-view][output-groups]") {
+    auto song = project_song();
+    auto& group = song.output_groups.front();
+    group.family = format_family_t::stepmania;
+    group.stepmania = stepmania_export_policy_t{};
+    project_chart_runtime_t runtime;
+    wormedit::ui::setup_view_t view{.visible = true};
+    view.refill(runtime, song);
+    REQUIRE(view.output_groups.size() == 1);
+    CHECK(view.output_groups.front().policy_problem.empty());
+
+    group.stepmania->file_profile = static_cast<stepmania_profile_t>(99);
+    view.refill(runtime, song);
+    CHECK_FALSE(view.output_groups.front().policy_problem.empty());
+    CHECK_FALSE(view.output_groups.front().stepmania);
+    group.stepmania.reset();
+    view.refill(runtime, song);
+    CHECK_FALSE(view.output_groups.front().policy_problem.empty());
+    CHECK(view.charts.front().chart_id == song.charts.front().id);
+}
+
 TEST_CASE("Project chart projection retains every row without limiting the document", "[unit][project-view]") {
     auto song = project_song();
     song.charts.resize(257, song.charts[0]);
     const auto table = project_chart_table_view_t::from(song);
     expect_project(table.rows.size() == 257 && table.total_charts == 257);
     expect_project(song.charts.size() == 257);
+    song.charts.back().id = {};
+    CHECK(project_chart_table_view_t::from(song).rows.size() == 256);
     song.charts[0].metadata.name = std::string(5000, 'N');
     const auto bounded = project_chart_table_view_t::from(song);
     expect_project(bounded.rows[0].name.size() == 4096);

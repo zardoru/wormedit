@@ -1288,7 +1288,8 @@ void render_output_group_card(nk_context* context, const wormedit::ui::setup_vie
     render_output_group_card_actions(context, view, group, action, nk_vec2(action_x, action_y));
     render_output_group_chips(context, view, group, std::max(1.0f, metadata_end - 92.0f), action);
     nk_layout_space_push(context, nk_rect(84.0f, height - 23.0f, std::max(1.0f, width - 100.0f), 18.0f));
-    const auto status = std::string_view{group.preview_status.data() ? group.preview_status.data() : ""};
+    const auto status = group.policy_problem.empty() ? group.preview_status
+                                                     : std::string_view{group.policy_problem};
     const auto first_line = status.substr(0, status.find('\n'));
     std::string status_line{first_line.empty() ? "Preview not run" : first_line};
     text_cell(context, status_line.c_str(), std::max(1.0f, width - 100.0f));

@@ -175,11 +175,11 @@ auto apply_project_chart_command(document_history_t& history,
 
 auto project_chart_table_view_t::from(const song_document_t& document) -> project_chart_table_view_t {
     const auto charts = document.read_charts();
-    const auto count = charts.size();
-    project_chart_table_view_t table{.total_charts = count};
-    table.rows.reserve(count);
-    for (std::size_t index = 0; index < count; ++index)
-        table.rows.push_back(project_chart_row_view_t::from(document, *charts[index]));
+    project_chart_table_view_t table;
+    table.rows.reserve(charts.size());
+    for (const auto* chart : charts)
+        if (chart->id) table.rows.push_back(project_chart_row_view_t::from(document, *chart));
+    table.total_charts = table.rows.size();
     return table;
 }
 
@@ -352,6 +352,18 @@ void build_output_preview_view(project_chart_runtime_t& runtime, std::size_t ind
     view.diagnostics_truncated = diagnostic_count != preview.converted.diagnostics.size();
 }
 
+auto output_group_policy_problem(const output_group_t& group) -> std::string {
+    if (group.family == format_family_t::stepmania && !group.stepmania)
+        return "StepMania export policy is required.";
+    if (group.stepmania) {
+        if (!group.stepmania->has_known_settings())
+            return "StepMania export policy contains an unsupported setting.";
+        if (auto validation = group.stepmania->validate(); !validation)
+            return std::move(validation.error().message);
+    }
+    return {};
+}
+
 void build_output_group_view(project_chart_runtime_t& runtime, const song_document_t& doc,
                              ui::setup_view_t& view) {
     poll_output_group_preview(runtime, doc);
@@ -370,7 +382,9 @@ void build_output_group_view(project_chart_runtime_t& runtime, const song_docume
         projected.chart_ids.assign(group.charts.begin(), group.charts.end());
         projected.preview_status = runtime.output_group_status[index];
         projected.existing_files = group.existing_files;
-        projected.stepmania = group.stepmania;
+        projected.stepmania = group.stepmania && group.stepmania->has_known_settings()
+                                  ? group.stepmania : std::nullopt;
+        projected.policy_problem = output_group_policy_problem(group);
         projected.flatten_bms_branches = group.flatten_bms_branches;
         projected.audio = group.audio;
         build_output_preview_view(runtime, index, projected);

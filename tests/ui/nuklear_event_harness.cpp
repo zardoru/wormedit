@@ -4,7 +4,6 @@
 
 #include "ui/nuklear/compose/compose_panel.h"
 #include "ui/nuklear/audio/player_preview.h"
-#include "ui/nuklear/project/setup_state.h"
 #include "ui/nuklear/timing/timing_stage_editor.h"
 
 #include <algorithm>
@@ -80,7 +79,6 @@ void initialize_compose_view(wormedit::ui::workspace_view_t& workspace, int widt
 
 auto workspace_view_valid(const wormedit::ui::workspace_view_t& view) -> bool {
     return view.active_tab <= WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE &&
-        worm_ui_nuklear_setup_view_valid(&view.setup) &&
         worm_ui_nuklear_timing_view_valid(&view.timing) &&
         worm_ui_nuklear_compose_view_valid(&view.compose) &&
         worm_ui_nuklear_player_preview_view_valid(&view.player_preview);

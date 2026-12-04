@@ -8,34 +8,6 @@
 
 using namespace wormedit;
 
-TEST_CASE("Nuklear setup view bounds every scalar export choice",
-          "[unit][frontend][setup]") {
-    wormedit::ui::project_output_group_view_t group{
-        .name = "StepMania",
-        .family = format_family_t::stepmania,
-        .path = "ssc",
-        .preview_status = "Ready",
-        .stepmania = stepmania_export_policy_t{stepmania_profile_t::ssc,
-            stepmania_timing_syntax_t::native_warps, stepmania_implementation_profile_t::stepmania_5_1},
-        };
-    wormedit::ui::setup_view_t view{
-        .visible = true,
-        .output_groups = {group},
-    };
-    CHECK(worm_ui_nuklear_setup_view_valid(&view));
-
-    auto& policy = view.output_groups.front().stepmania;
-    policy->file_profile = static_cast<stepmania_profile_t>(99);
-    CHECK_FALSE(worm_ui_nuklear_setup_view_valid(&view));
-    policy->file_profile = stepmania_profile_t::ssc;
-    policy.reset();
-    CHECK_FALSE(worm_ui_nuklear_setup_view_valid(&view));
-
-    wormedit::ui::setup_view_t hidden{};
-    CHECK(worm_ui_nuklear_setup_view_valid(&hidden));
-    CHECK_FALSE(worm_ui_nuklear_setup_view_valid(nullptr));
-}
-
 namespace {
 void expect_project_state(bool value) { CHECK(value); }
 auto selection_view(wormedit::ui::project_chart_row_view_t* rows, size_t count) -> wormedit::ui::setup_view_t {
@@ -81,20 +53,6 @@ TEST_CASE("Project delete confirmation expires after revisions and session chang
     ++view.session_generation;
     worm_ui_nuklear_reconcile_project_selection(state, view);
     expect_project_state(state.pending_delete == 0);
-}
-
-TEST_CASE("Project chart view owns every row and requires valid identity", "[unit][frontend][setup]") {
-    wormedit::ui::project_chart_row_view_t rows[]{{.chart_id = chart_id_t{10}, .name = "Chart", .author = "Author", .rating = "Unset",
-        .mode = "7K", .output_groups = "Unassigned", .length = "2.00 s", .diagnostic = ""}};
-    auto view = selection_view(rows, 1);
-    expect_project_state(worm_ui_nuklear_setup_view_valid(&view));
-    view.charts.resize(257, view.charts.front());
-    expect_project_state(worm_ui_nuklear_setup_view_valid(&view));
-    view.charts.resize(1);
-    view.charts.front().chart_id = {};
-    expect_project_state(!worm_ui_nuklear_setup_view_valid(&view));
-    view.charts.clear();
-    expect_project_state(worm_ui_nuklear_setup_view_valid(&view));
 }
 
 namespace {

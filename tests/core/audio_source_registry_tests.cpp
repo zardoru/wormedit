@@ -14,6 +14,9 @@
 
 namespace {
 
+void require_source(bool condition) { REQUIRE(condition); }
+void check_source(bool condition) { CHECK(condition); }
+
 auto fixture_path(std::string_view name) -> std::filesystem::path {
     return std::filesystem::path(WORMEDIT_FIXTURE_DIR) / "audio" / std::string(name);
 }
@@ -110,10 +113,10 @@ TEST_CASE("registered decoder bindings prepare a revision-bound semantic object 
     using namespace wormedit::audio;
     decoded_source_registry_t registry;
     const auto added = registry.create_source(registration(asset_id_t{7}, "keysound-c4.ogg"));
-    REQUIRE(added);
-    REQUIRE(registry.binding(asset_id_t{7}));
-    CHECK(registry.binding(asset_id_t{7}).value() == added.value());
-    CHECK_FALSE(registry.binding(asset_id_t{8}));
+    require_source(added.has_value());
+    require_source(registry.binding(asset_id_t{7}).has_value());
+    check_source(registry.binding(asset_id_t{7}).value() == added.value());
+    check_source(!registry.binding(asset_id_t{8}));
 
     song_document_t song{.id = song_id_t{1}, .revision = 4};
     song.audio_assets.push_back({.id = asset_id_t{7}});
@@ -132,17 +135,17 @@ TEST_CASE("registered decoder bindings prepare a revision-bound semantic object 
     audition_transport_bridge_t bridge{transport};
     object_audition_controller_t controller{bridge};
     const auto previous = transport.start();
-    REQUIRE(previous.has_value());
+    require_source(previous.has_value());
     const auto bindings = registry.bindings();
     const auto prepared =
         controller.prepare_object(song, {song.revision, chart_id_t{2}, object_id_t{9}}, bindings);
-    REQUIRE(prepared);
-    REQUIRE(prepared.value().prepared.has_value());
-    REQUIRE(prepared.value().prepared->clips.size() == 1);
-    CHECK(prepared.value().prepared->clips.front().source == added->source);
-    CHECK(prepared.value().prepared->clips.front().source_start_frame == 0);
-    CHECK(prepared.value().prepared->clips.front().frame_count == added->output_frame_count);
-    CHECK(transport.is_current(*previous));
+    require_source(prepared.has_value());
+    require_source(prepared.value().prepared.has_value());
+    require_source(prepared.value().prepared->clips.size() == 1);
+    check_source(prepared.value().prepared->clips.front().source == added->source);
+    check_source(prepared.value().prepared->clips.front().source_start_frame == 0);
+    check_source(prepared.value().prepared->clips.front().frame_count == added->output_frame_count);
+    check_source(transport.is_current(*previous));
 }
 
 TEST_CASE("generated decoded sources feed transport blocks without becoming project bindings",

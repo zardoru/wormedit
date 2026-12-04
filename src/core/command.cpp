@@ -273,10 +273,6 @@ auto is_document_dirty(const document_history_t& history) noexcept -> bool {
            *history.saved_revision != history.document.revision;
 }
 
-void mark_document_saved(document_history_t& history) noexcept {
-    history.saved_revision = history.document.revision;
-}
-
 namespace {
 // Session selection is outside semantic Undo; repair only dangling prepared IDs.
 void reconcile_bms_edit_target(document_history_t& history, const song_document_t& before) {

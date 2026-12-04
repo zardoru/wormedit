@@ -179,7 +179,7 @@ TEST_CASE("quantization commits atomically through bounded document history",
     CHECK(note_row(history) == 240);
     CHECK(history.document.revision == 2);
 
-    mark_document_saved(history);
+    history.mark_saved_at(history.document.revision);
     CHECK_FALSE(is_document_dirty(history));
     REQUIRE(undo_document_command(history));
     CHECK(is_document_dirty(history));

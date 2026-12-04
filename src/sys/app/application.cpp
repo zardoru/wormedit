@@ -2031,7 +2031,7 @@ struct application_t::implementation_t {
 #endif
         for (auto* frame : {&views.workspace_frame, &views.compare_first_frame, &views.compare_second_frame})
             frame->metadata_projection_cache.invalidate_asset_paths();
-        session.history.saved_revision = stamp.revision;
+        session.history.mark_saved_at(stamp.revision);
         const auto version =
             native_project_document_version_t{.project_id = stamp.project, .revision = stamp.revision};
         session.project_identity.mark_saved_to_native(report.destination, version);

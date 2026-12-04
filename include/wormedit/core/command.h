@@ -217,6 +217,8 @@ struct document_history_t {
     // Main-loop-only lazy read; the handle retains immutable indices through source replacement.
     [[nodiscard]] auto indices_snapshot(chart_id_t chart) const
         -> std::shared_ptr<const chart_indices_t>;
+    // Records the revision a save wrote; the document is clean while its revision matches it.
+    void mark_saved_at(std::uint64_t revision) noexcept { saved_revision = revision; }
 
     song_document_t document;
     std::vector<document_command_record_t> undo;
@@ -258,7 +260,6 @@ using redivision_command_result_t = command_result_with_t<redivision_command_pay
 
 
 [[nodiscard]] auto is_document_dirty(const document_history_t& history) noexcept -> bool;
-void mark_document_saved(document_history_t& history) noexcept;
 
 template <class Limits> struct chart_edit_context_t {
     document_command_result_t& result;

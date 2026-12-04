@@ -58,7 +58,7 @@ struct recovery_fixture_t {
         return value;
     }
     auto dispatch(const wormedit::ui::workspace_action_t& action, std::uint64_t primary_revision = 5) -> std::string {
-        const project_identity_t current{.session_loaded = true, .native_project_loaded = true,
+        const project_identity_t current{.kind = project_session_kind_t::loaded,
             .active_project_path = directory / "chart.wormedit", .asset_base = directory,
             .scanned_primary_version = native_project_document_version_t{song_id_t{417}, primary_revision}};
         return dispatch_recovery_ui_action(action, controller, history, workspace, current, autosave,

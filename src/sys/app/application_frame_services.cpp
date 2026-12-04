@@ -94,9 +94,9 @@ auto poll_frontend_events(WormWindow& window, frontend_event_batch_t& batch, con
     auto& metadata_drop = environment.metadata_drop;
     auto& workspace = environment.document.workspace;
     auto& history = environment.document.history;
-    auto& asset_base = environment.project.asset_base;
+    auto& asset_base = environment.asset_base;
     auto& notifications = environment.document.notifications;
-    auto& pending_audio_project_path = environment.project.pending_import.audio_project_path;
+    auto& pending_audio_project_path = environment.pending_audio_project_path;
 
     bool running = true;
     SDL_Event event;

@@ -1,4 +1,4 @@
-#include "sys/app/application_editor_views.h"
+#include "sys/app/project_transition.h"
 #include "sys/project/project_open.h"
 #include "sys/project/project_save_paths.h"
 #include "sys/project/project_view.h"
@@ -287,14 +287,13 @@ void check_bmson_resource_opening_error(std::string_view field) {
 TEST_CASE("Project folder availability follows the loaded session directory", "[sys][project-folder]") {
     wormedit::sys::project_identity_t project;
     CHECK_FALSE(project.has_project_folder());
-    project.session_loaded = true;
+    project.kind = wormedit::sys::project_session_kind_t::loaded;
     CHECK_FALSE(project.has_project_folder());
     project.asset_base = std::filesystem::temp_directory_path();
     CHECK(project.has_project_folder());
-    project.native_project_loaded = true;
     project.active_project_path = project.asset_base / "saved.wormedit";
     CHECK(project.has_project_folder());
-    project.session_loaded = false;
+    project.kind = wormedit::sys::project_session_kind_t::none;
     CHECK_FALSE(project.has_project_folder());
 }
 
@@ -1151,8 +1150,8 @@ TEST_CASE("Native startup refreshes availability before creating clean saved his
     require_open_audio(startup.loaded_primary);
     check_open_audio(!startup.document.resources[0].missing);
     const auto binding = wormedit::sys::project_session_binding_t::from(std::move(startup.document),
-        {.loaded = true, .native_project = true, .native_path = path,
-         .asset_base = directory.path, .primary_version = startup.primary_version});
+        {.kind = wormedit::sys::project_session_kind_t::loaded, .active_project_path = path,
+         .asset_base = directory.path, .scanned_primary_version = startup.primary_version});
     require_open_audio(binding.value.has_value());
     const auto& history = binding.value->history;
     check_open_audio(history.document.resources[0].missing);
@@ -1207,8 +1206,8 @@ TEST_CASE("Session binding keeps scanned revision zero distinct from initialized
     const auto disk_version = wormedit::native_project_document_version_t{
         .project_id = document.id, .revision = 0};
     const auto binding = wormedit::sys::project_session_binding_t::from(std::move(document),
-        {.loaded = true, .native_project = true, .native_path = "zero.wormedit",
-         .primary_version = disk_version});
+        {.kind = wormedit::sys::project_session_kind_t::loaded, .active_project_path = "zero.wormedit",
+         .scanned_primary_version = disk_version});
     REQUIRE(binding.value);
     check_project_boundary(binding.value->identity.scanned_primary_version == disk_version);
     check_project_boundary(binding.value->history.document.revision == 1);
@@ -1219,27 +1218,27 @@ TEST_CASE("Session binding distinguishes native replacements imports and the lan
           "[sys][project-open][ownership]") {
     const auto opened = open_with_bms_profile(fixture("bmson", "zero-resolution-default.bmson"));
     require_opened_project(opened);
-    wormedit::sys::project_session_options_t options{.loaded = true};
+    using namespace wormedit::sys;
+    project_identity_t options{.kind = project_session_kind_t::loaded};
+    bool saved = true;
     SECTION("native open derives its saved baseline") {
-        options.native_project = true;
-        options.native_path = "opened.wormedit";
+        options.active_project_path = "opened.wormedit";
     }
     SECTION("chart import has no native baseline") { options.asset_base = opened.asset_base; }
-    SECTION("landing session remains unloaded") { options.loaded = false; }
+    SECTION("landing session remains unloaded") { options.kind = project_session_kind_t::none; }
     SECTION("unsaved native document has no saved baseline") {
-        options.native_project = true;
-        options.native_path = "unsaved.wormedit";
-        options.saved = false;
+        options.active_project_path = "unsaved.wormedit";
+        saved = false;
     }
-    const auto binding = wormedit::sys::project_session_binding_t::from(*opened.document, options);
+    const auto binding = project_session_binding_t::from(*opened.document, options, saved);
     REQUIRE(binding.value);
     const auto& identity = binding.value->identity;
-    check_project_boundary(identity.session_loaded == options.loaded);
-    check_project_boundary(identity.has_native_path() == options.native_project);
+    check_project_boundary(identity.is_loaded() == options.is_loaded());
+    check_project_boundary(identity.has_native_path() == options.has_native_path());
     check_project_boundary(identity.asset_base == options.asset_base);
-    check_project_boundary(wormedit::is_document_dirty(binding.value->history) == !options.saved);
+    check_project_boundary(wormedit::is_document_dirty(binding.value->history) == !saved);
     check_project_boundary(identity.scanned_primary_version.has_value() ==
-                           (options.saved && options.native_project));
+                           (saved && options.has_native_path()));
     if (identity.scanned_primary_version)
         check_project_boundary(identity.scanned_primary_version->revision ==
                                binding.value->history.document.revision);
@@ -1247,8 +1246,7 @@ TEST_CASE("Session binding distinguishes native replacements imports and the lan
 
 TEST_CASE("Saving to a native path replaces identity paths and retains project-local state",
           "[sys][project-open][project-save-paths]") {
-    wormedit::sys::project_identity_t identity{.session_loaded = true, .fresh_blank_project = true,
-        .pending_import = {.chart_project_path = "pending.osu"},
+    wormedit::sys::project_identity_t identity{.kind = wormedit::sys::project_session_kind_t::blank,
         .asset_base = "import", .external_player_source_path = "import/chart.bms"};
     const auto version = wormedit::native_project_document_version_t{
         .project_id = wormedit::song_id_t{15}, .revision = 23};
@@ -1258,8 +1256,7 @@ TEST_CASE("Saving to a native path replaces identity paths and retains project-l
     check_project_boundary(identity.asset_base == "destination");
     check_project_boundary(identity.scanned_primary_version == version);
     check_project_boundary(identity.external_player_source_path.empty());
-    check_project_boundary(identity.session_loaded && identity.fresh_blank_project);
-    check_project_boundary(identity.pending_import.chart_project_path == "pending.osu");
+    check_project_boundary(identity.is_loaded() && identity.is_fresh_blank_project());
     identity.mark_saved_to_native("second/project.wormedit", version);
     check_project_boundary(identity.asset_base == "second");
 }
@@ -1269,7 +1266,7 @@ TEST_CASE("Native path availability requires both native identity and a path", "
     check_project_boundary(!identity.has_native_path());
     identity.active_project_path = "imported.bms";
     check_project_boundary(!identity.has_native_path());
-    identity.native_project_loaded = true;
+    identity.kind = wormedit::sys::project_session_kind_t::loaded;
     check_project_boundary(identity.has_native_path());
     identity.active_project_path.clear();
     check_project_boundary(!identity.has_native_path());
@@ -1277,22 +1274,19 @@ TEST_CASE("Native path availability requires both native identity and a path", "
 
 TEST_CASE("Recovered session clears the external player source path", "[sys][ownership]") {
     wormedit::sys::project_identity_t current;
-    current.session_loaded = true;
+    current.kind = wormedit::sys::project_session_kind_t::loaded;
     current.external_player_source_path = "previous-chart.bms";
     wormedit::sys::project_chart_runtime_t charts;
-    wormedit::sys::begin_project_session(current, charts, {.session_loaded = true});
+    wormedit::sys::begin_project_session(current, charts, {.kind = wormedit::sys::project_session_kind_t::loaded});
     check_project_boundary(current.external_player_source_path.empty());
-    check_project_boundary(current.session_loaded);
-    check_project_boundary(!current.native_project_loaded);
+    check_project_boundary(current.is_loaded());
+    check_project_boundary(!current.has_native_path());
 }
 
 TEST_CASE("Project session boundary resets identity and advances generation", "[sys][ownership]") {
     using namespace wormedit::sys;
     project_identity_t current;
-    current.fresh_blank_project = true;
-    current.pending_import.audio_project_path = "pending.wav";
-    current.pending_import.bms_encoding_path = "pending.bms";
-    current.pending_import.chart_project_path = "dropped.osu";
+    current.kind = project_session_kind_t::blank;
     current.active_project_path = "old.wormedit";
     current.asset_base = "old-assets";
     current.external_player_source_path = "old.bms";
@@ -1302,17 +1296,14 @@ TEST_CASE("Project session boundary resets identity and advances generation", "[
     charts.session_generation = 7;
     (void)project_chart_table_view_t::from(charts.cache, {}, charts.session_generation);
     begin_project_session(current, charts,
-        {.session_loaded = true, .native_project_loaded = true,
+        {.kind = project_session_kind_t::loaded,
          .active_project_path = "new.wormedit", .asset_base = "new-assets",
          .scanned_primary_version = wormedit::native_project_document_version_t{
              .project_id = wormedit::song_id_t{2}, .revision = 3}});
     check_project_boundary(charts.session_generation == 8);
     check_project_boundary(!charts.cache.has_value());
-    check_project_boundary(current.session_loaded && current.native_project_loaded);
-    check_project_boundary(!current.fresh_blank_project);
-    check_project_boundary(current.pending_import.audio_project_path.empty());
-    check_project_boundary(current.pending_import.bms_encoding_path.empty());
-    check_project_boundary(current.pending_import.chart_project_path == "dropped.osu");
+    check_project_boundary(current.is_loaded() && current.has_native_path());
+    check_project_boundary(!current.is_fresh_blank_project());
     check_project_boundary(current.active_project_path == "new.wormedit");
     check_project_boundary(current.asset_base == "new-assets");
     check_project_boundary(current.scanned_primary_version->project_id == wormedit::song_id_t{2});
@@ -1381,7 +1372,6 @@ TEST_CASE("Project open completion carries its captured session and encoding req
     require_open_audio(static_cast<bool>(*completion));
     require_open_audio(static_cast<bool>(completion->value().identity == identity));
     require_open_audio(static_cast<bool>((*completion->value().payload)->is_success()));
-    require_open_audio(static_cast<bool>(runtime.is_encoding_retry()));
     require_open_audio(!static_cast<bool>(runtime.poll()));
 }
 
@@ -1410,19 +1400,24 @@ TEST_CASE("Stale project open completion preserves a newer close confirmation", 
     auto current = old_session;
     ++current.document.revision;
     const auto captured = open_completion_identity(old_session);
-    const bool succeeded = GENERATE(true, false);
-    pending_close_t pending{.target = close_target_t::application,
-                            .project = current.document.project,
-                            .revision = current.document.revision};
+    project_transition_t transition;
+    transition.open_started({.path = "old.bms"}, old_session);
+    transition.begin(close_application_t{}, current);
 
+    const auto succeeded = GENERATE(true, false);
+    project_open_result_t success{.document = song_document_t{}};
+    const auto* result = succeeded ? &success : nullptr;
     // The completion was started before the edit that opened this confirmation.
-    CHECK_FALSE(pending.accept_open_completion(captured == current, succeeded));
-    CHECK(pending.target == close_target_t::application);
-    CHECK(pending.revision == current.document.revision);
+    CHECK_FALSE(transition.complete_open(captured, current, result));
+    const auto close = transition.close_view(false);
+    CHECK(close.visible);
+    CHECK(close.application);
+    CHECK(close.revision == current.document.revision);
 
-    // A completion of the current session keeps the confirmation on success and drops it on failure.
-    CHECK(pending.accept_open_completion(captured == old_session, succeeded));
-    CHECK((pending.target == close_target_t::application) == succeeded);
+    transition.open_started({.path = "current.bms"}, current);
+    CHECK(transition.complete_open(current, current, result));
+    CHECK_FALSE(transition.close_view(false).visible);
+    CHECK_FALSE(transition.import_options());
 }
 
 TEST_CASE("Sparse BMS import requests a lane profile and retries without guessing", "[project-open][bms-public-cutover]") {

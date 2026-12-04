@@ -150,6 +150,7 @@ add_executable(wormedit_core_tests
     sys/tap_timing_runtime_tests.cpp
     sys/application_defaults_tests.cpp
     sys/project_open_tests.cpp
+    sys/project_transition_tests.cpp
     sys/project_save_paths_tests.cpp
     core/document_tests.cpp
     core/chart_indices_tests.cpp

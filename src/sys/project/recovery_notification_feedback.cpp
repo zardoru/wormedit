@@ -110,10 +110,10 @@ auto load_recovered_document(
             "Recovery action completed without a replacement document.");
     // Recovery replaces the document of the project it was scanned for, so it binds through the
     // same path as opening that project: the project folder, audio availability and identity stay.
-    auto replacement = project_session_binding_t::from(*result.value.document,
-        {.loaded = true, .saved = false, .native_project = current.native_project_loaded,
-         .native_path = current.active_project_path, .asset_base = current.asset_base,
-         .primary_version = current.scanned_primary_version});
+    auto identity = current;
+    identity.kind = project_session_kind_t::loaded;
+    identity.external_player_source_path.clear();
+    auto replacement = project_session_binding_t::from(*result.value.document, std::move(identity), false);
     if (!replacement.value) {
         return post_recovery_feedback(notifications, notification_severity_t::error,
             "Recovered data validated, but the workspace could not be rebound; "

@@ -34,6 +34,23 @@
 
 namespace {
 
+// Only the five output families have a compatibility bit and reason; midi and quaver are metadata-only.
+constexpr std::size_t output_family_slot_count =
+    std::tuple_size_v<decltype(wormedit::ui::project_chart_row_view_t::output_incompatibility_reasons)>;
+auto has_output_family_slot(wormedit::format_family_t family) -> bool {
+    return static_cast<std::size_t>(family) < output_family_slot_count;
+}
+// Native and StepMania groups write one song file; the other families write a folder.
+auto is_file_destination(wormedit::format_family_t family) -> bool {
+    return family == wormedit::format_family_t::native_project ||
+           family == wormedit::format_family_t::stepmania;
+}
+auto family_compatible(const wormedit::ui::project_chart_row_view_t& chart,
+                       wormedit::format_family_t family) -> bool {
+    return has_output_family_slot(family) &&
+           (chart.compatible_output_families & (std::uint32_t{1} << static_cast<unsigned>(family)));
+}
+
 // Section headers: the heading fills the row and the section's actions sit at its right edge.
 constexpr float project_section_header_height = 32.0f;
 
@@ -100,7 +117,7 @@ struct project_panel_state_t {
     uint64_t group_revision{};
     char group_name[256]{};
     char group_path[1024]{};
-    int group_family{4};
+    wormedit::format_family_t group_family{wormedit::format_family_t::bmson};
     int group_existing_files{};
     nk_bool group_flatten_bms_branches{};
     wormedit::export_audio_settings_t group_audio;
@@ -163,7 +180,7 @@ void open_output_destination_picker() {
         output_destination_picker.error.clear();
     }
     project_state.group_picker_error.clear();
-    const auto file = project_state.group_family == 0 || project_state.group_family == 2;
+    const auto file = is_file_destination(project_state.group_family);
     if (!file) {
         wormedit::platform::show_open_folder_dialog(output_destination_picked, nullptr, SDL_GetKeyboardFocus(),
                                  project_state.project_directory.c_str(), false);
@@ -175,9 +192,9 @@ void open_output_destination_picker() {
     static constexpr SDL_DialogFileFilter stepmania_filter[] = {
         {"StepMania song", "sm;ssc"},
     };
-    const auto* filter = project_state.group_family == 0 ? native_filter : stepmania_filter;
+    const auto* filter = project_state.group_family == wormedit::format_family_t::native_project ? native_filter : stepmania_filter;
     const auto suggested = (std::filesystem::path{project_state.project_directory} /
-                            (project_state.group_family == 0 ? "song.wormedit" : "song.ssc"))
+                            (project_state.group_family == wormedit::format_family_t::native_project ? "song.wormedit" : "song.ssc"))
                                .string();
     wormedit::platform::show_save_file_dialog(output_destination_picked, nullptr, SDL_GetKeyboardFocus(), filter, 1,
                            suggested.c_str());
@@ -745,7 +762,8 @@ void load_output_group_draft(const wormedit::ui::setup_view_t& view, const worme
     state.group_create = create;
     state.group_index = group ? group->document_index : 0;
     state.group_revision = view.document_revision;
-    state.group_family = group ? static_cast<int>(group->family) : 4;
+    // A new group starts as BMSON, the format its default path names.
+    state.group_family = group ? group->family : wormedit::format_family_t::bmson;
     state.group_existing_files = group ? static_cast<int>(group->existing_files) : WORM_UI_EXISTING_FILES_ASK;
     state.group_stepmania_file = group && group->stepmania.has_value()
                                      ? static_cast<int>(group->stepmania->file_profile)
@@ -776,7 +794,7 @@ void begin_output_group_editor(const wormedit::ui::setup_view_t& view, const wor
 void begin_output_group_suggestion(const wormedit::ui::setup_view_t& view,
                                    const wormedit::ui::project_output_suggestion_view_t& suggestion) {
     load_output_group_draft(view, nullptr, true);
-    project_state.group_family = static_cast<int>(suggestion.family);
+    project_state.group_family = suggestion.family;
     project_state.group_stepmania_file = static_cast<int>(suggestion.stepmania.value_or(wormedit::stepmania_export_policy_t{}).file_profile);
     project_state.group_stepmania_timing = static_cast<int>(suggestion.stepmania.value_or(wormedit::stepmania_export_policy_t{}).timing_syntax) - 1;
     project_state.group_stepmania_implementation = static_cast<int>(suggestion.stepmania.value_or(wormedit::stepmania_export_policy_t{}).implementation_profile);
@@ -817,14 +835,14 @@ void publish_output_group_action(const wormedit::ui::setup_view_t& view, wormedi
         return;
     output.name = project_state.group_name;
     output.path = project_state.group_path;
-    output.family = static_cast<wormedit::format_family_t>(project_state.group_family);
-    output.destination_kind = project_state.group_family == 0 || project_state.group_family == 2
+    output.family = project_state.group_family;
+    output.destination_kind = is_file_destination(project_state.group_family)
         ? wormedit::output_destination_kind_t::file : wormedit::output_destination_kind_t::directory;
     output.existing_files = static_cast<wormedit::existing_files_policy_t>(project_state.group_existing_files);
     output.flatten_bms_branches = project_state.group_flatten_bms_branches;
     output.audio = project_state.group_audio;
     output.stepmania.reset();
-    if (project_state.group_family == 2)
+    if (project_state.group_family == wormedit::format_family_t::stepmania)
         output.stepmania = wormedit::stepmania_export_policy_t{
             .file_profile = static_cast<wormedit::stepmania_profile_t>(project_state.group_stepmania_file),
             .timing_syntax = static_cast<wormedit::stepmania_timing_syntax_t>(project_state.group_stepmania_timing + 1),
@@ -848,13 +866,12 @@ auto chart_is_in_output_group(const wormedit::ui::project_output_group_view_t& g
 }
 auto chart_supports_output_group(const wormedit::ui::project_chart_row_view_t& chart,
                                  const wormedit::ui::project_output_group_view_t& group) -> bool {
-    return static_cast<unsigned>(group.family) < 5 &&
-           (chart.compatible_output_families & (std::uint32_t{1} << static_cast<unsigned>(group.family)));
+    return family_compatible(chart, group.family);
 }
-auto output_incompatibility_reason(const wormedit::ui::project_chart_row_view_t& chart, std::uint8_t family)
+auto output_incompatibility_reason(const wormedit::ui::project_chart_row_view_t& chart, wormedit::format_family_t family)
     -> const char* {
-    if (family < 5 && !chart.output_incompatibility_reasons[family].empty())
-        return chart.output_incompatibility_reasons[family].data();
+    if (has_output_family_slot(family) && !chart.output_incompatibility_reasons[static_cast<std::size_t>(family)].empty())
+        return chart.output_incompatibility_reasons[static_cast<std::size_t>(family)].data();
     return "This output format is not supported.";
 }
 void publish_chart_membership(const wormedit::ui::setup_view_t& view, wormedit::ui::workspace_action_t& action,
@@ -881,7 +898,7 @@ auto render_chart_membership(nk_context* context, const wormedit::ui::setup_view
     if (blocked) nk_widget_disable_end(context);
     if (!compatible) {
         nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-        nk_label_colored(context, output_incompatibility_reason(chart, static_cast<std::uint8_t>(group.family)), NK_TEXT_LEFT,
+        nk_label_colored(context, output_incompatibility_reason(chart, group.family), NK_TEXT_LEFT,
                          color(UiColor::text_muted));
     }
     if (!changed || blocked) return false;
@@ -922,9 +939,7 @@ void render_output_group_members(nk_context* context, const wormedit::ui::setup_
     nk_label(context, "Included charts", NK_TEXT_LEFT);
     for (size_t i = 0; i < view.charts.size(); ++i) {
         nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
-        const auto family = static_cast<std::size_t>(project_state.group_family);
-        const auto compatible = family < 5 &&
-            (view.charts[i].compatible_output_families & (std::uint32_t{1} << family));
+        const auto compatible = family_compatible(view.charts[i], project_state.group_family);
         const auto blocked = !compatible && !project_state.group_charts[i];
         if (blocked) nk_widget_disable_begin(context);
         wormedit::ui::chrome::checkbox_label(context, !view.charts[i].name.empty() ? view.charts[i].name.data() : "Untitled chart",
@@ -932,23 +947,21 @@ void render_output_group_members(nk_context* context, const wormedit::ui::setup_
         if (blocked) nk_widget_disable_end(context);
         if (!compatible) {
             nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-            const auto reason = family < 5 ? view.charts[i].output_incompatibility_reasons[family]
-                                            : "This output format is not supported.";
-            nk_label_colored(context, !reason.empty() ? reason.data() : "This output format is not supported.",
+            nk_label_colored(context, output_incompatibility_reason(view.charts[i], project_state.group_family),
                              NK_TEXT_LEFT, wormedit::ui::chrome::color(
                                  wormedit::ui::chrome::UiColor::text_muted));
         }
     }
 }
 auto render_output_family_picker(nk_context* context, const wormedit::ui::kind_catalog_view_t<wormedit::format_family_t>& catalog,
-                                 int selected) -> int {
-    const auto label = catalog.label(static_cast<wormedit::format_family_t>(selected), "Unsupported");
+                                 wormedit::format_family_t selected) -> wormedit::format_family_t {
+    const auto label = catalog.label(selected, "Unsupported");
     if (wormedit::ui::chrome::safe_combo_begin_label(context, label, nk_vec2(220, 160))) {
         nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
         for (std::size_t index = 0; index < catalog.entries.size(); ++index) {
             const auto& family = catalog.entries[index];
             if (nk_combo_item_label(context, family.label.data(), NK_TEXT_LEFT))
-                selected = static_cast<int>(family.id);
+                selected = family.id;
         }
         wormedit::ui::chrome::safe_combo_end(context);
     }
@@ -1025,7 +1038,7 @@ void render_output_destination(nk_context* context) {
         dialog_text(state.group_editor_dialog, context, state.group_picker_error.c_str(),
                     color(UiColor::conflict));
     std::string resolved{"Resolved "};
-    resolved += state.group_family == 0 || state.group_family == 2 ? "file · " : "folder · ";
+    resolved += is_file_destination(state.group_family) ? "file · " : "folder · ";
     resolved += state.group_path;
     dialog_text(state.group_editor_dialog, context, resolved.c_str(), color(UiColor::text_muted));
 }
@@ -1071,10 +1084,10 @@ void render_output_group_form(nk_context* context, const wormedit::ui::setup_vie
     state.group_family = render_output_family_picker(context, view.output_families,
                                                       state.group_family);
     if (state.group_family != previous_family) {
-        const auto* suggested = state.group_family == 0 ? "exports/native/song.wormedit"
-                               : state.group_family == 1 ? "exports/bms"
-                               : state.group_family == 2 ? "exports/stepmania/song.ssc"
-                               : state.group_family == 3 ? "exports/osu"
+        const auto* suggested = state.group_family == wormedit::format_family_t::native_project ? "exports/native/song.wormedit"
+                               : state.group_family == wormedit::format_family_t::bms ? "exports/bms"
+                               : state.group_family == wormedit::format_family_t::stepmania ? "exports/stepmania/song.ssc"
+                               : state.group_family == wormedit::format_family_t::osu_mania ? "exports/osu"
                                                         : "exports/bmson";
         std::snprintf(state.group_path, sizeof(state.group_path), "%s", suggested);
     }
@@ -1082,16 +1095,17 @@ void render_output_group_form(nk_context* context, const wormedit::ui::setup_vie
     nk_layout_row(context, NK_DYNAMIC, 28, 2, fields);
     nk_label(context, "Existing files", NK_TEXT_LEFT);
     state.group_existing_files = render_existing_files_picker(context, state.group_existing_files);
-    if (state.group_family == 2) render_stepmania_policy(context);
-    if (state.group_family != 0) render_export_audio_settings(context);
-    if (state.group_family >= 2) {
+    if (state.group_family == wormedit::format_family_t::stepmania) render_stepmania_policy(context);
+    if (state.group_family != wormedit::format_family_t::native_project) render_export_audio_settings(context);
+    if (state.group_family != wormedit::format_family_t::native_project &&
+        state.group_family != wormedit::format_family_t::bms) {
         nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 1);
         wormedit::ui::chrome::checkbox_label(context, "Flatten BMS branches to the active outcome",
                           &state.group_flatten_bms_branches);
     }
     dialog_text(
         state.group_editor_dialog, context,
-        state.group_family == 0 || state.group_family == 2
+        is_file_destination(state.group_family)
             ? "Song file inside the project. Preview shows copied assets beside it."
             : "Folder inside the project. Chart and asset filenames are derived in Preview.",
         color(UiColor::text_muted));

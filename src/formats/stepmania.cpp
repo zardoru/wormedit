@@ -84,23 +84,6 @@ auto checked_lcm(std::uint64_t left, std::uint64_t right) -> std::optional<std::
     return checked_math::checked_lcm(left, right);
 }
 
-auto multiply_divide_exact(std::uint64_t value, std::uint64_t multiplier, std::uint64_t divisor)
-    -> std::optional<std::uint64_t> {
-    if (divisor == 0)
-        return std::nullopt;
-    auto left = value;
-    auto right = multiplier;
-    const auto common = std::gcd(left, divisor);
-    left /= common;
-    divisor /= common;
-    const auto second_common = std::gcd(right, divisor);
-    right /= second_common;
-    divisor /= second_common;
-    if (divisor != 1 || (right != 0 && left > std::numeric_limits<std::uint64_t>::max() / right))
-        return std::nullopt;
-    return left * right;
-}
-
 auto position_row(signed_rational_t beat, std::uint64_t divisions, std::size_t order,
                   std::optional<std::size_t> offset) -> std::uint64_t {
     if (beat.numerator < 0)
@@ -109,7 +92,7 @@ auto position_row(signed_rational_t beat, std::uint64_t divisions, std::size_t o
     if (beat.denominator > std::numeric_limits<std::uint64_t>::max() / 4U)
         fail(stepmania_parse_diagnostic_code_t::position_not_representable,
              "Beat denominator exceeds the exact position range", order, offset);
-    const auto rows = multiply_divide_exact(static_cast<std::uint64_t>(beat.numerator), divisions,
+    const auto rows = checked_math::multiply_divide_exact(static_cast<std::uint64_t>(beat.numerator), divisions,
                                             beat.denominator * 4U);
     if (rows) return *rows;
     // Decimal spellings of thirds cannot be exact. Accept only the sub-microbeat
@@ -326,7 +309,7 @@ auto normalize_note_row(std::string_view source, std::uint32_t lanes, std::size_
 
 auto note_row_position(std::size_t row_index, std::size_t row_count, std::uint64_t divisions,
                        std::size_t source_order) -> std::uint64_t {
-    const auto local = multiply_divide_exact(static_cast<std::uint64_t>(row_index), divisions,
+    const auto local = checked_math::multiply_divide_exact(static_cast<std::uint64_t>(row_index), divisions,
                                               static_cast<std::uint64_t>(row_count));
     if (!local || *local >= divisions)
         fail(stepmania_parse_diagnostic_code_t::position_not_representable,
@@ -1431,7 +1414,7 @@ auto rational_decimal(signed_rational_t value, bool allow_rounding = false) -> s
                                : static_cast<std::uint64_t>(value.numerator);
     std::uint64_t scale{1};
     for (std::uint32_t digits = 0; digits <= 18; ++digits) {
-        if (const auto scaled = multiply_divide_exact(magnitude, scale, value.denominator))
+        if (const auto scaled = checked_math::multiply_divide_exact(magnitude, scale, value.denominator))
             return signed_decimal(*scaled, value.numerator < 0, scale, digits);
         if (digits < 18 && scale <= std::numeric_limits<std::uint64_t>::max() / 10)
             scale *= 10;
@@ -2072,7 +2055,7 @@ struct note_map_builder_t {
                                        std::string(layout.lanes.size(), '0'));
         std::map<std::pair<std::size_t, std::uint32_t>, std::string> suffixes;
         for (const auto& event : by_measure[measure]) {
-            const auto row = multiply_divide_exact(event.row, *rows, divisions);
+            const auto row = checked_math::multiply_divide_exact(event.row, *rows, divisions);
             if (!row || *row >= *rows) {
                 report(stepmania_write_diagnostic_code_t::invalid_note_layout,
                        "Note row cannot be represented on the emitted StepMania measure grid");

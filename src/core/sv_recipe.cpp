@@ -1,6 +1,7 @@
 #include <wormedit/core/rational.h>
 #include <wormedit/core/resource_file_copy.h>
 #include "chart_object_ids.h"
+#include "checked_math.h"
 #include "text_util.h"
 #include "timing_arithmetic.h"
 #include <wormedit/core/snap.h>
@@ -52,32 +53,12 @@ auto is_valid_bounded_rational(signed_rational_t value, long double maximum) -> 
     return std::isfinite(number) && std::abs(number) <= maximum;
 }
 
-auto multiply_divide_exact(std::uint64_t value, std::uint64_t numerator, std::uint64_t denominator)
-    -> std::optional<std::uint64_t> {
-    if (denominator == 0) {
-        return std::nullopt;
-    }
-    auto left = value;
-    auto right = numerator;
-    auto divisor = denominator;
-    const auto reduce_left = std::gcd(left, divisor);
-    left /= reduce_left;
-    divisor /= reduce_left;
-    const auto reduce_right = std::gcd(right, divisor);
-    right /= reduce_right;
-    divisor /= reduce_right;
-    if (divisor != 1 || (right != 0 && left > std::numeric_limits<std::uint64_t>::max() / right)) {
-        return std::nullopt;
-    }
-    return left * right;
-}
-
 auto offset_for_fraction(std::uint64_t span, signed_rational_t fraction)
     -> std::optional<std::uint64_t> {
     if (fraction.numerator < 0 || fraction.denominator == 0) {
         return std::nullopt;
     }
-    return multiply_divide_exact(span, static_cast<std::uint64_t>(fraction.numerator),
+    return checked_math::multiply_divide_exact(span, static_cast<std::uint64_t>(fraction.numerator),
                                  fraction.denominator);
 }
 
@@ -108,7 +89,7 @@ auto offset_for_fraction_sum(std::uint64_t span, signed_rational_t left, signed_
         return std::nullopt;
     }
     const auto denominator = left_denominator * left_factor;
-    return multiply_divide_exact(span, left_numerator + right_numerator, denominator);
+    return checked_math::multiply_divide_exact(span, left_numerator + right_numerator, denominator);
 }
 
 auto recipe_range(const chart_document_t& chart, const sv_recipe_t& recipe,

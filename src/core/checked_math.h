@@ -80,6 +80,25 @@ inline constexpr auto checked_lcm(std::uint64_t left, std::uint64_t right) noexc
         return std::nullopt;
     return checked_multiply(left / std::gcd(left, right), right);
 }
+// value * numerator / denominator, exact only when the quotient is integral and the product fits.
+inline constexpr auto multiply_divide_exact(std::uint64_t value, std::uint64_t numerator,
+                                            std::uint64_t denominator) noexcept
+    -> std::optional<std::uint64_t> {
+    if (denominator == 0)
+        return std::nullopt;
+    auto left = value;
+    auto right = numerator;
+    auto divisor = denominator;
+    const auto reduce_left = std::gcd(left, divisor);
+    left /= reduce_left;
+    divisor /= reduce_left;
+    const auto reduce_right = std::gcd(right, divisor);
+    right /= reduce_right;
+    divisor /= reduce_right;
+    if (divisor != 1 || (right != 0 && left > std::numeric_limits<std::uint64_t>::max() / right))
+        return std::nullopt;
+    return left * right;
+}
 inline constexpr auto
 account_size(std::size_t& total, std::size_t value,
              std::size_t maximum = std::numeric_limits<std::size_t>::max()) noexcept -> bool {

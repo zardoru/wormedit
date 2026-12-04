@@ -30,12 +30,16 @@ TEST_CASE("Output export waits while a file job outside Compose is running",
         .resources = compose_resource_inputs_t{.asset_base = directory->path(),
                                                .jobs = {scheduler, resource_copy, export_runtime},
                                                .metadata = {drop, metadata}}};
-    wormedit::ui::workspace_action_t action{};
-    action.compose.kind = GENERATE(WORM_UI_COMPOSE_ACTION_EXPORT_OUTPUT_GROUP,
-                                   WORM_UI_COMPOSE_ACTION_EXPORT_ALL_OUTPUT_GROUPS);
-    action.stamp.project_id.value = document.id.value;
-    action.stamp.chart_id.value = chart.value;
-    action.stamp.document_revision = document.revision;
+    wormedit::ui::compose_request_t compose{};
+    compose.kind = GENERATE(WORM_UI_COMPOSE_ACTION_EXPORT_OUTPUT_GROUP,
+                            WORM_UI_COMPOSE_ACTION_EXPORT_ALL_OUTPUT_GROUPS);
+    wormedit::ui::request_stamp_t stamp{};
+    stamp.project_id.value = document.id.value;
+    stamp.chart_id.value = chart.value;
+    stamp.document_revision = document.revision;
+    const wormedit::ui::sound_import_request_t sound_import{};
+    const wormedit::ui::sound_properties_request_t sound_properties{};
+    const wormedit::ui::compose_window_t action{compose, stamp, sound_import, sound_properties};
 
     // Rendered audio, slicing and metadata import reach Compose as one external file job.
     REQUIRE(dispatch_compose_workspace_action(action, environment, 800, true));

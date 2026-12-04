@@ -464,9 +464,9 @@ TEST_CASE("preview bridge disabling retires queued clicks while preserving music
     const auto started = bridge.start_preview(chart, {}, clicks);
     require_metronome(static_cast<bool>(started));
     require_metronome(bridge.materialize_preview(128).scheduled_events == 2);
-    require_metronome(transport.schedule_voice(started.value(),
-        {.id = 999, .kind = voice_kind_t::music,
-         .source = {"asset:key", "revision:1"}, .frame_count = 64}) ==
+    require_metronome(transport.schedule_voices(started.value(),
+        std::array{transport_voice_t{.id = 999, .kind = voice_kind_t::music,
+         .source = {"asset:key", "revision:1"}, .frame_count = 64}}) ==
         std::monostate{});
     bridge.set_metronome_enabled(false, 0);
     const auto voices = transport.snapshot_voices(started.value());
@@ -663,36 +663,48 @@ TEST_CASE("preview bridge assist excludes music EOF and cannot extend completed 
 }
 
 TEST_CASE("Layer assist queue toggles independently and seeks without replacing other voices",
-          "[unit][audio][preview-bridge][layer-assist]") {
+          "[unit][audio][preview-session][layer-assist]") {
+    decoded_source_registry_t sources;
+    const auto generated = sources.create_generated_source({
+        .source = {"layer-tick-input", "revision-1"},
+        .interleaved_stereo = std::vector<float>(64 * output_channel_count, 0.125F),
+    });
+    require_audio_condition(generated.has_value());
     decoded_block_cache_t cache;
     transport_t transport{cache, 16};
     preview_transport_bridge_t bridge{transport};
+    preview_session_t session{sources, transport, bridge};
     auto chart = schedule();
     chart.playable = {audio_event(0, 1)};
     chart.metronome = {{.sample_frame = 10}};
-    const auto key = binding();
-    const auto click = click_binding(metronome_accent_t::regular);
-    require_audio_condition(bridge.set_layer_tick_frames(std::array<std::uint64_t, 2>{10, 20}, 0));
-    bridge.set_metronome_enabled(false, 0);
-    const auto started = bridge.start_preview(chart, std::span{&key, 1}, std::span{&click, 1});
-    require_audio_condition(static_cast<bool>(started));
-    check_audio_condition(bridge.materialize_preview(64).scheduled_events == 3);
-    auto active = transport.snapshot_voices(started.value());
-    require_audio_condition(static_cast<bool>(active));
-    check_audio_condition(active.value().size() == 3);
-    require_audio_condition(bridge.set_layer_tick_frames({}, 0));
-    active = transport.snapshot_voices(started.value());
-    check_audio_condition(active.value().size() == 1);
-    check_audio_condition(transport.is_current(started.value()));
-    require_audio_condition(bridge.set_layer_tick_frames(std::array<std::uint64_t, 2>{10, 20}, 15));
-    check_audio_condition(bridge.materialize_preview(64, 15).scheduled_events == 1);
-    check_audio_condition(!bridge.set_layer_tick_frames(std::array<std::uint64_t, 2>{20, 10}, 15));
-    check_audio_condition(!bridge.set_layer_tick_frames(std::array<std::uint64_t, 2>{20, 20}, 15));
-    const auto sought = bridge.seek_preview(10);
-    require_audio_condition(static_cast<bool>(sought));
-    check_audio_condition(bridge.materialize_preview(64, 10).scheduled_events == 3);
-    active = transport.snapshot_voices(sought.value());
-    check_audio_condition(std::ranges::count(active.value(), voice_kind_t::layer_assist,
+    auto key = binding();
+    key.voices.front().source = generated->source;
+    auto click = click_binding(metronome_accent_t::regular);
+    click.voice.source = generated->source;
+    require_audio_condition(session.set_layer_tick_frames(std::array<std::uint64_t, 2>{10, 20}));
+    session.set_metronome_enabled(false);
+    const auto started = session.start_session(chart, {&key, 1}, {&click, 1}, 0, {.lookahead_frames = 64});
+    require_audio_condition(started.has_value());
+    check_audio_condition(started->detail.materialize->scheduled_events == 3);
+    check_audio_condition(transport.scheduled_voice_count() == 3);
+    require_audio_condition(session.set_layer_tick_frames({}));
+    check_audio_condition(transport.scheduled_voice_count() == 1);
+    check_audio_condition(transport.is_current(started->token));
+    require_audio_condition(session.pump_session().has_ready_decode());
+    std::array<float, 15 * output_channel_count> pcm{};
+    check_audio_condition(session.render_frames(pcm).mix.frames == 15);
+    require_audio_condition(session.set_layer_tick_frames(std::array<std::uint64_t, 2>{10, 20}));
+    const auto pumped = session.pump_session();
+    require_audio_condition(pumped.materialize.has_value());
+    check_audio_condition(pumped.materialize->scheduled_events == 1);
+    check_audio_condition(!session.set_layer_tick_frames(std::array<std::uint64_t, 2>{20, 10}));
+    check_audio_condition(!session.set_layer_tick_frames(std::array<std::uint64_t, 2>{20, 20}));
+    const auto sought = session.seek_session(10, {.lookahead_frames = 54});
+    require_audio_condition(sought.has_value());
+    check_audio_condition(sought->detail.materialize->scheduled_events == 3);
+    const auto active = transport.snapshot_voices(sought->token);
+    require_audio_condition(active.has_value());
+    check_audio_condition(std::ranges::count(*active, voice_kind_t::layer_assist,
                                             &transport_voice_t::kind) == 2);
 }
 

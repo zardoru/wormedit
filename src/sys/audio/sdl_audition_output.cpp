@@ -233,6 +233,7 @@ void SDLCALL sdl_audition_output_t::stream_callback(void* userdata, SDL_AudioStr
 void sdl_audition_output_t::render_requested(SDL_AudioStream* stream,
                                              int additional_amount) noexcept {
     constexpr auto bytes_per_frame = sizeof(float) * audio::output_channel_count;
+    static_assert(callback_frames <= std::numeric_limits<int>::max() / bytes_per_frame);
     auto remaining = static_cast<std::size_t>(additional_amount);
     while (remaining != 0) {
         const auto requested_frames =
@@ -246,8 +247,7 @@ void sdl_audition_output_t::render_requested(SDL_AudioStream* stream,
             session_.stop_from_render();
             return;
         }
-        if (bytes > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
-            !SDL_PutAudioStreamData(stream, scratch_.data(), static_cast<int>(bytes))) {
+        if (!SDL_PutAudioStreamData(stream, scratch_.data(), static_cast<int>(bytes))) {
             callback_failure_.store(failure_code_t::device_failed, std::memory_order_release);
             session_.stop_from_render();
             return;

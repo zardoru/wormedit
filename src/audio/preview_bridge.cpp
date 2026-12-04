@@ -10,6 +10,8 @@
 namespace wormedit::audio {
 namespace {
 
+constexpr std::size_t maximum_layer_tick_frames = 200'000;
+
 enum class queue_kind_t : std::uint8_t {
     playable,
     bgm,
@@ -351,6 +353,9 @@ auto preview_transport_bridge_t::start_preview(
         !is_sorted_metronome_events(schedule.metronome)) {
         return std::unexpected(failure_code_t::invalid_data);
     }
+    if (objects.size() > maximum_object_bindings_)
+        return std::unexpected(failure_code_t::capacity_exceeded);
+
     std::size_t total_voices{};
     for (const auto& binding : objects) {
         if (binding.voices.size() > maximum_layers_per_object_ ||
@@ -358,9 +363,6 @@ auto preview_transport_bridge_t::start_preview(
             return std::unexpected(failure_code_t::capacity_exceeded);
         }
         total_voices += binding.voices.size();
-    }
-    if (objects.size() > maximum_object_bindings_ || total_voices > maximum_total_voices_) {
-        return std::unexpected(failure_code_t::capacity_exceeded);
     }
     if (!std::ranges::all_of(objects, &preview_object_source_binding_t::is_valid) ||
         !std::ranges::all_of(metronome, &preview_metronome_source_binding_t::is_valid)) {
@@ -498,7 +500,7 @@ void preview_transport_bridge_t::set_metronome_enabled(bool enabled, std::uint64
 
 auto preview_transport_bridge_t::are_valid_layer_tick_frames(std::span<const std::uint64_t> frames)
     -> bool {
-    return frames.size() <= 200'000 && std::ranges::is_sorted(frames) &&
+    return frames.size() <= maximum_layer_tick_frames && std::ranges::is_sorted(frames) &&
            std::ranges::adjacent_find(frames) == frames.end() &&
            (frames.empty() || frames.back() <= std::numeric_limits<std::uint64_t>::max() -
                                                   maximum_read_frames);
@@ -515,15 +517,6 @@ void preview_transport_bridge_t::swap_layer_tick_frames(std::vector<std::uint64_
     layer_tick_frames_.swap(frames);
     layer_tick_head_ = static_cast<std::size_t>(std::ranges::lower_bound(layer_tick_frames_, current_frame) -
                                                layer_tick_frames_.begin());
-}
-
-auto preview_transport_bridge_t::set_layer_tick_frames(std::span<const std::uint64_t> frames,
-                                                        std::uint64_t current_frame) -> bool {
-    if (!are_valid_layer_tick_frames(frames)) return false;
-    if (has_layer_tick_frames(frames)) return true;
-    std::vector<std::uint64_t> replacement(frames.begin(), frames.end());
-    swap_layer_tick_frames(replacement, current_frame);
-    return true;
 }
 
 auto preview_transport_bridge_t::is_valid_assist_grid(const preview_assist_click_grid_t& grid) -> bool {
@@ -557,15 +550,11 @@ void preview_transport_bridge_t::apply_assist_grid(bool active,
     assist_count_ = assist_head_ = 0;
 }
 
-void preview_transport_bridge_t::record_assist_handoff(bool assist, std::uint64_t frame) {
-    if (assist) last_assist_handed_frame_ = frame;
-}
-
 void preview_transport_bridge_t::refill_assist_clicks(std::uint64_t end, std::uint64_t current_frame) {
     assist_count_ = assist_head_ = 0;
     assist_begin_frame_ = std::max(assist_begin_frame_, current_frame);
     if (!assist_active_ || !assist_grid_ || !transport_.is_clicks_enabled()) return;
-    if (last_assist_handed_frame_ == std::numeric_limits<std::uint64_t>::max()) return;
+    // Handed frames are strictly below the exclusive materialization end.
     const auto minimum = last_assist_handed_frame_
         ? std::max(assist_begin_frame_, *last_assist_handed_frame_ + 1) : assist_begin_frame_;
     const auto& grid = *assist_grid_;
@@ -645,7 +634,8 @@ auto preview_transport_bridge_t::materialize_preview(std::uint64_t exclusive_end
         }
 
         ++result.scheduled_events;
-        record_assist_handoff(candidate->queue == queue_kind_t::assist, candidate->sample_frame);
+        if (candidate->queue == queue_kind_t::assist)
+            last_assist_handed_frame_ = candidate->sample_frame;
         if (candidate->queue == queue_kind_t::music) {
             music_timeline_frame_ += music_segment;
             music_source_frame_ += music_segment;

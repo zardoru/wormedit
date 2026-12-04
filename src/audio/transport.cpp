@@ -336,11 +336,6 @@ auto transport_t::resident_block_hit(session_token_t token, const audio_block_ke
                                  .decoder_status = read_phase_t::success};
 }
 
-auto transport_t::schedule_voice(session_token_t token, transport_voice_t voice)
-    -> operation_state_t<std::monostate> {
-    return schedule_voices(token, std::span<const transport_voice_t>{&voice, 1});
-}
-
 auto transport_t::schedule_voices(session_token_t token, std::span<const transport_voice_t> voices)
     -> operation_state_t<std::monostate> {
     if (voices.empty() || !std::ranges::all_of(voices, is_valid_voice)) {

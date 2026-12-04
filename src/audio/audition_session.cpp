@@ -3,7 +3,6 @@
 #include "session_preparation.h"
 
 #include <algorithm>
-#include <limits>
 #include <ranges>
 
 namespace wormedit::audio {
@@ -89,13 +88,6 @@ auto audition_session_t::render_frames(std::span<float> interleaved_stereo)
             failure_code_t::stale_generation, first_frame, mixed);
     }
     if (mixed.status.has_failure()) {
-        return session_render_effect_t::from(
-            failure_code_t::transport_failed, first_frame, mixed);
-    }
-    if (mixed.frames > std::numeric_limits<std::uint64_t>::max() - timeline_frame_) {
-        static_cast<void>(bridge_.stop());
-        clear_state();
-        std::ranges::fill(interleaved_stereo, 0.0F);
         return session_render_effect_t::from(
             failure_code_t::transport_failed, first_frame, mixed);
     }

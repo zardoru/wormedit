@@ -115,8 +115,6 @@ class transport_t {
     // style result for it, nullopt when the block is not resident.
     [[nodiscard]] auto resident_block_hit(session_token_t token, const audio_block_key_t& key)
         -> std::optional<block_decode_result_t>;
-    [[nodiscard]] auto schedule_voice(session_token_t token, transport_voice_t voice)
-        -> operation_state_t<std::monostate>;
     // Validates the complete batch before publishing any voice. This keeps a
     // layered chart event atomic when the bounded slot pool is exhausted.
     [[nodiscard]] auto schedule_voices(session_token_t token,

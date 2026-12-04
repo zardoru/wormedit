@@ -271,7 +271,8 @@ auto preview_session_t::stop(std::optional<std::uint64_t> expected_generation) n
 
 auto preview_session_t::set_loop_region(std::optional<preview_loop_region_t> region) -> bool {
     if (region && region->begin_frame >= region->end_frame) return false;
-    const std::scoped_lock control_lock(control_mutex_);
+    // A start or wrap captures its own initial frame before preparing the
+    // transport. A later region update only changes where rendering wraps.
     const std::scoped_lock lock(mutex_);
     loop_region_ = region;
     publish_playhead();

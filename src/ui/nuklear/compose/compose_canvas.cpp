@@ -6,6 +6,7 @@
 #include "core/text_util.h"
 #include "ui/nuklear/chrome/text_fit.h"
 #include "ui/nuklear/compose/compose_state.h"
+#include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/compose/compose_canvas.h"
 #include "ui/nuklear/compose/compose_export_cuts.h"
 #include "ui/nuklear/compose/compose_spectrogram_texture.h"
@@ -430,8 +431,8 @@ static auto quantize_ghost_color(const wormedit::ui::compose_quantize_ghost_view
 
 static auto draw_quantize_endpoint(const ComposePaintContext& paint, const wormedit::ui::compose_rect_t& source,
                                    wormedit::lane_glyph_t glyph, nk_color color) -> bool {
-    const auto scale_x = paint.viewport.w / static_cast<float>(paint.view->viewport_width_pixels);
-    const auto scale_y = paint.viewport.h / static_cast<float>(paint.view->viewport_height_pixels);
+    const auto scale_x = wormedit::ui::screen_per_view_pixel_x(paint.viewport, paint.view->viewport_width_pixels);
+    const auto scale_y = wormedit::ui::screen_per_view_pixel_y(paint.viewport, paint.view->viewport_height_pixels);
     const auto rect = nk_rect(paint.viewport.x + static_cast<float>(source.left) * scale_x,
         paint.viewport.y + static_cast<float>(source.top) * scale_y,
         static_cast<float>(source.right - source.left) * scale_x,
@@ -561,7 +562,7 @@ static auto compose_projection_y_scale(const wormedit::ui::compose_view_t& view,
 
 static struct nk_rect compose_unclipped_screen_rect(const wormedit::ui::compose_rect_t* source,
                                           const wormedit::ui::compose_view_t* view, struct nk_rect viewport) {
-    const auto x_scale = viewport.w / static_cast<float>(view->viewport_width_pixels);
+    const auto x_scale = wormedit::ui::screen_per_view_pixel_x(viewport, view->viewport_width_pixels);
     const auto y_scale = compose_projection_y_scale(*view,viewport);
     const auto left = viewport.x + static_cast<float>(source->left) * x_scale;
     const auto top = viewport.y + static_cast<float>(source->top) * y_scale;
@@ -1078,8 +1079,7 @@ static void draw_compose_grid_line(const ComposePaintContext& paint,
     if (!std::isfinite(line.y_pixels) || line.y_pixels < 0.0 ||
         line.y_pixels > view.viewport_height_pixels)
         return;
-    const auto y = paint.viewport.y + static_cast<float>(line.y_pixels) * paint.viewport.h /
-                                          static_cast<float>(view.viewport_height_pixels);
+    const auto y = paint.viewport.y + wormedit::ui::view_length_to_screen(line.y_pixels, paint.viewport.h, view.viewport_height_pixels);
     const auto style = wormedit::ui::theme::compose_grid_line_style(line.kind, line.emphasis, line.snap_class);
     const auto color = style.color;
     field.hline(1, paint.viewport.x, paint.viewport.x + paint.viewport.w, y, style.thickness,
@@ -1096,8 +1096,7 @@ static void draw_compose_grid_lines(const ComposePaintContext& paint) {
 static void draw_compose_lane_layout_segments(const ComposePaintContext& paint) {
     for (size_t index = 0; index < paint.view->lane_layout_segments.size(); ++index) {
         const auto& segment = paint.view->lane_layout_segments[index];
-        const auto y = paint.viewport.y + static_cast<float>(segment.y_pixels) * paint.viewport.h /
-                                               static_cast<float>(paint.view->viewport_height_pixels);
+        const auto y = paint.viewport.y + wormedit::ui::view_length_to_screen(segment.y_pixels, paint.viewport.h, paint.view->viewport_height_pixels);
         if (std::isfinite(y) && y >= paint.viewport.y && y <= paint.viewport.y + paint.viewport.h)
             paint_field(paint.context).rect(
                 1, {paint.rail.x + paint.rail.w - 7.0f, y - 3.0f, 5.0f, 6.0f}, {126, 190, 255});
@@ -1105,8 +1104,7 @@ static void draw_compose_lane_layout_segments(const ComposePaintContext& paint) 
 }
 
 static float compose_projected_y(const ComposePaintContext& paint, double y_pixels) {
-    return paint.viewport.y + static_cast<float>(y_pixels) * paint.viewport.h /
-                                    static_cast<float>(paint.view->viewport_height_pixels);
+    return paint.viewport.y + wormedit::ui::view_length_to_screen(y_pixels, paint.viewport.h, paint.view->viewport_height_pixels);
 }
 
 // Bar-line handles in the measure lane. Drawn every frame (not in the cached grid pass) because
@@ -1186,7 +1184,7 @@ static void draw_compose_bookmark_label(const ComposePaintContext& paint, const 
     const auto width_of = [font](std::string_view text) {
         return font->width(font->userdata, font->height, text.data(), static_cast<int>(text.size()));
     };
-    const auto scale = paint.viewport.w / static_cast<float>(paint.view->viewport_width_pixels);
+    const auto scale = wormedit::ui::screen_per_view_pixel_x(paint.viewport, paint.view->viewport_width_pixels);
     const auto left = paint.viewport.x +
         static_cast<float>(paint.view->playable_field_left_pixels) * scale;
     const auto width = static_cast<float>(paint.view->playable_field_right_pixels -
@@ -1208,10 +1206,8 @@ static auto compose_hovered_bookmark_id(const ComposePaintContext& paint) -> std
     if (!view.visible || view.input_occluded || view.viewport_width_pixels <= 0.0 ||
         view.viewport_height_pixels <= 0.0 || !nk_input_is_mouse_hovering_rect(
             &paint.context->input, paint.viewport)) return 0;
-    const auto x = (static_cast<double>(mouse.x) - paint.viewport.x) *
-                   view.viewport_width_pixels / paint.viewport.w;
-    const auto y = (static_cast<double>(mouse.y) - paint.viewport.y) *
-                   view.viewport_height_pixels / paint.viewport.h;
+    const auto [x, y] = wormedit::ui::screen_point_to_view_pixels(paint.viewport, view.viewport_width_pixels,
+        view.viewport_height_pixels, static_cast<double>(mouse.x), static_cast<double>(mouse.y));
     if (compose_point_hits_note(&view, x, y)) return 0;
     return compose_bookmark_at(view, x, y).value_or(0);
 }
@@ -1221,7 +1217,7 @@ static void draw_compose_bookmark_hover(const ComposePaintContext& paint, float 
                                         bool labelled, nk_color color) {
     const wormedit::ui::bookmark_rename_line_t line{.labelled = labelled};
     const auto [top, bottom] = line.hit_extent(wormedit::ui::compose_bookmark_label_zone_height);
-    const auto scale = paint.viewport.h / static_cast<float>(paint.view->viewport_height_pixels);
+    const auto scale = wormedit::ui::screen_per_view_pixel_y(paint.viewport, paint.view->viewport_height_pixels);
     const auto above = -static_cast<float>(top) * scale;
     const auto below = static_cast<float>(bottom) * scale;
     color.a = 36;
@@ -1233,7 +1229,7 @@ static void draw_compose_bookmark_hover(const ComposePaintContext& paint, float 
 // itself moves to the snapped row on release.
 static void draw_compose_bookmark_move_ghost(const ComposePaintContext& paint) {
     if (!state.bookmark_ui.bookmark_move_active || state.bookmark_ui.bookmark_move_chart_id != paint.view->chart_id.value) return;
-    const auto scale = paint.viewport.h / static_cast<float>(paint.view->viewport_height_pixels);
+    const auto scale = wormedit::ui::screen_per_view_pixel_y(paint.viewport, paint.view->viewport_height_pixels);
     const auto y = paint.viewport.y + static_cast<float>(state.bookmark_ui.bookmark_move_current_y_pixels) * scale;
     field_line(paint, paint.viewport.x, y, paint.viewport.x + paint.viewport.w, y, 1.6f,
                nk_rgb(255, 218, 139), 4);
@@ -1294,7 +1290,7 @@ static void draw_compose_audio_sections(const ComposePaintContext& paint) {
 static void draw_compose_audio_span_drag_ghost(const ComposePaintContext& paint) {
     const auto& drag = state.audio_span_drag;
     if (!drag.active || drag.chart_id != paint.view->chart_id.value) return;
-    const auto scale = paint.viewport.h / static_cast<float>(paint.view->viewport_height_pixels);
+    const auto scale = wormedit::ui::screen_per_view_pixel_y(paint.viewport, paint.view->viewport_height_pixels);
     const auto y = paint.viewport.y + static_cast<float>(drag.current_y_pixels) * scale;
     const auto color = drag.export_cut_id.value
         ? wormedit::ui::theme::compose(wormedit::ui::theme::ComposeColor::export_cut) : nk_rgb(150, 240, 180);
@@ -1578,7 +1574,7 @@ static void draw_compose_envelope(const ComposePaintContext& paint,
         size_t slot, nk_color rms, nk_color peak, bool joined, uint64_t lane_key = 0,
         std::optional<wormedit::ui::field::waveform_piece_key_t> stem_key = std::nullopt) {
     const auto& view = *paint.view;
-    const auto y_scale = paint.viewport.h / static_cast<float>(view.viewport_height_pixels);
+    const auto y_scale = wormedit::ui::screen_per_view_pixel_y(paint.viewport, view.viewport_height_pixels);
     if (!std::isfinite(y_scale) || y_scale <= 0) return;
     // Envelope texels describe whole world pixels. PCM points keep their exact
     // projected coordinates in draw_compose_waveform_samples.
@@ -1614,7 +1610,7 @@ static void draw_compose_envelope(const ComposePaintContext& paint,
 
 static void draw_compose_waveform_samples(const ComposePaintContext& paint,
         std::span<const wormedit::ui::waveform_row_view_t> source, float center, float half_width) {
-    const auto y_scale = paint.viewport.h / static_cast<float>(paint.view->viewport_height_pixels);
+    const auto y_scale = wormedit::ui::screen_per_view_pixel_y(paint.viewport, paint.view->viewport_height_pixels);
     if (!std::isfinite(y_scale) || y_scale <= 0) return;
     static std::vector<wormedit::ui::field::sample_row_t> rows;
     wormedit::ui::nuklear::collect_sample_rows(source, 0.0, 1.0, rows);
@@ -1639,7 +1635,7 @@ static void draw_compose_spectrum(const ComposePaintContext& paint, float left, 
 static void draw_compose_onsets(const ComposePaintContext& paint) {
     const auto& view = *paint.view;
     if (view.audio_onset_y_pixels.empty()) return;
-    const auto scale = paint.viewport.w / static_cast<float>(view.viewport_width_pixels);
+    const auto scale = wormedit::ui::screen_per_view_pixel_x(paint.viewport, view.viewport_width_pixels);
     const auto left = paint.viewport.x + static_cast<float>(view.playable_field_left_pixels) * scale;
     const auto right = paint.viewport.x + static_cast<float>(view.playable_field_right_pixels) * scale;
     const auto tick = std::min(10.0f, (right - left) * .08f);
@@ -1658,7 +1654,7 @@ static void draw_compose_waveform(const ComposePaintContext& paint) {
     const auto& rows = view.audio_analysis_mode == wormedit::ui::compose_audio_analysis_mode_t::waveform
         ? view.waveform_rows : view.filtered_waveform_rows;
     if (rows.empty() && view.spectrum_rows.empty()) return;
-    const auto scale = paint.viewport.w / static_cast<float>(view.viewport_width_pixels);
+    const auto scale = wormedit::ui::screen_per_view_pixel_x(paint.viewport, view.viewport_width_pixels);
     const auto left = paint.viewport.x + static_cast<float>(view.playable_field_left_pixels) * scale;
     const auto right = paint.viewport.x + static_cast<float>(view.playable_field_right_pixels) * scale;
     if (!view.spectrum_rows.empty()) {
@@ -1681,7 +1677,7 @@ static auto compose_waveform_lane_rect(const ComposePaintContext& paint,
                                       const wormedit::ui::compose_bgm_lane_view_t& lane) -> struct nk_rect {
     auto rect = compose_screen_rect(&lane.bounds, paint.view, paint.viewport);
     if (lane.stem && lane.width_pixels > 36.0) {
-        const auto scale = paint.viewport.w / static_cast<float>(paint.view->viewport_width_pixels);
+        const auto scale = wormedit::ui::screen_per_view_pixel_x(paint.viewport, paint.view->viewport_width_pixels);
         rect.x = paint.viewport.x + static_cast<float>(lane.resize_edge_pixels - lane.width_pixels) * scale;
         rect.w = static_cast<float>(lane.width_pixels) * scale;
     }
@@ -1840,8 +1836,7 @@ static void draw_compose_beat_fit_region(const ComposePaintContext& paint,
         return;
     }
     const auto right = paint.viewport.x +
-                       static_cast<float>(view.playable_field_right_pixels) * paint.viewport.w /
-                           static_cast<float>(view.viewport_width_pixels);
+                       wormedit::ui::view_length_to_screen(view.playable_field_right_pixels, paint.viewport.w, view.viewport_width_pixels);
     field_rect(paint,
                  nk_rect(layout.field_left, top, right - layout.field_left, bottom - top), 0.0f,
                  nk_rgba(255, 207, 104, 22), 6);
@@ -1858,12 +1853,12 @@ static void draw_compose_differences(const ComposePaintContext& paint) {
 static void reserve_compose_song_envelope(const ComposePaintContext& paint) {
     const auto& view = *paint.view;
     if (view.waveform_rows.size() == 0 || view.waveform_rows[0].sample_point) return;
-    const auto scale = paint.viewport.w / static_cast<float>(view.viewport_width_pixels);
+    const auto scale = wormedit::ui::screen_per_view_pixel_x(paint.viewport, view.viewport_width_pixels);
     const auto left = paint.viewport.x + static_cast<float>(view.playable_field_left_pixels) * scale;
     const auto right = paint.viewport.x + static_cast<float>(view.playable_field_right_pixels) * scale;
     const auto center = (left + right) * 0.5f;
     const auto half_width = std::max(0.0f, (right - left) * 0.47f);
-    const auto y_scale = paint.viewport.h / static_cast<float>(view.viewport_height_pixels);
+    const auto y_scale = wormedit::ui::screen_per_view_pixel_y(paint.viewport, view.viewport_height_pixels);
     paint_field(paint.context).reserve_envelope(0,
         {center - half_width, paint.viewport.y, half_width * 2, paint.viewport.h}, y_scale);
 }
@@ -1873,7 +1868,7 @@ static void reserve_compose_channel_envelope(const ComposePaintContext& paint) {
     if (view.channel_waveform_rows.size() == 0) return;
     const auto rect = compose_stem_lane_rect(paint, wormedit::object_id_t{view.channel_waveform_source_lane_id});
     if (!rect) return;
-    const auto y_scale = paint.viewport.h / static_cast<float>(view.viewport_height_pixels);
+    const auto y_scale = wormedit::ui::screen_per_view_pixel_y(paint.viewport, view.viewport_height_pixels);
     const auto center = rect->x + rect->w * 0.5f;
     const auto half_width = rect->w * 0.43f;
     paint_field(paint.context).reserve_envelope(1,
@@ -2097,7 +2092,7 @@ static void draw_compose_timing_marker_drag_ghosts(const ComposePaintContext& pa
     const auto ghost_color = selected_fixed ? nk_rgb(242, 111, 104) : nk_rgb(255, 207, 99);
     const auto delta = static_cast<float>(state.timing_marker.timing_marker_current_y_pixels -
                                            state.timing_marker.timing_marker_anchor_y_pixels) *
-                       paint.viewport.h / static_cast<float>(paint.view->viewport_height_pixels);
+                       wormedit::ui::screen_per_view_pixel_y(paint.viewport, paint.view->viewport_height_pixels);
     for (size_t index = 0; index < paint.view->timing_markers.size(); ++index) {
         const auto& marker = paint.view->timing_markers[index];
         if (!marker.selected) continue;
@@ -2280,10 +2275,10 @@ static auto compose_span_feedback_target(const ComposePaintContext& paint)
         compose_input_queries_t{state}.is_canvas_hover_blocked() ||
         !nk_input_is_mouse_hovering_rect(&paint.context->input, paint.viewport)) return std::nullopt;
     const auto& mouse = paint.context->input.mouse.pos;
-    const auto x = (mouse.x - paint.viewport.x) * view.viewport_width_pixels / paint.viewport.w;
-    const auto y = (mouse.y - paint.viewport.y) * view.viewport_height_pixels / paint.viewport.h;
+    const auto [x, y] = wormedit::ui::screen_point_to_view_pixels(paint.viewport, view.viewport_width_pixels,
+        view.viewport_height_pixels, mouse.x, mouse.y);
     return compose_span_target_t::from(view, x, y,
-        compose_drag_capture_t::edge_tolerance_pixels * view.viewport_height_pixels / paint.viewport.h);
+        wormedit::ui::screen_length_to_view(compose_drag_capture_t::edge_tolerance_pixels, view.viewport_height_pixels, paint.viewport.h));
 }
 
 struct compose_span_feedback_t {
@@ -3430,7 +3425,7 @@ static void draw_compose_stem_resize_edge(const ComposePaintContext& paint) {
         if (lane.source_lane_id.value != hovered || !lane.stem ||
             lane.resize_edge_pixels > lane.bounds.right + 1e-6) continue;
         const auto rect = compose_screen_rect(&lane.bounds, paint.view, paint.viewport);
-        const auto scale = paint.viewport.w / static_cast<float>(paint.view->viewport_width_pixels);
+        const auto scale = wormedit::ui::screen_per_view_pixel_x(paint.viewport, paint.view->viewport_width_pixels);
         const auto x = paint.viewport.x + static_cast<float>(lane.resize_edge_pixels) * scale;
         field_line(paint, x, rect.y, x, rect.y + rect.h, 2.0f,
                    wormedit::ui::theme::ui(wormedit::ui::theme::UiColor::accent), 4);
@@ -3441,7 +3436,7 @@ static void draw_compose_stem_resize_edge(const ComposePaintContext& paint) {
 static void draw_compose_timing_resize_edge(const ComposePaintContext& paint) {
     if (!worm_ui_nuklear_compose_state().timing_region.hovered ||
         paint.view->timing_lane_visibility_mask == 0) return;
-    const auto scale = paint.viewport.w / static_cast<float>(paint.view->viewport_width_pixels);
+    const auto scale = wormedit::ui::screen_per_view_pixel_x(paint.viewport, paint.view->viewport_width_pixels);
     const auto x = paint.viewport.x + static_cast<float>(wormedit::ui::compose_timing_right(*paint.view)) * scale;
     field_line(paint, x, paint.viewport.y, x, paint.viewport.y + paint.viewport.h, 2.0f,
                wormedit::ui::theme::ui(wormedit::ui::theme::UiColor::accent), 4);

@@ -1,4 +1,5 @@
 #include "ui/nuklear/compose/compose_menu_command.h"
+#include "ui/nuklear/compose/compose_screen_point.h"
 #include "sys/compose/compose_scroll_geometry.h"
 #include "ui/nuklear/compose/compose_area_menu.h"
 #include "ui/nuklear/chrome/chrome.h"
@@ -294,7 +295,8 @@ void update_capture(nk_context* context, const wormedit::ui::compose_view_t& vie
         capture.active = false;
         return;
     }
-    const auto y = (mouse.pos.y - viewport.y) * view.viewport_height_pixels / viewport.h;
+    const auto y = wormedit::ui::screen_point_to_view_pixels(viewport, view.viewport_width_pixels,
+        view.viewport_height_pixels, mouse.pos.x, mouse.pos.y).y;
     const auto source_y = wormedit::sys::compose_source_y(y, view.viewport_height_pixels, view.downscroll);
     const wormedit::editor_axis_projection_t axis{.cut_axis = view.cut_axis.get(),
         .pixels_per_row = view.pixels_per_standard_measure / static_cast<double>(view.area_rows_per_measure),
@@ -314,13 +316,13 @@ void update_capture(nk_context* context, const wormedit::ui::compose_view_t& vie
 } // namespace
 
 struct nk_rect compose_area_band_rect(const wormedit::ui::compose_view_t& view, struct nk_rect viewport) {
-    const auto scale = viewport.h / static_cast<float>(view.viewport_height_pixels);
+    const auto scale = wormedit::ui::screen_per_view_pixel_y(viewport, view.viewport_height_pixels);
     const auto a =
         viewport.y + static_cast<float>(compose_area_y(view, view.area_range_begin_row)) * scale;
     const auto b =
         viewport.y + static_cast<float>(compose_area_y(view, view.area_range_end_row)) * scale;
     const auto left =
-        viewport.x + 42.0f * viewport.w / static_cast<float>(view.viewport_width_pixels);
+        viewport.x + wormedit::ui::view_length_to_screen(42.0, viewport.w, view.viewport_width_pixels);
     return nk_rect(left, std::min(a, b), viewport.x + viewport.w - left, std::abs(b - a));
 }
 

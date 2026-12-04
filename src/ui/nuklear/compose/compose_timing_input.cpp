@@ -1,4 +1,5 @@
 #include "ui/nuklear/compose/compose_panel.h"
+#include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/render/theme.h"
 #include "sys/compose/compose_scroll_geometry.h"
 #include "ui/nuklear/project/bms_branch_panel.h"
@@ -80,7 +81,7 @@ static void start_timing_stage_drag(const ComposePointerEventContext& input) {
         return;
     const auto extent = wormedit::ui::compose_timing_lane_extent(view, view.timing_stage_lane);
     if (!extent) return;
-    const auto y_tolerance = 8.0 * view.viewport_height_pixels / input.viewport.h;
+    const auto y_tolerance = wormedit::ui::screen_length_to_view(8.0, view.viewport_height_pixels, input.viewport.h);
     if (input.pointer_started_x >= extent->first && input.pointer_started_x < extent->second &&
         std::abs(input.pointer_started_y - view.timing_stage_y_pixels) <= y_tolerance)
         state.timing_drag.timing_stage_drag_active = state.timing_drag.timing_stage_capture.begin(
@@ -147,7 +148,7 @@ static void begin_kiai_drag(const ComposePointerEventContext& input) {
     const auto y = input.pointer_started_y;
     if (!extent || x < extent->first || x >= extent->second ||
         compose_timing_marker_at(view, x, y) != nullptr) return;
-    const auto tolerance = span_edge_tolerance_pixels * view.viewport_height_pixels / input.viewport.h;
+    const auto tolerance = wormedit::ui::screen_length_to_view(span_edge_tolerance_pixels, view.viewport_height_pixels, input.viewport.h);
     const auto target = compose_span_target_t::from(view, x, y, tolerance);
     state.timing_drag.kiai_drag_edge = target ? target->edge : static_cast<std::uint8_t>(WORM_UI_SPAN_HANDLE_CREATE);
     state.timing_drag.kiai_drag_head_id = target ? target->id : 0;
@@ -303,7 +304,7 @@ static void begin_speed_drag(const ComposePointerEventContext& input) {
     const auto y = input.pointer_started_y;
     if (!extent || x < extent->first || x >= extent->second || state.timing_drag.recipe_drag_active ||
         compose_timing_marker_at(view, x, y) != nullptr) return;
-    const auto tolerance = span_edge_tolerance_pixels * view.viewport_height_pixels / input.viewport.h;
+    const auto tolerance = wormedit::ui::screen_length_to_view(span_edge_tolerance_pixels, view.viewport_height_pixels, input.viewport.h);
     const auto target = compose_span_target_t::from(view, x, y, tolerance);
     if (!target || target->family != compose_span_family_t::speed) return;
     append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_TIMING_MARKER_SELECT, x, y, 0, false,
@@ -350,7 +351,7 @@ static void begin_recipe_drag(const ComposePointerEventContext& input) {
     const auto x = input.pointer_started_x;
     const auto y = input.pointer_started_y;
     if (!point_in_recipe_lane(view, x) || compose_timing_marker_at(view, x, y) != nullptr) return;
-    const auto tolerance = span_edge_tolerance_pixels * view.viewport_height_pixels / input.viewport.h;
+    const auto tolerance = wormedit::ui::screen_length_to_view(span_edge_tolerance_pixels, view.viewport_height_pixels, input.viewport.h);
     const auto press = compose_span_target_t::from(view, x, y, tolerance);
     if (press && press->family != compose_span_family_t::recipe) return;
     if (!press) {

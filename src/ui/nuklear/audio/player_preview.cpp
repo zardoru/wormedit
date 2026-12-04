@@ -1,4 +1,5 @@
 #include "ui/nuklear/audio/player_preview.h"
+#include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/audio/player_preview_texture.h"
 #include "ui/nuklear/render/arrow_glyph.h"
 
@@ -29,8 +30,8 @@ auto rect_valid(const wormedit::rect_t* rect, const wormedit::ui::player_preview
 
 auto screen_rect(const wormedit::rect_t* source, const wormedit::ui::player_preview_view_t* view,
                  struct nk_rect viewport) -> struct nk_rect {
-    const auto scale_x = viewport.w / static_cast<float>(view->viewport_width_pixels);
-    const auto scale_y = viewport.h / static_cast<float>(view->viewport_height_pixels);
+    const auto scale_x = wormedit::ui::screen_per_view_pixel_x(viewport, view->viewport_width_pixels);
+    const auto scale_y = wormedit::ui::screen_per_view_pixel_y(viewport, view->viewport_height_pixels);
     return nk_rect(viewport.x + static_cast<float>(source->left) * scale_x,
                    viewport.y + static_cast<float>(source->top) * scale_y,
                    static_cast<float>(source->right - source->left) * scale_x,
@@ -548,7 +549,7 @@ void draw_preview_holds(struct nk_command_buffer* target, const PreviewCanvas& c
 
 // Measure heads span the whole field; the first row of the measure gets the brighter line.
 void draw_preview_measure_lines(struct nk_command_buffer* target, const PreviewCanvas& canvas) {
-    const auto scale = canvas.field.h / static_cast<float>(canvas.view->viewport_height_pixels);
+    const auto scale = wormedit::ui::screen_per_view_pixel_y(canvas.field, canvas.view->viewport_height_pixels);
     for (const auto& line : canvas.view->measure_lines) {
         const auto y = canvas.field.y + static_cast<float>(line.y_pixels) * scale;
         nk_stroke_line(target, canvas.field.x, y, canvas.field.x + canvas.field.w, y, 1.5f,

@@ -43,7 +43,6 @@ struct timing_grid_line_view_t {
 };
 
 struct timing_view_t {
-    bool input_occluded{};
     bool visible{};
     bool scene_available{};
     double viewport_width_pixels{};
@@ -89,7 +88,6 @@ struct timing_view_t {
     std::string stage_secondary_denominator_text{};
     std::string stage_status_text{};
     void reset() {
-        input_occluded = {};
         visible = {};
         scene_available = {};
         viewport_width_pixels = {};

@@ -15,13 +15,6 @@
 
 namespace {
 
-struct ResourcePanel {
-    nk_context* context;
-    const wormedit::ui::compose_view_t* view;
-    wormedit::ui::compose_ui_window_t* action;
-    worm_ui_nuklear_compose_state_t* state;
-};
-
 auto find_resource(const wormedit::ui::compose_view_t& view, std::uint64_t id)
     -> const wormedit::ui::compose_resource_view_t* {
     for (std::size_t index = 0; index < view.resources.size(); ++index) {
@@ -77,7 +70,7 @@ auto find_export_group(const wormedit::ui::compose_view_t& view,
     return &view.output_groups[0];
 }
 
-void render_export_group_choices(const ResourcePanel& panel) {
+void render_export_group_choices(const ComposePanelContext& panel) {
     nk_layout_row_dynamic(panel.context, wormedit::ui::metrics::control_default, 1);
     for (std::size_t index = 0; index < panel.view->output_groups.size(); ++index) {
         const auto& candidate = panel.view->output_groups[index];
@@ -115,7 +108,7 @@ auto existing_files_label(WormUiExistingFilesChoice policy) -> const char* {
     return "Use saved policy";
 }
 
-void publish_export_action(const ResourcePanel& panel, const wormedit::ui::compose_output_group_view_t& selected,
+void publish_export_action(const ComposePanelContext& panel, const wormedit::ui::compose_output_group_view_t& selected,
                            WormUiExistingFilesChoice policy) {
     stamp_action(*panel.view, *panel.action);
     panel.action->compose.kind = WORM_UI_COMPOSE_ACTION_EXPORT_OUTPUT_GROUP;
@@ -129,7 +122,7 @@ void close_export(worm_ui_nuklear_compose_state_t& state) {
     wormedit::ui::chrome::popup_arm_release(state.dialogs.compose_dialog_release_pending);
 }
 
-void render_export_dialog(const ResourcePanel& panel) {
+void render_export_dialog(const ComposePanelContext& panel) {
     namespace chrome = wormedit::ui::chrome;
     auto& state = *panel.state;
     auto& dialog = state.dialogs.export_dialog;
@@ -182,7 +175,7 @@ void render_export_dialog(const ResourcePanel& panel) {
     if (chrome::dialog_end(dialog, panel.context) == chrome::DialogResult::cancel) close_export(state);
 }
 
-void render_export_confirmation(const ResourcePanel& panel) {
+void render_export_confirmation(const ComposePanelContext& panel) {
     namespace chrome = wormedit::ui::chrome;
     auto& dialog = panel.state->dialogs.export_confirmation_dialog;
     if (!panel.view->export_confirmation_required) {
@@ -215,7 +208,7 @@ void render_export_confirmation(const ResourcePanel& panel) {
     }
 }
 
-void render_layer_creation(const ResourcePanel& panel) {
+void render_layer_creation(const ComposePanelContext& panel) {
     namespace chrome = wormedit::ui::chrome;
     auto& state = *panel.state;
     if (!state.layer_editor.layer_creation_context) return;
@@ -280,7 +273,7 @@ void worm_ui_nuklear_open_layer_creation(const wormedit::ui::compose_view_t& vie
 
 void worm_ui_nuklear_render_compose_dialogs(nk_context* context, const wormedit::ui::compose_view_t& view,
     wormedit::ui::compose_ui_window_t& action, worm_ui_nuklear_compose_state_t& state) {
-    ResourcePanel panel{context, &view, &action, &state};
+    ComposePanelContext panel{context, &view, &action, &state};
     state.preview_audio.render(context, view, action.audio_export.preview);
     state.chart_audio.render(context, view, action.audio_export.chart);
     render_export_dialog(panel);

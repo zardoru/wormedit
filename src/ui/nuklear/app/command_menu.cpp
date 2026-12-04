@@ -4,6 +4,7 @@
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/dialog.h"
 #include "ui/nuklear/chrome/modal_input.h"
+#include "ui/nuklear/chrome/popup_lifecycle.h"
 #include "ui/nuklear/app/sdl_backend.h"
 
 #include <SDL3/SDL_events.h>
@@ -26,7 +27,8 @@ struct context_t {
 };
 struct menu_state_t {
     context_t current{}, opened{};
-    bool available{}, open{}, release_pending{}, focus_pending{}, activate{};
+    bool available{}, focus_pending{}, activate{};
+    wormedit::ui::chrome::retained_popup_t popup;
     int movement{};
     std::size_t selected{};
     std::array<char, 129> query{};
@@ -67,7 +69,7 @@ void select_enabled(const wormedit::ui::workspace_view_t& view, const std::vecto
 void activate_command(const wormedit::ui::workspace_view_t& view, std::size_t index,
                       wormedit::ui::workspace_action_t& action) {
     const auto& row = view.command_menu_rows[index];
-    if (!state.open || state.current != state.opened || !row.enabled || row.id.empty() ||
+    if (!state.popup.open || state.current != state.opened || !row.enabled || row.id.empty() ||
         row.id.size() >= 129 || action.menu_command_id[0]) return;
     action.command_menu_command_id = row.id.data();
     action.command_menu_invoked = true;
@@ -141,36 +143,36 @@ void prepare_command_menu(const wormedit::ui::workspace_view_t* view, bool avail
     state.available = available && view;
     if (view) state.current = {view->project_id.value, view->selected_chart_id.value,
                               view->document_revision, view->active_tab};
-    if (state.open && (!state.available || state.current != state.opened)) cancel_command_menu();
+    if (state.popup.open && (!state.available || state.current != state.opened)) cancel_command_menu();
 }
 auto open_command_menu() -> bool {
-    if (!state.available || state.open || state.release_pending) return false;
+    if (!state.available || state.popup.owns_input()) return false;
     state.opened = state.current;
     state.query = {};
     state.selected = 0;
     state.movement = 0;
     state.activate = false;
-    state.open = state.focus_pending = true;
+    state.popup.open = state.focus_pending = true;
     state.dialog = {};
     return true;
 }
 void cancel_command_menu() {
-    if (!state.open) return;
-    state.open = state.focus_pending = state.activate = false;
-    state.release_pending = true;
+    if (!state.popup.open) return;
+    state.popup.cancel();
+    state.focus_pending = state.activate = false;
 }
 void reset_command_menu() { state = {}; }
-auto command_menu_owns_input() -> bool { return state.open || state.release_pending; }
+auto command_menu_owns_input() -> bool { return state.popup.owns_input(); }
 auto capture_command_menu_key(nk_context* context, const SDL_KeyboardEvent& event, bool ime) -> bool {
     const auto held = std::ranges::find(state.captured, event.scancode);
     if (!command_menu_owns_input() && held == state.captured.end()) return false;
     if (!event.down) {
         if (held != state.captured.end()) state.captured.erase(held);
-        if (state.open) wormedit::ui::chrome::forward_modal_key(context, event);
+        if (state.popup.open) wormedit::ui::chrome::forward_modal_key(context, event);
         return true;
     }
     if (held == state.captured.end()) state.captured.push_back(event.scancode);
-    if (!state.open) return true;
+    if (!state.popup.open) return true;
     if (event.key == SDLK_ESCAPE) cancel_command_menu();
     else if (event.key == SDLK_UP || event.key == SDLK_DOWN)
         state.movement = std::clamp(state.movement + (event.key == SDLK_UP ? -1 : 1), -20, 20);
@@ -181,14 +183,14 @@ auto capture_command_menu_key(nk_context* context, const SDL_KeyboardEvent& even
 }
 auto capture_command_menu_text(nk_context* context, const SDL_Event& event) -> bool {
     if (!command_menu_owns_input()) return false;
-    if (state.open) { auto copy = event; nk_sdl_handle_event(context, &copy); }
+    if (state.popup.open) { auto copy = event; nk_sdl_handle_event(context, &copy); }
     return true;
 }
 void render_command_menu(nk_context* context, const wormedit::ui::workspace_view_t& view,
                          wormedit::ui::workspace_action_t& action, int width, int height) {
-    if (!state.open) {
+    if (!state.popup.open) {
         nk_window_close(context, window_id);
-        if (quiet(*context)) state.release_pending = false;
+        if (quiet(*context)) state.popup.release_pending = false;
         return;
     }
     using namespace wormedit::ui::chrome;
@@ -199,7 +201,7 @@ void render_command_menu(nk_context* context, const wormedit::ui::workspace_view
          .title_keys = title_keys})) {
         render_query(context);
         render_rows(context, view, action, height);
-        if (!state.open) nk_edit_unfocus(context);
+        if (!state.popup.open) nk_edit_unfocus(context);
     }
     if (dialog_end(state.dialog, context) == DialogResult::cancel) cancel_command_menu();
 }

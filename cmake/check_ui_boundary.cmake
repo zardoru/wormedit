@@ -103,3 +103,31 @@ if(violations)
     list(JOIN violations "\n  " formatted)
     message(FATAL_ERROR "Non-vocabulary imports crossed the frontend boundary:\n  ${formatted}")
 endif()
+
+# The Nuklear renderer consumes the frontend contract and may not import the model,
+# command, history or interaction headers directly. Other core value headers stay
+# importable. Headers that include those model headers transitively are not checked here.
+file(GLOB_RECURSE nuklear_sources
+    "${WORMEDIT_SOURCE_ROOT}/src/ui/nuklear/*.cpp"
+    "${WORMEDIT_SOURCE_ROOT}/src/ui/nuklear/*.h")
+set(model_header_pattern
+    "^(document|document_[a-z_]+|command|command_[a-z_]+|interaction|interaction_[a-z_]+|history|history_[a-z_]+|selection_history)\\.h$")
+set(violations "")
+foreach(source IN LISTS nuklear_sources)
+    file(STRINGS "${source}" includes REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"]")
+    foreach(line IN LISTS includes)
+        string(REGEX MATCH "include[ \t]*[<\"]([^>\"]+)[>\"]" matched "${line}")
+        set(header "${CMAKE_MATCH_1}")
+        # Matches wormedit/core/..., core/... and relative escapes such as ../../core/....
+        if(header MATCHES "(^|/)core/")
+            get_filename_component(leaf "${header}" NAME)
+            if(leaf MATCHES "${model_header_pattern}")
+                list(APPEND violations "${source}: ${header}")
+            endif()
+        endif()
+    endforeach()
+endforeach()
+if(violations)
+    list(JOIN violations "\n  " formatted)
+    message(FATAL_ERROR "Nuklear imported core model, command, history or interaction headers:\n  ${formatted}")
+endif()

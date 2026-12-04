@@ -1,4 +1,5 @@
 #include "ui/nuklear/compose/compose_bookmark_rename.h"
+#include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/compose/compose_note_label_inline.h"
 
 #include "ui/nuklear/compose/compose_bookmark_label.h"
@@ -66,14 +67,13 @@ auto editor_popup_bounds(nk_context* context, const wormedit::ui::compose_view_t
         return note_label_inline_bounds(editor, content);
     const auto target = bookmark_by_id(view, editor.bookmark_id);
     const auto field_right = view.viewport_width_pixels > 0.0
-        ? viewport.x + static_cast<float>(view.playable_field_right_pixels) *
-              viewport.w / static_cast<float>(view.viewport_width_pixels)
+        ? viewport.x + wormedit::ui::view_length_to_screen(view.playable_field_right_pixels, viewport.w, view.viewport_width_pixels)
         : viewport.x + viewport.w;
     const auto width = wormedit::ui::chrome::text_prompt_width_for(content);
     const auto height = wormedit::ui::chrome::text_prompt_height + wormedit::ui::chrome::text_prompt_option_height;
     const auto x = std::clamp(field_right - width - content.x, 0.0f, std::max(0.0f, content.w - width));
     const auto scale = view.viewport_height_pixels > 0.0
-        ? viewport.h / static_cast<float>(view.viewport_height_pixels) : 1.0f;
+        ? wormedit::ui::screen_per_view_pixel_y(viewport, view.viewport_height_pixels) : 1.0f;
     const auto line_y = viewport.y + static_cast<float>(target.y) * scale - height;
     const auto y = std::clamp(line_y - content.y, 0.0f, std::max(0.0f, content.h - height));
     return nk_rect(x, y, width, height);

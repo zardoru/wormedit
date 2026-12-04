@@ -143,10 +143,9 @@ void worm_ui_nuklear_render_compose_export_cuts(nk_context* context,
     render_cut_rows(context, view, editor);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
     const auto can_create = view.scene_available && view.preview_audio_range.available;
-    if (!can_create) nk_widget_disable_begin(context);
-    const auto create = wormedit::ui::chrome::button_label(context, "Create from selection");
-    if (!can_create) nk_widget_disable_end(context);
-    if (create && can_create)
+    const auto create = wormedit::ui::chrome::button_label(context, "Create from selection",
+        wormedit::ui::chrome::ButtonKind::secondary, can_create);
+    if (create)
         (void)raise(compose, stamp, view, WORM_UI_COMPOSE_ACTION_ADD_EXPORT_CUT_FROM_SELECTION, editor);
     if (!editor.selected.value) nk_widget_disable_begin(context);
     render_cut_fields(context, editor);

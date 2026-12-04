@@ -1,4 +1,5 @@
 #include "ui/nuklear/compose/compose_measure_resize_input.h"
+#include "ui/nuklear/compose/compose_screen_point.h"
 
 #include <wormedit/core/rational.h>
 #include <wormedit/core/snap.h>
@@ -32,7 +33,7 @@ auto time_direction(const wormedit::ui::compose_view_t& view) -> double { return
 // The measure whose end line lies under the press, if any: end lines are numbered measure + 2.
 auto bar_line_at(const ComposeBeatFitInput& input, bool move_line) -> std::optional<line_hit_t> {
     const auto& view = *input.view;
-    const auto band = hit_band_screen_pixels * view.viewport_height_pixels / input.viewport.h;
+    const auto band = wormedit::ui::screen_length_to_view(hit_band_screen_pixels, view.viewport_height_pixels, input.viewport.h);
     std::optional<line_hit_t> best;
     double best_distance = band;
     for (const auto& line : std::span(view.grid_lines)) {

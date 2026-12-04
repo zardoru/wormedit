@@ -1049,29 +1049,6 @@ auto select_compose_bgm_event(const wormedit::ui::compose_input_action_t& input,
 }
 
 
-// One policy for timing pointers: clamp to the viewport, resolve a measure-local row,
-// and reject failed snapping. Never silently publish an unsnapped edit.
-
-
-// The Kiai rows a drag proposes, through the shared span geometry (span_manipulation.h). Edge 2
-// creates an area between the press row and the pointer row.
-
-
-// Length of a speed transition from its begin row to `end_row`, in the event's own clock: beats
-// at four per standard measure, or the seconds the timing index spends between the two rows.
-
-// A speed span's begin edge moves the event; its end edge sets the transition length. One undoable
-// command per release.
-
-// The recipe a recipe input names, if it still exists in the current chart.
-
-// A recipe's begin edge, end edge, or whole span dragged: the previewed, snapped interval is
-// committed as one history command through the core range drag (stale input and the timing lock
-// reject there).
-
-// Menu and key commands on one recipe: toggle enabled, materialize into events, or delete.
-
-
 auto place_virtual_note_from_pointer(const wormedit::ui::compose_input_action_t& input,
                                       compose_input_context_t& context,
                                       std::uint64_t row, wormedit::lane_id_t lane,
@@ -1211,7 +1188,7 @@ auto select_compose_pointer_target(const wormedit::ui::compose_input_action_t& i
     // A click never moves the cursor: it keeps its fixed station and only keys and the
     // transport move it. A placing click names its lane and lets the edit settle the active lane.
     const bool clicked_hold_end = context.state.hold() &&
-                                  !context.state.hold()->gesture_source;
+                                  context.state.hold()->gesture_source == hold_gesture_source_t::unspecified;
     if (*mode == editor_area_selection_mode_t::replace && places_notes &&
         (!target->note || clicked_hold_end)) {
         place_note_from_pointer(input, context, *target, result, accepted);

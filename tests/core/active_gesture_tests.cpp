@@ -299,7 +299,7 @@ TEST_CASE("Hold begin rejects replacing an active legacy capture", "[core][activ
     CHECK_FALSE(rejected);
     CHECK((fixture.state.hold() &&
         fixture.state.hold()->position == local_position_t{measure_id_t{1}, 240} &&
-        !fixture.state.hold()->gesture_source));
+        fixture.state.hold()->gesture_source == hold_gesture_source_t::unspecified));
     CHECK(fixture.state.additional_keyboard_holds().empty());
     CHECK(fixture.history.undo.empty());
 }

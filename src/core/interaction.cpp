@@ -1394,7 +1394,9 @@ template <> struct editor_action_handler_t<release_lane_key_hold_gesture_action_
     static auto perform(editor_action_context_t& dispatch, const release_lane_key_hold_gesture_action_t& typed_action)
         -> editor_interaction_result_t {
         auto& context = dispatch.edit;
-        if (!context.state.hold()) return editor_interaction_result_t::from(context.history, context.state);
+        const auto* holds = context.state.gesture<hold_gesture_t>();
+        if (!holds || !holds->is_keyboard())
+            return editor_interaction_result_t::from(context.history, context.state);
         return apply_gesture<hold_gesture_t>(context, editor_gesture_apply_view_policy_t::captured, typed_action);
     }
 };

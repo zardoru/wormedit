@@ -54,7 +54,7 @@ struct pending_hold_t {
     std::optional<std::uint64_t> preview_canvas_row;
     std::optional<local_position_t> preview_end;
     std::optional<pending_hold_placement_preview_t> placement_preview;
-    std::optional<hold_gesture_source_t> gesture_source;
+    hold_gesture_source_t gesture_source{hold_gesture_source_t::unspecified};
     // Captured on key-down; changing the armed sound must not retarget a held key.
     std::optional<resource_id_t> sound;
 
@@ -102,8 +102,8 @@ public:
     [[nodiscard]] auto has_pending() const -> bool { return primary_ || !additional_.empty(); }
     [[nodiscard]] auto has_immediate_edit() const -> bool { return immediate_.has_value(); }
     [[nodiscard]] auto is_keyboard() const -> bool {
-        return primary_ ? primary_->gesture_source == hold_gesture_source_t::keyboard_lane
-                        : !additional_.empty();
+        return (primary_ && primary_->gesture_source == hold_gesture_source_t::keyboard_lane) ||
+               (!primary_ && !additional_.empty());
     }
     void discard_primary() { primary_.reset(); }
     [[nodiscard]] static auto can_restore_begin(const hold_start_t&) -> bool;

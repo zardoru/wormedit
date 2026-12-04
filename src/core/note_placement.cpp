@@ -419,7 +419,7 @@ auto commit_scoped_virtual_hold(editor_edit_context_t& context,
             .kind = context.state.armed_note_kind, .layers = context.state.armed_note_layers,
             .hitsample = context.state.armed_hitsample};
         pending.position = *anchor;
-        pending.anchor_canvas_row.reset(); pending.preview_canvas_row.reset(); pending.gesture_source.reset();
+        pending.anchor_canvas_row.reset(); pending.preview_canvas_row.reset(); pending.gesture_source = hold_gesture_source_t::unspecified;
         if (pending.sound && !is_paint_sample_resource(context, *pending.sound)) return {.diagnostics = {error(
             diagnostic_code_t::invalid_id, "Virtual hold sample is unavailable.")}};
         if (*anchor == *end && (pending.kind == note_kind_t::hold || pending.kind == note_kind_t::roll))
@@ -462,7 +462,7 @@ auto commit_virtual_hold(editor_edit_context_t& context,
     pending.position = *anchor;
     pending.anchor_canvas_row.reset();
     pending.preview_canvas_row.reset();
-    pending.gesture_source.reset();
+    pending.gesture_source = hold_gesture_source_t::unspecified;
     editor_edit_context_t placement{scratch, staged, {*chart, index}};
     auto result = pending.apply(placement, *end, action.source_geometry);
     if (!result) return result;

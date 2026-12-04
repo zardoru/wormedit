@@ -108,6 +108,7 @@ struct commit_hold_action_t {
 };
 
 enum class hold_gesture_source_t {
+    unspecified,
     keyboard_lane,
     alt_pointer,
 };

@@ -765,7 +765,7 @@ auto pending_hold_t::from(editor_edit_context_t& context, const hold_start_t& st
     pending_hold_t pending{.position = context.state.cursor, .lane = start.lane,
             .anchor_canvas_row = canvas_row,
             .preview_canvas_row = canvas_row,
-            .gesture_source = start.source, .sound = start.sound,
+            .gesture_source = start.source.value_or(hold_gesture_source_t::unspecified), .sound = start.sound,
             .kind = context.state.armed_note_kind, .layers = context.state.armed_note_layers,
             .source_geometry = start.geometry ? std::make_shared<const bmson_source_geometry_t>(*start.geometry) : nullptr,
             .hitsample = context.state.armed_hitsample, .requires_span = requires_span};
@@ -957,8 +957,10 @@ auto hold_gesture_t::revise(editor_edit_context_t& context, const release_alt_po
 
 auto hold_gesture_t::revise(editor_edit_context_t& context, const release_lane_key_hold_gesture_action_t& action)
     -> diagnostic_list_t {
-    if (!primary_) return {error(diagnostic_code_t::invalid_hold, "released lane key has no pending hold")};
-    const auto lane = action.lane.value == 0 ? primary_->lane : action.lane;
+    if (!primary_ && additional_.empty())
+        return {error(diagnostic_code_t::invalid_hold, "released lane key has no pending hold")};
+    auto lane = action.lane;
+    if (lane.value == 0) lane = primary_ ? primary_->lane : additional_.front().lane;
     const auto* pending = selected_hold(lane);
     if (!pending) return {error(diagnostic_code_t::invalid_hold, "released lane key has no pending hold")};
     if (pending->gesture_source != hold_gesture_source_t::keyboard_lane)
@@ -1202,8 +1204,8 @@ auto is_hold_gesture_action_allowed(const editor_interaction_state_t& state,
     if (!state.hold())
         return is_keyboard_hold_action_allowed(action) ||
             is_gesture_action<begin_hold_action_t, update_hold_preview_action_t, commit_hold_action_t>(action);
-    if (!state.hold()->gesture_source) return true;
-    if (*state.hold()->gesture_source == hold_gesture_source_t::keyboard_lane)
+    if (state.hold()->gesture_source == hold_gesture_source_t::unspecified) return true;
+    if (state.hold()->gesture_source == hold_gesture_source_t::keyboard_lane)
         return is_keyboard_hold_action_allowed(action);
     return is_gesture_action<update_alt_pointer_hold_gesture_action_t,
                              release_alt_pointer_hold_gesture_action_t>(action);

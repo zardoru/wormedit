@@ -4,6 +4,7 @@
 #include <wormedit/core/catalogs.h>
 #include "text_codec_result.h"
 #include <wormedit/core/bms36.h>
+#include <wormedit/formats/bms_base36.h>
 #include "../core/checked_math.h"
 #include "../core/text_util.h"
 #include "../core/wide_int.h"
@@ -257,22 +258,6 @@ auto close_node(bms_control_node_t& root, const std::vector<std::size_t>& path,
     node.close_line_ending = line.ending;
 }
 
-auto parse_integer(std::string_view text) -> std::optional<std::int64_t> {
-    std::int64_t value{};
-    if (text.empty()) {
-        return std::nullopt;
-    }
-    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
-        return std::nullopt;
-    }
-    return value;
-}
-
-auto is_base36_digit(char byte) -> bool {
-    return bms36_value(static_cast<unsigned char>(byte)) >= 0;
-}
-
 auto is_bms_metadata_command(std::string_view token) -> bool {
     const auto* definition = bms_metadata_definition_t::from(token);
     return definition && definition->field != bms_metadata_field_t::octave_fp;
@@ -294,7 +279,7 @@ auto parse_measure_command(std::string_view token)
     if (token.size() != 5 ||
         !std::ranges::all_of(token.substr(0, 3),
                              [](unsigned char c) { return c >= '0' && c <= '9'; }) ||
-        !is_base36_digit(token[3]) || !is_base36_digit(token[4])) {
+        !is_bms36_digit_any_case(token[3]) || !is_bms36_digit_any_case(token[4])) {
         return std::nullopt;
     }
     std::size_t measure{};
@@ -1504,8 +1489,8 @@ auto is_bms_text_encoding_supported(text_encoding_t encoding) -> bool {
 }
 
 auto is_resource_header(std::string_view token, std::string_view prefix) -> bool {
-    return token.size() == 5 && token.starts_with(prefix) && is_base36_digit(token[3]) &&
-           is_base36_digit(token[4]);
+    return token.size() == 5 && token.starts_with(prefix) && is_bms36_digit_any_case(token[3]) &&
+           is_bms36_digit_any_case(token[4]);
 }
 
 auto retain_non_control_header(const source_line_t& line, const parsed_line_t& parsed,
@@ -1544,7 +1529,7 @@ auto retain_measure_command(const source_line_t& line, const parsed_line_t& pars
     const auto payload = trim_ascii(parsed.raw_value);
     const auto valid_payload = !payload.empty() && payload.size() % 2 == 0 &&
                                std::ranges::all_of(payload, [](char character) {
-                                   return is_base36_digit(character);
+                                   return is_bms36_digit_any_case(character);
                                });
     if (!valid_payload) {
         add_line_diagnostic(result, diagnostic_severity_t::error,
@@ -1587,13 +1572,14 @@ auto is_control_nesting_limit_reached(control_tree_build_context_t& context,
 
 auto parse_control_value(control_tree_build_context_t& context, const source_line_t& line,
                          const parsed_line_t& parsed) -> std::optional<std::int64_t> {
-    const auto value = parse_integer(parsed.semantic_value);
-    if (!value.has_value()) {
+    std::int64_t value{};
+    if (!parse_integer(parsed.semantic_value, value)) {
         add_line_diagnostic(context.result, diagnostic_severity_t::warning,
                             bms_parse_diagnostic_code_t::invalid_number,
                             "control directive has a missing or invalid integer value; raw "
                             "spelling is retained",
                             line);
+        return std::nullopt;
     }
     return value;
 }
@@ -1885,11 +1871,10 @@ auto collect_metadata_statement(active_statement_scan_context_t& context,
     } else if (token == "ARTIST") {
         context.song.metadata.artist = std::string(value);
     } else if (token == "PLAYER") {
-        const auto parsed_player = parse_integer(value);
-        if (parsed_player.has_value() && *parsed_player >= 0 &&
-            static_cast<std::uint64_t>(*parsed_player) <=
-                std::numeric_limits<unsigned int>::max()) {
-            context.player_header = static_cast<unsigned int>(*parsed_player);
+        std::int64_t parsed_player{};
+        if (parse_integer(value, parsed_player) && parsed_player >= 0 &&
+            static_cast<std::uint64_t>(parsed_player) <= std::numeric_limits<unsigned int>::max()) {
+            context.player_header = static_cast<unsigned int>(parsed_player);
         }
     } else if (token == "OFFSET") {
         const auto parsed_offset = parse_exact_decimal(value);
@@ -2098,7 +2083,7 @@ void collect_channel_statement(active_statement_scan_context_t& context,
         return;
     }
     if (value.empty() || value.size() % 2 != 0 ||
-        !std::ranges::all_of(value, [](char character) { return is_base36_digit(character); })) {
+        !std::ranges::all_of(value, [](char character) { return is_bms36_digit_any_case(character); })) {
         return;
     }
     const auto& [measure_number, channel] = *command;

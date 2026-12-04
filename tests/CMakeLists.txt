@@ -254,6 +254,9 @@ add_executable(wormedit_core_tests
     formats/bmson_tests.cpp
     formats/bmson_writer_tests.cpp
     formats/conversion_tests.cpp
+    formats/relative_path_tests.cpp
+    formats/chart_resource_reader_tests.cpp
+    formats/conversion_target_diagnostics_tests.cpp
     formats/slice_spans_tests.cpp
     formats/conversion_publication_tests.cpp
     formats/conversion_loss_matrix_tests.cpp

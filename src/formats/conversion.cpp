@@ -3,6 +3,8 @@
 #include <wormedit/core/catalogs.h>
 #include "../core/text_util.h"
 #include <wormedit/core/rational.h>
+#include <wormedit/formats/relative_path.h>
+#include "conversion_target_diagnostics.h"
 #include <wormedit/formats/conversion.h>
 #include <wormedit/formats/slice_spans.h>
 
@@ -51,18 +53,10 @@ auto byte_span(std::string_view bytes) -> std::span<const std::byte> {
     return {reinterpret_cast<const std::byte*>(bytes.data()), bytes.size()};
 }
 
-void add_diagnostic(conversion_outcome_t& result, diagnostic_severity_t severity,
-                    conversion_diagnostic_code_t code, conversion_stage_t stage,
-                    format_family_t target, std::optional<chart_id_t> chart,
-                    std::string message, std::string path = {}, bool loss = false) {
-    result.diagnostics.push_back({severity, code, stage, target, chart, loss, std::move(message),
-                                  std::move(path), {}});
-}
-
 auto conversion_context_t::can_continue() -> bool {
     if (!execution.stop.stop_requested()) return true;
     if (result.ok())
-        add_diagnostic(result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::cancelled, conversion_stage_t::serialize,
                        request.target, request.chart, "Conversion cancelled.");
     return false;
@@ -71,7 +65,7 @@ auto conversion_context_t::can_continue() -> bool {
 auto selected_chart_ids(conversion_context_t& context, const song_document_t& song)
     -> std::vector<chart_id_t> {
     if (context.request.chart && !context.request.charts.empty()) {
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::invalid_request, conversion_stage_t::request,
                        context.request.target, context.request.chart,
                        "Select either one chart or an ordered chart set");
@@ -82,7 +76,7 @@ auto selected_chart_ids(conversion_context_t& context, const song_document_t& so
         for (const auto id : context.request.charts) {
             const auto count = std::ranges::count(song.read_charts(), id, [](const auto* chart) { return chart->id; });
             if (!id || !seen.insert(id.value).second || count != 1) {
-                add_diagnostic(context.result, diagnostic_severity_t::error,
+                add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                                conversion_diagnostic_code_t::invalid_request,
                                conversion_stage_t::request, context.request.target, id,
                                "Chart set contains a duplicate, missing, or ambiguous identity");
@@ -95,7 +89,7 @@ auto selected_chart_ids(conversion_context_t& context, const song_document_t& so
         const auto count =
             std::ranges::count(song.read_charts(), *context.request.chart, [](const auto* chart) { return chart->id; });
         if (count != 1) {
-            add_diagnostic(context.result, diagnostic_severity_t::error,
+            add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                            conversion_diagnostic_code_t::chart_not_found,
                            conversion_stage_t::request, context.request.target,
                            context.request.chart,
@@ -110,7 +104,7 @@ auto selected_chart_ids(conversion_context_t& context, const song_document_t& so
     for (const auto* chart : song.read_charts())
         ids.push_back(chart->id);
     if (ids.empty())
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::chart_not_found, conversion_stage_t::request,
                        context.request.target, std::nullopt,
                        "Conversion requires at least one chart");
@@ -163,20 +157,15 @@ void append_target_diagnostics(conversion_outcome_t& result,
                                const std::vector<Diagnostic>& diagnostics,
                                format_family_t target, std::optional<chart_id_t> chart,
                                loss_policy_t loss_policy) {
-    for (const auto& diagnostic : diagnostics) {
-        const bool loss = diagnostic.severity == diagnostic_severity_t::warning;
-        auto severity = diagnostic.severity;
-        if (loss && loss_policy == loss_policy_t::allow)
-            severity = diagnostic_severity_t::info;
-        std::string path;
-        if constexpr (requires { path = diagnostic.location; })
-            path = diagnostic.location;
-        else if constexpr (requires { diagnostic.location.json_path; })
-            path = diagnostic.location.json_path;
-        add_diagnostic(result, severity, conversion_diagnostic_code_t::target_diagnostic,
-                       conversion_stage_t::serialize, target, chart, diagnostic.message,
-                       std::move(path), loss);
-    }
+    append_routed_diagnostics(result, diagnostics, serialize_route, target, chart, loss_policy);
+}
+
+template <typename Diagnostic>
+void append_reimport_diagnostics(conversion_outcome_t& result,
+                                 const std::vector<Diagnostic>& diagnostics,
+                                 format_family_t target, std::optional<chart_id_t> chart,
+                                 loss_policy_t loss_policy) {
+    append_routed_diagnostics(result, diagnostics, reimport_route, target, chart, loss_policy);
 }
 
 auto selected_chart(const song_document_t& song, chart_id_t id) -> const chart_document_t* {
@@ -185,13 +174,8 @@ auto selected_chart(const song_document_t& song, chart_id_t id) -> const chart_d
 }
 
 auto is_valid_staged_relative_path(const std::filesystem::path& staged_path) -> bool {
-    const auto path = staged_path.generic_string();
-    return !staged_path.empty() && path.size() <= 4096 && !staged_path.filename().empty() &&
-           !staged_path.is_absolute() && !staged_path.has_root_name() &&
-           staged_path.lexically_normal() == staged_path &&
-           std::ranges::none_of(staged_path,
-                                [](const auto& part) { return part == "." || part == ".."; }) &&
-           !std::ranges::any_of(path, [](unsigned char c) { return c < 0x20 || c == 0x7f; });
+    return staged_path.generic_string().size() <= 4096 && !staged_path.filename().empty() &&
+           is_safe_relative_path(staged_path);
 }
 
 auto prepare_staged_assets(conversion_context_t& context, song_document_t& prepared) -> bool {
@@ -212,7 +196,7 @@ auto prepare_staged_assets(conversion_context_t& context, song_document_t& prepa
             known_assets[staged.asset.value] != 1 ||
             !paths_by_id.emplace(staged.asset.value, staged.relative_path).second ||
             !paths.insert(path).second) {
-            add_diagnostic(context.result, diagnostic_severity_t::error,
+            add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                            conversion_diagnostic_code_t::invalid_request,
                            conversion_stage_t::request, context.request.target,
                            context.request.chart,
@@ -245,7 +229,7 @@ auto prepare_staged_assets(conversion_context_t& context, song_document_t& prepa
 auto apply_quantization(conversion_context_t& context, song_document_t& prepared,
                         const std::vector<chart_id_t>& charts) -> bool {
     if (!context.request.quantization->objects.empty() && charts.size() != 1) {
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::invalid_request, conversion_stage_t::transform,
                        context.request.target, std::nullopt,
                        "Object-scoped quantization requires one selected chart");
@@ -254,7 +238,7 @@ auto apply_quantization(conversion_context_t& context, song_document_t& prepared
     for (const auto chart_id : charts) {
         const auto found = prepared.find_chart(chart_id);
         if (found == nullptr) {
-            add_diagnostic(context.result, diagnostic_severity_t::error,
+            add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                            conversion_diagnostic_code_t::chart_not_found,
                            conversion_stage_t::transform, context.request.target, chart_id,
                            "Quantization chart was not found in the detached document");
@@ -262,7 +246,7 @@ auto apply_quantization(conversion_context_t& context, song_document_t& prepared
         }
         auto quantized = quantization_plan_t::from(*found, *context.request.quantization);
         for (const auto& diagnostic : quantized.diagnostics) {
-            add_diagnostic(context.result, diagnostic.severity,
+            add_conversion_diagnostic(context.result, diagnostic.severity,
                            conversion_diagnostic_code_t::transform_failed,
                            conversion_stage_t::transform, context.request.target, chart_id,
                            diagnostic.message);
@@ -272,7 +256,7 @@ auto apply_quantization(conversion_context_t& context, song_document_t& prepared
         }
         const auto moved = quantized.value.resolution_moves.size() + quantized.value.quantized_moves.size();
         *found = std::move(*quantized.value.chart);
-        add_diagnostic(context.result, diagnostic_severity_t::info,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::info,
                        conversion_diagnostic_code_t::target_diagnostic,
                        conversion_stage_t::transform, context.request.target, chart_id,
                        "Quantization prepared " + std::to_string(moved) + " exact movement(s)");
@@ -476,7 +460,7 @@ void report_slice_timestamp_loss(conversion_context_t& context, const chart_docu
     const auto severity = context.request.loss_policy == loss_policy_t::allow
                               ? diagnostic_severity_t::info
                               : diagnostic_severity_t::warning;
-    add_diagnostic(
+    add_conversion_diagnostic(
         context.result, severity, conversion_diagnostic_code_t::target_diagnostic,
         conversion_stage_t::transform, context.request.target, chart.id,
         "Stable-v14 autoplay sample timestamps round to integer milliseconds; maximum offset " +
@@ -533,7 +517,7 @@ auto prepare_bms_slice_resources(conversion_context_t& context, song_document_t&
     if (context.request.target != format_family_t::bms)
         return true;
     if (!add_bms_silent_binding(song, charts, context.result, silent_resources)) {
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::transform_failed,
                        conversion_stage_t::transform, context.request.target, {},
                        "Generated silence asset/resource ID capacity exceeded");
@@ -549,7 +533,7 @@ auto prepare_bms_slice_resources(conversion_context_t& context, song_document_t&
         });
         constexpr std::size_t capacity = bms_max_slot;
         if (static_cast<std::size_t>(count) <= capacity) continue;
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::transform_failed, conversion_stage_t::transform,
                        context.request.target, id,
                        "needs " + std::to_string(count) + " sounds, BMS holds " +
@@ -581,7 +565,7 @@ auto prepare_bms_slice_layout(conversion_context_t& context, chart_document_t& c
                    is_bms_lane_layout_compatible(segment.layout, descriptor.profile.layout);
         });
         if (found == profiles.end()) {
-            add_diagnostic(context.result, diagnostic_severity_t::error,
+            add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                            conversion_diagnostic_code_t::transform_failed,
                            conversion_stage_t::transform, context.request.target, chart.id,
                            "BMSON lane layout has no compatible BMS channel profile");
@@ -609,7 +593,7 @@ auto prepare_slice_exports(conversion_context_t& context, song_document_t& prepa
         auto plan = slice_span_plan_payload_t::from(prepared, id, context.request.slice_sources, options);
         if (!plan.ok()) {
             for (const auto& diagnostic : plan.diagnostics)
-                add_diagnostic(context.result, diagnostic_severity_t::error,
+                add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                                conversion_diagnostic_code_t::transform_failed,
                                conversion_stage_t::transform, context.request.target, id,
                                diagnostic.message);
@@ -618,7 +602,7 @@ auto prepare_slice_exports(conversion_context_t& context, song_document_t& prepa
         const auto available = std::numeric_limits<std::uint64_t>::max() -
             std::max(next_slice_asset(prepared), next_slice_resource(prepared));
         if (plan.value.spans.size() > available) {
-            add_diagnostic(context.result, diagnostic_severity_t::error,
+            add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                            conversion_diagnostic_code_t::transform_failed,
                            conversion_stage_t::transform, context.request.target, id,
                            "Generated slice asset/resource ID capacity exceeded");
@@ -682,7 +666,7 @@ auto validate_reimport(conversion_context_t& context, const conversion_output_t&
         const auto parsed = parse_native_project(output.bytes);
         if (parsed.value && parsed.ok())
             return true;
-        append_target_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
+        append_reimport_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
                                   loss_policy_t::warn);
         break;
     }
@@ -694,7 +678,7 @@ auto validate_reimport(conversion_context_t& context, const conversion_output_t&
         const auto parsed = parse_bms_bytes(byte_span(output.bytes), std::move(options));
         if (parsed.value.song && parsed.ok())
             return true;
-        append_target_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
+        append_reimport_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
                                   loss_policy_t::warn);
         break;
     }
@@ -709,7 +693,7 @@ auto validate_reimport(conversion_context_t& context, const conversion_output_t&
              .source_implementation_profile = write.target_implementation_profile});
         if (parsed.value && parsed.ok())
             return true;
-        append_target_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
+        append_reimport_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
                                   loss_policy_t::warn);
         break;
     }
@@ -717,7 +701,7 @@ auto validate_reimport(conversion_context_t& context, const conversion_output_t&
         const auto parsed = parse_osu_mania_bytes(byte_span(output.bytes));
         if (parsed.value && parsed.ok())
             return true;
-        append_target_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
+        append_reimport_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
                                   loss_policy_t::warn);
         break;
     }
@@ -725,7 +709,7 @@ auto validate_reimport(conversion_context_t& context, const conversion_output_t&
         const auto parsed = parse_bmson_bytes(byte_span(output.bytes));
         if (parsed.value && parsed.ok())
             return true;
-        append_target_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
+        append_reimport_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
                                   loss_policy_t::warn);
         break;
     }
@@ -733,7 +717,7 @@ auto validate_reimport(conversion_context_t& context, const conversion_output_t&
     case format_family_t::quaver:
         break;
     }
-    add_diagnostic(context.result, diagnostic_severity_t::error,
+    add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                    conversion_diagnostic_code_t::reimport_failed, conversion_stage_t::reimport,
                    output.target, output.chart,
                    "Serialized conversion output did not pass bounded reimport validation",
@@ -744,7 +728,7 @@ auto validate_reimport(conversion_context_t& context, const conversion_output_t&
 auto validate_request_policies(conversion_context_t& context, const song_document_t& song,
                                bool allow_native_selection = false) -> bool {
     const auto reject = [&](conversion_diagnostic_code_t code, std::string message) {
-        add_diagnostic(context.result, diagnostic_severity_t::error, code,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error, code,
                        conversion_stage_t::request, context.request.target, context.request.chart,
                        std::move(message));
         return false;
@@ -800,7 +784,7 @@ auto validate_selected_target(conversion_context_t& context, const song_document
     if (charts.size() > context.limits.maximum_outputs &&
         context.request.target != format_family_t::stepmania &&
         context.request.target != format_family_t::native_project) {
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::output_limit, conversion_stage_t::request,
                        context.request.target, context.request.chart,
                        "Conversion output count exceeds its configured limit");
@@ -812,7 +796,7 @@ auto validate_selected_target(conversion_context_t& context, const song_document
         return true;
     }
     if (context.request.branches != branch_projection_t::active_projection) {
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::invalid_request, conversion_stage_t::request,
                        context.request.target, context.request.chart,
                        "The target cannot preserve a BMS branch tree; enable Flatten BMS branches "
@@ -822,7 +806,7 @@ auto validate_selected_target(conversion_context_t& context, const song_document
     const auto severity = context.request.loss_policy == loss_policy_t::allow
                               ? diagnostic_severity_t::info
                               : diagnostic_severity_t::warning;
-    add_diagnostic(context.result, severity, conversion_diagnostic_code_t::target_diagnostic,
+    add_conversion_diagnostic(context.result, severity, conversion_diagnostic_code_t::target_diagnostic,
                    conversion_stage_t::transform, context.request.target, context.request.chart,
                    "BMS control flow will be flattened to its active materialized projection",
                    "branches", true);
@@ -838,7 +822,7 @@ void append_conversion_output(conversion_context_t& context, const song_document
     }
     const auto filename = filename_for(prepared, chart_document, extension, context.limits);
     if (!filename) {
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::output_limit, conversion_stage_t::serialize,
                        context.request.target, chart,
                        "Conversion filename cannot fit its configured byte limit");
@@ -851,7 +835,7 @@ void append_conversion_output(conversion_context_t& context, const song_document
 
 void write_native_output(conversion_context_t& context, const song_document_t& prepared) {
     if (!context.request.target_profile.empty() && context.request.target_profile != "1") {
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::unknown_target_profile,
                        conversion_stage_t::request, context.request.target, std::nullopt,
                        "Unknown native-project target profile: " + context.request.target_profile);
@@ -869,7 +853,7 @@ void write_bms_outputs(conversion_context_t& context, const song_document_t& pre
                        const std::vector<chart_id_t>& charts) {
     const auto player = bms_write_options_t::from_profile(context.request.target_profile);
     if (player && context.request.bms_profile && player->profile != *context.request.bms_profile) {
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
             conversion_diagnostic_code_t::invalid_request, conversion_stage_t::request,
             context.request.target, context.request.chart, "Conflicting BMS player profiles");
         return;
@@ -905,14 +889,14 @@ void write_bms_outputs(conversion_context_t& context, const song_document_t& pre
 auto resolve_stepmania_options(conversion_context_t& context)
     -> std::optional<stepmania_export_policy_outcome_t> {
     if (!context.request.target_profile.empty()) {
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::unknown_target_profile,
                        conversion_stage_t::request, context.request.target, context.request.chart,
                        "StepMania target profiles use the typed export policy");
         return std::nullopt;
     }
     if (!context.request.stepmania) {
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::invalid_request, conversion_stage_t::request,
                        context.request.target, context.request.chart,
                        "StepMania conversion requires explicit file, syntax, and implementation "
@@ -921,7 +905,7 @@ auto resolve_stepmania_options(conversion_context_t& context)
     }
     auto resolved = stepmania_write_options_t::from(*context.request.stepmania);
     if (!resolved) {
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::unknown_target_profile,
                        conversion_stage_t::request, context.request.target, context.request.chart,
                        resolved.error().message);
@@ -960,7 +944,7 @@ auto osu_profile(conversion_context_t& context) -> std::optional<osu_mania_file_
     if (context.request.target_profile == "lazer-v128") {
         return osu_mania_file_profile_t::lazer_v128;
     }
-    add_diagnostic(context.result, diagnostic_severity_t::error,
+    add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                    conversion_diagnostic_code_t::unknown_target_profile,
                    conversion_stage_t::request, context.request.target, context.request.chart,
                    "Unknown osu!mania target profile: " + context.request.target_profile);
@@ -987,7 +971,7 @@ void write_osu_outputs(conversion_context_t& context, const song_document_t& pre
 void write_bmson_outputs(conversion_context_t& context, const song_document_t& prepared,
                          const std::vector<chart_id_t>& charts) {
     if (!context.request.target_profile.empty() && context.request.target_profile != "1.0") {
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::unknown_target_profile,
                        conversion_stage_t::request, context.request.target, context.request.chart,
                        "Unknown BMSON target profile: " + context.request.target_profile);
@@ -1038,7 +1022,7 @@ auto validate_conversion_outputs(conversion_context_t& context,
     }
     if (context.request.loss_policy == loss_policy_t::reject &&
         std::ranges::any_of(context.result.diagnostics, &conversion_diagnostic_t::loss)) {
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::loss_rejected, conversion_stage_t::serialize,
                        context.request.target, context.request.chart,
                        "Conversion produced a loss diagnostic under the reject policy");
@@ -1046,7 +1030,7 @@ auto validate_conversion_outputs(conversion_context_t& context,
         return false;
     }
     if (context.result.value.outputs.empty()) {
-        add_diagnostic(context.result, diagnostic_severity_t::error,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                        conversion_diagnostic_code_t::target_diagnostic,
                        conversion_stage_t::serialize, context.request.target, context.request.chart,
                        "Target writer produced no conversion output");
@@ -1055,7 +1039,7 @@ auto validate_conversion_outputs(conversion_context_t& context,
     std::size_t total_bytes{};
     for (const auto& output : context.result.value.outputs) {
         if (output.bytes.size() > context.limits.maximum_total_output_bytes - total_bytes) {
-            add_diagnostic(context.result, diagnostic_severity_t::error,
+            add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                            conversion_diagnostic_code_t::output_limit,
                            conversion_stage_t::serialize, context.request.target, output.chart,
                            "Conversion output set exceeds its configured byte limit");
@@ -1107,11 +1091,11 @@ auto quantize_cut_chart(conversion_context_t& context, chart_document_t& chart) 
     // Reuse quantization's collision and hold validation on the detached export.
     auto quantized = quantization_plan_t::from(chart, {.divisions = 192, .allow_resolution_promotion = true});
     for (const auto& diagnostic : quantized.diagnostics)
-        add_diagnostic(context.result, diagnostic.severity, conversion_diagnostic_code_t::transform_failed,
+        add_conversion_diagnostic(context.result, diagnostic.severity, conversion_diagnostic_code_t::transform_failed,
             conversion_stage_t::transform, context.request.target, chart.id, diagnostic.message);
     if (!quantized.value.chart) return false;
     if (!quantized.value.quantized_moves.empty())
-        add_diagnostic(context.result, diagnostic_severity_t::warning, conversion_diagnostic_code_t::target_diagnostic,
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::warning, conversion_diagnostic_code_t::target_diagnostic,
             conversion_stage_t::transform, context.request.target, chart.id,
             "Export-cut positions were rounded to the StepMania grid (192 rows per measure)", {}, true);
     chart = std::move(*quantized.value.chart);
@@ -1123,7 +1107,7 @@ auto standardize_cut_chart(conversion_context_t& context, song_document_t& song,
     const auto diagnostics = rebar_standard_measures(chart,
         {.maximum_measures = 65'536, .maximum_rows_per_measure = std::numeric_limits<std::uint64_t>::max()});
     for (const auto& diagnostic : diagnostics)
-        add_diagnostic(context.result, diagnostic.severity, conversion_diagnostic_code_t::transform_failed,
+        add_conversion_diagnostic(context.result, diagnostic.severity, conversion_diagnostic_code_t::transform_failed,
             conversion_stage_t::transform, context.request.target, chart.id, diagnostic.message);
     if (diagnostic_queries::has_errors(diagnostics)) return false;
     auto identities = id_ceiling_t<measure_id_t>::from(song);
@@ -1156,7 +1140,7 @@ auto prepare_export_cuts(conversion_context_t& context, song_document_t& prepare
     if (prepared.export_cuts.empty()) return true;
     auto transformed = export_cut_transform_t::from(prepared, charts, context.request.export_cut_sources, context.request.audio);
     for (const auto& diagnostic : transformed.diagnostics) {
-        add_diagnostic(context.result, diagnostic.severity,
+        add_conversion_diagnostic(context.result, diagnostic.severity,
             diagnostic.code == diagnostic_code_t::dropped_feature
                 ? conversion_diagnostic_code_t::target_diagnostic : conversion_diagnostic_code_t::transform_failed,
             conversion_stage_t::transform, context.request.target, diagnostic.location.chart,
@@ -1181,14 +1165,14 @@ auto prepare_osu_skin_samples(conversion_context_t& context, song_document_t& pr
             continue;
         const auto filename = found.export_filename();
         if (found.missing) {
-            add_diagnostic(context.result, diagnostic_severity_t::warning,
+            add_conversion_diagnostic(context.result, diagnostic_severity_t::warning,
                            conversion_diagnostic_code_t::target_diagnostic, conversion_stage_t::transform,
                            context.request.target, std::nullopt,
                            "Missing osu! hitsound sample was not exported: " + filename, {}, true);
             continue;
         }
         if (!filenames.insert(filename).second) {
-            add_diagnostic(context.result, diagnostic_severity_t::error,
+            add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                            conversion_diagnostic_code_t::transform_failed, conversion_stage_t::transform,
                            context.request.target, std::nullopt,
                            "Two sounds would both export as the osu! hitsound sample " + filename);

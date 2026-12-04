@@ -1,3 +1,4 @@
+#include <wormedit/formats/relative_path.h>
 #include <wormedit/formats/slice_spans.h>
 #include <wormedit/formats/conversion.h>
 #include <wormedit/formats/export_cut_audio.h>
@@ -63,13 +64,6 @@ auto verify_decoding(audio::decoder_t& decoder, const slice_span_t& span,
     return {};
 }
 
-auto is_plain_filename(const std::string& name) -> bool {
-    const std::filesystem::path path{name};
-    return !name.empty() && name.size() <= 240 && path == path.filename() && name != "." && name != ".." &&
-        name.find_first_of("/\\") == std::string::npos &&
-        std::ranges::none_of(name, [](unsigned char byte) { return byte < 0x20 || byte == 0x7f; });
-}
-
 auto preflight(const song_document_t& song, const slice_span_render_input_t& plan,
                const slice_span_render_options_t& options, decoders_t& decoders) -> slice_span_render_step_t {
     if (plan.has_errors || options.output_directory.empty() || plan.spans.size() > 10'000)
@@ -77,7 +71,7 @@ auto preflight(const song_document_t& song, const slice_span_render_input_t& pla
     std::set<std::string> names;
     std::set<std::tuple<std::uint64_t, std::uint64_t, std::uint64_t>> spans;
     for (const auto& span : plan.spans) {
-        if (!is_plain_filename(span.filename) || !names.insert(span.filename).second ||
+        if (!is_safe_plain_filename(span.filename) || !names.insert(span.filename).second ||
             !spans.emplace(span.asset.value, span.begin_frame, span.end_frame).second)
             return std::unexpected(slice_span_render_payload_t::from("Invalid or duplicate span filename/identity", span.asset));
         std::error_code error;
@@ -224,7 +218,7 @@ auto copy_conversion_asset(const song_document_t& song, const conversion_asset_c
     if (audio != nullptr) source = audio->source_path;
     else if (visual != song.visual_assets.end()) source = visual->source_path;
     else return "Missing retained export asset " + std::to_string(copy.asset.value);
-    if (!is_plain_filename(copy.relative_path.generic_string())) return "Unsafe retained asset filename";
+    if (!is_safe_plain_filename(copy.relative_path.generic_string())) return "Unsafe retained asset filename";
     if (options.stop.stop_requested()) return "Asset copying cancelled";
     if (!source.is_absolute()) source = options.source_directory / source;
     std::error_code error;

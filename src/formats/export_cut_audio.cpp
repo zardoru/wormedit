@@ -1,4 +1,5 @@
 #include <wormedit/formats/export_cut_audio.h>
+#include <wormedit/formats/relative_path.h>
 #include <wormedit/audio/slice_render.h>
 #include <wormedit/audio/stream_encoder.h>
 #include <wormedit/core/atomic_file_storage.h>
@@ -160,13 +161,6 @@ auto open_plan(const song_document_t& song, const export_cut_audio_plan_t& plan,
     return {};
 }
 
-auto plain_filename(const std::string& name) -> bool {
-    const auto path = std::filesystem::path{name};
-    return !name.empty() && name.size() <= 240 && name != "." && name != ".." &&
-        path == path.filename() && name.find_first_of("/\\") == std::string::npos &&
-        std::ranges::none_of(name, [](unsigned char c) { return c < 32 || c == 127; });
-}
-
 struct rendered_files_t {
     std::vector<std::filesystem::path> paths;
     ~rendered_files_t() {
@@ -248,7 +242,7 @@ auto render_export_cut_audio_plans(const song_document_t& song, std::span<const 
     rendered_files_t files;
     for (const auto& plan : plans) {
         if (options.stop.stop_requested()) return slice_span_render_payload_t::from("Export cut rendering cancelled");
-        if (!plan.encoding.is_valid() || !plain_filename(plan.filename) || !names.insert(plan.filename).second ||
+        if (!plan.encoding.is_valid() || !is_safe_plain_filename(plan.filename) || !names.insert(plan.filename).second ||
             std::filesystem::path{plan.filename}.extension() != plan.encoding.extension())
             return slice_span_render_payload_t::from("Invalid or duplicate cut audio filename", plan.asset);
         auto rendered = render_plan(song, plan, timeline, options, files);

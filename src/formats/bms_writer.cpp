@@ -1,6 +1,7 @@
 #include <wormedit/core/metadata_inheritance.h>
 #include "bms_timing_directive.h"
 #include "bms_writer_internal.h"
+#include <wormedit/formats/bms_base36.h>
 #include <wormedit/core/catalogs.h>
 #include "text_codec_result.h"
 #include <wormedit/core/bms36.h>
@@ -139,10 +140,6 @@ auto encode_normalized_bms(std::string_view utf8_with_bom, text_encoding_t encod
 #endif
 }
 
-auto is_base36_digit(char byte) -> bool {
-    return bms36_value(static_cast<unsigned char>(byte), bms36_case_policy_t::uppercase_only) >= 0;
-}
-
 auto base36_id(std::size_t value) -> std::string {
     constexpr auto digits = bms36_digits;
     std::string result(2, '0');
@@ -172,7 +169,7 @@ auto generated_or_channel_token(std::string_view token) -> bool {
         return true;
     }
     if (bms_timing_directive_t::from(upper)) return true;
-    const auto is_base36 = [](char value) { return is_base36_digit(value); };
+    const auto is_base36 = [](char value) { return is_bms36_digit_uppercase(value); };
     if ((upper.size() == 5 && upper.starts_with("WAV") && is_base36(upper[3]) &&
          is_base36(upper[4])) ||
         (upper.size() == 5 && upper.starts_with("BMP") && is_base36(upper[3]) &&
@@ -345,7 +342,6 @@ namespace {
 using bms_writer_detail::write_failure_t;
 using bms_writer_detail::fail;
 using bms_writer_detail::warn;
-using bms_writer_detail::is_base36_digit;
 using bms_writer_detail::base36_id;
 using bms_writer_detail::has_line_break_or_nul;
 using bms_writer_detail::has_edge_whitespace;
@@ -371,7 +367,7 @@ auto bms_identity(const resource_entry_t& resource, std::string_view name_space)
         return std::nullopt;
     }
     auto result = text_util::ascii_upper(identity->identifier);
-    if (!is_base36_digit(result[0]) || !is_base36_digit(result[1]) || result == "00") {
+    if (!is_bms36_digit_uppercase(result[0]) || !is_bms36_digit_uppercase(result[1]) || result == "00") {
         return std::nullopt;
     }
     return result;
@@ -551,10 +547,10 @@ auto parse_long_note_source_field(std::string_view field)
         label != "source" || !(stream >> label) || label != "line" || !(stream >> end_line) ||
         end_line == 0 || start_channel.size() != 2 || end_channel.size() != 2 ||
         start_object.size() != 2 || end_object.size() != 2 ||
-        !std::ranges::all_of(start_channel, is_base36_digit) ||
-        !std::ranges::all_of(end_channel, is_base36_digit) ||
-        !std::ranges::all_of(start_object, is_base36_digit) ||
-        !std::ranges::all_of(end_object, is_base36_digit)) {
+        !std::ranges::all_of(start_channel, is_bms36_digit_uppercase) ||
+        !std::ranges::all_of(end_channel, is_bms36_digit_uppercase) ||
+        !std::ranges::all_of(start_object, is_bms36_digit_uppercase) ||
+        !std::ranges::all_of(end_object, is_bms36_digit_uppercase)) {
         return std::nullopt;
     }
     std::string trailing;
@@ -587,7 +583,7 @@ auto parse_channel_slot_field(std::string_view field) -> std::optional<channel_s
         std::from_chars(slot_text.data(), slot_text.data() + slot_text.size(), slot);
     const auto object_id = field.substr(object_marker + 8);
     if (parsed_slot.ec != std::errc{} || parsed_slot.ptr != slot_text.data() + slot_text.size() ||
-        object_id.size() != 2 || !is_base36_digit(object_id[0]) || !is_base36_digit(object_id[1])) {
+        object_id.size() != 2 || !is_bms36_digit_uppercase(object_id[0]) || !is_bms36_digit_uppercase(object_id[1])) {
         return std::nullopt;
     }
     return channel_slot_field_t{std::string(field.substr(0, 2)), slot,
@@ -611,7 +607,7 @@ auto branch_channel_slot_field(std::string_view field) -> std::optional<channel_
         const auto object_id = field.substr(value_marker + 7);
         if (parsed_slot.ec != std::errc{} ||
             parsed_slot.ptr != slot_text.data() + slot_text.size() || object_id.size() != 2 ||
-            !is_base36_digit(object_id[0]) || !is_base36_digit(object_id[1])) {
+            !is_bms36_digit_uppercase(object_id[0]) || !is_bms36_digit_uppercase(object_id[1])) {
             return std::nullopt;
         }
         return channel_slot_field_t{"03", slot, ascii_upper(std::string(object_id))};
@@ -628,7 +624,7 @@ auto branch_channel_slot_field(std::string_view field) -> std::optional<channel_
         const auto object_id = field.substr(bpm_marker + 4);
         if (parsed_slot.ec != std::errc{} ||
             parsed_slot.ptr != slot_text.data() + slot_text.size() || object_id.size() != 2 ||
-            !is_base36_digit(object_id[0]) || !is_base36_digit(object_id[1])) {
+            !is_bms36_digit_uppercase(object_id[0]) || !is_bms36_digit_uppercase(object_id[1])) {
             return std::nullopt;
         }
         return channel_slot_field_t{"08", slot, ascii_upper(std::string(object_id))};
@@ -645,7 +641,7 @@ auto branch_channel_slot_field(std::string_view field) -> std::optional<channel_
         const auto object_id = field.substr(stop_marker + 5);
         if (parsed_slot.ec != std::errc{} ||
             parsed_slot.ptr != slot_text.data() + slot_text.size() || object_id.size() != 2 ||
-            !is_base36_digit(object_id[0]) || !is_base36_digit(object_id[1])) {
+            !is_bms36_digit_uppercase(object_id[0]) || !is_bms36_digit_uppercase(object_id[1])) {
             return std::nullopt;
         }
         return channel_slot_field_t{"09", slot, ascii_upper(std::string(object_id))};
@@ -765,7 +761,7 @@ auto branch_channel_line(const bms_control_node_t& node, std::string_view token)
     -> std::optional<retained_channel_line_t> {
     if (is_measure_length_command(token) || token.size() != 5 || token[0] < '0' || token[0] > '9' ||
         token[1] < '0' || token[1] > '9' || token[2] < '0' || token[2] > '9' ||
-        !is_base36_digit(token[3]) || !is_base36_digit(token[4]) || node.original_text.size() < 7 ||
+        !is_bms36_digit_uppercase(token[3]) || !is_bms36_digit_uppercase(token[4]) || node.original_text.size() < 7 ||
         node.original_text[6] != ':') {
         return std::nullopt;
     }
@@ -801,7 +797,7 @@ void analyze_branch_raw_statement(const bms_control_node_t& node, std::string_vi
         }
     }
     if ((token.starts_with("WAV") || token.starts_with("BMP")) && token.size() == 5 &&
-        is_base36_digit(token[3]) && is_base36_digit(token[4])) {
+        is_bms36_digit_uppercase(token[3]) && is_bms36_digit_uppercase(token[4])) {
         result.branch_resource_ids.emplace(std::string(token.substr(0, 3)),
                                            std::string(token.substr(3, 2)));
         result.branch_resource_fields.emplace(
@@ -1294,7 +1290,7 @@ struct export_lane_channels_t {
 auto normalize_lane_channel(std::string channel, bool long_note,
                             std::set<std::string>& used) -> std::string {
     channel = text_util::ascii_upper(std::move(channel));
-    if (channel.size() != 2 || !is_base36_digit(channel[0]) || !is_base36_digit(channel[1]) ||
+    if (channel.size() != 2 || !is_bms36_digit_uppercase(channel[0]) || !is_bms36_digit_uppercase(channel[1]) ||
         (long_note && channel[0] != '5' && channel[0] != '6') || !used.insert(channel).second)
         fail(bms_write_diagnostic_code_t::invalid_document,
              long_note ? "lane profile has an invalid or duplicate long-note BMS channel"
@@ -1544,7 +1540,7 @@ void apply_branch_channel_slot_edit(branch_event_edit_state_t& state, std::size_
         const auto colon = source.text.find(':');
         const auto payload = trim_ascii_whitespace(source.raw_value);
         if (colon != 6 || source.text.substr(7) != source.raw_value || payload.empty() ||
-            payload.size() % 2 != 0 || !std::ranges::all_of(payload, is_base36_digit))
+            payload.size() % 2 != 0 || !std::ranges::all_of(payload, is_bms36_digit_uppercase))
             fail(bms_write_diagnostic_code_t::branch_provenance,
                  "edited branch channel payload is not a valid retained BMS slot line",
                  std::string(path));
@@ -1559,7 +1555,7 @@ void apply_branch_channel_slot_edit(branch_event_edit_state_t& state, std::size_
     auto& patch = edit->second;
     const auto slots = patch.payload.size() / 2;
     if (old_slot >= slots || new_slot >= slots || object_id.size() != 2 ||
-        !std::ranges::all_of(object_id, is_base36_digit))
+        !std::ranges::all_of(object_id, is_bms36_digit_uppercase))
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "edited branch event position or identifier does not fit its retained source line",
              std::string(path));

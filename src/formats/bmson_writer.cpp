@@ -3,6 +3,7 @@
 #include <wormedit/core/rational.h>
 #include "../core/checked_math.h"
 #include "../core/text_util.h"
+#include <wormedit/formats/relative_path.h>
 #include <wormedit/formats/bmson.h>
 
 #include <wormedit/core/sv_recipe.h>
@@ -72,30 +73,9 @@ auto path_utf8(const std::filesystem::path& path) -> std::string {
     return text_util::path_utf8(path);
 }
 
-auto is_safe_relative_path(std::string_view value) -> bool {
-    if (value.empty() || value.find('\0') != std::string_view::npos) {
-        return false;
-    }
-    std::string normalized(value);
-    std::ranges::replace(normalized, '\\', '/');
-    if (normalized.front() == '/' ||
-        (normalized.size() >= 2 &&
-         ((normalized[0] >= 'A' && normalized[0] <= 'Z') ||
-          (normalized[0] >= 'a' && normalized[0] <= 'z')) &&
-         normalized[1] == ':')) {
-        return false;
-    }
-    std::size_t begin{};
-    while (begin <= normalized.size()) {
-        const auto end = normalized.find('/', begin);
-        const auto component = normalized.substr(begin, end == std::string::npos
-                                                            ? std::string::npos
-                                                            : end - begin);
-        if (component == "..") return false;
-        if (end == std::string::npos) break;
-        begin = end + 1;
-    }
-    return true;
+// Output names must already be safe paths and carry no backslash, which BMSON readers split on.
+auto is_writable_resource_path(const std::filesystem::path& source) -> bool {
+    return is_safe_relative_path(source) && path_utf8(source).find('\\') == std::string::npos;
 }
 
 auto normalized_resource_name(std::string_view value) -> std::string {
@@ -121,7 +101,7 @@ auto normalized_resource_name(std::string_view value) -> std::string {
 
 auto retained_resource_name(std::string_view candidate, std::string_view asset_name)
     -> std::string {
-    if (is_safe_relative_path(candidate) &&
+    if (safe_relative_path_from_text(candidate) &&
         normalized_resource_name(candidate) == normalized_resource_name(asset_name)) {
         return std::string(candidate);
     }
@@ -136,7 +116,7 @@ auto asset_path(const song_document_t& song, asset_id_t id, std::string path)
              "sound channel refers to an unknown audio asset", std::move(path));
     }
     const auto name = path_utf8(asset->source_path);
-    if (!is_safe_relative_path(name)) {
+    if (!is_writable_resource_path(asset->source_path)) {
         fail(bmson_write_diagnostic_code_t::unresolved_resource,
              "BMSON audio paths must be safe relative paths", std::move(path));
     }
@@ -151,7 +131,7 @@ auto visual_asset_path(const song_document_t& song, asset_id_t id, std::string p
              "visual resource refers to an unknown asset", std::move(path));
     }
     const auto name = path_utf8(asset->source_path);
-    if (!is_safe_relative_path(name)) {
+    if (!is_writable_resource_path(asset->source_path)) {
         fail(bmson_write_diagnostic_code_t::unresolved_resource,
              "BMSON visual paths must be safe relative paths", std::move(path));
     }

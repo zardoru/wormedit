@@ -212,6 +212,7 @@ add_library(wormedit_core
     src/core/channel_map_editor.cpp
     src/core/resource_assignment.cpp
     src/core/resource_file_copy.cpp
+    src/core/relative_path.cpp
     src/core/scroll_speed_editor.cpp
     src/core/sample_control_editor.cpp
     src/core/semantic_layer_editor.cpp
@@ -263,7 +264,6 @@ add_library(wormedit_core
     src/formats/conversion.cpp
     src/formats/slice_spans.cpp
     src/formats/conversion_publication.cpp
-    src/formats/relative_path.cpp
     src/formats/conversion_publication_storage.cpp
     src/formats/native_project.cpp
     src/formats/native_project_delta.cpp

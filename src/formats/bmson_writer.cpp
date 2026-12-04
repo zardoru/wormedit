@@ -3,7 +3,7 @@
 #include <wormedit/core/rational.h>
 #include "../core/checked_math.h"
 #include "../core/text_util.h"
-#include <wormedit/formats/relative_path.h>
+#include <wormedit/core/relative_path.h>
 #include <wormedit/formats/bmson.h>
 
 #include <wormedit/core/sv_recipe.h>

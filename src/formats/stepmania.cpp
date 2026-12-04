@@ -5,7 +5,7 @@
 #include "../core/checked_math.h"
 #include "../core/text_util.h"
 #include "id_source.h"
-#include <wormedit/formats/relative_path.h>
+#include <wormedit/core/relative_path.h>
 #include <wormedit/formats/stepmania.h>
 
 #include <wormedit/core/measure.h>

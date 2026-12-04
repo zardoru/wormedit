@@ -1,6 +1,6 @@
-#include <wormedit/formats/relative_path.h>
+#include <wormedit/core/relative_path.h>
 
-#include "../core/text_util.h"
+#include "text_util.h"
 
 #include <algorithm>
 #include <cstddef>

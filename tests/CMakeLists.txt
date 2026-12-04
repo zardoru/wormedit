@@ -205,6 +205,7 @@ add_executable(wormedit_core_tests
     core/lane_migration_tests.cpp
     core/channel_map_editor_tests.cpp
     core/resource_assignment_tests.cpp
+    core/resource_path_rejection_tests.cpp
     core/resource_file_copy_tests.cpp
     core/scroll_speed_editor_tests.cpp
     core/semantic_layer_editor_tests.cpp
@@ -255,7 +256,7 @@ add_executable(wormedit_core_tests
     formats/bmson_tests.cpp
     formats/bmson_writer_tests.cpp
     formats/conversion_tests.cpp
-    formats/relative_path_tests.cpp
+    core/relative_path_tests.cpp
     formats/chart_resource_reader_tests.cpp
     formats/conversion_target_diagnostics_tests.cpp
     formats/slice_spans_tests.cpp

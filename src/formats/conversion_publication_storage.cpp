@@ -1,5 +1,5 @@
 #include <wormedit/formats/conversion_publication.h>
-#include <wormedit/formats/relative_path.h>
+#include <wormedit/core/relative_path.h>
 #include "../core/browser_file_publication.h"
 
 #include <algorithm>

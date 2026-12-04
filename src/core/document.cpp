@@ -1489,6 +1489,16 @@ auto chart_end_row(const measure_index_t& index, local_position_t position,
     return std::nullopt;
 }
 
+// The row of `position` inside `entry` (found by either lookup), else the chart end rule.
+auto row_of_position(const measure_index_t& index, const measure_index_entry_t* entry,
+                     local_position_t position, measure_chart_end_policy_t chart_end)
+    -> std::optional<std::uint64_t> {
+    if (const auto row = entry ? entry->row_of(position.row) : std::nullopt) {
+        return row;
+    }
+    return chart_end_row(index, position, chart_end);
+}
+
 } // namespace
 
 auto measure_index_t::entry_for(measure_id_t id) const -> const measure_index_entry_t* {
@@ -1498,11 +1508,7 @@ auto measure_index_t::entry_for(measure_id_t id) const -> const measure_index_en
 
 auto measure_index_t::row_of(local_position_t position, measure_chart_end_policy_t chart_end) const
     -> std::optional<std::uint64_t> {
-    const auto* entry = entry_for(position.measure);
-    if (const auto row = entry ? entry->row_of(position.row) : std::nullopt) {
-        return row;
-    }
-    return chart_end_row(*this, position, chart_end);
+    return row_of_position(*this, entry_for(position.measure), position, chart_end);
 }
 
 auto measure_index_t::position_at(std::uint64_t row, measure_chart_end_policy_t chart_end) const
@@ -1542,11 +1548,7 @@ auto measure_lookup_t::entry_for(measure_id_t id) const -> const measure_index_e
 
 auto measure_lookup_t::row_of(local_position_t position, measure_chart_end_policy_t chart_end) const
     -> std::optional<std::uint64_t> {
-    const auto* entry = entry_for(position.measure);
-    if (const auto row = entry ? entry->row_of(position.row) : std::nullopt) {
-        return row;
-    }
-    return index ? chart_end_row(*index, position, chart_end) : std::nullopt;
+    return index ? row_of_position(*index, entry_for(position.measure), position, chart_end) : std::nullopt;
 }
 
 namespace {

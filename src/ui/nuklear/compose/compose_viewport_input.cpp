@@ -40,6 +40,7 @@
 #include "ui/nuklear/compose/compose_area_menu.h"
 
 #include "ui/nuklear/compose/compose_input_internal.h"
+#include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/compose/compose_viewport_input.h"
 #include "ui/nuklear/compose/compose_note_menu.h"
 
@@ -48,8 +49,8 @@ static void cancel_latched_range_outside_lanes(
     if (!pressed_in_view || !state.range_selection.space_range_latched || overview_pressed) return;
     const auto& view = *focus.view;
     const auto& button = focus.context->input.mouse.buttons[NK_BUTTON_LEFT];
-    const auto x = (button.clicked_pos.x - focus.viewport.x) *
-        view.viewport_width_pixels / focus.viewport.w;
+    const auto x = wormedit::ui::screen_length_to_view(button.clicked_pos.x - focus.viewport.x,
+        view.viewport_width_pixels, focus.viewport.w);
     if (x < view.playable_field_left_pixels || x >= view.playable_field_right_pixels)
         cancel_compose_gestures(focus.action);
 }
@@ -102,10 +103,8 @@ static ComposeViewportCursor update_compose_viewport_pointer(
     const ComposeViewportInputContext& input) {
     const auto& view = *input.view;
     const auto& context = *input.context;
-    const auto x = (static_cast<double>(context.input.mouse.pos.x) - input.viewport.x) *
-                   view.viewport_width_pixels / input.viewport.w;
-    const auto y = (static_cast<double>(context.input.mouse.pos.y) - input.viewport.y) *
-                   view.viewport_height_pixels / input.viewport.h;
+    const auto [x, y] = wormedit::ui::screen_point_to_view_pixels(input.viewport, view.viewport_width_pixels,
+        view.viewport_height_pixels, context.input.mouse.pos.x, context.input.mouse.pos.y);
     const auto note_left = view.playable_field_left_pixels;
     const auto note_right = view.playable_field_right_pixels;
     if (!state.input_queue.action_overflowed && input.window_focused && view.scene_available) {
@@ -116,12 +115,11 @@ static ComposeViewportCursor update_compose_viewport_pointer(
             state.input_queue.middle_click_x < input.input_right && state.input_queue.middle_click_y >= input.viewport.y &&
             state.input_queue.middle_click_y <= input.viewport.y + input.viewport.h) {
             input.action->input.compose_viewport_middle_click = true;
-            input.action->input.compose_viewport_middle_click_x_pixels =
-                (static_cast<double>(state.input_queue.middle_click_x) - input.viewport.x) *
-                view.viewport_width_pixels / input.viewport.w;
-            input.action->input.compose_viewport_middle_click_y_pixels =
-                (static_cast<double>(state.input_queue.middle_click_y) - input.viewport.y) *
-                view.viewport_height_pixels / input.viewport.h;
+            const auto middle = wormedit::ui::screen_point_to_view_pixels(input.viewport,
+                view.viewport_width_pixels, view.viewport_height_pixels,
+                state.input_queue.middle_click_x, state.input_queue.middle_click_y);
+            input.action->input.compose_viewport_middle_click_x_pixels = middle.x;
+            input.action->input.compose_viewport_middle_click_y_pixels = middle.y;
         }
     }
     state.input_queue.middle_click_pending = false;
@@ -140,8 +138,8 @@ static bool append_beat_fit_snap_wheel(const ComposeViewportInputContext& input,
         std::clamp(next, 0, static_cast<int>(beat_fit_snap_steps.size() - 1)));
     if (updated != state.waveform_drag.beat_fit_snap_step_index) {
         state.waveform_drag.beat_fit_snap_step_index = updated;
-        const auto y = (wheel.mouse_y - input.viewport.y) * input.view->viewport_height_pixels /
-                       input.viewport.h;
+        const auto y = wormedit::ui::screen_length_to_view(wheel.mouse_y - input.viewport.y,
+            input.view->viewport_height_pixels, input.viewport.h);
         append_beat_fit_input(input.action, WORM_UI_COMPOSE_INPUT_BEAT_FIT_UPDATE, y, true);
     }
     return true;
@@ -173,16 +171,16 @@ static auto make_compose_wheel_input(const ComposeViewportInputContext& input,
     const auto faster = wheel.tab_speed_modifier && !zoom_modifier;
     // Smooth events are in SDL units of a tenth of a pixel; the controller reads pixels.
     const auto unit_pixels = wheel.coarse_steps ? 1.0 : worm_ui_nuklear_smooth_wheel_pixels_per_unit;
-    const auto visual_y = (wheel.mouse_y - input.viewport.y) * view.viewport_height_pixels /
-                          input.viewport.h;
+    const auto visual_y = wormedit::ui::screen_length_to_view(wheel.mouse_y - input.viewport.y,
+        view.viewport_height_pixels, input.viewport.h);
     return {
         .kind = wheel.coarse_steps ? WORM_UI_COMPOSE_VIEWPORT_INPUT_COARSE_WHEEL
                                    : WORM_UI_COMPOSE_VIEWPORT_INPUT_SMOOTH_WHEEL,
         .zoom_modifier = zoom_modifier,
         .delta_x = worm_ui_nuklear_compose_wheel_speed(wheel.delta_x, faster) * unit_pixels,
         .delta_y = worm_ui_nuklear_compose_wheel_speed(wheel.delta_y, faster) * unit_pixels,
-        .cursor_x_pixels =
-            (wheel.mouse_x - input.viewport.x) * view.viewport_width_pixels / input.viewport.w,
+        .cursor_x_pixels = wormedit::ui::screen_length_to_view(wheel.mouse_x - input.viewport.x,
+            view.viewport_width_pixels, input.viewport.w),
         .cursor_y_pixels = zoom_modifier
             ? worm_ui_nuklear_compose_zoom_anchor(visual_y, view.viewport_height_pixels, view.downscroll)
             : visual_y,
@@ -252,12 +250,12 @@ static void append_compose_pinch_inputs(const ComposeViewportInputContext& input
             state.pinch.pinch = {};
             return;
         }
-        const auto visual_y = (update.mouse_y - input.viewport.y) * view.viewport_height_pixels /
-                              input.viewport.h;
+        const auto visual_y = wormedit::ui::screen_length_to_view(update.mouse_y - input.viewport.y,
+            view.viewport_height_pixels, input.viewport.h);
         input.action->input.compose_viewport_inputs.emplace_back() = {
             .kind = WORM_UI_COMPOSE_VIEWPORT_INPUT_PINCH_ZOOM,
-            .cursor_x_pixels = (update.mouse_x - input.viewport.x) * view.viewport_width_pixels /
-                               input.viewport.w,
+            .cursor_x_pixels = wormedit::ui::screen_length_to_view(update.mouse_x - input.viewport.x,
+                view.viewport_width_pixels, input.viewport.w),
             .cursor_y_pixels = worm_ui_nuklear_compose_zoom_anchor(visual_y,
                                    view.viewport_height_pixels, view.downscroll),
             .zoom_factor = update.factor,
@@ -321,7 +319,7 @@ static bool compose_offset_fit_start_allowed(const ComposeBeatFitInput& input) {
 static std::uint64_t nearest_beat_fit_row(const ComposeBeatFitInput& input) {
     const auto& view = *input.view;
     std::uint64_t nearest_row = 0;
-    auto nearest_distance = 6.0 * view.viewport_height_pixels / input.viewport.h;
+    auto nearest_distance = wormedit::ui::screen_length_to_view(6.0, view.viewport_height_pixels, input.viewport.h);
     for (std::size_t index = 0; index < view.grid_lines.size(); ++index) {
         const auto& line = view.grid_lines[index];
         if (!worm_ui_nuklear_beat_fit_line(line)) {

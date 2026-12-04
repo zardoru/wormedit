@@ -41,6 +41,7 @@
 #include "ui/nuklear/compose/compose_input_internal.h"
 #include "ui/nuklear/compose/compose_area_menu.h"
 #include "ui/nuklear/compose/compose_note_menu.h"
+#include "ui/nuklear/compose/compose_screen_point.h"
 
 static void clear_note_paint_capture() {
     state.pointer_capture.draw_left_cancelled_until_release |= state.pointer_capture.note_paint_pointer_active;
@@ -812,10 +813,8 @@ bool process_compose_double_clicks(const ComposeDoubleClickContext& input,
         if (pointer.x < viewport.x || pointer.x >= input.editor_input_right ||
             pointer.y < viewport.y || pointer.y >= viewport.y + viewport.h)
             continue;
-        const auto click_x = (static_cast<double>(pointer.x) - viewport.x) *
-                             input.view->viewport_width_pixels / viewport.w;
-        const auto click_y = (static_cast<double>(pointer.y) - viewport.y) *
-                             input.view->viewport_height_pixels / viewport.h;
+        const auto [click_x, click_y] = wormedit::ui::screen_point_to_view_pixels(viewport,
+            input.view->viewport_width_pixels, input.view->viewport_height_pixels, pointer.x, pointer.y);
         if (begin_timing_stage_from_rail_click(input, click_x, click_y)) {
             note_double_click_in_view = true;
             continue;
@@ -831,9 +830,7 @@ bool process_compose_double_clicks(const ComposeDoubleClickContext& input,
         if (click_x < input.note_field_left || click_x >= input.note_field_right) continue;
         state.note_label.note_label_anchor_x = pointer.x;
         state.note_label.note_label_anchor_y = pointer.y;
-        append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_NOTE_DOUBLE_CLICK, click_x,
-                             (static_cast<double>(pointer.y) - viewport.y) *
-                                 input.view->viewport_height_pixels / viewport.h);
+        append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_NOTE_DOUBLE_CLICK, click_x, click_y);
         note_double_click_in_view = true;
     }
     return note_double_click_in_view;
@@ -1127,8 +1124,8 @@ static auto update_audio_span_drag_capture(const ComposePointerEventContext& inp
         reset_audio_span_drag_capture();
         return true;
     }
-    const auto press_y = (drag.anchor_screen_y - input.viewport.y) *
-        input.view->viewport_height_pixels / input.viewport.h;
+    const auto press_y = wormedit::ui::screen_length_to_view(drag.anchor_screen_y - input.viewport.y,
+        input.view->viewport_height_pixels, input.viewport.h);
     drag.current_y_pixels = input.pointer_y - press_y + drag.anchor_y_pixels;
     drag.active = continuation.moved;
     if (continuation.phase == compose_drag_phase_t::update) return true;

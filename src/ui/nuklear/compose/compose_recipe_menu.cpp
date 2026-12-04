@@ -1,4 +1,5 @@
 #include "ui/nuklear/compose/compose_recipe_menu.h"
+#include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/compose/compose_canvas.h"
 #include "ui/nuklear/compose/compose_panel_internal.h"
 #include "ui/nuklear/chrome/chrome.h"
@@ -65,8 +66,8 @@ void render_menu(nk_context* context, const wormedit::ui::compose_view_t& view, 
 // The recipe area under a screen point, using the same lane geometry the canvas draws with.
 auto area_at(const wormedit::ui::compose_view_t& view, struct nk_rect viewport, float x, float y)
     -> const wormedit::ui::compose_recipe_area_view_t* {
-    const auto x_scale = viewport.w / static_cast<float>(view.viewport_width_pixels);
-    const auto y_scale = viewport.h / static_cast<float>(view.viewport_height_pixels);
+    const auto x_scale = wormedit::ui::screen_per_view_pixel_x(viewport, view.viewport_width_pixels);
+    const auto y_scale = wormedit::ui::screen_per_view_pixel_y(viewport, view.viewport_height_pixels);
     const wormedit::ui::compose_recipe_area_view_t* hit = nullptr;
     for (size_t index = 0; index < view.recipe_areas.size(); ++index) {
         const auto& area = view.recipe_areas[index];

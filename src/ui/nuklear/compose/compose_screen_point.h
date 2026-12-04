@@ -18,4 +18,23 @@ inline auto screen_point_to_view_pixels(struct nk_rect viewport, double view_wid
             .y = (screen_y - viewport.y) * view_height / viewport.h};
 }
 
+// Screen pixels per view pixel along one axis: multiply a view length by it for a screen length.
+// These keep the float division the call sites always used.
+inline auto screen_per_view_pixel_x(struct nk_rect viewport, double view_width) -> float {
+    return viewport.w / static_cast<float>(view_width);
+}
+inline auto screen_per_view_pixel_y(struct nk_rect viewport, double view_height) -> float {
+    return viewport.h / static_cast<float>(view_height);
+}
+
+// Screen offset of a view length along one axis, in the operation order the call sites used.
+inline auto view_length_to_screen(double view_length, float screen_extent, double view_extent) -> float {
+    return static_cast<float>(view_length) * screen_extent / static_cast<float>(view_extent);
+}
+
+// View length of a screen length along one axis.
+inline auto screen_length_to_view(double screen_length, double view_extent, float screen_extent) -> double {
+    return screen_length * view_extent / screen_extent;
+}
+
 } // namespace wormedit::ui

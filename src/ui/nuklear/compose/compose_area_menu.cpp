@@ -316,13 +316,13 @@ void update_capture(nk_context* context, const wormedit::ui::compose_view_t& vie
 } // namespace
 
 struct nk_rect compose_area_band_rect(const wormedit::ui::compose_view_t& view, struct nk_rect viewport) {
-    const auto scale = viewport.h / static_cast<float>(view.viewport_height_pixels);
+    const auto scale = wormedit::ui::screen_per_view_pixel_y(viewport, view.viewport_height_pixels);
     const auto a =
         viewport.y + static_cast<float>(compose_area_y(view, view.area_range_begin_row)) * scale;
     const auto b =
         viewport.y + static_cast<float>(compose_area_y(view, view.area_range_end_row)) * scale;
     const auto left =
-        viewport.x + 42.0f * viewport.w / static_cast<float>(view.viewport_width_pixels);
+        viewport.x + wormedit::ui::view_length_to_screen(42.0, viewport.w, view.viewport_width_pixels);
     return nk_rect(left, std::min(a, b), viewport.x + viewport.w - left, std::abs(b - a));
 }
 

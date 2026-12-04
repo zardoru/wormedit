@@ -1410,9 +1410,9 @@ TEST_CASE("Stale project open completion preserves a newer close confirmation", 
     // The completion was started before the edit that opened this confirmation.
     CHECK_FALSE(transition.complete_open(captured, current, result));
     const auto close = transition.close_view(false);
-    CHECK(close.visible);
-    CHECK(close.application);
-    CHECK(close.revision == current.document.revision);
+    check_project_boundary(close.visible);
+    check_project_boundary(close.application);
+    check_project_boundary(close.revision == current.document.revision);
 
     transition.open_started({.path = "current.bms"}, current);
     CHECK(transition.complete_open(current, current, result));

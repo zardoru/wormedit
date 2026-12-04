@@ -11,7 +11,6 @@
 #include "sys/resources/sound_drop_transaction.h"
 #include "sys/project/workspace_edit_feedback.h"
 
-#include <wormedit/core/autosave_loop.h>
 #include <wormedit/core/workspace.h>
 
 #include <cstdint>
@@ -40,14 +39,6 @@ void poll_application_jobs(runtime::metadata_asset_t& metadata_assets,
                            const std::filesystem::path& asset_base);
 
 auto compose_frame_delta_seconds(std::uint64_t& last_ticks) -> double;
-
-void tick_application_autosave(native_project_autosave_loop_t& autosave_loop,
-                               document_history_t& history,
-                               bool loaded_primary,
-                               const std::filesystem::path& requested_primary_path,
-                               const std::filesystem::path& recovery_path,
-                               notification_sink_t& notifications,
-                               const std::filesystem::path& asset_base = {});
 
 void rebind_workspace_after_edit(workspace_controller_t& workspace, document_history_t& history,
                                  notification_sink_t notifications,

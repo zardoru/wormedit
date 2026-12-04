@@ -10,7 +10,7 @@
 #include "sys/resources/catalog_view.h"
 #include "sys/app/application.h"
 #include "sys/app/application_editor_views.h"
-#include "sys/app/project_transition.h"
+#include "sys/app/project_session.h"
 #include "sys/app/application_edit_inputs.h"
 #include "sys/preferences/external_player_runtime.h"
 #include "sys/audio/audio_offset_actions.h"
@@ -102,7 +102,6 @@
 #include "sys/updates/update_service.h"
 
 #include <wormedit/core/audio_offset_editor.h>
-#include <wormedit/core/autosave_loop.h>
 #include <wormedit/core/bms_branch_editor.h>
 #include <wormedit/core/bmson_sound_channel_editor.h>
 #include <wormedit/core/bpm_editor.h>
@@ -1674,24 +1673,7 @@ struct application_t::implementation_t {
         std::optional<display_watchdog_t> display_watchdog;
     } platform;
 
-    struct document_session_t {
-        notification_sink_t& notifications;
-        document_history_t history{};
-        workspace_controller_t workspace{};
-        project_identity_t project_identity{};
-        project_transition_t transition{};
-        task_scheduler_t autosave_scheduler{1, 1, background_scheduler_options()};
-        native_project_autosave_loop_t autosave_loop{native_project_autosave_loop_t::clock_t::now(),
-                                                     autosave_scheduler,
-                                                     {},
-                                                     0,
-                                                     std::chrono::minutes{5},
-                                                     std::chrono::seconds{30},
-                                                     notifications};
-        native_project_recovery_controller_t recovery_controller{};
-        recovery_scan_notification_publisher_t recovery_scan_feedback{};
-        bool recovery_scan_configured{};
-    } session{platform.notification_sink};
+    project_session_t session{platform.notification_sink, background_scheduler_options()};
 
     struct background_jobs_t {
         enum class file_job_scope_t { resource_operations, project_save, compose_dispatch };
@@ -1806,7 +1788,7 @@ struct application_t::implementation_t {
 #endif
         ;
     std::array<task_scheduler_t*, worker_count> worker_schedulers{
-        &session.autosave_scheduler,
+        &session.autosave_scheduler(),
         &jobs.resource_copy_scheduler,
         &jobs.export_runtime.scheduler(),
         &jobs.project_open_scheduler,
@@ -1884,24 +1866,9 @@ struct application_t::implementation_t {
                                               .target = {}});
     }
 
-    void bind_project_journal() {
-        if (!session.project_identity.is_loaded()) return;
-        auto target = native_project_autosave_target_t::from(session.history.document.id,
-            session.project_identity.has_native_path(), session.project_identity.active_project_path,
-            platform.recovery_directory ? *platform.recovery_directory : std::filesystem::path{});
-        target.asset_base = session.project_identity.asset_base;
-        session.autosave_loop.observe(session.history, target);
-    }
-
-    void tick_loaded_project_autosave() {
-        if (!session.project_identity.is_loaded() || jobs.project_open_runtime.is_busy())
-            return;
+    auto recovery_storage_path() const -> const std::filesystem::path& {
         static const std::filesystem::path unavailable_directory;
-        wormedit::sys::tick_application_autosave(
-            session.autosave_loop, session.history, session.project_identity.has_native_path(),
-            session.project_identity.active_project_path,
-            platform.recovery_directory ? *platform.recovery_directory : unavailable_directory,
-            platform.notification_sink, session.project_identity.asset_base);
+        return platform.recovery_directory ? *platform.recovery_directory : unavailable_directory;
     }
 
     void apply_notification_action(const wormedit::ui::notification_action_t& action) {
@@ -1977,7 +1944,7 @@ struct application_t::implementation_t {
                                       path_error.message());
             return false;
         }
-        session.autosave_loop.flush_journal();
+        session.autosave_loop().flush_journal();
         const auto started = jobs.resource_copy_runtime.start_project_save(
             session.history.document, session.project_identity.asset_base, destination);
         if (!started) {
@@ -2003,8 +1970,8 @@ struct application_t::implementation_t {
         session.project_identity.mark_saved_to_native(report.destination, version);
         remember_project_file(preferences.program_preferences, report.destination,
                               platform.notification_sink);
-        bind_project_journal();
-        session.autosave_loop.mark_explicit_save(version, session.history.document);
+        session.bind_journal(recovery_storage_path());
+        session.autosave_loop().mark_explicit_save(version, session.history.document);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         post_audio_inventory_feedback(
             audio_runtime.project_sources.reconcile(session.history.document, session.project_identity.asset_base),
@@ -2112,6 +2079,11 @@ struct application_t::implementation_t {
         if (path.size() > maximum_project_path_bytes) {
             post_project_feedback(notification_severity_t::warning, notification_source_t::import_,
                                   "The dropped chart or project path is too long.");
+            return;
+        }
+        if (jobs.project_open_runtime.is_busy() && !is_document_dirty(session.history)) {
+            post_project_feedback(notification_severity_t::warning, notification_source_t::import_,
+                                  "Wait for the current file open.");
             return;
         }
         request_project_transition(open_project_t{.path = path}, true);
@@ -2388,12 +2360,9 @@ struct application_t::implementation_t {
         return handled;
     }
 
-    void begin_project_session(wormedit::sys::project_identity_t replacement) {
+    void refresh_replaced_project() {
         jobs.project_open_runtime.cancel();
-        session.transition.reset_session();
-        wormedit::sys::begin_project_session(session.project_identity, views.project_chart_runtime,
-                                             std::move(replacement));
-        bind_project_journal();
+        session.bind_journal(recovery_storage_path());
         worm_ui_frontend_begin_project_session();
         views.begin_project_session();
         wormedit::sys::reset_application_project_edit_state(commands);
@@ -2442,34 +2411,28 @@ struct application_t::implementation_t {
         using namespace wormedit;
         if (identity.is_loaded() && !identity.has_native_path())
             preferences.program_preferences.preferences.default_lane_keys.apply_to(document);
-        auto replacement = project_session_binding_t::from(std::move(document), std::move(identity));
-        if (!replacement.value) {
+        switch (session.replace(std::move(document), std::move(identity), views.project_chart_runtime)) {
+        case project_session_t::replace_result_t::installed:
+            refresh_replaced_project();
+            return true;
+        case project_session_t::replace_result_t::binding_failed:
             post_project_feedback(notification_severity_t::error, notification_source_t::document,
                                   "The selected document could not be bound to a workspace.");
             return false;
-        }
-        auto& binding = *replacement.value;
-        if (!session.autosave_loop.reset_session(native_project_autosave_loop_t::clock_t::now(),
-                                                 binding.identity.scanned_primary_version, 0)) {
-            post_project_feedback(
-                notification_severity_t::warning, notification_source_t::document,
-                "Wait for the current autosave to finish before changing projects.");
+        case project_session_t::replace_result_t::autosave_busy:
+            post_project_feedback(notification_severity_t::warning, notification_source_t::document,
+                                  "Wait for the current autosave to finish before changing projects.");
             return false;
         }
-        session.history = std::move(binding.history);
-        session.workspace = std::move(binding.workspace);
-        begin_project_session(std::move(binding.identity));
-        return true;
+        return false;
     }
 
-    auto is_project_replacement_busy(
-        std::string message = "Wait for the current file operation before closing the project.") -> bool {
+    auto is_project_replacement_busy() -> bool {
         // Replacing a session resets autosave; explicit Save reconciles it via mark_explicit_save.
-        if (!session.autosave_loop.is_busy() && !jobs.is_file_job_busy())
+        if (!session.is_autosave_busy() && !jobs.is_file_job_busy())
             return false;
-        post_project_feedback(wormedit::notification_severity_t::warning,
-                              wormedit::notification_source_t::document,
-                              std::move(message));
+        post_project_feedback(notification_severity_t::warning, notification_source_t::document,
+                              "Wait for the current file operation before closing the project.");
         return true;
     }
 
@@ -2542,19 +2505,8 @@ struct application_t::implementation_t {
         if (action.kind < WORM_UI_WORKSPACE_ACTION_RECOVERY_INSPECT ||
             action.kind > WORM_UI_WORKSPACE_ACTION_RECOVERY_QUARANTINE)
             return false;
-        if (session.autosave_loop.is_busy()) {
-            platform.notification_sink.post(
-                wormedit::notification_severity_t::warning,
-                wormedit::notification_source_t::recovery,
-                "Wait for the current autosave to finish before recovering a session.");
-            return true;
-        }
-        std::optional<wormedit::sys::project_identity_t> recovered;
-        (void)wormedit::sys::dispatch_recovery_ui_action(
-            action.kind, action.recovery, session.recovery_controller, session.history, session.workspace,
-            session.project_identity, session.autosave_loop, recovered, platform.notification_sink);
-        if (recovered)
-            begin_project_session(std::move(*recovered));
+        if (session.dispatch_recovery(action.kind, action.recovery, views.project_chart_runtime))
+            refresh_replaced_project();
         return true;
     }
 
@@ -3438,7 +3390,7 @@ struct application_t::implementation_t {
         if (saved.lane_keys != previous.lane_keys)
             commands.preferences.lane_keys = saved.lane_keys;
         if (saved.general.autosave_minutes != previous.general.autosave_minutes)
-            (void)session.autosave_loop.set_interval(std::chrono::minutes{saved.general.autosave_minutes});
+            (void)session.autosave_loop().set_interval(std::chrono::minutes{saved.general.autosave_minutes});
         if (saved.editor != previous.editor)
             commands.preferences.editor_preferences = saved.editor;
         if (saved.minimap != previous.minimap)
@@ -3506,28 +3458,15 @@ struct application_t::implementation_t {
         if (!initialize_application_runtime(platform.lifetime.runtime))
             return false;
         platform.frontend_notifications.emplace(platform.notification_sink);
-        auto binding = project_session_binding_t::from(std::move(startup.document),
-            {.kind = startup.loaded_primary ? project_session_kind_t::loaded : project_session_kind_t::none,
-             .active_project_path = startup.loaded_primary ? requested_primary_path : std::filesystem::path{},
-             .asset_base = startup.loaded_primary
-                 ? std::filesystem::absolute(requested_primary_path).parent_path() : std::filesystem::path{},
-             .scanned_primary_version = startup.primary_version});
-        if (!binding.value) {
+        if (!session.bind_startup(startup, requested_primary_path)) {
             std::fprintf(stderr, "Initial workspace binding failed\n");
             return false;
         }
-        session.history = std::move(binding.value->history);
-        session.workspace = std::move(binding.value->workspace);
-        session.project_identity = std::move(binding.value->identity);
-        const auto sequence = native_project_recovery_session_sequence(startup.recovery_scan,
-                                                                       session.history.document.id);
-        (void)session.autosave_loop.reset_session(native_project_autosave_loop_t::clock_t::now(),
-                                                  startup.primary_version, sequence);
         post_initial_application_feedback(platform.notification_sink, startup.loaded_primary,
                                           requested_primary_path, platform.recovery_directory);
         seed_notification_smoke(platform.notifications);
         seed_notification_history_smoke(platform.notifications, session.history.document);
-        bind_project_journal();
+        session.bind_journal(recovery_storage_path());
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         audio_runtime.resident_samples.set_listener(
             [this](audio::resident_snapshot_ptr_t snapshot) {
@@ -3578,7 +3517,7 @@ struct application_t::implementation_t {
                 preferences.program_preferences.preferences.audio.keysound_budget_mib) *
             1024ULL * 1024ULL);
 #endif
-        (void)session.autosave_loop.set_interval(std::chrono::minutes{
+        (void)session.autosave_loop().set_interval(std::chrono::minutes{
             preferences.program_preferences.preferences.general.autosave_minutes});
         commands.services.external_player = [this](external_player_action_t action) -> std::string {
             return launch_external_player(action);
@@ -3626,7 +3565,7 @@ struct application_t::implementation_t {
             return;
         shutdown_started_ = true;
         platform.display_watchdog.reset();
-        if (!session.autosave_loop.flush_journal(session.history.document))
+        if (!session.autosave_loop().flush_journal(session.history.document))
             post_project_feedback(notification_severity_t::warning, notification_source_t::recovery,
                                   "Shutdown could not make the latest edits durable in recovery storage.");
         jobs.project_open_runtime.shutdown();
@@ -4167,7 +4106,8 @@ struct application_t::implementation_t {
             poll_project_open();
             compose_viewport_delta_seconds =
                 wormedit::sys::compose_frame_delta_seconds(views.compose_viewport_last_ticks);
-            tick_loaded_project_autosave();
+            if (!jobs.project_open_runtime.is_busy())
+                session.tick_autosave(recovery_storage_path());
         }
         return compose_viewport_delta_seconds;
     }
@@ -4650,7 +4590,7 @@ struct application_t::implementation_t {
     // completion also wakes the loop through the scheduler hook.
     auto background_job_demand(std::uint64_t now_ns) const -> wormedit::sys::frame_demand_t {
         if (!jobs.is_file_job_busy() && !jobs.project_open_runtime.is_busy() &&
-            !session.autosave_loop.is_busy())
+            !session.is_autosave_busy())
             return wormedit::sys::frame_demand_t::none();
         return wormedit::sys::frame_demand_t::after(now_ns, wormedit::sys::low_cadence_period_ns,
                                                     "background job");

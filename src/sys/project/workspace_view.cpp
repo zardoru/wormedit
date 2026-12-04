@@ -1299,14 +1299,6 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
         view.compose.sound_picker.rows.clear();
         view.compose.sound_picker.ready = false;
     }
-    if (!view.metadata.visible) {
-        view.metadata.inheritance.clear();
-        view.metadata.search_tags.clear();
-        view.metadata.format_fields.clear();
-        view.metadata.channel_map_lanes.clear();
-        view.metadata.lane_profile_choices.clear();
-        view.metadata.chart_choices.clear();
-    }
     if (!view.audio_slices.visible) {
         view.audio_slices.sound_rows.clear();
         view.audio_slices.usage_rows.clear();

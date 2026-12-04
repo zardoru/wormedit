@@ -185,7 +185,8 @@ template <class Request, class Payload, class Identity> class async_job_t {
     }
     void cancel(
         async_job_cancel_policy_t policy = async_job_cancel_policy_t::discard_completion) noexcept {
-        if (current_generation_ != 0) cancel_requested_ = true;
+        if (current_generation_ != 0)
+            cancel_requested_ = true;
         if (policy == async_job_cancel_policy_t::discard_completion)
             current_generation_ = 0;
         for (const auto& worker : active_workers())
@@ -194,6 +195,7 @@ template <class Request, class Payload, class Identity> class async_job_t {
     [[nodiscard]] auto is_busy() const noexcept -> bool {
         return current_generation_ != 0;
     }
+    // True only for a current request retained for terminal collection.
     [[nodiscard]] auto is_cancel_requested() const noexcept -> bool {
         return current_generation_ != 0 && cancel_requested_;
     }

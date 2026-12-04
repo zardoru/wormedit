@@ -127,6 +127,7 @@ TEST_CASE("async job cancel suppresses terminal publication", "[unit][async-job]
     started.wait();
     job.cancel();
     check_async(!(job.is_busy()));
+    check_async(!job.is_cancel_requested());
     check_async(!(job.wait()));
     const auto rejected = job.request(capture({.value = 2}), 22, work);
     release.count_down();
@@ -186,8 +187,10 @@ TEST_CASE("async job can retain cancellation feedback for advisory owners", "[un
         capture({.value = 1, .started = &started, .release = &release, .cancelled = &cancelled}),
         11, work)));
     started.wait();
+    check_async(!job.is_cancel_requested());
     job.cancel(async_job_cancel_policy_t::retain_completion);
     check_async(job.is_busy());
+    check_async(job.is_cancel_requested());
     release.count_down();
     const auto completion = job.wait();
     require_async(completion.has_value());
@@ -196,6 +199,10 @@ TEST_CASE("async job can retain cancellation feedback for advisory owners", "[un
     check_async(completion->has_value() ? completion->value().identity == 11
                                         : completion->error().identity == 11);
     check_async(!job.is_busy());
+    check_async(!job.is_cancel_requested());
+    require_async(static_cast<bool>(job.request(capture({.value = 2}), 22, work)));
+    check_async(!job.is_cancel_requested());
+    check_async(job.wait().has_value());
 }
 
 TEST_CASE("async job may release owned-input work without waiting or cancelling",

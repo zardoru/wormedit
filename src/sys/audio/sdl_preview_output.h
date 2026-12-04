@@ -105,6 +105,7 @@ class sdl_preview_output_t {
     void clear_output_playhead() noexcept;
     [[nodiscard]] auto apply_output_mode(SDL_AudioStream* stream) noexcept -> bool;
     [[nodiscard]] auto render_source(std::size_t frames) noexcept -> std::size_t;
+    void fail_render(failure_code_t cause) noexcept;
     [[nodiscard]] auto render_block(std::size_t frames) noexcept -> std::size_t;
     void fade_block(std::size_t frames) noexcept;
     void begin_fade(bool preserve, rational_t rate) noexcept;

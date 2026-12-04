@@ -161,9 +161,9 @@ auto sdl_preview_output_t::fill_loop_queue(std::uint64_t generation) -> bool {
         output_playhead_cleared_.store(true, std::memory_order_release);
         return false;
     }
-    if (generation != refill_generation_.load(std::memory_order_acquire) ||
-        !session_.has_loop_region() || !playing()) return false;
+    if (generation != refill_generation_.load(std::memory_order_acquire) || !playing()) return false;
     const auto current = session_.playhead();
+    if (current.loop_end_frame == 0) return false;
     if (!current.active || current.generation != output_generation_) {
         callback_failure_.store(failure_code_t::render_failed, std::memory_order_release);
         output_playing_.store(false, std::memory_order_release);
@@ -657,10 +657,7 @@ auto sdl_preview_output_t::render_source(std::size_t frames) noexcept -> std::si
         rendered.status.has_failure(failure_code_t::transport_failed) ||
         rendered.status.has_failure(failure_code_t::stale_generation) ||
         rendered.status.is_in_phase(audio::session_render_phase_t::stopped)) {
-        callback_stop_generation_.store(output_generation_, std::memory_order_relaxed);
-        callback_failure_.store(failure_code_t::render_failed, std::memory_order_release);
-        output_playing_.store(false, std::memory_order_release);
-        output_playhead_cleared_.store(true, std::memory_order_release);
+        fail_render(failure_code_t::render_failed);
         return 0;
     }
     rendered_source_frame_.fetch_add(count, std::memory_order_release);
@@ -720,6 +717,13 @@ void sdl_preview_output_t::fade_block(std::size_t frames) noexcept {
     }
 }
 
+void sdl_preview_output_t::fail_render(failure_code_t cause) noexcept {
+    output_playing_.store(false, std::memory_order_release);
+    output_playhead_cleared_.store(true, std::memory_order_release);
+    callback_stop_generation_.store(output_generation_, std::memory_order_relaxed);
+    callback_failure_.store(cause, std::memory_order_release);
+}
+
 void sdl_preview_output_t::render_requested(SDL_AudioStream* stream,
                                             int additional_amount) noexcept {
     constexpr auto bytes_per_frame = sizeof(float) * audio::output_channel_count;
@@ -745,10 +749,7 @@ void sdl_preview_output_t::render_requested(SDL_AudioStream* stream,
         const auto rendered_bytes = rendered_frames * bytes_per_frame;
         if (rendered_bytes > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
             !SDL_PutAudioStreamData(stream, scratch_.data(), static_cast<int>(rendered_bytes))) {
-            callback_failure_.store(failure_code_t::device_failed, std::memory_order_release);
-            output_playing_.store(false, std::memory_order_release);
-            output_playhead_cleared_.store(true, std::memory_order_release);
-            static_cast<void>(session_.stop(output_generation_));
+            fail_render(failure_code_t::device_failed);
             return;
         }
         remaining = remaining > rendered_bytes ? remaining - rendered_bytes : 0;

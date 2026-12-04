@@ -134,7 +134,9 @@ class transport_t {
   private:
     struct mix_operation_t;
     using voice_ptr_t = std::shared_ptr<const transport_voice_t>;
-    [[nodiscard]] auto publish_voice_batch(std::span<voice_ptr_t> voices)
+    [[nodiscard]] auto publish_voice_batch(session_token_t token, std::span<voice_ptr_t> voices)
+        -> operation_state_t<std::monostate>;
+    [[nodiscard]] auto store_voice_batch(std::span<voice_ptr_t> voices)
         -> operation_state_t<std::monostate>;
     [[nodiscard]] auto is_voice_audible(const transport_voice_t& voice,
         bool clicks_enabled, bool hitsounds_enabled) const -> bool;
@@ -150,7 +152,11 @@ class transport_t {
     // Shared with the mixer. Prepare voice/mix replacements and release retired
     // storage off this lock. Render retires voices by marking their slots inactive.
     mutable std::mutex mutex_;
+    [[nodiscard]] auto scheduled_slots() noexcept -> std::span<scheduled_voice_entry_t> {
+        return std::span{scheduled_voices_}.first(scheduled_voice_extent_);
+    }
     std::vector<scheduled_voice_entry_t> scheduled_voices_;
+    std::size_t scheduled_voice_extent_{};
     std::unordered_set<std::uint64_t> muted_mix_groups_;
     std::array<float, mix_bus_count> bus_gains_{};
     float master_gain_{1.0F};

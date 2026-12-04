@@ -78,6 +78,8 @@ auto is_plan_within_cache(const preview_key_plan_t& plan, block_cache_limits_t l
     }
     const auto asset_block_limit =
         maximum_cached_plan_blocks(limits.maximum_frames_per_asset, limits.maximum_bytes_per_asset);
+    if (plan.keys.size() <= asset_block_limit)
+        return true;
     std::unordered_map<std::string_view, std::size_t> blocks_by_asset;
     for (const auto& key : plan.keys) {
         auto& blocks = blocks_by_asset[key.source.asset_identity];

@@ -190,8 +190,8 @@ auto build_workspace_menu(const wormedit::ui::workspace_view_t& view, bool block
 }
 
 auto render_workspace_menu(nk_context* context, const workspace_menu_t& model,
-                           const char* title, bool focused, bool& popup_open,
-                           bool& release_pending) -> workspace_menu_action_t {
+                           const char* title, bool focused,
+                           chrome::retained_popup_t& popup) -> workspace_menu_action_t {
     const auto size = menu_size(context, model, title);
     if (!begin_menu(context, title, size.x, size.y)) return Action::none;
     const auto bounds = nk_window_get_bounds(context);
@@ -199,10 +199,10 @@ auto render_workspace_menu(nk_context* context, const workspace_menu_t& model,
     if (!focused || chrome::popup_dismiss_requested(context, bounds, !over_titles)) {
         nk_popup_close(context);
         nk_menu_end(context);
-        release_pending = true;
+        popup.release_pending = true;
         return Action::none;
     }
-    popup_open = true;
+    popup.open = true;
     const auto saved = chrome::menu_surface_begin(context);
     const bool scrollable = std::strcmp(title, "File") == 0 &&
         std::ranges::any_of(model, [](const auto& item) { return item.recent_path != nullptr; });
@@ -213,7 +213,7 @@ auto render_workspace_menu(nk_context* context, const workspace_menu_t& model,
     }
     const char* tooltip = nullptr;
     const auto chosen = (!scrollable || group_open)
-        ? render_menu_entries(context, model, title, scrollable, release_pending, tooltip) : Action::none;
+        ? render_menu_entries(context, model, title, scrollable, popup.release_pending, tooltip) : Action::none;
     if (group_open) nk_group_end(context);
     if (scrollable && chosen != Action::none) nk_popup_close(context);
     nk_menu_end(context);

@@ -113,7 +113,6 @@ class RenderSubphaseScope {
 #include <vector>
 
 using wormedit::ui::lucide::Glyph;
-static bool g_menu_popup_open{};
 enum class HelpDialog { none, about, shortcuts, browser_workspace };
 static HelpDialog g_help_dialog{};
 #ifdef __EMSCRIPTEN__
@@ -122,7 +121,7 @@ static bool g_browser_notice_remember{};
 #endif
 static wormedit::ui::chrome::Dialog g_about_dialog;
 static wormedit::ui::chrome::Dialog g_first_run_dialog;
-static bool g_menu_popup_release_pending{};
+static wormedit::ui::chrome::retained_popup_t g_menu_popup;
 
 static wormedit::ui::nuklear::editor_font_t g_editor_font;
 
@@ -782,8 +781,7 @@ static auto initialize_frontend(SDL_Window* window, SDL_Renderer* renderer,
         return false;
     reset_frontend_session();
     reset_compose_area_menu();
-    g_menu_popup_open = false;
-    g_menu_popup_release_pending = false;
+    g_menu_popup = {};
     g_help_dialog = HelpDialog::none;
     g_about_dialog = {};
 #ifdef __EMSCRIPTEN__
@@ -1137,8 +1135,7 @@ bool worm_ui_frontend_sound_list_contains(uint32_t window_id, float x, float y) 
     const auto& audio = worm_ui_nuklear_audio_state();
     if (g_context_tab == WORM_UI_WORKSPACE_TAB_AUDIO_SLICES) {
         return !g_notification_modal && !project_dialog_active() &&
-            !worm_ui_nuklear_sound_import_active() && !g_menu_popup_open &&
-            !g_menu_popup_release_pending && audio.import_drop_valid &&
+            !worm_ui_nuklear_sound_import_active() && !g_menu_popup.owns_input() && audio.import_drop_valid &&
             wormedit::ui::is_point_in_rect({audio.import_drop_x, audio.import_drop_y,
                 audio.import_drop_width, audio.import_drop_height}, x, y);
     }
@@ -1222,7 +1219,7 @@ static void close_notification_history_windows() {
 
 static bool compose_popup_owns_input(bool include_menu) {
     const auto& compose = worm_ui_nuklear_compose_state();
-    return (include_menu && (g_menu_popup_open || g_menu_popup_release_pending)) ||
+    return (include_menu && g_menu_popup.owns_input()) ||
         compose_input_queries_t{compose}.has_popup_input();
 }
 
@@ -1643,7 +1640,7 @@ static bool capture_compose_modal_key(const SDL_KeyboardEvent& event) {
         return true;
     }
     if (capture_snap_grid_key(event) || capture_sound_picker_key(event) || capture_bookmark_editor_key(event)) return true;
-    const bool escape_menu = g_menu_popup_open || g_menu_popup_release_pending ||
+    const bool escape_menu = g_menu_popup.owns_input() ||
         compose.keysound_filters.is_popup_open() || compose.keysound_filters.keysound_filter_release_pending;
     if (escape_menu && event.key == SDLK_ESCAPE) {
         wormedit::ui::chrome::forward_modal_key(g_context, event);
@@ -1670,7 +1667,7 @@ static auto context_key(SDL_Keycode key) -> wormedit::ui::chrome::ContextMenuKey
 static bool command_menu_dialog_blocked() {
     const auto& compose = worm_ui_nuklear_compose_state();
     return g_new_project_wizard.open || g_help_dialog != HelpDialog::none ||
-        (g_menu_popup_open || g_menu_popup_release_pending) ||
+        g_menu_popup.owns_input() ||
         compose_input_queries_t{compose}.is_editor_modal_blocked() ||
         notification_document_gesture_active() ||
         (!command_menu_owns_input() && notification_editor_gesture_active());
@@ -1680,7 +1677,7 @@ static bool context_invocation_blocked() {
     const auto& compose = worm_ui_nuklear_compose_state();
     return !g_context_invocation_allowed || !g_window_focused || nuklear_text_entry_active() || g_ime_composition_active ||
         g_notification_modal || g_new_project_wizard.open || project_dialog_active() ||
-        g_help_dialog != HelpDialog::none || g_menu_popup_open || g_menu_popup_release_pending ||
+        g_help_dialog != HelpDialog::none || g_menu_popup.owns_input() ||
         compose_input_queries_t{compose}.is_context_invocation_blocked() ||
         notification_editor_gesture_active();
 }
@@ -2261,7 +2258,7 @@ struct MenuPointerCapture {
 static void render_menu_titles(wormedit::ui::workspace_action_t& action) {
     for (const auto* title : wormedit::ui::workspace_menu_titles) {
         const auto chosen = wormedit::ui::render_workspace_menu(g_context, g_workspace_menu,
-            title, g_window_focused, g_menu_popup_open, g_menu_popup_release_pending);
+            title, g_window_focused, g_menu_popup);
         if (chosen != MenuAction::none && action.kind == WORM_UI_WORKSPACE_ACTION_NONE)
             apply_workspace_menu_action(chosen, action);
     }
@@ -2273,9 +2270,9 @@ static constexpr float browser_native_download_width = 176.0f;
 
 static void render_title_bar(const wormedit::ui::workspace_view_t* view,
                              wormedit::ui::workspace_action_t* action) {
-    const bool menu_was_open = g_menu_popup_open;
-    (void)wormedit::ui::chrome::popup_update_release_pending(g_context, g_menu_popup_release_pending);
-    g_menu_popup_open = false;
+    const bool menu_was_open = g_menu_popup.open;
+    (void)wormedit::ui::chrome::popup_update_release_pending(g_context, g_menu_popup.release_pending);
+    g_menu_popup.open = false;
     close_unavailable_inline_offset(*view);
     const bool custom_controls = g_window &&
         (SDL_GetWindowFlags(g_window) & SDL_WINDOW_BORDERLESS) != 0;
@@ -2318,8 +2315,8 @@ static void render_title_bar(const wormedit::ui::workspace_view_t* view,
             action->kind = WORM_UI_WORKSPACE_ACTION_QUIT;
     }
     nk_menubar_end(g_context);
-    if (menu_was_open && !g_menu_popup_open) g_menu_popup_release_pending = true;
-    if (g_menu_pointer_capture && (g_menu_popup_open || g_menu_popup_release_pending))
+    if (menu_was_open && !g_menu_popup.open) g_menu_popup.release_pending = true;
+    if (g_menu_pointer_capture && g_menu_popup.owns_input())
         g_menu_pointer_capture->capture();
 }
 
@@ -2947,7 +2944,7 @@ static bool modeless_timing_owns_pointer(const wormedit::ui::workspace_view_t& v
 
 static bool options_owns_content_input(const wormedit::ui::workspace_view_t& view) {
     if (view.close_confirmation.visible) return true;
-    if (g_menu_popup_open || g_menu_popup_release_pending) return true;
+    if (g_menu_popup.owns_input()) return true;
     if (history_owns_content_input(view)) return true;
     if (modeless_timing_owns_pointer(view) || file_jobs_own_pointer(view)) return true;
     const auto& compose = worm_ui_nuklear_compose_state();
@@ -3017,14 +3014,14 @@ class compose_input_occlusion_scope_t {
 static bool audio_content_interactive(const wormedit::ui::workspace_view_t& view) {
     return g_window_focused && !view.options.visible && !options_owns_content_input(view) &&
         !project_modal_active(view) && !project_dialog_active() && !g_notification_modal &&
-        !g_menu_popup_open;
+        !g_menu_popup.open;
 }
 
 static void render_workspace_content(wormedit::ui::workspace_view_t& view,
                                      wormedit::ui::workspace_action_t& action) {
     const bool metadata_interactive = g_window_focused && view.metadata.visible &&
         !options_owns_content_input(view) && !project_modal_active(view) &&
-        !project_dialog_active() && !g_notification_modal && !g_menu_popup_open;
+        !project_dialog_active() && !g_notification_modal && !g_menu_popup.open;
     if (!metadata_interactive) worm_ui_nuklear_cancel_metadata_tag_drag();
     const bool fixed_viewport = view.compose.visible ||
         (view.audio_slices.visible && !view.setup.visible && !view.metadata.visible);
@@ -4009,7 +4006,7 @@ static void render_tap_timing_tool(const WorkspaceRenderContext& frame) {
     const auto& compose = worm_ui_nuklear_compose_state();
     tap.input_blocked = frame.view.options.visible || g_notification_modal ||
         command_menu_owns_input() || g_new_project_wizard.open || g_help_dialog != HelpDialog::none ||
-        (g_menu_popup_open || g_menu_popup_release_pending) ||
+        g_menu_popup.owns_input() ||
         compose_input_queries_t{compose}.is_editor_modal_blocked() ||
         notification_document_gesture_active();
     for (std::size_t index = 0; index < g_shortcut_event_count; ++index) {
@@ -4142,7 +4139,7 @@ static void remember_context_menu_scope(const wormedit::ui::workspace_view_t* vi
         (tab == WORM_UI_WORKSPACE_TAB_COMPOSE && view->compose.visible && !view->compose.input_occluded));
     g_context_invocation_allowed = content && view->project_loaded && g_window_focused &&
         !view->options.visible && !project_modal_active(*view) &&
-        !g_menu_popup_open && !g_menu_popup_release_pending;
+        !g_menu_popup.owns_input();
     if (changed || !g_context_invocation_allowed) chrome::context_menu_close_active_keyboard();
     if (changed || !view || !view->audio_slices.visible) {
         g_audio.sound_list_focused = false;

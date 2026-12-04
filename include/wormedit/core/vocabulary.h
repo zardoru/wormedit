@@ -155,6 +155,26 @@ enum class lane_role_t {
     foot_pedal,
 };
 
+// Color class a role defines; roles without one stay generic.
+[[nodiscard]] constexpr auto lane_role_key_color(lane_role_t role) noexcept -> lane_key_color_t {
+    switch (role) {
+    case lane_role_t::scratch: return lane_key_color_t::scratch;
+    case lane_role_t::foot_pedal: return lane_key_color_t::foot_pedal;
+    case lane_role_t::free_zone: return lane_key_color_t::free_zone;
+    case lane_role_t::playable:
+    case lane_role_t::autoplay:
+    case lane_role_t::invisible:
+    case lane_role_t::mine: return lane_key_color_t::generic;
+    }
+    return lane_key_color_t::generic;
+}
+
+// The color a lane draws with: its own class, or the class its role defines when it is generic.
+[[nodiscard]] constexpr auto resolved_lane_key_color(lane_key_color_t key_color, lane_role_t role) noexcept
+    -> lane_key_color_t {
+    return key_color != lane_key_color_t::generic ? key_color : lane_role_key_color(role);
+}
+
 enum class lane_glyph_t {
     bar,
     square,

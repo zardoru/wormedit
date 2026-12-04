@@ -131,6 +131,8 @@ TEST_CASE("registered decoder bindings prepare a revision-bound semantic object 
     transport_t transport{cache};
     audition_transport_bridge_t bridge{transport};
     object_audition_controller_t controller{bridge};
+    const auto previous = transport.start();
+    REQUIRE(previous.has_value());
     const auto bindings = registry.bindings();
     const auto prepared =
         controller.prepare_object(song, {song.revision, chart_id_t{2}, object_id_t{9}}, bindings);
@@ -140,7 +142,7 @@ TEST_CASE("registered decoder bindings prepare a revision-bound semantic object 
     CHECK(prepared.value().prepared->clips.front().source == added->source);
     CHECK(prepared.value().prepared->clips.front().source_start_frame == 0);
     CHECK(prepared.value().prepared->clips.front().frame_count == added->output_frame_count);
-    CHECK_FALSE(bridge.session_token().has_value());
+    CHECK(transport.is_current(*previous));
 }
 
 TEST_CASE("generated decoded sources feed transport blocks without becoming project bindings",

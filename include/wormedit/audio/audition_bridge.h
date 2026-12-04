@@ -43,10 +43,6 @@ class audition_transport_bridge_t {
         -> audition_start_outcome_t;
     [[nodiscard]] auto stop() noexcept -> transport_stop_result_t;
 
-    [[nodiscard]] auto session_token() const noexcept -> std::optional<session_token_t> {
-        return token_;
-    }
-
   private:
     transport_t& transport_;
     std::size_t maximum_layers_{};

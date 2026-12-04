@@ -73,30 +73,32 @@ TEST_CASE("object audition prepares before replacing transport and rejects stale
     audition_transport_bridge_t bridge{transport};
     object_audition_controller_t controller{bridge};
     const object_audition_request_t request{song.revision, chart.id, first_note_id(chart)};
+    const auto previous = transport.start();
+    REQUIRE(previous.has_value());
 
     auto prepared = controller.prepare_object(song, request, bindings);
     REQUIRE(prepared);
     CHECK(prepared.value().status == object_audition_phase_t::prepared);
-    CHECK_FALSE(bridge.session_token().has_value());
+    CHECK(transport.is_current(*previous));
     REQUIRE(prepared.value().prepared.has_value());
     const auto started = controller.start_prepared(std::move(*prepared.value().prepared));
     REQUIRE(started);
     CHECK(started.value().status == object_audition_phase_t::started);
-    REQUIRE(bridge.session_token().has_value());
-    const auto active = *bridge.session_token();
+    REQUIRE(started->transport.has_value());
+    REQUIRE(started->transport->has_value());
+    const auto active = started->transport->value().token;
+    CHECK_FALSE(transport.is_current(*previous));
 
     const auto stale =
         controller.prepare_object(song, {song.revision + 1, chart.id, request.object}, bindings);
     require_stem_preview(!stale);
     CHECK(stale.error().value.status == wormedit::failure_code_t::stale_generation);
-    CHECK(bridge.session_token() == active);
     CHECK(transport.is_current(active));
 
     const auto missing =
         controller.start_object(song, {song.revision, chart.id, wormedit::object_id_t{999'999}}, bindings);
     require_stem_preview(!missing);
     CHECK(missing.error().value.status == wormedit::failure_code_t::resolve_failed);
-    CHECK(bridge.session_token() == active);
     CHECK(transport.is_current(active));
 }
 
@@ -122,8 +124,10 @@ TEST_CASE("object audition forwards exact BGM clips and Stop through the bridge"
     REQUIRE(started.value().prepared->clips.size() == 1);
     CHECK(started.value().prepared->clips.front().source_start_frame == 88'200);
     CHECK(started.value().prepared->clips.front().frame_count == 111'800);
+    REQUIRE(started->transport.has_value());
+    REQUIRE(started->transport->has_value());
     CHECK(controller.stop().scheduled_voices == 1);
-    CHECK_FALSE(bridge.session_token().has_value());
+    CHECK_FALSE(transport.is_current(started->transport->value().token));
 }
 
 TEST_CASE("object audition expected rejection retains prepared clips and transport details",
@@ -137,10 +141,12 @@ TEST_CASE("object audition expected rejection retains prepared clips and transpo
         .request = {7, wormedit::chart_id_t{2}, wormedit::object_id_t{3}},
         .clips = {{{"fixture:source", "decoded:v1"}, 12, 0, 0.5F}}};
     const auto expected = prepared;
+    const auto previous = transport.start();
+    REQUIRE(previous.has_value());
     auto rejected = controller.start_prepared(std::move(prepared));
     REQUIRE_FALSE(rejected.has_value());
     check_rejected_object_audition(rejected, expected);
-    CHECK_FALSE(bridge.session_token().has_value());
+    CHECK(transport.is_current(*previous));
 
 }
 

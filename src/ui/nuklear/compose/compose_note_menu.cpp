@@ -1,4 +1,5 @@
 #include "ui/nuklear/compose/compose_menu_command.h"
+#include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/project/bmson_lane_mode_ui.h"
 #include "ui/nuklear/compose/compose_note_menu.h"
 #include "ui/nuklear/compose/compose_panel_internal.h"
@@ -319,8 +320,8 @@ void open_at_pointer(nk_context* context, const wormedit::ui::compose_view_t& vi
     if (!opening || mouse.x >= right ||
         !nk_input_is_mouse_hovering_rect(&context->input, viewport) ||
         wormedit::ui::chrome::popup_panel(context)) return;
-    const auto x = (mouse.x - viewport.x) * view.viewport_width_pixels / viewport.w;
-    const auto y = (mouse.y - viewport.y) * view.viewport_height_pixels / viewport.h;
+    const auto [x, y] = wormedit::ui::screen_point_to_view_pixels(viewport, view.viewport_width_pixels,
+        view.viewport_height_pixels, mouse.x, mouse.y);
     menu.bgm = false;
     menu.channel = 0;
     if (channel_at(view, x, y)) {

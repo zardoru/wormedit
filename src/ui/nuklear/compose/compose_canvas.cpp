@@ -6,6 +6,7 @@
 #include "core/text_util.h"
 #include "ui/nuklear/chrome/text_fit.h"
 #include "ui/nuklear/compose/compose_state.h"
+#include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/compose/compose_canvas.h"
 #include "ui/nuklear/compose/compose_export_cuts.h"
 #include "ui/nuklear/compose/compose_spectrogram_texture.h"
@@ -1208,10 +1209,8 @@ static auto compose_hovered_bookmark_id(const ComposePaintContext& paint) -> std
     if (!view.visible || view.input_occluded || view.viewport_width_pixels <= 0.0 ||
         view.viewport_height_pixels <= 0.0 || !nk_input_is_mouse_hovering_rect(
             &paint.context->input, paint.viewport)) return 0;
-    const auto x = (static_cast<double>(mouse.x) - paint.viewport.x) *
-                   view.viewport_width_pixels / paint.viewport.w;
-    const auto y = (static_cast<double>(mouse.y) - paint.viewport.y) *
-                   view.viewport_height_pixels / paint.viewport.h;
+    const auto [x, y] = wormedit::ui::screen_point_to_view_pixels(paint.viewport, view.viewport_width_pixels,
+        view.viewport_height_pixels, static_cast<double>(mouse.x), static_cast<double>(mouse.y));
     if (compose_point_hits_note(&view, x, y)) return 0;
     return compose_bookmark_at(view, x, y).value_or(0);
 }
@@ -2280,8 +2279,8 @@ static auto compose_span_feedback_target(const ComposePaintContext& paint)
         compose_input_queries_t{state}.is_canvas_hover_blocked() ||
         !nk_input_is_mouse_hovering_rect(&paint.context->input, paint.viewport)) return std::nullopt;
     const auto& mouse = paint.context->input.mouse.pos;
-    const auto x = (mouse.x - paint.viewport.x) * view.viewport_width_pixels / paint.viewport.w;
-    const auto y = (mouse.y - paint.viewport.y) * view.viewport_height_pixels / paint.viewport.h;
+    const auto [x, y] = wormedit::ui::screen_point_to_view_pixels(paint.viewport, view.viewport_width_pixels,
+        view.viewport_height_pixels, mouse.x, mouse.y);
     return compose_span_target_t::from(view, x, y,
         compose_drag_capture_t::edge_tolerance_pixels * view.viewport_height_pixels / paint.viewport.h);
 }

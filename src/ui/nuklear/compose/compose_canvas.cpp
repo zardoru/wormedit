@@ -1341,18 +1341,6 @@ static void draw_compose_audio_bookmarks(const ComposePaintContext& paint,
     }
 }
 
-// Generic lanes without a key color take their color from the lane role.
-static auto compose_lane_key_color(wormedit::lane_key_color_t key_color, wormedit::lane_role_t role)
-    -> wormedit::lane_key_color_t {
-    if (key_color != wormedit::lane_key_color_t::generic) return key_color;
-    switch (role) {
-    case wormedit::lane_role_t::scratch: return wormedit::lane_key_color_t::scratch;
-    case wormedit::lane_role_t::free_zone: return wormedit::lane_key_color_t::free_zone;
-    case wormedit::lane_role_t::foot_pedal: return wormedit::lane_key_color_t::foot_pedal;
-    default: return wormedit::lane_key_color_t::generic;
-    }
-}
-
 struct ComposeTimingLaneLayout {
     std::array<struct nk_rect, wormedit::timing_lane_kind_count> lanes{};
     std::array<struct nk_color, wormedit::timing_lane_kind_count> colors{};
@@ -1489,7 +1477,7 @@ static void draw_compose_play_lanes(const ComposePaintContext& paint) {
             continue;
         }
         const auto key = wormedit::ui::theme::compose_key_color(
-            compose_lane_key_color(lane.key_color, lane.role), lane.lane_id);
+            wormedit::resolved_lane_key_color(lane.key_color, lane.role), lane.lane_id);
         field_rect(paint, rect, 0.0f, (lane.display_order & 1U) ? key.lane_alternate : key.lane);
         field_line(paint, rect.x, rect.y, rect.x, rect.y + rect.h, 1.0f,
                        compose(ComposeColor::lane_line));

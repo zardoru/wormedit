@@ -41,17 +41,6 @@ auto is_visible_lane(const lane_definition_t& lane) -> bool {
     return lane.role != lane_role_t::autoplay && lane.role != lane_role_t::invisible;
 }
 
-// Generic lanes take their key color from the lane role, as Compose draws them.
-auto resolved_key_color(const lane_definition_t& lane) -> lane_key_color_t {
-    if (lane.key_color != lane_key_color_t::generic) return lane.key_color;
-    switch (lane.role) {
-    case lane_role_t::scratch: return lane_key_color_t::scratch;
-    case lane_role_t::free_zone: return lane_key_color_t::free_zone;
-    case lane_role_t::foot_pedal: return lane_key_color_t::foot_pedal;
-    default: return lane_key_color_t::generic;
-    }
-}
-
 auto glyph_for_skin(const lane_definition_t& lane, player_preview_skin_t skin) -> lane_glyph_t {
     if (skin == player_preview_skin_t::neutral) {
         return lane_glyph_t::square;
@@ -535,7 +524,7 @@ auto player_preview_scene_view_t::from(const player_preview_index_t& index,
                                .stage = lanes[lane_index]->stage,
                                .glyph = glyph,
                                .display_order = lanes[lane_index]->display_order,
-                               .key_color = resolved_key_color(*lanes[lane_index]),
+                               .key_color = resolved_lane_key_color(lanes[lane_index]->key_color, lanes[lane_index]->role),
                                .bounds = {left, 0.0, right, request.viewport_height_pixels}});
         // The receptor shares the head anchoring, so a note fills it exactly at its hit time.
         const auto [receptor_top, receptor_bottom] = preview_head_bounds(

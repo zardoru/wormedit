@@ -1973,10 +1973,6 @@ auto bms_wav_slot_value(const target_resource_identity_t& identity) -> std::opti
     return decode_supported_wav_identifier(identity.identifier);
 }
 
-auto bms_wav_slot_owner(const song_document_t& document, std::size_t slot) -> bms_wav_slot_owner_t {
-    return find_wav_slot_owner(document, slot);
-}
-
 auto apply_bms_wav_slot_assignment(document_history_t& history,
                                    const assign_bms_wav_slot_action_t& action)
     -> document_command_result_t {

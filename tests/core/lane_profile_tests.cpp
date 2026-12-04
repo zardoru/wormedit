@@ -832,6 +832,27 @@ TEST_CASE("Field skin classes share white blue green yellow red identities acros
     check_field_skin(field_skin_key_class(static_cast<color>(999)) == "generic");
 }
 
+TEST_CASE("Role key colors and resolved lane colors have one owner",
+          "[core][lane-profile][key-color]") {
+    using color = lane_key_color_t;
+    using role = lane_role_t;
+    const std::array<std::pair<role, color>, 7> role_colors{{
+        {role::playable, color::generic}, {role::scratch, color::scratch},
+        {role::autoplay, color::generic}, {role::invisible, color::generic},
+        {role::mine, color::generic}, {role::free_zone, color::free_zone},
+        {role::foot_pedal, color::foot_pedal}}};
+    for (const auto& [value, expected] : role_colors) CHECK(lane_role_key_color(value) == expected);
+    // An explicit lane color wins over its role; a generic lane takes the role's class.
+    const std::array<std::pair<std::pair<color, role>, color>, 4> resolved{{
+        {{color::pms_red, role::scratch}, color::pms_red},
+        {{color::generic, role::scratch}, color::scratch},
+        {{color::generic, role::free_zone}, color::free_zone},
+        {{color::generic, role::playable}, color::generic}}};
+    for (const auto& [input, expected] : resolved)
+        CHECK(resolved_lane_key_color(input.first, input.second) == expected);
+    CHECK(field_skin_key_class(resolved_lane_key_color(color::generic, role::foot_pedal)) == "foot-pedal");
+}
+
 TEST_CASE("Beat skin layout identities normalize scratch geometry and BMS BMSON aliases",
           "[core][lane-profile][field-skin-layout]") {
     for (const auto scratch : {scratch_placement_t::inside, scratch_placement_t::outside}) {

@@ -991,19 +991,6 @@ void color_osu_style_10k(lane_layout_t& layout) {
         lanes[index]->key_color = osu_10k_colors[index];
 }
 
-auto role_key_color(lane_role_t role) -> std::optional<lane_key_color_t> {
-    switch (role) {
-    case lane_role_t::scratch:
-        return lane_key_color_t::scratch;
-    case lane_role_t::foot_pedal:
-        return lane_key_color_t::foot_pedal;
-    case lane_role_t::free_zone:
-        return lane_key_color_t::free_zone;
-    default:
-        return std::nullopt;
-    }
-}
-
 auto piano_key_color(std::uint32_t display_order) -> lane_key_color_t {
     switch (display_order % 12) {
     case 1:
@@ -1075,7 +1062,7 @@ void color_stage(lane_layout_t& layout, stage_group_t stage, std::string_view pr
 
 void assign_lane_key_colors(lane_layout_t& layout) {
     for (auto& lane : layout.lanes) {
-        lane.key_color = role_key_color(lane.role).value_or(lane_key_color_t::generic);
+        lane.key_color = lane_role_key_color(lane.role);
     }
     if (layout.profile_id == "osu-mania-12k-specialstyle" ||
         layout.profile_id == "osu-mania-16k-specialstyle") {
@@ -1155,8 +1142,9 @@ auto field_skin_key_class(lane_key_color_t color) -> std::string_view {
     case lane_key_color_t::pms_red: return "red";
     case lane_key_color_t::foot_pedal: return "foot-pedal";
     case lane_key_color_t::free_zone: return "free-zone";
-    default: return "generic";
+    case lane_key_color_t::generic: return "generic";
     }
+    return "generic";
 }
 
 namespace {

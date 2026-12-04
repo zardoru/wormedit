@@ -5,6 +5,7 @@
 #include "sys/audio/transport_player_actions.h"
 #include "sys/commands/application_command_dispatch.h"
 #include "sys/project/recovery_notification_feedback.h"
+#include "sys/project/project_open.h"
 #include "ui/frontend/actions.h"
 
 namespace wormedit::sys {
@@ -25,11 +26,10 @@ inline auto compose_menu_command_is_current(const wormedit::ui::workspace_action
 inline auto dispatch_recovery_ui_action(const wormedit::ui::workspace_action_t& action,
     native_project_recovery_controller_t& controller, document_history_t& history,
     workspace_controller_t& workspace,
-    std::optional<native_project_document_version_t> scanned_primary_version,
-    native_project_autosave_loop_t& autosave_loop, bool& recovered,
-    const notification_sink_t& notifications) -> std::string {
+    const project_identity_t& current, native_project_autosave_loop_t& autosave_loop,
+    std::optional<project_identity_t>& recovered, const notification_sink_t& notifications) -> std::string {
     return dispatch_recovery_ui_action(action.kind, action.recovery, controller, history, workspace,
-                                       scanned_primary_version, autosave_loop, recovered, notifications);
+                                       current, autosave_loop, recovered, notifications);
 }
 
 } // namespace wormedit::sys

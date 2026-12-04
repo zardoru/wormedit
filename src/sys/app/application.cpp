@@ -2610,14 +2610,12 @@ struct application_t::implementation_t {
                 "Wait for the current autosave to finish before recovering a session.");
             return true;
         }
-        bool recovered = false;
+        std::optional<wormedit::sys::project_identity_t> recovered;
         (void)wormedit::sys::dispatch_recovery_ui_action(
             action.kind, action.recovery, session.recovery_controller, session.history, session.workspace,
-            session.project_identity.scanned_primary_version, session.autosave_loop, recovered,
-            platform.notification_sink);
-        if (recovered) {
-            begin_project_session({.session_loaded = true});
-        }
+            session.project_identity, session.autosave_loop, recovered, platform.notification_sink);
+        if (recovered)
+            begin_project_session(std::move(*recovered));
         return true;
     }
 

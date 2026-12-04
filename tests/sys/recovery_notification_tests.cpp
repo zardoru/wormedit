@@ -1,4 +1,5 @@
 #include "sys/project/recovery_notification_feedback.h"
+#include "sys/project/project_open.h"
 #include "session_window_overloads.h"
 #include <catch2/catch_test_macros.hpp>
 #include <fstream>
@@ -16,7 +17,7 @@ struct recovery_fixture_t {
     document_history_t history = document_history_t::from({.schema_version = 2, .id = song_id_t{417}, .revision = 5});
     workspace_controller_t workspace;
     native_project_recovery_controller_t controller;
-    bool recovered{};
+    std::optional<project_identity_t> recovered;
     explicit recovery_fixture_t(std::uint64_t primary_revision = 5) {
         std::filesystem::create_directories(directory);
         const auto binding = workspace_controller_t::from(history);
@@ -48,8 +49,11 @@ struct recovery_fixture_t {
         return value;
     }
     auto dispatch(const wormedit::ui::workspace_action_t& action, std::uint64_t primary_revision = 5) -> std::string {
-        return dispatch_recovery_ui_action(action, controller, history, workspace,
-            native_project_document_version_t{song_id_t{417}, primary_revision}, autosave, recovered, sink);
+        const project_identity_t current{.session_loaded = true, .native_project_loaded = true,
+            .active_project_path = directory / "chart.wormedit", .asset_base = directory,
+            .scanned_primary_version = native_project_document_version_t{song_id_t{417}, primary_revision}};
+        return dispatch_recovery_ui_action(action, controller, history, workspace, current, autosave,
+                                           recovered, sink);
     }
     auto entries() -> std::vector<notification_entry_t> {
         center.drain_inbox(notification_time_t{0});
@@ -63,7 +67,7 @@ TEST_CASE("Recovery retains revision-zero disk identity after clean history init
     SECTION("clean session") {
         expect_recovery(fixture.dispatch(fixture.action(WORM_UI_WORKSPACE_ACTION_RECOVERY_RECOVER), 0) ==
             "Recovery loaded into the current session. Review it and save explicitly.");
-        expect_recovery(fixture.recovered);
+        expect_recovery(fixture.recovered.has_value());
         expect_recovery(fixture.history.document.revision == 6);
     }
     SECTION("different session revision") {
@@ -85,11 +89,40 @@ TEST_CASE("Recovery inspection is read-only info and loading is explicit success
     expect_recovery(fixture.dispatch(fixture.action(WORM_UI_WORKSPACE_ACTION_RECOVERY_RECOVER)) ==
         "Recovery loaded into the current session. Review it and save explicitly.");
     expect_recovery(fixture.history.document.revision == 6);
-    expect_recovery(fixture.recovered);
+    expect_recovery(fixture.recovered.has_value());
     entries = fixture.entries();
     expect_recovery(entries.size() == 2);
     expect_recovery(entries[0].severity == notification_severity_t::success);
 }
+TEST_CASE("Recovery binds the native project folder and refreshes relative audio",
+          "[unit][sys][recovery-notification]") {
+    recovery_fixture_t fixture;
+    const auto primary = fixture.directory / "chart.wormedit";
+    auto backup = fixture.history.document;
+    backup.revision = 6;
+    backup.audio_assets = {{.id = asset_id_t{1}, .source_path = "present.wav"},
+                           {.id = asset_id_t{2}, .source_path = "missing.wav"}};
+    backup.resources = {{.id = resource_id_t{1}, .asset = asset_id_t{1},
+                         .roles = {resource_role_t::sample}, .missing = true},
+                        {.id = resource_id_t{2}, .asset = asset_id_t{2},
+                         .roles = {resource_role_t::sample}, .missing = false}};
+    std::ofstream(fixture.directory / "present.wav") << "present";
+    expect_recovery(create_native_project_recovery_file(native_project_adjacent_backup_path(primary),
+        backup, {.last_explicit_save_revision = 5, .session_sequence = 9}).value);
+    (void)fixture.controller.replace_scan(scan_native_project_recovery_candidates(
+        {.primary_path = primary, .discover_stale_temporaries = false}));
+
+    expect_recovery(fixture.dispatch(fixture.action(WORM_UI_WORKSPACE_ACTION_RECOVERY_RECOVER)) ==
+        "Recovery loaded into the current session. Review it and save explicitly.");
+    expect_recovery(fixture.recovered.has_value());
+    REQUIRE(fixture.history.document.resources.size() == 2);
+    CHECK_FALSE(fixture.history.document.resources[0].missing);
+    CHECK(fixture.history.document.resources[1].missing);
+    CHECK(fixture.history.document.revision == 6);
+    CHECK(is_document_dirty(fixture.history));
+    CHECK(fixture.autosave.session_sequence() == 9);
+}
+
 TEST_CASE("Recovery validation warns and stale controller diagnostics retain actual severity", "[unit][sys][recovery-notification]") {
     recovery_fixture_t fixture;
     expect_recovery(fixture.dispatch(fixture.action(WORM_UI_WORKSPACE_ACTION_RECOVERY_SAVE_AS)) ==

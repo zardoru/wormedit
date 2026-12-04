@@ -1,4 +1,5 @@
 #include "sys/project/recovery_notification_feedback.h"
+#include "sys/project/project_open.h"
 #include <algorithm>
 #include <utility>
 namespace wormedit::sys {
@@ -100,15 +101,20 @@ auto load_recovered_document(
     const wormedit::native_project_recovery_action_outcome_t& result,
     const wormedit::ui::recovery_request_t& recovery, wormedit::native_project_recovery_controller_t& controller,
     wormedit::document_history_t& history, wormedit::workspace_controller_t& workspace,
-    wormedit::native_project_autosave_loop_t& autosave_loop, bool& recovered,
-    const wormedit::notification_sink_t& notifications) -> std::string {
+    const project_identity_t& current, wormedit::native_project_autosave_loop_t& autosave_loop,
+    std::optional<project_identity_t>& recovered, const wormedit::notification_sink_t& notifications)
+    -> std::string {
     using namespace wormedit;
     if (!result.value.document)
         return post_recovery_feedback(notifications, notification_severity_t::error,
             "Recovery action completed without a replacement document.");
-    auto replacement_history = document_history_t::from(*result.value.document, 128, false);
-    auto replacement_binding = workspace_controller_t::from(replacement_history);
-    if (!replacement_binding.value || !replacement_binding.diagnostics.empty()) {
+    // Recovery replaces the document of the project it was scanned for, so it binds through the
+    // same path as opening that project: the project folder, audio availability and identity stay.
+    auto replacement = project_session_binding_t::from(*result.value.document,
+        {.loaded = true, .saved = false, .native_project = current.native_project_loaded,
+         .native_path = current.active_project_path, .asset_base = current.asset_base,
+         .primary_version = current.scanned_primary_version});
+    if (!replacement.value) {
         return post_recovery_feedback(notifications, notification_severity_t::error,
             "Recovered data validated, but the workspace could not be rebound; "
             "the current workspace was kept.", notification_source_t::document);
@@ -131,9 +137,9 @@ auto load_recovered_document(
         return post_recovery_feedback(notifications, notification_severity_t::warning,
             "Wait for the current autosave to finish before recovering a session.");
     }
-    history = std::move(replacement_history);
-    workspace = std::move(*replacement_binding.value);
-    recovered = true;
+    history = std::move(replacement.value->history);
+    workspace = std::move(replacement.value->workspace);
+    recovered = std::move(replacement.value->identity);
     (void)controller.replace_scan({});
     return post_recovery_feedback(notifications, notification_severity_t::success,
         "Recovery loaded into the current session. Review it and save explicitly.");
@@ -145,9 +151,9 @@ auto dispatch_recovery_ui_action(
     WormUiWorkspaceActionKind kind, const wormedit::ui::recovery_request_t& recovery,
     wormedit::native_project_recovery_controller_t& controller,
     wormedit::document_history_t& history, wormedit::workspace_controller_t& workspace,
-    std::optional<wormedit::native_project_document_version_t> scanned_primary_version,
-    wormedit::native_project_autosave_loop_t& autosave_loop, bool& recovered,
-    const wormedit::notification_sink_t& notifications) -> std::string {
+    const project_identity_t& current, wormedit::native_project_autosave_loop_t& autosave_loop,
+    std::optional<project_identity_t>& recovered, const wormedit::notification_sink_t& notifications)
+    -> std::string {
     using namespace wormedit;
     const native_project_recovery_action_target_t target{
         .scan_generation = recovery.scan_generation,
@@ -155,7 +161,7 @@ auto dispatch_recovery_ui_action(
         .candidate_index = recovery.candidate_index,
     };
     std::string request_error;
-    const auto request = recovery_action_request(kind, recovery, history, scanned_primary_version,
+    const auto request = recovery_action_request(kind, recovery, history, current.scanned_primary_version,
                                                  target, request_error);
     if (!request_error.empty())
         return post_recovery_feedback(notifications, notification_severity_t::warning, request_error);
@@ -187,7 +193,7 @@ auto dispatch_recovery_ui_action(
         }
         return post_recovery_feedback(notifications, notification_severity_t::info, "Recovery candidate inspected read-only.");
     case WORM_UI_WORKSPACE_ACTION_RECOVERY_RECOVER:
-        return load_recovered_document(result, recovery, controller, history, workspace,
+        return load_recovered_document(result, recovery, controller, history, workspace, current,
                                        autosave_loop, recovered, notifications);
     case WORM_UI_WORKSPACE_ACTION_RECOVERY_SAVE_AS:
         return post_recovery_feedback(notifications, notification_severity_t::success, "Recovery candidate saved as a new project; the current workspace was unchanged.");

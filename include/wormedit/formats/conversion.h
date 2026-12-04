@@ -77,6 +77,8 @@ struct conversion_diagnostic_t {
     std::string message;
     std::string path;
     std::optional<object_id_t> object;
+    // One-based line in the source text of a reimported or written target, when the format has lines.
+    std::optional<std::size_t> source_line;
     auto operator==(const conversion_diagnostic_t&) const -> bool = default;
 };
 

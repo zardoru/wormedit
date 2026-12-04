@@ -106,7 +106,8 @@ enum class editor_selection_object_kind_t {
 };
 
 // Four editor lanes: background (including video), layer, layer 2, poor.
-inline constexpr std::uint8_t editor_bga_lane_mask_all = 15;
+inline constexpr std::size_t editor_bga_lane_count = 4;
+inline constexpr std::uint8_t editor_bga_lane_mask_all = (1U << editor_bga_lane_count) - 1;
 [[nodiscard]] auto editor_bga_lane_index(visual_event_kind_t kind)
     -> std::optional<std::size_t>;
 

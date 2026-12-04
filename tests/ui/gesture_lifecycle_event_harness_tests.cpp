@@ -245,7 +245,7 @@ struct lifecycle_fixture_t {
         auto& v = harness.view().compose;
         if (family == lifecycle_family::bga) {
             v.bga_lane_visible = true; v.bga_lane_bounds = {350, 0, 400, 900};
-            v.bga_lane_count = 1; v.bga_lane_rects[0] = v.bga_lane_bounds;
+            v.bga_lanes.push_back({.bounds = v.bga_lane_bounds});
             bga.bounds = {350, 295, 400, 305}; bga.event_id.value = 22; bga.selected = true;
             bga.name = "BGA"; bga.bmp_id = "01";
             v.bga_events = {bga}; v.bga_events.resize(1);

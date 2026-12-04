@@ -39,8 +39,6 @@ bool compose_point_hits_note(const wormedit::ui::compose_view_t* view, double x,
 void append_note_paint_begin(const ComposePointerEventContext& input);
 std::uint64_t compose_bgm_event_at(const wormedit::ui::compose_view_t* view, double x, double y);
 std::uint64_t compose_bga_event_at(const wormedit::ui::compose_view_t* view, double x, double y);
-auto compose_bga_lane_kind_at(const wormedit::ui::compose_view_t& view, double x, double y)
-    -> std::optional<std::uint8_t>;
 bool compose_point_hits_selected_note(const wormedit::ui::compose_view_t* view, double x, double y);
 WormUiComposeSelectionMode compose_selection_mode(std::uint16_t modifiers);
 

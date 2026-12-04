@@ -40,7 +40,31 @@ struct compose_rect_t {
             std::abs(left) <= coordinate_limit && std::abs(top) <= coordinate_limit &&
             std::abs(right) <= coordinate_limit && std::abs(bottom) <= coordinate_limit;
     }
+    [[nodiscard]] auto contains(double x, double y) const -> bool {
+        return x >= left && x < right && y >= top && y < bottom;
+    }
     auto operator==(const compose_rect_t&) const -> bool = default;
+};
+
+struct compose_bga_lane_view_t {
+    compose_rect_t bounds;
+    visual_event_kind_t kind{visual_event_kind_t::background};
+    auto operator==(const compose_bga_lane_view_t&) const -> bool = default;
+};
+
+class compose_bga_lane_list_t {
+  public:
+    void clear() { size_ = 0; }
+    void push_back(const compose_bga_lane_view_t& lane) {
+        if (size_ < entries_.size()) entries_[size_++] = lane;
+    }
+    [[nodiscard]] auto entries() const -> std::span<const compose_bga_lane_view_t> {
+        return {entries_.data(), size_};
+    }
+
+  private:
+    std::array<compose_bga_lane_view_t, editor_bga_lane_count> entries_{};
+    std::size_t size_{};
 };
 } // namespace wormedit::ui
 
@@ -1394,9 +1418,16 @@ struct compose_view_t {
     std::vector<wormedit::ui::compose_bga_event_view_t> bga_events;
     wormedit::ui::compose_rect_t bga_lane_bounds{};
     uint8_t bga_visible_lane_mask{};
-    size_t bga_lane_count{};
-    wormedit::ui::compose_rect_t bga_lane_rects[4]{};
-    uint8_t bga_lane_kinds[4]{};
+    compose_bga_lane_list_t bga_lanes;
+    [[nodiscard]] auto bga_lane_at(double x, double y) const -> std::optional<visual_event_kind_t> {
+        if (!bga_lane_visible || !std::isfinite(x) || !std::isfinite(y)) return std::nullopt;
+        const auto lanes = bga_lanes.entries();
+        for (const auto& lane : lanes)
+            if (lane.bounds.contains(x, y)) return lane.kind;
+        if (lanes.empty() && bga_lane_bounds.contains(x, y))
+            return visual_event_kind_t::background;
+        return std::nullopt;
+    }
     bool bga_move_preview_valid{};
     wormedit::object_id_t bga_move_preview_event_id{};
     double bga_move_preview_y_pixels{};

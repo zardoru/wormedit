@@ -260,9 +260,7 @@ static bool open_bga_stack_for_event(const wormedit::ui::compose_view_t& view, s
 
 static bool prepare_bga_pointer_target(const wormedit::ui::compose_view_t& view, double x, double y,
                                        bool& in_placement_pane, std::uint64_t& target_id) {
-    in_placement_pane = view.bga_lane_visible && x >= view.bga_lane_bounds.left &&
-        x < view.bga_lane_bounds.right && y >= view.bga_lane_bounds.top &&
-        y < view.bga_lane_bounds.bottom;
+    in_placement_pane = view.bga_lane_visible && view.bga_lane_bounds.contains(x, y);
     target_id = compose_bga_event_at(&view, x, y);
     return open_bga_stack_for_event(view, target_id);
 }
@@ -271,8 +269,7 @@ static void set_bga_pointer_kind(wormedit::ui::compose_ui_window_t* action, std:
                                  const wormedit::ui::compose_view_t& view, double x, double y) {
     if (role != WORM_UI_COMPOSE_RESOURCE_ROLE_BGA || action->input.compose_inputs.size() == 0) return;
     auto& output = action->input.compose_inputs[action->input.compose_inputs.size() - 1];
-    output.bga_lane_kind = static_cast<wormedit::visual_event_kind_t>(compose_bga_lane_kind_at(view, x, y).value_or(255));
-    output.bga_lane_kind_valid = true;
+    output.bga_lane = wormedit::ui::make_bga_lane_target(view.bga_lane_at(x, y));
 }
 
 auto begin_compose_resource_pointer(const ComposePointerEventContext& input,
@@ -726,8 +723,7 @@ static void emit_draw_stroke(const ComposePointerEventContext& input,
     }
     if (state.pointer_capture.draw_stroke_bga) {
         output.resource_role = wormedit::resource_role_t::bga;
-        output.bga_lane_kind = static_cast<wormedit::visual_event_kind_t>(compose_bga_lane_kind_at(*input.view, x, y).value_or(255));
-        output.bga_lane_kind_valid = true;
+        output.bga_lane = wormedit::ui::make_bga_lane_target(input.view->bga_lane_at(x, y));
     } else if (state.pointer_capture.draw_stroke_bgm_lane != 0) {
         output.resource_role = wormedit::resource_role_t::bgm;
         output.lane_id.value = state.pointer_capture.draw_stroke_bgm_lane;
@@ -769,7 +765,7 @@ bool process_draw_right_pointer(const ComposePointerEventContext& input) {
         std::hypot(state.pointer_capture.draw_right_current_screen_x - state.pointer_capture.draw_right_screen_x,
             state.pointer_capture.draw_right_current_screen_y - state.pointer_capture.draw_right_screen_y) >= 3.0;
     if (moved && !state.pointer_capture.draw_erase_pointer_active) {
-        state.pointer_capture.draw_stroke_bga = compose_bga_lane_kind_at(*input.view,
+        state.pointer_capture.draw_stroke_bga = input.view->bga_lane_at(
             state.pointer_capture.draw_right_anchor_x, state.pointer_capture.draw_right_anchor_y).has_value();
         emit_draw_stroke(input, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN,
             state.pointer_capture.draw_right_anchor_x, state.pointer_capture.draw_right_anchor_y, true);
@@ -817,7 +813,7 @@ static bool draw_left_can_start(const ComposePointerEventContext& input) {
     const auto bga = state.pointer_capture.draw_source.is_bga();
     const auto bgm = bgm_draw_source_ready(view) &&
         bgm_draw_lane_at(view, input.pointer_started_x, input.pointer_started_y) != nullptr;
-    const auto target = bga ? compose_bga_lane_kind_at(view, input.pointer_started_x,
+    const auto target = bga ? view.bga_lane_at(input.pointer_started_x,
         input.pointer_started_y).has_value() : (input.pointer_started_in_note_field || bgm);
     // A sample or BGA stroke starts only from a press or a release this frame. The pointer
     // started position is stale between clicks, so hovering must not emit empty strokes.

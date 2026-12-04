@@ -215,9 +215,9 @@ TEST_CASE("Clicking a populated BGA lane control requests hiding that lane", "[e
                              wormedit::dock_panel_t::layers, wormedit::dock_panel_t::images})
         layout.show(panel, false);
     auto& view = harness.view().compose;
-    view.bga_lane_count = 4;
-    constexpr std::array<std::uint8_t, 4> kinds{0, 2, 5, 1};
-    std::ranges::copy(kinds, view.bga_lane_kinds);
+    using enum wormedit::visual_event_kind_t;
+    for (const auto kind : {background, layer, layer2, poor})
+        view.bga_lanes.push_back({.kind = kind});
     (void)harness.frame();
     worm_ui_nuklear_compose_state().dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)harness.frame();
@@ -227,7 +227,7 @@ TEST_CASE("Clicking a populated BGA lane control requests hiding that lane", "[e
     const auto hides_lane = std::ranges::any_of(actions, [](const auto& snapshot) {
         return std::ranges::any_of(std::span(snapshot.get().input.compose_inputs), [](const auto& input) {
             return input.kind == WORM_UI_COMPOSE_INPUT_BGA_LANE_HIDE &&
-                input.bga_lane_kind_valid && input.bga_lane_kind == wormedit::visual_event_kind_t::layer2;
+                input.bga_lane_kind() == wormedit::visual_event_kind_t::layer2;
         });
     });
     CHECK(hides_lane);

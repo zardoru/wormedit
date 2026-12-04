@@ -595,8 +595,7 @@ auto bga_stroke_event(compose_test_fixture_t& fixture, WormUiComposeInputKind ki
             state.viewport_height_pixels, compose_field_downscroll(
                 chart, fixture.application.preferences.editor_preferences)),
         .resource_id = {501},
-        .bga_lane_kind = visual_event_kind_t::layer2,
-        .bga_lane_kind_valid = true,
+        .bga_lane = visual_event_kind_t::layer2,
         .paint_intent = 1}};
     return action;
 }

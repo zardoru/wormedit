@@ -153,7 +153,7 @@ struct bga_input_fixture_t : action_notification_fixture_t {
         state.bga_revealed_lane_mask = 4;
         state.viewport_height_pixels = 600;
     }
-    auto input(WormUiComposeInputKind kind, std::uint8_t lane_kind) -> wormedit::ui::workspace_action_t {
+    auto input(WormUiComposeInputKind kind, wormedit::ui::bga_lane_target_t lane = visual_event_kind_t::background) -> wormedit::ui::workspace_action_t {
         auto value = action(WORM_UI_COMPOSE_ACTION_NONE);
         value.input.compose_input_viewport_width_pixels = 900;
         value.input.compose_inputs.resize(1);
@@ -162,7 +162,7 @@ struct bga_input_fixture_t : action_notification_fixture_t {
             .resource_role = wormedit::resource_role_t::bga, .x_pixels = 150,
             .y_pixels = compose_source_y(state.pixels_per_standard_measure / 4 - state.viewport_scroll_pixels,
                 state.viewport_height_pixels, compose_field_downscroll(history.document.charts.front(), application.preferences.editor_preferences)),
-            .bga_lane_kind = static_cast<wormedit::visual_event_kind_t>(lane_kind), .bga_lane_kind_valid = true};
+            .bga_lane = lane};
         return value;
     }
     void check_unchanged(std::uint64_t revision) const {
@@ -182,7 +182,7 @@ struct bga_input_fixture_t : action_notification_fixture_t {
 
 TEST_CASE("BGA production input changes Layer to Layer 2 with one undo", "[bga][compose-input]") {
     bga_input_fixture_t fixture;
-    auto input = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_EVENT_MOVE, 5);
+    auto input = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_EVENT_MOVE, visual_event_kind_t::layer2);
     INFO(fixture.dispatch_input(input));
     require_action(fixture.history.undo.size() == 1);
     const auto& event = fixture.history.document.charts.front().bga_events.front();
@@ -195,39 +195,38 @@ TEST_CASE("BGA production input changes Layer to Layer 2 with one undo", "[bga][
 
 TEST_CASE("BGA production dock placement targets Layer 2", "[bga][compose-input]") {
     bga_input_fixture_t fixture;
-    auto input = fixture.input(WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_PLACE, 5);
+    auto input = fixture.input(WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_PLACE, visual_event_kind_t::layer2);
     input.input.compose_inputs[0].object_id.value = 31;
     INFO(fixture.dispatch_input(input));
     require_action(fixture.history.undo.size() == 1);
     require_action(fixture.history.document.charts.front().bga_events.size() == 2);
     check_action(fixture.history.document.charts.front().bga_events.back().kind == visual_event_kind_t::layer2);
 }
-
 TEST_CASE("BGA lane reveal is view-only and rejects an unsupported kind", "[bga][compose-input]") {
     bga_input_fixture_t fixture;
     const auto revision = fixture.history.document.revision;
-    for (const std::uint8_t kind : {0, 2, 5, 1}) {
+    for (const auto kind : {visual_event_kind_t::background, visual_event_kind_t::layer,
+                            visual_event_kind_t::layer2, visual_event_kind_t::poor}) {
         auto reveal = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_LANE_REVEAL, kind);
         fixture.dispatch_input(reveal);
         check_action(fixture.history.document.revision == revision);
         check_action(fixture.history.undo.empty());
     }
     check_action(fixture.state.bga_revealed_lane_mask == 15);
-    auto invalid = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_LANE_REVEAL, 255);
+    auto invalid = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_LANE_REVEAL, visual_event_kind_t::storyboard);
     fixture.dispatch_input(invalid);
     check_action(fixture.state.bga_revealed_lane_mask == 15);
     check_action(fixture.history.undo.empty());
 }
-
 TEST_CASE("BGA lane visibility can hide and restore an authored lane", "[bga][compose-input]") {
     bga_input_fixture_t fixture;
     const auto revision = fixture.history.document.revision;
     const auto& chart = fixture.history.document.charts.front();
-    auto hide = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_LANE_HIDE, 2);
+    auto hide = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_LANE_HIDE, visual_event_kind_t::layer);
     fixture.dispatch_input(hide);
     check_action(editor_bga_visible_lane_mask(chart, fixture.state.bga_revealed_lane_mask,
                                              fixture.state.bga_hidden_lane_mask) == 4);
-    auto reveal = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_LANE_REVEAL, 2);
+    auto reveal = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_LANE_REVEAL, visual_event_kind_t::layer);
     fixture.dispatch_input(reveal);
     check_action(editor_bga_visible_lane_mask(chart, fixture.state.bga_revealed_lane_mask,
                                              fixture.state.bga_hidden_lane_mask) == 6);
@@ -237,12 +236,12 @@ TEST_CASE("BGA lane visibility can hide and restore an authored lane", "[bga][co
 TEST_CASE("BGA production invalid and stale move payloads preserve state", "[bga][compose-input]") {
     bga_input_fixture_t fixture;
     const auto revision = fixture.history.document.revision;
-    auto invalid = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_EVENT_MOVE, 255);
+    auto invalid = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_EVENT_MOVE, wormedit::ui::bga_lane_miss_t{});
     fixture.dispatch_input(invalid);
-    invalid = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_EVENT_MOVE, 5);
+    invalid = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_EVENT_MOVE, visual_event_kind_t::layer2);
     invalid.input.compose_inputs[0].timing_chart_id.value = 99;
     fixture.dispatch_input(invalid);
-    invalid = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_EVENT_MOVE, 5);
+    invalid = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_EVENT_MOVE, visual_event_kind_t::layer2);
     invalid.stamp.document_revision = revision + 1;
     fixture.dispatch_input(invalid);
     fixture.check_unchanged(revision);
@@ -252,10 +251,10 @@ TEST_CASE("BGA production invalid and stale move payloads preserve state", "[bga
 TEST_CASE("BGA production video overlay placement and replacement reject unchanged", "[bga][compose-input]") {
     bga_input_fixture_t fixture;
     const auto revision = fixture.history.document.revision;
-    auto input = fixture.input(WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_PLACE, 5);
+    auto input = fixture.input(WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_PLACE, visual_event_kind_t::layer2);
     input.input.compose_inputs[0].object_id.value = 32;
     check_action(fixture.dispatch_input(input).find("Video can only") != std::string::npos);
-    input = fixture.input(WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_REPLACE, 2);
+    input = fixture.input(WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_REPLACE, visual_event_kind_t::layer);
     input.input.compose_inputs[0].object_id.value = 32;
     input.input.compose_inputs[0].lane_id.value = 41;
     check_action(fixture.dispatch_input(input).find("Video can only") != std::string::npos);
@@ -905,7 +904,7 @@ TEST_CASE("Compose area quantize records the applied report rows", "[compose-act
 namespace {
 auto draw_bga_input(bga_input_fixture_t& fixture, WormUiComposeInputKind kind,
     uint64_t row, bool erase = false) -> wormedit::ui::workspace_action_t {
-    auto value = fixture.input(kind, 5);
+    auto value = fixture.input(kind, visual_event_kind_t::layer2);
     value.input.compose_inputs[0].resource_id.value = erase ? 0 : 31;
     value.input.compose_inputs[0].paint_intent = erase ? 2 : 1;
     value.input.compose_inputs[0].y_pixels = compose_source_y(
@@ -995,7 +994,7 @@ TEST_CASE("Draw source choice projects session state without changing the docume
           "[draw][compose-input]") {
     bga_input_fixture_t fixture;
     const auto revision = fixture.history.document.revision;
-    auto input = fixture.input(WORM_UI_COMPOSE_INPUT_DRAW_SOURCE, 0);
+    auto input = fixture.input(WORM_UI_COMPOSE_INPUT_DRAW_SOURCE);
     input.input.compose_inputs[0].resource_role = wormedit::resource_role_t::bga;
     input.input.compose_inputs[0].resource_id.value = 31;
     (void)fixture.dispatch_input(input);
@@ -1007,7 +1006,7 @@ TEST_CASE("Draw source choice projects session state without changing the docume
 namespace {
 auto note_draw_input(bga_input_fixture_t& fixture, WormUiComposeInputKind kind, uint8_t intent)
     -> wormedit::ui::workspace_action_t {
-    auto value = fixture.input(kind, 0);
+    auto value = fixture.input(kind);
     value.input.compose_inputs[0].resource_role = wormedit::resource_role_t::sample;
     value.input.compose_inputs[0].resource_id.value = 0;
     value.input.compose_inputs[0].paint_intent = intent;
@@ -1074,7 +1073,7 @@ TEST_CASE("Compose selector admission rejects invalid paint and span values befo
     check_action(rejected(invalid_note));
     check_action(!fixture.state.gesture<wormedit::pending_note_paint_gesture_t>());
 
-    auto invalid_semantic = fixture.input(WORM_UI_COMPOSE_INPUT_SEMANTIC_LAYER_PAINT_BEGIN, 0);
+    auto invalid_semantic = fixture.input(WORM_UI_COMPOSE_INPUT_SEMANTIC_LAYER_PAINT_BEGIN);
     invalid_semantic.input.compose_inputs[0].paint_intent = 0;
     check_action(rejected(invalid_semantic));
     check_action(!fixture.state.is_pending());
@@ -1084,7 +1083,7 @@ TEST_CASE("Compose selector admission rejects invalid paint and span values befo
     check_action(rejected(invalid_draw));
     check_action(!fixture.application.project.compose_gesture.bga_draw_stroke);
 
-    auto invalid_source = fixture.input(WORM_UI_COMPOSE_INPUT_DRAW_SOURCE, 0);
+    auto invalid_source = fixture.input(WORM_UI_COMPOSE_INPUT_DRAW_SOURCE);
     invalid_source.input.compose_inputs[0].resource_role = wormedit::resource_role_t::bgm;
     check_action(rejected(invalid_source));
     check_action(fixture.application.project.compose_gesture.draw_source.is_none());
@@ -1095,7 +1094,7 @@ TEST_CASE("Compose selector admission rejects invalid paint and span values befo
                             WORM_UI_COMPOSE_INPUT_EXPORT_CUT_SPAN_EDIT,
                             WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT,
                             WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND}) {
-        auto invalid = fixture.input(kind, 0);
+        auto invalid = fixture.input(kind);
         invalid.input.compose_inputs[0].span_edge = 255;
         check_action(rejected(invalid));
     }
@@ -1760,7 +1759,7 @@ TEST_CASE("Lane-key placement and the first snap move survive sharing an input b
     bga_input_fixture_t f;
     f.state.cursor = {measure_id_t{1}, 240};
     f.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
-    auto action = f.input(WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS, 0);
+    auto action = f.input(WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS);
     action.input.compose_inputs[0] = {.kind = WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS,
                                 .lane_id = {1}};
     const auto begun = f.dispatch_input(action);
@@ -1770,7 +1769,7 @@ TEST_CASE("Lane-key placement and the first snap move survive sharing an input b
     if (!shared_frame) {
         const auto released = f.dispatch_input(action);
         INFO(released);
-        action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS, 0);
+        action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS);
         action.input.compose_inputs.clear();
     }
     action.input.compose_inputs.push_back({.kind = WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS,
@@ -1785,7 +1784,7 @@ TEST_CASE("Lane-key placement and the first snap move survive sharing an input b
     check_action(note.position == local_position_t{measure_id_t{1}, 240});
     check_action(!note.end);
     check_action(f.history.undo.size() == 1);
-    action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_RELEASE, 0);
+    action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_RELEASE);
     action.input.compose_inputs[0].navigation_action = forward ? WORM_UI_COMPOSE_NAVIGATION_CURSOR_FORWARD
                                                         : WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD;
     (void)f.dispatch_input(action);
@@ -1811,14 +1810,14 @@ TEST_CASE("Lane-key placement does not consume the first snap move after a viewp
     require_action(f.state.cursor == local_position_t{measure_id_t{1}, 120});
     check_action(f.state.cursor_subrow == 0.0);
     f.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
-    auto action = f.input(WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS, 0);
+    auto action = f.input(WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS);
     action.input.compose_inputs[0] = {.kind = WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS, .lane_id = {1}};
     (void)f.dispatch_input(action);
-    action = f.input(WORM_UI_COMPOSE_INPUT_LANE_KEY_RELEASE, 0);
+    action = f.input(WORM_UI_COMPOSE_INPUT_LANE_KEY_RELEASE);
     action.input.compose_inputs[0].lane_id = {1};
     (void)f.dispatch_input(action);
     require_action(f.history.undo.size() == 1);
-    action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS, 0);
+    action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS);
     action.input.compose_inputs[0].navigation_action = forward ? WORM_UI_COMPOSE_NAVIGATION_CURSOR_FORWARD
                                                         : WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD;
     const auto status = f.dispatch_input(action);
@@ -1841,7 +1840,7 @@ TEST_CASE("Playing Compose navigation uses beats while stopped editing retains i
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);
     };
-    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS, 0);
+    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS);
     action.input.compose_inputs[0].navigation_action = WORM_UI_COMPOSE_NAVIGATION_CURSOR_FORWARD;
     (void)f.dispatch_input(action);
     check_action(f.application.project.transport.preview_playhead_absolute_row == 480);
@@ -1870,7 +1869,7 @@ TEST_CASE("Compose navigation during area selection moves the stopped cursor or 
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);
     };
-    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS, 0);
+    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS);
     action.input.compose_inputs[0].navigation_action = WORM_UI_COMPOSE_NAVIGATION_CURSOR_FORWARD;
     (void)f.dispatch_input(action);
     if (playing) {
@@ -1895,7 +1894,7 @@ TEST_CASE("Tab measure navigation moves cursor immediately and scrolls over seve
     chart.measures.push_back({.id = measure_id_t{2}});
     f.state.pixels_per_standard_measure = 600;
     f.state.viewport_scroll_pixels = -100;
-    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP, 0);
+    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP);
     action.input.compose_inputs[0].navigation_action = WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
     (void)f.dispatch_input(action);
     check_action((f.state.cursor == local_position_t{measure_id_t{2}, 0}));
@@ -1946,7 +1945,7 @@ TEST_CASE("Playback wheel skips one beat in chart direction independently of sna
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);
     };
-    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_RELEASE, 0);
+    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_RELEASE);
     action.input.compose_inputs.resize(0);
     action.input.compose_viewport_inputs.resize(1);
     action.input.compose_viewport_inputs[0] = {
@@ -1967,7 +1966,7 @@ TEST_CASE("Interrupted Tab travel settles at the chosen cursor without changing 
     f.history.document.charts.front().measures.push_back({.id = measure_id_t{2}});
     f.state.pixels_per_standard_measure = 600;
     f.state.viewport_scroll_pixels = -100;
-    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP, 0);
+    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP);
     action.input.compose_inputs[0].navigation_action = WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
     (void)f.dispatch_input(action);
     require_action(f.cache.navigation_travel.target.has_value());
@@ -1986,7 +1985,7 @@ TEST_CASE("An edit during Tab travel finishes at the chosen cursor after advanci
     f.history.document.charts.front().measures.push_back({.id = measure_id_t{2}});
     f.state.pixels_per_standard_measure = 600;
     f.state.viewport_scroll_pixels = -100;
-    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP, 0);
+    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP);
     action.input.compose_inputs[0].navigation_action = WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
     (void)f.dispatch_input(action);
     require_action(f.cache.navigation_travel.target.has_value());
@@ -2023,7 +2022,7 @@ TEST_CASE("Page navigation distance and minimum match while stopped and playing"
                                               notification_source_t::input);
     };
     auto action = f.input(doubled ? WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP
-                                  : WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS, 0);
+                                  : WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS);
     action.input.compose_inputs[0].navigation_action = doubled
         ? WORM_UI_COMPOSE_NAVIGATION_DOUBLE_PAGE_FORWARD : WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
     (void)f.dispatch_input(action);
@@ -2043,7 +2042,7 @@ TEST_CASE("Measure key release freezes the viewport and discards all remaining t
     chart.measures.push_back({.id = measure_id_t{3}});
     f.state.pixels_per_standard_measure = 600;
     f.state.viewport_scroll_pixels = -100;
-    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP, 0);
+    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP);
     action.input.compose_inputs[0].navigation_action = doubled
         ? WORM_UI_COMPOSE_NAVIGATION_DOUBLE_PAGE_FORWARD : WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
     (void)f.dispatch_input(action);
@@ -2251,7 +2250,7 @@ TEST_CASE("Field wheel inversion reverses stopped coarse and smooth movement", "
     f.application.preferences.editor_preferences.scroll_directions.fill(downscroll ? 2 : 1);
     f.application.preferences.editor_preferences.invert_scroll_wheel = inverted;
     f.state.viewport_scroll_pixels = 600;
-    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_RELEASE, 0);
+    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_RELEASE);
     action.input.compose_inputs.resize(0);
     action.input.compose_viewport_inputs.resize(1);
     action.input.compose_viewport_inputs[0] = {.kind = kind, .delta_y = 1.0,
@@ -2267,7 +2266,7 @@ TEST_CASE("Wheel inversion leaves modifier zoom unchanged", "[compose-action-not
     bga_input_fixture_t f;
     f.application.preferences.editor_preferences.invert_scroll_wheel = inverted;
     const auto zoom = f.state.pixels_per_standard_measure;
-    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_RELEASE, 0);
+    auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_RELEASE);
     action.input.compose_inputs.resize(0);
     action.input.compose_viewport_inputs.resize(1);
     action.input.compose_viewport_inputs[0] = {.kind = WORM_UI_COMPOSE_VIEWPORT_INPUT_COARSE_WHEEL,
@@ -2647,7 +2646,7 @@ TEST_CASE("Captured BMSON razor expiry is distinct from starting a new stroke",
         if (kind == 1) --stroke->stamp.document.revision;
         if (kind == 3) stroke->stamp.chart = chart_id_t{99};
     }
-    auto action = fixture.input(WORM_UI_COMPOSE_INPUT_BMSON_RAZOR_RESTART, 0);
+    auto action = fixture.input(WORM_UI_COMPOSE_INPUT_BMSON_RAZOR_RESTART);
     const auto message = fixture.dispatch_input(action);
     check_action(message == (kind == 1 ? stale_action_message("BMSON razor stroke")
         : "Begin a new BMSON razor stroke on the selected sound channel."));

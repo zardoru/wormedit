@@ -18,9 +18,12 @@ auto resource_pointer_spec(const wormedit::ui::compose_input_action_t& input, co
                           : static_cast<resource_placement_kind_t>(255);
     if (kind == static_cast<resource_placement_kind_t>(255))
         return "Resource pointer placement used an unknown role.";
+    const auto bga_kind = kind == resource_placement_kind_t::bga_background &&
+                                  !input.has_missed_bga_lane()
+        ? std::optional{input.bga_lane_kind().value_or(visual_event_kind_t::background)}
+        : std::nullopt;
     if (kind == resource_placement_kind_t::bga_background &&
-        (!editor_bga_lane_index(input.bga_lane_kind) ||
-         input.bga_lane_kind == visual_event_kind_t::video))
+        (!bga_kind || !editor_bga_lane_index(*bga_kind) || *bga_kind == visual_event_kind_t::video))
         return "Unsupported BGA destination lane.";
     const auto required = kind == resource_placement_kind_t::sample_note ? resource_role_t::sample
                           : kind == resource_placement_kind_t::bgm_event ? resource_role_t::bgm
@@ -30,15 +33,7 @@ auto resource_pointer_spec(const wormedit::ui::compose_input_action_t& input, co
                                 resource_id_t{input.object_id.value}, required, validation))
         return validation.diagnostics.front().message;
     return resource_pointer_spec_t{resource_id_t{input.object_id.value}, kind, required,
-                                   input.kind == WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_REPLACE};
-}
-
-auto resource_pointer_bga_kind(const wormedit::ui::compose_input_action_t& input,
-                               wormedit::resource_placement_kind_t kind)
-    -> std::optional<wormedit::visual_event_kind_t> {
-    return kind == wormedit::resource_placement_kind_t::bga_background
-               ? std::optional{input.bga_lane_kind}
-               : std::nullopt;
+                                   input.kind == WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_REPLACE, bga_kind};
 }
 
 void advance_dock_after_placement(const wormedit::song_document_t& document,
@@ -102,7 +97,7 @@ auto place_virtual_source_resource(const wormedit::ui::compose_input_action_t& i
          .kind = spec.kind,
          .snap = edit_snap_grid(chart, context.state),
          .semantic_layers = context.state.armed_note_layers,
-         .bga_kind = resource_pointer_bga_kind(input, spec.kind)});
+         .bga_kind = spec.bga_kind});
     result.accepted = applied.applied;
     result.document_changed = applied.applied;
     result.diagnostics = applied.diagnostics;
@@ -165,13 +160,13 @@ auto replacement_target_for_resource(const wormedit::ui::compose_input_action_t&
                 std::ranges::find(chart.bga_events, object_id_t{input.lane_id.value}, &bga_event_t::id);
             if (event == chart.bga_events.end() ||
                 editor_bga_lane_index(event->kind) !=
-                    editor_bga_lane_index(input.bga_lane_kind))
+                    editor_bga_lane_index(*spec.bga_kind))
                 return "The selected BGA event is stale or cannot be replaced in this lane.";
             return editor_selection_object_t{editor_selection_object_kind_t::bga_event, event->id};
         }
         for (const auto& event : chart.bga_events) {
             if (editor_bga_lane_index(event.kind) !=
-                    editor_bga_lane_index(input.bga_lane_kind) ||
+                    editor_bga_lane_index(*spec.bga_kind) ||
                 event.position != position)
                 continue;
             if (target)
@@ -237,7 +232,7 @@ auto dispatch_resource_pointer(const wormedit::ui::compose_input_action_t& input
                                 : object_id_t{},
              .kind = spec.kind,
              .semantic_layers = context.state.armed_note_layers,
-             .bga_kind = resource_pointer_bga_kind(input, spec.kind)});
+             .bga_kind = spec.bga_kind});
         if (applied.applied)
             advance_dock_after_placement(context.environment.document.history.document, spec.resource,
                                          spec.required_role);

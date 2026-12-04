@@ -156,8 +156,7 @@ auto make_draw_point_input(bool bgm = false) -> wormedit::ui::compose_input_acti
     input.resource_role = bgm ? wormedit::resource_role_t::bgm : wormedit::resource_role_t::bga;
     input.paint_intent = 2;
     input.lane_id.value = 42;
-    input.bga_lane_kind_valid = true;
-    input.bga_lane_kind = static_cast<decltype(input.bga_lane_kind)>(visual_event_kind_t::layer);
+    input.bga_lane = visual_event_kind_t::layer;
     return input;
 }
 
@@ -186,8 +185,8 @@ TEST_CASE("Draw proposal revision adds no allocations beyond the existing duplic
     auto stroke = make_prepared_draw_stroke(fixture.history, fixture.state, input);
     const auto* geometry = stroke.payload.geometry.entries.data();
     const auto* targets = stroke.payload.targets.data();
-    const auto kind = static_cast<uint8_t>(input.bga_lane_kind);
-    std::set<std::pair<uint64_t, uint8_t>> control;
+    const auto kind = *input.bga_lane_kind();
+    std::set<std::pair<uint64_t, visual_event_kind_t>> control;
     control.emplace(uint64_t{120}, kind);
     allocations = 0;
     count_allocations = true;

@@ -158,8 +158,8 @@ auto application_command_state_t::bga_draw_stroke_t::propose(
 
 auto application_command_state_t::bga_draw_stroke_t::is_lane_valid(const wormedit::ui::compose_input_action_t& input) -> bool {
     if (input.resource_role == wormedit::resource_role_t::bgm) return input.lane_id.value != 0;
-    return input.bga_lane_kind_valid &&
-        wormedit::editor_bga_lane_index(input.bga_lane_kind);
+    const auto kind = input.bga_lane_kind();
+    return kind && wormedit::editor_bga_lane_index(*kind);
 }
 
 auto application_command_state_t::bga_draw_stroke_t::revise(
@@ -170,7 +170,7 @@ auto application_command_state_t::bga_draw_stroke_t::revise(
     if (is_beginning) last_row = *row;
     const auto grid = wormedit::edit_snap_grid(chart, state);
     if (!grid.denominator) return {};
-    const auto kind = static_cast<uint8_t>(input.bga_lane_kind);
+    const auto kind = input.bga_lane_kind().value_or(visual_event_kind_t::background);
     const auto [first, last] = std::minmax(last_row, *row);
     auto current = first;
     for (;;) {
@@ -178,7 +178,7 @@ auto application_command_state_t::bga_draw_stroke_t::revise(
             if (targets.size() >= 50'000) return {};
             const auto position = (geometry).position_at( current);
             if (!position) return {};
-            targets.push_back({*position, static_cast<wormedit::visual_event_kind_t>(kind)});
+            targets.push_back({*position, kind});
         }
         if (current == last) break;
         const auto next = wormedit::adjacent_snap_canvas_row(chart, geometry, current,
@@ -1248,9 +1248,9 @@ auto move_compose_bga_event(const wormedit::ui::compose_input_action_t& input,
                               std::max(0.0, view->viewport_height_pixels - 0.001));
     const auto snap = edit_snap_grid(*chart, context.state);
     const auto position = context.position_at_compose_y_unrestricted(*chart, *view, y);
-    const auto target_kind = input.bga_lane_kind_valid || input.bga_lane_kind != visual_event_kind_t::background
-        ? std::optional{input.bga_lane_kind} : std::nullopt;
-    if (target_kind && (!editor_bga_lane_index(*target_kind) || *target_kind == visual_event_kind_t::video))
+    const auto target_kind = input.bga_lane_kind();
+    if (input.has_missed_bga_lane() ||
+        (target_kind && (!editor_bga_lane_index(*target_kind) || *target_kind == visual_event_kind_t::video)))
         return "Unsupported BGA destination lane.";
     document_command_result_t moved;
     if (position) {
@@ -1477,8 +1477,9 @@ auto set_compose_bga_lane_visibility_input(const wormedit::ui::compose_input_act
                                            std::string_view& accepted) -> compose_input_family_result_t {
     if (context.environment.commands.project.has_active_gesture(&context.state))
         return compose_input_rejection("Finish or cancel the active gesture before changing BGA lane visibility.", result);
-    const auto lane = wormedit::editor_bga_lane_index(input.bga_lane_kind);
-    if (!lane || input.bga_lane_kind == wormedit::visual_event_kind_t::video)
+    const auto kind = input.bga_lane_kind().value_or(visual_event_kind_t::background);
+    const auto lane = wormedit::editor_bga_lane_index(kind);
+    if (input.has_missed_bga_lane() || !lane || kind == visual_event_kind_t::video)
         return compose_input_rejection("Unsupported BGA lane kind.", result);
     const auto bit = static_cast<std::uint8_t>(1U << *lane);
     const bool show = input.kind == WORM_UI_COMPOSE_INPUT_BGA_LANE_REVEAL;

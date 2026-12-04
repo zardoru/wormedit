@@ -164,8 +164,8 @@ class preview_session_t {
     playhead_snapshot_t output_playhead_;
     std::uint64_t generation_{};
     std::atomic<std::uint64_t> loop_restart_generation_{};
-    // Control/worker operations take control_mutex_ before mutex_. Render takes
-    // only mutex_. Prepare, allocate and destroy containers outside mutex_.
+    // If both locks are needed, take control_mutex_ first. Render takes only
+    // mutex_. Prepare, allocate and destroy containers outside mutex_.
     std::mutex control_mutex_;
     mutable std::mutex mutex_;
     bool preparing_{};

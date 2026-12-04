@@ -360,11 +360,8 @@ auto sdl_preview_output_t::set_loop_region(
         if (stream_ && !lock) return false;
         was_looping = session_.has_loop_region();
         audible = timeline_frame();
+        if (!session_.set_loop_region(region)) return false;
         set_refill_enabled(false);
-        if (!session_.set_loop_region(region)) {
-            set_refill_enabled(playing() && session_.is_active());
-            return false;
-        }
     }
     // Discard prefetched repeats when disabling, and continue from the audible
     // source position rather than from the worker's later materialization cursor.
@@ -533,7 +530,8 @@ void sdl_preview_output_t::publish_output_playhead() noexcept {
         .start_frame = loop ? loop->begin_frame : start, .generation = output_generation_,
         .transport_generation = output_transport_generation_, .source_finished = source_finished_,
         .report_time_ns = SDL_GetTicksNS(), .unwrapped_frame = unwrapped,
-        .rendered_frame = rendered, .loop_end_frame = loop ? loop->end_frame : 0,
+        .rendered_frame = rendered, .loop_begin_frame = loop ? loop->begin_frame : 0,
+        .loop_end_frame = loop ? loop->end_frame : 0,
         .rate_index = active_rate_index_.load(std::memory_order_acquire)});
 }
 

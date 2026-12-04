@@ -1,3 +1,4 @@
+#include "sys/app/application_editor_views.h"
 #include "sys/project/project_open.h"
 #include "sys/project/project_save_paths.h"
 #include "sys/project/project_view.h"
@@ -15,6 +16,7 @@
 #include <wormedit/formats/stepmania.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -1381,6 +1383,42 @@ TEST_CASE("Project open completion carries its captured session and encoding req
     require_open_audio(static_cast<bool>((*completion->value().payload)->is_success()));
     require_open_audio(static_cast<bool>(runtime.is_encoding_retry()));
     require_open_audio(!static_cast<bool>(runtime.poll()));
+}
+
+TEST_CASE("Stale project open completion preserves a newer close confirmation", "[project-open]") {
+    using namespace wormedit;
+    using namespace wormedit::sys;
+    const bool cancelled = GENERATE(false, true);
+    temporary_project_file_t source{".bms"};
+    source.write("#BPM 120\n#WAV01 key.wav\n#00111:01\n");
+    task_scheduler_t scheduler{1, 1};
+    project_open_runtime_t runtime{scheduler};
+    const project_open_identity_t old_session{
+        .document = {.project = song_id_t{12}, .revision = 7}, .session_generation = 3};
+    auto current = old_session;
+    ++current.document.revision;
+    REQUIRE(runtime.start(source.path, {}, old_session, project_open_runtime_t::open,
+                          "bme-7k-outside-scratch"));
+    if (cancelled)
+        runtime.cancel();
+
+    pending_close_t pending{.target = close_target_t::application,
+                           .project = current.document.project,
+                           .revision = current.document.revision};
+    auto completion = runtime.wait();
+    REQUIRE(completion);
+    const bool succeeded = completion->has_value();
+    REQUIRE(succeeded == !cancelled);
+    if (succeeded)
+        REQUIRE((*completion->value().payload)->is_success());
+    const auto& captured = succeeded ? completion->value().identity : completion->error().identity;
+    CHECK_FALSE(pending.accept_open_completion(captured == current, succeeded));
+    CHECK(pending.target == close_target_t::application);
+    CHECK(pending.project == current.document.project);
+    CHECK(pending.revision == current.document.revision);
+
+    CHECK(pending.accept_open_completion(captured == old_session, succeeded));
+    CHECK(pending.target == (cancelled ? close_target_t::none : close_target_t::application));
 }
 
 TEST_CASE("Sparse BMS import requests a lane profile and retries without guessing", "[project-open][bms-public-cutover]") {

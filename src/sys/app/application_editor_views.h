@@ -41,6 +41,14 @@ struct pending_close_t {
     bool awaiting_encoding{};
     // Shown in the confirmation only when a save started from it failed.
     std::string save_failure;
+
+    // A project-open completion may only touch the confirmation it was started from: a stale
+    // completion leaves a newer confirmation alone, and a current failure dismisses it.
+    auto accept_open_completion(bool is_current, bool succeeded) -> bool {
+        if (!is_current) return false;
+        if (!succeeded) *this = {};
+        return true;
+    }
 };
 
 struct editor_views_t {

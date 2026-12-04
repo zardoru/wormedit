@@ -2650,22 +2650,22 @@ struct application_t::implementation_t {
     void poll_project_open() {
         auto completion = jobs.project_open_runtime.poll();
         if (!completion) return;
-        if (!*completion) {
+        const bool succeeded = completion->has_value();
+        const auto& captured = succeeded ? (**completion).identity : completion->error().identity;
+        if (!views.pending_close.accept_open_completion(captured == project_open_identity(), succeeded)) {
+            if (succeeded)
+                post_project_feedback(notification_severity_t::warning, notification_source_t::import_,
+                                      "Opening discarded because the current project changed.");
+            return;
+        }
+        if (!succeeded) {
             const auto& error = completion->error();
-            views.pending_close = {};
-            if (error.identity != project_open_identity()) return;
             post_project_feedback(error.cause.code == failure_code_t::cancelled
                                       ? notification_severity_t::info : notification_severity_t::error,
                                   notification_source_t::import_, error.cause.message);
             return;
         }
         auto& value = **completion;
-        if (value.identity != project_open_identity()) {
-            views.pending_close = {};
-            post_project_feedback(notification_severity_t::warning, notification_source_t::import_,
-                                  "Opening discarded because the current project changed.");
-            return;
-        }
         // The immutable payload owns a detached result; transfer its document without copying.
         auto opened = std::move(**value.payload);
         const auto path = opened.source_path;

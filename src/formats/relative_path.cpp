@@ -26,8 +26,9 @@ auto has_drive_prefix(std::string_view text) -> bool {
 } // namespace
 
 auto is_safe_relative_path(const std::filesystem::path& path) -> bool {
+    // Compare spellings: path equality skips empty components, so "a//b" would otherwise pass.
     if (path.empty() || path.is_absolute() || path.has_root_name() || path.has_root_directory() ||
-        path != path.lexically_normal())
+        path.native() != path.lexically_normal().native())
         return false;
     return std::ranges::none_of(path, [](const std::filesystem::path& part) {
         return part.empty() || part == "." || part == ".." || has_control_byte(part.string());

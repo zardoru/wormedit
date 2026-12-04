@@ -777,8 +777,16 @@ auto validate_bmson_resource_path(std::string_view name, std::string path)
             const auto context = " (" + path + ": " + nlohmann::json(name).dump() + ")";
             const auto source_path = safe_relative_path_from_text(name);
             if (!source_path) {
+                std::string normalized(name);
+                std::ranges::replace(normalized, '\\', '/');
+                const auto escapes = std::ranges::any_of(
+                    text_util::path_from_utf8(normalized),
+                    [](const auto& component) { return component == ".."; });
                 fail(bmson_parse_diagnostic_code_t::invalid_value,
-                     "resource path must be a safe relative file path" + context, std::move(path));
+                     (escapes ? std::string{"resource path may not escape its asset directory"}
+                              : std::string{"resource path must be a safe relative file path"}) +
+                         context,
+                     std::move(path));
             }
             return *source_path;
 }

@@ -969,13 +969,11 @@ auto handle_empty_semantic_layer_paint_target(const wormedit::ui::compose_input_
 auto handle_inactive_semantic_layer_paint(compose_gesture_context_t& context)
     -> compose_input_family_result_t {
     using namespace wormedit;
-    auto& history = context.environment.document.history;
     auto& state = context.state;
     auto& result = context.result;
     auto& accepted = context.accepted;
     if (state.gesture<wormedit::pending_semantic_layer_paint_gesture_t>()) {
-        result = dispatch_editor_action(history, state, cancel_editor_gesture_action_t{});
-        accepted = "Semantic-layer paint stroke canceled because paint mode is inactive.";
+        context.cancel_gesture_with("Semantic-layer paint stroke canceled because paint mode is inactive.");
     } else {
         result.accepted = true;
         accepted = "Semantic-layer paint input ignored because paint mode is inactive.";
@@ -1066,9 +1064,8 @@ auto place_virtual_note_from_pointer(const wormedit::ui::compose_input_action_t&
             if (measures) anchor = measures->row_of(pending->position);
         }
         if (!anchor) {
-            result = dispatch_editor_action(context.environment.document.history, context.state,
-                                            cancel_editor_gesture_action_t{});
-            accepted = "Hold anchor is unavailable; gesture canceled.";
+            compose_gesture_context_t{context.environment, context.state, result, accepted}
+                .cancel_gesture_with("Hold anchor is unavailable; gesture canceled.");
             return;
         }
         result = dispatch_editor_action(
@@ -1446,7 +1443,7 @@ auto retire_interrupted_compose_input(wormedit::document_history_t& history,
     cache.timing.offset_fit_drag.reset();
     application.project.compose_gesture.bga_draw_stroke.reset();
     application.project.compose_gesture.bmson_razor_stroke.reset();
-    return wormedit::dispatch_editor_action(history, state, wormedit::cancel_editor_gesture_action_t{});
+    return compose_input_detail::cancel_input_gesture(history, state);
 }
 
 auto cancel_compose_gesture(compose_input_context_t& context,
@@ -2244,6 +2241,17 @@ auto dispatch_compose_input_step(const wormedit::ui::compose_input_action_t& inp
     return process_compose_input_result(input, context, std::move(dispatched), result, accepted);
 }
 
+auto cancel_gesture_with(wormedit::document_history_t& history,
+                         wormedit::editor_interaction_state_t& state,
+                         const wormedit::notification_sink_t* notifications,
+                         std::string message) -> std::string {
+    (void)cancel_input_gesture(history, state);
+    wormedit::notification_sink_t::from(notifications)
+        .post_feedback(wormedit::notification_severity_t::warning, wormedit::notification_source_t::input,
+                       message);
+    return message;
+}
+
 auto dispatch_compose_input_batch(compose_input_context_t& context) -> std::string {
     using namespace wormedit;
     auto status = std::string{};
@@ -2255,13 +2263,8 @@ auto dispatch_compose_input_batch(compose_input_context_t& context) -> std::stri
             ? context.is_input_current(lane_stamp) : context.is_input_current();
         if (index != 0 && !current) {
             context.environment.commands.project.compose_gesture.bga_draw_stroke.reset();
-            (void)dispatch_editor_action(context.environment.document.history, context.state,
-                                         cancel_editor_gesture_action_t{});
-            const auto message = stale_action_message("Remaining Compose input");
-            notification_sink_t::from(context.notifications)
-                .post_feedback(notification_severity_t::warning, notification_source_t::input,
-                               message);
-            return message;
+            return cancel_gesture_with(context.environment.document.history, context.state,
+                                       context.notifications, stale_action_message("Remaining Compose input"));
         }
         auto step = dispatch_compose_input_step(input, context, lane_stamp);
         if (!step.handled) continue;
@@ -2513,19 +2516,13 @@ auto dispatch_compose_input_action_impl(wormedit::ui::compose_input_window_t& ui
     }
     if (ui_action.input.compose_inputs.size() > wormedit::ui::compose_input_admission_limit) {
         scene_cache.navigation_travel.cancel();
-        (void)dispatch_editor_action(history, state, cancel_editor_gesture_action_t{});
-        const auto message = "Compose input batch exceeded its capacity; the active gesture was canceled.";
-        notification_sink_t::from(notifications)
-            .post_feedback(notification_severity_t::warning, notification_source_t::input, message);
-        return message;
+        return cancel_gesture_with(history, state, notifications,
+                                   "Compose input batch exceeded its capacity; the active gesture was canceled.");
     }
     if (ui_action.input.compose_viewport_inputs.size() > wormedit::ui::compose_viewport_input_admission_limit) {
         scene_cache.navigation_travel.cancel();
-        (void)dispatch_editor_action(history, state, cancel_editor_gesture_action_t{});
-        const auto message = "Compose viewport input exceeded its capacity; the active gesture was canceled.";
-        notification_sink_t::from(notifications)
-            .post_feedback(notification_severity_t::warning, notification_source_t::input, message);
-        return message;
+        return cancel_gesture_with(history, state, notifications,
+                                   "Compose viewport input exceeded its capacity; the active gesture was canceled.");
     }
     const auto* input_chart = history.read_chart(state.chart);
     state.solo_semantic_layer = input_chart

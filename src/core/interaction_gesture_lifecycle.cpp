@@ -819,7 +819,7 @@ auto hold_gesture_t::begin(editor_edit_context_t& context, const hold_start_t& s
         if (!entry.ok()) return {.diagnostics = std::move(entry.diagnostics)};
         if (entry.value) {
             hold_gesture_t gesture{std::move(*entry.value)};
-            const auto& immediate = *gesture.immediate_;
+            const auto& immediate = std::get<keyboard_entry_plan_t>(gesture.completion_);
             if (immediate.occupant && (!immediate.sound ||
                 context.scope.chart.find_note(*immediate.occupant)->sound == immediate.sound)) {
                 auto pending = pending_hold_t::from(context, start, true);
@@ -851,9 +851,8 @@ auto hold_gesture_t::revise(editor_edit_context_t& context, const begin_lane_key
     auto planned = begin(context, start);
     if (!planned.ok() || !planned.value) return std::move(planned.diagnostics);
     auto next = std::move(*planned.value);
-    if (next.immediate_) {
-        immediate_ = std::move(next.immediate_);
-    }
+    if (next.has_immediate_edit())
+        completion_ = std::move(next.completion_);
     if (next.primary_) {
         if (primary_) additional_.push_back(std::move(*primary_));
         primary_ = std::move(next.primary_);
@@ -940,7 +939,7 @@ void hold_gesture_t::remove_hold(lane_id_t lane) {
 
 auto hold_gesture_t::revise(editor_edit_context_t&, const commit_hold_action_t& action) -> diagnostic_list_t {
     if (!primary_) return {error(diagnostic_code_t::invalid_hold, action.missing_gesture_message)};
-    release_ = release_t{.lane = primary_->lane, .position = action.position, .geometry = action.source_geometry};
+    completion_ = release_t{.lane = primary_->lane, .position = action.position, .geometry = action.source_geometry};
     return {};
 }
 
@@ -950,7 +949,7 @@ auto hold_gesture_t::revise(editor_edit_context_t& context, const release_alt_po
         return {error(diagnostic_code_t::invalid_hold, action.missing_gesture_message)};
     const auto target = snap_visible_position(context.scope.chart, context.scope.measures, action.position,
         edit_snap_grid(context.scope.chart, context.state), context.state.cut_axis.get());
-    release_ = release_t{.lane = primary_->lane, .position = target.value_or(action.position),
+    completion_ = release_t{.lane = primary_->lane, .position = target.value_or(action.position),
         .geometry = action.source_geometry};
     return {};
 }
@@ -973,18 +972,18 @@ auto hold_gesture_t::revise(editor_edit_context_t& context, const release_lane_k
         if (!anchor) return {error(diagnostic_code_t::row_out_of_range, "hold anchor is unavailable")};
         release.canvas_rows = std::array{*anchor, pending->preview_canvas_row.value_or(*anchor)};
     }
-    release_ = release;
+    completion_ = std::move(release);
     return {};
 }
 
 auto hold_gesture_t::apply(editor_edit_context_t& context) -> editor_interaction_result_t {
-    if (immediate_) {
-        auto result = immediate_->apply(context);
-        immediate_.reset();
-        return result;
-    }
-    if (!release_) return editor_interaction_result_t{.diagnostics = {error(diagnostic_code_t::invalid_hold, "hold completion requires a final target")}};
-    const auto release = std::exchange(release_, std::nullopt);
+    const auto completion = std::exchange(completion_, {});
+    if (const auto* immediate = std::get_if<keyboard_entry_plan_t>(&completion))
+        return immediate->apply(context);
+    const auto* release = std::get_if<release_t>(&completion);
+    if (!release)
+        return editor_interaction_result_t{.diagnostics = {
+            error(diagnostic_code_t::invalid_hold, "hold completion requires a final target")}};
     const auto* selected = selected_hold(release->lane);
     if (!selected) return editor_interaction_result_t{.diagnostics = {error(diagnostic_code_t::invalid_hold, "released lane key has no pending hold")}};
     const auto pending = *selected;

@@ -17,13 +17,14 @@ struct gesture_fixture_t {
     editor_interaction_state_t state;
     measure_index_t measures;
 
-    static auto from() -> gesture_fixture_t {
+    static auto from(std::vector<lane_definition_t> lanes = {{.id = lane_id_t{1}, .name = "Key"}})
+        -> gesture_fixture_t {
         auto history = document_history_t::from({.id = song_id_t{1}, .charts = {{
             .id = chart_id_t{1}, .divisions_per_standard_measure = 960,
             .measures = {{.id = measure_id_t{1}, .notes = {{.id = object_id_t{101},
                 .position = {measure_id_t{1}, 0}, .lane = lane_id_t{1}}}}},
             .lane_layouts = {{.id = object_id_t{100}, .position = {measure_id_t{1}, 0},
-                .layout = {.profile_id = "gesture-test", .lanes = {{.id = lane_id_t{1}, .name = "Key"}}}}}
+                .layout = {.profile_id = "gesture-test", .lanes = std::move(lanes)}}}
         }}});
         constexpr std::array snaps{std::uint64_t{4}};
         auto setup = editor_interaction_state_t::from(history, chart_id_t{1}, lane_id_t{1},
@@ -49,6 +50,26 @@ struct gesture_fixture_t {
     }
 };
 } // namespace
+
+TEST_CASE("consuming the primary hold preserves release of another lane key hold",
+          "[core][interaction][gesture][hold][regression]") {
+    auto fixture = gesture_fixture_t::from({{.id = lane_id_t{1}, .name = "Key 1"},
+                                            {.id = lane_id_t{2}, .name = "Key 2", .display_order = 1}});
+    auto& history = fixture.history;
+    auto& state = fixture.state;
+    place_cursor_at(state, {measure_id_t{1}, 240});
+    REQUIRE((dispatch_editor_action(history, state, begin_lane_key_hold_gesture_action_t{lane_id_t{1}}) &&
+             dispatch_editor_action(history, state, move_edit_cursor_action_t{interaction_direction_t::forward}) &&
+             dispatch_editor_action(history, state, begin_lane_key_hold_gesture_action_t{lane_id_t{2}})));
+    REQUIRE(state.additional_keyboard_holds().size() == 1);
+
+    state.gesture<hold_gesture_t>()->discard_primary();
+    REQUIRE((state.is_pending() && state.hold() == nullptr));
+
+    REQUIRE((dispatch_editor_action(history, state, move_edit_cursor_action_t{interaction_direction_t::forward}) &&
+             dispatch_editor_action(history, state, release_lane_key_hold_gesture_action_t{lane_id_t{1}})));
+    fixture.check_capture_ended(1);
+}
 
 TEST_CASE("Duration begin rejects every existing live capture at its core boundary", "[core][active-gesture]") {
     auto fixture = gesture_fixture_t::from();

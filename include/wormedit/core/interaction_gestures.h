@@ -95,12 +95,14 @@ public:
     explicit hold_gesture_t(pending_hold_t primary) : primary_(std::move(primary)) {}
     hold_gesture_t(std::optional<pending_hold_t> primary, std::vector<pending_hold_t> additional)
         : primary_(std::move(primary)), additional_(std::move(additional)) {}
-    explicit hold_gesture_t(keyboard_entry_plan_t entry) : immediate_(std::move(entry)) {}
+    explicit hold_gesture_t(keyboard_entry_plan_t entry) : completion_(std::move(entry)) {}
     [[nodiscard]] auto primary() -> pending_hold_t* { return primary_ ? &*primary_ : nullptr; }
     [[nodiscard]] auto primary() const -> const pending_hold_t* { return primary_ ? &*primary_ : nullptr; }
     [[nodiscard]] auto additional() const -> std::span<const pending_hold_t> { return additional_; }
     [[nodiscard]] auto has_pending() const -> bool { return primary_ || !additional_.empty(); }
-    [[nodiscard]] auto has_immediate_edit() const -> bool { return immediate_.has_value(); }
+    [[nodiscard]] auto has_immediate_edit() const -> bool {
+        return std::holds_alternative<keyboard_entry_plan_t>(completion_);
+    }
     [[nodiscard]] auto is_keyboard() const -> bool {
         return (primary_ && primary_->gesture_source == hold_gesture_source_t::keyboard_lane) ||
                (!primary_ && !additional_.empty());
@@ -135,8 +137,8 @@ private:
     void remove_hold(lane_id_t);
     std::optional<pending_hold_t> primary_;
     std::vector<pending_hold_t> additional_;
-    std::optional<keyboard_entry_plan_t> immediate_;
-    std::optional<release_t> release_;
+    // A lane-key edit can publish while the chord still has keys held.
+    std::variant<std::monostate, keyboard_entry_plan_t, release_t> completion_;
 };
 
 struct hold_gesture_preview_t {

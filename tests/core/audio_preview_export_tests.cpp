@@ -26,8 +26,8 @@ auto preview_request(const std::filesystem::path& destination) -> sys::preview_a
         .settings = {.project = parsed.value->id.value, .chart = chart.id.value,
             .revision = parsed.value->revision, .end_row = index->total_rows,
             .filename = destination.string(), .duration_seconds = 20, .fade_out_ms = 100},
-        .asset_base = std::filesystem::path{WORMEDIT_FIXTURE_DIR} / "audio",
-        .bundle_directory = std::filesystem::path{WORMEDIT_FIXTURE_DIR}.parent_path().parent_path() / "assets/hitsounds"};
+        .sources = {.asset_base = std::filesystem::path{WORMEDIT_FIXTURE_DIR} / "audio",
+            .bundle_directory = std::filesystem::path{WORMEDIT_FIXTURE_DIR}.parent_path().parent_path() / "assets/hitsounds"}};
 }
 auto continuation_preview_request(const std::filesystem::path& destination)
     -> sys::preview_audio_export_request_t {
@@ -62,7 +62,7 @@ void check_effective_preview_audio(const std::filesystem::path& path) {
     CHECK(std::abs(pcm.front()) > 0.2F);
 }
 
-void finish(sys::runtime::preview_audio_export_t& runtime, const document_history_t& history,
+void finish(sys::runtime::rendered_audio_export_t& runtime, const document_history_t& history,
              const workspace_controller_t& workspace) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
     while (runtime.is_busy() && std::chrono::steady_clock::now() < deadline) {
@@ -75,7 +75,7 @@ void check_original_output(const std::filesystem::path& directory, const std::fi
     CHECK(std::filesystem::file_size(path) == 4);
     CHECK(std::distance(std::filesystem::directory_iterator{directory}, std::filesystem::directory_iterator{}) == 1);
 }
-void publish_verified_cut_preview(const sys::preview_audio_export_job_t::work_outcome_t& prepared,
+void publish_verified_cut_preview(const sys::rendered_audio_export_outcome_t& prepared,
     const std::filesystem::path& path, std::uint64_t frames) {
     INFO((prepared ? "prepared" : prepared.error().message));
     REQUIRE(prepared);
@@ -107,7 +107,7 @@ TEST_CASE("Preview export rejects existing output asset collisions and cancellat
     std::stop_source stop;
     SECTION("existing output") {}
     SECTION("asset collision") {
-        request.settings.filename = (request.asset_base / "sliced-seek-source.ogg").string();
+        request.settings.filename = (request.sources.asset_base / "sliced-seek-source.ogg").string();
         request.settings.replace_existing = true;
     }
     SECTION("cancel") { request.settings.replace_existing = true; stop.request_stop(); }
@@ -130,8 +130,8 @@ TEST_CASE("Preview runtime discards stale and cancelled prepared exports at publ
     REQUIRE(bound.value);
     auto workspace = std::move(*bound.value);
     task_scheduler_t scheduler{1, 4};
-    sys::runtime::preview_audio_export_t runtime{scheduler};
-    const auto started = runtime.start(history.document, request.settings, request.asset_base, {}, request.bundle_directory);
+    sys::runtime::rendered_audio_export_t runtime{scheduler};
+    const auto started = runtime.start(history.document, request.settings, request.sources);
     INFO((started ? "started" : started.error().message));
     REQUIRE(started);
     SECTION("stale document") { ++history.document.revision; }
@@ -139,6 +139,19 @@ TEST_CASE("Preview runtime discards stale and cancelled prepared exports at publ
     SECTION("cancel") { runtime.cancel(); }
     finish(runtime, history, workspace);
     check_original_output(directory->path(), path);
+}
+
+TEST_CASE("A whole-chart request cannot replace a running range export", "[unit][audio][preview-export]") {
+    auto request = preview_request({});
+    task_scheduler_t scheduler{1, 1};
+    sys::runtime::rendered_audio_export_t runtime{scheduler};
+    REQUIRE(runtime.start(request.document, request.settings, request.sources));
+    const ui::chart_audio_export_action_t whole_chart{.project = request.settings.project,
+        .chart = request.settings.chart, .revision = request.settings.revision};
+    const auto second = runtime.start(request.document, whole_chart, request.sources);
+    REQUIRE_FALSE(second);
+    CHECK(second.error().code == failure_code_t::conflict);
+    runtime.cancel();
 }
 
 TEST_CASE("Preview export permits an authored keysound crossing an export cut", "[unit][audio][preview-export][export-cut]") {
@@ -202,7 +215,7 @@ TEST_CASE("Cut preview audio renders effective chart Music instead of a differen
     REQUIRE(directory);
     const auto path = directory->path() / "effective-preview.ogg";
     auto request = preview_request(path);
-    request.asset_base = directory->path();
+    request.sources.asset_base = directory->path();
     request.settings.duration_seconds = 1;
     request.document.audio_assets.front().source_path = "global.wav";
     request.document.audio_assets.push_back({.id = asset_id_t{900010}, .source_path = "override.wav"});

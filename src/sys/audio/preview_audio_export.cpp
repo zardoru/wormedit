@@ -111,7 +111,7 @@ namespace {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 auto prepare_preview_audio_destination(const preview_audio_export_request_t& request)
     -> result_t<std::filesystem::path, error_t<failure_code_t>> {
-    return prepare_audio_export_destination({.document = request.document, .asset_base = request.asset_base,
+    return prepare_audio_export_destination({.document = request.document, .asset_base = request.sources.asset_base,
         .filename = request.settings.filename, .extension = ".ogg",
         .replace_existing = request.settings.replace_existing});
 }
@@ -139,8 +139,7 @@ struct preview_audio_mix_t {
             end = begin + std::min(frames, end - begin);
         }
         return mix.prepare(request.document, *chart, *timing.value,
-            {.asset_base = request.asset_base, .skin_directory = request.skin_directory,
-             .bundle_directory = request.bundle_directory});
+            request.sources);
     }
 };
 
@@ -163,7 +162,7 @@ auto finish_cut_preview(std::vector<float>& pcm, const preview_audio_export_requ
 }
 
 auto prepare_preview_audio_export(const preview_audio_export_request_t& request, std::stop_token stop)
-    -> preview_audio_export_job_t::work_outcome_t {
+    -> rendered_audio_export_outcome_t {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     const auto& settings = request.settings;
     if (!std::isfinite(settings.duration_seconds) || settings.duration_seconds < 0 || settings.duration_seconds > 600 ||
@@ -172,7 +171,7 @@ auto prepare_preview_audio_export(const preview_audio_export_request_t& request,
     const auto destination = prepare_preview_audio_destination(request);
     if (!destination) return std::unexpected(destination.error());
     if (stop.stop_requested()) return std::unexpected(error_t<failure_code_t>{failure_code_t::cancelled, "Preview export cancelled."});
-    if (auto valid = validate_export_cut_audio(request.document, chart_id_t{settings.chart}, request.asset_base, stop); !valid)
+    if (auto valid = validate_export_cut_audio(request.document, chart_id_t{settings.chart}, request.sources.asset_base, stop); !valid)
         return std::unexpected(std::move(valid.error()));
     preview_audio_mix_t prepared;
     if (auto setup = prepared.prepare(request); !setup) return std::unexpected(std::move(setup.error()));
@@ -204,44 +203,4 @@ auto prepare_preview_audio_export(const preview_audio_export_request_t& request,
 #endif
 }
 
-runtime::preview_audio_export_t::preview_audio_export_t(task_scheduler_t& scheduler, notification_sink_t notifications)
-    : notifications_(std::move(notifications)), preview_audio_job_(scheduler, 1,
-        "Preview export could not start.", "Preview export capacity exceeded.", "Preview export returned no result.",
-        async_job_destruction_policy_t::release) {}
-
-auto runtime::preview_audio_export_t::start(const song_document_t& document,
-    const ui::preview_audio_export_action_t& action, const std::filesystem::path& asset_base,
-    const std::filesystem::path& skin, const std::filesystem::path& bundle) -> async_job_start_outcome_t {
-    const document_stamp_t stamp{.project = song_id_t{action.project}, .revision = action.revision};
-    if (is_busy() || !stamp.is_current(document) || !document.read_chart(chart_id_t{action.chart}))
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::conflict, "Preview export is busy or its selection is stale."});
-    auto progress = std::make_shared<job_progress_t>();
-    auto started = preview_audio_job_.request([&] {
-        return preview_audio_export_request_t{.document = document, .settings = action,
-            .asset_base = asset_base, .skin_directory = skin, .bundle_directory = bundle, .progress = progress};
-    }, {.document = stamp, .chart = chart_id_t{action.chart}}, prepare_preview_audio_export);
-    if (started) { preview_audio_progress_ = std::move(progress); preview_audio_cancelling_ = false; }
-    return started;
-}
-
-auto runtime::preview_audio_export_t::poll(const document_history_t& history,
-    const workspace_controller_t& workspace) -> std::optional<std::string> {
-    auto completed = preview_audio_job_.poll();
-    if (!completed) return {};
-    preview_audio_progress_.reset();
-    const auto cancelled = std::exchange(preview_audio_cancelling_, false);
-    return publish_audio_export(*completed, cancelled, history, workspace, notifications_, "Preview audio");
-}
-auto runtime::preview_audio_export_t::view() const -> ui::file_job_view_t {
-    const auto* progress = preview_audio_progress_.get();
-    return {.active = preview_audio_job_.is_busy(), .cancelling = preview_audio_cancelling_,
-        .completed = progress ? progress->completed.load() : 0, .total = progress ? progress->total.load() : 0,
-        .label = !progress || progress->phase.load() == job_phase_t::preparing ? "Mixing preview audio" :
-            progress->phase.load() == job_phase_t::reading ? "Encoding preview audio" : "Verifying preview audio"};
-}
-void runtime::preview_audio_export_t::cancel() {
-    if (!preview_audio_job_.is_busy()) return;
-    preview_audio_cancelling_ = true;
-    preview_audio_job_.cancel(async_job_cancel_policy_t::retain_completion);
-}
-}
+} // namespace wormedit::sys

@@ -64,7 +64,7 @@ auto sample_at(const std::filesystem::path& path, std::uint64_t frame) -> float 
     return pcm[0];
 }
 
-void publish(const sys::chart_audio_export_job_t::work_outcome_t& prepared) {
+void publish(const sys::rendered_audio_export_outcome_t& prepared) {
     INFO((prepared ? "prepared" : prepared.error().message));
     REQUIRE(prepared);
     CHECK_FALSE(std::filesystem::exists(prepared->destination));
@@ -145,7 +145,7 @@ TEST_CASE("Chart audio runtime publishes a current export when polled", "[unit][
     REQUIRE(bound.value);
     auto workspace = std::move(*bound.value);
     task_scheduler_t scheduler{1, 4};
-    sys::runtime::chart_audio_export_t runtime{scheduler};
+    sys::runtime::rendered_audio_export_t runtime{scheduler};
     CHECK(runtime.codecs().is_available(export_audio_codec_t::wav));
     const auto started = runtime.start(history.document, action, fixture.request.sources);
     INFO((started ? "started" : started.error().message));

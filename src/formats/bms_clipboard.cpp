@@ -114,18 +114,14 @@ struct decode_context_t {
 }
 
 [[nodiscard]] auto parse_unsigned(std::string_view text) -> std::optional<std::uint64_t> {
-    if (text.empty()) return std::nullopt;
     std::uint64_t value{};
-    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) return std::nullopt;
+    if (!parse_integer(text, value)) return std::nullopt;
     return value;
 }
 
 [[nodiscard]] auto parse_signed(std::string_view text) -> std::optional<std::int64_t> {
-    if (text.empty()) return std::nullopt;
     std::int64_t value{};
-    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) return std::nullopt;
+    if (!parse_integer(text, value)) return std::nullopt;
     return value;
 }
 

@@ -22,11 +22,11 @@ auto apply_compose_hitsound(document_history_t& history, editor_interaction_stat
 auto dispatch_compose_view_action(const wormedit::ui::compose_window_t& action,
                                   const compose_action_inputs_t& environment,
                                   wormedit::editor_interaction_state_t& state,
-                                  double viewport_height, bool metadata_import_busy,
+                                  double viewport_height, bool external_file_job_busy,
                                   bool post_notifications = true) -> std::string;
 
 auto dispatch_compose_workspace_action(const wormedit::ui::compose_window_t& action,
                                        const compose_action_inputs_t& environment,
-                                       double viewport_height, bool metadata_import_busy) -> bool;
+                                       double viewport_height, bool external_file_job_busy) -> bool;
 
 } // namespace wormedit::sys

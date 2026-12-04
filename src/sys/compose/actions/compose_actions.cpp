@@ -3098,7 +3098,7 @@ auto temporary_compose_interaction_expired_message(bool initial_layout_action, b
 auto dispatch_compose_view_action(const wormedit::ui::compose_window_t& action,
                                   const compose_action_inputs_t& environment,
                                   wormedit::editor_interaction_state_t& state,
-                                  double viewport_height, bool metadata_import_busy,
+                                  double viewport_height, bool external_file_job_busy,
                                   bool post_notifications) -> std::string {
     auto& history = environment.document.history;
     auto& workspace = environment.document.workspace;
@@ -3132,13 +3132,13 @@ auto dispatch_compose_view_action(const wormedit::ui::compose_window_t& action,
             : editor_field_scroll_direction_t::up;
     compose_action_context_t context{
         environment,          action,           state,        viewport_height,
-        metadata_import_busy, scroll_direction, notifications};
+        external_file_job_busy, scroll_direction, notifications};
     return finish_compose_action(context, perform_compose_view_action(context));
 }
 
 auto dispatch_project_export_action(const wormedit::ui::compose_window_t& action,
                                     const compose_action_inputs_t& environment,
-                                    bool metadata_import_busy) -> bool {
+                                    bool external_file_job_busy) -> bool {
     auto& history = environment.document.history;
     auto& workspace = environment.document.workspace;
     auto& retained = environment.editor.retained;
@@ -3171,7 +3171,7 @@ auto dispatch_project_export_action(const wormedit::ui::compose_window_t& action
                                      action,
                                      state,
                                      0,
-                                     metadata_import_busy,
+                                     external_file_job_busy,
                                      wormedit::editor_field_scroll_direction_t::up,
                                      notifications};
     const auto* route = compose_action_route_t::find(action.compose.kind);
@@ -3185,7 +3185,7 @@ namespace {
 auto dispatch_compose_workspace_action_with_resources(const wormedit::ui::compose_window_t& action,
                                                       const compose_action_inputs_t& environment,
                                                       double viewport_height,
-                                                      bool metadata_import_busy) -> bool {
+                                                      bool external_file_job_busy) -> bool {
     auto& history = environment.document.history;
     auto& workspace = environment.document.workspace;
     auto& interaction_state = environment.editor.retained;
@@ -3193,7 +3193,7 @@ auto dispatch_compose_workspace_action_with_resources(const wormedit::ui::compos
     auto& metadata_asset_runtime = environment.resources->metadata.runtime;
     auto& notifications = environment.document.notifications;
 
-    if (dispatch_project_export_action(action, environment, metadata_import_busy))
+    if (dispatch_project_export_action(action, environment, external_file_job_busy))
         return true;
     editor_interaction_state_t no_interaction{};
     auto& bms_state = interaction_state ? *interaction_state : no_interaction;
@@ -3201,7 +3201,7 @@ auto dispatch_compose_workspace_action_with_resources(const wormedit::ui::compos
                                          action,
                                          bms_state,
                                          viewport_height,
-                                         metadata_import_busy,
+                                         external_file_job_busy,
                                          editor_field_scroll_direction_t::up,
                                          notifications};
     const auto* route = compose_action_route_t::find(action.compose.kind);
@@ -3229,7 +3229,7 @@ auto dispatch_compose_workspace_action_with_resources(const wormedit::ui::compos
         wormedit::editor_interaction_state_t chart_interaction;
         chart_interaction.chart = *workspace.selected_chart;
         const auto status = dispatch_compose_view_action(
-            action, environment, chart_interaction, viewport_height, metadata_import_busy, true);
+            action, environment, chart_interaction, viewport_height, external_file_job_busy, true);
         static_cast<void>(status);
         return true;
     }
@@ -3245,7 +3245,7 @@ auto dispatch_compose_workspace_action_with_resources(const wormedit::ui::compos
         }
         const auto status = dispatch_compose_view_action(
             action, environment, metadata_path_action ? metadata_interaction : *interaction_state,
-            viewport_height, metadata_import_busy, true);
+            viewport_height, external_file_job_busy, true);
         static_cast<void>(status);
         if (workspace.active_tab == wormedit::workspace_tab_t::metadata &&
             (action.compose.kind == WORM_UI_COMPOSE_ACTION_IMPORT_RESOURCE_ASSET ||
@@ -3260,11 +3260,11 @@ auto dispatch_compose_workspace_action_with_resources(const wormedit::ui::compos
 
 auto dispatch_compose_workspace_action(const wormedit::ui::compose_window_t& action,
                                        const compose_action_inputs_t& environment,
-                                       double viewport_height, bool metadata_import_busy) -> bool {
+                                       double viewport_height, bool external_file_job_busy) -> bool {
     if (!environment.resources)
         return false;
     return dispatch_compose_workspace_action_with_resources(action, environment, viewport_height,
-                                                            metadata_import_busy);
+                                                            external_file_job_busy);
 }
 
 } // namespace wormedit::sys

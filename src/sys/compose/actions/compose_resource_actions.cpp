@@ -194,7 +194,7 @@ auto copy_compose_resource_action_t::validate(compose_action_context_t& context)
     auto& action = context.action;
     auto& history = context.environment.document.history;
     if (context.environment.resources->jobs.copy.is_busy() ||
-        context.environment.resources->jobs.exporter.is_busy() || context.metadata_import_busy)
+        context.environment.resources->jobs.exporter.is_busy() || context.external_file_job_busy)
         return compose_action_outcome_t::blocked(
             "Wait for the current resource copy, import, or export to finish.",
             notification_source_t::import_);
@@ -290,7 +290,7 @@ auto export_compose_output_group_action_t::validate(compose_action_context_t& co
             "Save the project before exporting an output group (Ctrl+S).",
             notification_source_t::export_);
     if (context.environment.resources->jobs.copy.is_busy() ||
-        context.environment.resources->jobs.exporter.is_busy() || context.metadata_import_busy)
+        context.environment.resources->jobs.exporter.is_busy() || context.external_file_job_busy)
         return compose_action_outcome_t::blocked(
             "Wait for the current resource copy, import, or export to finish.",
             notification_source_t::export_);

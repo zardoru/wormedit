@@ -76,7 +76,7 @@ inline auto dispatch_compose_view_action(
     double viewport_height, application_command_state_t& application_state,
     const std::filesystem::path& asset_base, wormedit::task_scheduler_t& resource_copy_scheduler,
     runtime::resource_copy_t& resource_copy_runtime, runtime::output_group_export_t& export_runtime,
-    bool metadata_import_busy,
+    bool external_file_job_busy,
     wormedit::notification_sink_t notifications = wormedit::notification_sink_t::muted(),
     bool post_notifications = true) -> std::string {
     test_dispatch::defaults_t defaults;
@@ -89,7 +89,7 @@ inline auto dispatch_compose_view_action(
                                   .jobs = {resource_copy_scheduler, resource_copy_runtime, export_runtime},
                                   .metadata = {defaults.metadata_drop, defaults.metadata_asset_runtime}}};
     return dispatch_compose_view_action(action, environment, state, viewport_height,
-                                        metadata_import_busy, post_notifications);
+                                        external_file_job_busy, post_notifications);
 }
 
 inline auto dispatch_compose_workspace_action(
@@ -99,7 +99,7 @@ inline auto dispatch_compose_workspace_action(
     application_command_state_t& application_state, const std::filesystem::path& asset_base,
     wormedit::task_scheduler_t& resource_copy_scheduler,
     runtime::resource_copy_t& resource_copy_runtime, runtime::output_group_export_t& export_runtime,
-    bool metadata_import_busy, metadata_drop_state_t& metadata_drop,
+    bool external_file_job_busy, metadata_drop_state_t& metadata_drop,
     runtime::metadata_asset_t& metadata_asset_runtime, wormedit::notification_sink_t notifications)
     -> bool {
     test_dispatch::defaults_t defaults;
@@ -111,7 +111,7 @@ inline auto dispatch_compose_workspace_action(
                                   .jobs = {resource_copy_scheduler, resource_copy_runtime, export_runtime},
                                   .metadata = {metadata_drop, metadata_asset_runtime}}};
     return dispatch_compose_workspace_action(action, environment, viewport_height,
-                                             metadata_import_busy);
+                                             external_file_job_busy);
 }
 
 inline auto dispatch_compose_input_action(

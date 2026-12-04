@@ -1730,9 +1730,10 @@ struct application_t::implementation_t {
         project_open_runtime_t project_open_runtime{project_open_scheduler};
         [[nodiscard]] auto is_file_job_busy(
             file_job_scope_t scope = file_job_scope_t::resource_operations) const -> bool {
-            // Compose owns its resource-copy/export guards; only metadata import is external.
+            // Compose owns its resource-copy/export guards; every other file job is external to it.
             if (scope == file_job_scope_t::compose_dispatch)
-                return metadata_asset_runtime.import_pending();
+                return metadata_asset_runtime.import_pending() || preview_audio_runtime.is_busy() ||
+                       chart_audio_runtime.is_busy() || audio_slicer_runtime.is_busy();
             const bool busy = is_resource_worker_busy() || export_runtime.is_busy() ||
                               metadata_asset_runtime.import_pending();
             // Save must not publish old-session paths while opening; replacements cancel that open.

@@ -11,7 +11,7 @@ struct compose_action_context_t {
     const wormedit::ui::compose_window_t& action;
     wormedit::editor_interaction_state_t& state;
     double viewport_height;
-    bool metadata_import_busy;
+    bool external_file_job_busy;
     wormedit::editor_field_scroll_direction_t scroll_direction;
     notification_sink_t notifications{notification_sink_t::muted()};
 

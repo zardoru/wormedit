@@ -265,3 +265,30 @@ TEST_CASE("async job moves current work and generations for single and multiple 
         check_async(!assigned.poll());
     }
 }
+
+TEST_CASE("async job cancellation query follows the current generation across moves",
+          "[unit][async-job]") {
+    using namespace wormedit;
+    task_scheduler_t scheduler{1, 2};
+    std::latch started{1}, release{1};
+    job_t source{scheduler, 2, "invalid", "capacity", "missing"};
+    require_async(static_cast<bool>(source.request(
+        capture({.value = 1, .started = &started, .release = &release}), 11, work)));
+    started.wait();
+    source.cancel(async_job_cancel_policy_t::retain_completion);
+
+    job_t moved{std::move(source)};
+    const bool moved_cancelled = moved.is_cancel_requested();
+    const bool source_cancelled = source.is_cancel_requested();
+    const auto replacement = moved.request(capture({.value = 2}), 22, work);
+    const bool replacement_cancelled = moved.is_cancel_requested();
+    release.count_down();
+
+    check_async(moved_cancelled);
+    check_async(!source_cancelled);
+    require_async(static_cast<bool>(replacement));
+    check_async(!replacement_cancelled);
+    const auto completed = moved.wait();
+    require_async(completed && *completed);
+    check_async(completed->value().identity == 22);
+}

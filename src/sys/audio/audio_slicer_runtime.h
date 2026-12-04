@@ -50,7 +50,6 @@ private:
     std::optional<std::pair<std::uint32_t, std::uint64_t>> geometry_;
     ui::audio_slicer_view_t cached_view_;
     bool available_{};
-    bool cancelling_{};
 };
 }
 }

@@ -116,8 +116,14 @@ TEST_CASE("Slicer imports one batch with Undo and discards stale or cancelled wo
     SECTION("accepted") {}
     SECTION("stale revision") { ++history.document.revision; discard = true; }
     SECTION("changed chart") { workspace.selected_chart.reset(); discard = true; }
-    SECTION("cancelled") { runtime.cancel(); discard = true; }
+    SECTION("cancelled") {
+        runtime.cancel();
+        CHECK(runtime.view().active);
+        CHECK(runtime.view().cancelling);
+        discard = true;
+    }
     finish_slicing(runtime, history, workspace);
+    CHECK_FALSE(runtime.view().cancelling);
     if (discard) check_discarded(history, before, directory->path());
     else check_imported(history, before);
 

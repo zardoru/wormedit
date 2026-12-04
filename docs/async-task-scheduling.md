@@ -64,8 +64,10 @@ work only after a replacement has submitted successfully. `wait()` is for tests
 and shutdown, not the frame loop. Owners retain validation and UI publication.
 
 The default cancellation policy discards the current completion immediately;
-advisory owners can explicitly retain it to collect cancellation feedback. Default
-teardown cancels and waits, protecting workers that borrow owner state. Owners
+advisory owners can explicitly retain it to collect cancellation feedback.
+The retained request reports `is_cancel_requested()` until terminal collection.
+An owner that discards a successful result after Cancel checks it before polling.
+Default teardown cancels and waits, protecting workers that borrow owner state. Owners
 whose requests own all their inputs can explicitly release handles on destruction
 without cancelling or waiting, preserving nonblocking session reset. Their existing
 scheduler shutdown remains

@@ -4472,8 +4472,7 @@ struct application_t::implementation_t {
         const auto slicer = jobs.audio_slicer_runtime.view();
         if (slicer.active) flattened.view.file_jobs.exporting = slicer;
         auto& audio = flattened.view.audio_slices;
-        jobs.audio_slicer_runtime.populate(audio.slicer, worm_ui_frontend_audio_slicer_settings(),
-            audio.sample_rate, audio.total_frames, can_slice_audio(audio.has_chart));
+        jobs.audio_slicer_runtime.populate(audio, can_slice_audio(audio.has_chart));
         flattened.view.file_jobs.preview = views.project_chart_runtime.preview_view();
         const auto export_confirmation = jobs.export_runtime.confirmation_view();
         flattened.view.compose.export_confirmation_required = export_confirmation.required;
@@ -4547,13 +4546,19 @@ struct application_t::implementation_t {
 
     void dispatch_audio_slicer(const wormedit::ui::workspace_action_t& action) {
         if (!action.audio_slicer) return;
-        if (!can_slice_audio(session.workspace.selected_chart == action.audio_slicer->chart)) {
+        if (const auto* draft = std::get_if<wormedit::ui::audio_slicer_settings_t>(&*action.audio_slicer)) {
+            jobs.audio_slicer_runtime.revise_draft(*draft);
+            return;
+        }
+        const auto selected_chart = session.workspace.selected_chart;
+        if (!can_slice_audio(selected_chart.has_value())) {
             platform.notification_sink.post(notification_severity_t::warning, notification_source_t::import_,
                 "Save the project and wait for current file jobs before slicing.");
             return;
         }
         const auto started = jobs.audio_slicer_runtime.start(session.history.document,
-            *action.audio_slicer, session.project_identity.asset_base);
+            std::get<wormedit::ui::audio_slicer_plan_key_t>(*action.audio_slicer),
+            *selected_chart, session.project_identity.asset_base);
         platform.notification_sink.post(started ? notification_severity_t::info : notification_severity_t::warning,
             notification_source_t::import_, started ? "Audio slicing started." : started.error().message);
     }

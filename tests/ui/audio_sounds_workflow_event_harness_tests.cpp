@@ -287,29 +287,43 @@ TEST_CASE("Sounds alignment release commits without a movement threshold",
     expect(!worm_ui_nuklear_audio_state().offset_drag_active);
 }
 
-TEST_CASE("Sounds Slice emits the current source stamp and exact text parameters",
+TEST_CASE("Sounds Slice waits for a reviewed plan after the draft changes",
           "[event-harness][sounds-workflow][slicer-ui]") {
+    using namespace wormedit::ui;
     fixture_t fixture{1280, 720};
     auto& view = fixture.harness.view().audio_slices;
     view.slicer.can_slice = true;
+    view.slicer.plan_key = audio_slicer_plan_key_t{7};
+    view.slicer.draft = {.bpm = "123.456", .division = "4", .offset = "-0.125"};
     view.slicer.message = "8 slices";
-    auto& state = worm_ui_nuklear_audio_state();
-    std::strcpy(state.slicer_bpm, "123.456");
-    std::strcpy(state.slicer_division, "4");
-    std::strcpy(state.slicer_offset, "-0.125");
     (void)fixture.harness.frame();
+    const auto bpm = fixture.harness.drawn_text_center("123.456");
     const auto button = fixture.harness.drawn_text_center("Slice");
+    expect(bpm);
     expect(button);
+    (void)wormedit::test::click_at(fixture.harness, bpm->first, bpm->second);
+    SDL_Event text{};
+    text.type = text.text.type = SDL_EVENT_TEXT_INPUT;
+    text.text.text = "7";
+    const auto edited = fixture.harness.frame(std::span{&text, 1});
+    expect(edited.get().audio_slicer);
+    const auto* draft = std::get_if<audio_slicer_settings_t>(&*edited.get().audio_slicer);
+    expect(draft);
+    expect(draft->bpm.find('7') != std::string::npos);
+    expect(draft->division == "4");
+    expect(draft->offset == "-0.125");
+
+    for (const auto& frame : wormedit::test::click_at(fixture.harness, button->first, button->second)) {
+        expect(frame.get().audio_slicer);
+        expect(std::get<audio_slicer_settings_t>(*frame.get().audio_slicer) == *draft);
+    }
+
+    view.slicer.draft = *draft;
+    view.slicer.plan_key = audio_slicer_plan_key_t{8};
     const auto frames = wormedit::test::click_at(fixture.harness, button->first, button->second);
-    const auto found = std::ranges::find_if(frames, [](const auto& frame) { return frame.get().audio_slicer.has_value(); });
-    expect(found != frames.end());
-    const auto& action = *found->get().audio_slicer;
-    expect(action.project == view.usage_song_id);
-    expect(action.chart == view.chart_id);
-    expect(action.resource == view.selected_resource_id);
-    expect(action.asset == view.selected_asset_id);
-    expect(action.revision == view.document_revision);
-    expect(action.settings.bpm == "123.456");
-    expect(action.settings.division == "4");
-    expect(action.settings.offset == "-0.125");
+    const auto submitted = std::ranges::find_if(frames, [](const auto& frame) {
+        return frame.get().audio_slicer.has_value();
+    });
+    expect(submitted != frames.end());
+    expect(std::get<audio_slicer_plan_key_t>(*submitted->get().audio_slicer) == *view.slicer.plan_key);
 }

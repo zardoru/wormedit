@@ -1,5 +1,6 @@
 #include "sys/audio/audio_slicer_runtime.h"
 #include "sys/commands/document_edit_feedback.h"
+#include "ui/frontend/metadata_audio.h"
 #include <wormedit/core/numeric_text.h>
 #include <chrono>
 #include <algorithm>
@@ -22,18 +23,6 @@ auto build_audio_slicer_plan(const ui::audio_slicer_settings_t& settings, std::u
         .source_frames = frames, .maximum_slices = maximum_bulk_sound_import});
     if (!planned.ok()) return std::unexpected(planned.diagnostics.front().message);
     return std::move(planned.value);
-}
-void refill_audio_slicer_view(ui::audio_slicer_view_t& view, const ui::audio_slicer_settings_t& settings,
-    std::uint32_t rate, std::uint64_t frames, bool can_slice) {
-    view.cut_frames.clear();
-    view.can_slice = false;
-    if (!rate || !frames) { view.message = "Select an available sound to slice."; return; }
-    const auto plan = build_audio_slicer_plan(settings, rate, frames);
-    if (!plan) { view.message = plan.error(); return; }
-    for (const auto& range : plan->ranges) if (range.begin_frame) view.cut_frames.push_back(range.begin_frame);
-    view.can_slice = can_slice;
-    view.message = std::to_string(plan->ranges.size()) + " slices";
-    if (!can_slice) view.message += " · save the project and wait for file jobs to finish";
 }
 audio_slicer_files_t::~audio_slicer_files_t() {
     if (retained || directory.empty()) return;
@@ -96,20 +85,36 @@ auto prepare_audio_slices(const audio_slicer_request_t& request, std::stop_token
 runtime::audio_slicer_t::audio_slicer_t(task_scheduler_t& scheduler, notification_sink_t notifications)
     : notifications_(std::move(notifications)), job_(scheduler, 1, "Slicing could not start.",
         "Slicing capacity exceeded.", "Slicing returned no result.", async_job_destruction_policy_t::release) {}
-auto runtime::audio_slicer_t::start(const song_document_t& document, const ui::audio_slicer_action_t& action,
-    const std::filesystem::path& base) -> async_job_start_outcome_t {
-    const chart_stamp_t stamp{.document = {.project = action.project, .revision = action.revision}, .chart = action.chart};
-    const auto* chart = document.read_chart(action.chart);
-    const auto resource = std::ranges::find(document.resources, action.resource, &resource_entry_t::id);
-    const auto* asset = document.find_audio_asset(action.asset);
-    if (is_busy() || !stamp.is_current(document, action.chart) || !chart || resource == document.resources.end() || !asset ||
-        resource->asset != action.asset || base.empty())
+auto runtime::audio_slicer_t::source_t::from(const ui::audio_slices_view_t& view) -> source_t {
+    return {.chart = {.document = {.project = view.usage_song_id, .revision = view.document_revision},
+                      .chart = view.chart_id},
+            .resource = view.selected_resource_id, .asset = view.selected_asset_id,
+            .rate = view.sample_rate, .frames = view.total_frames};
+}
+
+void runtime::audio_slicer_t::revise_draft(const ui::audio_slicer_settings_t& draft) {
+    if (draft == draft_) return;
+    draft_ = draft;
+    plan_key_.reset();
+}
+
+auto runtime::audio_slicer_t::start(const song_document_t& document, ui::audio_slicer_plan_key_t key,
+    chart_id_t selected_chart, const std::filesystem::path& base) -> async_job_start_outcome_t {
+    if (plan_key_ != key)
+        return std::unexpected(error_t<failure_code_t>{
+            failure_code_t::stale_generation, "Review the current slice plan before slicing."});
+    const auto stamp = source_.chart;
+    const auto* chart = document.read_chart(stamp.chart);
+    const auto resource = std::ranges::find(document.resources, source_.resource, &resource_entry_t::id);
+    const auto* asset = document.find_audio_asset(source_.asset);
+    if (is_busy() || !available_ || !stamp.is_current(document, selected_chart) || !chart ||
+        resource == document.resources.end() || !asset || resource->asset != source_.asset || base.empty())
         return std::unexpected(error_t<failure_code_t>{failure_code_t::conflict, "Save the project and select a current sound before slicing."});
     auto progress = std::make_shared<job_progress_t>();
     auto started = job_.request([&] {
-        return audio_slicer_request_t{.settings = action.settings, .source = base / asset->source_path,
+        return audio_slicer_request_t{.settings = draft_, .source = base / asset->source_path,
             .project_directory = base, .relative_directory = document.settings.audio_directory(),
-            .chart = action.chart, .allocate_bms_ids = chart->source_family == format_family_t::bms,
+            .chart = stamp.chart, .allocate_bms_ids = chart->source_family == format_family_t::bms,
             .progress = progress};
     }, stamp, prepare_audio_slices);
     if (started) progress_ = std::move(progress);
@@ -145,18 +150,40 @@ void runtime::audio_slicer_t::cancel() {
     if (!is_busy()) return;
     job_.cancel(async_job_cancel_policy_t::retain_completion);
 }
-void runtime::audio_slicer_t::populate(ui::audio_slicer_view_t& view,
-    const ui::audio_slicer_settings_t& settings, std::uint32_t rate, std::uint64_t frames, bool available) {
-    const auto geometry = std::pair{rate, frames};
-    if (settings != settings_ || geometry_ != geometry || available_ != available) {
-        refill_audio_slicer_view(cached_view_, settings, rate, frames, available);
-        settings_ = settings;
-        geometry_ = geometry;
-        available_ = available;
+void runtime::audio_slicer_t::rebuild_plan(const source_t& source) {
+    source_ = source;
+    plan_key_ = ui::audio_slicer_plan_key_t{++generation_};
+    cut_frames_.clear();
+    plan_valid_ = false;
+    if (!source.rate || !source.frames) {
+        plan_message_ = "Select an available sound to slice.";
+        return;
     }
-    view.cut_frames.assign(cached_view_.cut_frames.begin(), cached_view_.cut_frames.end());
-    view.message = cached_view_.message;
-    view.can_slice = cached_view_.can_slice;
+    const auto plan = build_audio_slicer_plan(draft_, source.rate, source.frames);
+    if (!plan) {
+        plan_message_ = plan.error();
+        return;
+    }
+    for (const auto& range : plan->ranges)
+        if (range.begin_frame) cut_frames_.push_back(range.begin_frame);
+    plan_message_ = std::to_string(plan->ranges.size()) + " slices";
+    plan_valid_ = true;
+}
+
+void runtime::audio_slicer_t::populate(ui::audio_slices_view_t& audio, bool available) {
+    const auto source = source_t::from(audio);
+    if (!plan_key_ || source != source_)
+        rebuild_plan(source);
+    available_ = available && plan_valid_ && source.resource && source.asset;
+
+    auto& view = audio.slicer;
+    view.cut_frames.assign(cut_frames_.begin(), cut_frames_.end());
+    view.message = plan_message_;
+    if (plan_valid_ && !available)
+        view.message += " · save the project and wait for file jobs to finish";
+    view.draft = draft_;
+    view.plan_key = plan_key_;
+    view.can_slice = available_;
 }
 auto runtime::audio_slicer_t::view() const -> ui::file_job_view_t {
     return {.active = is_busy(), .cancelling = job_.is_cancel_requested(), .completed = progress_ ? progress_->completed.load() : 0,

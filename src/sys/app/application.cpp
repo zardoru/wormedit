@@ -3915,13 +3915,18 @@ struct application_t::implementation_t {
     }
 
     // After scrub audio has decided whether it still holds playback for this frame. The song
-    // stays muted while the hold lasts, so a release seek lands before anything is heard; the
-    // next frame's scrub update unmutes it.
+    // stays muted while the hold lasts; the release seek unmutes it while the device is paused.
     void hold_scrolled_playhead() {
         const auto* chart = session.workspace.active_tab == wormedit::workspace_tab_t::compose
             ? selected_chart(session.history, session.workspace) : nullptr;
-        const auto outcome = wormedit::sys::hold_scrolled_playhead(
-            session.history, commands, chart, audio_runtime.scrub.holds_playback());
+        auto& preview = audio_runtime.preview_state;
+        // Stop, pause and seeks clear the hold, and a rebind drops the compiled timeline, so a
+        // stopped preview that still matches its chart ran out on its own.
+        const bool ran_out = !audio_runtime.preview_output.playing() && !preview.paused &&
+                             preview.compiled.has_value() &&
+                             preview.matches_selection(session.history.document, session.workspace);
+        const auto outcome = wormedit::sys::hold_scrolled_playhead(session.history, commands, chart,
+            {.scrub_holding = audio_runtime.scrub.holds_playback(), .preview_ran_out = ran_out});
         if (outcome && !outcome->accepted)
             platform.notification_sink.post(outcome->severity, outcome->source, outcome->message);
     }
@@ -3984,6 +3989,21 @@ struct application_t::implementation_t {
         const auto result = audio_runtime.preview_state.seek(
             frame, session.history.document, session.workspace, audio_runtime.audition_output,
             audio_runtime.preview_session, audio_runtime.preview_output);
+        return compose_action_outcome_t::from(result, audio_runtime.preview_state.feedback.severity,
+                                              wormedit::notification_source_t::audio, false,
+                                              audio_runtime.preview_state.feedback.accepted);
+    }
+
+    // Restarts a preview that stopped on its own; play/pause would start from the cursor instead.
+    auto on_transport_play_at_source_frame(std::uint64_t source_frame) -> compose_action_outcome_t {
+        if (audio_runtime.preview_output.playing() || audio_runtime.preview_state.paused)
+            return compose_action_outcome_t::blocked("Chart preview is already running.",
+                                                     wormedit::notification_source_t::audio);
+        const auto result = audio_runtime.preview_state.play_pause(
+            selected_chart(session.history, session.workspace), session.history.document,
+            audio_runtime.project_sources, audio_runtime.audition_output,
+            audio_runtime.preview_session, audio_runtime.preview_output, std::nullopt, false,
+            source_frame);
         return compose_action_outcome_t::from(result, audio_runtime.preview_state.feedback.severity,
                                               wormedit::notification_source_t::audio, false,
                                               audio_runtime.preview_state.feedback.accepted);
@@ -4124,6 +4144,13 @@ struct application_t::implementation_t {
         commands.services.transport_seek = [this](std::uint64_t frame) -> compose_action_outcome_t {
             commands.invalidate_playing_seek_records();
             return on_transport_seek(frame);
+        };
+        commands.services.transport_play_at_source_frame =
+            [this](std::uint64_t source_frame) -> compose_action_outcome_t {
+            return on_transport_play_at_source_frame(source_frame);
+        };
+        commands.services.transport_mute_at_next_restart = [this](std::optional<bool> muted) {
+            audio_runtime.preview_output.mute_at_next_restart(muted);
         };
         commands.services.transport_audio_milliseconds = [this]() {
             return on_transport_audio_milliseconds();

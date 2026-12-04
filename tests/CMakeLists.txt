@@ -415,6 +415,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
             ../src/sys/audio/audio_transport_frame.cpp
             sys/sdl_audition_output_tests.cpp
             sys/sdl_preview_output_tests.cpp
+            sys/sdl_preview_restart_mute_tests.cpp
             sys/audio_options_runtime_tests.cpp
             ../src/sys/audio/audio_options_runtime.cpp
             ../src/sys/audio/sdl_scrub_output.cpp

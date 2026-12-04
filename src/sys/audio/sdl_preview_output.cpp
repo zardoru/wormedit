@@ -285,10 +285,16 @@ auto sdl_preview_output_t::start(
                     sdl_error("could not reset and resume the chart-preview audio stream")};
     } else
         result.error.reset();
+    apply_restart_mute();
     publish_output_playhead();
     output_playhead_cleared_.store(!playing(), std::memory_order_release);
     stream_lock.unlock();
     return finish_start(std::move(result));
+}
+
+void sdl_preview_output_t::apply_restart_mute() noexcept {
+    if (const auto requested = restart_mute_.exchange(-1, std::memory_order_acq_rel); requested >= 0)
+        muted_.store(requested == 1, std::memory_order_release);
 }
 
 auto sdl_preview_output_t::seek(std::uint64_t sample_frame) -> sdl_preview_start_result_t {
@@ -340,6 +346,7 @@ auto sdl_preview_output_t::seek(std::uint64_t sample_frame) -> sdl_preview_start
                 error_t{failure_code_t::device_failed,
                         sdl_error("could not reset and resume the chart-preview audio stream")};
     }
+    apply_restart_mute();
     publish_output_playhead();
     output_playhead_cleared_.store(!playing(), std::memory_order_release);
     stream_lock.unlock();

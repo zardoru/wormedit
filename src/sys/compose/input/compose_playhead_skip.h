@@ -52,15 +52,24 @@ enum class playhead_skip_unit_t { snap, beat, measure, page, rows };
 // A scroll gesture ends once no scroll has arrived for this long and scrub audio is not holding.
 inline constexpr auto playhead_hold_idle_window = std::chrono::milliseconds{100};
 
+struct playhead_hold_input_t {
+    // Scrub audio still holds playback: the gesture moves, rests, or waits to resume.
+    bool scrub_holding{};
+    // The muted preview reached its end by itself, not through Stop, a failure or a rebind.
+    bool preview_ran_out{};
+};
+
 // Scrolling a playing chart holds the record like a hand on a turntable. Call once per frame
 // after the audio clock is read. While the gesture lasts (`scrub_holding`, or a scroll within
 // playhead_hold_idle_window) the playhead is the scrolled row, not the muted audio clock that
-// runs on between seeks. When it ends, one seek resumes playback from the held row and the hold
-// clears; the outcome of that seek is returned, keeping a transport rejection. Leaving the chart,
+// runs on between seeks. When it ends, one seek resumes playback from the held row, unmuted
+// inside the seek, and the hold clears. A preview that ran out under the hold starts again at the
+// held row: muted while the gesture lasts, audible once it has ended. The outcome of a seek or
+// start is returned, keeping a transport rejection, which also ends the hold. Leaving the chart,
 // stopping, or any other seek drops the hold.
 [[nodiscard]] auto hold_scrolled_playhead(const document_history_t& history,
-    application_command_state_t& application, const chart_document_t* chart, bool scrub_holding)
-    -> std::optional<compose_action_outcome_t>;
+    application_command_state_t& application, const chart_document_t* chart,
+    const playhead_hold_input_t& input) -> std::optional<compose_action_outcome_t>;
 
 [[nodiscard]] auto is_preview_playing(const application_command_state_t& application) -> bool;
 

@@ -295,6 +295,9 @@ struct held_scroll_fixture_t {
     std::vector<std::uint64_t> seeks;
     bool playing = true;
     bool seek_accepted = true;
+    std::vector<std::uint64_t> restarts;
+    // Every mute request, in order; empty entries withdraw the one before.
+    std::vector<std::optional<bool>> mute_requests;
     editor_interaction_state_t state;
 
     held_scroll_fixture_t() {
@@ -307,14 +310,24 @@ struct held_scroll_fixture_t {
                 seek_accepted ? notification_severity_t::hint : notification_severity_t::warning,
                 notification_source_t::audio, false, seek_accepted);
         };
+        application.services.transport_play_at_source_frame = [this](std::uint64_t frame) {
+            restarts.push_back(frame);
+            playing = true;
+            return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
+                                                  notification_source_t::audio);
+        };
+        application.services.transport_mute_at_next_restart = [this](std::optional<bool> muted) {
+            mute_requests.push_back(muted);
+        };
         state.chart = chart.id;
         // One pixel per row.
         state.pixels_per_standard_measure = 960.0;
         state.viewport_height_pixels = 600.0;
     }
-    [[nodiscard]] auto hold(bool scrub_holding = false) -> std::optional<compose_action_outcome_t> {
+    [[nodiscard]] auto hold(bool scrub_holding = false, bool ran_out = false)
+        -> std::optional<compose_action_outcome_t> {
         return hold_scrolled_playhead(history, application, &history.document.charts.front(),
-                                      scrub_holding);
+                                      {.scrub_holding = scrub_holding, .preview_ran_out = ran_out});
     }
     void scroll(double pixels) {
         REQUIRE(scroll_playing_playhead(history, application, history.document.charts.front(),
@@ -381,7 +394,8 @@ TEST_CASE("a held playing scroll resumes playback from the held row once the ges
     const auto resumed = fixture.hold(false);
     CHECK((resumed && resumed->accepted));
     CHECK(fixture.seeks == std::vector<std::uint64_t>{frame_of(128)});
-    CHECK_FALSE(fixture.application.project.transport.last_playhead_scroll);
+    // The seek itself unmutes, and the request is withdrawn afterwards.
+    CHECK(fixture.mute_requests == std::vector<std::optional<bool>>{false, std::nullopt});
     fixture.clock_reads(140.0);
     CHECK_FALSE(fixture.hold());
     CHECK(fixture.playhead() == 140.0);
@@ -414,7 +428,8 @@ TEST_CASE("stopping playback or leaving the chart drops a held scroll without se
     fixture.playing = true;
     fixture.scroll(32.0);
     fixture.seeks.clear();
-    CHECK_FALSE(hold_scrolled_playhead(fixture.history, fixture.application, nullptr, true));
+    CHECK_FALSE(hold_scrolled_playhead(fixture.history, fixture.application, nullptr,
+                                       {.scrub_holding = true}));
     CHECK_FALSE(fixture.application.project.transport.last_playhead_scroll);
     CHECK(fixture.seeks.empty());
 }
@@ -441,5 +456,35 @@ TEST_CASE("a rejected scroll seek starts no hold", "[sys][playhead-skip][scroll-
                                         fixture.history.document.charts.front(), fixture.state,
                                         32.0).accepted);
     CHECK(fixture.playhead() == 96.0);
+    CHECK_FALSE(fixture.application.project.transport.last_playhead_scroll);
+}
+
+TEST_CASE("a preview that runs out under a live hold restarts silently at the held row",
+          "[sys][playhead-skip][scroll-hold]") {
+    held_scroll_fixture_t fixture;
+    fixture.clock_reads(96.0);
+    fixture.scroll(32.0);
+    fixture.seeks.clear();
+    fixture.playing = false;
+    const auto restarted = fixture.hold(true, true);
+    CHECK((restarted && restarted->accepted));
+    CHECK(fixture.restarts == std::vector<std::uint64_t>{frame_of(128)});
+    CHECK(fixture.mute_requests == std::vector<std::optional<bool>>{true, std::nullopt});
+    // The gesture still holds the row.
+    CHECK(fixture.application.project.transport.last_playhead_scroll);
+    CHECK(fixture.playhead() == 128.0);
+}
+
+TEST_CASE("a preview that ran out before the gesture ended plays on from the held row",
+          "[sys][playhead-skip][scroll-hold]") {
+    held_scroll_fixture_t fixture;
+    fixture.clock_reads(96.0);
+    fixture.scroll(32.0);
+    fixture.now += std::chrono::milliseconds{400};
+    fixture.playing = false;
+    const auto restarted = fixture.hold(false, true);
+    CHECK((restarted && restarted->accepted));
+    CHECK(fixture.restarts == std::vector<std::uint64_t>{frame_of(128)});
+    CHECK(fixture.mute_requests == std::vector<std::optional<bool>>{false, std::nullopt});
     CHECK_FALSE(fixture.application.project.transport.last_playhead_scroll);
 }

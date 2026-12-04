@@ -9,6 +9,7 @@
 #include "core/text_util.h"
 #include "sys/resources/catalog_view.h"
 #include "sys/app/application.h"
+#include "sys/app/project_file_job.h"
 #include "sys/app/application_editor_views.h"
 #include "sys/app/application_edit_inputs.h"
 #include "sys/preferences/external_player_runtime.h"
@@ -1712,7 +1713,8 @@ struct application_t::implementation_t {
     } session{platform.notification_sink};
 
     struct background_jobs_t {
-        enum class file_job_scope_t { resource_operations, project_save, compose_dispatch };
+        enum class file_job_scope_t { resource_operations, project_save };
+        using file_job_t = project_file_job_t<background_jobs_t>;
 
         notification_sink_t& notifications;
         task_scheduler_t resource_copy_scheduler{1, 4, background_scheduler_options()};
@@ -1720,24 +1722,30 @@ struct application_t::implementation_t {
         runtime::preview_audio_export_t preview_audio_runtime{resource_copy_scheduler, notifications};
         runtime::chart_audio_export_t chart_audio_runtime{resource_copy_scheduler, notifications};
         runtime::audio_slicer_t audio_slicer_runtime{resource_copy_scheduler, notifications};
-        [[nodiscard]] auto is_resource_worker_busy() const -> bool {
-            return resource_copy_runtime.is_busy() || preview_audio_runtime.is_busy() ||
-                chart_audio_runtime.is_busy() || audio_slicer_runtime.is_busy();
-        }
         runtime::metadata_asset_t metadata_asset_runtime{notifications};
         runtime::output_group_export_t export_runtime{notifications};
         task_scheduler_t project_open_scheduler{1, 1, background_scheduler_options()};
         project_open_runtime_t project_open_runtime{project_open_scheduler};
+        [[nodiscard]] auto active_file_job() const -> file_job_t {
+            using slot_t = file_job_t::slot_t;
+            auto exporting = file_job_t::from<&background_jobs_t::audio_slicer_runtime,
+                &background_jobs_t::chart_audio_runtime, &background_jobs_t::preview_audio_runtime,
+                &background_jobs_t::export_runtime>(*this, slot_t::exporting);
+            if (exporting.progress.active) return exporting;
+            if (resource_copy_runtime.is_project_save_busy())
+                return {.progress = {.active = true, .label = "Saving project…"},
+                        .slot = slot_t::saving};
+            if (resource_copy_runtime.is_busy() || metadata_asset_runtime.import_pending())
+                return {.progress = {.active = true}};
+            return file_job_t::from<&background_jobs_t::project_open_runtime>(*this, slot_t::opening);
+        }
+
         [[nodiscard]] auto is_file_job_busy(
             file_job_scope_t scope = file_job_scope_t::resource_operations) const -> bool {
-            // Compose owns its resource-copy/export guards; every other file job is external to it.
-            if (scope == file_job_scope_t::compose_dispatch)
-                return metadata_asset_runtime.import_pending() || preview_audio_runtime.is_busy() ||
-                       chart_audio_runtime.is_busy() || audio_slicer_runtime.is_busy();
-            const bool busy = is_resource_worker_busy() || export_runtime.is_busy() ||
-                              metadata_asset_runtime.import_pending();
-            // Save must not publish old-session paths while opening; replacements cancel that open.
-            return busy || (scope == file_job_scope_t::project_save && project_open_runtime.is_busy());
+            const auto active = active_file_job();
+            // Session replacement may supersede an open. Save must wait for it.
+            return active.progress.active &&
+                (active.slot != file_job_t::slot_t::opening || scope == file_job_scope_t::project_save);
         }
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
         visual::image_cache_t player_image_cache{};
@@ -2797,7 +2805,7 @@ struct application_t::implementation_t {
             // The timing producer publishes feedback and consumes this action.
         } else if (wormedit::sys::dispatch_compose_workspace_action(
                        wormedit::ui::compose_window_of(action), compose_actions(), compose_viewport_height_pixels,
-                       jobs.is_file_job_busy(background_jobs_t::file_job_scope_t::compose_dispatch))) {
+                       jobs.is_file_job_busy())) {
             // The Compose producer publishes feedback and consumes this action.
         }
     }
@@ -4461,16 +4469,7 @@ struct application_t::implementation_t {
 
     void complete_frame_view(frontend_workspace_view_t& flattened,
                              const composed_frame_inputs_t& frame) {
-        flattened.view.file_jobs.opening = jobs.project_open_runtime.view();
-        flattened.view.file_jobs.saving = {.active = jobs.resource_copy_runtime.is_project_save_busy(),
-                                           .label = "Saving project…"};
-        const auto preview_audio = jobs.preview_audio_runtime.view();
-        flattened.view.file_jobs.exporting = preview_audio.active ? preview_audio : jobs.export_runtime.view();
-        const auto chart_audio = jobs.chart_audio_runtime.view();
-        if (chart_audio.active) flattened.view.file_jobs.exporting = chart_audio;
         flattened.view.compose.chart_audio_codecs = jobs.chart_audio_runtime.codecs();
-        const auto slicer = jobs.audio_slicer_runtime.view();
-        if (slicer.active) flattened.view.file_jobs.exporting = slicer;
         auto& audio = flattened.view.audio_slices;
         jobs.audio_slicer_runtime.populate(audio.slicer, worm_ui_frontend_audio_slicer_settings(),
             audio.sample_rate, audio.total_frames, can_slice_audio(audio.has_chart));
@@ -4637,7 +4636,8 @@ struct application_t::implementation_t {
     }
 
     void dispatch_frame_action(double viewport_delta_seconds, frontend_workspace_view_t& flattened,
-                               wormedit::ui::workspace_action_t& action) {
+                               wormedit::ui::workspace_action_t& action,
+                               const background_jobs_t::file_job_t& active_file_job) {
         {
 
             wormedit::sys::frame_phase_scope_t actions(
@@ -4647,13 +4647,7 @@ struct application_t::implementation_t {
             selected_waveform_sample_rate = selected_waveform_rate();
 #endif
 
-            if (action.file_jobs.cancel_open) jobs.project_open_runtime.cancel();
-            if (action.file_jobs.cancel_export) {
-                if (jobs.audio_slicer_runtime.is_busy()) jobs.audio_slicer_runtime.cancel();
-                else if (jobs.preview_audio_runtime.is_busy()) jobs.preview_audio_runtime.cancel();
-                else if (jobs.chart_audio_runtime.is_busy()) jobs.chart_audio_runtime.cancel();
-                else jobs.export_runtime.cancel();
-            }
+            active_file_job.cancel(jobs, action.file_jobs);
             if (action.file_jobs.cancel_preview) views.project_chart_runtime.request_cancel_preview();
             if (jobs.project_open_runtime.is_busy()) return;
             if (dispatch_close_confirmation(
@@ -4679,6 +4673,8 @@ struct application_t::implementation_t {
 #endif
         const auto project_directory = session.project_identity.asset_base.generic_string();
         worm_ui_frontend_set_project_directory(project_directory.c_str());
+        const auto active_file_job = jobs.active_file_job();
+        active_file_job.refill(flattened.view.file_jobs);
         auto action = worm_ui_frontend_compose(&flattened.view);
         refresh_sound_selection_context(action, commands);
         dispatch_menu_command(action);
@@ -4687,7 +4683,7 @@ struct application_t::implementation_t {
         views.pending_notification = action.notifications;
         wormedit::sys::frame_timing().restore(frame_nuklear_previous);
 
-        dispatch_frame_action(viewport_delta_seconds, flattened, action);
+        dispatch_frame_action(viewport_delta_seconds, flattened, action, active_file_job);
     }
 
     void compose_bound_frame(const composed_frame_inputs_t& frame) {

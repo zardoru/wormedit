@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <iterator>
 #include <variant>
 
@@ -200,20 +201,13 @@ auto skip_playing_playhead(const document_history_t& history,
     return outcome;
 }
 
-auto scroll_playing_playhead(const document_history_t& history,
-    application_command_state_t& application, const chart_document_t& chart,
-    const editor_interaction_state_t& state, double delta_pixels) -> compose_action_outcome_t {
-    auto playhead = application.project.transport.preview_playhead_absolute_row;
-    // Continue a gesture from its last target while a seek is still reaching the audio clock.
-    const auto& scrolled = application.project.transport.last_playhead_scroll;
-    if (scrolled && scrolled->chart == chart.id &&
-        application.bookmarks.now() - scrolled->at <= playing_seek_repeat_window)
-        playhead = scrolled->row;
-    if (!playhead || !std::isfinite(*playhead) || !std::isfinite(delta_pixels) ||
-        !std::isfinite(state.pixels_per_standard_measure) ||
-        state.pixels_per_standard_measure <= 0.0 || chart.divisions_per_standard_measure == 0)
-        return compose_action_outcome_t::blocked("The playhead scroll position is unavailable.",
-                                                 notification_source_t::input);
+namespace {
+
+// Runs `use` with the chart's indices (measures present) and timing; an unindexed timing falls
+// back to a bounded clock built for this call.
+auto with_playing_timing(const document_history_t& history, const chart_document_t& chart,
+    const std::function<compose_action_outcome_t(const chart_indices_t&, const timing_index_t&)>& use)
+    -> compose_action_outcome_t {
     const auto* indices = history.indices(chart.id);
     if (!indices || !indices->measures || indices->measures->total_rows == 0)
         return compose_action_outcome_t::blocked("The playhead could not be moved.",
@@ -225,35 +219,85 @@ auto scroll_playing_playhead(const document_history_t& history,
     if (!timing)
         return compose_action_outcome_t::blocked("The playhead has no playable timing position.",
                                                  notification_source_t::input);
-    const auto axis = editor_axis_projection_t::from(state, chart.divisions_per_standard_measure);
-    auto target = std::clamp(axis.row_at_y(axis.y_for_row(*playhead) + delta_pixels),
-        0.0L, static_cast<long double>(indices->measures->total_rows - 1));
-    // A kept row inside the cut in time would collapse onto the seam: hop past it.
-    if (const auto unusable = cut_unusable(timing, state.cut_axis.get())) {
-        const auto forward = delta_pixels > 0.0;
-        for (int guard = 0; guard < 8 && unusable(static_cast<std::uint64_t>(std::floor(target))); ++guard)
-            target = std::clamp(forward ? std::floor(target) + 1.0L : std::floor(target) - 1.0L,
-                                0.0L, static_cast<long double>(indices->measures->total_rows - 1));
-    }
+    return use(*indices, *timing);
+}
+
+// Seeks the playing preview to a fractional row, keeping the fraction in the audio frame.
+auto seek_playing_row(const document_history_t& history, application_command_state_t& application,
+    const chart_document_t& chart, const chart_indices_t& indices, const timing_index_t& timing,
+    long double target) -> compose_action_outcome_t {
+    const auto& measures = *indices.measures;
     const auto row = static_cast<std::uint64_t>(std::floor(target));
-    const auto position = indices->measures->position_at(row);
+    const auto position = measures.position_at(row);
     if (!position)
         return compose_action_outcome_t::blocked("The playhead could not be moved.",
                                                  notification_source_t::input);
-    const auto frame = preview_cursor_frame(chart, *timing, *position,
-        static_cast<double>(target - row), &indices->measures);
+    const auto frame = preview_cursor_frame(chart, timing, *position,
+        static_cast<double>(target - row), &indices.measures);
     if (const auto* error = std::get_if<std::string>(&frame))
         return compose_action_outcome_t::blocked(*error, notification_source_t::input);
     auto outcome = seek_compose_navigation_position(history, chart, application,
-        {.position = *position, .preview_frame = std::get<std::uint64_t>(frame)},
-        &*indices->measures);
-    if (outcome.accepted) {
+        {.position = *position, .preview_frame = std::get<std::uint64_t>(frame)}, &measures);
+    if (outcome.accepted)
         application.project.transport.preview_playhead_absolute_row = static_cast<double>(target);
-        // After the seek, which clears the seek records.
-        application.project.transport.last_playhead_scroll = {chart.id, static_cast<double>(target),
-                                                             application.bookmarks.now()};
-    }
     return outcome;
+}
+
+} // namespace
+
+auto scroll_playing_playhead(const document_history_t& history,
+    application_command_state_t& application, const chart_document_t& chart,
+    const editor_interaction_state_t& state, double delta_pixels) -> compose_action_outcome_t {
+    auto playhead = application.project.transport.preview_playhead_absolute_row;
+    // A held gesture continues from its row; the muted audio clock runs on between seeks.
+    const auto& held = application.project.transport.last_playhead_scroll;
+    if (held && held->chart == chart.id) playhead = held->row;
+    if (!playhead || !std::isfinite(*playhead) || !std::isfinite(delta_pixels) ||
+        !std::isfinite(state.pixels_per_standard_measure) ||
+        state.pixels_per_standard_measure <= 0.0 || chart.divisions_per_standard_measure == 0)
+        return compose_action_outcome_t::blocked("The playhead scroll position is unavailable.",
+                                                 notification_source_t::input);
+    return with_playing_timing(history, chart,
+        [&](const chart_indices_t& indices, const timing_index_t& timing) {
+            const auto& measures = *indices.measures;
+            const auto axis = editor_axis_projection_t::from(state, chart.divisions_per_standard_measure);
+            const auto last = static_cast<long double>(measures.total_rows - 1);
+            auto target = std::clamp(axis.row_at_y(axis.y_for_row(*playhead) + delta_pixels), 0.0L, last);
+            // A kept row inside the cut in time would collapse onto the seam: hop past it.
+            if (const auto unusable = cut_unusable(&timing, state.cut_axis.get())) {
+                const auto forward = delta_pixels > 0.0;
+                for (int guard = 0; guard < 8 && unusable(static_cast<std::uint64_t>(std::floor(target))); ++guard)
+                    target = std::clamp(forward ? std::floor(target) + 1.0L : std::floor(target) - 1.0L,
+                                        0.0L, last);
+            }
+            auto outcome = seek_playing_row(history, application, chart, indices, timing, target);
+            // After the seek, which clears the seek records.
+            if (outcome.accepted)
+                application.project.transport.last_playhead_scroll = {
+                    chart.id, static_cast<double>(target), application.bookmarks.now()};
+            return outcome;
+        });
+}
+
+auto hold_scrolled_playhead(const document_history_t& history,
+    application_command_state_t& application, const chart_document_t* chart, bool scrub_holding)
+    -> std::optional<compose_action_outcome_t> {
+    auto& transport = application.project.transport;
+    if (!transport.last_playhead_scroll) return std::nullopt;
+    const auto held = *transport.last_playhead_scroll;
+    if (!chart || held.chart != chart->id || !is_preview_playing(application)) {
+        transport.last_playhead_scroll.reset();
+        return std::nullopt;
+    }
+    if (scrub_holding || application.bookmarks.now() - held.at <= playhead_hold_idle_window) {
+        transport.preview_playhead_absolute_row = held.row;
+        return std::nullopt;
+    }
+    transport.last_playhead_scroll.reset();
+    return with_playing_timing(history, *chart,
+        [&](const chart_indices_t& indices, const timing_index_t& timing) {
+            return seek_playing_row(history, application, *chart, indices, timing, held.row);
+        });
 }
 
 } // namespace wormedit::sys

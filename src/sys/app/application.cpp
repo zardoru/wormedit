@@ -49,6 +49,7 @@
 #include "sys/project/workspace_frame_view.h"
 #include "sys/audio/transport_player_actions.h"
 #include "sys/compose/input/compose_minimap_navigation.h"
+#include "sys/compose/input/compose_playhead_skip.h"
 #include "sys/timing/timing_view.h"
 #include "sys/timing/timing_edit_runtime.h"
 #include "sys/compose/actions/compose_sound_actions.h"
@@ -3911,6 +3912,16 @@ struct application_t::implementation_t {
             .segments = audio_runtime.scrub_segments,
         });
     }
+
+    // After scrub audio has decided whether it still holds playback for this frame.
+    void hold_scrolled_playhead() {
+        const auto* chart = session.workspace.active_tab == wormedit::workspace_tab_t::compose
+            ? selected_chart(session.history, session.workspace) : nullptr;
+        const auto outcome = wormedit::sys::hold_scrolled_playhead(
+            session.history, commands, chart, audio_runtime.scrub.holds_playback());
+        if (outcome && !outcome->accepted)
+            platform.notification_sink.post(outcome->severity, outcome->source, outcome->message);
+    }
 #endif
 
     auto on_transport_play_pause() -> std::string {
@@ -4333,6 +4344,7 @@ struct application_t::implementation_t {
             audio_runtime.preview_output, commands.project.transport.preview_playhead_absolute_row,
             platform.notification_sink, expected_presentation_ns);
         service_scrub_audio();
+        hold_scrolled_playhead();
         wormedit::sys::frame_timing().restore(wormedit::sys::frame_phase_t::count);
         audio_runtime.waveform_runtime.service(
             session.history.document, session.workspace, views.project.compose_scene_cache,

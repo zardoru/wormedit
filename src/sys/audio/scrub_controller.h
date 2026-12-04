@@ -41,9 +41,13 @@ class scrub_controller_t {
     [[nodiscard]] auto active() const noexcept -> bool {
         return tracker_.phase() != scrub_phase_t::idle;
     }
+    // Scrub has interrupted playback: a gesture is live or still waiting before playback resumes.
+    [[nodiscard]] auto holds_playback() const noexcept -> bool {
+        return active() || tracker_.is_resume_pending();
+    }
     // A gesture, its fade-out or the wait before playback resumes still needs frames to finish.
     [[nodiscard]] auto busy() const noexcept -> bool {
-        return active() || tracker_.is_resume_pending() || scrub_.active();
+        return holds_playback() || scrub_.active();
     }
 
   private:

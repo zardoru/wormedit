@@ -5,6 +5,7 @@
 
 #include <wormedit/core/export_cut_axis.h>
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 
@@ -42,10 +43,23 @@ enum class playhead_skip_unit_t { snap, beat, measure, page, rows };
     -> compose_action_outcome_t;
 
 // Continuous viewport motion uses displayed pixels, retaining fractional rows through
-// the audio-frame conversion instead of taking one beat step per input frame.
+// the audio-frame conversion instead of taking one beat step per input frame. The scroll holds
+// the record (see hold_scrolled_playhead): each step continues from the held row.
 [[nodiscard]] auto scroll_playing_playhead(const document_history_t& history,
     application_command_state_t& application, const chart_document_t& chart,
     const editor_interaction_state_t& state, double delta_pixels) -> compose_action_outcome_t;
+
+// A scroll gesture ends once no scroll has arrived for this long and scrub audio is not holding.
+inline constexpr auto playhead_hold_idle_window = std::chrono::milliseconds{100};
+
+// Scrolling a playing chart holds the record like a hand on a turntable. Call once per frame
+// after the audio clock is read. While the gesture lasts (`scrub_holding`, or a scroll within
+// playhead_hold_idle_window) the playhead is the scrolled row, not the muted audio clock that
+// runs on between seeks. When it ends, one seek resumes playback from the held row and the hold
+// clears; the outcome of that seek is returned. Leaving the chart or stopping drops the hold.
+[[nodiscard]] auto hold_scrolled_playhead(const document_history_t& history,
+    application_command_state_t& application, const chart_document_t* chart, bool scrub_holding)
+    -> std::optional<compose_action_outcome_t>;
 
 [[nodiscard]] auto is_preview_playing(const application_command_state_t& application) -> bool;
 

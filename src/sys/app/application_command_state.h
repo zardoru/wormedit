@@ -176,8 +176,8 @@ struct application_command_state_t {
         std::chrono::steady_clock::time_point at;
     };
 
-    // Where the last pixel scroll moved the playing playhead. A seek takes a moment to reach the
-    // audio clock, so a scroll within the repeat window continues from here, not the lagging clock.
+    // Where pixel scrolling holds the playing playhead. While the gesture lasts this row, not the
+    // audio clock, is the playhead; hold_scrolled_playhead resumes playback here and clears it.
     struct playhead_scroll_record_t {
         wormedit::chart_id_t chart{};
         double row{};

@@ -37,8 +37,7 @@ void scrub_controller_t::update(const scrub_frame_input_t& input) {
     if (out.ended) scrub_.end();
     // The song stays silent from the first scrub until playback resumes; a stopped chart
     // preview has nothing to mute.
-    const auto interrupted = tracker_.phase() != scrub_phase_t::idle || tracker_.is_resume_pending();
-    preview_.set_muted(interrupted && input.playing);
+    preview_.set_muted(holds_playback() && input.playing);
     scrub_.service();
 }
 

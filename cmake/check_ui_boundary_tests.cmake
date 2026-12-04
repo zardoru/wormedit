@@ -37,4 +37,15 @@ check_boundary_case(frontend-relative src/ui/frontend/private.h
 check_boundary_case(frontend-vocabulary src/ui/frontend/private.h
     "#include <wormedit/core/vocabulary.h>\n#include <wormedit/core/position_types.h>\n#include <vector>\n"
     FALSE "")
-message(STATUS "Frontend boundary guard: private toolkit, domain import, relative escape and vocabulary cases pass")
+check_boundary_case(nuklear-document src/ui/nuklear/private.h
+    "#include <wormedit/core/document.h>\n" TRUE "Nuklear imported core model")
+check_boundary_case(nuklear-command src/ui/nuklear/private.h
+    "#include \"wormedit/core/command_journal.h\"\n" TRUE "Nuklear imported core model")
+check_boundary_case(nuklear-interaction src/ui/nuklear/private.h
+    "#include <wormedit/core/interaction_state.h>\n" TRUE "Nuklear imported core model")
+check_boundary_case(nuklear-relative-history src/ui/nuklear/private.h
+    "#include \"../../core/selection_history.h\"\n" TRUE "Nuklear imported core model")
+check_boundary_case(nuklear-vocabulary src/ui/nuklear/private.h
+    "#include <wormedit/core/vocabulary.h>\n#include <wormedit/core/rational.h>\n#include <vector>\n"
+    FALSE "")
+message(STATUS "Frontend boundary guard: private toolkit, domain import, relative escape and vocabulary cases pass; Nuklear model-header cases pass")

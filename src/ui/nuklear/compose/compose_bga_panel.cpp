@@ -14,7 +14,6 @@
 #include "ui/nuklear/render/theme.h"
 #include "ui/nuklear/chrome/tooltip.h"
 #include "ui/nuklear/render/vector_icons.h"
-#include "wormedit/core/document.h"
 #include "ui/nuklear/chrome/scroll_group.h"
 #include <SDL3/SDL.h>
 #include <algorithm>

@@ -689,8 +689,7 @@ struct in_flight_preview_fixture_t {
         if (worker.joinable()) worker.join();
         if (controller.joinable()) controller.join();
         return gated && materialized && completed_while_locked && control_result &&
-               !old_result.status.is_in_phase(::wormedit::audio::preview_session_pump_phase_t::ready) &&
-               old_result.status == wormedit::failure_code_t::not_started;
+               old_result.status == wormedit::failure_code_t::stale_generation;
     }
 
 };

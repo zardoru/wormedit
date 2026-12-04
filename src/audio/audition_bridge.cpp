@@ -1,22 +1,16 @@
 #include <wormedit/audio/audition_bridge.h>
 
+#include "frame_range.h"
+
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <vector>
 
 namespace wormedit::audio {
-namespace {
-
-auto is_valid_clip(const audition_clip_t& clip) -> bool {
-    return !clip.source.asset_identity.empty() && !clip.source.source_identity.empty() &&
-           clip.frame_count != 0 &&
-           clip.frame_count <=
-               std::numeric_limits<std::uint64_t>::max() - clip.source_start_frame &&
-           std::isfinite(clip.gain) && clip.gain >= 0.0F;
+auto audition_clip_t::is_valid() const -> bool {
+    return source.is_valid() && frame_count != 0 && std::isfinite(gain) && gain >= 0.0F &&
+           checked_frame_end(source_start_frame, frame_count).has_value();
 }
-
-} // namespace
 
 auto audition_transport_bridge_t::start_clips(std::span<const audition_clip_t> clips)
     -> audition_start_outcome_t {
@@ -26,7 +20,7 @@ auto audition_transport_bridge_t::start_clips(std::span<const audition_clip_t> c
     if (clips.size() > maximum_layers_) {
         return std::unexpected(failure_code_t::capacity_exceeded);
     }
-    if (!std::ranges::all_of(clips, is_valid_clip)) {
+    if (!std::ranges::all_of(clips, &audition_clip_t::is_valid)) {
         return std::unexpected(failure_code_t::invalid_data);
     }
 

@@ -130,9 +130,12 @@ void sdl_preview_output_t::refill_loop(std::stop_token stop) {
             (!refill_result_ || refill_result_->status.is_in_phase(
                 ::wormedit::audio::preview_session_pump_phase_t::ready))) {
             const auto& effect = result;
+            // A missing session ends refill. A superseded generation is
+            // silent, and decode failures can retry at the next playhead.
             if (effect.status == failure_code_t::not_started)
                 refill_enabled_ = false;
-            refill_result_ = std::move(result);
+            if (effect.status != failure_code_t::stale_generation)
+                refill_result_ = std::move(result);
         }
         refill_ready_.wait_for(lock, std::chrono::milliseconds(10), [&] {
             return stop.stop_requested() || generation != refill_generation_.load(std::memory_order_acquire) ||
@@ -406,11 +409,10 @@ auto sdl_preview_output_t::service_refill_result(
     bool rate_unavailable, std::uint64_t silenced_voices,
     std::uint64_t silenced_music_voices)
     -> std::optional<sdl_preview_service_result_t> {
-    if (pumped) {
-        const auto& effect = *pumped;
-        if (effect.status == failure_code_t::not_started)
-            pumped.reset();
-    }
+    if (pumped && (pumped->status == failure_code_t::not_started ||
+                   pumped->status == failure_code_t::stale_generation ||
+                   (pumped->decode && pumped->decode->status == failure_code_t::stale_generation)))
+        pumped.reset();
     if (!pumped) {
         if (rate_unavailable || silenced_voices || silenced_music_voices)
             return sdl_preview_service_result_t{
@@ -418,12 +420,6 @@ auto sdl_preview_output_t::service_refill_result(
                               .silenced_voices = silenced_voices,
                               .silenced_music_voices = silenced_music_voices}};
         return std::nullopt;
-    }
-    const auto& effect = *pumped;
-    if (effect.decode) {
-        const auto& decoded = *effect.decode;
-        if (decoded.status == failure_code_t::stale_generation)
-            return std::nullopt;
     }
     sdl_preview_service_result_t result{
         .pump = std::move(pumped),

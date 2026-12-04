@@ -18,8 +18,7 @@ struct metronome_settings_t {
     auto operator==(const metronome_settings_t&) const -> bool = default;
 };
 
-class metronome_t {
-  public:
+struct metronome_t {
     [[nodiscard]] auto bindings() const -> std::span<const audio::preview_metronome_source_binding_t> {
         return source_bindings_;
     }

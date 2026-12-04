@@ -25,6 +25,9 @@ struct audio_source_identity_t {
     std::string asset_identity;
     std::string source_identity;
 
+    [[nodiscard]] auto is_valid() const noexcept -> bool {
+        return !asset_identity.empty() && !source_identity.empty();
+    }
     auto operator==(const audio_source_identity_t&) const -> bool = default;
 };
 
@@ -82,7 +85,7 @@ class decoded_block_cache_t {
     [[nodiscard]] auto with_locked_block(const audio_source_identity_t& source,
                                         std::uint64_t block_index, callable_t&& operation) -> bool {
         std::scoped_lock lock(mutex_);
-        if (source.asset_identity.empty() || source.source_identity.empty()) {
+        if (!source.is_valid()) {
             ++stats_.misses;
             return false;
         }

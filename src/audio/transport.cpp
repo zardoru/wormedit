@@ -1,5 +1,7 @@
 #include <wormedit/audio/transport.h>
 
+#include "frame_range.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -8,24 +10,13 @@
 namespace wormedit::audio {
 namespace {
 
-auto is_valid_source(const audio_source_identity_t& source) -> bool {
-    return !source.asset_identity.empty() && !source.source_identity.empty();
-}
-
-auto checked_end(std::uint64_t start, std::uint64_t count) -> std::optional<std::uint64_t> {
-    if (count > std::numeric_limits<std::uint64_t>::max() - start) {
-        return std::nullopt;
-    }
-    return start + count;
-}
-
 auto is_valid_voice(const transport_voice_t& voice) -> bool {
     return voice.id != 0 &&
            static_cast<std::size_t>(voice.kind) < static_cast<std::size_t>(voice_kind_t::count) &&
-           is_valid_source(voice.source) && voice.frame_count != 0 && std::isfinite(voice.gain) &&
+           voice.source.is_valid() && voice.frame_count != 0 && std::isfinite(voice.gain) &&
            voice.gain >= 0.0F &&
-           checked_end(voice.timeline_start_frame, voice.frame_count).has_value() &&
-           checked_end(voice.source_start_frame, voice.frame_count).has_value();
+           checked_frame_end(voice.timeline_start_frame, voice.frame_count).has_value() &&
+           checked_frame_end(voice.source_start_frame, voice.frame_count).has_value();
 }
 
 struct transport_mix_context_t {

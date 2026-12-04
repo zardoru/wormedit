@@ -101,6 +101,16 @@ These existing services retain explicit scheduler orchestration and domain polic
 - Resident loading (`resident_sample_loader_t`) owns progress, priorities and
   budget retries; it cancels old work before attempting replacement submission.
 
+The device refill workers service live playback clocks. Chart preview and
+one-shot audition share bounded block planning and stop at the first failed block
+in a plan. Preview orders each source's blocks by frame, admits plans against
+cache capacity, and retries transient decode failures on later refills. Audition
+preserves clip order for failure reporting, checks resident PCM first, and
+ends refill on failure or completion. A generation replaced during decode
+reports stale in both sessions and is filtered at the device boundary. Scrub
+plans for needle direction and speed, decodes one missing block at a time, and
+skips failed keys until the next scrub.
+
 Selected project/chart opening uses `project_open_runtime_t` over `async_job_t`.
 The request owns its path, encoding choice and advisory atomic byte counters.
 Cancellation retains busy state until terminal collection; the runtime also rejects

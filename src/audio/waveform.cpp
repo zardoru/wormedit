@@ -89,10 +89,6 @@ auto waveform_worker_count(std::size_t bin_count, const waveform_analysis_option
     return std::min({bin_count, options.maximum_parallel_workers, maximum_waveform_workers});
 }
 
-auto is_valid_source(const audio_source_identity_t& source) -> bool {
-    return !source.asset_identity.empty() && !source.source_identity.empty();
-}
-
 auto expected_bin_count(std::uint64_t total_frames, std::uint32_t frames_per_bin)
     -> std::optional<std::uint64_t> {
     if (total_frames == 0 || frames_per_bin == 0) {
@@ -170,7 +166,7 @@ auto waveform_frames(const waveform_t& waveform) -> std::uint64_t {
 }
 
 auto is_valid_waveform_geometry(const waveform_t& waveform) -> bool {
-    if (!is_valid_source(waveform.key.source) || waveform.key.frames_per_bin == 0 ||
+    if (!waveform.key.source.is_valid() || waveform.key.frames_per_bin == 0 ||
         waveform.sample_rate != output_sample_rate || waveform_frames(waveform) == 0 ||
         waveform.bins.empty()) {
         return false;
@@ -194,7 +190,7 @@ auto is_valid_waveform_geometry(const waveform_t& waveform) -> bool {
 }
 
 auto is_valid_waveform(const waveform_t& waveform, std::size_t maximum_bins) -> bool {
-    if (!is_valid_source(waveform.key.source) || waveform.key.frames_per_bin == 0 ||
+    if (!waveform.key.source.is_valid() || waveform.key.frames_per_bin == 0 ||
         waveform.sample_rate != output_sample_rate || waveform.bins.empty() ||
         waveform.bins.size() > maximum_bins) {
         return false;
@@ -408,7 +404,7 @@ auto waveform_cache_t::find_entry(const waveform_key_t& key) -> entry_iterator_t
 
 auto waveform_cache_t::find(const waveform_key_t& key) -> std::optional<waveform_t> {
     std::scoped_lock lock(mutex_);
-    if (!is_valid_source(key.source) || key.frames_per_bin == 0) {
+    if (!key.source.is_valid() || key.frames_per_bin == 0) {
         ++stats_.misses;
         return std::nullopt;
     }
@@ -496,7 +492,7 @@ auto waveform_analysis_t::from(decoder_t& decoder, decoded_block_cache_t& block_
                       std::stop_token stop) -> waveform_analysis_outcome_t {
     const waveform_key_t key{.source = std::move(source), .frames_per_bin = frames_per_bin,
                              .begin_frame = options.begin_frame, .end_frame = options.end_frame};
-    if (!is_valid_source(key.source) || frames_per_bin == 0) {
+    if (!key.source.is_valid() || frames_per_bin == 0) {
         return std::unexpected(waveform_analysis_error_t{.code = wormedit::failure_code_t::invalid_request});
     }
     if (stop.stop_requested()) {

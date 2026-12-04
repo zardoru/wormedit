@@ -196,10 +196,6 @@ auto pump_error_for_schedule(operation_state_t<std::monostate> status)
     return failure_code_t::transport_failed;
 }
 
-auto is_valid_source(const audio_source_identity_t& source) -> bool {
-    return !source.asset_identity.empty() && !source.source_identity.empty();
-}
-
 auto resumed_binding_for(const preview_audio_event_t& event,
                          const preview_object_source_binding_t& original, std::uint64_t seek_frame)
     -> std::optional<preview_object_source_binding_t> {
@@ -245,7 +241,7 @@ void prepare_resumes(std::span<const preview_audio_event_t> events, std::uint64_
 }
 
 auto is_valid_voice_source(const preview_voice_source_t& source) -> bool {
-    return is_valid_source(source.source) && source.frame_count != 0 &&
+    return source.source.is_valid() && source.frame_count != 0 &&
            source.frame_count <=
                std::numeric_limits<std::uint64_t>::max() - source.source_start_frame &&
            std::isfinite(source.gain) && source.gain >= 0.0F;

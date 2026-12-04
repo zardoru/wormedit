@@ -1,8 +1,8 @@
 #include <wormedit/audio/preview_session.h>
 
+#include "frame_range.h"
 #include "session_preparation.h"
 
-#include <limits>
 #include <ranges>
 
 namespace wormedit::audio {
@@ -17,13 +17,6 @@ class loop_restart_scope_t {
   private:
     std::atomic<std::uint64_t>& slot_;
 };
-
-auto checked_window_end(std::uint64_t timeline_frame, std::size_t lookahead_frames)
-    -> std::optional<std::uint64_t> {
-    if (lookahead_frames > std::numeric_limits<std::uint64_t>::max() - timeline_frame)
-        return std::nullopt;
-    return timeline_frame + lookahead_frames;
-}
 
 auto is_materialize_succeeded(operation_state_t<std::monostate> status) -> bool {
     return status == std::monostate{} ||
@@ -92,7 +85,7 @@ auto preview_session_t::prime_started(preview_bridge_start_outcome_t started,
                                       std::optional<std::uint64_t> minimum_end_frame,
                                       bool loop_restart) -> preview_session_start_outcome_t {
     preview_session_start_detail_t detail{.bridge = started};
-    const auto window_end = checked_window_end(timeline_frame, options.lookahead_frames);
+    const auto window_end = checked_frame_end(timeline_frame, options.lookahead_frames);
     if (!window_end.has_value()) {
         stop_failed_start();
         return std::unexpected(preview_session_start_error_t{
@@ -145,7 +138,7 @@ auto preview_session_t::materialize_pump(preview_pump_options_t& options)
         }
         if (prime_pending_)
             options = prime_options_;
-        window_end = checked_window_end(timeline_frame_, options.lookahead_frames);
+        window_end = checked_frame_end(timeline_frame_, options.lookahead_frames);
         if (!window_end) {
             work.effect.status = failure_code_t::invalid_request;
             return work;
@@ -178,7 +171,7 @@ auto preview_session_t::pump_session(preview_pump_options_t options)
     {
         const std::scoped_lock lock(mutex_);
         if (token_ != token)
-            return preview_session_pump_effect_t{};
+            return preview_session_pump_effect_t{.status = failure_code_t::stale_generation};
         if (result.has_ready_decode())
             prime_pending_ = false;
     }

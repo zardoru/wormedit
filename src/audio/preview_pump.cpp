@@ -1,7 +1,8 @@
 #include <wormedit/audio/preview_pump.h>
 
 #include <algorithm>
-#include <limits>
+#include "block_plan.h"
+#include "frame_range.h"
 #include <ranges>
 #include <string_view>
 #include <unordered_map>
@@ -10,20 +11,6 @@
 namespace wormedit::audio {
 
 namespace {
-
-auto checked_end(std::uint64_t begin, std::uint64_t count) -> std::optional<std::uint64_t> {
-    if (count > std::numeric_limits<std::uint64_t>::max() - begin)
-        return std::nullopt;
-    return begin + count;
-}
-
-auto failure_status(operation_state_t<block_decode_phase_t> status) -> failure_code_t {
-    if (status == failure_code_t::stale_generation)
-        return failure_code_t::stale_generation;
-    if (status == failure_code_t::invalid_request || status == failure_code_t::unavailable)
-        return failure_code_t::unavailable;
-    return failure_code_t::decode_failed;
-}
 
 struct preview_key_plan_t {
     operation_state_t<std::monostate> status;
@@ -35,7 +22,7 @@ struct preview_key_plan_t {
 auto append_voice_keys(const transport_voice_t& voice, std::uint64_t timeline_frame,
                        std::uint64_t window_end, std::size_t maximum_blocks,
                        preview_key_plan_t& plan) -> bool {
-    const auto voice_end = checked_end(voice.timeline_start_frame, voice.frame_count);
+    const auto voice_end = checked_frame_end(voice.timeline_start_frame, voice.frame_count);
     if (!voice_end.has_value()) {
         plan.status = failure_code_t::invalid_request;
         return false;
@@ -49,21 +36,10 @@ auto append_voice_keys(const transport_voice_t& voice, std::uint64_t timeline_fr
     const auto source_begin =
         voice.source_start_frame + (overlap_begin - voice.timeline_start_frame);
     const auto source_end = voice.source_start_frame + (overlap_end - voice.timeline_start_frame);
-    const auto first_block = source_begin / maximum_read_frames;
-    const auto last_block = (source_end - 1) / maximum_read_frames;
-    for (auto block = first_block;; ++block) {
-        const audio_block_key_t key{voice.source, block};
-        if (std::ranges::find(plan.keys, key) == plan.keys.end()) {
-            if (plan.keys.size() >= maximum_blocks) {
-                plan.status = failure_code_t::capacity_exceeded;
-                return false;
-            }
-            plan.keys.push_back(key);
-        }
-        if (block == last_block) {
-            return true;
-        }
-    }
+    if (append_block_keys(plan.keys, voice.source, source_begin, source_end, maximum_blocks))
+        return true;
+    plan.status = failure_code_t::capacity_exceeded;
+    return false;
 }
 
 auto plan_preview_keys(std::span<const transport_voice_t> voices, std::uint64_t timeline_frame,
@@ -113,27 +89,6 @@ auto is_plan_within_cache(const preview_key_plan_t& plan, block_cache_limits_t l
     return true;
 }
 
-auto decode_preview_plan(decoded_source_registry_t& sources, transport_t& transport,
-                         session_token_t token, const preview_key_plan_t& plan,
-                         preview_pump_effect_t result) -> preview_pump_effect_t {
-    result.requested_blocks = plan.keys.size();
-    for (const auto& key : plan.keys) {
-        const auto decoded = sources.decode_source_block(transport, token, key);
-        if (decoded.status == block_decode_phase_t::decoded) {
-            ++result.decoded_blocks;
-            continue;
-        }
-        if (decoded.status == block_decode_phase_t::cache_hit) {
-            ++result.cached_blocks;
-            continue;
-        }
-        result.status = failure_status(decoded.status);
-        result.failure = decoded;
-        return result;
-    }
-    return result;
-}
-
 } // namespace
 
 auto pump_preview_blocks(decoded_source_registry_t& sources, transport_t& transport,
@@ -144,7 +99,7 @@ auto pump_preview_blocks(decoded_source_registry_t& sources, transport_t& transp
         options.maximum_blocks == 0 || options.maximum_blocks > maximum_preview_pump_blocks) {
         return preview_pump_effect_t{.status = failure_code_t::invalid_request};
     }
-    const auto window_end = checked_end(timeline_frame, options.lookahead_frames);
+    const auto window_end = checked_frame_end(timeline_frame, options.lookahead_frames);
     if (!window_end.has_value())
         return preview_pump_effect_t{.status = failure_code_t::invalid_request};
 
@@ -178,7 +133,7 @@ auto pump_preview_blocks(decoded_source_registry_t& sources, transport_t& transp
     preview_pump_effect_t result{.status = std::monostate{}};
     result.active_voices = snapshot.value().size();
     result.overlapping_voices = plan.overlapping_voices;
-    return decode_preview_plan(sources, transport, token, plan, std::move(result));
+    return decode_block_plan(sources, transport, token, plan.keys, result);
 }
 
 } // namespace wormedit::audio

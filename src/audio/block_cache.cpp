@@ -7,14 +7,6 @@
 namespace wormedit::audio {
 namespace {
 
-auto is_valid_source(const audio_source_identity_t& source) -> bool {
-    return !source.asset_identity.empty() && !source.source_identity.empty();
-}
-
-auto is_valid_key(const audio_block_key_t& key) -> bool {
-    return is_valid_source(key.source);
-}
-
 auto block_bytes(std::size_t frames) -> std::optional<std::size_t> {
     constexpr auto samples_per_frame = static_cast<std::size_t>(output_channel_count);
     if (frames > std::numeric_limits<std::size_t>::max() / samples_per_frame ||
@@ -68,7 +60,7 @@ auto decoded_block_cache_t::find(const audio_block_key_t& key)
 auto decoded_block_cache_t::cached_frame_count(const audio_block_key_t& key)
     -> std::optional<std::size_t> {
     std::scoped_lock lock(mutex_);
-    if (!is_valid_key(key)) {
+    if (!key.source.is_valid()) {
         ++stats_.misses;
         return std::nullopt;
     }
@@ -91,7 +83,7 @@ auto decoded_block_cache_t::store(const audio_block_key_t& key, std::size_t fram
                                   std::span<const float> interleaved_stereo)
     -> result_t<void, failure_code_t> {
     const auto required_bytes = block_bytes(frame_count);
-    if (!is_valid_key(key)) {
+    if (!key.source.is_valid()) {
         std::scoped_lock lock(mutex_);
         ++stats_.rejected_stores;
         return std::unexpected(failure_code_t::invalid_request);
@@ -258,7 +250,7 @@ auto decode_session_t::is_current(session_token_t token) const noexcept -> bool 
 auto decode_session_t::publish_if_current(session_token_t token,
                                           const audio_block_key_t& key)
     -> operation_state_t<session_publish_phase_t> {
-    if (!is_valid_key(key)) {
+    if (!key.source.is_valid()) {
         return wormedit::failure_code_t::invalid_request;
     }
     decltype(ready_) pending;
@@ -300,7 +292,7 @@ auto decode_cached_block(decoder_t& decoder, decoded_block_cache_t& cache,
     if (!session.is_current(token)) {
         return block_decode_result_t::from(wormedit::failure_code_t::stale_generation);
     }
-    if (!is_valid_key(key)) {
+    if (!key.source.is_valid()) {
         return block_decode_result_t::from(wormedit::failure_code_t::invalid_request);
     }
 

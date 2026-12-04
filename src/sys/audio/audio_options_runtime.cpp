@@ -77,7 +77,7 @@ auto audio_options_runtime_t::service(const audio_preferences_t& preferences, op
     auto message = reopen_audio_outputs(preferences, audition, preview, scrub);
     configured_output_.emplace(preferences.output_device, preferences.buffer_frames);
     options.audio_output_pending = false;
-    metronome.settings.available = preview.available() && !metronome.source_bindings.empty();
+    metronome.set_available(preview.available() && !metronome.bindings().empty());
     return message;
 }
 }

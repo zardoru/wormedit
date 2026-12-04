@@ -17,6 +17,8 @@
 
 namespace wormedit {
 
+inline constexpr std::uint8_t maximum_count_in_measures = 4;
+
 enum class timing_error_code_t {
     invalid_document,
     missing_initial_bpm,

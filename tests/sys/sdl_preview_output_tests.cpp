@@ -187,7 +187,6 @@ TEST_CASE("count-in setting recompiles preview pulses without resetting paused m
             .measures = {{.id = {1}}},
             .bpms = {{.id = {2}, .position = {{1}, 0}, .beats_per_minute = {120, 1}}}}}};
     wormedit::sys::project_audio_sources_t project_sources;
-    wormedit::audio::decoded_source_registry_t& sources = project_sources.registry();
     sys::runtime::chart_preview_t preview;
     REQUIRE_FALSE(preview.compile_if_needed(document.charts.front(), document, retained_sources_for(document, project_sources)));
     CHECK(preview.compiled.is_bound_to(wormedit::sys::runtime::chart_preview_t::source_key_t{{1}, 2, std::nullopt, preview.count_in_measures(), false}));
@@ -195,7 +194,8 @@ TEST_CASE("count-in setting recompiles preview pulses without resetting paused m
     sys::metronome_t metronome;
     project_sources.metronome = &metronome;
     preview.metronome = &metronome;
-    metronome.settings.count_in = 2;
+    REQUIRE(metronome.set_count_in(2));
+    CHECK_FALSE(metronome.set_count_in(5));
     CHECK_FALSE(preview.compiled.is_bound_to(wormedit::sys::runtime::chart_preview_t::source_key_t{{1}, 2, std::nullopt, preview.count_in_measures(), false}));
     REQUIRE_FALSE(preview.compile_if_needed(document.charts.front(), document, retained_sources_for(document, project_sources)));
     CHECK(preview.compiled.is_bound_to(wormedit::sys::runtime::chart_preview_t::source_key_t{{1}, 2, std::nullopt, preview.count_in_measures(), false}));

@@ -483,14 +483,10 @@ TEST_CASE("preview session mixes generated metronome sources on the chart timeli
     preview_transport_bridge_t bridge{transport};
     preview_session_t session{sources, transport, bridge};
     CHECK(session.metronome_volume() == 100);
-    CHECK(session.metronome_count_in() == 0);
-    CHECK(session.set_metronome_count_in(2));
-    CHECK_FALSE(session.set_metronome_count_in(5));
-    CHECK(session.metronome_count_in() == 2);
     preview_schedule_t schedule{.sample_rate = output_sample_rate};
     schedule.metronome = {{.sample_frame = 32,
                            .measure = measure_id_t{1},
-                           .pulse = 0,
+                           .pulse = -1,
                            .accent = metronome_accent_t::measure}};
     const preview_metronome_source_binding_t metronome{
         .accent = metronome_accent_t::measure,
@@ -676,7 +672,8 @@ struct in_flight_preview_fixture_t {
         std::jthread worker, controller;
         std::atomic<bool> finished{};
         bool materialized{}, completed_while_locked{}, control_result{};
-        const auto gated = cache.with_block({source, 0}, [&](const auto&) {
+        // Deliberately hold the cache lock to keep the old decode in flight.
+        const auto gated = cache.with_locked_block(source, 0, [&](const auto&) {
             worker = std::jthread([&] { old_result = session.pump_session({.lookahead_frames = 256}); });
             materialized = wait_for_old_materialization();
             if (!materialized) return;

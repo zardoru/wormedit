@@ -492,8 +492,7 @@ auto preview_transport_bridge_t::stop_playback() noexcept -> transport_stop_resu
 }
 
 void preview_transport_bridge_t::set_metronome_enabled(bool enabled, std::uint64_t current_frame) {
-    transport_.set_clicks_enabled(enabled);
-    const auto previous = metronome_enabled_.exchange(enabled, std::memory_order_acq_rel);
+    const auto previous = transport_.set_clicks_enabled(enabled);
     if (!enabled) last_assist_handed_frame_.reset();
     if (enabled && !previous && schedule_) {
         seek_preview_queue(std::span<const preview_metronome_event_t>{schedule_->metronome},
@@ -531,10 +530,6 @@ auto preview_transport_bridge_t::set_layer_tick_frames(std::span<const std::uint
     return true;
 }
 
-auto preview_transport_bridge_t::set_metronome_volume(std::uint8_t volume_percent) noexcept -> bool {
-    return transport_.set_click_preview_volume(volume_percent);
-}
-
 auto preview_transport_bridge_t::is_valid_assist_grid(const preview_assist_click_grid_t& grid) -> bool {
     return std::isfinite(grid.bpm) && grid.bpm > 0 &&
         static_cast<long double>(grid.sample_rate) * 60 / grid.bpm >= 1 &&
@@ -554,8 +549,7 @@ void preview_transport_bridge_t::apply_assist_grid(bool active,
     std::optional<preview_assist_click_grid_t> grid, std::uint64_t current_frame) {
     const bool reset_voices = active != assist_active_ || (assist_grid_ && !grid);
     if (reset_voices) {
-        transport_.set_clicks_enabled(false);
-        transport_.set_clicks_enabled(is_metronome_enabled());
+        transport_.clear_voices(voice_kind_t::click_preview);
         last_assist_handed_frame_.reset();
         if (!active && schedule_)
             seek_preview_queue(std::span<const preview_metronome_event_t>{schedule_->metronome},
@@ -574,7 +568,7 @@ void preview_transport_bridge_t::record_assist_handoff(bool assist, std::uint64_
 void preview_transport_bridge_t::refill_assist_clicks(std::uint64_t end, std::uint64_t current_frame) {
     assist_count_ = assist_head_ = 0;
     assist_begin_frame_ = std::max(assist_begin_frame_, current_frame);
-    if (!assist_active_ || !assist_grid_ || !is_metronome_enabled()) return;
+    if (!assist_active_ || !assist_grid_ || !transport_.is_clicks_enabled()) return;
     if (last_assist_handed_frame_ == std::numeric_limits<std::uint64_t>::max()) return;
     const auto minimum = last_assist_handed_frame_
         ? std::max(assist_begin_frame_, *last_assist_handed_frame_ + 1) : assist_begin_frame_;
@@ -608,7 +602,7 @@ auto preview_transport_bridge_t::materialize_preview(std::uint64_t exclusive_end
     const auto playable = std::span<const preview_audio_event_t>{schedule_->playable};
     const auto bgm = std::span<const preview_audio_event_t>{schedule_->bgm};
     const auto clicks = std::span<const preview_metronome_event_t>{schedule_->metronome};
-    if (!is_metronome_enabled() || assist_active_)
+    if (!transport_.is_clicks_enabled() || assist_active_)
         seek_preview_queue(clicks, metronome_head_, exclusive_end_frame);
 
     while (true) {

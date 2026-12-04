@@ -182,7 +182,7 @@ struct transport_t::mix_operation_t {
         context.click_preview_gain =
             static_cast<float>(owner.click_volume_percent_.load(std::memory_order_acquire)) /
             100.0F;
-        const auto clicks_enabled = owner.clicks_enabled_.load(std::memory_order_acquire);
+        const auto clicks_enabled = owner.is_clicks_enabled();
         context.accent_gain = static_cast<float>(owner.accent_volume_percent_.load(std::memory_order_acquire)) / 100.0F;
         const auto hitsounds_enabled = owner.hitsounds_enabled_.load(std::memory_order_acquire);
         context.bus_gains = &owner.bus_gains_;
@@ -243,10 +243,10 @@ void transport_t::set_hitsounds_enabled(bool enabled) noexcept {
     hitsounds_enabled_.store(enabled, std::memory_order_release);
 }
 
-void transport_t::set_clicks_enabled(bool enabled) {
-    clicks_enabled_.store(enabled, std::memory_order_release);
-    if (enabled) return;
-    clear_voices(voice_kind_t::click_preview);
+auto transport_t::set_clicks_enabled(bool enabled) -> bool {
+    const auto previous = clicks_enabled_.exchange(enabled, std::memory_order_acq_rel);
+    if (!enabled) clear_voices(voice_kind_t::click_preview);
+    return previous;
 }
 
 void transport_t::clear_voices(voice_kind_t kind) {

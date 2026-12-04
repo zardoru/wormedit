@@ -431,9 +431,9 @@ TEST_CASE("preview bridge volume scales chart and assist clicks through one clic
             .accent = metronome_accent_t::measure,
             .voice = {.source = source, .frame_count = 128, .gain = 1.0F}},
     };
-    REQUIRE(bridge.set_metronome_volume(50));
-    CHECK(bridge.metronome_volume() == 50);
-    CHECK_FALSE(bridge.set_metronome_volume(101));
+    REQUIRE(transport.set_click_preview_volume(50));
+    CHECK(transport.click_preview_volume() == 50);
+    CHECK_FALSE(transport.set_click_preview_volume(101));
     const auto started = bridge.start_preview(chart, {}, clicks);
     REQUIRE(started);
     REQUIRE(bridge.materialize_preview(32).scheduled_events == 1);
@@ -449,7 +449,7 @@ TEST_CASE("preview bridge volume scales chart and assist clicks through one clic
 
     const auto sought = bridge.seek_preview(0);
     REQUIRE(sought);
-    CHECK(bridge.metronome_volume() == 50);
+    CHECK(transport.click_preview_volume() == 50);
 }
 
 TEST_CASE("preview bridge disabling retires queued clicks while preserving music",
@@ -732,12 +732,12 @@ auto has_stereo_click_geometry(const metronome_clicks_t& clicks) -> bool {
 void check_metronome_bindings_replaced(sys::metronome_t& metronome,
                                        decoded_source_registry_t& registry) {
     const auto previous = metronome.bindings().front().voice.source;
-    const auto settings = metronome.settings;
+    const auto settings = metronome.settings();
     registry.clear();
     metronome.register_into(registry, 2);
     REQUIRE(metronome.bindings().size() == 3);
     CHECK(metronome.bindings().front().voice.source != previous);
-    CHECK(metronome.settings == settings);
+    CHECK(metronome.settings() == settings);
 }
 }
 TEST_CASE("metronome click synthesis preserves the stereo waveform and accent samples", "[audio][metronome]") {
@@ -750,9 +750,10 @@ TEST_CASE("metronome click synthesis preserves the stereo waveform and accent sa
 TEST_CASE("metronome registration replaces reset bindings and retains session settings", "[audio][metronome]") {
     decoded_source_registry_t registry{};
     sys::metronome_t metronome;
-    metronome.settings.enabled = true;
-    metronome.settings.volume = 42;
-    metronome.settings.count_in = 2;
+    metronome.set_available(true);
+    REQUIRE(metronome.set_enabled(true));
+    REQUIRE(metronome.set_volume(42));
+    REQUIRE(metronome.set_count_in(2));
     metronome.register_into(registry, 1);
     REQUIRE(metronome.bindings().size() == 3);
     CHECK(registry.size() == 3);
@@ -772,16 +773,17 @@ struct metronome_session_fixture_t {
         metronome.attach_session(session, true);
     }
     auto has_matching_settings() const -> bool {
-        return session.is_metronome_enabled() == metronome.settings.enabled &&
-            session.metronome_volume() == metronome.settings.volume &&
-            session.metronome_count_in() == metronome.settings.count_in;
+        const auto settings = metronome.settings();
+        return session.is_metronome_enabled() == settings.enabled &&
+            session.metronome_volume() == settings.volume &&
+            session.metronome_accent_volume() == settings.accent_volume;
     }
 };
 void check_invalid_metronome_settings(metronome_session_fixture_t& fixture) {
-    const auto previous = fixture.metronome.settings;
+    const auto previous = fixture.metronome.settings();
     CHECK_FALSE(fixture.metronome.set_volume(101));
     CHECK_FALSE(fixture.metronome.set_count_in(5));
-    CHECK(fixture.metronome.settings == previous);
+    CHECK(fixture.metronome.settings() == previous);
     CHECK(fixture.has_matching_settings());
 }
 }
@@ -790,7 +792,11 @@ TEST_CASE("metronome settings update the session directly and reject invalid val
     fixture.connect();
     REQUIRE(fixture.metronome.set_enabled(true));
     REQUIRE(fixture.metronome.set_volume(42));
+    REQUIRE(fixture.metronome.set_accent_volume(65));
     REQUIRE(fixture.metronome.set_count_in(2));
+    CHECK(fixture.session.is_metronome_enabled());
+    CHECK(fixture.session.metronome_volume() == 42);
+    CHECK(fixture.session.metronome_accent_volume() == 65);
     CHECK(fixture.has_matching_settings());
     check_invalid_metronome_settings(fixture);
 }

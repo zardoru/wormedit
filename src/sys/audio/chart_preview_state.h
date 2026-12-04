@@ -73,7 +73,7 @@ struct chart_preview_t {
                                         audio::preview_session_t& session) -> bool;
     metronome_t* metronome{};
     [[nodiscard]] auto count_in_measures() const -> std::uint8_t {
-        return metronome ? metronome->settings.count_in : 0;
+        return metronome ? metronome->count_in_measures() : 0;
     }
     const sdl_preview_output_t* output_observer{};
     audio::presentation_clock_t presentation_clock;

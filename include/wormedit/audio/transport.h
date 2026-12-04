@@ -78,7 +78,10 @@ class transport_t {
                          std::size_t maximum_scheduled_voices = 256);
 
     // Disabling retires pending clicks and silences the next callback; other voices survive.
-    void set_clicks_enabled(bool enabled);
+    auto set_clicks_enabled(bool enabled) -> bool;
+    [[nodiscard]] auto is_clicks_enabled() const noexcept -> bool {
+        return clicks_enabled_.load(std::memory_order_acquire);
+    }
     // Control thread; active muted voices keep advancing and can resume mid-tail.
     void set_muted_mix_groups(std::span<const std::uint64_t> groups);
     // Live monitoring policy; muted hitsounds retain their timeline and can resume mid-tail.
@@ -92,6 +95,9 @@ class transport_t {
     void clear_voices(voice_kind_t kind);
     [[nodiscard]] auto set_click_preview_volume(std::uint8_t volume_percent) noexcept -> bool;
     [[nodiscard]] auto set_accent_preview_volume(std::uint8_t volume_percent) noexcept -> bool;
+    [[nodiscard]] auto accent_preview_volume() const noexcept -> std::uint8_t {
+        return accent_volume_percent_.load(std::memory_order_acquire);
+    }
     [[nodiscard]] auto click_preview_volume() const noexcept -> std::uint8_t {
         return click_volume_percent_.load(std::memory_order_acquire);
     }

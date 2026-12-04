@@ -120,7 +120,7 @@ void sdl_preview_output_t::refill_loop(std::stop_token stop) {
         audio::preview_session_pump_effect_t result;
         try {
             result = session_.pump_session();
-            if (loop_enabled_.load(std::memory_order_acquire) && playing())
+            if (session_.has_loop_region() && playing())
                 result = refill_loop_output(generation, std::move(result));
         } catch (...) {
             result.status = failure_code_t::decode_failed;
@@ -159,7 +159,7 @@ auto sdl_preview_output_t::fill_loop_queue(std::uint64_t generation) -> bool {
         return false;
     }
     if (generation != refill_generation_.load(std::memory_order_acquire) ||
-        !loop_enabled_.load(std::memory_order_acquire) || !playing()) return false;
+        !session_.has_loop_region() || !playing()) return false;
     const auto current = session_.playhead();
     if (!current.active || current.generation != output_generation_) {
         callback_failure_.store(failure_code_t::render_failed, std::memory_order_release);
@@ -179,7 +179,8 @@ auto sdl_preview_output_t::fill_loop_queue(std::uint64_t generation) -> bool {
     output_transport_generation_ = current.transport_generation;
     render_requested(stream_, static_cast<int>(target - static_cast<std::uint64_t>(queued)));
     publish_output_playhead();
-    return session_.playhead().timeline_frame >= loop_end_frame_.load(std::memory_order_relaxed);
+    const auto playhead = session_.playhead();
+    return playhead.loop_end_frame != 0 && playhead.timeline_frame >= playhead.loop_end_frame;
 }
 
 auto sdl_preview_output_t::refill_loop_output(std::uint64_t generation,
@@ -259,16 +260,14 @@ auto sdl_preview_output_t::start(
     set_refill_enabled(false);
     silenced_voices_.store(0, std::memory_order_release);
     silenced_music_voices_.store(0, std::memory_order_release);
-    const auto loop = session_.loop_region();
-    const auto start_frame = loop ? loop->begin_frame : seek_frame;
     auto started =
-        session_.start_session(schedule, objects, metronome, start_frame, {}, minimum_end_frame);
+        session_.start_session(schedule, objects, metronome, seek_frame, {}, minimum_end_frame);
     if (started) {
         retained_schedule_ = &schedule;
         retained_objects_ = objects;
         retained_metronome_ = metronome;
         source_end_frame_ = schedule_end(schedule, objects, metronome, minimum_end_frame);
-        reset_output(start_frame);
+        reset_output(session_.playhead().start_frame);
     }
     auto result = sdl_preview_start_result_t{.session = started};
     const bool preserved = !started && session_.is_active();
@@ -333,7 +332,8 @@ auto sdl_preview_output_t::seek(std::uint64_t sample_frame) -> sdl_preview_start
             static_cast<void>(SDL_ClearAudioStream(stream_));
         }
     } else {
-        reset_output(sample_frame);
+        reset_output(session_.playhead().start_frame);
+        callback_stop_generation_.store(0, std::memory_order_relaxed);
         callback_failure_.store(std::nullopt, std::memory_order_release);
         output_playing_.store(true, std::memory_order_release);
         result.error.reset();
@@ -348,34 +348,20 @@ auto sdl_preview_output_t::seek(std::uint64_t sample_frame) -> sdl_preview_start
     return finish_start(std::move(result));
 }
 
-auto sdl_preview_output_t::set_loop_output_region(
-    std::optional<audio::preview_loop_region_t> region) -> bool {
-    audio_stream_lock_t lock{stream_};
-    if (stream_ && !lock)
-        return false;
-    if (region) {
-        loop_begin_frame_.store(region->begin_frame, std::memory_order_relaxed);
-        loop_end_frame_.store(region->end_frame, std::memory_order_relaxed);
-    }
-    loop_enabled_.store(region.has_value(), std::memory_order_release);
-    return true;
-}
-
 auto sdl_preview_output_t::set_loop_region(
     std::optional<audio::preview_loop_region_t> region) -> bool {
-    if (region && region->begin_frame >= region->end_frame) return false;
-    const bool was_looping = loop_enabled_.load(std::memory_order_acquire);
-    const auto audible = timeline_frame();
-    const auto previous_region = session_.loop_region();
-    set_refill_enabled(false);
-    if (!session_.set_loop_region(region)) {
-        set_refill_enabled(playing() && session_.is_active());
-        return false;
-    }
-    if (!set_loop_output_region(region)) {
-        static_cast<void>(session_.set_loop_region(previous_region));
-        set_refill_enabled(playing() && session_.is_active());
-        return false;
+    bool was_looping;
+    std::uint64_t audible;
+    {
+        audio_stream_lock_t lock{stream_};
+        if (stream_ && !lock) return false;
+        was_looping = session_.has_loop_region();
+        audible = timeline_frame();
+        set_refill_enabled(false);
+        if (!session_.set_loop_region(region)) {
+            set_refill_enabled(playing() && session_.is_active());
+            return false;
+        }
     }
     // Discard prefetched repeats when disabling, and continue from the audible
     // source position rather than from the worker's later materialization cursor.
@@ -453,7 +439,6 @@ auto sdl_preview_output_t::service_refill_result(
 }
 
 auto sdl_preview_output_t::stop() noexcept -> audio::transport_stop_result_t {
-    loop_enabled_.store(false, std::memory_order_release);
     set_refill_enabled(false);
     output_playing_.store(false, std::memory_order_release);
     output_playhead_cleared_.store(true, std::memory_order_release);
@@ -526,7 +511,7 @@ auto sdl_preview_output_t::read_output_playhead() const noexcept -> audio::playh
     const bool completed_tail = state.source_finished && current.generation > state.generation &&
                                current.generation - state.generation == 1;
     const bool replaced = current.active
-        ? loop_enabled_.load(std::memory_order_acquire) ? current.generation != state.generation
+        ? session_.has_loop_region() ? current.generation != state.generation
             : current.transport_generation != state.transport_generation
         : !completed_tail;
     if (replaced) return {.generation = state.generation};
@@ -539,19 +524,20 @@ void sdl_preview_output_t::publish_output_playhead() noexcept {
     const auto latency = source_latency_frames();
     const auto start = output_start_frame_.load(std::memory_order_acquire);
     auto audible = rendered > latency ? std::max(start, rendered - latency) : start;
-    const bool looping = loop_enabled_.load(std::memory_order_acquire);
-    const auto begin = loop_begin_frame_.load(std::memory_order_relaxed);
-    const auto end = loop_end_frame_.load(std::memory_order_relaxed);
+    const auto loop = session_.loop_region();
     const auto unwrapped = audible;
-    if (looping && end > begin && audible >= begin) audible = begin + (audible - begin) % (end - begin);
+    if (loop && audible >= loop->begin_frame) {
+        const auto length = loop->end_frame - loop->begin_frame;
+        audible = loop->begin_frame + (audible - loop->begin_frame) % length;
+    }
     published_latency_frames_.store(latency, std::memory_order_release);
     session_.set_output_latency_frames(latency);
     session_.set_output_playhead(output_generation_, audible);
     output_playhead_.publish({.active = playing(), .timeline_frame = audible,
-        .start_frame = looping ? begin : start, .generation = output_generation_,
+        .start_frame = loop ? loop->begin_frame : start, .generation = output_generation_,
         .transport_generation = output_transport_generation_, .source_finished = source_finished_,
         .report_time_ns = SDL_GetTicksNS(), .unwrapped_frame = unwrapped,
-        .rendered_frame = rendered, .loop_end_frame = looping ? end : 0,
+        .rendered_frame = rendered, .loop_end_frame = loop ? loop->end_frame : 0,
         .rate_index = active_rate_index_.load(std::memory_order_acquire)});
 }
 
@@ -643,7 +629,7 @@ void SDLCALL sdl_preview_output_t::stream_callback(void* userdata, SDL_AudioStre
         additional_amount = static_cast<int>(std::min<long double>(bytes, std::numeric_limits<int>::max()));
     }
     if (additional_amount > 0 && output->playing()) {
-        if (output->loop_enabled_.load(std::memory_order_acquire)) {
+        if (output->session_.has_loop_region()) {
             output->refill_requested_.store(true, std::memory_order_release);
             output->refill_ready_.notify_one();
         } else output->render_requested(stream, additional_amount);
@@ -652,12 +638,12 @@ void SDLCALL sdl_preview_output_t::stream_callback(void* userdata, SDL_AudioStre
 }
 
 auto sdl_preview_output_t::render_source(std::size_t frames) noexcept -> std::size_t {
-    const auto loop_enabled = loop_enabled_.load(std::memory_order_acquire);
-    const auto cursor = loop_enabled ? session_.playhead().timeline_frame
+    const auto playhead = session_.playhead();
+    const bool loop_enabled = playhead.loop_end_frame != 0;
+    const auto cursor = loop_enabled ? playhead.timeline_frame
         : rendered_source_frame_.load(std::memory_order_acquire);
-    const auto loop_end = loop_end_frame_.load(std::memory_order_relaxed);
-    const auto source_end = loop_enabled ? loop_end : source_end_frame_;
-    if (loop_enabled && cursor >= loop_end) return 0;
+    const auto source_end = loop_enabled ? playhead.loop_end_frame : source_end_frame_;
+    if (loop_enabled && cursor >= source_end) return 0;
     const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(frames,
         source_end > cursor ? source_end - cursor : 0));
     if (count == 0 && !loop_enabled) {
@@ -708,7 +694,7 @@ auto sdl_preview_output_t::render_block(std::size_t frames) noexcept -> std::siz
         if (result.produced_frames == 0 && supplied == 0) break;
     }
     buffered_source_frames_.store(stretcher_.buffered_source_frames(), std::memory_order_release);
-    output_drained_.store(!loop_enabled_.load(std::memory_order_acquire) && stretcher_.is_complete(),
+    output_drained_.store(!session_.has_loop_region() && stretcher_.is_complete(),
                           std::memory_order_release);
     return written;
 }

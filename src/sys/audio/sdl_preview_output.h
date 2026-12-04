@@ -114,7 +114,6 @@ class sdl_preview_output_t {
         audio::preview_session_pump_effect_t result) -> audio::preview_session_pump_effect_t;
     [[nodiscard]] auto fill_loop_queue(std::uint64_t generation) -> bool;
     [[nodiscard]] auto loop_queue_target_bytes() const noexcept -> std::uint64_t;
-    [[nodiscard]] auto set_loop_output_region(std::optional<audio::preview_loop_region_t> region) -> bool;
     void set_refill_enabled(bool enabled) noexcept;
     [[nodiscard]] auto take_refill_result() -> std::optional<audio::preview_session_pump_effect_t>;
 
@@ -155,9 +154,6 @@ class sdl_preview_output_t {
     std::atomic<std::uint64_t> output_start_frame_{};
     bool source_finished_{};
     std::atomic<bool> output_drained_{};
-    std::atomic<bool> loop_enabled_{};
-    std::atomic<std::uint64_t> loop_begin_frame_{};
-    std::atomic<std::uint64_t> loop_end_frame_{};
     std::size_t fade_remaining_{};
     std::size_t fade_total_{};
     bool have_output_{};

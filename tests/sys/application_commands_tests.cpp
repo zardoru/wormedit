@@ -3593,11 +3593,11 @@ TEST_CASE("Project reset retains exactly the session preference allowlist", "[sy
     state.preferences.transport_keep_pitch_available = true;
     wormedit::sys::metronome_t metronome;
     state.metronome = &metronome;
-    metronome.settings.enabled = true;
-    metronome.settings.available = true;
+    metronome.set_available(true);
+    REQUIRE(metronome.set_enabled(true));
     state.preferences.timing_settings_visible = true;
-    metronome.settings.volume = 42;
-    metronome.settings.count_in = 4;
+    REQUIRE(metronome.set_volume(42));
+    REQUIRE(metronome.set_count_in(4));
     reset_application_project_edit_state(state);
     check_transient_transport(state.metronome == &metronome);
     check_transient_transport(state.preferences.editor_preferences.audition_on_click);

@@ -6,7 +6,6 @@
 #include <wormedit/core/result.h>
 
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -98,18 +97,6 @@ class preview_transport_bridge_t {
     // Sorted unique source frames; independent of metronome/grid assist. Control thread only.
     [[nodiscard]] auto set_layer_tick_frames(std::span<const std::uint64_t> frames,
                                              std::uint64_t current_frame) -> bool;
-    [[nodiscard]] auto set_metronome_volume(std::uint8_t volume_percent) noexcept -> bool;
-    [[nodiscard]] auto set_metronome_accent_volume(std::uint8_t volume_percent) noexcept -> bool {
-        return transport_.set_accent_preview_volume(volume_percent);
-    }
-    [[nodiscard]] auto metronome_volume() const noexcept -> std::uint8_t {
-        return transport_.click_preview_volume();
-    }
-    [[nodiscard]] auto is_metronome_enabled() const noexcept -> bool {
-        return metronome_enabled_.load(std::memory_order_acquire);
-    }
-
-
     // Replaces predictions still held by the bridge. Already handed voices survive
     // estimate updates; new predictions begin after the last handed frame.
     [[nodiscard]] auto set_assist_grid(bool active,
@@ -158,7 +145,6 @@ class preview_transport_bridge_t {
     preview_queue_head_t resumed_bgm_head_;
     preview_queue_head_t metronome_head_;
     bool music_pending_{};
-    std::atomic<bool> metronome_enabled_{true};
     std::vector<std::uint64_t> layer_tick_frames_;
     std::size_t layer_tick_head_{};
     bool assist_active_{};

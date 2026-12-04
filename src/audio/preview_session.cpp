@@ -281,13 +281,14 @@ auto preview_session_t::set_loop_region(std::optional<preview_loop_region_t> reg
     const std::scoped_lock control_lock(control_mutex_);
     const std::scoped_lock lock(mutex_);
     loop_region_ = region;
-    loop_region_set_.store(region.has_value(), std::memory_order_release);
+    publish_playhead();
     return true;
 }
 
-auto preview_session_t::loop_region() const -> std::optional<preview_loop_region_t> {
-    const std::scoped_lock lock(mutex_);
-    return loop_region_;
+auto preview_session_t::loop_region() const noexcept -> std::optional<preview_loop_region_t> {
+    const auto state = playhead_.read();
+    if (state.loop_end_frame == 0) return std::nullopt;
+    return preview_loop_region_t{state.loop_begin_frame, state.loop_end_frame};
 }
 
 auto preview_session_t::set_layer_tick_frames(std::span<const std::uint64_t> frames) -> bool {
@@ -315,20 +316,6 @@ void preview_session_t::set_metronome_enabled(bool enabled) {
     const std::scoped_lock lock(mutex_);
     bridge_.set_metronome_enabled(enabled, timeline_frame_);
     schedule_exhausted_ = bridge_.is_exhausted();
-}
-
-auto preview_session_t::is_metronome_enabled() const -> bool {
-    return bridge_.is_metronome_enabled();
-}
-
-auto preview_session_t::set_metronome_volume(std::uint8_t volume_percent) noexcept -> bool {
-    return bridge_.set_metronome_volume(volume_percent);
-}
-
-auto preview_session_t::set_metronome_count_in(std::uint8_t measures) noexcept -> bool {
-    if (measures > 4) return false;
-    metronome_count_in_measures_.store(measures, std::memory_order_release);
-    return true;
 }
 
 auto preview_session_t::set_assist_grid(bool active,
@@ -375,7 +362,9 @@ void preview_session_t::publish_playhead() noexcept {
                        .timeline_frame = timeline_frame_,
                        .start_frame = start_frame_,
                        .generation = generation_,
-                       .transport_generation = token_ ? token_->generation : 0});
+                       .transport_generation = token_ ? token_->generation : 0,
+                       .loop_begin_frame = loop_region_ ? loop_region_->begin_frame : 0,
+                       .loop_end_frame = loop_region_ ? loop_region_->end_frame : 0});
 }
 
 void preview_session_t::clear_state() noexcept {
@@ -387,7 +376,6 @@ void preview_session_t::clear_state() noexcept {
     output_latency_frames_.store(0, std::memory_order_release);
     minimum_end_frame_ = 0;
     loop_region_.reset();
-    loop_region_set_.store(false, std::memory_order_release);
     ++generation_;
     publish_playhead();
 }

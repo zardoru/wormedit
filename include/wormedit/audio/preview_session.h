@@ -91,12 +91,13 @@ class preview_session_t {
     // cursor. A replacement generation automatically invalidates this estimate.
     // The output owner serializes these publications.
     void set_output_playhead(std::uint64_t generation, std::uint64_t frame) noexcept;
+    // The region belongs to one play session and clears on Stop.
     [[nodiscard]] auto set_loop_region(std::optional<preview_loop_region_t> region) -> bool;
-    [[nodiscard]] auto loop_region() const -> std::optional<preview_loop_region_t>;
+    [[nodiscard]] auto loop_region() const noexcept -> std::optional<preview_loop_region_t>;
     // Whether a loop region is set, without the session mutex (which rendering holds for a
     // whole mix), for per-frame UI queries.
     [[nodiscard]] auto has_loop_region() const noexcept -> bool {
-        return loop_region_set_.load(std::memory_order_acquire);
+        return loop_region().has_value();
     }
 
     void set_metronome_enabled(bool enabled);
@@ -109,18 +110,21 @@ class preview_session_t {
         return transport_.is_hitsounds_enabled();
     }
     [[nodiscard]] auto set_layer_tick_frames(std::span<const std::uint64_t> frames) -> bool;
-    [[nodiscard]] auto is_metronome_enabled() const -> bool;
+    [[nodiscard]] auto is_metronome_enabled() const noexcept -> bool {
+        return transport_.is_clicks_enabled();
+    }
 
-    [[nodiscard]] auto set_metronome_volume(std::uint8_t volume_percent) noexcept -> bool;
+    [[nodiscard]] auto set_metronome_volume(std::uint8_t volume_percent) noexcept -> bool {
+        return transport_.set_click_preview_volume(volume_percent);
+    }
     [[nodiscard]] auto set_metronome_accent_volume(std::uint8_t volume_percent) noexcept -> bool {
-        return bridge_.set_metronome_accent_volume(volume_percent);
+        return transport_.set_accent_preview_volume(volume_percent);
     }
     [[nodiscard]] auto metronome_volume() const noexcept -> std::uint8_t {
-        return bridge_.metronome_volume();
+        return transport_.click_preview_volume();
     }
-    [[nodiscard]] auto set_metronome_count_in(std::uint8_t measures) noexcept -> bool;
-    [[nodiscard]] auto metronome_count_in() const noexcept -> std::uint8_t {
-        return metronome_count_in_measures_.load(std::memory_order_acquire);
+    [[nodiscard]] auto metronome_accent_volume() const noexcept -> std::uint8_t {
+        return transport_.accent_preview_volume();
     }
     [[nodiscard]] auto set_assist_grid(bool active,
         std::optional<preview_assist_click_grid_t> grid) -> bool;
@@ -173,10 +177,7 @@ class preview_session_t {
     std::uint64_t start_frame_{};
     std::uint64_t minimum_end_frame_{};
     std::optional<preview_loop_region_t> loop_region_;
-    // Mirrors loop_region_.has_value(); written under the mutex, read lock-free.
-    std::atomic<bool> loop_region_set_{};
     std::atomic<std::uint64_t> output_latency_frames_{};
-    std::atomic<std::uint8_t> metronome_count_in_measures_{};
 };
 
 } // namespace wormedit::audio

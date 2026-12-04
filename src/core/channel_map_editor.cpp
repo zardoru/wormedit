@@ -1,5 +1,6 @@
 #include "text_util.h"
 #include <wormedit/core/bms36.h>
+#include <wormedit/formats/bms_base36.h>
 #include <wormedit/core/channel_map_editor.h>
 
 #include <wormedit/core/command.h>
@@ -30,10 +31,6 @@ namespace {
 
 constexpr std::size_t maximum_conflict_examples = 64;
 
-auto is_base36_digit(char byte) -> bool {
-    return bms36_value(static_cast<unsigned char>(byte)) >= 0;
-}
-
 auto is_channel_in_family(std::string_view channel, std::size_t slot) -> bool {
     if (channel.size() != 2) return false;
     switch (slot) {
@@ -48,7 +45,7 @@ auto is_channel_in_family(std::string_view channel, std::size_t slot) -> bool {
 
 auto normalize_channel(std::optional<std::string>& channel, std::size_t slot) -> bool {
     if (!channel) return true;
-    if (channel->size() != 2 || !is_base36_digit((*channel)[0]) || !is_base36_digit((*channel)[1]))
+    if (channel->size() != 2 || !is_bms36_digit_any_case((*channel)[0]) || !is_bms36_digit_any_case((*channel)[1]))
         return false;
     for (auto& character : *channel) character = text_util::ascii_upper(character);
     return is_channel_in_family(*channel, slot);

@@ -1,5 +1,6 @@
 #include "bms_writer_internal.h"
 #include <wormedit/core/bms36.h>
+#include <wormedit/formats/bms_base36.h>
 #include "bms_program_import_internal.h"
 #include "bms_timing_directive.h"
 #include "bms_channel.h"
@@ -18,7 +19,6 @@ namespace wormedit {
 namespace {
 using bms_writer_detail::fail;
 using bms_writer_detail::write_failure_t;
-using bms_writer_detail::is_base36_digit;
 using bms_writer_detail::base36_id;
 using bms_writer_detail::maximum_bms_channel_slots;
 using bms_writer_detail::maximum_bms_line_bytes;
@@ -136,7 +136,7 @@ struct program_emission_t {
 };
 
 auto identifier(std::string_view value, bool zero = false) -> std::string {
-    if (value.size() != 2 || !is_base36_digit(value[0]) || !is_base36_digit(value[1]) || (!zero && value == "00"))
+    if (value.size() != 2 || !is_bms36_digit_uppercase(value[0]) || !is_bms36_digit_uppercase(value[1]) || (!zero && value == "00"))
         fail(bms_write_diagnostic_code_t::unresolved_resource, "BMS objects require a canonical two-digit identifier.", "$.program");
     return std::string(value);
 }

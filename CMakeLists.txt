@@ -263,6 +263,7 @@ add_library(wormedit_core
     src/formats/conversion.cpp
     src/formats/slice_spans.cpp
     src/formats/conversion_publication.cpp
+    src/formats/relative_path.cpp
     src/formats/conversion_publication_storage.cpp
     src/formats/native_project.cpp
     src/formats/native_project_delta.cpp

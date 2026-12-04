@@ -1,4 +1,5 @@
 #include <wormedit/formats/conversion_publication.h>
+#include <wormedit/formats/relative_path.h>
 #include "../core/browser_file_publication.h"
 
 #include <algorithm>
@@ -88,10 +89,7 @@ auto is_safe_field(std::string_view value) -> bool {
 }
 
 auto is_safe_name(std::string_view value) -> bool {
-    const fs::path path{value};
-    return value.size() <= 240 && is_safe_field(value) && value != manifest_name &&
-           !path.is_absolute() && !path.has_root_name() && !path.has_parent_path() &&
-           path.filename() == path && path != "." && path != "..";
+    return value != manifest_name && is_safe_plain_filename(value);
 }
 
 auto read_ownership(const fs::path& directory, output_ownership_t& owners, std::string& failure)

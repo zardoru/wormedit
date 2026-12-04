@@ -3,6 +3,7 @@
 #include <wormedit/core/metadata_inheritance.h>
 #include "../core/osu_line_fields.h"
 #include "../core/text_util.h"
+#include <wormedit/formats/relative_path.h>
 #include <wormedit/formats/osu_mania.h>
 
 #include <wormedit/core/rational.h>
@@ -745,25 +746,6 @@ auto split(std::string_view text, char delimiter) -> std::vector<std::string_vie
 
 using text_util::path_from_utf8;
 
-auto safe_relative_path(std::string_view value) -> std::optional<std::filesystem::path> {
-    if (value.empty() || value.find('\0') != std::string_view::npos)
-        return std::nullopt;
-    std::string normalized(value);
-    std::ranges::replace(normalized, '\\', '/');
-    if (normalized.front() == '/' || (normalized.size() >= 2 &&
-                                      ((normalized[0] >= 'A' && normalized[0] <= 'Z') ||
-                                       (normalized[0] >= 'a' && normalized[0] <= 'z')) &&
-                                      normalized[1] == ':'))
-        return std::nullopt;
-    auto path = path_from_utf8(normalized);
-    if (path.is_absolute() || path.has_root_name() || path.has_root_directory())
-        return std::nullopt;
-    for (const auto& component : path)
-        if (component == "..")
-            return std::nullopt;
-    return path.lexically_normal();
-}
-
 auto rationalize(long double value, std::uint64_t maximum_denominator = 1'000'000'000ULL)
     -> std::optional<rational_t> {
     if (!std::isfinite(value) || value <= 0.0L ||
@@ -1381,7 +1363,7 @@ class osu_resource_catalog_t {
 
     auto add_audio(std::string_view name, resource_role_t role, std::string source_field,
                    std::size_t source_order) -> std::optional<resource_id_t> {
-        const auto path = safe_relative_path(name);
+        const auto path = safe_relative_path_from_text(name);
         if (!path)
             fail(osu_mania_parse_diagnostic_code_t::invalid_resource_path,
                  "osu! resource path must be a safe relative path", source_order);
@@ -1436,7 +1418,7 @@ class osu_resource_catalog_t {
     auto add_visual(std::string_view name, asset_kind_t kind, resource_role_t role,
                     std::string source_field, std::size_t source_order)
         -> std::optional<resource_id_t> {
-        const auto path = safe_relative_path(name);
+        const auto path = safe_relative_path_from_text(name);
         if (!path)
             fail(osu_mania_parse_diagnostic_code_t::invalid_resource_path,
                  "osu! visual resource path must be a safe relative path", source_order);
@@ -2005,7 +1987,7 @@ auto osu_resource_path(const song_document_t& song, resource_id_t id, bool expec
         asset_path = asset->source_path;
     }
     const auto name = path_utf8(asset_path);
-    const auto safe = safe_relative_path(name);
+    const auto safe = safe_relative_path_from_text(name);
     if (!safe || !is_writer_safe_text(name))
         return std::nullopt;
     return safe->generic_string();
@@ -2339,7 +2321,7 @@ void validate_storyboard_retained_line(std::string_view text, fail_t&& fail) {
              "storyboard retained lines cannot inject osu! section headers", "storyboards");
     const auto fields = osu_line::split_fields(text);
     if (fields.size() >= 4 && fields.front() == "Animation" &&
-        !safe_relative_path(osu_line::clean_filename(fields[3])))
+        !safe_relative_path_from_text(osu_line::clean_filename(fields[3])))
         fail(osu_mania_write_diagnostic_code_t::invalid_resource,
              "retained Animation event has an unsafe storyboard asset path", "storyboards");
 }
@@ -2422,7 +2404,7 @@ auto prepare_osu_storyboard(const song_document_t& song,
                  "export",
                  "storyboards");
         for (const auto& sprite : storyboard.model->sprites)
-            if (!safe_relative_path(sprite.path))
+            if (!safe_relative_path_from_text(sprite.path))
                 fail(osu_mania_write_diagnostic_code_t::invalid_resource,
                      "storyboard sprite path must be a safe relative asset path", "storyboards");
         for (const auto& line : storyboard.model->retained_top_level_lines)

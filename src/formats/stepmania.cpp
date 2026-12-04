@@ -5,6 +5,7 @@
 #include "../core/checked_math.h"
 #include "../core/text_util.h"
 #include "id_source.h"
+#include <wormedit/formats/relative_path.h>
 #include <wormedit/formats/stepmania.h>
 
 #include <wormedit/core/measure.h>
@@ -375,24 +376,6 @@ auto make_layout(std::string step_type, std::uint32_t count, id_source_t& ids) -
     return layout;
 }
 
-auto stepmania_relative_path(std::string_view value) -> std::optional<std::filesystem::path> {
-    if (value.empty() || value.find('\0') != std::string_view::npos)
-        return std::nullopt;
-    std::string normalized(value);
-    std::ranges::replace(normalized, '\\', '/');
-    if (normalized.front() == '/' ||
-        (normalized.size() >= 2 &&
-         ((normalized[0] >= 'A' && normalized[0] <= 'Z') ||
-          (normalized[0] >= 'a' && normalized[0] <= 'z')) && normalized[1] == ':'))
-        return std::nullopt;
-    auto path = text_util::path_from_utf8(normalized);
-    if (path.is_absolute() || path.has_root_name() || path.has_root_directory() ||
-        path.filename().empty() ||
-        std::ranges::any_of(path, [](const auto& component) { return component == ".."; }))
-        return std::nullopt;
-    return path.lexically_normal();
-}
-
 auto add_audio_resource(song_document_t& song, id_source_t& ids,
                         const stepmania_parse_options_t& options, const std::string& name,
                         const std::filesystem::path& path, resource_role_t role,
@@ -425,7 +408,7 @@ void add_stepmania_music(const std::vector<field_t>& fields,
     if (!music || trim(music->value).empty())
         return;
     const auto name = std::string(trim(music->value));
-    const auto path = stepmania_relative_path(name);
+    const auto path = safe_relative_path_from_text(name);
     if (!path)
         return;
     add_audio_resource(song, ids, options, name, *path, resource_role_t::music, "MUSIC",
@@ -453,7 +436,7 @@ void add_stepmania_background(const std::vector<field_t>& fields,
     const auto* field = last_field(fields, "BACKGROUND");
     if (!field) return;
     const auto name = std::string(trim(field->value));
-    const auto path = stepmania_relative_path(name);
+    const auto path = safe_relative_path_from_text(name);
     if (!path) return;
     remove_retained_background(song);
     const auto asset = ids.take<asset_id_t>();
@@ -505,7 +488,7 @@ auto read_keysound_list(const std::vector<field_t>& song_fields, stepmania_profi
     for (const auto entry : split(value, ',')) {
         const auto position = list.names.size();
         list.names.emplace_back(entry);
-        list.paths.push_back(stepmania_relative_path(entry));
+        list.paths.push_back(safe_relative_path_from_text(entry));
         if (entry.empty())
             append_keysound_warning(diagnostics, *field,
                 "Empty #KEYSOUNDS entry " + std::to_string(position) + " is kept as a placeholder");
@@ -1904,9 +1887,7 @@ struct keysound_table_t {
     }
     static auto digits_value(const std::string& digits) -> std::optional<std::uint64_t> {
         std::uint64_t value{};
-        const auto end = digits.data() + digits.size();
-        const auto parsed = std::from_chars(digits.data(), end, value);
-        if (parsed.ec != std::errc{} || parsed.ptr != end) return std::nullopt;
+        if (!parse_integer(digits, value)) return std::nullopt;
         return value;
     }
     // `[n]` text for a sounded cell. An unchanged index keeps its original
@@ -2405,7 +2386,7 @@ class stepmania_writer_t {
         }
         if (name.empty() || name.find_first_of(",;\r\n") != std::string::npos ||
             asset->source_path.lexically_normal() != asset->source_path ||
-            !stepmania_relative_path(name))
+            !safe_relative_path_from_text(name))
             return std::nullopt;
         return name;
     }
@@ -2510,7 +2491,7 @@ class stepmania_writer_t {
             return std::nullopt;
         }
         const auto name = asset->source_path.generic_string();
-        if (!stepmania_relative_path(name) || asset->source_path.lexically_normal() != asset->source_path ||
+        if (!safe_relative_path_from_text(name) || asset->source_path.lexically_normal() != asset->source_path ||
             name.find_first_of(";\r\n") != std::string::npos) {
             report(stepmania_write_diagnostic_code_t::invalid_metadata,
                 "Background image needs a safe relative asset path.", "BACKGROUND");
@@ -2557,7 +2538,7 @@ class stepmania_writer_t {
         }
     }
     const auto source_music = group_value(song_group_, "MUSIC");
-    if (modeled_music || stepmania_relative_path(source_music)) modeled_song.insert("MUSIC");
+    if (modeled_music || safe_relative_path_from_text(source_music)) modeled_song.insert("MUSIC");
     if (options_.profile == stepmania_profile_t::sm) {
         modeled_song.insert("CREDIT");
         const auto& author = charts_.front()->metadata.author;

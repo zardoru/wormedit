@@ -6,7 +6,6 @@
 #include <wormedit/core/result.h>
 
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -93,21 +92,6 @@ class preview_transport_bridge_t {
     [[nodiscard]] auto stop() noexcept -> transport_stop_result_t;
     // Control-thread setter: re-enable from the current scheduling cursor, never missed beats.
     void set_metronome_enabled(bool enabled, std::uint64_t current_frame);
-    // Sorted unique source frames; independent of metronome/grid assist. Control thread only.
-    [[nodiscard]] auto set_layer_tick_frames(std::span<const std::uint64_t> frames,
-                                             std::uint64_t current_frame) -> bool;
-    [[nodiscard]] auto set_metronome_volume(std::uint8_t volume_percent) noexcept -> bool;
-    [[nodiscard]] auto set_metronome_accent_volume(std::uint8_t volume_percent) noexcept -> bool {
-        return transport_.set_accent_preview_volume(volume_percent);
-    }
-    [[nodiscard]] auto metronome_volume() const noexcept -> std::uint8_t {
-        return transport_.click_preview_volume();
-    }
-    [[nodiscard]] auto is_metronome_enabled() const noexcept -> bool {
-        return metronome_enabled_.load(std::memory_order_acquire);
-    }
-
-
     // Replaces predictions still held by the bridge. Already handed voices survive
     // estimate updates; new predictions begin after the last handed frame.
     [[nodiscard]] auto set_assist_grid(bool active,
@@ -125,11 +109,21 @@ class preview_transport_bridge_t {
     [[nodiscard]] auto is_exhausted() const noexcept -> bool;
 
   private:
+    friend class preview_session_t;
+    // Retire playback without releasing the prepared binding storage on render.
+    [[nodiscard]] auto stop_playback() noexcept -> transport_stop_result_t;
+    [[nodiscard]] static auto are_valid_layer_tick_frames(std::span<const std::uint64_t> frames)
+        -> bool;
+    [[nodiscard]] auto has_layer_tick_frames(std::span<const std::uint64_t> frames) const -> bool;
+    void swap_layer_tick_frames(std::vector<std::uint64_t>& frames, std::uint64_t current_frame);
+    [[nodiscard]] static auto is_valid_assist_grid(const preview_assist_click_grid_t& grid) -> bool;
+    void apply_assist_grid(bool active, std::optional<preview_assist_click_grid_t> grid,
+                           std::uint64_t current_frame);
     [[nodiscard]] auto begin_session(std::uint64_t seek_frame) -> preview_bridge_start_outcome_t;
 
+    void advance_music_segment(std::uint64_t frames);
     void load_music_segment(std::size_t index, std::uint64_t seek_frame);
     std::size_t music_segment_index_{};
-    void record_assist_handoff(bool assist, std::uint64_t frame);
     void advance_voice_ids(std::size_t source_count);
     void refill_assist_clicks(std::uint64_t exclusive_end_frame, std::uint64_t current_frame);
     transport_t& transport_;
@@ -148,7 +142,6 @@ class preview_transport_bridge_t {
     preview_queue_head_t resumed_bgm_head_;
     preview_queue_head_t metronome_head_;
     bool music_pending_{};
-    std::atomic<bool> metronome_enabled_{true};
     std::vector<std::uint64_t> layer_tick_frames_;
     std::size_t layer_tick_head_{};
     bool assist_active_{};

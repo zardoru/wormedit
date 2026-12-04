@@ -59,7 +59,7 @@ TEST_CASE("Timing settings commands use the metronome owner and unavailable defa
     wormedit::sys::application_command_state_t state;
     CHECK_FALSE(wormedit::sys::toggle_transport_metronome(state));
     wormedit::sys::metronome_t metronome;
-    metronome.settings.available = true;
+    metronome.set_available(true);
     state.metronome = &metronome;
     wormedit::ui::timing_settings_action_t action{};
     action.change_enable = action.change_volume = action.change_count_in = true;

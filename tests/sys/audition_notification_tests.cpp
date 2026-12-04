@@ -154,7 +154,7 @@ TEST_CASE("Native hitsound note click reaches dummy output independently of play
     fixture.compose(editor_object_audition_request_t{
         .document_revision = fixture.history.document.revision, .chart = chart_id_t{2},
         .object = {editor_selection_object_kind_t::note, object_id_t{10}}});
-    expect_audition(fixture.audition_bridge.session_token().has_value());
+    expect_audition(fixture.audition_session.is_active());
     expect_audition(fixture.entries().empty());
     expect_audition(!fixture.auditions.has_pending_request());
 }

@@ -65,8 +65,9 @@ TEST_CASE("Audio Options switch both outputs only after paused preview and audit
     require_audio_option(f.service().empty());
     check_audio_option(!f.options.audio_output_pending && f.preview.audio_device_id() != original);
     check_audio_option(f.preview.available() && f.audition.available());
-    check_audio_option(f.metronome.settings.volume == 70 && f.metronome.settings.accent_volume == 40 &&
-        f.metronome.settings.count_in == 2);
+    const auto monitoring = f.metronome.settings();
+    check_audio_option(monitoring.volume == 70 && monitoring.accent_volume == 40 &&
+        monitoring.count_in == 2);
 }
 
 TEST_CASE("Audio Options missing devices fall back once and preserve the requested preference", "[audio][sdl][audio-options]") {

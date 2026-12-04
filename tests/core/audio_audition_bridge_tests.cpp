@@ -11,6 +11,9 @@ namespace {
 
 using namespace wormedit::audio;
 
+void require_audition(bool condition) { REQUIRE(condition); }
+void check_audition(bool condition) { CHECK(condition); }
+
 auto source(const char* name) -> audio_source_identity_t {
     return {name, "revision:1"};
 }
@@ -56,19 +59,18 @@ TEST_CASE("audition bridge replaces generations and rejects invalid input before
     audition_transport_bridge_t bridge{transport};
     const std::array initial{clip("first")};
     const auto first = bridge.start_clips(initial);
-    REQUIRE(first);
+    require_audition(first.has_value());
 
     const std::array invalid{clip("bad", std::numeric_limits<std::uint64_t>::max(), 2)};
-    CHECK(bridge.start_clips(invalid) == std::unexpected(wormedit::failure_code_t::invalid_data));
-    CHECK(bridge.session_token() == first.value().token);
-    CHECK(transport.is_current(first.value().token));
+    check_audition(bridge.start_clips(invalid) == std::unexpected(wormedit::failure_code_t::invalid_data));
+    check_audition(transport.is_current(first.value().token));
 
     const std::array replacement{clip("second")};
     const auto second = bridge.start_clips(replacement);
-    REQUIRE(second);
-    CHECK(second.value().token != first.value().token);
-    CHECK_FALSE(transport.is_current(first.value().token));
-    CHECK(transport.is_current(second.value().token));
+    require_audition(second.has_value());
+    check_audition(second.value().token != first.value().token);
+    check_audition(!transport.is_current(first.value().token));
+    check_audition(transport.is_current(second.value().token));
 }
 
 TEST_CASE("audition bridge bounds layers and atomically rejects or stops sessions",
@@ -76,23 +78,24 @@ TEST_CASE("audition bridge bounds layers and atomically rejects or stops session
     decoded_block_cache_t cache;
     transport_t transport{cache, 1};
     audition_transport_bridge_t bridge{transport, 2};
+    const auto previous = transport.start();
+    require_audition(previous.has_value());
     const std::array too_many{clip("one"), clip("two"), clip("three")};
-    CHECK(bridge.start_clips(too_many) == std::unexpected(wormedit::failure_code_t::capacity_exceeded));
-    CHECK_FALSE(bridge.session_token().has_value());
+    check_audition(bridge.start_clips(too_many) == std::unexpected(wormedit::failure_code_t::capacity_exceeded));
+    check_audition(transport.is_current(*previous));
 
     const std::array over_transport_capacity{clip("one"), clip("two")};
     const auto rejected = bridge.start_clips(over_transport_capacity);
-    CHECK(rejected == std::unexpected(wormedit::failure_code_t::capacity_exceeded));
-    CHECK_FALSE(rejected.has_value());
-    CHECK_FALSE(bridge.session_token().has_value());
-    CHECK(transport.scheduled_voice_count() == 0);
+    check_audition(rejected == std::unexpected(wormedit::failure_code_t::capacity_exceeded));
+    check_audition(!rejected.has_value());
+    check_audition(!transport.is_current(*previous));
+    check_audition(transport.scheduled_voice_count() == 0);
 
     const std::array accepted{clip("one")};
     const auto started = bridge.start_clips(accepted);
-    REQUIRE(started);
+    require_audition(started.has_value());
     const auto stopped = bridge.stop();
-    CHECK(stopped.scheduled_voices == 1);
-    CHECK(stopped.voices_by_kind[static_cast<std::size_t>(voice_kind_t::click_preview)] == 1);
-    CHECK_FALSE(bridge.session_token().has_value());
-    CHECK_FALSE(transport.is_current(started.value().token));
+    check_audition(stopped.scheduled_voices == 1);
+    check_audition(stopped.voices_by_kind[static_cast<std::size_t>(voice_kind_t::click_preview)] == 1);
+    check_audition(!transport.is_current(started.value().token));
 }

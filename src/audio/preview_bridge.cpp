@@ -10,6 +10,8 @@
 namespace wormedit::audio {
 namespace {
 
+constexpr std::size_t maximum_layer_tick_frames = 200'000;
+
 enum class queue_kind_t : std::uint8_t {
     playable,
     bgm,
@@ -196,10 +198,6 @@ auto pump_error_for_schedule(operation_state_t<std::monostate> status)
     return failure_code_t::transport_failed;
 }
 
-auto is_valid_source(const audio_source_identity_t& source) -> bool {
-    return !source.asset_identity.empty() && !source.source_identity.empty();
-}
-
 auto resumed_binding_for(const preview_audio_event_t& event,
                          const preview_object_source_binding_t& original, std::uint64_t seek_frame)
     -> std::optional<preview_object_source_binding_t> {
@@ -245,7 +243,7 @@ void prepare_resumes(std::span<const preview_audio_event_t> events, std::uint64_
 }
 
 auto is_valid_voice_source(const preview_voice_source_t& source) -> bool {
-    return is_valid_source(source.source) && source.frame_count != 0 &&
+    return source.source.is_valid() && source.frame_count != 0 &&
            source.frame_count <=
                std::numeric_limits<std::uint64_t>::max() - source.source_start_frame &&
            std::isfinite(source.gain) && source.gain >= 0.0F;
@@ -262,14 +260,6 @@ auto is_sorted_events(const auto& events) -> bool {
 
 auto is_sorted_metronome_events(const auto& events) -> bool {
     return std::ranges::is_sorted(events, {}, &preview_metronome_event_t::sample_frame);
-}
-
-auto is_valid_assist_grid(const preview_assist_click_grid_t& grid) -> bool {
-    return std::isfinite(grid.bpm) && grid.bpm > 0 &&
-        static_cast<long double>(grid.sample_rate) * 60 / grid.bpm >= 1 &&
-        std::isfinite(grid.phase_source_frame) && grid.sample_rate == output_sample_rate &&
-        grid.beats_per_measure > 0 && grid.beats_per_measure <= 32 &&
-        grid.playback_rate.numerator != 0 && grid.playback_rate.denominator != 0;
 }
 
 auto assist_first_beat(const preview_assist_click_grid_t& grid, long double offset,
@@ -363,6 +353,9 @@ auto preview_transport_bridge_t::start_preview(
         !is_sorted_metronome_events(schedule.metronome)) {
         return std::unexpected(failure_code_t::invalid_data);
     }
+    if (objects.size() > maximum_object_bindings_)
+        return std::unexpected(failure_code_t::capacity_exceeded);
+
     std::size_t total_voices{};
     for (const auto& binding : objects) {
         if (binding.voices.size() > maximum_layers_per_object_ ||
@@ -370,9 +363,6 @@ auto preview_transport_bridge_t::start_preview(
             return std::unexpected(failure_code_t::capacity_exceeded);
         }
         total_voices += binding.voices.size();
-    }
-    if (objects.size() > maximum_object_bindings_ || total_voices > maximum_total_voices_) {
-        return std::unexpected(failure_code_t::capacity_exceeded);
     }
     if (!std::ranges::all_of(objects, &preview_object_source_binding_t::is_valid) ||
         !std::ranges::all_of(metronome, &preview_metronome_source_binding_t::is_valid)) {
@@ -425,6 +415,14 @@ void preview_transport_bridge_t::load_music_segment(std::size_t index, std::uint
     music_frame_count_ = event.frame_count - skipped;
 }
 
+void preview_transport_bridge_t::advance_music_segment(std::uint64_t frames) {
+    music_timeline_frame_ += frames;
+    music_source_frame_ += frames;
+    music_frame_count_ -= frames;
+    music_pending_ = music_frame_count_ != 0;
+    if (!music_pending_) load_music_segment(music_segment_index_ + 1, 0);
+}
+
 auto preview_transport_bridge_t::begin_session(std::uint64_t seek_frame)
     -> preview_bridge_start_outcome_t {
     const auto token = transport_.start();
@@ -465,17 +463,22 @@ auto preview_transport_bridge_t::begin_session(std::uint64_t seek_frame)
 }
 
 auto preview_transport_bridge_t::stop() noexcept -> transport_stop_result_t {
+    const auto result = stop_playback();
+    objects_.clear();
+    resumed_objects_.clear();
+    resumed_playable_.clear();
+    resumed_bgm_.clear();
+    metronome_.clear();
+    return result;
+}
+
+auto preview_transport_bridge_t::stop_playback() noexcept -> transport_stop_result_t {
     auto result = transport_stop_result_t{};
     if (token_.has_value() && transport_.is_current(*token_)) {
         result = transport_.stop();
     }
     token_.reset();
     schedule_ = nullptr;
-    objects_.clear();
-    resumed_objects_.clear();
-    resumed_playable_.clear();
-    resumed_bgm_.clear();
-    metronome_.clear();
     playable_head_ = {};
     bgm_head_ = {};
     resumed_playable_head_ = {};
@@ -495,8 +498,7 @@ auto preview_transport_bridge_t::stop() noexcept -> transport_stop_result_t {
 }
 
 void preview_transport_bridge_t::set_metronome_enabled(bool enabled, std::uint64_t current_frame) {
-    transport_.set_clicks_enabled(enabled);
-    const auto previous = metronome_enabled_.exchange(enabled, std::memory_order_acq_rel);
+    const auto previous = transport_.set_clicks_enabled(enabled);
     if (!enabled) last_assist_handed_frame_.reset();
     if (enabled && !previous && schedule_) {
         seek_preview_queue(std::span<const preview_metronome_event_t>{schedule_->metronome},
@@ -504,32 +506,47 @@ void preview_transport_bridge_t::set_metronome_enabled(bool enabled, std::uint64
     }
 }
 
-auto preview_transport_bridge_t::set_layer_tick_frames(std::span<const std::uint64_t> frames,
-                                                        std::uint64_t current_frame) -> bool {
-    if (frames.size() > 200'000 || !std::ranges::is_sorted(frames) ||
-        std::ranges::adjacent_find(frames) != frames.end() ||
-        (!frames.empty() && frames.back() > std::numeric_limits<std::uint64_t>::max() - maximum_read_frames))
-        return false;
-    if (std::ranges::equal(frames, layer_tick_frames_)) return true;
-    std::vector<std::uint64_t> replacement(frames.begin(), frames.end());
-    transport_.clear_voices(voice_kind_t::layer_assist);
-    layer_tick_frames_ = std::move(replacement);
-    layer_tick_head_ = static_cast<std::size_t>(std::ranges::lower_bound(layer_tick_frames_, current_frame) -
-                                               layer_tick_frames_.begin());
-    return true;
+auto preview_transport_bridge_t::are_valid_layer_tick_frames(std::span<const std::uint64_t> frames)
+    -> bool {
+    return frames.size() <= maximum_layer_tick_frames && std::ranges::is_sorted(frames) &&
+           std::ranges::adjacent_find(frames) == frames.end() &&
+           (frames.empty() || frames.back() <= std::numeric_limits<std::uint64_t>::max() -
+                                                  maximum_read_frames);
 }
 
-auto preview_transport_bridge_t::set_metronome_volume(std::uint8_t volume_percent) noexcept -> bool {
-    return transport_.set_click_preview_volume(volume_percent);
+auto preview_transport_bridge_t::has_layer_tick_frames(std::span<const std::uint64_t> frames) const
+    -> bool {
+    return std::ranges::equal(frames, layer_tick_frames_);
+}
+
+void preview_transport_bridge_t::swap_layer_tick_frames(std::vector<std::uint64_t>& frames,
+                                                         std::uint64_t current_frame) {
+    transport_.clear_voices(voice_kind_t::layer_assist);
+    layer_tick_frames_.swap(frames);
+    layer_tick_head_ = static_cast<std::size_t>(std::ranges::lower_bound(layer_tick_frames_, current_frame) -
+                                               layer_tick_frames_.begin());
+}
+
+auto preview_transport_bridge_t::is_valid_assist_grid(const preview_assist_click_grid_t& grid) -> bool {
+    return std::isfinite(grid.bpm) && grid.bpm > 0 &&
+        static_cast<long double>(grid.sample_rate) * 60 / grid.bpm >= 1 &&
+        std::isfinite(grid.phase_source_frame) && grid.sample_rate == output_sample_rate &&
+        grid.beats_per_measure > 0 && grid.beats_per_measure <= 32 &&
+        grid.playback_rate.numerator != 0 && grid.playback_rate.denominator != 0;
 }
 
 auto preview_transport_bridge_t::set_assist_grid(bool active,
     std::optional<preview_assist_click_grid_t> grid, std::uint64_t current_frame) -> bool {
     if (grid && !is_valid_assist_grid(*grid)) return false;
+    apply_assist_grid(active, grid, current_frame);
+    return true;
+}
+
+void preview_transport_bridge_t::apply_assist_grid(bool active,
+    std::optional<preview_assist_click_grid_t> grid, std::uint64_t current_frame) {
     const bool reset_voices = active != assist_active_ || (assist_grid_ && !grid);
     if (reset_voices) {
-        transport_.set_clicks_enabled(false);
-        transport_.set_clicks_enabled(is_metronome_enabled());
+        transport_.clear_voices(voice_kind_t::click_preview);
         last_assist_handed_frame_.reset();
         if (!active && schedule_)
             seek_preview_queue(std::span<const preview_metronome_event_t>{schedule_->metronome},
@@ -539,18 +556,13 @@ auto preview_transport_bridge_t::set_assist_grid(bool active,
     assist_grid_ = active ? grid : std::nullopt;
     assist_begin_frame_ = current_frame;
     assist_count_ = assist_head_ = 0;
-    return true;
-}
-
-void preview_transport_bridge_t::record_assist_handoff(bool assist, std::uint64_t frame) {
-    if (assist) last_assist_handed_frame_ = frame;
 }
 
 void preview_transport_bridge_t::refill_assist_clicks(std::uint64_t end, std::uint64_t current_frame) {
     assist_count_ = assist_head_ = 0;
     assist_begin_frame_ = std::max(assist_begin_frame_, current_frame);
-    if (!assist_active_ || !assist_grid_ || !is_metronome_enabled()) return;
-    if (last_assist_handed_frame_ == std::numeric_limits<std::uint64_t>::max()) return;
+    if (!assist_active_ || !assist_grid_ || !transport_.is_clicks_enabled()) return;
+    // Handed frames are strictly below the exclusive materialization end.
     const auto minimum = last_assist_handed_frame_
         ? std::max(assist_begin_frame_, *last_assist_handed_frame_ + 1) : assist_begin_frame_;
     const auto& grid = *assist_grid_;
@@ -583,7 +595,7 @@ auto preview_transport_bridge_t::materialize_preview(std::uint64_t exclusive_end
     const auto playable = std::span<const preview_audio_event_t>{schedule_->playable};
     const auto bgm = std::span<const preview_audio_event_t>{schedule_->bgm};
     const auto clicks = std::span<const preview_metronome_event_t>{schedule_->metronome};
-    if (!is_metronome_enabled() || assist_active_)
+    if (!transport_.is_clicks_enabled() || assist_active_)
         seek_preview_queue(clicks, metronome_head_, exclusive_end_frame);
 
     while (true) {
@@ -630,13 +642,10 @@ auto preview_transport_bridge_t::materialize_preview(std::uint64_t exclusive_end
         }
 
         ++result.scheduled_events;
-        record_assist_handoff(candidate->queue == queue_kind_t::assist, candidate->sample_frame);
+        if (candidate->queue == queue_kind_t::assist)
+            last_assist_handed_frame_ = candidate->sample_frame;
         if (candidate->queue == queue_kind_t::music) {
-            music_timeline_frame_ += music_segment;
-            music_source_frame_ += music_segment;
-            music_frame_count_ -= music_segment;
-            music_pending_ = music_frame_count_ != 0;
-            if (!music_pending_) load_music_segment(music_segment_index_ + 1, 0);
+            advance_music_segment(music_segment);
         } else {
             advance_candidate(*candidate, playable_head_, bgm_head_, resumed_playable_head_,
                               resumed_bgm_head_, metronome_head_, music_pending_, assist_head_,

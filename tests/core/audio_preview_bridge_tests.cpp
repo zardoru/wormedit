@@ -431,9 +431,9 @@ TEST_CASE("preview bridge volume scales chart and assist clicks through one clic
             .accent = metronome_accent_t::measure,
             .voice = {.source = source, .frame_count = 128, .gain = 1.0F}},
     };
-    REQUIRE(bridge.set_metronome_volume(50));
-    CHECK(bridge.metronome_volume() == 50);
-    CHECK_FALSE(bridge.set_metronome_volume(101));
+    REQUIRE(transport.set_click_preview_volume(50));
+    CHECK(transport.click_preview_volume() == 50);
+    CHECK_FALSE(transport.set_click_preview_volume(101));
     const auto started = bridge.start_preview(chart, {}, clicks);
     REQUIRE(started);
     REQUIRE(bridge.materialize_preview(32).scheduled_events == 1);
@@ -449,7 +449,7 @@ TEST_CASE("preview bridge volume scales chart and assist clicks through one clic
 
     const auto sought = bridge.seek_preview(0);
     REQUIRE(sought);
-    CHECK(bridge.metronome_volume() == 50);
+    CHECK(transport.click_preview_volume() == 50);
 }
 
 TEST_CASE("preview bridge disabling retires queued clicks while preserving music",
@@ -464,9 +464,9 @@ TEST_CASE("preview bridge disabling retires queued clicks while preserving music
     const auto started = bridge.start_preview(chart, {}, clicks);
     require_metronome(static_cast<bool>(started));
     require_metronome(bridge.materialize_preview(128).scheduled_events == 2);
-    require_metronome(transport.schedule_voice(started.value(),
-        {.id = 999, .kind = voice_kind_t::music,
-         .source = {"asset:key", "revision:1"}, .frame_count = 64}) ==
+    require_metronome(transport.schedule_voices(started.value(),
+        std::array{transport_voice_t{.id = 999, .kind = voice_kind_t::music,
+         .source = {"asset:key", "revision:1"}, .frame_count = 64}}) ==
         std::monostate{});
     bridge.set_metronome_enabled(false, 0);
     const auto voices = transport.snapshot_voices(started.value());
@@ -663,36 +663,48 @@ TEST_CASE("preview bridge assist excludes music EOF and cannot extend completed 
 }
 
 TEST_CASE("Layer assist queue toggles independently and seeks without replacing other voices",
-          "[unit][audio][preview-bridge][layer-assist]") {
+          "[unit][audio][preview-session][layer-assist]") {
+    decoded_source_registry_t sources;
+    const auto generated = sources.create_generated_source({
+        .source = {"layer-tick-input", "revision-1"},
+        .interleaved_stereo = std::vector<float>(64 * output_channel_count, 0.125F),
+    });
+    require_audio_condition(generated.has_value());
     decoded_block_cache_t cache;
     transport_t transport{cache, 16};
     preview_transport_bridge_t bridge{transport};
+    preview_session_t session{sources, transport, bridge};
     auto chart = schedule();
     chart.playable = {audio_event(0, 1)};
     chart.metronome = {{.sample_frame = 10}};
-    const auto key = binding();
-    const auto click = click_binding(metronome_accent_t::regular);
-    require_audio_condition(bridge.set_layer_tick_frames(std::array<std::uint64_t, 2>{10, 20}, 0));
-    bridge.set_metronome_enabled(false, 0);
-    const auto started = bridge.start_preview(chart, std::span{&key, 1}, std::span{&click, 1});
-    require_audio_condition(static_cast<bool>(started));
-    check_audio_condition(bridge.materialize_preview(64).scheduled_events == 3);
-    auto active = transport.snapshot_voices(started.value());
-    require_audio_condition(static_cast<bool>(active));
-    check_audio_condition(active.value().size() == 3);
-    require_audio_condition(bridge.set_layer_tick_frames({}, 0));
-    active = transport.snapshot_voices(started.value());
-    check_audio_condition(active.value().size() == 1);
-    check_audio_condition(transport.is_current(started.value()));
-    require_audio_condition(bridge.set_layer_tick_frames(std::array<std::uint64_t, 2>{10, 20}, 15));
-    check_audio_condition(bridge.materialize_preview(64, 15).scheduled_events == 1);
-    check_audio_condition(!bridge.set_layer_tick_frames(std::array<std::uint64_t, 2>{20, 10}, 15));
-    check_audio_condition(!bridge.set_layer_tick_frames(std::array<std::uint64_t, 2>{20, 20}, 15));
-    const auto sought = bridge.seek_preview(10);
-    require_audio_condition(static_cast<bool>(sought));
-    check_audio_condition(bridge.materialize_preview(64, 10).scheduled_events == 3);
-    active = transport.snapshot_voices(sought.value());
-    check_audio_condition(std::ranges::count(active.value(), voice_kind_t::layer_assist,
+    auto key = binding();
+    key.voices.front().source = generated->source;
+    auto click = click_binding(metronome_accent_t::regular);
+    click.voice.source = generated->source;
+    require_audio_condition(session.set_layer_tick_frames(std::array<std::uint64_t, 2>{10, 20}));
+    session.set_metronome_enabled(false);
+    const auto started = session.start_session(chart, {&key, 1}, {&click, 1}, 0, {.lookahead_frames = 64});
+    require_audio_condition(started.has_value());
+    check_audio_condition(started->detail.materialize->scheduled_events == 3);
+    check_audio_condition(transport.scheduled_voice_count() == 3);
+    require_audio_condition(session.set_layer_tick_frames({}));
+    check_audio_condition(transport.scheduled_voice_count() == 1);
+    check_audio_condition(transport.is_current(started->token));
+    require_audio_condition(session.pump_session().has_ready_decode());
+    std::array<float, 15 * output_channel_count> pcm{};
+    check_audio_condition(session.render_frames(pcm).mix.frames == 15);
+    require_audio_condition(session.set_layer_tick_frames(std::array<std::uint64_t, 2>{10, 20}));
+    const auto pumped = session.pump_session();
+    require_audio_condition(pumped.materialize.has_value());
+    check_audio_condition(pumped.materialize->scheduled_events == 1);
+    check_audio_condition(!session.set_layer_tick_frames(std::array<std::uint64_t, 2>{20, 10}));
+    check_audio_condition(!session.set_layer_tick_frames(std::array<std::uint64_t, 2>{20, 20}));
+    const auto sought = session.seek_session(10, {.lookahead_frames = 54});
+    require_audio_condition(sought.has_value());
+    check_audio_condition(sought->detail.materialize->scheduled_events == 3);
+    const auto active = transport.snapshot_voices(sought->token);
+    require_audio_condition(active.has_value());
+    check_audio_condition(std::ranges::count(*active, voice_kind_t::layer_assist,
                                             &transport_voice_t::kind) == 2);
 }
 
@@ -732,12 +744,12 @@ auto has_stereo_click_geometry(const metronome_clicks_t& clicks) -> bool {
 void check_metronome_bindings_replaced(sys::metronome_t& metronome,
                                        decoded_source_registry_t& registry) {
     const auto previous = metronome.bindings().front().voice.source;
-    const auto settings = metronome.settings;
+    const auto settings = metronome.settings();
     registry.clear();
     metronome.register_into(registry, 2);
     REQUIRE(metronome.bindings().size() == 3);
     CHECK(metronome.bindings().front().voice.source != previous);
-    CHECK(metronome.settings == settings);
+    CHECK(metronome.settings() == settings);
 }
 }
 TEST_CASE("metronome click synthesis preserves the stereo waveform and accent samples", "[audio][metronome]") {
@@ -750,9 +762,10 @@ TEST_CASE("metronome click synthesis preserves the stereo waveform and accent sa
 TEST_CASE("metronome registration replaces reset bindings and retains session settings", "[audio][metronome]") {
     decoded_source_registry_t registry{};
     sys::metronome_t metronome;
-    metronome.settings.enabled = true;
-    metronome.settings.volume = 42;
-    metronome.settings.count_in = 2;
+    metronome.set_available(true);
+    REQUIRE(metronome.set_enabled(true));
+    REQUIRE(metronome.set_volume(42));
+    REQUIRE(metronome.set_count_in(2));
     metronome.register_into(registry, 1);
     REQUIRE(metronome.bindings().size() == 3);
     CHECK(registry.size() == 3);
@@ -772,25 +785,30 @@ struct metronome_session_fixture_t {
         metronome.attach_session(session, true);
     }
     auto has_matching_settings() const -> bool {
-        return session.is_metronome_enabled() == metronome.settings.enabled &&
-            session.metronome_volume() == metronome.settings.volume &&
-            session.metronome_count_in() == metronome.settings.count_in;
+        const auto settings = metronome.settings();
+        return session.is_metronome_enabled() == settings.enabled &&
+            session.metronome_volume() == settings.volume &&
+            session.metronome_accent_volume() == settings.accent_volume;
     }
 };
 void check_invalid_metronome_settings(metronome_session_fixture_t& fixture) {
-    const auto previous = fixture.metronome.settings;
+    const auto previous = fixture.metronome.settings();
     CHECK_FALSE(fixture.metronome.set_volume(101));
     CHECK_FALSE(fixture.metronome.set_count_in(5));
-    CHECK(fixture.metronome.settings == previous);
+    CHECK(fixture.metronome.settings() == previous);
     CHECK(fixture.has_matching_settings());
 }
 }
 TEST_CASE("metronome settings update the session directly and reject invalid values", "[audio][metronome]") {
     metronome_session_fixture_t fixture;
     fixture.connect();
-    REQUIRE(fixture.metronome.set_enabled(true));
-    REQUIRE(fixture.metronome.set_volume(42));
-    REQUIRE(fixture.metronome.set_count_in(2));
-    CHECK(fixture.has_matching_settings());
+    require_audio_condition(fixture.metronome.set_enabled(true));
+    require_audio_condition(fixture.metronome.set_volume(42));
+    require_audio_condition(fixture.metronome.set_accent_volume(65));
+    require_audio_condition(fixture.metronome.set_count_in(2));
+    check_audio_condition(fixture.session.is_metronome_enabled());
+    check_audio_condition(fixture.session.metronome_volume() == 42);
+    check_audio_condition(fixture.session.metronome_accent_volume() == 65);
+    check_audio_condition(fixture.has_matching_settings());
     check_invalid_metronome_settings(fixture);
 }

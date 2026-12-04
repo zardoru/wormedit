@@ -64,8 +64,10 @@ work only after a replacement has submitted successfully. `wait()` is for tests
 and shutdown, not the frame loop. Owners retain validation and UI publication.
 
 The default cancellation policy discards the current completion immediately;
-advisory owners can explicitly retain it to collect cancellation feedback. Default
-teardown cancels and waits, protecting workers that borrow owner state. Owners
+advisory owners can explicitly retain it to collect cancellation feedback.
+The retained request reports `is_cancel_requested()` until terminal collection.
+An owner that discards a successful result after Cancel checks it before polling.
+Default teardown cancels and waits, protecting workers that borrow owner state. Owners
 whose requests own all their inputs can explicitly release handles on destruction
 without cancelling or waiting, preserving nonblocking session reset. Their existing
 scheduler shutdown remains
@@ -98,6 +100,16 @@ These existing services retain explicit scheduler orchestration and domain polic
   failure exchange.
 - Resident loading (`resident_sample_loader_t`) owns progress, priorities and
   budget retries; it cancels old work before attempting replacement submission.
+
+The device refill workers service live playback clocks. Chart preview and
+one-shot audition share bounded block planning and stop at the first failed block
+in a plan. Preview orders each source's blocks by frame, admits plans against
+cache capacity, and retries transient decode failures on later refills. Audition
+preserves clip order for failure reporting, checks resident PCM first, and
+ends refill on failure or completion. A generation replaced during decode
+reports stale in both sessions and is filtered at the device boundary. Scrub
+plans for needle direction and speed, decodes one missing block at a time, and
+skips failed keys until the next scrub.
 
 Selected project/chart opening uses `project_open_runtime_t` over `async_job_t`.
 The request owns its path, encoding choice and advisory atomic byte counters.

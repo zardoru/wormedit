@@ -476,21 +476,17 @@ TEST_CASE("preview session mixes generated metronome sources on the chart timeli
         .source = {"internal:metronome:measure", "chart-session-v1"},
         .interleaved_stereo = std::move(click),
     });
-    REQUIRE(generated);
+    require_session_condition(generated.has_value());
 
     decoded_block_cache_t cache;
     transport_t transport{cache, 2};
     preview_transport_bridge_t bridge{transport};
     preview_session_t session{sources, transport, bridge};
-    CHECK(session.metronome_volume() == 100);
-    CHECK(session.metronome_count_in() == 0);
-    CHECK(session.set_metronome_count_in(2));
-    CHECK_FALSE(session.set_metronome_count_in(5));
-    CHECK(session.metronome_count_in() == 2);
+    check_session_condition(session.metronome_volume() == 100);
     preview_schedule_t schedule{.sample_rate = output_sample_rate};
     schedule.metronome = {{.sample_frame = 32,
                            .measure = measure_id_t{1},
-                           .pulse = 0,
+                           .pulse = -1,
                            .accent = metronome_accent_t::measure}};
     const preview_metronome_source_binding_t metronome{
         .accent = metronome_accent_t::measure,
@@ -499,20 +495,20 @@ TEST_CASE("preview session mixes generated metronome sources on the chart timeli
 
     const auto started =
         start_primed(session, schedule, {}, std::span{&metronome, 1}, 0, {.lookahead_frames = 96});
-    REQUIRE(started);
-    REQUIRE(started.value().detail.materialize.has_value());
-    CHECK(started.value().detail.materialize->scheduled_events == 1);
-    CHECK(session.set_metronome_volume(50));
-    CHECK(session.metronome_volume() == 50);
-    CHECK_FALSE(session.set_metronome_volume(101));
-    CHECK(session.metronome_volume() == 50);
+    require_session_condition(started.has_value());
+    require_session_condition(started.value().detail.materialize.has_value());
+    check_session_condition(started.value().detail.materialize->scheduled_events == 1);
+    check_session_condition(session.set_metronome_volume(50));
+    check_session_condition(session.metronome_volume() == 50);
+    check_session_condition(!session.set_metronome_volume(101));
+    check_session_condition(session.metronome_volume() == 50);
 
     std::vector<float> output(96 * output_channel_count);
     const auto rendered = session.render_frames(output);
-    CHECK(rendered.status.is_in_phase(session_render_phase_t::complete));
-    CHECK(std::ranges::all_of(output.begin(), output.begin() + 32 * output_channel_count,
+    check_session_condition(rendered.status.is_in_phase(session_render_phase_t::complete));
+    check_session_condition(std::ranges::all_of(output.begin(), output.begin() + 32 * output_channel_count,
                               [](float sample) { return sample == 0.0F; }));
-    CHECK(std::ranges::all_of(output.begin() + 32 * output_channel_count, output.end(),
+    check_session_condition(std::ranges::all_of(output.begin() + 32 * output_channel_count, output.end(),
                               [](float sample) { return sample == 0.125F; }));
 }
 
@@ -676,7 +672,8 @@ struct in_flight_preview_fixture_t {
         std::jthread worker, controller;
         std::atomic<bool> finished{};
         bool materialized{}, completed_while_locked{}, control_result{};
-        const auto gated = cache.with_block({source, 0}, [&](const auto&) {
+        // Deliberately hold the cache lock to keep the old decode in flight.
+        const auto gated = cache.with_locked_block(source, 0, [&](const auto&) {
             worker = std::jthread([&] { old_result = session.pump_session({.lookahead_frames = 256}); });
             materialized = wait_for_old_materialization();
             if (!materialized) return;
@@ -692,8 +689,7 @@ struct in_flight_preview_fixture_t {
         if (worker.joinable()) worker.join();
         if (controller.joinable()) controller.join();
         return gated && materialized && completed_while_locked && control_result &&
-               !old_result.status.is_in_phase(::wormedit::audio::preview_session_pump_phase_t::ready) &&
-               old_result.status == wormedit::failure_code_t::not_started;
+               old_result.status == wormedit::failure_code_t::stale_generation;
     }
 
 };
@@ -774,4 +770,44 @@ TEST_CASE("Layer assist clicks are audible with metronome off and cancel queued 
     require_session_condition(static_cast<bool>(seek_primed(session, 32, {.lookahead_frames = 128})));
     check_session_condition(session.render_frames(output).status.is_in_phase(session_render_phase_t::mixed));
     check_session_condition(std::abs(output.front()-0.15F) < 0.00001F);
+}
+
+TEST_CASE("Live assist and loop changes reach the next preview mix",
+          "[unit][audio][preview-session][metronome]") {
+    using namespace wormedit;
+    using namespace wormedit::audio;
+    decoded_source_registry_t sources;
+    const auto generated = sources.create_generated_source({
+        .source = {"internal:session-grid-click", "revision-1"},
+        .interleaved_stereo = std::vector<float>(8 * output_channel_count, 0.25F),
+    });
+    require_session_condition(generated.has_value());
+    decoded_block_cache_t cache;
+    transport_t transport{cache};
+    preview_transport_bridge_t bridge{transport};
+    preview_session_t session{sources, transport, bridge};
+    preview_schedule_t schedule{.sample_rate = output_sample_rate};
+    schedule.metronome = {{.sample_frame = 24, .accent = metronome_accent_t::measure}};
+    const preview_metronome_source_binding_t click{
+        .accent = metronome_accent_t::measure,
+        .voice = {.source = generated->source, .frame_count = 8},
+    };
+    const auto started = start_primed(session, schedule, {}, {&click, 1}, 0, {}, 128);
+    require_session_condition(started.has_value());
+    std::array<float, 16 * output_channel_count> lead_in{};
+    check_session_condition(session.render_frames(lead_in).status.is_in_phase(session_render_phase_t::mixed));
+
+    require_session_condition(session.set_assist_grid(
+        true, preview_assist_click_grid_t{.bpm = 120, .phase_source_frame = 32}));
+    require_session_condition(session.set_loop_region(preview_loop_region_t{16, 36}));
+    check_session_condition(session.pump_session().has_ready_decode());
+
+    std::array<float, 32 * output_channel_count> output{};
+    const auto rendered = session.render_frames(output);
+    check_session_condition(rendered.mix.frames == 20);
+    check_session_condition(transport.is_current(started->token));
+    check_session_condition(output[8 * output_channel_count] == 0.0F);
+    check_session_condition(output[16 * output_channel_count] == 0.25F);
+    check_session_condition(output[19 * output_channel_count] == 0.25F);
+    check_session_condition(output[20 * output_channel_count] == 0.0F);
 }

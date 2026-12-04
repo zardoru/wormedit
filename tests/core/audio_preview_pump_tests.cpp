@@ -205,9 +205,9 @@ TEST_CASE("preview pump expected capacity errors retain voice and block counts",
     decoded_source_registry_t sources;
     const auto token = transport.start();
     REQUIRE(token.has_value());
-    REQUIRE(transport.schedule_voice(*token,
-        {.id = 1, .source = {"fixture:source", "decoded:v1"},
-         .source_start_frame = 1, .frame_count = maximum_read_frames}) ==
+    REQUIRE(transport.schedule_voices(*token,
+        std::array{transport_voice_t{.id = 1, .source = {"fixture:source", "decoded:v1"},
+         .source_start_frame = 1, .frame_count = maximum_read_frames}}) ==
         std::monostate{});
     const auto rejected = pump_preview_blocks(sources, transport, *token, 0,
         {.lookahead_frames = maximum_read_frames, .maximum_voices = 1, .maximum_blocks = 1});

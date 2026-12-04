@@ -105,6 +105,7 @@ class sdl_preview_output_t {
     void clear_output_playhead() noexcept;
     [[nodiscard]] auto apply_output_mode(SDL_AudioStream* stream) noexcept -> bool;
     [[nodiscard]] auto render_source(std::size_t frames) noexcept -> std::size_t;
+    void fail_render(failure_code_t cause) noexcept;
     [[nodiscard]] auto render_block(std::size_t frames) noexcept -> std::size_t;
     void fade_block(std::size_t frames) noexcept;
     void begin_fade(bool preserve, rational_t rate) noexcept;
@@ -114,7 +115,6 @@ class sdl_preview_output_t {
         audio::preview_session_pump_effect_t result) -> audio::preview_session_pump_effect_t;
     [[nodiscard]] auto fill_loop_queue(std::uint64_t generation) -> bool;
     [[nodiscard]] auto loop_queue_target_bytes() const noexcept -> std::uint64_t;
-    [[nodiscard]] auto set_loop_output_region(std::optional<audio::preview_loop_region_t> region) -> bool;
     void set_refill_enabled(bool enabled) noexcept;
     [[nodiscard]] auto take_refill_result() -> std::optional<audio::preview_session_pump_effect_t>;
 
@@ -132,6 +132,9 @@ class sdl_preview_output_t {
     bool refill_enabled_{};
     std::optional<audio::preview_session_pump_effect_t> refill_result_;
     SDL_AudioStream* stream_{};
+    // Render failure stops output immediately. The control thread retires the
+    // matching session and reclaims its bridge storage.
+    std::atomic<std::uint64_t> callback_stop_generation_{};
     std::atomic<sdl_callback_failure_t> callback_failure_{std::nullopt};
     std::atomic<std::uint64_t> silenced_voices_{};
     std::atomic<std::uint64_t> silenced_music_voices_{};
@@ -152,9 +155,6 @@ class sdl_preview_output_t {
     std::atomic<std::uint64_t> output_start_frame_{};
     bool source_finished_{};
     std::atomic<bool> output_drained_{};
-    std::atomic<bool> loop_enabled_{};
-    std::atomic<std::uint64_t> loop_begin_frame_{};
-    std::atomic<std::uint64_t> loop_end_frame_{};
     std::size_t fade_remaining_{};
     std::size_t fade_total_{};
     bool have_output_{};

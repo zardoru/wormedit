@@ -6,12 +6,20 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <filesystem>
+#include <new>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace {
+
+struct render_heap_activity_t {
+    std::size_t allocations{};
+    std::size_t frees{};
+};
+thread_local render_heap_activity_t* render_heap_activity{};
 
 auto fixture_path(std::string_view name) -> std::filesystem::path {
     return std::filesystem::path(WORMEDIT_FIXTURE_DIR) / "audio" / std::string(name);
@@ -92,6 +100,45 @@ auto transport_counts_dropped_music_voices_by_kind() -> bool {
 
 } // namespace
 
+void* operator new(std::size_t size) {
+    if (render_heap_activity) ++render_heap_activity->allocations;
+    if (auto* value = std::malloc(size == 0 ? 1 : size)) return value;
+    throw std::bad_alloc();
+}
+
+void operator delete(void* value) noexcept {
+    if (value && render_heap_activity) ++render_heap_activity->frees;
+    std::free(value);
+}
+
+void operator delete(void* value, std::size_t) noexcept { ::operator delete(value); }
+
+TEST_CASE("Mixing and retiring voices do not allocate or free source keys",
+          "[unit][audio][transport]") {
+    using namespace wormedit::audio;
+    decoded_block_cache_t blocks;
+    transport_t transport{blocks};
+    const auto token = transport.start();
+    require_transport(token.has_value());
+    const auto identity = source("identity-long-enough-to-require-heap-storage");
+    const std::array pcm{0.25F, 0.25F};
+    require_transport(blocks.store({identity, 0}, 1, pcm).has_value());
+    const std::array voices{transport_voice_t{.id = 1, .source = identity, .frame_count = 1}};
+    require_transport(transport.schedule_voices(*token, voices) == std::monostate{});
+
+    std::array<float, output_channel_count> output{};
+    render_heap_activity_t activity;
+    render_heap_activity = &activity;
+    const auto mixed = transport.mix_frames(*token, 0, output);
+    static_cast<void>(transport.stop());
+    render_heap_activity = nullptr;
+
+    CHECK(mixed.voices_mixed == 1);
+    CHECK(output == pcm);
+    CHECK(activity.allocations == 0);
+    CHECK(activity.frees == 0);
+}
+
 TEST_CASE("transport mixes same-frame keysound polyphony from decoded cache blocks",
           "[unit][audio][transport][fixture]") {
     wormedit::audio::decoded_block_cache_t blocks;
@@ -111,15 +158,15 @@ TEST_CASE("transport mixes same-frame keysound polyphony from decoded cache bloc
         };
         const auto decoded = transport.decode_source_block(decoders[index], *token, key);
         REQUIRE(decoded.status == wormedit::audio::block_decode_phase_t::decoded);
-        REQUIRE(transport.schedule_voice(
-                    *token, {
+        REQUIRE(transport.schedule_voices(
+                    *token, std::array{wormedit::audio::transport_voice_t{
                                 .id = index + 1U,
                                 .kind = wormedit::audio::voice_kind_t::playable_note,
                                 .source = key.source,
                                 .timeline_start_frame = 128,
                                 .source_start_frame = 0,
                                 .frame_count = decoders[index].info()->output_frame_count,
-                            }) == std::monostate{});
+                            }}) == std::monostate{});
     }
 
     std::vector<float> output(4096U * wormedit::audio::output_channel_count);
@@ -161,14 +208,14 @@ TEST_CASE("transport Stop clears every voice class and silences the next callbac
         wormedit::audio::voice_kind_t::layer_assist,
     };
     for (std::size_t index = 0; index < kinds.size(); ++index) {
-        REQUIRE(transport.schedule_voice(*token,
-                                         {
+        REQUIRE(transport.schedule_voices(*token,
+                                         std::array{wormedit::audio::transport_voice_t{
                                              .id = index + 1U,
                                              .kind = kinds[index],
                                              .source = key.source,
                                              .frame_count = decoder.info()->output_frame_count,
                                              .gain = 0.2F,
-                                         }) == std::monostate{});
+                                         }}) == std::monostate{});
     }
     std::vector<float> before_stop(512U * wormedit::audio::output_channel_count);
     CHECK(transport.mix_frames(*token, 0, before_stop).voices_mixed == kinds.size());
@@ -193,12 +240,12 @@ TEST_CASE("transport Stop clears every voice class and silences the next callbac
     const auto next_token = transport.start();
     REQUIRE(next_token.has_value());
     CHECK(next_token != token);
-    CHECK(transport.schedule_voice(
-              *token, {
+    CHECK(transport.schedule_voices(
+              *token, std::array{wormedit::audio::transport_voice_t{
                           .id = 99,
                           .source = key.source,
                           .frame_count = 1,
-                      }) == wormedit::failure_code_t::stale_generation);
+                      }}) == wormedit::failure_code_t::stale_generation);
 }
 
 TEST_CASE("transport metronome volume changes scheduled chart and assist clicks without changing music",
@@ -280,17 +327,17 @@ TEST_CASE("transport reports missing source blocks without emitting garbage",
     const auto token = transport.start();
     REQUIRE(token.has_value());
     REQUIRE(
-        transport.schedule_voice(*token, {
+        transport.schedule_voices(*token, std::array{wormedit::audio::transport_voice_t{
                                              .id = 1,
                                              .source = source("missing.ogg"),
                                              .frame_count = 128,
-                                         }) == std::monostate{});
-    CHECK(transport.schedule_voice(
-              *token, {
+                                         }}) == std::monostate{});
+    CHECK(transport.schedule_voices(
+              *token, std::array{wormedit::audio::transport_voice_t{
                           .id = 2,
                           .source = source("other.ogg"),
                           .frame_count = 128,
-                      }) == wormedit::failure_code_t::capacity_exceeded);
+                      }}) == wormedit::failure_code_t::capacity_exceeded);
 
     std::vector<float> output(128U * wormedit::audio::output_channel_count, 1.0F);
     const auto mixed = transport.mix_frames(*token, 0, output);
@@ -301,12 +348,12 @@ TEST_CASE("transport reports missing source blocks without emitting garbage",
     CHECK(transport.scheduled_voice_count() == 0);
 
     CHECK(
-        transport.schedule_voice(*token, {
+        transport.schedule_voices(*token, std::array{wormedit::audio::transport_voice_t{
                                              .id = 2,
                                              .source = source("other.ogg"),
                                              .timeline_start_frame = 256,
                                              .frame_count = 128,
-                                         }) == std::monostate{});
+                                         }}) == std::monostate{});
     CHECK(transport.scheduled_voice_count() == 1);
     std::ranges::fill(output, 1.0F);
     const auto repeated = transport.mix_frames(*token, 0, output);
@@ -390,8 +437,8 @@ TEST_CASE("BGM mix groups silence active and future voices without losing their 
     check_bgm_mix(transport.mix_frames(*token, 8, output).voices_mixed == 4);
     check_bgm_mix(output.front() == 36.0F / 1024);
     transport.set_muted_mix_groups(std::array<std::uint64_t, 1>{22});
-    require_transport(transport.schedule_voice(*token, {.id = 5, .kind = voice_kind_t::bgm,
-        .source = shared, .timeline_start_frame = 16, .frame_count = 8, .mix_group = 22}) == std::monostate{});
+    require_transport(transport.schedule_voices(*token, std::array{wormedit::audio::transport_voice_t{.id = 5, .kind = voice_kind_t::bgm,
+        .source = shared, .timeline_start_frame = 16, .frame_count = 8, .mix_group = 22}}) == std::monostate{});
     check_bgm_mix(transport.mix_frames(*token, 16, output).voices_mixed == 3);
     check_bgm_mix(output.front() == 51.0F / 1024);
     check_bgm_mix(transport.scheduled_voice_count() == 4);

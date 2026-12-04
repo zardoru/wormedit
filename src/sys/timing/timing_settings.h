@@ -1,5 +1,6 @@
 #pragma once
 #include <wormedit/core/document.h>
+#include <wormedit/core/timing.h>
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -9,7 +10,7 @@ namespace wormedit::sys {
 [[nodiscard]] inline auto timing_count_in_pulses(const chart_document_t& chart,
                                                 std::uint8_t measures)
     -> std::optional<std::uint32_t> {
-    if (measures > 4) return std::nullopt;
+    if (measures > maximum_count_in_measures) return std::nullopt;
     if (measures == 0) return 0;
     if (chart.measures.empty()) return std::nullopt;
     const auto& first = chart.measures.front().definition;

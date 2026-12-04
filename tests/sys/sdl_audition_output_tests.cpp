@@ -163,12 +163,13 @@ auto rejected_audition_continues_previous_session() -> bool {
     wormedit::sys::sdl_audition_output_t output{session};
     if (!output.open()) return false;
     const audition_clip_t clip{registered->source, 0, registered->output_frame_count, 1.0F};
-    if (!output.start(std::span{&clip, 1})) return false;
-    const auto token = bridge.session_token();
+    const auto started = output.start(std::span{&clip, 1});
+    if (!started || !started.session || !*started.session) return false;
+    const auto token = started.session->value().token;
     const auto before = session.timeline_frame();
     const auto rejected = output.start({});
     if (!rejected.has_failure(wormedit::failure_code_t::session_failed) ||
-        !session.is_active() || bridge.session_token() != token) return false;
+        !session.is_active() || !transport.is_current(token)) return false;
     const auto deadline = SDL_GetTicks() + 2'000;
     while (session.timeline_frame() <= before && session.is_active() && SDL_GetTicks() < deadline)
         SDL_Delay(2);

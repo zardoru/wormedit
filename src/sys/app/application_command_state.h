@@ -187,9 +187,8 @@ struct application_command_state_t {
     application_command_services_t services;
     bookmark_navigation_t bookmarks;
     metronome_t* metronome{};
-    [[nodiscard]] auto metronome_settings() const -> const metronome_settings_t& {
-        static const metronome_settings_t defaults;
-        return metronome ? metronome->settings : defaults;
+    [[nodiscard]] auto metronome_settings() const -> metronome_settings_t {
+        return metronome ? metronome->settings() : metronome_settings_t{};
     }
     // Session-only playback mix, like the BGM lane mix; never saved with the project.
     wormedit::preview_mix_t preview_mix;
@@ -368,7 +367,7 @@ auto begin_compose_paste(application_command_state_t& application_state,
 }
 
 inline auto toggle_transport_metronome(application_command_state_t& state) -> bool {
-    return state.metronome && state.metronome->set_enabled(!state.metronome->settings.enabled);
+    return state.metronome && state.metronome->set_enabled(!state.metronome_settings().enabled);
 }
 inline void apply_timing_settings_action(application_command_state_t& state,
                                          const wormedit::ui::timing_settings_action_t& action) {

@@ -26,6 +26,11 @@ void finish_slicing(sys::runtime::audio_slicer_t& runtime, document_history_t& h
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
     }
     REQUIRE_FALSE(runtime.is_busy());
+    CHECK_FALSE(runtime.view().cancelling);
+}
+void check_cancellation_pending(const ui::file_job_view_t& view) {
+    CHECK(view.active);
+    CHECK(view.cancelling);
 }
 void check_preview(const ui::audio_slicer_settings_t& settings) {
     auto plan = sys::build_audio_slicer_plan(settings, 48'000, 48'000);
@@ -116,7 +121,11 @@ TEST_CASE("Slicer imports one batch with Undo and discards stale or cancelled wo
     SECTION("accepted") {}
     SECTION("stale revision") { ++history.document.revision; discard = true; }
     SECTION("changed chart") { workspace.selected_chart.reset(); discard = true; }
-    SECTION("cancelled") { runtime.cancel(); discard = true; }
+    SECTION("cancelled") {
+        runtime.cancel();
+        check_cancellation_pending(runtime.view());
+        discard = true;
+    }
     finish_slicing(runtime, history, workspace);
     if (discard) check_discarded(history, before, directory->path());
     else check_imported(history, before);

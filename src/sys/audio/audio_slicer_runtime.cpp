@@ -112,16 +112,17 @@ auto runtime::audio_slicer_t::start(const song_document_t& document, const ui::a
             .chart = action.chart, .allocate_bms_ids = chart->source_family == format_family_t::bms,
             .progress = progress};
     }, stamp, prepare_audio_slices);
-    if (started) { progress_ = std::move(progress); cancelling_ = false; }
+    if (started) progress_ = std::move(progress);
     return started;
 }
 void runtime::audio_slicer_t::poll(document_history_t& history, workspace_controller_t& workspace) {
+    const bool cancelled = job_.is_cancel_requested();
     auto completed = job_.poll();
     if (!completed) return;
     progress_.reset();
     std::string message;
     auto severity = notification_severity_t::warning;
-    if (std::exchange(cancelling_, false)) message = "Audio slicing cancelled.";
+    if (cancelled) message = "Audio slicing cancelled.";
     else if (!*completed) message = completed->error().cause.message;
     else if (!completed->value().identity.is_current(history.document, workspace.selected_chart.value_or(chart_id_t{})) ||
              workspace.selected_chart != completed->value().identity.chart) message = "Slices discarded because the document or chart changed.";
@@ -142,7 +143,6 @@ void runtime::audio_slicer_t::poll(document_history_t& history, workspace_contro
 }
 void runtime::audio_slicer_t::cancel() {
     if (!is_busy()) return;
-    cancelling_ = true;
     job_.cancel(async_job_cancel_policy_t::retain_completion);
 }
 void runtime::audio_slicer_t::populate(ui::audio_slicer_view_t& view,
@@ -159,7 +159,7 @@ void runtime::audio_slicer_t::populate(ui::audio_slicer_view_t& view,
     view.can_slice = cached_view_.can_slice;
 }
 auto runtime::audio_slicer_t::view() const -> ui::file_job_view_t {
-    return {.active = is_busy(), .cancelling = cancelling_, .completed = progress_ ? progress_->completed.load() : 0,
+    return {.active = is_busy(), .cancelling = job_.is_cancel_requested(), .completed = progress_ ? progress_->completed.load() : 0,
         .total = progress_ ? progress_->total.load() : 0, .label = "Slicing audio"};
 }
 }

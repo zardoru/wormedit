@@ -6,6 +6,7 @@
 #include <wormedit/core/result.h>
 
 #include <mutex>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -44,6 +45,9 @@ class audition_session_t {
     [[nodiscard]] auto render_frames(std::span<float> interleaved_stereo)
         -> session_render_effect_t;
     [[nodiscard]] auto stop() noexcept -> transport_stop_result_t;
+    // Device failure can retire playback immediately and leave clip storage
+    // for a later control stop or replacement.
+    void stop_from_render() noexcept;
 
     // Lock-free reads of a snapshot published by session operations.
     [[nodiscard]] auto playhead() const noexcept -> playhead_state_t;
@@ -54,7 +58,7 @@ class audition_session_t {
     friend struct audition_session_test_access_t;
     struct pump_state_t {
         std::optional<session_token_t> token;
-        std::vector<audition_clip_t> clips;
+        std::shared_ptr<const std::vector<audition_clip_t>> clips;
         std::uint64_t timeline_frame{};
     };
     [[nodiscard]] auto snapshot_pump_state() const -> pump_state_t;
@@ -68,10 +72,14 @@ class audition_session_t {
     audition_transport_bridge_t& bridge_;
     playhead_snapshot_t playhead_;
     std::uint64_t generation_{};
+    // Control operations take control_mutex_ before mutex_. Render takes only
+    // mutex_. Prepare, allocate and destroy containers outside mutex_.
+    std::mutex control_mutex_;
     mutable std::mutex mutex_;
+    bool preparing_{};
     bool prime_pending_{};
     std::optional<session_token_t> token_;
-    std::vector<audition_clip_t> clips_;
+    std::shared_ptr<const std::vector<audition_clip_t>> clips_;
     std::uint64_t timeline_frame_{};
     std::uint64_t duration_frames_{};
 };

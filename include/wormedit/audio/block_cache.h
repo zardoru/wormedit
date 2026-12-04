@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <list>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -24,6 +25,9 @@ struct audio_source_identity_t {
     std::string asset_identity;
     std::string source_identity;
 
+    [[nodiscard]] auto is_valid() const noexcept -> bool {
+        return !asset_identity.empty() && !source_identity.empty();
+    }
     auto operator==(const audio_source_identity_t&) const -> bool = default;
 };
 
@@ -60,10 +64,9 @@ struct block_cache_stats_t {
 };
 
 // A bounded, thread-safe LRU of normalized 44.1 kHz stereo float blocks.
-// find() returns one value copy so callers never hold a pointer invalidated by
-// a concurrent eviction. with_block() instead invokes a caller synchronously
-// under the cache lock and does not copy PCM; the callback must not retain the
-// reference or call back into this cache.
+// find() returns a value copy. with_block() pins immutable PCM for the
+// duration of a worker call. The mixer uses with_locked_block() to avoid
+// owning, and potentially destroying, the last reference on render.
 class decoded_block_cache_t {
   public:
     explicit decoded_block_cache_t(block_cache_limits_t limits = {});
@@ -71,12 +74,22 @@ class decoded_block_cache_t {
     [[nodiscard]] auto find(const audio_block_key_t& key) -> std::optional<decoded_audio_block_t>;
     template <typename callable_t>
     [[nodiscard]] auto with_block(const audio_block_key_t& key, callable_t&& operation) -> bool {
+        const auto block = pin_block(key);
+        if (!block) return false;
+        std::invoke(std::forward<callable_t>(operation), *block);
+        return true;
+    }
+    template <typename callable_t>
+    // The operation runs under the cache mutex. It must be bounded, avoid
+    // allocations, and must not call back into the cache.
+    [[nodiscard]] auto with_locked_block(const audio_source_identity_t& source,
+                                        std::uint64_t block_index, callable_t&& operation) -> bool {
         std::scoped_lock lock(mutex_);
-        if (key.source.asset_identity.empty() || key.source.source_identity.empty()) {
+        if (!source.is_valid()) {
             ++stats_.misses;
             return false;
         }
-        const auto found = find_entry(key);
+        const auto found = find_entry(source, block_index);
         if (found == most_recent_first_.end()) {
             ++stats_.misses;
             return false;
@@ -84,7 +97,7 @@ class decoded_block_cache_t {
         ++stats_.hits;
         most_recent_first_.splice(most_recent_first_.begin(), most_recent_first_, found);
         std::invoke(std::forward<callable_t>(operation),
-                    static_cast<const decoded_audio_block_t&>(most_recent_first_.front()));
+                    *most_recent_first_.front());
         return true;
     }
     [[nodiscard]] auto cached_frame_count(const audio_block_key_t& key)
@@ -101,13 +114,16 @@ class decoded_block_cache_t {
     [[nodiscard]] auto mutation_revision() const -> std::uint64_t;
 
   private:
-    using entry_list_t = std::list<decoded_audio_block_t>;
+    using entry_list_t = std::list<std::shared_ptr<const decoded_audio_block_t>>;
     using entry_iterator_t = entry_list_t::iterator;
 
-    [[nodiscard]] auto find_entry(const audio_block_key_t& key) -> entry_iterator_t;
+    [[nodiscard]] auto pin_block(const audio_block_key_t& key)
+        -> std::shared_ptr<const decoded_audio_block_t>;
+    [[nodiscard]] auto find_entry(const audio_source_identity_t& source, std::uint64_t block_index)
+        -> entry_iterator_t;
     [[nodiscard]] auto asset_usage(std::string_view asset_identity) const
         -> std::pair<std::size_t, std::size_t>;
-    void erase(entry_iterator_t entry, bool eviction);
+    void retire(entry_iterator_t entry, entry_list_t& retired, bool eviction);
 
     block_cache_limits_t limits_;
     mutable std::mutex mutex_;
@@ -160,7 +176,8 @@ class decode_session_t {
     std::uint64_t generation_{};
     bool active_{};
     std::size_t maximum_pending_blocks_{};
-    std::vector<audio_block_key_t> ready_;
+    // Stop invalidates this queue immediately. Start or the worker reclaims it.
+    std::list<audio_block_key_t> ready_;
 };
 
 enum class block_decode_phase_t { cache_hit, decoded };

@@ -13,6 +13,7 @@ namespace wormedit::audio {
 // One exact decoded source range participating in a one-shot audition. Layers
 // start together at audition frame zero and retain independent source ranges.
 struct audition_clip_t {
+    [[nodiscard]] auto is_valid() const -> bool;
     audio_source_identity_t source;
     std::uint64_t source_start_frame{};
     std::uint64_t frame_count{};
@@ -41,10 +42,6 @@ class audition_transport_bridge_t {
     [[nodiscard]] auto start_clips(std::span<const audition_clip_t> clips)
         -> audition_start_outcome_t;
     [[nodiscard]] auto stop() noexcept -> transport_stop_result_t;
-
-    [[nodiscard]] auto session_token() const noexcept -> std::optional<session_token_t> {
-        return token_;
-    }
 
   private:
     transport_t& transport_;

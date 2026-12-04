@@ -8,10 +8,6 @@
 namespace wormedit::audio {
 namespace {
 
-auto is_valid_source(const audio_source_identity_t& source) -> bool {
-    return !source.asset_identity.empty() && !source.source_identity.empty();
-}
-
 } // namespace
 
 enum class probe_state_t { pending, probing, ready, failed };
@@ -117,7 +113,7 @@ auto decoded_source_registry_t::add_entry(std::shared_ptr<entry_t> candidate)
 
 auto decoded_source_registry_t::create_pending_source(decoded_source_registration_t registration)
     -> pending_source_registration_outcome_t {
-    if (!registration.asset || registration.path.empty() || !is_valid_source(registration.source)) {
+    if (!registration.asset || registration.path.empty() || !registration.source.is_valid()) {
         return std::unexpected(
             error_t<failure_code_t>{failure_code_t::invalid_request,
                                                   "decoded source registration is incomplete"});
@@ -355,7 +351,7 @@ void decoded_source_registry_t::trim_idle_decoders() {
 
 auto decoded_source_registry_t::create_generated_source(
     generated_source_registration_t registration) -> source_registration_outcome_t {
-    if (!is_valid_source(registration.source) || registration.interleaved_stereo.empty() ||
+    if (!registration.source.is_valid() || registration.interleaved_stereo.empty() ||
         registration.interleaved_stereo.size() % output_channel_count != 0) {
         return std::unexpected(error_t<failure_code_t>{
             failure_code_t::invalid_request,
@@ -460,7 +456,7 @@ auto decoded_source_registry_t::binding(asset_id_t asset) const
 auto decoded_source_registry_t::decode_source_block(transport_t& transport, session_token_t token,
                                                     audio_block_key_t key)
     -> block_decode_result_t {
-    if (!is_valid_source(key.source)) {
+    if (!key.source.is_valid()) {
         return block_decode_result_t::from(wormedit::failure_code_t::invalid_request);
     }
     if (const auto resident = transport.resident_block_hit(token, key)) {
@@ -486,7 +482,7 @@ auto decoded_source_registry_t::decode_source_block(transport_t& transport, sess
 
 auto decoded_source_registry_t::decode_block_into(decoded_block_cache_t& block_cache,
                                                   audio_block_key_t key) -> bool {
-    if (!is_valid_source(key.source)) return false;
+    if (!key.source.is_valid()) return false;
     std::shared_ptr<entry_t> entry;
     {
         const std::scoped_lock lock(mutex_);

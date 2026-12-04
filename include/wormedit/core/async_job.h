@@ -146,6 +146,7 @@ template <class Request, class Payload, class Identity> class async_job_t {
         if (++last_generation_ == 0)
             ++last_generation_;
         current_generation_ = last_generation_;
+        cancel_requested_ = false;
         append_worker({.generation = last_generation_,
                        .identity = std::move(identity),
                        .graph = std::move(*submitted),
@@ -184,6 +185,8 @@ template <class Request, class Payload, class Identity> class async_job_t {
     }
     void cancel(
         async_job_cancel_policy_t policy = async_job_cancel_policy_t::discard_completion) noexcept {
+        if (current_generation_ != 0)
+            cancel_requested_ = true;
         if (policy == async_job_cancel_policy_t::discard_completion)
             current_generation_ = 0;
         for (const auto& worker : active_workers())
@@ -191,6 +194,10 @@ template <class Request, class Payload, class Identity> class async_job_t {
     }
     [[nodiscard]] auto is_busy() const noexcept -> bool {
         return current_generation_ != 0;
+    }
+    // True only for a current request retained for terminal collection.
+    [[nodiscard]] auto is_cancel_requested() const noexcept -> bool {
+        return current_generation_ != 0 && cancel_requested_;
     }
     [[nodiscard]] auto is_bound_to(const task_scheduler_t& scheduler) const noexcept -> bool {
         return scheduler_ == &scheduler;
@@ -242,6 +249,7 @@ template <class Request, class Payload, class Identity> class async_job_t {
         std::swap(destruction_, other.destruction_);
         std::swap(last_generation_, other.last_generation_);
         std::swap(current_generation_, other.current_generation_);
+        std::swap(cancel_requested_, other.cancel_requested_);
         std::swap(single_worker_, other.single_worker_);
         std::swap(workers_, other.workers_);
     }
@@ -253,6 +261,7 @@ template <class Request, class Payload, class Identity> class async_job_t {
     async_job_destruction_policy_t destruction_{async_job_destruction_policy_t::cancel_and_wait};
     std::uint64_t last_generation_{};
     std::uint64_t current_generation_{};
+    bool cancel_requested_{};
     std::optional<worker_t> single_worker_;
     std::vector<worker_t> workers_;
 };

@@ -24,6 +24,7 @@ struct playhead_state_t {
     std::uint64_t report_time_ns{};
     std::uint64_t unwrapped_frame{};
     std::uint64_t rendered_frame{};
+    std::uint64_t loop_begin_frame{};
     std::uint64_t loop_end_frame{};
     std::uint64_t rate_index{static_cast<std::uint64_t>(playback_rate_id_t::normal)};
 };
@@ -50,6 +51,7 @@ class playhead_snapshot_t {
         report_time_ns_.store(state.report_time_ns, std::memory_order_relaxed);
         unwrapped_frame_.store(state.unwrapped_frame, std::memory_order_relaxed);
         rendered_frame_.store(state.rendered_frame, std::memory_order_relaxed);
+        loop_begin_frame_.store(state.loop_begin_frame, std::memory_order_relaxed);
         loop_end_frame_.store(state.loop_end_frame, std::memory_order_relaxed);
         rate_index_.store(state.rate_index, std::memory_order_relaxed);
         sequence_.store(sequence + 2, std::memory_order_release);
@@ -69,6 +71,7 @@ class playhead_snapshot_t {
                 .report_time_ns = report_time_ns_.load(std::memory_order_relaxed),
                 .unwrapped_frame = unwrapped_frame_.load(std::memory_order_relaxed),
                 .rendered_frame = rendered_frame_.load(std::memory_order_relaxed),
+                .loop_begin_frame = loop_begin_frame_.load(std::memory_order_relaxed),
                 .loop_end_frame = loop_end_frame_.load(std::memory_order_relaxed),
                 .rate_index = rate_index_.load(std::memory_order_relaxed)};
             std::atomic_thread_fence(std::memory_order_acquire);
@@ -127,6 +130,7 @@ class playhead_snapshot_t {
     std::atomic<std::uint64_t> report_time_ns_{};
     std::atomic<std::uint64_t> unwrapped_frame_{};
     std::atomic<std::uint64_t> rendered_frame_{};
+    std::atomic<std::uint64_t> loop_begin_frame_{};
     std::atomic<std::uint64_t> loop_end_frame_{};
     std::atomic<std::uint64_t> rate_index_{static_cast<std::uint64_t>(playback_rate_id_t::normal)};
 };

@@ -123,10 +123,10 @@ TEST_CASE("the mixer reads resident samples and prefers them over the block cach
     transport.set_resident_snapshot(store.snapshot());
     const auto token = transport.start();
     REQUIRE(token.has_value());
-    REQUIRE(transport.schedule_voice(*token, {.id = 1,
+    REQUIRE(transport.schedule_voices(*token, std::array{transport_voice_t{.id = 1,
                                               .source = wanted.source,
                                               .frame_count = sample_frames,
-                                              .gain = 0.5F}) ==
+                                              .gain = 0.5F}}) ==
             std::monostate{});
     std::vector<float> output(sample_frames * output_channel_count);
     const auto mixed = transport.mix_frames(*token, 0, output);

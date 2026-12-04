@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -77,7 +78,10 @@ class transport_t {
                          std::size_t maximum_scheduled_voices = 256);
 
     // Disabling retires pending clicks and silences the next callback; other voices survive.
-    void set_clicks_enabled(bool enabled);
+    auto set_clicks_enabled(bool enabled) -> bool;
+    [[nodiscard]] auto is_clicks_enabled() const noexcept -> bool {
+        return clicks_enabled_.load(std::memory_order_acquire);
+    }
     // Control thread; active muted voices keep advancing and can resume mid-tail.
     void set_muted_mix_groups(std::span<const std::uint64_t> groups);
     // Live monitoring policy; muted hitsounds retain their timeline and can resume mid-tail.
@@ -91,6 +95,9 @@ class transport_t {
     void clear_voices(voice_kind_t kind);
     [[nodiscard]] auto set_click_preview_volume(std::uint8_t volume_percent) noexcept -> bool;
     [[nodiscard]] auto set_accent_preview_volume(std::uint8_t volume_percent) noexcept -> bool;
+    [[nodiscard]] auto accent_preview_volume() const noexcept -> std::uint8_t {
+        return accent_volume_percent_.load(std::memory_order_acquire);
+    }
     [[nodiscard]] auto click_preview_volume() const noexcept -> std::uint8_t {
         return click_volume_percent_.load(std::memory_order_acquire);
     }
@@ -108,8 +115,6 @@ class transport_t {
     // style result for it, nullopt when the block is not resident.
     [[nodiscard]] auto resident_block_hit(session_token_t token, const audio_block_key_t& key)
         -> std::optional<block_decode_result_t>;
-    [[nodiscard]] auto schedule_voice(session_token_t token, transport_voice_t voice)
-        -> operation_state_t<std::monostate>;
     // Validates the complete batch before publishing any voice. This keeps a
     // layered chart event atomic when the bounded slot pool is exhausted.
     [[nodiscard]] auto schedule_voices(session_token_t token,
@@ -128,11 +133,15 @@ class transport_t {
 
   private:
     struct mix_operation_t;
-    struct snapshot_operation_t;
+    using voice_ptr_t = std::shared_ptr<const transport_voice_t>;
+    [[nodiscard]] auto publish_voice_batch(session_token_t token, std::span<voice_ptr_t> voices)
+        -> operation_state_t<std::monostate>;
+    [[nodiscard]] auto store_voice_batch(std::span<voice_ptr_t> voices)
+        -> operation_state_t<std::monostate>;
     [[nodiscard]] auto is_voice_audible(const transport_voice_t& voice,
         bool clicks_enabled, bool hitsounds_enabled) const -> bool;
     struct scheduled_voice_entry_t {
-        transport_voice_t voice;
+        voice_ptr_t voice;
         bool active{};
     };
 
@@ -140,11 +149,14 @@ class transport_t {
     resident_snapshot_ptr_t resident_;
     decode_session_t decode_session_;
     std::size_t maximum_scheduled_voices_{};
+    // Shared with the mixer. Prepare voice/mix replacements and release retired
+    // storage off this lock. Render retires voices by marking their slots inactive.
     mutable std::mutex mutex_;
-    // Storage is reserved once and bounded by maximum_scheduled_voices_. The
-    // mix callback only marks completed slots inactive; schedule_voice() on a
-    // control thread reuses their storage without growing the vector.
+    [[nodiscard]] auto scheduled_slots() noexcept -> std::span<scheduled_voice_entry_t> {
+        return std::span{scheduled_voices_}.first(scheduled_voice_extent_);
+    }
     std::vector<scheduled_voice_entry_t> scheduled_voices_;
+    std::size_t scheduled_voice_extent_{};
     std::unordered_set<std::uint64_t> muted_mix_groups_;
     std::array<float, mix_bus_count> bus_gains_{};
     float master_gain_{1.0F};

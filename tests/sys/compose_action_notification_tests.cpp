@@ -2375,7 +2375,7 @@ TEST_CASE("Layer assist toggles are chart stamped session changes without docume
     action_notification_fixture_t f;
     f.history.document.charts.front().semantic_layers = {{.id=layer_id_t{7},.name="Ticks",.locked=true}};
     wormedit::sys::metronome_t metronome;
-    metronome.settings.available = true;
+    metronome.set_available(true);
     f.application.metronome = &metronome;
     std::vector<layer_id_t> configured;
     f.application.services.transport_set_layer_assist = [&](chart_id_t chart, std::span<const layer_id_t> layers) {
@@ -2416,7 +2416,7 @@ TEST_CASE("Unavailable and rejected layer assist callbacks leave the current sel
     (void)f.dispatch(action);
     check_action(f.application.project.semantic_layer.layer_assist_layers.empty());
     wormedit::sys::metronome_t metronome;
-    metronome.settings.available = true;
+    metronome.set_available(true);
     f.application.metronome = &metronome;
     f.application.services.transport_set_layer_assist=[](chart_id_t,std::span<const layer_id_t>){return false;};
     (void)f.dispatch(action);

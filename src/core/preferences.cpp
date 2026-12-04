@@ -1,5 +1,6 @@
 #include "text_util.h"
 #include <wormedit/core/preferences.h>
+#include <wormedit/core/timing.h>
 #include <wormedit/audio/playback_rate.h>
 
 #include <nlohmann/json.hpp>
@@ -430,7 +431,7 @@ auto is_valid_field_scheme_overrides(const display_preferences_t& display) -> bo
 auto audio_preferences_t::is_valid() const -> bool {
     return is_supported_rate(playback_rate) && keysound_budget_mib >= 256 && keysound_budget_mib <= 8192 &&
         is_valid_string(osu_skin_directory) && is_valid_string(output_device) && buffer_frames <= 8192 &&
-        metronome_volume <= 100 && accent_volume <= 100 && count_in_measures <= 4 && audition_volume <= 100 &&
+        metronome_volume <= 100 && accent_volume <= 100 && count_in_measures <= maximum_count_in_measures && audition_volume <= 100 &&
         preview_latency_ms >= -1000 && preview_latency_ms <= 1000;
 }
 auto program_preferences_t::with_defaults() -> program_preferences_t { return {}; }

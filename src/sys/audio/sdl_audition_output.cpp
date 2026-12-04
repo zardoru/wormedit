@@ -108,6 +108,8 @@ void sdl_audition_output_t::refill_loop(std::stop_token stop) {
         lock.lock();
         if (generation == refill_generation_ && refill_enabled_ &&
             (!refill_result_ || !refill_result_->status.has_failure())) {
+            // A one-shot stops refilling on failure or completion. Stale work
+            // ends this generation without an advisory failure.
             if (result.status.has_failure() || result.status == audio::audition_pump_phase_t::complete)
                 refill_enabled_ = false;
             if (result.status != failure_code_t::stale_generation)
@@ -231,6 +233,7 @@ void SDLCALL sdl_audition_output_t::stream_callback(void* userdata, SDL_AudioStr
 void sdl_audition_output_t::render_requested(SDL_AudioStream* stream,
                                              int additional_amount) noexcept {
     constexpr auto bytes_per_frame = sizeof(float) * audio::output_channel_count;
+    static_assert(callback_frames <= std::numeric_limits<int>::max() / bytes_per_frame);
     auto remaining = static_cast<std::size_t>(additional_amount);
     while (remaining != 0) {
         const auto requested_frames =
@@ -241,13 +244,12 @@ void sdl_audition_output_t::render_requested(SDL_AudioStream* stream,
         if (rendered.status.has_failure(failure_code_t::underrun) ||
             rendered.status.has_failure(failure_code_t::transport_failed)) {
             callback_failure_.store(failure_code_t::render_failed, std::memory_order_release);
-            static_cast<void>(session_.stop());
+            session_.stop_from_render();
             return;
         }
-        if (bytes > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
-            !SDL_PutAudioStreamData(stream, scratch_.data(), static_cast<int>(bytes))) {
+        if (!SDL_PutAudioStreamData(stream, scratch_.data(), static_cast<int>(bytes))) {
             callback_failure_.store(failure_code_t::device_failed, std::memory_order_release);
-            static_cast<void>(session_.stop());
+            session_.stop_from_render();
             return;
         }
         remaining = remaining > bytes ? remaining - bytes : 0;

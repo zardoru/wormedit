@@ -998,6 +998,28 @@ auto bms_program_edit_target_t::validate(const song_document_t& document) const
     return document.find_bms_program(difficulty);
 }
 
+namespace {
+// Publishes `replacement` in the slot holding `owner` (matched by identity) and returns `success`.
+// The owner must still be present; a missing owner is reported instead of dereferencing end().
+auto replace_bms_program_owner(song_document_t& document, const bms_program_document_t* owner,
+    std::shared_ptr<const bms_program_document_t> replacement, attempt_t<document_edit_effect_t> success)
+    -> attempt_t<document_edit_effect_t> {
+    const auto slot = std::ranges::find_if(document.prepared_bms_programs,
+        [&](const auto& value) { return value.get() == owner; });
+    if (slot == document.prepared_bms_programs.end())
+        return {.diagnostics = {error(diagnostic_code_t::invalid_id, "Scoped BMS owner is no longer in the document.")}};
+    *slot = std::move(replacement);
+    return success;
+}
+
+// Finds the owner for `difficulty`; an absent or ambiguous difficulty is reported as a diagnostic.
+auto find_scoped_owner_for_edit(const song_document_t& document, chart_id_t difficulty)
+    -> result_t<const bms_program_document_t*, diagnostic_list_t> {
+    if (const auto* owner = document.find_bms_program(difficulty)) return owner;
+    return std::unexpected(diagnostic_list_t{error(diagnostic_code_t::invalid_id, "Scoped edit has no unique owner.")});
+}
+} // namespace
+
 auto document_command_transaction_t::next_bms_program_item_id(std::size_t count) const
     -> std::optional<object_id_t> {
     auto maximum = maximum_program_id(current_document());
@@ -1049,10 +1071,7 @@ auto document_command_transaction_t::stage(const bms_program_content_edit_batch_
         prepared = prepared.with_catalog(document);
         auto proposed = std::shared_ptr<const bms_program_document_t>(new bms_program_document_t(
             (*owner)->difficulty(), std::move(prepared), (*owner)->evaluation()));
-        const auto destination = std::ranges::find_if(document.prepared_bms_programs,
-            [&](const auto& value) { return value.get() == *owner; });
-        *destination = std::move(proposed);
-        return {.value = document_edit_effect_t{.changed = true, .command_label = edit.label}};
+        return replace_bms_program_owner(document, *owner, std::move(proposed), {.value = document_edit_effect_t{.changed = true, .command_label = edit.label}});
     });
 }
 
@@ -1158,10 +1177,7 @@ auto stage_scoped_extent(document_command_transaction_t& transaction, chart_id_t
         auto replacement = bms_program_document_t::from(difficulty, std::move(prepared), source->evaluation());
         if (!replacement.value || !replacement.ok()) return {.diagnostics = {error(diagnostic_code_t::invalid_measure,
             "The shared scoped extent cannot be extended without changing an existing outcome.")}};
-        const auto destination = std::ranges::find_if(document.prepared_bms_programs,
-            [&](const auto& owner) { return owner.get() == source; });
-        *destination = std::move(*replacement.value);
-        return {.value = document_edit_effect_t{.changed = true, .command_label = "Extend scoped measures"}};
+        return replace_bms_program_owner(document, source, std::move(*replacement.value), {.value = document_edit_effect_t{.changed = true, .command_label = "Extend scoped measures"}});
     });
 }
 }
@@ -1346,11 +1362,8 @@ auto document_command_transaction_t::stage_bms_lane_profile(chart_id_t difficult
         if (!program) return {.diagnostics = {error(diagnostic_code_t::invalid_id, program.error().message)}};
         prepared.program = std::move(*program);
         prepared.lane_profile = std::move(profile);
-        const auto destination = std::ranges::find_if(document.prepared_bms_programs,
-            [&](const auto& entry) { return entry.get() == owner; });
-        *destination = std::shared_ptr<const bms_program_document_t>(new bms_program_document_t(
-            difficulty, std::move(prepared), owner->evaluation()));
-        return {.value = document_edit_effect_t{.changed = true, .command_label = "Edit scoped lane profile"}};
+        return replace_bms_program_owner(document, owner, std::shared_ptr<const bms_program_document_t>(
+                new bms_program_document_t(difficulty, std::move(prepared), owner->evaluation())), {.value = document_edit_effect_t{.changed = true, .command_label = "Edit scoped lane profile"}});
     });
 }
 
@@ -1375,11 +1388,8 @@ auto document_command_transaction_t::stage_bms_structure_edit(chart_id_t difficu
         auto prepared = structure_program_builder_t{.owner = *owner, .before = *before, .after = after,
             .next = next, .nodes = {owner->prepared().program.nodes().begin(), owner->prepared().program.nodes().end()}}.build();
         if (!prepared) return {.diagnostics = std::move(prepared.error())};
-        const auto destination = std::ranges::find_if(document.prepared_bms_programs,
-            [&](const auto& entry) { return entry.get() == owner; });
-        *destination = std::shared_ptr<const bms_program_document_t>(new bms_program_document_t(
-            difficulty, std::move(*prepared), owner->evaluation()));
-        return result;
+        return replace_bms_program_owner(document, owner, std::shared_ptr<const bms_program_document_t>(
+                new bms_program_document_t(difficulty, std::move(*prepared), owner->evaluation())), result);
     });
 }
 
@@ -1391,9 +1401,9 @@ auto document_command_transaction_t::stage_bms_native_objects(chart_id_t difficu
         if (objects.empty()) return {.value = document_edit_effect_t{}};
         const auto target = resolve_object_target(document, difficulty, objects, bms_target_);
         if (!target) return {.diagnostics = {error(diagnostic_code_t::invalid_id, target.error().message)}};
-        const auto source_owner = *std::ranges::find_if(document.prepared_bms_programs,
-            [&](const auto& owner) { return owner->difficulty() == difficulty; });
-        const auto* program = source_owner.get();
+        const auto source_owner = find_scoped_owner_for_edit(document, difficulty);
+        if (!source_owner) return {.diagnostics = source_owner.error()};
+        const auto* program = *source_owner;
         const auto* original = target->authoring ? program->read_authoring_chart(target->chart) : program->read_chart();
         if (!original) return {.diagnostics = {error(diagnostic_code_t::invalid_id, "Scoped edit has no playable source.")}};
         auto chart = *original;
@@ -1435,11 +1445,8 @@ auto document_command_transaction_t::stage_bms_layer_settings(chart_id_t difficu
         auto prepared = source->prepared();
         prepared.semantic_layers = std::move(chart.semantic_layers);
         prepared.sound_layer_defaults = std::move(chart.sound_layer_defaults);
-        const auto destination = std::ranges::find_if(document.prepared_bms_programs,
-            [&](const auto& owner) { return owner.get() == source; });
-        *destination = std::shared_ptr<const bms_program_document_t>(new bms_program_document_t(
-            difficulty, std::move(prepared), source->evaluation()));
-        return staged;
+        return replace_bms_program_owner(document, source, std::shared_ptr<const bms_program_document_t>(
+                new bms_program_document_t(difficulty, std::move(prepared), source->evaluation())), staged);
     });
 }
 
@@ -1463,11 +1470,8 @@ auto document_command_transaction_t::stage_bms_bgm_column(chart_id_t difficulty)
         prepared.bgm_columns.push_back({.id = *id,
             .name = "BGM " + std::to_string(prepared.bgm_columns.size() + 1), .source_order = order});
         prepared.settings.show_empty_bgm_columns = true;
-        const auto destination = std::ranges::find_if(document.prepared_bms_programs,
-            [&](const auto& owner) { return owner.get() == source; });
-        *destination = std::shared_ptr<const bms_program_document_t>(new bms_program_document_t(
-            difficulty, std::move(prepared), source->evaluation()));
-        return {.value = document_edit_effect_t{.changed = true, .command_label = "Add BGM column"}};
+        return replace_bms_program_owner(document, source, std::shared_ptr<const bms_program_document_t>(
+                new bms_program_document_t(difficulty, std::move(prepared), source->evaluation())), {.value = document_edit_effect_t{.changed = true, .command_label = "Add BGM column"}});
     });
     if (!staged.value || !staged.ok()) return {.diagnostics = staged.diagnostics};
     return {.value = *id};
@@ -1540,9 +1544,9 @@ auto document_command_transaction_t::stage_bms_native_edit(chart_id_t difficulty
     return stage([&](song_document_t& document) -> attempt_t<document_edit_effect_t> {
         const auto target = bms_target(difficulty, existing);
         if (!target) return {.diagnostics = {error(diagnostic_code_t::invalid_id, target.error().message)}};
-        const auto source_owner = *std::ranges::find_if(document.prepared_bms_programs,
-            [&](const auto& owner) { return owner->difficulty() == difficulty; });
-        const auto* program = source_owner.get();
+        const auto source_owner = find_scoped_owner_for_edit(document, difficulty);
+        if (!source_owner) return {.diagnostics = source_owner.error()};
+        const auto* program = *source_owner;
         const auto* original = target->authoring ? program->read_authoring_chart(target->chart) : program->read_chart();
         if (!original) return {.diagnostics = {error(diagnostic_code_t::invalid_id, "Scoped edit has no playable source.")}};
         auto chart = *original;

@@ -4768,7 +4768,7 @@ struct application_t::implementation_t {
     // Jobs that report progress or hold a busy UI redraw at a low cadence; their
     // completion also wakes the loop through the scheduler hook.
     auto background_job_demand(std::uint64_t now_ns) const -> wormedit::sys::frame_demand_t {
-        if (!jobs.is_file_job_busy() && !jobs.project_open_runtime.is_busy() &&
+        if (!jobs.is_file_job_busy(background_jobs_t::file_job_scope_t::project_save) &&
             !session.autosave_loop.is_busy())
             return wormedit::sys::frame_demand_t::none();
         return wormedit::sys::frame_demand_t::after(now_ns, wormedit::sys::low_cadence_period_ns,
@@ -4824,7 +4824,7 @@ struct application_t::implementation_t {
 #ifdef __EMSCRIPTEN__
         wormedit::platform::service_browser_assets(session.history, session.project_identity.asset_base,
             views.project_chart_runtime.session_generation, session.project_identity.session_loaded,
-            jobs.is_file_job_busy() || jobs.project_open_runtime.is_busy());
+            jobs.is_file_job_busy(background_jobs_t::file_job_scope_t::project_save));
 #endif
         wormedit::sys::frame_timing().restore(wormedit::sys::frame_phase_t::count);
         service_frame_audio(wormedit::sys::frame_timing().expected_presentation_ns(frame_start_ns));

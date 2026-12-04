@@ -16,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 
 namespace wormedit::sys {
 
@@ -92,7 +93,7 @@ public:
         const output_group_export_request_t&, std::stop_token);
     using start_outcome_t = result_t<void, error_t<failure_code_t>>;
 
-    [[nodiscard]] auto is_busy() const noexcept -> bool { return pending_.has_value(); }
+    [[nodiscard]] auto is_busy() const noexcept -> bool { return job_.is_busy(); }
     [[nodiscard]] auto view() const -> ui::file_job_view_t;
     [[nodiscard]] auto confirmation_view() const -> output_export_confirmation_view_t;
     [[nodiscard]] auto scheduler() noexcept -> task_scheduler_t& { return scheduler_; }
@@ -106,16 +107,17 @@ public:
     void shutdown();
 
 private:
-    struct pending_t {
-        task_graph_handle_t graph;
-        task_id_t task;
-        async_job_project_identity_t identity;
-        // The scheduler replaces task results when cancelled, even after publication.
-        // Read this domain receipt only after graph.outcome establishes completion.
-        std::shared_ptr<std::optional<output_group_export_task_result_t>> receipt;
-        std::shared_ptr<output_group_export_request_t> request;
+    struct submission_t {
+        output_group_export_request_t request;
         work_function_t work{};
+        // The scheduler can replace a successful outcome after publication. Only read
+        // this domain receipt after the shell has collected the terminal task.
+        std::optional<output_group_export_task_result_t> receipt;
     };
+    using job_t = async_job_t<std::shared_ptr<submission_t>, std::monostate, document_stamp_t>;
+    [[nodiscard]] static auto run(const std::shared_ptr<submission_t>& submission, std::stop_token stop)
+        -> job_t::work_outcome_t;
+
     struct confirmation_t {
         output_group_export_request_t request;
         std::string message;
@@ -123,10 +125,9 @@ private:
         work_function_t work{};
     };
     notification_sink_t notifications_;
-    std::shared_ptr<job_progress_t> progress_;
-    bool cancelling_{};
     task_scheduler_t scheduler_{1, 1, background_scheduler_options()};
-    std::optional<pending_t> pending_;
+    job_t job_;
+    std::shared_ptr<submission_t> pending_;
     std::optional<confirmation_t> confirmation_;
 };
 

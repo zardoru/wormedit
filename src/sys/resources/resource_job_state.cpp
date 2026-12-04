@@ -212,7 +212,15 @@ void runtime::resource_copy_t::cancel() {
 }
 
 runtime::output_group_export_t::output_group_export_t(wormedit::notification_sink_t notifications)
-    : notifications_(std::move(notifications)) {}
+    : notifications_(std::move(notifications)),
+      job_(scheduler_, 1, "Output export could not start.", "Output export capacity exceeded.",
+           "Output group export returned no result.") {}
+
+auto runtime::output_group_export_t::run(const std::shared_ptr<submission_t>& submission,
+    std::stop_token stop) -> job_t::work_outcome_t {
+    submission->receipt.emplace(submission->work(submission->request, stop));
+    return std::monostate{};
+}
 
 runtime::output_group_export_t::~output_group_export_t() noexcept {
     try {
@@ -227,33 +235,13 @@ auto runtime::output_group_export_t::start(const song_document_t& document,
     if (is_busy() || confirmation_)
         return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request,
             "Wait for the current resource copy, import, or export to finish."});
-    auto receipt = std::make_shared<std::optional<output_group_export_task_result_t>>();
-    auto progress = std::make_shared<job_progress_t>();
-    auto request = std::make_shared<output_group_export_request_t>(
-        output_group_export_request_t{.document = document,
-                                      .plan = std::move(plan),
-                                      .asset_base = std::move(asset_base),
-                                      .progress = progress});
-    task_graph_t graph{1};
-    const auto added = graph.create_task(
-        {}, [request, receipt, work](std::span<const task_outcome_t>, std::stop_token stop) {
-            receipt->emplace(work(*request, stop));
-            return task_value_t{};
-        });
-    if (!added)
-        return std::unexpected(added.error());
-    auto submitted = scheduler_.begin(std::move(graph));
-    if (!submitted)
-        return std::unexpected(submitted.error());
-    progress_ = std::move(progress);
-    cancelling_ = false;
-    pending_ =
-        pending_t{.graph = std::move(*submitted),
-                  .task = *added,
-                  .identity = {.project = document.id, .document_revision = document.revision},
-                  .receipt = std::move(receipt),
-                  .request = std::move(request),
-                  .work = work};
+    auto submission = std::make_shared<submission_t>(submission_t{
+        .request = {.document = document, .plan = std::move(plan), .asset_base = std::move(asset_base),
+                    .progress = std::make_shared<job_progress_t>()},
+        .work = work});
+    const auto started = job_.request([&] { return submission; }, document_stamp_t::from(document), run);
+    if (!started) return std::unexpected(started.error());
+    pending_ = std::move(submission);
     notifications_.post(notification_severity_t::info, notification_source_t::export_,
                         "Export target preparation started in the background.");
     return {};
@@ -261,38 +249,33 @@ auto runtime::output_group_export_t::start(const song_document_t& document,
 
 auto runtime::output_group_export_t::poll(const wormedit::document_history_t& history)
     -> std::optional<std::string> {
-    if (!pending_)
-        return std::nullopt;
-    const auto completed = pending_->graph.outcome(pending_->task);
-    if (!completed)
-        return std::nullopt;
+    const auto completed = job_.poll();
+    if (!completed) return std::nullopt;
 
-    const auto exported_song = pending_->identity.project;
-    const auto exported_revision = pending_->identity.document_revision;
-    const auto receipt = pending_->receipt;
-    const auto request = pending_->request;
-    const auto work = pending_->work;
-    pending_.reset();
-    // A cancellation can replace the scheduler outcome after files were published.
-    const auto* exported = receipt->has_value() ? &receipt->value() : nullptr;
-    auto status = !exported
-                      ? !completed->has_value() ? completed->error().cause.message
-                                         : "Output group export returned no result."
-                      : exported->message;
-    auto severity = !exported
-                        ? !completed->has_value() && completed->error().cause.code ==
-                                                  wormedit::failure_code_t::cancelled
-                              ? wormedit::notification_severity_t::info
-                              : wormedit::notification_severity_t::error
-                        : exported->severity;
-    if (exported && exported->confirmation_required) {
-        confirmation_ = confirmation_t{.request = *request,
+    auto submission = std::exchange(pending_, {});
+    const auto* exported = submission->receipt ? &*submission->receipt : nullptr;
+    if (!exported) {
+        const auto cause = *completed
+            ? error_t<failure_code_t>{failure_code_t::task_failed, "Output group export returned no result."}
+            : completed->error().cause;
+        const auto severity = cause.code == failure_code_t::cancelled
+            ? notification_severity_t::info : notification_severity_t::error;
+        notifications_.post(severity, notification_source_t::export_, cause.message);
+        return cause.message;
+    }
+    const auto identity = *completed ? completed->value().identity : completed->error().identity;
+    const auto exported_song = identity.project;
+    const auto exported_revision = identity.revision;
+    auto status = exported->message;
+    auto severity = exported->severity;
+    if (exported->confirmation_required) {
+        confirmation_ = confirmation_t{.request = std::move(submission->request),
                                        .message = exported->message,
                                        .detail = exported->detail,
-                                       .work = work};
+                                       .work = submission->work};
         return exported->message;
     }
-    if (exported && exported->published &&
+    if (exported->published &&
         (history.document.id != exported_song || history.document.revision != exported_revision)) {
         status += " The editor session changed after this export started.";
         severity = wormedit::notification_severity_t::warning;
@@ -301,7 +284,7 @@ auto runtime::output_group_export_t::poll(const wormedit::document_history_t& hi
         notifications_.post({.severity = severity,
                              .source = wormedit::notification_source_t::export_,
                              .message = status,
-                             .detail = exported ? exported->detail : std::string{},
+                             .detail = exported->detail,
                              .target = current_export_target(exported, history, exported_song, exported_revision)});
     return status;
 }
@@ -329,17 +312,15 @@ void runtime::output_group_export_t::cancel_confirmation() {
 }
 
 void runtime::output_group_export_t::cancel() {
-    if (!pending_)
-        return;
-    cancelling_ = true;
-    pending_->graph.cancel();
+    job_.cancel(async_job_cancel_policy_t::retain_completion);
 }
 
 auto runtime::output_group_export_t::view() const -> ui::file_job_view_t {
-    return {.active = is_busy(), .cancelling = cancelling_,
-            .completed = progress_ ? progress_->completed.load() : 0,
-            .total = progress_ ? progress_->total.load() : 0,
-            .label = progress_ && progress_->phase.load() == job_phase_t::publishing
+    if (!pending_) return {};
+    const auto& progress = *pending_->request.progress;
+    return {.active = is_busy(), .cancelling = job_.is_cancel_requested(),
+            .completed = progress.completed.load(), .total = progress.total.load(),
+            .label = progress.phase.load() == job_phase_t::publishing
                          ? "Publishing artifacts" : "Converting and checking artifacts"};
 }
 
@@ -357,6 +338,7 @@ auto runtime::output_group_export_t::confirmation_view() const
 void runtime::output_group_export_t::shutdown() {
     cancel();
     scheduler_.shutdown();
+    job_.shutdown();
     pending_.reset();
     confirmation_.reset();
 }

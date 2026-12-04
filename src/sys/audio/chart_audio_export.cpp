@@ -233,7 +233,6 @@ auto runtime::rendered_audio_export_t::start(const song_document_t& document,
     if (started) {
         presentation_ = &presentation;
         progress_ = std::move(progress);
-        cancelling_ = false;
         notifications_.post(notification_severity_t::info, notification_source_t::export_, presentation.started);
     }
     return started;
@@ -241,23 +240,21 @@ auto runtime::rendered_audio_export_t::start(const song_document_t& document,
 
 auto runtime::rendered_audio_export_t::poll(const document_history_t& history,
     const workspace_controller_t& workspace) -> std::optional<std::string> {
+    const auto cancelled = job_.is_cancel_requested();
     auto completed = job_.poll();
     if (!completed) return {};
     progress_.reset();
-    const auto cancelled = std::exchange(cancelling_, false);
     return publish_audio_export(*completed, cancelled, history, workspace, notifications_, presentation_->noun);
 }
 
 auto runtime::rendered_audio_export_t::view() const -> ui::file_job_view_t {
     if (!progress_) return {};
-    return {.active = job_.is_busy(), .cancelling = cancelling_,
+    return {.active = job_.is_busy(), .cancelling = job_.is_cancel_requested(),
         .completed = progress_->completed.load(), .total = progress_->total.load(),
         .label = presentation_->label(progress_->phase.load())};
 }
 
 void runtime::rendered_audio_export_t::cancel() {
-    if (!job_.is_busy()) return;
-    cancelling_ = true;
     job_.cancel(async_job_cancel_policy_t::retain_completion);
 }
 } // namespace wormedit::sys

@@ -105,7 +105,6 @@ class rendered_audio_export_t {
     std::shared_ptr<job_progress_t> progress_;
     ui::chart_audio_codecs_view_t codecs_;
     const presentation_t* presentation_{};
-    bool cancelling_{};
 };
 } // namespace runtime
 } // namespace wormedit::sys

@@ -1660,7 +1660,6 @@ void publish_project_portability_notice(wormedit::sys::project_portability_notic
 
 namespace wormedit::sys {
 struct application_t::implementation_t {
-    explicit implementation_t(bool& running_value) : running(running_value) {}
     struct platform_t {
         // A post from any thread wakes a sleeping frame loop so the next frame drains it.
         notification_center_t notifications{{}, [] { wake_event_loop(); }};
@@ -1804,8 +1803,15 @@ struct application_t::implementation_t {
 #endif
     };
     application_worker_set_t workers{platform.lifetime, worker_schedulers};
-    bool& running;
-    bool started_{}, shutdown_started_{};
+    enum class phase_t { created, running, quitting, shut_down };
+    phase_t phase_{phase_t::created};
+
+    [[nodiscard]] auto is_running() const noexcept -> bool { return phase_ == phase_t::running; }
+
+    void request_quit() noexcept {
+        if (is_running()) phase_ = phase_t::quitting;
+    }
+
     // Nuklear settles in the frames after an input event (popups open, hover resolves).
     int input_settle_frames_{};
     wormedit::sys::caret_blink_t caret_blink_{};
@@ -1890,7 +1896,7 @@ struct application_t::implementation_t {
     void finish_project_transition(project_transition_t::decision_t decision) {
         if (jobs.resource_copy_runtime.is_project_save_busy()) return;
         if (std::holds_alternative<close_application_t>(decision.intent)) {
-            running = false;
+            request_quit();
             session.transition.cancel();
             return;
         }
@@ -3431,10 +3437,8 @@ struct application_t::implementation_t {
     }
 
     auto start() -> bool {
-        if (shutdown_started_)
-            return false;
-        if (started_)
-            return true;
+        if (phase_ != phase_t::created)
+            return phase_ != phase_t::shut_down;
         if (!initialize_sdl_runtime(platform.lifetime.runtime))
             return false;
         const auto& requested_primary_path = platform.arguments.requested_primary_path;
@@ -3537,7 +3541,7 @@ struct application_t::implementation_t {
             load_preferred_shortcuts(preferences.program_preferences, command_registry);
         post_shortcut_startup_diagnostic(platform.notification_sink, shortcut_startup);
         views.compose_viewport_last_ticks = static_cast<std::uint64_t>(SDL_GetTicks());
-        started_ = true;
+        phase_ = phase_t::running;
         start_requested_chart_import();
         start_display_watchdog();
         return true;
@@ -3561,9 +3565,9 @@ struct application_t::implementation_t {
     }
 
     void shutdown() noexcept {
-        if (shutdown_started_)
+        if (phase_ == phase_t::shut_down)
             return;
-        shutdown_started_ = true;
+        phase_ = phase_t::shut_down;
         platform.display_watchdog.reset();
         if (!session.autosave_loop().flush_journal(session.history.document))
             post_project_feedback(notification_severity_t::warning, notification_source_t::recovery,
@@ -4616,7 +4620,7 @@ struct application_t::implementation_t {
     }
 
     void run_frame() {
-        if (!started_ || !running)
+        if (!is_running())
             return;
         auto tap_event_ns = views.last_tap_event_ns;
         current_tap_event_ = &tap_event_ns;
@@ -4662,7 +4666,7 @@ struct application_t::implementation_t {
 };
 
 application_t::application_t(application_startup_arguments_t arguments)
-    : implementation_(std::make_unique<implementation_t>(running)) {
+    : implementation_(std::make_unique<implementation_t>()) {
     implementation_->platform.arguments = std::move(arguments);
 }
 application_t::~application_t() {
@@ -4671,11 +4675,13 @@ application_t::~application_t() {
 auto application_t::start() -> bool {
     return implementation_->start();
 }
+auto application_t::is_running() const noexcept -> bool {
+    return implementation_->is_running();
+}
 void application_t::run_frame() {
     implementation_->run_frame();
 }
 void application_t::shutdown() noexcept {
-    running = false;
     implementation_->shutdown();
 }
 } // namespace wormedit::sys

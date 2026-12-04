@@ -14,9 +14,9 @@ public:
     auto operator=(application_t&&) -> application_t& = delete;
 
     auto start() -> bool;
+    [[nodiscard]] auto is_running() const noexcept -> bool;
     void run_frame();
     void shutdown() noexcept;
-    bool running{true};
 
 private:
     struct implementation_t;

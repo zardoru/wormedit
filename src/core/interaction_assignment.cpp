@@ -34,13 +34,13 @@ struct assignment_interval_t {
 auto collect_assignment_candidates(const chart_scope_t& scope,
                                    const editor_interaction_state_t& state)
     -> std::variant<std::vector<assignment_candidate_t>, diagnostic_list_t> {
-    if (state.selected_notes.empty()) {
+    if (state.selected_note_ids().empty()) {
         return diagnostic_list_t{error(diagnostic_code_t::invalid_id,
                                        "lane assignment requires one or more selected notes")};
     }
     std::unordered_set<std::uint64_t> selected_ids;
-    selected_ids.reserve(state.selected_notes.size());
-    for (const auto id : state.selected_notes) {
+    selected_ids.reserve(state.selected_note_ids().size());
+    for (const auto id : state.selected_note_ids()) {
         if (!id || !selected_ids.insert(id.value).second) {
             return diagnostic_list_t{error(
                 diagnostic_code_t::duplicate_id,
@@ -176,72 +176,6 @@ auto apply_note_lane_assignment(chart_document_t& chart, const song_document_t& 
                 document_edit_effect_t{.changed = true, .command_label = std::move(label)}};
 }
 
-auto stage_note_lane_assignment(document_command_transaction_t& transaction, chart_id_t chart_id,
-                                std::span<const assignment_candidate_t> candidates, lane_id_t lane,
-                                std::string label) -> attempt_t<document_edit_effect_t> {
-    return transaction.stage(chart_id, "lane assignment chart is unavailable",
-        [&](chart_document_t& chart, song_document_t&) {
-            return apply_note_lane_assignment(chart, transaction.source_document(), candidates, lane, label);
-        });
-}
-
-} // namespace
-
-auto assign_selected_notes_to_lane(editor_edit_context_t& context,
-                                   const assign_selected_objects_to_lane_action_t& action)
-    -> editor_interaction_result_t {
-    auto collected = collect_assignment_candidates(context.scope, context.state);
-    if (const auto* diagnostics = std::get_if<diagnostic_list_t>(&collected))
-        return editor_interaction_result_t{.diagnostics = *diagnostics};
-    auto candidates = std::get<std::vector<assignment_candidate_t>>(std::move(collected));
-    if (action.successive)
-        candidates.resize(1);
-    auto built_intervals = build_assignment_intervals(context.scope, candidates, action.lane);
-    if (const auto* diagnostics = std::get_if<diagnostic_list_t>(&built_intervals))
-        return editor_interaction_result_t{.diagnostics = *diagnostics};
-    const auto& intervals = std::get<std::vector<assignment_interval_t>>(built_intervals);
-    if (const auto invalid = validate_assignment_intervals(intervals))
-        return editor_interaction_result_t{.diagnostics = {*invalid}};
-
-    std::optional<editor_object_audition_request_t> audition;
-    if (action.successive) {
-        audition = editor_object_audition_request_t{
-            .document_revision = context.history.document.revision,
-            .chart = context.state.chart,
-            .object = {editor_selection_object_kind_t::note, candidates.front().note->id}};
-    }
-    const auto changed = std::ranges::any_of(
-        candidates, [&](const auto& candidate) { return candidate.note->lane != action.lane; });
-    const auto label =
-        action.successive ? "Assign next selected note to lane" : "Assign selected notes to lane";
-    return run_editor_edit(
-        context,
-        [&](document_command_transaction_t& transaction) -> attempt_t<editor_edit_effect_t> {
-            if (changed) {
-                auto staged = stage_note_lane_assignment(transaction, context.state.chart,
-                                                         candidates, action.lane, label);
-                if (!staged.value || !staged.ok())
-                    return {.diagnostics = std::move(staged.diagnostics)};
-            }
-            return {.value = editor_edit_effect_t{.label = label,
-                                                  .has_document_changes = changed,
-                                                  .lane = action.lane,
-                                                  .audition = audition}};
-        },
-        [&](editor_interaction_state_t& selected) {
-            if (action.successive) {
-                const auto assigned = audition->object.id;
-                std::erase(selected.selected_notes, assigned);
-                std::erase_if(selected.selected_objects, [&](const auto& object) {
-                    return object.kind == editor_selection_object_kind_t::note &&
-                           object.id == assigned;
-                });
-            }
-        });
-}
-
-namespace {
-
 struct lane_move_candidate_t {
     std::size_t measure{};
     std::uint64_t row{};
@@ -294,21 +228,23 @@ auto select_assigned_lane_objects(editor_interaction_state_t& selected,
     for (const auto id : notes) assigned_ids.insert(id.value);
     for (const auto id : events) assigned_ids.insert(id.value);
     const auto assigned = [&](object_id_t id) { return assigned_ids.contains(id.value); };
+    auto objects = selected.selected_object_ids();
     if (successive) {
-        std::erase_if(selected.selected_notes, assigned);
-        std::erase_if(selected.selected_objects, [&](const auto& object) {
+        std::erase_if(objects, [&](const auto& object) {
             return (object.kind == editor_selection_object_kind_t::note ||
                     object.kind == editor_selection_object_kind_t::bgm_event) && assigned(object.id);
         });
     } else {
-        std::erase_if(selected.selected_objects, [&](const auto& object) {
+        std::erase_if(objects, [&](const auto& object) {
             return object.kind == editor_selection_object_kind_t::bgm_event && assigned(object.id);
         });
         for (const auto id : events) {
-            selected.selected_notes.push_back(id);
-            selected.selected_objects.push_back({editor_selection_object_kind_t::note, id});
+            objects.push_back({editor_selection_object_kind_t::note, id});
         }
     }
+    const auto selected_canvas_measure = selected.selected_canvas_measure;
+    interaction_detail::set_selected_objects(selected, std::move(objects));
+    selected.selected_canvas_measure = selected_canvas_measure;
 }
 
 } // namespace
@@ -347,7 +283,7 @@ auto stage_assign_note_lanes(document_command_transaction_t& transaction,
                              const editor_interaction_state_t& state, lane_id_t lane)
     -> attempt_t<document_edit_effect_t> {
     return transaction.stage(state.chart, "lane assignment chart is unavailable",
-        {.storage = chart_edit_storage_support_t::objects, .objects = state.selected_notes},
+        {.storage = chart_edit_storage_support_t::objects, .objects = state.selected_note_ids()},
         [&](chart_document_t& chart, const song_document_t&, std::vector<object_id_t>&)
             -> attempt_t<document_edit_effect_t> {
             auto index = measure_index_t::from(chart);

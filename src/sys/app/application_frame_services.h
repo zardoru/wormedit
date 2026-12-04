@@ -11,7 +11,7 @@
 #include "sys/resources/sound_drop_transaction.h"
 #include "sys/project/workspace_edit_feedback.h"
 
-#include <wormedit/core/autosave_loop.h>
+#include <wormedit/persistence/autosave_loop.h>
 #include <wormedit/core/workspace.h>
 
 #include <cstdint>

@@ -1,6 +1,6 @@
 // Frame timing samples, phase accounting and GPU workload statistics.
 #include "frame_timing_support.h"
-#include <wormedit/core/recovery_controller.h>
+#include <wormedit/persistence/recovery_controller.h>
 #include "ui/field/color.h"
 #include "ui/frontend/runtime.h"
 #include <catch2/catch_test_macros.hpp>

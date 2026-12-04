@@ -405,9 +405,9 @@ TEST_CASE("horizontal BGA drag emits the Layer 2 destination kind once", "[event
     view.bga_lane_visible = true;
     view.bga_lane_bounds = {42, 0, 186, 600};
     view.bga_lane_count = 3;
-    view.bga_lane_kinds[0] = 0;
-    view.bga_lane_kinds[1] = 2;
-    view.bga_lane_kinds[2] = 5;
+    view.bga_lane_kinds[0] = wormedit::visual_event_kind_t::background;
+    view.bga_lane_kinds[1] = wormedit::visual_event_kind_t::layer;
+    view.bga_lane_kinds[2] = wormedit::visual_event_kind_t::layer2;
     view.bga_lane_rects[0] = {42, 0, 90, 600};
     view.bga_lane_rects[1] = {90, 0, 138, 600};
     view.bga_lane_rects[2] = {138, 0, 186, 600};
@@ -452,8 +452,8 @@ TEST_CASE("armed BGA resource cannot place from playable or BGM lane clicks",
     view.playable_field_left_pixels = 138;
     view.bga_lane_bounds.right = 138;
     view.bga_lane_count = 2;
-    view.bga_lane_kinds[0] = 0;
-    view.bga_lane_kinds[1] = 5;
+    view.bga_lane_kinds[0] = wormedit::visual_event_kind_t::background;
+    view.bga_lane_kinds[1] = wormedit::visual_event_kind_t::layer2;
     view.bga_lane_rects[0] = {42, 0, 90, 600};
     view.bga_lane_rects[1] = {90, 0, 138, 600};
     view.bgm_lanes = {bgm_lane};
@@ -1058,8 +1058,8 @@ TEST_CASE("Draw BGA source emits one stroke with the destination kind and no res
     view.bga_lane_visible = true;
     view.bga_lane_bounds = {42, 0, 138, 600};
     view.bga_lane_count = 2;
-    view.bga_lane_kinds[0] = 0;
-    view.bga_lane_kinds[1] = 5;
+    view.bga_lane_kinds[0] = wormedit::visual_event_kind_t::background;
+    view.bga_lane_kinds[1] = wormedit::visual_event_kind_t::layer2;
     view.bga_lane_rects[0] = {42, 0, 90, 600};
     view.bga_lane_rects[1] = {90, 0, 138, 600};
     view.note_paint_mode_active = true;

@@ -514,12 +514,12 @@ void build_compose_bga_view(const compose_scene_projection_context_t& projection
         return;
     }
     view.bga_lane_visible = scene.bga_lane.has_value();
-    view.bga_lane_count = std::min<std::size_t>(scene.bga_lanes.size(), 4);
+    view.bga_lane_count = std::min(scene.bga_lanes.size(), view.bga_lane_rects.size());
     for (std::size_t index = 0; index < view.bga_lane_count; ++index) {
         const auto& lane = scene.bga_lanes[index];
         view.bga_lane_rects[index] = {lane.bounds.left, lane.bounds.top, lane.bounds.right,
                                       lane.bounds.bottom};
-        view.bga_lane_kinds[index] = static_cast<std::uint8_t>(lane.kind);
+        view.bga_lane_kinds[index] = lane.kind;
     }
     view.bga_lane_bounds =
         scene.bga_lane

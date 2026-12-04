@@ -310,10 +310,6 @@ auto has_focus_target(const song_document_t& document, const workspace_focus_tar
         target);
 }
 
-[[maybe_unused]] auto make_chart_option(const chart_document_t& chart) -> workspace_chart_option_t {
-    return workspace_chart_option_t::from(chart);
-}
-
 auto checked_add(std::size_t& total, std::size_t value) -> bool {
     return checked_math::account_size(total, value);
 }

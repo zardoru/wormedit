@@ -1,9 +1,10 @@
+#include "sys/project/project_transition.h"
 #include "sys/project/project_open.h"
 #include "sys/project/project_save_paths.h"
 #include "sys/project/project_view.h"
 
 #include <wormedit/core/command.h>
-#include <wormedit/core/startup_session.h>
+#include <wormedit/persistence/startup_session.h>
 #include <wormedit/core/workspace.h>
 
 #include <wormedit/formats/bms.h>
@@ -1416,4 +1417,30 @@ TEST_CASE("BMS resolution provenance preserves authored names until an asset rel
     const auto relinked = wormedit::write_bms(song);
     require_open_audio(relinked.value.has_value());
     check_open_audio(relinked.value->find("#WAV01 new.ogg") != std::string::npos);
+}
+
+TEST_CASE("Project transition retries only its captured project revision and path", "[project-open]") {
+    using namespace wormedit;
+    using namespace wormedit::sys;
+    project_transition_t transition;
+    const document_stamp_t capture{.project = song_id_t{12}, .revision = 3};
+    transition.capture({.target = project_transition_target_t::open_file, .path = "chart.bms"}, capture);
+    require_open_audio(static_cast<bool>(transition.is_confirming()));
+    transition.request_save();
+    check_open_audio(static_cast<bool>(transition.is_save_requested()));
+    transition.set_save_failure("write failed");
+    check_open_audio(static_cast<bool>(transition.save_failure() == "write failed"));
+
+    transition.await_import_options();
+    check_open_audio(!(transition.is_confirming()));
+    check_open_audio(!(transition.is_save_requested()));
+    check_open_audio(!(transition.resume_import({.project = song_id_t{13}, .revision = 3},
+                                        "chart.bms", text_encoding_t::utf8, {})));
+    check_open_audio(!(transition.resume_import({.project = capture.project, .revision = 4},
+                                        "chart.bms", text_encoding_t::utf8, {})));
+    check_open_audio(!(transition.resume_import(capture, "another.bms", text_encoding_t::utf8, {})));
+    require_open_audio(static_cast<bool>(transition.resume_import(capture, "chart.bms", text_encoding_t::cp932, "bme-7k")));
+    check_open_audio(static_cast<bool>(transition.is_confirming()));
+    check_open_audio(static_cast<bool>(transition.request().encoding == text_encoding_t::cp932));
+    check_open_audio(static_cast<bool>(transition.request().lane_profile == "bme-7k"));
 }

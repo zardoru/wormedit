@@ -3,7 +3,7 @@
 #include <wormedit/core/metadata_inheritance.h>
 #include <wormedit/formats/native_project.h>
 #include <wormedit/formats/conversion.h>
-#include <wormedit/core/autosave_loop.h>
+#include <wormedit/persistence/autosave_loop.h>
 #include <wormedit/formats/stepmania.h>
 #include <wormedit/formats/bms.h>
 #include <wormedit/formats/bms_writer.h>

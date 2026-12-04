@@ -14,8 +14,8 @@
 #include "sys/project/project_view.h"
 #include "sys/timing/timing_edit_runtime.h"
 #include "sys/timing/timing_view.h"
-#include <wormedit/core/autosave_loop.h>
-#include <wormedit/core/recovery_controller.h>
+#include <wormedit/persistence/autosave_loop.h>
+#include <wormedit/persistence/recovery_controller.h>
 namespace wormedit::sys {
 
 inline auto action_notification_song() -> song_document_t {

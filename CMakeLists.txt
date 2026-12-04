@@ -130,9 +130,6 @@ endif()
 
 add_library(wormedit_core
     src/core/audio_offset_editor.cpp
-    src/core/autosave_loop.cpp
-    src/core/command_journal.cpp
-    src/core/command_journal_runtime.cpp
     src/core/bms_branch_editor.cpp
     src/core/bms_program.cpp
     src/core/bms_program_projection.cpp
@@ -161,6 +158,7 @@ add_library(wormedit_core
     src/core/lane_presentation.cpp
     src/core/bms_profile_detection.cpp
     src/core/bga_preview.cpp
+    src/core/editor_bga_visibility.cpp
     src/core/bmson_layer_defaults.cpp
     src/core/format_field_schema.cpp
     src/core/grid.cpp
@@ -205,7 +203,6 @@ add_library(wormedit_core
     src/core/dead_span_rules.cpp
     src/core/span_manipulation.cpp
     src/core/rational.cpp
-    src/core/recovery_controller.cpp
     src/core/bgm_columns.cpp
     src/core/lane_profile_switch.cpp
     src/core/lane_migration.cpp
@@ -237,7 +234,6 @@ add_library(wormedit_core
     src/core/sv_recipe.cpp
     src/core/generator.cpp
     src/core/generator_chart.cpp
-    src/core/startup_session.cpp
     src/core/task_graph.cpp
     src/core/time_shift.cpp
     src/core/tap_tempo.cpp
@@ -267,7 +263,6 @@ add_library(wormedit_core
     src/formats/native_project.cpp
     src/formats/native_project_delta.cpp
     src/formats/native_project_migrations.cpp
-    src/formats/native_project_storage.cpp
     src/formats/osu_mania.cpp
     src/formats/stepmania.cpp
 )
@@ -277,6 +272,22 @@ target_compile_features(wormedit_core PUBLIC cxx_std_23)
 target_link_libraries(wormedit_core PRIVATE nlohmann_json::nlohmann_json)
 find_package(Threads REQUIRED)
 target_link_libraries(wormedit_core PUBLIC Threads::Threads)
+
+# Durable journaling, autosave, recovery and startup orchestration are a
+# downstream owner of the core document and native codec contracts.
+add_library(wormedit_persistence
+    src/persistence/autosave_loop.cpp
+    src/persistence/command_journal.cpp
+    src/persistence/command_journal_runtime.cpp
+    src/persistence/recovery_controller.cpp
+    src/persistence/startup_session.cpp
+    src/formats/native_project_storage.cpp
+)
+add_library(wormedit::persistence ALIAS wormedit_persistence)
+target_include_directories(wormedit_persistence PUBLIC "${CMAKE_SOURCE_DIR}/include")
+target_compile_features(wormedit_persistence PUBLIC cxx_std_23)
+target_link_libraries(wormedit_persistence PUBLIC wormedit::core Threads::Threads
+    PRIVATE nlohmann_json::nlohmann_json)
 
 if(WIN32)
     # No iconv on Windows: legacy BMS code pages go through the Win32 NLS API.
@@ -292,7 +303,7 @@ add_executable(wormedit-convert
     src/sys/project/project_open.cpp
 )
 target_include_directories(wormedit-convert PRIVATE "${CMAKE_SOURCE_DIR}/src")
-target_link_libraries(wormedit-convert PRIVATE wormedit::core nlohmann_json::nlohmann_json)
+target_link_libraries(wormedit-convert PRIVATE wormedit::persistence wormedit::core nlohmann_json::nlohmann_json)
 wormedit_enable_warnings(wormedit-convert)
 
 # Manual reference tables generated from the command registry and layout catalog.
@@ -355,6 +366,7 @@ if(Iconv_FOUND)
 endif()
 
 wormedit_enable_warnings(wormedit_core)
+wormedit_enable_warnings(wormedit_persistence)
 
 if(WORMEDIT_BUILD_WASM_SMOKE)
     add_executable(wormedit-wasm-smoke src/tools/wasm_smoke.cpp)
@@ -385,14 +397,23 @@ if(WORMEDIT_ENABLE_LUA)
     add_library(wormedit::scripting ALIAS wormedit_scripting)
     target_include_directories(wormedit_scripting PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_compile_features(wormedit_scripting PUBLIC cxx_std_23)
-    target_link_libraries(wormedit_scripting PUBLIC Threads::Threads wormedit::core PRIVATE Lua::Lua nlohmann_json::nlohmann_json)
+    target_link_libraries(wormedit_scripting PUBLIC Threads::Threads wormedit::persistence wormedit::core PRIVATE Lua::Lua nlohmann_json::nlohmann_json)
     target_compile_definitions(wormedit_scripting PUBLIC WORMEDIT_HAS_LUA=1)
     target_link_libraries(wormedit-convert PRIVATE wormedit::scripting)
     wormedit_enable_warnings(wormedit_scripting)
 endif()
 
+add_library(wormedit_audio_geometry
+    src/audio/playback_rate.cpp
+    src/audio/waveform_viewport.cpp
+)
+add_library(wormedit::audio_geometry ALIAS wormedit_audio_geometry)
+target_link_libraries(wormedit_audio_geometry PUBLIC wormedit::core)
+wormedit_enable_warnings(wormedit_audio_geometry)
+
 if(WORMEDIT_ENABLE_AUDIO_DECODER)
     include(cmake/dependencies/miniaudio.cmake)
+    target_link_libraries(wormedit_audio_decoder PUBLIC wormedit::audio_geometry)
     if(EMSCRIPTEN)
         # Emscripten's C EM_ASM macro requires GNU variadic-macro extensions.
         set_target_properties(wormedit_audio_decoder PROPERTIES C_EXTENSIONS ON)
@@ -402,7 +423,6 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
     target_sources(wormedit_audio_decoder PRIVATE
         src/formats/slice_span_render.cpp
         src/formats/export_cut_audio.cpp
-        src/audio/playback_rate.cpp
         src/audio/time_stretch.cpp
         src/audio/scrub_reader.cpp
         src/audio/onset.cpp
@@ -728,67 +748,23 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         "${CMAKE_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/src"
         "${CMAKE_SOURCE_DIR}/src/vendor" "${CMAKE_BINARY_DIR}/generated")
     target_link_libraries(wormedit_ui_frontend_common PRIVATE
-        wormedit::core nlohmann_json::nlohmann_json
+        wormedit::core wormedit::audio_geometry nlohmann_json::nlohmann_json
         wormedit_ui_sdl_backend wormedit_ui_arrow_glyph wormedit_ui_nuklear_state
         wormedit_ui_player_preview wormedit_ui_notifications)
 
 endif()
 
+include(cmake/wormedit_sys_sources.cmake)
+
 if(WORMEDIT_BUILD_APP)
     add_executable(wormedit
         src/sys/audio/audio.cpp
         src/sys/updates/update_service.cpp
-        src/sys/app/application_defaults.cpp
-        src/sys/app/application_command_state.cpp
-        src/sys/commands/application_commands.cpp
-        src/sys/compose/input/compose_minimap_navigation.cpp
-        src/sys/bookmarks/bookmark_commands.cpp
-        src/sys/compose/input/compose_navigation.cpp
-        src/sys/bookmarks/bookmark_chooser_view.cpp
-        src/sys/bookmarks/bookmark_navigation.cpp
-        src/sys/bookmarks/bookmark_rename_commands.cpp
-        src/sys/compose/input/compose_playhead_skip.cpp
-        src/sys/compose/compose_bgm_bar.cpp
-        src/sys/resources/bms_catalog_bindings.cpp
-        src/sys/resources/sound_list_view.cpp
-        src/sys/resources/sound_picker_view.cpp
-        src/sys/resources/sound_usage_view.cpp
         src/sys/resources/bga_usage_view.cpp
         src/sys/resources/sound_usage_actions.cpp
         src/sys/resources/bga_usage_actions.cpp
-        src/sys/compose/actions/compose_measure_commands.cpp
-        src/sys/compose/actions/compose_selection_transform.cpp
-        src/sys/compose/compose_label_search.cpp
-        src/sys/compose/compose_dead_spans.cpp
-        src/sys/compose/compose_kiai_spans.cpp
-        src/sys/compose/compose_sv_graph.cpp
-        src/sys/compose/views/compose_recipe_areas.cpp
-        src/sys/compose/compose_speed_spans.cpp
-        src/sys/compose/views/recipe_form.cpp
-        src/sys/compose/actions/compose_quantize_preview.cpp
-        src/sys/compose/actions/compose_quantize.cpp
-        src/sys/commands/application_command_dispatch.cpp
-        src/sys/compose/views/compose_resource_presenter.cpp
-        src/sys/compose/views/compose_view.cpp
-        src/sys/compose/compose_clipboard_workflow.cpp
-        src/sys/compose/views/compose_scene_view.cpp
-        src/sys/compose/views/compose_marker_view.cpp
-        src/sys/compose/views/compose_export_cut_view.cpp
-        src/sys/compose/views/compose_cut_axis_view.cpp
-        src/sys/compose/views/compose_selection_view.cpp
-        src/sys/compose/views/compose_draw_source_view.cpp
         src/sys/compose/views/compose_hover_timing.cpp
         src/sys/project/compare_view.cpp
-        src/sys/compose/input/compose_input.cpp
-        src/sys/compose/input/compose_waveform_fit_input.cpp
-        src/sys/compose/input/compose_timing_input.cpp
-        src/sys/compose/input/compose_export_cut_input.cpp
-        src/sys/compose/input/compose_resource_input.cpp
-        src/sys/compose/input/compose_navigation_input.cpp
-        src/sys/compose/actions/compose_note_to_bgm.cpp
-        src/sys/compose/actions/compose_area_actions.cpp
-        src/sys/compose/actions/compose_action_outcome.cpp
-        src/sys/commands/document_edit_feedback.cpp
         src/sys/compose/actions/compose_actions.cpp
         src/sys/compose/actions/compose_resource_actions.cpp
         src/sys/compose/actions/compose_marker_actions.cpp
@@ -798,19 +774,13 @@ if(WORMEDIT_BUILD_APP)
         src/sys/compose/actions/compose_recipe_actions.cpp
         src/sys/compose/recipe_evaluation_runtime.cpp
         src/sys/compose/generator_runtime.cpp
-        src/sys/compose/views/generator_view.cpp
         src/sys/compose/actions/compose_generator_actions.cpp
         src/sys/compose/actions/compose_transform_actions.cpp
-        src/sys/compose/actions/compose_sound_actions.cpp
         src/sys/resources/sound_import_staging.cpp
         src/sys/compose/actions/compose_bga_actions.cpp
         src/sys/resources/bga_list_view.cpp
         src/sys/resources/bga_dock_runtime.cpp
-        src/sys/compose/actions/compose_audition_requests.cpp
         src/sys/app/crash_backtrace.cpp
-        src/sys/audio/audio_source_registration.cpp
-        src/sys/audio/project_audio_sources.cpp
-        src/sys/audio/metronome.cpp
         src/sys/app/application_frame_view.cpp
         src/sys/app/application_frame_services.cpp
         src/sys/resources/resource_drop_router.cpp
@@ -824,45 +794,29 @@ if(WORMEDIT_BUILD_APP)
         src/sys/audio/audio_project_import.cpp
         src/sys/project/project_open.cpp
         src/sys/project/chart_import_session.cpp
-        src/sys/project/project_save_paths.cpp
         src/sys/app/main.cpp
         src/sys/app/application.cpp
         src/sys/app/application_timing_stage.cpp
         src/sys/app/frame_timing.cpp
-        src/sys/timing/timing_view.cpp
         src/sys/timing/timing_edit_runtime.cpp
-        src/sys/metadata/metadata_drop_state.cpp
-        src/sys/metadata/metadata_asset_runtime.cpp
-        src/sys/metadata/metadata_actions.cpp
-        src/sys/metadata/metadata_view.cpp
         src/sys/audio/waveform_view.cpp
         src/sys/audio/bmson_waveform_view.cpp
         src/sys/compose/views/compose_waveform_overlays.cpp
-        src/sys/resources/resource_job_state.cpp
         src/sys/audio/preview_audio_export.cpp
         src/sys/audio/chart_audio_mix.cpp
         src/sys/audio/chart_audio_export.cpp
-        src/sys/audio/audio_slicer_runtime.cpp
         src/sys/project/output_group_export.cpp
         src/sys/audio/player_preview_presenter.cpp
         src/sys/project/workspace_view.cpp
-        src/sys/bms_program_runtime.cpp
         src/sys/project/workspace_frame_view.cpp
-        src/sys/audio/transport_player_actions.cpp
-        src/sys/preferences/external_player.cpp
-        src/sys/preferences/preferences_runtime.cpp
-        src/sys/preferences/options_runtime.cpp
         src/sys/preferences/lane_keys_runtime.cpp
-        src/sys/commands/shortcut_rows.cpp
         src/sys/commands/menu_command_view.cpp
-        src/sys/notifications/notification_history_runtime.cpp
-        src/sys/project/project_view.cpp
         src/sys/audio/tap_timing_runtime.cpp
         src/sys/app/platform_recovery.cpp
-        src/sys/commands/platform_shortcut_profile.cpp
         src/sys/app/window.cpp
         ${WORMEDIT_UI_FRONTEND_VARIANT_SOURCES}
     )
+    wormedit_shared_sys_sources(wormedit app)
     if(APPLE)
         target_sources(wormedit PRIVATE src/sys/app/macos_menu.mm)
         set_source_files_properties(src/sys/app/macos_menu.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -909,6 +863,7 @@ if(WORMEDIT_BUILD_APP)
     target_link_libraries(wormedit
         PRIVATE
             wormedit::core
+            wormedit::persistence
             wormedit::ui_frontend
             wormedit_ui_frontend_common
             SDL3::SDL3
@@ -938,7 +893,7 @@ if(WORMEDIT_BUILD_APP)
         set_property(TARGET wormedit APPEND PROPERTY LINK_DEPENDS ${WORMEDIT_BROWSER_ASSETS})
         add_executable(wormedit-wasm-storage EXCLUDE_FROM_ALL tests/wasm/storage.cpp)
         target_include_directories(wormedit-wasm-storage PRIVATE "${CMAKE_SOURCE_DIR}/src")
-        target_link_libraries(wormedit-wasm-storage PRIVATE wormedit::core)
+        target_link_libraries(wormedit-wasm-storage PRIVATE wormedit::persistence wormedit::core)
         wormedit_enable_warnings(wormedit-wasm-storage)
         set_target_properties(wormedit-wasm-storage PROPERTIES SUFFIX ".js")
         target_link_options(wormedit-wasm-storage PRIVATE
@@ -1011,16 +966,12 @@ if(WORMEDIT_BUILD_APP)
 
     if(WORMEDIT_ENABLE_AUDIO_DECODER)
         target_sources(wormedit PRIVATE
-            src/sys/audio/chart_preview_state.cpp
-            src/sys/audio/export_cut_preview.cpp
             src/sys/audio/audio_transport_frame.cpp
             src/sys/audio/waveform_analysis_runtime.cpp
             src/sys/audio/compose_audio_analysis.cpp
             src/sys/audio/compose_spectrogram.cpp
             src/sys/audio/compose_onset_analysis.cpp
             src/sys/audio/stft_power.cpp
-            src/sys/audio/sdl_audition_output.cpp
-            src/sys/audio/sdl_preview_output.cpp
             src/sys/audio/sdl_scrub_output.cpp
             src/sys/audio/scrub_controller.cpp
             src/sys/audio/audio_options_runtime.cpp

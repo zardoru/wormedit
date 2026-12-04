@@ -54,9 +54,9 @@ auto clipboard_song() -> song_document_t {
 auto clipboard_selection() -> editor_interaction_state_t {
     editor_interaction_state_t state;
     state.chart = chart_id_t{1};
-    state.selected_notes = {object_id_t{2}, object_id_t{1}, object_id_t{1}};
-    state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{1}},
-        {editor_selection_object_kind_t::bgm_event, object_id_t{1}}};
+    state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{2}},
+        {editor_selection_object_kind_t::note, object_id_t{1}},
+        {editor_selection_object_kind_t::bgm_event, object_id_t{1}}});
     return state;
 }
 } // namespace
@@ -83,12 +83,11 @@ TEST_CASE("Chart clipboard rejects stale empty and mixed unsupported selections 
     auto state = clipboard_selection();
     expect(!chart_clipboard_t::from(song, state, 6));
     test::check_stale_action_message(chart_clipboard_t::from(song, state, 6).error(), "Chart selection copy");
-    state.selected_objects.push_back({editor_selection_object_kind_t::bpm_event, object_id_t{1}});
+    state.add_selected_object({editor_selection_object_kind_t::bpm_event, object_id_t{1}});
     expect(!chart_clipboard_t::from(song, state, 7));
-    state.selected_objects.clear();
-    state.selected_notes.clear();
+    state.clear_object_selection();
     expect(!chart_clipboard_t::from(song, state, 7));
-    state.selected_notes = {object_id_t{999}};
+    state.set_selected_notes({object_id_t{999}});
     expect(!chart_clipboard_t::from(song, state, 7));
 }
 
@@ -101,8 +100,7 @@ TEST_CASE("Chart clipboard cut deletes the complete merged selection in one undo
     auto interaction = editor_interaction_state_t::from(history, state.chart, lane_id_t{1},
         {measure_id_t{1}, 0}, snaps, 4);
     expect(static_cast<bool>(interaction));
-    interaction.state->selected_notes = state.selected_notes;
-    interaction.state->selected_objects = state.selected_objects;
+    interaction.state->set_selected_objects(state.selected_object_ids());
     state = std::move(*interaction.state);
     const auto original_revision = history.document.revision;
     const auto cut = create_cut_chart_clipboard(history, state);
@@ -134,7 +132,9 @@ auto paste_fixture() -> std::pair<song_document_t, chart_clipboard_t> {
     song.charts.front().measures.front().notes.front().sound.reset();
     song.charts.front().measures[1].bgm_events.front().id = object_id_t{3};
     auto state = clipboard_selection();
-    state.selected_objects.back().id = object_id_t{3};
+    auto selected = state.selected_object_ids();
+    selected.back().id = object_id_t{3};
+    state.set_selected_objects(std::move(selected));
     auto copied = chart_clipboard_t::from(song, state, 7);
     expect(static_cast<bool>(copied));
     auto target = song.charts.front();
@@ -224,11 +224,11 @@ TEST_CASE("Chart clipboard copies and pastes timing objects at a new anchor") {
                             .multiplier = {2, 1}});
     editor_interaction_state_t state;
     state.chart = chart_id_t{1};
-    state.selected_objects = {
+    state.set_selected_objects({
         {editor_selection_object_kind_t::bpm_event, object_id_t{50}},
         {editor_selection_object_kind_t::stop_event, object_id_t{51}},
         {editor_selection_object_kind_t::warp_event, object_id_t{52}},
-        {editor_selection_object_kind_t::speed_event, object_id_t{53}}};
+        {editor_selection_object_kind_t::speed_event, object_id_t{53}}});
     const auto copied = chart_clipboard_t::from(song, state, 7);
     expect(static_cast<bool>(copied));
     expect(copied->objects.size() == 4);
@@ -278,8 +278,8 @@ auto stem_song() -> song_document_t {
 auto stem_selection() -> editor_interaction_state_t {
     editor_interaction_state_t state;
     state.chart = chart_id_t{1};
-    state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{70}},
-                              {editor_selection_object_kind_t::bgm_event, object_id_t{71}}};
+    state.set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{70}},
+                              {editor_selection_object_kind_t::bgm_event, object_id_t{71}}});
     return state;
 }
 } // namespace
@@ -354,7 +354,7 @@ auto timed_stem_song() -> song_document_t {
 auto only_point(std::uint64_t id) -> editor_interaction_state_t {
     editor_interaction_state_t state;
     state.chart = chart_id_t{1};
-    state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{id}}};
+    state.set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{id}}});
     return state;
 }
 } // namespace
@@ -399,8 +399,8 @@ TEST_CASE("stem points pasted over part of an existing run are rejected",
     auto history = document_history_t::from(song);
     editor_interaction_state_t state;
     state.chart = chart_id_t{1};
-    state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{71}},
-                              {editor_selection_object_kind_t::bgm_event, object_id_t{72}}};
+    state.set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{71}},
+                              {editor_selection_object_kind_t::bgm_event, object_id_t{72}}});
     const auto copied = chart_clipboard_t::from(history.document, state, history.document.revision);
     expect(static_cast<bool>(copied));
     const auto revision = history.document.revision;
@@ -428,7 +428,7 @@ auto bgm_hold_song(std::optional<local_position_t> end) -> song_document_t {
 auto bgm_only_selection() -> editor_interaction_state_t {
     editor_interaction_state_t state;
     state.chart = chart_id_t{1};
-    state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{3}}};
+    state.set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{3}}});
     return state;
 }
 } // namespace
@@ -627,8 +627,8 @@ auto bar_line_selection(const document_history_t& history) -> editor_interaction
         {measure_id_t{1}, 0}, snaps, 4);
     REQUIRE(interaction);
     auto state = std::move(*interaction.state);
-    state.selected_objects = {{editor_selection_object_kind_t::bar_line, object_id_t{2}},
-                              {editor_selection_object_kind_t::note, object_id_t{2}}};
+    state.set_selected_objects({{editor_selection_object_kind_t::bar_line, object_id_t{2}},
+                              {editor_selection_object_kind_t::note, object_id_t{2}}});
     return state;
 }
 
@@ -740,9 +740,9 @@ TEST_CASE("Mixed deletion failure shows real history after discarded timing stag
         {measure_id_t{1}, 0}, snaps, 4);
     expect(static_cast<bool>(setup));
     auto state = std::move(*setup.state);
-    state.selected_objects = {{editor_selection_object_kind_t::bpm_event, object_id_t{200}},
-                              {editor_selection_object_kind_t::note, object_id_t{999}}};
-    const auto selection = state.selected_objects;
+    state.set_selected_objects({{editor_selection_object_kind_t::bpm_event, object_id_t{200}},
+                              {editor_selection_object_kind_t::note, object_id_t{999}}});
+    const auto selection = state.selected_object_ids();
     const auto revision = history.document.revision;
     const auto rejected = delete_selection_all(history, state);
     expect(static_cast<bool>(!(rejected)));
@@ -751,7 +751,7 @@ TEST_CASE("Mixed deletion failure shows real history after discarded timing stag
     expect(static_cast<bool>(rejected.diagnostics.front().code == diagnostic_code_t::invalid_id));
     expect(static_cast<bool>(rejected.view->document_revision == revision));
     expect(static_cast<bool>(rejected.view->selected_objects == selection));
-    expect(static_cast<bool>(state.selected_objects == selection));
+    expect(static_cast<bool>(state.selected_object_ids() == selection));
     expect(static_cast<bool>(history.document.charts.front().bpms.size() == 1));
     expect(static_cast<bool>(history.undo.empty()));
 }

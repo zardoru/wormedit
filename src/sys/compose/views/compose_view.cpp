@@ -670,7 +670,7 @@ auto compose_horizontal_layout(double viewport_width_pixels, std::size_t lane_co
         (timing_lane_mask != 0 ? wormedit::ui::compose_timing_lane_minimum_width : 0.0);
     const auto desired_timing_right = std::max(timing_floor,
         compose_measure_rail_width_pixels + desired_timing_width);
-    const auto reserved_bga = bga_pane_width * std::min<std::size_t>(bga_lane_count, 4);
+    const auto reserved_bga = bga_pane_width * std::min(bga_lane_count, editor_bga_lanes.size());
     // Lanes keep their natural width; the timing rail and BGM pane are what gets cropped.
     const auto natural = std::clamp(static_cast<double>(std::max<std::size_t>(lane_count, 1)) *
                                         compose_playable_lane_width_pixels,
@@ -791,14 +791,14 @@ void populate_semantic_membership_counts(compose_scene_cache_t& cache,
             if (note.semantic_layers.empty()) ++cache.frame.semantic_layer_membership_counts[0];
             for (const auto layer : note.semantic_layers) {
                 auto& count = cache.frame.semantic_layer_membership_counts[layer.value];
-                if (count != std::numeric_limits<std::size_t>::max()) ++count;
+                count += count != std::numeric_limits<std::size_t>::max();
             }
         }
         for (const auto& event : measure.bgm_events) {
             if (event.semantic_layers.empty()) ++cache.frame.semantic_layer_bgm_membership_counts[0];
             for (const auto layer : event.semantic_layers) {
                 auto& count = cache.frame.semantic_layer_bgm_membership_counts[layer.value];
-                if (count != std::numeric_limits<std::size_t>::max()) ++count;
+                count += count != std::numeric_limits<std::size_t>::max();
                 if (event.sound) ++cache.frame.semantic_layer_bgm_sound_counts[layer.value];
             }
         }
@@ -992,14 +992,14 @@ void populate_compose_selected_bgm(
     wormedit::ui::compose_view_t& view, compose_scene_cache_t& cache) {
     view.selected_bgm_event_count = retained_state
         ? static_cast<std::size_t>(std::ranges::count_if(
-              retained_state->selected_objects, [](const auto& object) {
+              retained_state->selected_object_ids(), [](const auto& object) {
                   return object.kind == wormedit::editor_selection_object_kind_t::bgm_event;
               }))
         : 0;
-    if (retained_state->selected_objects.size() != 1 ||
-        retained_state->selected_objects.front().kind !=
+    if (retained_state->selected_object_ids().size() != 1 ||
+        retained_state->selected_object_ids().front().kind !=
             wormedit::editor_selection_object_kind_t::bgm_event) return;
-    const auto selected = retained_state->selected_objects.front().id;
+    const auto selected = retained_state->selected_object_ids().front().id;
     const auto* event = cached_selected_source(chart, selected, cache.scene.selected_bgm_source,
         &wormedit::measure_chunk_t::bgm_events, cache);
     if (!event) return;
@@ -1015,8 +1015,8 @@ void populate_compose_selected_note(
     frontend_workspace_view_t&, const wormedit::chart_document_t& chart,
     const std::optional<wormedit::editor_interaction_state_t>& retained_state,
     wormedit::ui::compose_view_t& view, compose_scene_cache_t& cache) {
-    if (retained_state->selected_notes.size() != 1) return;
-    const auto note_id = retained_state->selected_notes.front();
+    if (retained_state->selected_note_ids().size() != 1) return;
+    const auto note_id = retained_state->selected_note_ids().front();
     const auto* note = cached_selected_source(chart, note_id, cache.scene.selected_note_source,
         &wormedit::measure_chunk_t::notes, cache);
     if (!note) return;
@@ -1323,7 +1323,7 @@ std::uint64_t prepare_compose_projection_state(const compose_projection_context_
     measure_lane.visible = application_state.project.compose_view.measure_lane_visible;
     measure_lane.bar_line_time = application_state.project.compose_view.bar_line_time;
     measure_lane.selected_bar_lines.clear();
-    for (const auto& object : retained_state->selected_objects)
+    for (const auto& object : retained_state->selected_object_ids())
         if (object.kind == wormedit::editor_selection_object_kind_t::bar_line)
             measure_lane.selected_bar_lines.push_back(wormedit::measure_id_t{object.id.value});
     view.area_scroll_pixels = interaction_view.viewport_scroll_pixels;
@@ -1367,7 +1367,7 @@ std::uint64_t prepare_compose_projection_state(const compose_projection_context_
         view.hover_tooltip = cache.frame.hover->tooltip;
     }
     if (!hover_gesture_active && cache.frame.focus_note_label_editor &&
-        retained_state->selected_notes.size() == 1) {
+        retained_state->selected_note_ids().size() == 1) {
         view.focus_note_label_editor = true;
     }
     return canvas_rows;

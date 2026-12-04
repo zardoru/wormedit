@@ -216,8 +216,8 @@ TEST_CASE("Clicking a populated BGA lane control requests hiding that lane", "[e
         layout.show(panel, false);
     auto& view = harness.view().compose;
     view.bga_lane_count = 4;
-    constexpr std::array<std::uint8_t, 4> kinds{0, 2, 5, 1};
-    std::ranges::copy(kinds, view.bga_lane_kinds);
+    using kind = wormedit::visual_event_kind_t;
+    view.bga_lane_kinds = {kind::background, kind::layer, kind::layer2, kind::poor};
     (void)harness.frame();
     worm_ui_nuklear_compose_state().dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)harness.frame();

@@ -1,6 +1,6 @@
-#include <wormedit/core/command_journal.h>
+#include <wormedit/persistence/command_journal.h>
 #include <wormedit/formats/native_project_delta.h>
-#include "text_util.h"
+#include "../core/text_util.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
@@ -16,6 +16,7 @@ using journal_diagnostic_t = native_project_storage_diagnostic_t;
 using journal_code_t = native_project_storage_diagnostic_code_t;
 constexpr std::size_t maximum_command_bytes = 1024;
 constexpr std::size_t maximum_path_bytes = 4096;
+constexpr std::size_t maximum_deltas_per_seed = 128;
 
 // The dependency parses JSON. The callback bounds the shallow record wrapper,
 // including duplicate keys, before its embedded native payload reaches the codec.
@@ -84,7 +85,8 @@ void decode_seed(const json& body, const command_journal_read_t& read,
 void decode_delta(const json& body, const command_journal_read_t& read,
     native_project_limits_t limits, journal_replay_t& replay) {
     const auto& payload = body.at("payload").get_ref<const std::string&>();
-    if (body.at("kind") != "delta" || !read.snapshot || !replay.tree || read.deltas_since_seed >= 128 ||
+    if (body.at("kind") != "delta" || !read.snapshot || !replay.tree ||
+        read.deltas_since_seed >= maximum_deltas_per_seed ||
         read_unsigned(body.at("base_sequence")) != read.last_sequence || body.at("base_checksum") != read.last_checksum ||
         read_unsigned(body.at("sequence")) != read.last_sequence + 1 ||
         read_unsigned(body.at("before_revision")) != read.snapshot->song.revision)
@@ -183,7 +185,8 @@ auto encode_seed_payload(json& body, const command_journal_entry_t& entry, std::
     return payload.value->size();
 }
 auto can_encode_delta(const command_journal_read_t& read, const command_journal_entry_t& entry, bool force_seed) -> bool {
-    return !force_seed && read.snapshot && read.format_version == 2 && read.deltas_since_seed < 128 &&
+    return !force_seed && read.snapshot && read.format_version == 2 &&
+           read.deltas_since_seed < maximum_deltas_per_seed &&
         read.last_sequence != std::numeric_limits<std::uint64_t>::max() && entry.sequence == read.last_sequence + 1 &&
         entry.before_revision == read.snapshot->song.revision && entry.snapshot.song.id == read.snapshot->song.id;
 }

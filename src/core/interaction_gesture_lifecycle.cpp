@@ -1,5 +1,6 @@
 #include "interaction_edit_commit.h"
 #include "interaction_gesture_runner.h"
+#include "chart_object_ids.h"
 #include <wormedit/core/interaction_cursor_pose.h>
 #include <wormedit/core/interaction_dispatch.h>
 #include <wormedit/core/time_shift.h>
@@ -181,9 +182,8 @@ auto pending_note_move_gesture_t::begin(editor_edit_context_t& context, object_i
                    "Move requires a tap, hold or BGM reference", reference_id)}};
     // Grabbing an unselected BGM event drags that event alone, as grabbing an unselected note does.
     const editor_selection_object_t grabbed{editor_selection_object_kind_t::bgm_event, reference_id};
-    if (bgm_reference && std::ranges::find(state.selected_objects, grabbed) == state.selected_objects.end()) {
-        state.selected_notes.clear();
-        state.selected_objects = {grabbed};
+    if (bgm_reference && std::ranges::find(state.selected_object_ids(), grabbed) == state.selected_object_ids().end()) {
+        state.set_selected_objects({grabbed});
     }
     auto targets = editor_quantize_selection(state).notes;
     const bool standalone_note = !bgm_reference &&
@@ -285,11 +285,11 @@ auto commit_bgm_note_move(editor_edit_context_t& context, const pending_note_mov
          .cursor = plan.reference_position},
         [&](editor_interaction_state_t& selected) {
             for (const auto& moved : plan.bgm_moves)
-                selected.selected_objects.push_back(
+                selected.add_selected_object(
                     {editor_selection_object_kind_t::bgm_event, moved.note});
             if (pending.to_bgm) {
                 for (const auto id : plan.notes)
-                    selected.selected_objects.push_back(
+                    selected.add_selected_object(
                         {editor_selection_object_kind_t::bgm_event, id});
             }
             reselect_bar_lines(selected, bar_line_shift ? &*bar_line_shift : nullptr);
@@ -573,7 +573,7 @@ auto prepare_stem_note_paint(const song_document_t& document, chart_id_t chart_i
     if (!plan.removals.empty()) {
         editor_interaction_state_t selection;
         selection.chart = chart_id;
-        selection.selected_notes = plan.removals;
+        selection.set_selected_notes(plan.removals);
         auto removed = stage_editor_selection_delete(scratch, selection);
         if (!removed.value || !removed.ok())
             return std::move(removed.diagnostics);
@@ -629,7 +629,7 @@ auto prepare_note_paint_document(document_history_t& history, chart_id_t chart_i
     }
     const auto first_id = plan.additions.empty()
                               ? std::optional<object_id_t>{}
-                              : next_object_id(*transaction.read_chart(chart_id));
+                              : next_chart_object_id(*transaction.read_chart(chart_id)).id;
     if (!plan.additions.empty() &&
         (!first_id ||
          plan.additions.size() - 1 > std::numeric_limits<std::uint64_t>::max() - first_id->value))
@@ -1133,7 +1133,7 @@ auto pending_hold_t::apply(editor_edit_context_t& context, local_position_t posi
     auto* chart = proposed.find_chart(state.chart);
     std::optional<object_id_t> id;
     if (placement.adds_note) {
-        id = next_object_id(*chart);
+        id = next_chart_object_id(*chart).id;
         if (!id)
             return editor_interaction_result_t{
                 .diagnostics = {

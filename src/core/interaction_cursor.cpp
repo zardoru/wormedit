@@ -273,8 +273,7 @@ auto select_bms_canvas_measure(cursor_navigation_context_t& context,
     proposed.selected_canvas_measure = action.number;
     proposed.retained_canvas_selection_range = canvas_row_span_t{
         measure->begin_row, measure->begin_row + measure->row_capacity - 1};
-    proposed.selected_notes.clear();
-    proposed.selected_objects.clear();
+    proposed.clear_object_selection();
     if (measure->authored) {
         const auto first = position_at(context.edit.scope.measures, measure->begin_row);
         const auto last = position_at(context.edit.scope.measures, measure->begin_row + measure->row_capacity - 1);

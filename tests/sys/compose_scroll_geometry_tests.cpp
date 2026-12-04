@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 using namespace wormedit::sys;
+using wormedit::compose_source_y;
 
 TEST_CASE("downscroll mirrors screen y into source order", "[unit][sys][compose]") {
     CHECK(compose_source_y(100.0, 800.0, false) == 100.0);

@@ -9,16 +9,60 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
 namespace wormedit {
 
 class export_cut_axis_t;
+
+class editor_selection_t {
+public:
+    [[nodiscard]] auto object_ids() const noexcept
+        -> const std::vector<editor_selection_object_t>& { return objects_; }
+    [[nodiscard]] auto note_ids() const noexcept
+        -> const std::vector<object_id_t>& { return notes_; }
+    void set_objects(std::vector<editor_selection_object_t> objects) {
+        objects_ = std::move(objects);
+        refresh_note_ids();
+    }
+    void set_notes(std::vector<object_id_t> notes) {
+        objects_.clear();
+        objects_.reserve(notes.size());
+        for (const auto id : notes)
+            objects_.push_back({editor_selection_object_kind_t::note, id});
+        notes_ = std::move(notes);
+    }
+    void add_object(editor_selection_object_t object) {
+        objects_.push_back(object);
+        if (object.kind == editor_selection_object_kind_t::note)
+            notes_.push_back(object.id);
+    }
+    template<class Predicate> void erase_if(Predicate predicate) {
+        std::erase_if(objects_, predicate);
+        refresh_note_ids();
+    }
+    void clear() {
+        objects_.clear();
+        notes_.clear();
+    }
+
+private:
+    void refresh_note_ids() {
+        notes_.clear();
+        for (const auto& object : objects_)
+            if (object.kind == editor_selection_object_kind_t::note)
+                notes_.push_back(object.id);
+    }
+    std::vector<object_id_t> notes_;
+    std::vector<editor_selection_object_t> objects_;
+};
 
 struct editor_interaction_state_t {
     // Creates transient, frontend-independent editing state from a validated
@@ -117,11 +161,32 @@ struct editor_interaction_state_t {
     std::optional<position_span_t> retained_selection_range;
     std::optional<canvas_row_span_t> retained_canvas_selection_range;
     std::optional<std::size_t> selected_canvas_measure;
-    std::vector<object_id_t> selected_notes;
-    std::vector<editor_selection_object_t> selected_objects;
+    // Typed membership owns selection; the note subset is a private ordered cache.
+    editor_selection_t selection;
+    [[nodiscard]] auto selected_note_ids() const noexcept -> const std::vector<object_id_t>& {
+        return selection.note_ids();
+    }
+    [[nodiscard]] auto selected_object_ids() const noexcept
+        -> const std::vector<editor_selection_object_t>& { return selection.object_ids(); }
+    void set_selected_objects(std::vector<editor_selection_object_t> objects) {
+        selection.set_objects(std::move(objects));
+        selected_canvas_measure.reset();
+    }
+    void set_selected_notes(std::vector<object_id_t> notes) {
+        selection.set_notes(std::move(notes));
+        selected_canvas_measure.reset();
+    }
+    void add_selected_object(editor_selection_object_t object) {
+        selection.add_object(object);
+    }
+    template<class Predicate> void erase_selected_objects_if(Predicate predicate) {
+        selection.erase_if(predicate);
+    }
+    void clear_object_selection() {
+        selection.clear();
+    }
     void clear_authoring_selection() {
-        selected_notes.clear();
-        selected_objects.clear();
+        clear_object_selection();
         retained_selection_range.reset();
         retained_canvas_selection_range.reset();
         selected_canvas_measure.reset();
@@ -220,6 +285,7 @@ struct editor_interaction_view_model_t {
     std::vector<editor_selection_object_t> selected_objects;
     bool can_move_backward{};
     bool can_move_forward{};
+
 };
 
 [[nodiscard]] inline auto active_snap_grid(const editor_interaction_view_model_t& view) noexcept

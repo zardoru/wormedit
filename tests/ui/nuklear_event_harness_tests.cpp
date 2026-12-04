@@ -2624,11 +2624,11 @@ struct t422_fixture_t {
         binding.value->selected_chart = chart_id_t{1};
         project();
         if (interaction) {
-            interaction->selected_notes = {object_id_t{103}, object_id_t{101}, object_id_t{102}};
-            interaction->selected_objects = {
+            interaction->set_selected_notes({object_id_t{103}, object_id_t{101}, object_id_t{102}});
+            interaction->set_selected_objects({
                 {editor_selection_object_kind_t::note, object_id_t{103}},
                 {editor_selection_object_kind_t::note, object_id_t{101}},
-                {editor_selection_object_kind_t::note, object_id_t{102}}};
+                {editor_selection_object_kind_t::note, object_id_t{102}}});
         }
         project();
         (void)harness.frame();
@@ -2718,8 +2718,8 @@ void t422_check_note_contents(const note_t& actual, const note_t& original,
 void t422_check_selection(const t422_fixture_t& fixture,
                           const std::vector<object_id_t>& expected_notes,
                           const std::vector<editor_selection_object_t>& expected_objects) {
-    CHECK(fixture.interaction->selected_notes == expected_notes);
-    CHECK(fixture.interaction->selected_objects == expected_objects);
+    CHECK(fixture.interaction->selected_note_ids() == expected_notes);
+    CHECK(fixture.interaction->selected_object_ids() == expected_objects);
 }
 
 auto t422_native_bytes(const song_document_t& song) -> std::string {
@@ -2856,8 +2856,8 @@ void t422_check_undo_result(t422_fixture_t& fixture,
     t422_check_note_contents(*t422_note(fixture.history, 101), originals[0], lane_id_t{2});
     t422_check_note_contents(*t422_note(fixture.history, 102), originals[1], lane_id_t{2});
     t422_check_note_contents(*t422_note(fixture.history, 103), originals[2], lane_id_t{1});
-    CHECK(fixture.interaction->selected_notes.empty());
-    CHECK(fixture.interaction->selected_objects.empty());
+    CHECK(fixture.interaction->selected_note_ids().empty());
+    CHECK(fixture.interaction->selected_object_ids().empty());
     CHECK_FALSE((fixture.interaction->hold() != nullptr));
 }
 
@@ -2909,8 +2909,8 @@ TEST_CASE(
     auto expected_document = fixture.history.document;
     const auto original_bytes = t422_native_bytes(expected_document);
     t422_apply_shift_sequence(fixture, expected_document, originals, original_bytes);
-    CHECK(fixture.interaction->selected_notes.empty());
-    CHECK(fixture.interaction->selected_objects.empty());
+    CHECK(fixture.interaction->selected_note_ids().empty());
+    CHECK(fixture.interaction->selected_object_ids().empty());
     t422_undo_last_shift(fixture, expected_document, originals);
 }
 
@@ -4644,8 +4644,7 @@ TEST_CASE("BGM displacement status reports the affected notes during a drag", "[
 TEST_CASE("Combined primary clicks toggle matching sounds twice without editing", "[frontend-state][event-harness][select-same-sound]") {
     const bool visible = GENERATE(true, false);
     t422_fixture_t fixture{t422_song()};
-    fixture.interaction->selected_notes.clear();
-    fixture.interaction->selected_objects.clear();
+    fixture.interaction->clear_object_selection();
     fixture.project();
     const auto center = t422_note_screen_center(fixture, 101);
     REQUIRE(center);
@@ -4665,7 +4664,7 @@ TEST_CASE("Combined primary clicks toggle matching sounds twice without editing"
         for (std::size_t i = 0; i < released.get().input.compose_inputs.size(); ++i)
             expect_t422(released.get().input.compose_inputs[i].kind == kind);
         (void)fixture.dispatch(released);
-        expect_t422(repeat == 0 ? !fixture.interaction->selected_notes.empty() : fixture.interaction->selected_notes.empty());
+        expect_t422(repeat == 0 ? !fixture.interaction->selected_note_ids().empty() : fixture.interaction->selected_note_ids().empty());
         expect_t422(t422_native_bytes(fixture.history.document) == before);
         fixture.project();
     }
@@ -4779,12 +4778,11 @@ TEST_CASE("Same sound add shortcut keeps selection and Sounds dock fallbacks", "
     fixture.application.project.sound_selection.sound_selection_chart = chart_id_t{frame.get().stamp.chart_id.value};
     fixture.application.project.sound_selection.sound_selection_revision = frame.get().stamp.document_revision;
     fixture.application.project.sound_selection.sound_selection_dock = {resource_id_t{dock.selected_resource_ids[0]}};
-    fixture.interaction->selected_notes = {object_id_t{101}};
-    fixture.interaction->selected_objects.clear();
+    fixture.interaction->set_selected_notes({object_id_t{101}});
     const auto& chart = fixture.history.document.charts[0];
     auto keys = compose_sound_selection_keys(fixture.history.document, chart, *fixture.interaction, fixture.application);
     expect_lane_key(keys.size() == 1 && keys[0].value == 1);
-    fixture.interaction->selected_notes.clear();
+    fixture.interaction->clear_object_selection();
     keys = compose_sound_selection_keys(fixture.history.document, chart, *fixture.interaction, fixture.application);
     expect_lane_key(keys.size() == 1 && keys[0].value == 2);
 }
@@ -6066,8 +6064,7 @@ void measure_navigation_wheel(t422_fixture_t& fixture, bool forward) {
 TEST_CASE("Production keyboard and Alt wheel stay on each shortened measure grid",
           "[measure-local-snap][event-harness]") {
     t422_fixture_t fixture{measure_navigation_song()};
-    fixture.interaction->selected_notes.clear();
-    fixture.interaction->selected_objects.clear();
+    fixture.interaction->clear_object_selection();
     fixture.interaction->active_snap_denominator = 4;
     fixture.project();
     const auto revision = fixture.history.document.revision;
@@ -6841,8 +6838,7 @@ TEST_CASE("SpecialStyle rightmost note remains pickable with side docks open",
     song.charts.front().input_profile = profile->input;
     song.charts.front().measures.front().notes[1].lane = lane_id_t{16};
     t422_fixture_t fixture{std::move(song)};
-    fixture.interaction->selected_notes.clear();
-    fixture.interaction->selected_objects.clear();
+    fixture.interaction->clear_object_selection();
     auto& ui = worm_ui_nuklear_compose_state();
     ui.dock_layout.layout.show(wormedit::dock_panel_t::inspector, true);
     ui.dock_layout.layout.show(wormedit::dock_panel_t::sounds, true);
@@ -6855,7 +6851,7 @@ TEST_CASE("SpecialStyle rightmost note remains pickable with side docks open",
     section_import_require(center.has_value());
     for (const auto& frame : click_at(fixture.harness, center->first, center->second))
         (void)fixture.dispatch(frame);
-    expect_draw(fixture.interaction->selected_notes == std::vector{object_id_t{101}});
+    expect_draw(fixture.interaction->selected_note_ids() == std::vector{object_id_t{101}});
 }
 
 TEST_CASE("BGM header mute and solo buttons capture press and release over canvas tools",
@@ -6978,8 +6974,8 @@ TEST_CASE("Rejected Alt duration release retires the production gesture and pres
     song.charts.front().measures.front().notes.push_back({.id = object_id_t{104},
         .position = {measure_id_t{1}, 720}, .lane = lane_id_t{1}, .kind = note_kind_t::mine});
     t422_fixture_t f{std::move(song)};
-    f.interaction->selected_notes = {object_id_t{102}};
-    f.interaction->selected_objects = {{editor_selection_object_kind_t::note, object_id_t{102}}};
+    f.interaction->set_selected_notes({object_id_t{102}});
+    f.interaction->set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{102}}});
     f.project();
     (void)f.harness.frame();
     const auto head = t422_note_screen_center(f, 102);
@@ -7008,8 +7004,7 @@ TEST_CASE("A production lane chord survives its own revision refresh but cancels
     auto song = t422_song();
     for (auto& measure : song.charts.front().measures) measure.notes.clear();
     t422_fixture_t f{std::move(song)};
-    f.interaction->selected_notes.clear();
-    f.interaction->selected_objects.clear();
+    f.interaction->clear_object_selection();
     f.application.project.compose_gesture.note_paint_mode_active = true;
     f.interaction->armed_note_kind = note_kind_t::hold;
     f.project();
@@ -7155,7 +7150,7 @@ TEST_CASE("Actual same-sound clicks reject a note without a sound without cleari
     for (auto& note : song.charts.front().measures.front().notes)
         if (note.id == wormedit::object_id_t{101}) note.sound.reset();
     t422_fixture_t f{std::move(song)};
-    const auto selected = f.interaction->selected_notes;
+    const auto selected = f.interaction->selected_note_ids();
     const auto point = t422_note_screen_center(f, 101);
     REQUIRE(point);
     const auto primary = wormedit::test::primary_modifier;
@@ -7168,7 +7163,7 @@ TEST_CASE("Actual same-sound clicks reject a note without a sound without cleari
     expect_t422(action.get().input.compose_inputs.size() == 1);
     expect_t422(action.get().input.compose_inputs[0].kind == WORM_UI_COMPOSE_INPUT_SELECT_SAME_SOUND_VISIBLE);
     expect_t422(f.dispatch(action) == "Hover a note or select a sound first");
-    expect_t422(f.interaction->selected_notes == selected);
+    expect_t422(f.interaction->selected_note_ids() == selected);
     expect_t422(f.history.undo.empty());
 }
 
@@ -7202,8 +7197,7 @@ void placement_release(t422_fixture_t& f, std::pair<float, float> point) {
 }
 
 void prepare_placement(t422_fixture_t& f) {
-    f.interaction->selected_notes.clear();
-    f.interaction->selected_objects.clear();
+    f.interaction->clear_object_selection();
     f.application.project.compose_gesture.note_paint_mode_active = true;
     f.project();
     (void)f.harness.frame();
@@ -7423,8 +7417,8 @@ TEST_CASE("Production pointer paste and note drag use the valid Stop event row",
     song.charts.front().pauses.push_back({.id = object_id_t{200},
         .position = {measure_id_t{1}, 240}, .duration = {1, 2}});
     t422_fixture_t f{std::move(song)};
-    f.interaction->selected_notes = {object_id_t{101}};
-    f.interaction->selected_objects = {{editor_selection_object_kind_t::note, object_id_t{101}}};
+    f.interaction->set_selected_notes({object_id_t{101}});
+    f.interaction->set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{101}}});
     if (paste) {
         auto copied = chart_clipboard_t::from(f.history.document, *f.interaction, f.history.document.revision);
         expect_t422(static_cast<bool>(copied));
@@ -7535,7 +7529,7 @@ void place_and_pick_timing_event(t422_fixture_t& fixture, timing_lane_kind_t lan
     (void)fixture.dispatch(selected);
     const auto release = mouse_button(false, point.first, point.second);
     (void)fixture.dispatch(fixture.harness.frame(std::span{&release, 1}));
-    expect_t422(std::ranges::any_of(fixture.interaction->selected_objects, [id](const auto& object) {
+    expect_t422(std::ranges::any_of(fixture.interaction->selected_object_ids(), [id](const auto& object) {
         return object.id == id;
     }));
     timing.document_revision = fixture.history.document.revision;
@@ -7700,7 +7694,7 @@ TEST_CASE("Timing edits confirm changed values through the application stage and
     const auto point = timing_placement_point(workflow.editor, lane, 9840);
     for (const auto& frame : click_at(workflow.editor.harness, point.first, point.second))
         (void)workflow.editor.dispatch(frame);
-    expect_t422(std::ranges::any_of(workflow.editor.interaction->selected_objects, [=](const auto& object) {
+    expect_t422(std::ranges::any_of(workflow.editor.interaction->selected_object_ids(), [=](const auto& object) {
         return object.id == id;
     }));
     workflow.open(lane, 9840, id);
@@ -7735,7 +7729,7 @@ TEST_CASE("Production timing span release edits once and rejected release retire
     song.charts.front().speeds.push_back({.id = object_id_t{220},
         .position = {measure_id_t{1}, 240}, .multiplier = {2, 1}, .transition_beats = {1, 1}});
     t422_fixture_t f{std::move(song)};
-    f.interaction->selected_objects.clear(); f.interaction->selected_notes.clear();
+    f.interaction->clear_object_selection();
     f.interaction->pixels_per_standard_measure = 768;
     f.application.preferences.editor_preferences.scroll_directions.fill(downscroll ? 2 : 1);
     f.project();
@@ -7766,7 +7760,7 @@ TEST_CASE("Speed marker heads translate while tail handles resize through produc
     song.charts.front().speeds.push_back({.id = object_id_t{220},
         .position = {measure_id_t{1}, 240}, .multiplier = {2, 1}, .transition_beats = {1, 1}});
     t422_fixture_t f{std::move(song)};
-    f.interaction->selected_objects.clear(); f.interaction->selected_notes.clear();
+    f.interaction->clear_object_selection();
     f.interaction->pixels_per_standard_measure = 768;
     f.project();
     const auto p = timing_pointer(f, wormedit::timing_lane_kind_t::speed, 240);
@@ -7779,7 +7773,7 @@ TEST_CASE("Speed marker heads translate while tail handles resize through produc
         mouse_button(false, end_point.first, end_point.second)});
     const auto status = f.dispatch(released);
     INFO(status);
-    CAPTURE(released.get().input.compose_inputs.size(), f.interaction->selected_objects.size(),
+    CAPTURE(released.get().input.compose_inputs.size(), f.interaction->selected_object_ids().size(),
             s.timing_marker.timing_marker_candidate_active, f.history.document.revision);
     expect_t422(f.history.undo.size() == 1);
     const auto& speed = f.history.document.charts.front().speeds.front();
@@ -7820,8 +7814,8 @@ TEST_CASE("Context replacement shares pointer resource-role rejection",
     song.resources.push_back({.id = resource_id_t{2}, .name = "BGM only", .asset = asset_id_t{1},
                               .roles = {bgm_only ? resource_role_t::bgm : resource_role_t::sample}});
     t422_fixture_t f{std::move(song)};
-    f.interaction->selected_notes = {object_id_t{101}};
-    f.interaction->selected_objects = {{editor_selection_object_kind_t::note, object_id_t{101}}};
+    f.interaction->set_selected_notes({object_id_t{101}});
+    f.interaction->set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{101}}});
     f.project();
     auto& s = worm_ui_nuklear_compose_state();
     s.dock_layout.layout.show(wormedit::dock_panel_t::inspector, false);
@@ -7844,7 +7838,7 @@ TEST_CASE("Context replacement shares pointer resource-role rejection",
         const auto applied = apply_resource_assignment(f.history,
             {.chart = emitted_action.stamp.chart_id,
              .resource = emitted_action.compose.resource.id,
-             .objects = f.interaction->selected_objects});
+             .objects = f.interaction->selected_object_ids()});
         expect_t422(applied.applied == !bgm_only);
         expect_t422(applied.diagnostics.empty() == !bgm_only);
     }
@@ -7917,8 +7911,8 @@ TEST_CASE("Production Alt mine begin does not retain a rejected hold", "[fronten
 
 TEST_CASE("Production note move candidate retains release across chord changes", "[frontend-state][event-harness][pointer-chords]") {
     t422_fixture_t f{t422_song()};
-    f.interaction->selected_notes = {object_id_t{101}};
-    f.interaction->selected_objects = {{editor_selection_object_kind_t::note, object_id_t{101}}};
+    f.interaction->set_selected_notes({object_id_t{101}});
+    f.interaction->set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{101}}});
     f.project(); (void)f.harness.frame();
     const auto p = t422_note_screen_center(f, 101);
     expect_t422(p.has_value());
@@ -8019,7 +8013,7 @@ TEST_CASE("Production accepted Alt hold owns its release after modifier changes"
 TEST_CASE("Production same-sound press retains scope when modifiers are released",
           "[frontend-state][event-harness][pointer-chords]") {
     t422_fixture_t f{t422_song()};
-    f.interaction->selected_notes.clear(); f.interaction->selected_objects.clear();
+    f.interaction->clear_object_selection();
     f.project(); (void)f.harness.frame();
     const auto p = t422_note_screen_center(f, 101);
     expect_t422(p.has_value());
@@ -8031,7 +8025,7 @@ TEST_CASE("Production same-sound press retains scope when modifiers are released
     expect_t422(released.get().input.compose_inputs.size() == 1);
     expect_t422(released.get().input.compose_inputs[0].kind == WORM_UI_COMPOSE_INPUT_SELECT_SAME_SOUND_VISIBLE);
     (void)f.dispatch(released);
-    expect_t422(!f.interaction->selected_notes.empty());
+    expect_t422(!f.interaction->selected_note_ids().empty());
     expect_t422(f.history.undo.empty());
 }
 
@@ -8405,9 +8399,9 @@ TEST_CASE("Production Ctrl click auditions only a note remaining selected",
     const auto initially_selected = GENERATE(false, true);
     t422_fixture_t f{t422_song()};
     if (!initially_selected) {
-        std::erase(f.interaction->selected_notes, object_id_t{101});
-        std::erase(f.interaction->selected_objects,
-            editor_selection_object_t{editor_selection_object_kind_t::note, object_id_t{101}});
+        f.interaction->erase_selected_objects_if([](const auto& object) {
+            return object == editor_selection_object_t{editor_selection_object_kind_t::note, object_id_t{101}};
+        });
     }
     f.application.preferences.editor_preferences.audition_on_click = true;
     f.project(); (void)f.harness.frame();
@@ -8420,8 +8414,8 @@ TEST_CASE("Production Ctrl click auditions only a note remaining selected",
     const auto up = mouse_button(false, note->first, note->second);
     const auto released = f.harness.frame(std::span{&up, 1}, SDL_KMOD_CTRL);
     (void)f.dispatch(released);
-    expect_t422((std::ranges::find(f.interaction->selected_notes, object_id_t{101}) ==
-                 f.interaction->selected_notes.end()) == initially_selected);
+    expect_t422((std::ranges::find(f.interaction->selected_note_ids(), object_id_t{101}) ==
+                 f.interaction->selected_note_ids().end()) == initially_selected);
     expect_t422(f.application.project.auditions.has_pending_request() == !initially_selected);
     expect_t422(f.history.undo.empty());
 }
@@ -8445,11 +8439,11 @@ TEST_CASE("Production marquee includes visible beat markers in its mixed selecti
     const auto up = mouse_button(false, last.first, last.second);
     (void)f.dispatch(f.harness.frame(std::span{&up, 1}));
     const auto marker = editor_selection_object_t{editor_selection_object_kind_t::bookmark, object_id_t{501}};
-    expect_t422(std::ranges::find(f.interaction->selected_objects, marker) != f.interaction->selected_objects.end());
+    expect_t422(std::ranges::find(f.interaction->selected_object_ids(), marker) != f.interaction->selected_object_ids().end());
     const auto section = editor_selection_object_t{editor_selection_object_kind_t::section, object_id_t{502}};
-    expect_t422(std::ranges::find(f.interaction->selected_objects, section) != f.interaction->selected_objects.end());
-    expect_t422(!f.interaction->selected_notes.empty());
-    expect_t422(editor_quantize_selection(*f.interaction).notes == f.interaction->selected_notes);
+    expect_t422(std::ranges::find(f.interaction->selected_object_ids(), section) != f.interaction->selected_object_ids().end());
+    expect_t422(!f.interaction->selected_note_ids().empty());
+    expect_t422(editor_quantize_selection(*f.interaction).notes == f.interaction->selected_note_ids());
     expect_t422(f.history.undo.empty());
 }
 
@@ -8469,7 +8463,7 @@ TEST_CASE("Production latched range uses the same selection for preview and comm
     expect_t422(!preview.empty());
     const auto committed = ctrl_space_frame(f.harness);
     (void)f.dispatch(committed);
-    expect_t422(f.interaction->selected_objects == preview);
+    expect_t422(f.interaction->selected_object_ids() == preview);
     expect_t422(f.history.undo.empty());
 }
 
@@ -8580,7 +8574,7 @@ TEST_CASE("Production latched range follows playback and Escape stops before can
     const auto downscroll = GENERATE(false, true);
     const auto cuts = GENERATE(false, true);
     latched_playback_fixture_t f{downscroll, cuts};
-    const auto selected = f.editor.interaction->selected_objects;
+    const auto selected = f.editor.interaction->selected_object_ids();
     const auto revision = f.editor.history.document.revision;
     place_cursor_at(*f.editor.interaction, {measure_id_t{1}, 600});
     f.refresh();
@@ -8621,7 +8615,7 @@ TEST_CASE("Production latched range follows playback and Escape stops before can
     (void)f.key(SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
     expect_t422(!(f.editor.interaction->is_pending()));
     expect_t422(!(worm_ui_nuklear_compose_state().range_selection.space_range_latched));
-    expect_t422(f.editor.interaction->selected_objects == selected);
+    expect_t422(f.editor.interaction->selected_object_ids() == selected);
     expect_t422(f.editor.history.document.revision == revision);
     expect_t422(f.editor.history.undo.empty());
 }
@@ -8656,7 +8650,7 @@ TEST_CASE("Production Space stop and playback end retain a range for continuatio
         .gesture<space_range_selection_preview_t>()->objects;
     (void)f.editor.dispatch(ctrl_space_frame(f.editor.harness));
     expect_t422(!(f.editor.interaction->is_pending()));
-    expect_t422(f.editor.interaction->selected_objects == preview);
+    expect_t422(f.editor.interaction->selected_object_ids() == preview);
     expect_t422(f.editor.interaction->retained_selection_range.has_value());
     expect_t422(f.editor.history.undo.empty());
 }
@@ -8666,7 +8660,7 @@ TEST_CASE("Production latched range cancels on canvas outside lanes but survives
     const auto right_side = GENERATE(false, true);
     latched_playback_fixture_t f;
     f.begin();
-    const auto selected = f.editor.interaction->selected_objects;
+    const auto selected = f.editor.interaction->selected_object_ids();
     const auto frames = f.editor.harness.click_widget("Play from cursor (Space)");
     for (const auto& frame : frames) {
         (void)dispatch_transport_player_action(frame.get(), f.editor.application, f.editor.sink);
@@ -8691,7 +8685,7 @@ TEST_CASE("Production latched range cancels on canvas outside lanes but survives
     (void)f.editor.dispatch(f.editor.harness.frame(std::span{&up, 1}));
     expect_t422(!(f.editor.interaction->is_pending()));
     expect_t422(!(worm_ui_nuklear_compose_state().range_selection.space_range_latched));
-    expect_t422(f.editor.interaction->selected_objects == selected);
+    expect_t422(f.editor.interaction->selected_object_ids() == selected);
     expect_t422(f.editor.history.undo.empty());
 }
 
@@ -8781,7 +8775,7 @@ TEST_CASE("Production marquee selects a BGA tile through shared projected geomet
     INFO("BGA bounds " << bounds.left << "," << bounds.top << " -> " << bounds.right << "," << bounds.bottom
          << " drag " << first.first << "," << first.second << " -> " << x2 << "," << y2);
     const auto object = editor_selection_object_t{editor_selection_object_kind_t::bga_event, object_id_t{501}};
-    expect_t422(std::ranges::find(f.interaction->selected_objects, object) != f.interaction->selected_objects.end());
+    expect_t422(std::ranges::find(f.interaction->selected_object_ids(), object) != f.interaction->selected_object_ids().end());
     expect_t422(f.history.undo.empty());
 }
 
@@ -8923,8 +8917,8 @@ TEST_CASE("Lane key assignment synchronizes the linked BMSON source through the 
     chart.measures.front().notes = {{.id = object_id_t{500}, .position = {measure_id_t{1}, 0},
         .lane = lane_id_t{1}, .sound = resource_id_t{1}, .sound_channel_event = object_id_t{400}}};
     t422_fixture_t f{std::move(song)};
-    f.interaction->selected_notes = {object_id_t{500}};
-    f.interaction->selected_objects = {{editor_selection_object_kind_t::note, object_id_t{500}}};
+    f.interaction->set_selected_notes({object_id_t{500}});
+    f.interaction->set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{500}}});
     f.project();
     const auto status = t422_lane_press(f, SDL_KMOD_NONE);
     INFO(status);
@@ -9697,8 +9691,7 @@ TEST_CASE("Selected SV recipe controls appear before general inspector tools",
 TEST_CASE("Recipe-only Copy and Paste shortcuts use shared availability and commit a linked placement",
           "[frontend-state][event-harness][recipe-areas][clipboard]") {
     t422_fixture_t fixture{recipe_management_song()};
-    fixture.interaction->selected_notes.clear();
-    fixture.interaction->selected_objects.clear();
+    fixture.interaction->clear_object_selection();
     prepare_recipe_inspector(fixture);
     expect_t422(fixture.harness.view().compose.clipboard_copy_available);
     std::optional<timing_lane_pseudonote_outcome_t> timing_stage;
@@ -9749,8 +9742,7 @@ TEST_CASE("Compose recipe inspector duplicates and disables the first order boun
         fixture.history.document.revision, {}, recipe_id_t{7001});
     expect_t422(clipboard.has_value());
     expect_t422(paste_chart_clipboard(fixture.history, chart, *clipboard, {measure, 480}).applied);
-    fixture.interaction->selected_notes.clear();
-    fixture.interaction->selected_objects.clear();
+    fixture.interaction->clear_object_selection();
     prepare_recipe_inspector(fixture);
     expect_t422(fixture.harness.view().compose.clipboard_copy_available);
     expect_t422(fixture.harness.view().compose.recipe_form.definition_id == recipe_id_t{7001});

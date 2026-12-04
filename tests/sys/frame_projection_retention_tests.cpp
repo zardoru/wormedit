@@ -46,7 +46,7 @@ auto project_bga_preview_row(compose_test_fixture_t& fixture,
                             bool downscroll, bool snap_enabled,
                             std::uint64_t raw_row = 2 * 960 + 120) -> double {
     auto& state = *fixture.interaction;
-    state.selected_objects = {{editor_selection_object_kind_t::bga_event, object_id_t{500}}};
+    state.set_selected_objects({{editor_selection_object_kind_t::bga_event, object_id_t{500}}});
     fixture.application.project.compose_view.edit_snap_enabled = snap_enabled;
     state.snap_enabled = snap_enabled;
     state.active_snap_denominator = 4;
@@ -73,7 +73,7 @@ auto project_bga_preview_row(compose_test_fixture_t& fixture,
          << " input revision=" << preview.document_revision
          << " view revision=" << view.document_revision << " event count="
          << view.bga_events.size() << " lane visible=" << view.bga_lane_visible
-         << " selected ids=" << state.selected_objects.size() << " scroll="
+         << " selected ids=" << state.selected_object_ids().size() << " scroll="
          << state.viewport_scroll_pixels << " px/measure=" << state.pixels_per_standard_measure
          << " viewport height=" << state.viewport_height_pixels);
     if (view.bga_events.size() != 0)
@@ -158,7 +158,7 @@ void check_bga_preview_matches_release(compose_test_fixture_t& fixture, bool dow
 
 void check_stale_bga_preview_is_hidden(compose_test_fixture_t& fixture) {
     auto& state = *fixture.interaction;
-    state.selected_objects = {{editor_selection_object_kind_t::bga_event, object_id_t{500}}};
+    state.set_selected_objects({{editor_selection_object_kind_t::bga_event, object_id_t{500}}});
     const compose_bga_move_preview_input_t stale{
         .project_id = fixture.history.document.id.value,
         .chart_id = 1,

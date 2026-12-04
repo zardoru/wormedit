@@ -477,13 +477,6 @@ auto build_difference_panes(const chart_compare_work_t& work, rational_t positio
     return panes;
 }
 
-[[maybe_unused]] auto make_difference_row(const chart_compare_work_t& work, rational_t position,
-                                          const std::vector<pane_signature_t>& signatures)
-    -> chart_compare_difference_row_t {
-    return chart_compare_difference_row_t::from(position,
-                                                build_difference_panes(work, position, signatures));
-}
-
 auto append_difference_rows(chart_compare_work_t& work) -> bool {
     std::ranges::sort(work.candidates, rational_less_t{});
     work.candidates.erase(

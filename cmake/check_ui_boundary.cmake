@@ -8,12 +8,15 @@ file(GLOB_RECURSE protected_sources
     "${WORMEDIT_SOURCE_ROOT}/include/wormedit/core/*.h"
     "${WORMEDIT_SOURCE_ROOT}/include/wormedit/audio/*.h"
     "${WORMEDIT_SOURCE_ROOT}/include/wormedit/formats/*.h"
+    "${WORMEDIT_SOURCE_ROOT}/include/wormedit/persistence/*.h"
     "${WORMEDIT_SOURCE_ROOT}/src/core/*.cpp"
     "${WORMEDIT_SOURCE_ROOT}/src/core/*.h"
     "${WORMEDIT_SOURCE_ROOT}/src/audio/*.cpp"
     "${WORMEDIT_SOURCE_ROOT}/src/audio/*.h"
     "${WORMEDIT_SOURCE_ROOT}/src/formats/*.cpp"
     "${WORMEDIT_SOURCE_ROOT}/src/formats/*.h"
+    "${WORMEDIT_SOURCE_ROOT}/src/persistence/*.cpp"
+    "${WORMEDIT_SOURCE_ROOT}/src/persistence/*.h"
     "${WORMEDIT_SOURCE_ROOT}/src/application/*.cpp"
     "${WORMEDIT_SOURCE_ROOT}/src/application/*.h"
     "${WORMEDIT_SOURCE_ROOT}/src/editor/*.cpp"
@@ -102,4 +105,22 @@ endforeach()
 if(violations)
     list(JOIN violations "\n  " formatted)
     message(FATAL_ERROR "Non-vocabulary imports crossed the frontend boundary:\n  ${formatted}")
+endif()
+
+# Backend code may use the shared vocabulary and geometry, but never acquire
+# the document or interaction state through a direct include.
+file(GLOB_RECURSE backend_sources
+    "${WORMEDIT_SOURCE_ROOT}/src/ui/nuklear/*.h"
+    "${WORMEDIT_SOURCE_ROOT}/src/ui/nuklear/*.cpp")
+set(violations "")
+foreach(source IN LISTS backend_sources)
+    file(STRINGS "${source}" imports REGEX
+        "^[ \t]*#[ \t]*include[ \t]*[<\"](([^>\"]*/)?(document|command|interaction|interaction_actions|interaction_cursor_pose|interaction_dispatch|interaction_gestures|interaction_state|interaction_types)\\.h|[^>\"]*persistence/[^>\"]+)[>\"]")
+    if(imports)
+        list(APPEND violations "${source}: ${imports}")
+    endif()
+endforeach()
+if(violations)
+    list(JOIN violations "\n  " formatted)
+    message(FATAL_ERROR "Document or interaction imports crossed the renderer boundary:\n  ${formatted}")
 endif()

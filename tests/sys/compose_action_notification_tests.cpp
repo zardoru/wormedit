@@ -149,7 +149,7 @@ struct bga_input_fixture_t : action_notification_fixture_t {
             {.id = resource_id_t{32}, .asset = asset_id_t{62}, .roles = {resource_role_t::bga}}};
         history.document.charts.front().bga_events = {{.id = object_id_t{41},
             .position = {measure_id_t{1}, 240}, .resource = resource_id_t{31}, .kind = visual_event_kind_t::layer}};
-        state.selected_objects = {{editor_selection_object_kind_t::bga_event, object_id_t{41}}};
+        state.set_selected_objects({{editor_selection_object_kind_t::bga_event, object_id_t{41}}});
         state.bga_revealed_lane_mask = 4;
         state.viewport_height_pixels = 600;
     }
@@ -246,7 +246,7 @@ TEST_CASE("BGA production invalid and stale move payloads preserve state", "[bga
     invalid.stamp.document_revision = revision + 1;
     fixture.dispatch_input(invalid);
     fixture.check_unchanged(revision);
-    check_action(fixture.state.selected_objects.size() == 1);
+    check_action(fixture.state.selected_object_ids().size() == 1);
 }
 
 TEST_CASE("BGA production video overlay placement and replacement reject unchanged", "[bga][compose-input]") {
@@ -604,7 +604,7 @@ TEST_CASE("Compose area recipe mutation records one success and one undo", "[com
 
 TEST_CASE("Compose area quantize preserves actual core rejection severity", "[compose-action-notifications]") {
     action_notification_fixture_t fixture;
-    fixture.state.selected_notes = {object_id_t{999}};
+    fixture.state.set_selected_notes({object_id_t{999}});
     auto action = fixture.action(WORM_UI_COMPOSE_ACTION_AREA_QUANTIZE);
     action.compose.quantize.divisions = 4;
     const auto revision = fixture.history.document.revision;
@@ -742,7 +742,7 @@ TEST_CASE("Compose transform helpers retain success and rejection metadata", "[c
     SECTION("shift mutation") {
         fixture.history.document.charts.front().measures.front().notes = {{.id = object_id_t{4},
             .position = {measure_id_t{1}, 240}, .lane = lane_id_t{1}}};
-        fixture.state.selected_notes = {object_id_t{4}};
+        fixture.state.set_selected_notes({object_id_t{4}});
         check_action(fixture.dispatch(fixture.action(WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER)) ==
             "Selection shifted by one snap step.");
         const auto entries = fixture.entries();
@@ -776,7 +776,7 @@ TEST_CASE("Compose label search navigates with a hint and preserves document his
     check_action(fixture.center.current_line()->severity == notification_severity_t::hint);
     check_action(fixture.center.current_line()->source == notification_source_t::input);
     check_action(fixture.state.cursor.row == 240);
-    check_action(fixture.state.selected_notes == std::vector{object_id_t{4}});
+    check_action(fixture.state.selected_note_ids() == std::vector{object_id_t{4}});
     check_action(fixture.history.undo.empty());
 }
 
@@ -893,7 +893,7 @@ TEST_CASE("Compose area quantize records the applied report rows", "[compose-act
     auto& notes = fixture.history.document.charts.front().measures.front().notes;
     notes.push_back({.id = object_id_t{10}, .position = {measure_id_t{1}, 250},
                      .lane = lane_id_t{1}, .kind = note_kind_t::tap});
-    fixture.state.selected_notes = {object_id_t{10}};
+    fixture.state.set_selected_notes({object_id_t{10}});
     auto action = fixture.action(WORM_UI_COMPOSE_ACTION_AREA_QUANTIZE);
     action.compose.quantize.divisions = 4;
     require_action(fixture.dispatch(action) == "Selected objects quantized.");
@@ -2429,14 +2429,14 @@ TEST_CASE("Find fitting snap includes hold ends and BGM and changes only session
     auto& chart=f.history.document.charts.front();
     chart.measures.front().notes={{.id=object_id_t{7},.position={measure_id_t{1},192},.lane=lane_id_t{1},
         .kind=note_kind_t::hold,.end=local_position_t{measure_id_t{1},384}}};
-    f.state.selected_notes={object_id_t{7}};
+    f.state.set_selected_notes({object_id_t{7}});
     auto action=f.action(WORM_UI_COMPOSE_ACTION_FIND_FITTING_SNAP);
     (void)f.dispatch(action);
     check_action(f.state.active_snap_denominator==5);
     check_action(f.application.project.quantize.quantize_editor->request.divisions==5);
     chart.bgm_source_lanes={{.id=object_id_t{9}}};
     chart.measures.front().bgm_events={{.id=object_id_t{10},.position={measure_id_t{1},48},.source_lane=object_id_t{9}}};
-    f.state.selected_objects={{editor_selection_object_kind_t::bgm_event,object_id_t{10}}};
+    f.state.set_selected_objects({{editor_selection_object_kind_t::bgm_event,object_id_t{10}}});
     (void)f.dispatch(action);
     check_action(f.state.active_snap_denominator==20);
     check_action(f.application.project.compose_view.requested_snap_denominators.at(1)==20);
@@ -2451,7 +2451,7 @@ TEST_CASE("Find fitting snap rejects empty stale and gesturing selection", "[uni
     check_action(f.state.active_snap_denominator==4);
     f.history.document.charts.front().measures.front().notes={{.id=object_id_t{7},
         .position={measure_id_t{1},192},.lane=lane_id_t{1}}};
-    f.state.selected_notes={object_id_t{7}};
+    f.state.set_selected_notes({object_id_t{7}});
     action.stamp.document_revision=0;
     (void)f.dispatch(action);
     check_action(f.state.active_snap_denominator==4);
@@ -2749,7 +2749,7 @@ TEST_CASE("Registered quantize rebind failure posts the edit and one error while
     action_notification_fixture_t fixture;
     fixture.history.document.charts.front().measures.front().notes = {
         {.id = object_id_t{4}, .position = {measure_id_t{1}, 130}, .lane = lane_id_t{1}}};
-    fixture.state.selected_notes = {object_id_t{4}};
+    fixture.state.set_selected_notes({object_id_t{4}});
     fixture.workspace.song = song_id_t{99};
     check_action_false(fixture.invoke_registered("edit.apply_quantize"));
     check_action(fixture.history.undo.size() == 1);
@@ -2911,7 +2911,7 @@ TEST_CASE("Compose quantize special route records one report and one bound mutat
     action_notification_fixture_t fixture;
     fixture.history.document.charts.front().measures.front().notes = {
         {.id = object_id_t{4}, .position = {measure_id_t{1}, 130}, .lane = lane_id_t{1}}};
-    fixture.state.selected_notes = {object_id_t{4}};
+    fixture.state.set_selected_notes({object_id_t{4}});
     fixture.state.retained_selection_range =
         position_span_t{{measure_id_t{1}, 0}, {measure_id_t{1}, 480}};
     fixture.application.project.compose_view.compose_timing_focus = timing_focus;
@@ -3039,8 +3039,8 @@ struct measure_lane_input_fixture_t : action_notification_fixture_t {
             navigation, application, cache, 0, &sink);
     }
     auto bar_line_selected(std::uint64_t measure) const -> bool {
-        return std::ranges::find(state.selected_objects, editor_selection_object_t{
-            editor_selection_object_kind_t::bar_line, object_id_t{measure}}) != state.selected_objects.end();
+        return std::ranges::find(state.selected_object_ids(), editor_selection_object_t{
+            editor_selection_object_kind_t::bar_line, object_id_t{measure}}) != state.selected_object_ids().end();
     }
 };
 } // namespace

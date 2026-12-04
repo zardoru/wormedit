@@ -16,11 +16,6 @@
 
 namespace wormedit {
 
-enum class interaction_direction_t {
-    backward,
-    forward,
-};
-
 struct move_edit_cursor_action_t {
     interaction_direction_t direction{interaction_direction_t::forward};
 };

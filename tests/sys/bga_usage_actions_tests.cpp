@@ -30,7 +30,7 @@ TEST_CASE("BGA use activation opens the exact chart cursor and event without doc
     CHECK(f.workspace.selected_chart == chart_id_t{8});
     REQUIRE(f.interaction);
     CHECK(f.interaction->cursor == local_position_t{measure_id_t{2}, 720});
-    CHECK(f.interaction->selected_objects == std::vector<editor_selection_object_t>{{editor_selection_object_kind_t::bga_event, object_id_t{35}}});
+    CHECK(f.interaction->selected_object_ids() == std::vector<editor_selection_object_t>{{editor_selection_object_kind_t::bga_event, object_id_t{35}}});
     CHECK(f.history.document.revision == 4);
 }
 TEST_CASE("BGA use navigation preserves resource selection and Undo history", "[sys][bga-usage]") {
@@ -81,7 +81,7 @@ TEST_CASE("BGA use activation selects every modeled event lane ", "[sys][bga-usa
     f.action.bga_usage.target = bga_usage_view_t::from(f.history.document, resource_id_t{20}).rows[index].target;
     REQUIRE_FALSE(f.activate());
     CHECK(f.interaction->cursor == f.action.bga_usage.target.position);
-    CHECK(f.interaction->selected_objects.front().id == f.action.bga_usage.target.event);
+    CHECK(f.interaction->selected_object_ids().front().id == f.action.bga_usage.target.event);
 }
 TEST_CASE("BGA video usage activates through the base event lane", "[sys][bga-usage]") {
     usage_fixture_t f;
@@ -90,6 +90,6 @@ TEST_CASE("BGA video usage activates through the base event lane", "[sys][bga-us
     f.action.bga_usage = {view.song, view.revision, view.resource, view.asset, view.rows.front().target};
     REQUIRE_FALSE(f.activate());
     CHECK(f.interaction->chart == chart_id_t{7});
-    CHECK(f.interaction->selected_objects.front().id == object_id_t{34});
+    CHECK(f.interaction->selected_object_ids().front().id == object_id_t{34});
     CHECK(f.history.document.revision == 4);
 }

@@ -1,7 +1,7 @@
 #include "ui/nuklear/compose/compose_gesture_registry.h"
 #include "ui/nuklear/compose/compose_panel.h"
 #include "ui/nuklear/render/theme.h"
-#include "sys/compose/compose_scroll_geometry.h"
+#include <wormedit/core/vocabulary.h>
 #include "ui/nuklear/project/bms_branch_panel.h"
 #include "ui/nuklear/compose/compose_markers.h"
 #include "ui/nuklear/compose/compose_canvas.h"
@@ -82,7 +82,7 @@ static bool compose_navigation_action_for_key(uint32_t keycode, [[maybe_unused]]
 #if defined(__APPLE__)
     page = page || (modifiers & SDL_KMOD_ALT) != 0;
 #endif
-    const auto direction = wormedit::sys::compose_visual_navigation_direction(downscroll,
+    const auto direction = wormedit::compose_visual_navigation_direction(downscroll,
                                                                                visual_up);
     if (page) {
         *action = direction == wormedit::interaction_direction_t::backward

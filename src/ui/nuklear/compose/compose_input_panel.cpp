@@ -6,7 +6,7 @@
 #include "ui/compose_timing_geometry.h"
 #include <wormedit/core/editor_axis.h>
 #include "ui/nuklear/render/theme.h"
-#include "sys/compose/compose_scroll_geometry.h"
+#include <wormedit/core/vocabulary.h>
 #include "ui/nuklear/project/bms_branch_panel.h"
 #include "ui/nuklear/compose/compose_markers.h"
 #include "ui/nuklear/compose/compose_canvas.h"
@@ -515,15 +515,16 @@ uint64_t compose_bga_event_at(const wormedit::ui::compose_view_t* view, double x
 }
 
 auto compose_bga_lane_kind_at(const wormedit::ui::compose_view_t& view, double x, double y)
-    -> std::optional<std::uint8_t> {
+    -> std::optional<wormedit::visual_event_kind_t> {
     if (!view.bga_lane_visible || !std::isfinite(x) || !std::isfinite(y)) return std::nullopt;
-    for (size_t index = 0; index < std::min<size_t>(view.bga_lane_count, 4); ++index) {
+    for (size_t index = 0; index < std::min<size_t>(view.bga_lane_count, view.bga_lane_rects.size()); ++index) {
         const auto& rect = view.bga_lane_rects[index];
         if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom)
             return view.bga_lane_kinds[index];
     }
     if (view.bga_lane_count == 0 && x >= view.bga_lane_bounds.left && x < view.bga_lane_bounds.right &&
-        y >= view.bga_lane_bounds.top && y < view.bga_lane_bounds.bottom) return 0;
+        y >= view.bga_lane_bounds.top && y < view.bga_lane_bounds.bottom)
+        return wormedit::visual_event_kind_t::background;
     return std::nullopt;
 }
 
@@ -707,7 +708,7 @@ auto compose_timing_target(const wormedit::ui::compose_view_t& view, double scre
         const wormedit::editor_axis_projection_t axis{.cut_axis = view.cut_axis.get(),
             .pixels_per_row = view.pixels_per_standard_measure / static_cast<double>(view.area_rows_per_measure),
             .viewport_scroll_pixels = view.area_scroll_pixels};
-        const auto source_y = wormedit::sys::compose_source_y(screen_y, view.viewport_height_pixels, view.downscroll);
+        const auto source_y = wormedit::compose_source_y(screen_y, view.viewport_height_pixels, view.downscroll);
         target.source_document_fraction = static_cast<double>(axis.row_at_y(source_y) / view.timing_document_rows);
     }
     return target;
@@ -1355,8 +1356,8 @@ static auto update_bga_event_move_capture(const ComposePointerEventContext& inpu
                 state.bga_interaction.bga_event_move_anchor_row);
             if (input.action->input.compose_inputs.size() != 0) {
                 auto& output = input.action->input.compose_inputs[input.action->input.compose_inputs.size() - 1];
-                output.bga_lane_kind = static_cast<wormedit::visual_event_kind_t>(compose_bga_lane_kind_at(*input.view,
-                    input.pointer_x, input.pointer_y).value_or(255));
+                output.bga_lane_kind = compose_bga_lane_kind_at(*input.view,
+                    input.pointer_x, input.pointer_y).value_or(static_cast<wormedit::visual_event_kind_t>(255));
                 output.bga_lane_kind_valid = true;
             }
         }

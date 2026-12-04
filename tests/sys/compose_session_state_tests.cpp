@@ -63,8 +63,8 @@ TEST_CASE("Select lane keys cannot start notes at authored or virtual cursor row
         expect_compose_test(f.compose.interaction->virtual_bms_cursor_row == 1920);
     }
     SECTION("non-note selection") {
-        f.compose.interaction->selected_objects = {
-            {editor_selection_object_kind_t::bpm_event, object_id_t{2}}};
+        f.compose.interaction->set_selected_objects({
+            {editor_selection_object_kind_t::bpm_event, object_id_t{2}}});
     }
     const auto revision = f.compose.history.document.revision;
     (void)f.dispatch(WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS);
@@ -109,7 +109,7 @@ TEST_CASE("Quantize ghost preview defaults off and toggles without editing the c
     song.charts.front().measures.front().notes.front().position.row = 130;
     compose_test_fixture_t fixture{std::move(song)};
     fixture.project();
-    fixture.interaction->selected_notes = {fixture.history.document.charts.front().measures.front().notes.front().id};
+    fixture.interaction->set_selected_notes({fixture.history.document.charts.front().measures.front().notes.front().id});
     fixture.project();
     const auto revision = fixture.history.document.revision;
     expect_compose_test(!fixture.flattened.view.compose.quantize_preview_enabled);

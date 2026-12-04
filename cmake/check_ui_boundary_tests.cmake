@@ -24,7 +24,7 @@ function(check_boundary_case name source content rejected diagnostic)
     file(REMOVE_RECURSE "${root}")
 endfunction()
 
-foreach(domain IN ITEMS core audio formats)
+foreach(domain IN ITEMS core audio formats persistence)
     check_boundary_case("private-${domain}" "src/${domain}/internal/private.h"
         "#include <nuklear.h>\n" TRUE "UI toolkit types or includes")
 endforeach()
@@ -37,4 +37,10 @@ check_boundary_case(frontend-relative src/ui/frontend/private.h
 check_boundary_case(frontend-vocabulary src/ui/frontend/private.h
     "#include <wormedit/core/vocabulary.h>\n#include <wormedit/core/position_types.h>\n#include <vector>\n"
     FALSE "")
-message(STATUS "Frontend boundary guard: private toolkit, domain import, relative escape and vocabulary cases pass")
+check_boundary_case(renderer-document src/ui/nuklear/compose/panel.cpp
+    "#include \"wormedit/core/document.h\"\n" TRUE "crossed the renderer boundary")
+check_boundary_case(renderer-cursor-state src/ui/nuklear/compose/panel.cpp
+    "#include <wormedit/core/interaction_cursor_pose.h>\n" TRUE "crossed the renderer boundary")
+check_boundary_case(renderer-geometry src/ui/nuklear/compose/panel.cpp
+    "#include <wormedit/core/vocabulary.h>\n" FALSE "")
+message(STATUS "Frontend boundary guard: private toolkit, domain, renderer and vocabulary cases pass")

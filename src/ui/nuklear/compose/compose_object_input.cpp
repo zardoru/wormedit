@@ -3,7 +3,6 @@
 #include "ui/compose_edge_handle.h"
 #include "ui/nuklear/chrome/resize_cursor.h"
 #include "ui/nuklear/chrome/tooltip.h"
-#include "sys/compose/compose_scroll_geometry.h"
 #include "ui/nuklear/project/bms_branch_panel.h"
 #include "ui/nuklear/compose/compose_markers.h"
 #include "ui/nuklear/compose/compose_canvas.h"
@@ -271,7 +270,8 @@ static void set_bga_pointer_kind(wormedit::ui::compose_ui_window_t* action, std:
                                  const wormedit::ui::compose_view_t& view, double x, double y) {
     if (role != WORM_UI_COMPOSE_RESOURCE_ROLE_BGA || action->input.compose_inputs.size() == 0) return;
     auto& output = action->input.compose_inputs[action->input.compose_inputs.size() - 1];
-    output.bga_lane_kind = static_cast<wormedit::visual_event_kind_t>(compose_bga_lane_kind_at(view, x, y).value_or(255));
+    output.bga_lane_kind = compose_bga_lane_kind_at(view, x, y)
+        .value_or(static_cast<wormedit::visual_event_kind_t>(255));
     output.bga_lane_kind_valid = true;
 }
 
@@ -726,7 +726,8 @@ static void emit_draw_stroke(const ComposePointerEventContext& input,
     }
     if (state.pointer_capture.draw_stroke_bga) {
         output.resource_role = wormedit::resource_role_t::bga;
-        output.bga_lane_kind = static_cast<wormedit::visual_event_kind_t>(compose_bga_lane_kind_at(*input.view, x, y).value_or(255));
+        output.bga_lane_kind = compose_bga_lane_kind_at(*input.view, x, y)
+            .value_or(static_cast<wormedit::visual_event_kind_t>(255));
         output.bga_lane_kind_valid = true;
     } else if (state.pointer_capture.draw_stroke_bgm_lane != 0) {
         output.resource_role = wormedit::resource_role_t::bgm;

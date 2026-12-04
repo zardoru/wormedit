@@ -16,7 +16,7 @@ using namespace wormedit::sys;
 namespace {
 void copy_preview_note(compose_test_fixture_t& fixture) {
     fixture.project();
-    fixture.interaction->selected_notes = {fixture.history.document.charts.front().measures.front().notes.front().id};
+    fixture.interaction->set_selected_notes({fixture.history.document.charts.front().measures.front().notes.front().id});
     auto copied = chart_clipboard_t::from(fixture.history.document, *fixture.interaction,
                                       fixture.history.document.revision);
     REQUIRE(copied);

@@ -1,7 +1,7 @@
 #include "ui/nuklear/compose/compose_gesture_registry.h"
 #include "ui/nuklear/compose/compose_panel.h"
 #include "ui/nuklear/render/theme.h"
-#include "sys/compose/compose_scroll_geometry.h"
+#include <wormedit/core/vocabulary.h>
 #include "ui/nuklear/project/bms_branch_panel.h"
 #include "ui/nuklear/compose/compose_markers.h"
 #include "ui/nuklear/compose/compose_canvas.h"
@@ -153,7 +153,7 @@ static bool append_alt_wheel_step(const ComposeViewportInputContext& input,
     const auto step = worm_ui_nuklear_alt_wheel_step(state, wheel.delta_y, alt, SDL_GetTicks());
     if (!alt) return false;
     if (step == 0) return true;
-    const auto chart_delta = wormedit::sys::compose_wheel_scroll_delta(step, input.view->downscroll);
+    const auto chart_delta = wormedit::compose_wheel_scroll_delta(step, input.view->downscroll);
     append_compose_input(input.action, chart_delta > 0
         ? WORM_UI_COMPOSE_INPUT_MOVE_CURSOR_FORWARD : WORM_UI_COMPOSE_INPUT_MOVE_CURSOR_BACKWARD);
     return true;

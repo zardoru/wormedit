@@ -28,7 +28,7 @@ struct bmson_marker_fixture_t {
         const auto& chart = fixture.history.document.charts.front();
         fixture.reference = chart.measures.front().bgm_events.front().id;
         fixture.state.chart = chart.id;
-        fixture.state.selected_objects.push_back({editor_selection_object_kind_t::bgm_event,
+        fixture.state.add_selected_object({editor_selection_object_kind_t::bgm_event,
                                                   fixture.reference});
         return fixture;
     }

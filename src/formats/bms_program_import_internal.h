@@ -5,10 +5,15 @@ namespace wormedit {
 // Read-only decoder for proving legacy native migrations; never a public editor owner.
 auto parse_bms_legacy_witness(std::span<const std::byte> bytes, bms_parse_options_t options = {})
     -> bms_parse_outcome_t;
+auto materialize_bms_legacy_witness(bms_parse_outcome_t source, const bms_parse_options_t& options,
+    id_allocator_t ids) -> bms_parse_outcome_t;
 // Shared legacy source decoder seam. T-744 removes the legacy document adapter;
 // lexical, codec and numeric policies remain shared by scoped import.
 auto parse_bms_source(std::span<const std::byte> bytes, const bms_parse_options_t& options,
     id_allocator_t& ids) -> bms_parse_outcome_t;
+auto prepare_bms_program_from_source(const bms_parse_outcome_t& source, std::span<const std::byte> bytes,
+    const bms_parse_options_t& options, bms_program_limits_t limits, id_allocator_t ids)
+    -> bms_program_import_outcome_t;
 auto ensure_bms_source_measure(chart_document_t& chart, std::size_t index,
     id_allocator_t& ids) -> measure_chunk_t&;
 struct bms_source_statement_t {

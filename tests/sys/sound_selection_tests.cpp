@@ -135,11 +135,11 @@ TEST_CASE("same sound command adds uses hover selection then dock without histor
         wormedit::sys::compose_sound_selection_keys(history.document, chart, *state, application);
     expect_sound(keys.size() == 1 && keys[0].value == 1);
     application.project.sound_selection.sound_selection_hover.reset();
-    state->selected_notes = {object_id_t{10}};
+    state->set_selected_notes({object_id_t{10}});
     keys =
         wormedit::sys::compose_sound_selection_keys(history.document, chart, *state, application);
     expect_sound(keys.size() == 1 && keys[0].value == 1);
-    state->selected_notes.clear();
+    state->clear_object_selection();
     keys =
         wormedit::sys::compose_sound_selection_keys(history.document, chart, *state, application);
     expect_sound(keys.size() == 1 && keys[0].value == 2);
@@ -152,7 +152,7 @@ TEST_CASE("same sound command adds uses hover selection then dock without histor
     for (const auto& diagnostic : result.diagnostics)
         UNSCOPED_INFO(diagnostic.message);
     expect_sound(result.accepted);
-    expect_sound(state->selected_notes == std::vector<object_id_t>{object_id_t{16}});
+    expect_sound(state->selected_note_ids() == std::vector<object_id_t>{object_id_t{16}});
     expect_sound(history.document.revision == revision);
     expect_sound(!undo_document_command(history));
 }

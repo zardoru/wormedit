@@ -1384,8 +1384,14 @@ struct compose_view_t {
     wormedit::ui::compose_rect_t bga_lane_bounds{};
     uint8_t bga_visible_lane_mask{};
     size_t bga_lane_count{};
-    wormedit::ui::compose_rect_t bga_lane_rects[4]{};
-    uint8_t bga_lane_kinds[4]{};
+    std::array<compose_rect_t, editor_bga_lanes.size()> bga_lane_rects{};
+    std::array<visual_event_kind_t, editor_bga_lanes.size()> bga_lane_kinds{};
+    std::span<const editor_bga_lane_descriptor_t> bga_lane_options{editor_bga_lanes};
+
+    [[nodiscard]] auto bga_lane_label(visual_event_kind_t kind) const -> std::string_view {
+        const auto index = editor_bga_lane_index(kind).value_or(0);
+        return index < bga_lane_options.size() ? bga_lane_options[index].label : std::string_view{};
+    }
     bool bga_move_preview_valid{};
     wormedit::object_id_t bga_move_preview_event_id{};
     double bga_move_preview_y_pixels{};

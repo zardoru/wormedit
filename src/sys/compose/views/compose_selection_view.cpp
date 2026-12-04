@@ -5,7 +5,7 @@ auto converted_bgm_preview_count(const wormedit::editor_interaction_state_t& sta
     if (!state.gesture<wormedit::pending_note_move_gesture_t>())
         return 0;
     std::unordered_set<std::uint64_t> selected_bgm;
-    for (const auto& object : state.selected_objects)
+    for (const auto& object : state.selected_object_ids())
         if (object.kind == wormedit::editor_selection_object_kind_t::bgm_event)
             selected_bgm.insert(object.id.value);
     return std::ranges::count_if(
@@ -26,8 +26,8 @@ void populate_compose_selection_preview(
             retained_state->active_gesture, retained_state->viewport_scroll_pixels,
             wormedit::editor_area_preview_anchor_policy_t::captured_coordinates, std::move(range_preview));
     interaction_view.retained_selection_range = retained_state->retained_selection_range;
-    interaction_view.selected_notes = retained_state->selected_notes;
-    interaction_view.selected_objects = retained_state->selected_objects;
+    interaction_view.selected_notes = retained_state->selected_note_ids();
+    interaction_view.selected_objects = retained_state->selected_object_ids();
     if (retained_state->retained_selection_range) {
         const auto& retained = *retained_state->retained_selection_range;
         const auto begin_row = (cache.scene.index.value()->measures).row_of(retained.begin);
@@ -57,10 +57,10 @@ void populate_compose_selection_preview(
                                    ? retained_state->gesture<wormedit::pending_note_move_gesture_t>()->conflicting_notes
                                    : 0;
     view.move_to_bgm_count = converted_bgm_preview_count(*retained_state);
-    view.selected_note_count = retained_state->selected_notes.size();
+    view.selected_note_count = retained_state->selected_note_ids().size();
     view.keyboard_context_note_id.value =
-        retained_state->selected_notes.empty() ? 0 : retained_state->selected_notes.front().value;
-    view.selected_object_count = retained_state->selected_objects.size();
+        retained_state->selected_note_ids().empty() ? 0 : retained_state->selected_note_ids().front().value;
+    view.selected_object_count = retained_state->selected_object_ids().size();
 }
 
 auto quantize_report_row_view(const quantize_report_row_t& row)

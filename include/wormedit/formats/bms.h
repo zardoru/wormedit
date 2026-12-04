@@ -48,8 +48,9 @@ struct bms_parse_options_t {
     std::size_t max_line_bytes{1024U * 1024U};
     std::size_t max_nesting_depth{256};
     std::size_t max_lines{262144};
-    // Exact BMS subdivisions may promote the chart's row resolution. Payloads
-    // requiring a larger resolution remain raw and receive a diagnostic.
+    // Exact shared measure geometry must fit this resolution. Event fractions
+    // that cannot share the grid snap to its nearest row; their exact fractions
+    // remain in the prepared program and this cap follows it through native saves.
     std::uint64_t max_chart_resolution{1'000'000'000ULL};
     // Optional built-in profile selected by the project or importing caller.
     std::optional<std::string> lane_profile_id;

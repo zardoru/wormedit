@@ -653,10 +653,7 @@ auto move_selected_objects_to_lane(document_history_t& history,
         bool changed{};
         if (!notes.empty()) {
             auto selection = state;
-            selection.selected_notes.assign(notes.begin(), notes.end());
-            std::erase_if(selection.selected_objects, [](const auto& object) {
-                return object.kind == editor_selection_object_kind_t::note;
-            });
+            selection.set_selected_notes(std::vector<object_id_t>{notes.begin(), notes.end()});
             auto assigned = stage_assign_note_lanes(transaction, selection, lane);
             if (!assigned.value || !assigned.ok())
                 return {.diagnostics = std::move(assigned.diagnostics)};
@@ -677,9 +674,7 @@ auto move_selected_objects_to_lane(document_history_t& history,
 
 namespace {
 auto selected_conversion_notes(const editor_interaction_state_t& state) -> std::vector<object_id_t> {
-    auto ids = state.selected_notes;
-    for (const auto& object : state.selected_objects)
-        if (object.kind == editor_selection_object_kind_t::note) ids.push_back(object.id);
+    auto ids = state.selected_note_ids();
     std::ranges::sort(ids, {}, &object_id_t::value);
     ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
     return ids;
@@ -701,13 +696,12 @@ auto first_conversion_note(const chart_document_t& chart, std::span<const object
 void finish_note_conversion_selection(editor_interaction_state_t& state,
                                        std::span<const object_id_t> moving, bool successive) {
     const auto moved = [&](object_id_t id) { return std::ranges::find(moving, id) != moving.end(); };
-    std::erase_if(state.selected_notes, moved);
-    std::erase_if(state.selected_objects, [&](const auto& object) {
+    state.erase_selected_objects_if([&](const auto& object) {
         return object.kind == editor_selection_object_kind_t::note && moved(object.id);
     });
     if (!successive)
         for (const auto id : moving)
-            state.selected_objects.push_back({editor_selection_object_kind_t::bgm_event, id});
+            state.add_selected_object({editor_selection_object_kind_t::bgm_event, id});
 }
 } // namespace
 
@@ -740,7 +734,7 @@ auto move_editor_selection_to_bgm(document_history_t& history,
     if (!result.command.applied) return result;
     finish_note_conversion_selection(state, moving, successive);
     result.payload.selection_exhausted =
-        state.selected_notes.empty() && state.selected_objects.empty();
+        state.selected_note_ids().empty() && state.selected_object_ids().empty();
     return result;
 }
 

@@ -301,6 +301,9 @@ struct bms_difficulty_settings_t {
     std::optional<object_id_t> layout_segment;
     timing_links_t timing_links;
     bool show_empty_bgm_columns{};
+    // Optional durable cap used when projecting exact source fractions to rows.
+    // Missing values retain the historical projection default.
+    std::optional<std::uint64_t> maximum_projection_resolution;
     auto operator==(const bms_difficulty_settings_t&) const -> bool = default;
 };
 // Read-only evidence for preserving source tokens after automatic filesystem resolution.

@@ -288,7 +288,6 @@ auto make_view(const document_history_t& history, const editor_interaction_state
                const measure_index_t* retained = nullptr)
     -> std::variant<editor_interaction_view_model_t, diagnostic_list_t>;
 
-auto next_object_id(const chart_document_t& chart) -> std::optional<object_id_t>;
 
 auto resolve_row_placement(const chart_document_t& chart, const measure_index_t& index,
                            const editor_interaction_state_t& state, lane_id_t lane,

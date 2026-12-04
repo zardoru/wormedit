@@ -3376,7 +3376,8 @@ static void draw_compose_bga_move_preview(const ComposePaintContext& paint) {
     auto rect = compose_screen_rect(&event->bounds, paint.view, paint.viewport);
     const auto target = compose_bga_lane_kind_at(*paint.view,
         state.bga_interaction.bga_event_move_current_x_pixels, state.bga_interaction.bga_event_move_current_y_pixels);
-    for (size_t index = 0; target && index < std::min<size_t>(paint.view->bga_lane_count, 4); ++index) {
+    const auto lane_count = std::min<std::size_t>(paint.view->bga_lane_count, paint.view->bga_lane_rects.size());
+    for (size_t index = 0; target && index < lane_count; ++index) {
         if (paint.view->bga_lane_kinds[index] != *target) continue;
         const auto lane = compose_screen_rect(&paint.view->bga_lane_rects[index], paint.view, paint.viewport);
         rect.x = lane.x;
@@ -3386,33 +3387,26 @@ static void draw_compose_bga_move_preview(const ComposePaintContext& paint) {
     draw_compose_bga_move_ghost(paint, *event, rect);
 }
 
-static const char* compose_bga_lane_label(std::uint8_t kind) {
-    switch (static_cast<wormedit::visual_event_kind_t>(kind)) {
-    case wormedit::visual_event_kind_t::layer: return "Layer";
-    case wormedit::visual_event_kind_t::layer2: return "Layer 2";
-    case wormedit::visual_event_kind_t::poor: return "Poor (miss)";
-    default: return "BGA";
-    }
-}
-
 static void draw_compose_bga_lane(const ComposePaintContext& paint,
-                                 const wormedit::ui::compose_rect_t& rect, std::uint8_t kind) {
+                                 const wormedit::ui::compose_rect_t& rect,
+                                 wormedit::visual_event_kind_t kind) {
     const auto bounds = compose_screen_rect(&rect, paint.view, paint.viewport);
     if (bounds.w <= 0.0f || bounds.h <= 0.0f) return;
     field_rect(paint, bounds, 0.0f, nk_rgba(25, 30, 39, 225), 1);
     field_stroke_rect(paint, bounds, 0.0f, 1.0f, nk_rgb(76, 86, 101), 1);
     const auto title = nk_rect(bounds.x + 1.0f, paint.viewport.y + 2.0f,
                                std::max(1.0f, bounds.w - 2.0f), 14.0f);
-    const auto* label = compose_bga_lane_label(kind);
-    field_text(paint, title, label, static_cast<int>(std::strlen(label)), paint.context->style.font,
+    const auto label = paint.view->bga_lane_label(kind);
+    field_text(paint, title, label.data(), static_cast<int>(label.size()), paint.context->style.font,
                nk_rgba(25, 30, 39, 225), nk_rgb(192, 204, 221), 3);
 }
 
 static void draw_compose_bga(const ComposePaintContext& paint) {
     if (!paint.view->bga_lane_visible) return;
     if (paint.view->bga_lane_count == 0)
-        draw_compose_bga_lane(paint, paint.view->bga_lane_bounds, 0);
-    for (size_t index = 0; index < std::min<size_t>(paint.view->bga_lane_count, 4); ++index)
+        draw_compose_bga_lane(paint, paint.view->bga_lane_bounds, wormedit::visual_event_kind_t::background);
+    for (size_t index = 0; index < std::min<size_t>(paint.view->bga_lane_count,
+                                                  paint.view->bga_lane_rects.size()); ++index)
         draw_compose_bga_lane(paint, paint.view->bga_lane_rects[index], paint.view->bga_lane_kinds[index]);
     const bool selected = std::ranges::any_of(
         std::span(paint.view->bga_events),

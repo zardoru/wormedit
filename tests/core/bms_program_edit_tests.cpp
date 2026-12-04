@@ -1342,7 +1342,9 @@ TEST_CASE("Imported BMS lane keys move taps and both hold endpoints in one histo
         for (const auto& note : measure.notes) notes.push_back(note);
     require_bms_lane_assignment(notes.size() == 3);
     require_bms_lane_assignment(notes.back().end.has_value());
-    for (auto note = notes.rbegin(); note != notes.rend(); ++note) state.selected_notes.push_back(note->id);
+    std::vector<object_id_t> selected_notes;
+    for (auto note = notes.rbegin(); note != notes.rend(); ++note) selected_notes.push_back(note->id);
+    state.set_selected_notes(std::move(selected_notes));
     const auto lane = owner(history).prepared().lane_profile->layout.lanes.back().id;
     const auto before = history.document.prepared_bms_programs.front();
     const auto original_items = content(history, selected.chart);
@@ -1353,7 +1355,7 @@ TEST_CASE("Imported BMS lane keys move taps and both hold endpoints in one histo
     check_bms_lane_assignment(result.document_changed);
     check_bms_lane_assignment(history.document.charts.empty());
     require_bms_lane_assignment(history.undo.size() == 1);
-    check_bms_lane_assignment(state.selected_notes.size() == (successive ? 2 : 3));
+    check_bms_lane_assignment(state.selected_note_ids().size() == (successive ? 2 : 3));
     for (std::size_t i = 0; i < notes.size(); ++i) {
         auto expected = notes[i];
         if (!successive || i == 0) expected.lane = lane;
@@ -1383,8 +1385,9 @@ TEST_CASE("Imported BMS lane assignment rejects collisions and mixed semantic ow
         "#BPM 120\n#WAV01 a.wav\n#00011:01\n#00019:01\n");
     auto state = scoped_state(history);
     const auto* chart = history.read_chart(difficulty);
-    state.selected_notes = {chart->measures.front().notes.front().id};
-    if (mixed_owners) state.selected_notes.push_back(chart->measures[1].notes.front().id);
+    state.set_selected_notes({chart->measures.front().notes.front().id});
+    if (mixed_owners) state.add_selected_object({editor_selection_object_kind_t::note,
+                                                 chart->measures[1].notes.front().id});
     const auto before = history.document.prepared_bms_programs.front();
     const auto revision = history.document.revision;
     const auto lane = owner(history).prepared().lane_profile->layout.lanes.back().id;
@@ -1410,8 +1413,8 @@ TEST_CASE("Imported BMS mixed note and BGM lane assignment publishes or rejects 
     const auto* chart = history.read_chart(difficulty);
     const auto note = chart->measures.front().notes.front();
     const auto event = chart->measures[1].bgm_events.front();
-    state.selected_objects = {{.kind = editor_selection_object_kind_t::note, .id = note.id},
-                              {.kind = editor_selection_object_kind_t::bgm_event, .id = event.id}};
+    state.set_selected_objects({{.kind = editor_selection_object_kind_t::note, .id = note.id},
+                              {.kind = editor_selection_object_kind_t::bgm_event, .id = event.id}});
     const auto lane = owner(history).prepared().lane_profile->layout.lanes.back().id;
     const auto before = history.document.prepared_bms_programs.front();
     const auto revision = history.document.revision;
@@ -1448,7 +1451,7 @@ TEST_CASE("Imported BMS same-lane assignment leaves semantic history untouched",
     auto history = history_from("#BPM 120\n#WAV01 a.wav\n#00011:01\n");
     auto state = scoped_state(history);
     const auto note = history.read_chart(difficulty)->measures.front().notes.front();
-    state.selected_notes = {note.id};
+    state.set_selected_notes({note.id});
     const auto before = history.document.prepared_bms_programs.front();
     const auto revision = history.document.revision;
     const auto result = dispatch_editor_action(history, state,

@@ -2,6 +2,7 @@
 #include <wormedit/core/interaction_state.h>
 #include <wormedit/core/resource_assignment.h>
 #include <wormedit/formats/native_project.h>
+#include <source_location>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -1026,26 +1027,37 @@ TEST_CASE("layer members span the chart and split BGM events by sound",
     CHECK(semantic_layer_members_t::from(song.charts.front(), layer_id_t{10}).element_count() == 0);
 }
 
+namespace {
+void check_bulk_layer(bool condition, std::source_location location = std::source_location::current()) {
+    INFO(location.file_name() << ':' << location.line());
+    CHECK(condition);
+}
+void require_bulk_layer(bool condition, std::source_location location = std::source_location::current()) {
+    INFO(location.file_name() << ':' << location.line());
+    REQUIRE(condition);
+}
+} // namespace
+
 TEST_CASE("deleting a layer's notes keeps the layer, its sounded BGM and other layers",
           "[unit][core][semantic-layer-editor][members]") {
     auto history = document_history_t::from(bulk_layers_song());
     auto state = bulk_state(history);
-    state.selected_notes = {object_id_t{20}};
-    state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{20}}};
+    state.set_selected_notes({object_id_t{20}});
+    state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{20}}});
     const auto result = delete_semantic_layer_members(history, state,
         {.chart = chart_id_t{2}, .layer = layer_id_t{8}});
-    REQUIRE(result.accepted);
-    CHECK(result.document_changed);
-    CHECK(history.undo.size() == 1);
-    CHECK(bulk_note_ids(history) == std::vector<std::uint64_t>{20, 21, 25});
+    require_bulk_layer(static_cast<bool>(result.accepted));
+    check_bulk_layer(static_cast<bool>(result.document_changed));
+    check_bulk_layer(static_cast<bool>(history.undo.size() == 1));
+    check_bulk_layer(static_cast<bool>(bulk_note_ids(history) == std::vector<std::uint64_t>{20, 21, 25}));
     const auto& events = history.document.charts.front().measures.front().bgm_events;
-    REQUIRE(events.size() == 1);
-    CHECK(events.front().id == object_id_t{27});
-    CHECK(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 8, 9, 10});
-    CHECK(state.selected_notes == std::vector{object_id_t{20}});
-    REQUIRE(undo_document_command(history));
-    CHECK(bulk_note_ids(history) == std::vector<std::uint64_t>{20, 21, 22, 24, 25});
-    CHECK(history.document.charts.front().measures.front().bgm_events.size() == 2);
+    require_bulk_layer(static_cast<bool>(events.size() == 1));
+    check_bulk_layer(static_cast<bool>(events.front().id == object_id_t{27}));
+    check_bulk_layer(static_cast<bool>(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 8, 9, 10}));
+    check_bulk_layer(static_cast<bool>(state.selected_note_ids() == std::vector{object_id_t{20}}));
+    require_bulk_layer(static_cast<bool>(undo_document_command(history)));
+    check_bulk_layer(static_cast<bool>(bulk_note_ids(history) == std::vector<std::uint64_t>{20, 21, 22, 24, 25}));
+    check_bulk_layer(static_cast<bool>(history.document.charts.front().measures.front().bgm_events.size() == 2));
 }
 
 TEST_CASE("deleting a layer's notes rejects locked layers and does nothing for empty ones",
@@ -1054,17 +1066,17 @@ TEST_CASE("deleting a layer's notes rejects locked layers and does nothing for e
     auto state = bulk_state(history);
     const auto locked = delete_semantic_layer_members(history, state,
         {.chart = chart_id_t{2}, .layer = layer_id_t{9}});
-    CHECK_FALSE(locked.accepted);
-    CHECK_FALSE(locked.diagnostics.empty());
+    check_bulk_layer(!(locked.accepted));
+    check_bulk_layer(!(locked.diagnostics.empty()));
     const auto missing = delete_semantic_layer_members(history, state,
         {.chart = chart_id_t{2}, .layer = layer_id_t{99}});
-    CHECK_FALSE(missing.accepted);
+    check_bulk_layer(!(missing.accepted));
     const auto empty = delete_semantic_layer_members(history, state,
         {.chart = chart_id_t{2}, .layer = layer_id_t{10}});
-    CHECK(empty.accepted);
-    CHECK_FALSE(empty.document_changed);
-    CHECK(history.undo.empty());
-    CHECK(bulk_note_ids(history) == std::vector<std::uint64_t>{20, 21, 22, 24, 25});
+    check_bulk_layer(static_cast<bool>(empty.accepted));
+    check_bulk_layer(!(empty.document_changed));
+    check_bulk_layer(static_cast<bool>(history.undo.empty()));
+    check_bulk_layer(static_cast<bool>(bulk_note_ids(history) == std::vector<std::uint64_t>{20, 21, 22, 24, 25}));
 }
 
 TEST_CASE("deleting a layer's notes rejects members that also sit in a locked layer",
@@ -1088,13 +1100,13 @@ TEST_CASE("small layers are found chart-wide at the threshold and locked ones on
         for (const auto id : small_semantic_layers_t::from(chart, minimum).layers) result.push_back(id.value);
         return result;
     };
-    CHECK(ids(1) == std::vector<std::uint64_t>{10});
-    CHECK(ids(2) == std::vector<std::uint64_t>{7, 10});
-    CHECK(ids(4) == std::vector<std::uint64_t>{7, 10});
-    CHECK(ids(5) == std::vector<std::uint64_t>{7, 8, 10});
+    check_bulk_layer(static_cast<bool>(ids(1) == std::vector<std::uint64_t>{10}));
+    check_bulk_layer(static_cast<bool>(ids(2) == std::vector<std::uint64_t>{7, 10}));
+    check_bulk_layer(static_cast<bool>(ids(4) == std::vector<std::uint64_t>{7, 10}));
+    check_bulk_layer(static_cast<bool>(ids(5) == std::vector<std::uint64_t>{7, 8, 10}));
     const auto small = small_semantic_layers_t::from(chart, 5);
-    CHECK(small.elements == 5);
-    CHECK(small.locked_skipped == 1);
+    check_bulk_layer(static_cast<bool>(small.elements == 5));
+    check_bulk_layer(static_cast<bool>(small.locked_skipped == 1));
 }
 
 TEST_CASE("unlinking small layers keeps the notes, clears defaults and is one undo step",
@@ -1102,38 +1114,38 @@ TEST_CASE("unlinking small layers keeps the notes, clears defaults and is one un
     auto history = document_history_t::from(bulk_layers_song());
     const auto result = apply_semantic_layer_edit(history,
         unlink_small_semantic_layers_action_t{.chart = chart_id_t{2}, .minimum_elements = 5});
-    REQUIRE(result);
-    CHECK(history.undo.size() == 1);
-    CHECK(bulk_layer_ids(history) == std::vector<std::uint64_t>{9});
-    CHECK(bulk_note_ids(history) == std::vector<std::uint64_t>{20, 21, 22, 24, 25});
+    require_bulk_layer(static_cast<bool>(result));
+    check_bulk_layer(static_cast<bool>(history.undo.size() == 1));
+    check_bulk_layer(static_cast<bool>(bulk_layer_ids(history) == std::vector<std::uint64_t>{9}));
+    check_bulk_layer(static_cast<bool>(bulk_note_ids(history) == std::vector<std::uint64_t>{20, 21, 22, 24, 25}));
     auto& chart = history.document.charts.front();
-    CHECK(note_by_id(chart, object_id_t{20}).semantic_layers.empty());
-    CHECK(note_by_id(chart, object_id_t{22}).semantic_layers.empty());
-    CHECK(note_by_id(chart, object_id_t{25}).semantic_layers == std::vector{layer_id_t{9}});
-    CHECK(chart.sound_layer_defaults.empty());
-    REQUIRE(undo_document_command(history));
-    CHECK(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 8, 9, 10});
-    CHECK(note_by_id(history.document.charts.front(), object_id_t{22}).semantic_layers ==
-          std::vector{layer_id_t{8}});
-    REQUIRE(history.document.charts.front().sound_layer_defaults.size() == 1);
+    check_bulk_layer(static_cast<bool>(note_by_id(chart, object_id_t{20}).semantic_layers.empty()));
+    check_bulk_layer(static_cast<bool>(note_by_id(chart, object_id_t{22}).semantic_layers.empty()));
+    check_bulk_layer(static_cast<bool>(note_by_id(chart, object_id_t{25}).semantic_layers == std::vector{layer_id_t{9}}));
+    check_bulk_layer(static_cast<bool>(chart.sound_layer_defaults.empty()));
+    require_bulk_layer(static_cast<bool>(undo_document_command(history)));
+    check_bulk_layer(static_cast<bool>(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 8, 9, 10}));
+    check_bulk_layer(static_cast<bool>(note_by_id(history.document.charts.front(), object_id_t{22}).semantic_layers ==
+          std::vector{layer_id_t{8}}));
+    require_bulk_layer(static_cast<bool>(history.document.charts.front().sound_layer_defaults.size() == 1));
 }
 
 TEST_CASE("unlinking small layers is a no-op without matches and rejects bad thresholds",
           "[unit][core][semantic-layer-editor][unlink]") {
     auto history = document_history_t::from(bulk_layers_song());
-    CHECK(history.undo.empty());
+    check_bulk_layer(static_cast<bool>(history.undo.empty()));
     const auto first = apply_semantic_layer_edit(history,
         unlink_small_semantic_layers_action_t{.chart = chart_id_t{2}, .minimum_elements = 1});
-    CHECK(history.undo.size() == 1);  // the empty layer 10 qualifies
-    CHECK(first);
+    check_bulk_layer(static_cast<bool>(history.undo.size() == 1));  // the empty layer 10 qualifies
+    check_bulk_layer(static_cast<bool>(first));
     const auto again = apply_semantic_layer_edit(history,
         unlink_small_semantic_layers_action_t{.chart = chart_id_t{2}, .minimum_elements = 1});
-    CHECK(history.undo.size() == 1);
-    CHECK_FALSE(again.applied);
+    check_bulk_layer(static_cast<bool>(history.undo.size() == 1));
+    check_bulk_layer(!(again.applied));
     const auto zero = apply_semantic_layer_edit(history,
         unlink_small_semantic_layers_action_t{.chart = chart_id_t{2}, .minimum_elements = 0});
-    CHECK_FALSE(zero);
-    CHECK(history.undo.size() == 1);
+    check_bulk_layer(!(zero));
+    check_bulk_layer(static_cast<bool>(history.undo.size() == 1));
 }
 
 TEST_CASE("merging layers moves memberships and sound defaults into the destination",
@@ -1142,21 +1154,21 @@ TEST_CASE("merging layers moves memberships and sound defaults into the destinat
     const auto result = apply_semantic_layer_edit(history,
         merge_semantic_layers_action_t{.chart = chart_id_t{2},
             .layers = {layer_id_t{7}, layer_id_t{8}}, .destination = layer_id_t{7}});
-    REQUIRE(result);
-    CHECK(history.undo.size() == 1);
-    CHECK(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 9, 10});
+    require_bulk_layer(static_cast<bool>(result));
+    check_bulk_layer(static_cast<bool>(history.undo.size() == 1));
+    check_bulk_layer(static_cast<bool>(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 9, 10}));
     auto& chart = history.document.charts.front();
     for (const auto id : {20U, 22U, 24U})
-        CHECK(note_by_id(chart, object_id_t{id}).semantic_layers == std::vector{layer_id_t{7}});
+        check_bulk_layer(static_cast<bool>(note_by_id(chart, object_id_t{id}).semantic_layers == std::vector{layer_id_t{7}}));
     for (const auto& event : chart.measures.front().bgm_events)
-        CHECK(event.semantic_layers == std::vector{layer_id_t{7}});
-    REQUIRE(chart.sound_layer_defaults.size() == 1);
-    CHECK(chart.sound_layer_defaults.front().layers == std::vector{layer_id_t{7}});
-    CHECK(chart.semantic_layers.front().name == "Vocal");
-    REQUIRE(undo_document_command(history));
-    CHECK(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 8, 9, 10});
-    CHECK(note_by_id(history.document.charts.front(), object_id_t{22}).semantic_layers ==
-          std::vector{layer_id_t{8}});
+        check_bulk_layer(static_cast<bool>(event.semantic_layers == std::vector{layer_id_t{7}}));
+    require_bulk_layer(static_cast<bool>(chart.sound_layer_defaults.size() == 1));
+    check_bulk_layer(static_cast<bool>(chart.sound_layer_defaults.front().layers == std::vector{layer_id_t{7}}));
+    check_bulk_layer(static_cast<bool>(chart.semantic_layers.front().name == "Vocal"));
+    require_bulk_layer(static_cast<bool>(undo_document_command(history)));
+    check_bulk_layer(static_cast<bool>(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 8, 9, 10}));
+    check_bulk_layer(static_cast<bool>(note_by_id(history.document.charts.front(), object_id_t{22}).semantic_layers ==
+          std::vector{layer_id_t{8}}));
 }
 
 TEST_CASE("merging layers rejects locked, duplicate, missing and too few layers atomically",
@@ -1167,13 +1179,13 @@ TEST_CASE("merging layers rejects locked, duplicate, missing and too few layers 
             merge_semantic_layers_action_t{.chart = chart_id_t{2}, .layers = std::move(layers),
                                            .destination = destination});
     };
-    CHECK_FALSE(merge({layer_id_t{7}, layer_id_t{9}}, layer_id_t{7}));
-    CHECK_FALSE(merge({layer_id_t{7}, layer_id_t{7}}, layer_id_t{7}));
-    CHECK_FALSE(merge({layer_id_t{7}, layer_id_t{99}}, layer_id_t{7}));
-    CHECK_FALSE(merge({layer_id_t{7}}, layer_id_t{7}));
-    CHECK_FALSE(merge({layer_id_t{7}, layer_id_t{8}}, layer_id_t{10}));
-    CHECK(history.undo.empty());
-    CHECK(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 8, 9, 10});
+    check_bulk_layer(!(merge({layer_id_t{7}, layer_id_t{9}}, layer_id_t{7})));
+    check_bulk_layer(!(merge({layer_id_t{7}, layer_id_t{7}}, layer_id_t{7})));
+    check_bulk_layer(!(merge({layer_id_t{7}, layer_id_t{99}}, layer_id_t{7})));
+    check_bulk_layer(!(merge({layer_id_t{7}}, layer_id_t{7})));
+    check_bulk_layer(!(merge({layer_id_t{7}, layer_id_t{8}}, layer_id_t{10})));
+    check_bulk_layer(static_cast<bool>(history.undo.empty()));
+    check_bulk_layer(static_cast<bool>(bulk_layer_ids(history) == std::vector<std::uint64_t>{7, 8, 9, 10}));
 }
 
 TEST_CASE("layer name filter windows match case-insensitively in filtered coordinates",
@@ -1187,24 +1199,24 @@ TEST_CASE("layer name filter windows match case-insensitively in filtered coordi
     const auto& chart = song.charts.front();
     const auto matched = [&](std::string_view filter, std::size_t first = 0, std::size_t rows = 10) {
         const auto window = semantic_layer_palette_window_t::from(chart, first, rows, filter);
-        REQUIRE(window);
+        require_bulk_layer(static_cast<bool>(window));
         return *window;
     };
-    CHECK(matched("").total_count == 4);
+    check_bulk_layer(static_cast<bool>(matched("").total_count == 4));
     const auto drums = matched("drums");
-    CHECK(drums.total_count == 1);
-    CHECK(drums.catalog_count == 4);
-    CHECK(drums.layer_indices == std::vector<std::size_t>{1});
-    CHECK(matched("KICK").layer_indices == std::vector<std::size_t>{1});
-    CHECK(matched("ドラ").layer_indices == std::vector<std::size_t>{2});
-    CHECK(matched("zzz").total_count == 0);
-    CHECK(matched("zzz").layer_indices.empty());
+    check_bulk_layer(static_cast<bool>(drums.total_count == 1));
+    check_bulk_layer(static_cast<bool>(drums.catalog_count == 4));
+    check_bulk_layer(static_cast<bool>(drums.layer_indices == std::vector<std::size_t>{1}));
+    check_bulk_layer(static_cast<bool>(matched("KICK").layer_indices == std::vector<std::size_t>{1}));
+    check_bulk_layer(static_cast<bool>(matched("ドラ").layer_indices == std::vector<std::size_t>{2}));
+    check_bulk_layer(static_cast<bool>(matched("zzz").total_count == 0));
+    check_bulk_layer(static_cast<bool>(matched("zzz").layer_indices.empty()));
     const auto many = matched("e", 1, 1);  // Vocal lead and Empty
-    CHECK(many.total_count == 2);
-    CHECK(many.first_row == 1);
-    CHECK(many.layer_indices == std::vector<std::size_t>{3});
-    CHECK(matched("e", 99, 2).first_row == 1);  // clamped inside the matches
-    CHECK_FALSE(semantic_layer_palette_window_t::from(chart, 0, 0, "e"));
+    check_bulk_layer(static_cast<bool>(many.total_count == 2));
+    check_bulk_layer(static_cast<bool>(many.first_row == 1));
+    check_bulk_layer(static_cast<bool>(many.layer_indices == std::vector<std::size_t>{3}));
+    check_bulk_layer(static_cast<bool>(matched("e", 99, 2).first_row == 1));  // clamped inside the matches
+    check_bulk_layer(!(semantic_layer_palette_window_t::from(chart, 0, 0, "e")));
 }
 
 TEST_CASE("deleting a layer's notes rejects an interaction state on another chart",
@@ -1237,10 +1249,10 @@ TEST_CASE("filtered layer ranges follow chart order across the whole filtered li
             result.push_back(id.value);
         return result;
     };
-    CHECK(ids("", 7, 10) == std::vector<std::uint64_t>{7, 8, 9, 10});
-    CHECK(ids("", 10, 8) == std::vector<std::uint64_t>{8, 9, 10});  // either order
-    CHECK(ids("", 9, 9) == std::vector<std::uint64_t>{9});
-    CHECK(ids("lead", 7, 10) == std::vector<std::uint64_t>{7, 10});  // skips rows the filter hides
-    CHECK(ids("lead", 7, 8).empty());                                 // an end outside the filter
-    CHECK(ids("", 7, 99).empty());                                    // an unknown layer
+    check_bulk_layer(static_cast<bool>(ids("", 7, 10) == std::vector<std::uint64_t>{7, 8, 9, 10}));
+    check_bulk_layer(static_cast<bool>(ids("", 10, 8) == std::vector<std::uint64_t>{8, 9, 10}));  // either order
+    check_bulk_layer(static_cast<bool>(ids("", 9, 9) == std::vector<std::uint64_t>{9}));
+    check_bulk_layer(static_cast<bool>(ids("lead", 7, 10) == std::vector<std::uint64_t>{7, 10}));  // skips rows the filter hides
+    check_bulk_layer(static_cast<bool>(ids("lead", 7, 8).empty()));                                 // an end outside the filter
+    check_bulk_layer(static_cast<bool>(ids("", 7, 99).empty()));                                    // an unknown layer
 }

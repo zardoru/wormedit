@@ -13,7 +13,7 @@ inline auto compose_move_to_bgm_available(const chart_document_t& chart,
     return (chart.source_family == format_family_t::bms || chart.source_family == format_family_t::bmson) &&
         !state.is_pending() && !application.project.clipboard.paste_session &&
         ui::compose_notes_editable(compose_mode_of(application)) &&
-        (!state.selected_notes.empty() || std::ranges::any_of(state.selected_objects,
+        (!state.selected_note_ids().empty() || std::ranges::any_of(state.selected_object_ids(),
             [](const auto& object) { return object.kind == editor_selection_object_kind_t::note; }));
 }
 

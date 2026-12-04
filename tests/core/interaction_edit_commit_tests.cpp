@@ -80,7 +80,7 @@ TEST_CASE("Editor edit finisher rejects without publishing document or effects",
     REQUIRE_FALSE(result.diagnostics.empty());
     CHECK(result.diagnostics.front().code == diagnostic_code_t::invalid_id);
     fixture.check_unpublished(before.value);
-    CHECK((fixture.state.selected_notes.empty() && !selected &&
+    CHECK((fixture.state.selected_note_ids().empty() && !selected &&
            fixture.state.active_gesture == captured));
     CHECK((fixture.state.cursor == local_position_t{measure_id_t{1}, 0} &&
            fixture.state.active_lane == lane_id_t{1}));
@@ -103,7 +103,7 @@ TEST_CASE("Editor edit finisher publishes selection cursor and result payload on
              .chart = chart_id_t{1},
              .object = {editor_selection_object_kind_t::note, object_id_t{101}}}});
     fixture.check_published(result, "Edit note");
-    CHECK(fixture.state.selected_notes == std::vector{object_id_t{101}});
+    CHECK(fixture.state.selected_note_ids() == std::vector{object_id_t{101}});
     CHECK(fixture.state.cursor == local_position_t{measure_id_t{1}, 240});
     CHECK(result.created_note == object_id_t{101});
     REQUIRE(result.audition);
@@ -127,7 +127,7 @@ TEST_CASE("Editor edit finisher applies no-op effects without an undo record",
     CHECK_FALSE(result.document_changed);
     CHECK(fixture.history.document.revision == revision);
     CHECK(fixture.history.undo.empty());
-    CHECK(fixture.state.selected_notes == std::vector{object_id_t{101}});
+    CHECK(fixture.state.selected_note_ids() == std::vector{object_id_t{101}});
     CHECK(fixture.state.cursor == local_position_t{measure_id_t{1}, 240});
 }
 
@@ -152,16 +152,16 @@ TEST_CASE("Editor edit finisher restamps a surviving capture", "[core][edit-comm
 TEST_CASE("Editor deletion effects retain canvas selection", "[core][edit-commit]") {
     auto fixture = edit_fixture_t::from();
     auto context = fixture.context();
-    fixture.state.selected_notes = {object_id_t{101}};
-    fixture.state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{101}}};
+    fixture.state.set_selected_notes({object_id_t{101}});
+    fixture.state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{101}}});
     fixture.state.selected_canvas_measure = 0;
     auto transaction = document_command_transaction_t(fixture.history);
     transaction.document().charts.front().measures.front().notes.front().label = "Changed";
     const auto result = commit_editor_edit(
         context, transaction, {.label = "Clear objects", .selection = clear_editor_selection_t{}});
     REQUIRE(result);
-    CHECK(fixture.state.selected_notes.empty());
-    CHECK(fixture.state.selected_objects.empty());
+    CHECK(fixture.state.selected_note_ids().empty());
+    CHECK(fixture.state.selected_object_ids().empty());
     CHECK(fixture.state.selected_canvas_measure == 0);
 }
 
@@ -215,7 +215,7 @@ TEST_CASE("Tap staging returns data and effect without publishing history",
 TEST_CASE("Delete staging returns its selection effect without publishing history",
           "[core][edit-staging]") {
     auto fixture = edit_fixture_t::from();
-    fixture.state.selected_notes = {object_id_t{101}};
+    fixture.state.set_selected_notes({object_id_t{101}});
     const auto before = write_native_project(fixture.history.document);
     auto staged = stage_editor_selection_delete(fixture.history, fixture.state);
     REQUIRE(staged.value);
@@ -223,7 +223,7 @@ TEST_CASE("Delete staging returns its selection effect without publishing histor
     CHECK(staged.value->document->charts.front().find_note(object_id_t{101}) == nullptr);
     CHECK(std::holds_alternative<clear_editor_selection_t>(staged.value->effect.selection));
     CHECK(staged.value->effect.label == "Delete selected chart objects");
-    CHECK(fixture.state.selected_notes == std::vector{object_id_t{101}});
+    CHECK(fixture.state.selected_note_ids() == std::vector{object_id_t{101}});
     fixture.check_unpublished(before.value);
 }
 

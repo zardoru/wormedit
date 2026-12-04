@@ -55,8 +55,8 @@ auto move_compose_timing_selection(const wormedit::ui::compose_input_action_t& i
         return stale_action_message("Timing marker move");
     const auto clicked =
         editor_selection_object_t{identity->selection_kind, input.object_id};
-    if (std::ranges::find(context.state.selected_objects, clicked) ==
-        context.state.selected_objects.end())
+    if (std::ranges::find(context.state.selected_object_ids(), clicked) ==
+        context.state.selected_object_ids().end())
         return "Select the timing marker before dragging it.";
     const auto& measures = context.environment.document.history.indices(chart->id)->measures;
     const auto* index = measures ? &*measures : nullptr;
@@ -68,8 +68,8 @@ auto move_compose_timing_selection(const wormedit::ui::compose_input_action_t& i
     const auto delta = static_cast<std::int64_t>(*target_row) -
                        static_cast<std::int64_t>(input.timing_anchor_chart_row);
     std::vector<timing_lane_event_ref_t> selected;
-    selected.reserve(context.state.selected_objects.size());
-    for (const auto& object : context.state.selected_objects) {
+    selected.reserve(context.state.selected_object_ids().size());
+    for (const auto& object : context.state.selected_object_ids()) {
         const auto lane = timing_lane_for_selection(object.kind);
         if (lane)
             selected.push_back({*lane, object.id});

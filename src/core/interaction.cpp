@@ -66,14 +66,9 @@ void editor_interaction_result_t::ensure_view(const document_history_t& history,
 }
 
 auto editor_bga_lane_index(visual_event_kind_t kind) -> std::optional<std::size_t> {
-    switch (kind) {
-    case visual_event_kind_t::background:
-    case visual_event_kind_t::video: return 0;
-    case visual_event_kind_t::layer: return 1;
-    case visual_event_kind_t::layer2: return 2;
-    case visual_event_kind_t::poor: return 3;
-    case visual_event_kind_t::storyboard: return std::nullopt;
-    }
+    if (kind == visual_event_kind_t::video) kind = visual_event_kind_t::background;
+    for (std::size_t index = 0; index < editor_bga_lanes.size(); ++index)
+        if (editor_bga_lanes[index].kind == kind) return index;
     return std::nullopt;
 }
 
@@ -85,16 +80,6 @@ auto editor_bga_visible_lane_mask(const chart_document_t& chart, std::uint8_t re
         if (const auto lane = editor_bga_lane_index(event.kind))
             mask |= static_cast<std::uint8_t>(1U << *lane);
     return static_cast<std::uint8_t>(mask & ~hidden);
-}
-
-auto editor_selection_targets(const editor_interaction_state_t& state)
-    -> std::vector<editor_selection_object_t> {
-    if (!state.selected_objects.empty()) return state.selected_objects;
-    std::vector<editor_selection_object_t> objects;
-    objects.reserve(state.selected_notes.size());
-    for (const auto id : state.selected_notes)
-        objects.push_back({editor_selection_object_kind_t::note, id});
-    return objects;
 }
 
 auto combine_editor_area_selection(const editor_interaction_state_t& state,
@@ -164,19 +149,11 @@ auto notes_from_objects(const std::vector<editor_selection_object_t>& objects)
 
 auto set_selected_objects(editor_interaction_state_t& state,
                           std::vector<editor_selection_object_t> objects) -> void {
-    state.selected_canvas_measure.reset();
-    state.selected_notes = notes_from_objects(objects);
-    state.selected_objects = std::move(objects);
+    state.set_selected_objects(std::move(objects));
 }
 
 auto set_selected_notes(editor_interaction_state_t& state, std::vector<object_id_t> notes) -> void {
-    state.selected_canvas_measure.reset();
-    std::vector<editor_selection_object_t> objects;
-    objects.reserve(notes.size());
-    for (const auto id : notes)
-        objects.push_back({editor_selection_object_kind_t::note, id});
-    state.selected_notes = std::move(notes);
-    state.selected_objects = std::move(objects);
+    state.set_selected_notes(std::move(notes));
 }
 
 
@@ -434,8 +411,8 @@ auto make_view(const document_history_t& history, const editor_interaction_state
         .retained_selection_range = retained_selection_range,
         .retained_canvas_selection_range = state.retained_canvas_selection_range,
         .selected_canvas_measure = state.selected_canvas_measure,
-        .selected_notes = state.selected_notes,
-        .selected_objects = state.selected_objects,
+        .selected_notes = state.selected_note_ids(),
+        .selected_objects = state.selected_object_ids(),
         .can_move_backward = has_grid_row(false),
         .can_move_forward = has_grid_row(true),
     };
@@ -898,8 +875,7 @@ auto stage_keyboard_occupant(document_history_t& scratch, editor_interaction_sta
         return moved.diagnostics;
     }
     state.clear();
-    state.selected_notes = {occupant.id};
-    state.selected_objects.clear();
+    state.set_selected_notes({occupant.id});
     auto removed = stage_editor_selection_delete(scratch, state);
     if (!removed.value || !removed.ok())
         return std::move(removed.diagnostics);
@@ -914,8 +890,7 @@ auto place_keyboard_entry(document_history_t& scratch, editor_interaction_state_
                           std::optional<bmson_source_geometry_t> geometry)
     -> std::variant<object_id_t, diagnostic_list_t> {
     state.clear();
-    state.selected_notes.clear();
-    state.selected_objects.clear();
+    state.clear_object_selection();
     place_cursor_at(state, target);
     state.active_lane = lane;
     if (!stem) {
@@ -1121,7 +1096,7 @@ auto audition_selected_object(bool requested,
     const std::vector<editor_selection_object_t>& hits, const editor_interaction_state_t& state,
     std::uint64_t revision) -> std::optional<editor_object_audition_request_t> {
     if (!requested || hits.size() != 1 ||
-        std::ranges::find(state.selected_objects, hits.front()) == state.selected_objects.end())
+        std::ranges::find(state.selected_object_ids(), hits.front()) == state.selected_object_ids().end())
         return std::nullopt;
     return editor_object_audition_request_t{revision, state.chart, hits.front()};
 }
@@ -1781,7 +1756,7 @@ struct editor_action_dispatch_t {
         constexpr auto policy = editor_action_handler_t<Action>::virtual_cursor;
         const auto can_use_virtual_cursor = policy == virtual_cursor_policy_t::allowed ||
             (policy == virtual_cursor_policy_t::selection &&
-             (!state.selected_objects.empty() || !state.selected_notes.empty()));
+             (!state.selected_object_ids().empty() || !state.selected_note_ids().empty()));
         if (state.virtual_bms_cursor_row && !can_use_virtual_cursor)
             return result_type{
                 .diagnostics = {error(diagnostic_code_t::row_out_of_range,
@@ -1943,7 +1918,7 @@ auto scoped_selection(const editor_interaction_state_t& state,
                       const std::vector<editor_selection_object_t>& available,
                       editor_selection_scope_t scope, bool invert)
     -> std::vector<editor_selection_object_t> {
-    const auto current = editor_selection_targets(state);
+    const auto& current = state.selected_object_ids();
     const std::set selected(current.begin(), current.end());
     std::vector<editor_selection_object_t> result;
     for (const auto object : current)
@@ -1995,7 +1970,7 @@ auto select_editor_scope(document_history_t& history, editor_interaction_state_t
 
 auto editor_quantize_selection(const editor_interaction_state_t& state) -> quantize_selection_t {
     quantize_selection_t result;
-    for (const auto& object : editor_selection_targets(state)) {
+    for (const auto& object : state.selected_object_ids()) {
         if (object.kind == editor_selection_object_kind_t::note) result.notes.push_back(object.id);
         if (object.kind == editor_selection_object_kind_t::bgm_event) result.bgm_events.push_back(object.id);
     }
@@ -2013,7 +1988,7 @@ auto editor_shift_selection(const editor_interaction_state_t& state, std::int64_
     shift_selection_action_t action{.chart = state.chart, .notes = editor_quantize_selection(state).notes,
                                     .bgm_events = {}, .rows = rows, .bar_lines = {},
                                     .bar_line_time = state.bar_line_time};
-    for (const auto& object : editor_selection_targets(state))
+    for (const auto& object : state.selected_object_ids())
         if (object.kind == editor_selection_object_kind_t::bar_line)
             action.bar_lines.push_back(measure_id_t{object.id.value});
     return action;
@@ -2027,20 +2002,17 @@ auto prune_stale_selection(const chart_document_t& chart, std::uint64_t document
                            editor_interaction_state_t& state) -> bool {
     if (state.selection_checked_revision == document_revision) return false;
     state.selection_checked_revision = document_revision;
-    const auto before = state.selected_notes.size() + state.selected_objects.size();
+    const auto before = state.selected_object_ids().size();
     std::map<editor_selection_object_kind_t, std::unordered_set<std::uint64_t>> existing;
     const auto exists = [&](editor_selection_object_kind_t kind, object_id_t id) {
         auto found = existing.find(kind);
         if (found == existing.end()) found = existing.emplace(kind, existing_ids(chart, kind)).first;
         return found->second.contains(id.value);
     };
-    std::erase_if(state.selected_notes, [&](object_id_t id) {
-        return !exists(editor_selection_object_kind_t::note, id);
-    });
-    std::erase_if(state.selected_objects, [&](const editor_selection_object_t& object) {
+    state.erase_selected_objects_if([&](const editor_selection_object_t& object) {
         return !exists(object.kind, object.id);
     });
-    bool changed = before != state.selected_notes.size() + state.selected_objects.size();
+    bool changed = before != state.selected_object_ids().size();
     if (state.retained_selection_range && !has_span_measures(chart, *state.retained_selection_range)) {
         state.retained_selection_range.reset();
         changed = true;

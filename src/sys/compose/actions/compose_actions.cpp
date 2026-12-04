@@ -19,6 +19,7 @@
 #include "ui/frontend.h"
 #include <cassert>
 #include <wormedit/core/bmson_lane_mode.h>
+#include <wormedit/core/editor_bga_visibility.h>
 
 #include <unordered_set>
 #include <wormedit/core/audio_offset_editor.h>
@@ -707,7 +708,7 @@ struct toggle_compose_measure_lane_action_t {
         view.measure_lane_visible = !view.measure_lane_visible;
         // A hidden lane leaves no bar line selected that the field cannot show.
         if (!view.measure_lane_visible)
-            std::erase_if(context.state.selected_objects, [](const auto& object) {
+            context.state.erase_selected_objects_if([](const auto& object) {
                 return object.kind == editor_selection_object_kind_t::bar_line;
             });
         return compose_action_outcome_t::from(
@@ -787,8 +788,8 @@ auto assign_bmson_selection_action_t::validate(compose_action_context_t& context
     event = context.action.compose.bmson.bgm_event_id;
     const auto kind = to_lane ? editor_selection_object_kind_t::bgm_event
                               : editor_selection_object_kind_t::note;
-    if (state.selected_objects.size() != 1 || state.selected_objects.front().kind != kind ||
-        state.selected_objects.front().id != event)
+    if (state.selected_object_ids().size() != 1 || state.selected_object_ids().front().kind != kind ||
+        state.selected_object_ids().front().id != event)
         return compose_action_outcome_t::blocked(
             "Select one linked BMSON tap or BGM marker before assigning sound.",
             notification_source_t::edit);
@@ -813,9 +814,8 @@ auto assign_bmson_selection_action_t::perform(compose_action_context_t& context)
         return compose_action_outcome_t::from(
             "BMSON sound is already assigned to that destination.", notification_severity_t::info,
             notification_source_t::edit);
-    state.selected_objects = {{to_lane ? editor_selection_object_kind_t::note
-                                       : editor_selection_object_kind_t::bgm_event, event}};
-    state.selected_notes = to_lane ? std::vector<object_id_t>{event} : std::vector<object_id_t>{};
+    state.set_selected_objects({{to_lane ? editor_selection_object_kind_t::note
+                                         : editor_selection_object_kind_t::bgm_event, event}});
     auto outcome = compose_action_outcome_t::from(
         std::string{to_lane ? "BMSON BGM assigned to the active playable lane."
                             : "BMSON tap assigned to BGM."},
@@ -858,9 +858,9 @@ auto set_bmson_selection_restart_action_t::validate(compose_action_context_t& co
         blocked->source = notification_source_t::edit;
         return std::move(*blocked);
     }
-    if (!event || context.state.selected_objects.size() != 1 ||
-        context.state.selected_objects.front().kind != editor_selection_object_kind_t::bgm_event ||
-        context.state.selected_objects.front().id != event)
+    if (!event || context.state.selected_object_ids().size() != 1 ||
+        context.state.selected_object_ids().front().kind != editor_selection_object_kind_t::bgm_event ||
+        context.state.selected_object_ids().front().id != event)
         return compose_action_outcome_t::blocked(
             "Select one BMSON BGM marker before changing its restart state.",
             notification_source_t::edit);
@@ -915,9 +915,9 @@ auto move_bmson_selection_to_cursor_action_t::validate(compose_action_context_t&
         blocked->source = notification_source_t::edit;
         return std::move(*blocked);
     }
-    if (context.state.selected_objects.size() != 1 ||
-        context.state.selected_objects.front().kind != editor_selection_object_kind_t::bgm_event ||
-        context.state.selected_objects.front().id != event)
+    if (context.state.selected_object_ids().size() != 1 ||
+        context.state.selected_object_ids().front().kind != editor_selection_object_kind_t::bgm_event ||
+        context.state.selected_object_ids().front().id != event)
         return compose_action_outcome_t::blocked("Select one BMSON BGM marker before moving it.",
                                                  notification_source_t::edit);
     return std::nullopt;
@@ -963,9 +963,9 @@ auto insert_bmson_marker_at_cursor_action_t::validate(compose_action_context_t& 
         blocked->source = notification_source_t::edit;
         return std::move(*blocked);
     }
-    if (context.state.selected_objects.size() != 1 ||
-        context.state.selected_objects.front().kind != editor_selection_object_kind_t::bgm_event ||
-        context.state.selected_objects.front().id != event)
+    if (context.state.selected_object_ids().size() != 1 ||
+        context.state.selected_object_ids().front().kind != editor_selection_object_kind_t::bgm_event ||
+        context.state.selected_object_ids().front().id != event)
         return compose_action_outcome_t::blocked(
             "Select one BMSON BGM marker to choose its sound channel.",
             notification_source_t::edit);
@@ -1100,9 +1100,9 @@ auto delete_bmson_selected_marker_action_t::validate(compose_action_context_t& c
         blocked->source = notification_source_t::edit;
         return std::move(*blocked);
     }
-    if (context.state.selected_objects.size() != 1 ||
-        context.state.selected_objects.front().kind != editor_selection_object_kind_t::bgm_event ||
-        context.state.selected_objects.front().id != event)
+    if (context.state.selected_object_ids().size() != 1 ||
+        context.state.selected_object_ids().front().kind != editor_selection_object_kind_t::bgm_event ||
+        context.state.selected_object_ids().front().id != event)
         return compose_action_outcome_t::blocked("Select one BMSON BGM marker before deleting it.",
                                                  notification_source_t::edit);
     return std::nullopt;
@@ -1124,8 +1124,7 @@ auto delete_bmson_selected_marker_action_t::perform(compose_action_context_t& co
         return compose_action_outcome_t::from("BMSON marker deletion made no document change.",
                                               notification_severity_t::info,
                                               notification_source_t::edit);
-    context.state.selected_objects.clear();
-    context.state.selected_notes.clear();
+    context.state.clear_object_selection();
     auto outcome = compose_action_outcome_t::from(std::string{"BMSON BGM marker deleted."},
                                                   notification_severity_t::success,
                                                   notification_source_t::edit, deleted.applied);
@@ -1595,7 +1594,7 @@ auto choose_no_semantic_layer_action_t::validate(compose_action_context_t& conte
 
 auto choose_no_semantic_layer_action_t::perform(compose_action_context_t& context) const
     -> compose_action_outcome_t {
-    if (!context.state.selected_notes.empty() ||
+    if (!context.state.selected_note_ids().empty() ||
         !selected_compose_bgm_events(context.state).empty())
         return run_compose_action(assign_compose_layer_target_action_t{.none = true, .target = {}}, context);
     auto& app = context.environment.editor.commands;
@@ -2446,14 +2445,14 @@ auto edit_semantic_layer_membership_action_t::perform(compose_action_context_t& 
     const auto candidate = explicit_id ? layer_id_t{explicit_id} : app.project.semantic_layer.semantic_layer_target.value_or(layer_id_t{});
     const auto* layer = chart ? catalog_semantic_layer_by_id(*chart, candidate) : nullptr;
     if (!chart || !layer ||
-        (state.selected_notes.empty() && selected_compose_bgm_events(state).empty()))
+        (state.selected_note_ids().empty() && selected_compose_bgm_events(state).empty()))
         return compose_action_outcome_t::blocked(
             "Choose a semantic layer and select notes or BGM events first.",
             notification_source_t::edit);
     if (apply) return run_compose_action(assign_compose_layer_target_action_t{.none = false, .target = candidate}, context);
     return semantic_layer_edit_status(context,
         replace_notes_semantic_layer_action_t{
-            state.chart, candidate, state.selected_notes, true,
+            state.chart, candidate, state.selected_note_ids(), true,
             selected_compose_bgm_events(state)},
         "Semantic-layer membership updated.", "Semantic-layer membership was unchanged.",
         "Semantic-layer membership changed, but workspace rebinding failed.");
@@ -2596,7 +2595,7 @@ auto selected_snap_positions(const chart_document_t& chart, const editor_interac
     -> std::vector<local_position_t> {
     const std::unordered_set<std::uint64_t> notes = [&] {
         std::unordered_set<std::uint64_t> ids;
-        for (const auto id : state.selected_notes) ids.insert(id.value);
+        for (const auto id : state.selected_note_ids()) ids.insert(id.value);
         return ids;
     }();
     std::unordered_set<std::uint64_t> bgm;
@@ -2695,16 +2694,8 @@ auto toggle_compose_bga_visibility_action_t::validate(compose_action_context_t& 
 
 auto toggle_compose_bga_visibility_action_t::perform(compose_action_context_t& context) const
     -> compose_action_outcome_t {
-    const auto mask = wormedit::editor_bga_visible_lane_mask(
-        *chart, context.state.bga_revealed_lane_mask, context.state.bga_hidden_lane_mask);
-    const auto visible = context.state.bga_lane_visible && mask != 0;
-    context.state.bga_lane_visible = !visible;
-    if (!visible && mask == 0) {
-        constexpr std::uint8_t base_lane = 1U;
-        context.state.bga_revealed_lane_mask |= base_lane;
-        context.state.bga_hidden_lane_mask &= static_cast<std::uint8_t>(~base_lane);
-    }
-    return compose_action_outcome_t::from(visible ? "BGA lane hidden." : "BGA lane shown.",
+    const auto visible = wormedit::editor_bga_visibility_t::toggle_master(*chart, context.state);
+    return compose_action_outcome_t::from(visible ? "BGA lane shown." : "BGA lane hidden.",
                                           notification_severity_t::info,
                                           notification_source_t::input);
 }

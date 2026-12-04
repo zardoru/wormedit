@@ -498,13 +498,13 @@ auto plan_note_move(const chart_document_t& chart, const measure_index_t& index,
 auto selected_move_bgm_ids(const editor_interaction_state_t& state, object_id_t reference,
                            std::span<const object_id_t>) -> std::vector<object_id_t> {
     const auto reference_selected =
-        std::ranges::find(state.selected_notes, reference) != state.selected_notes.end() ||
-        std::ranges::any_of(state.selected_objects,
+        std::ranges::find(state.selected_note_ids(), reference) != state.selected_note_ids().end() ||
+        std::ranges::any_of(state.selected_object_ids(),
                             [&](const auto& object) { return object.id == reference; });
     if (!reference_selected)
         return {};
     std::vector<object_id_t> ids;
-    for (const auto& object : state.selected_objects)
+    for (const auto& object : state.selected_object_ids())
         if (object.kind == editor_selection_object_kind_t::bgm_event)
             ids.push_back(object.id);
     return ids;
@@ -725,8 +725,8 @@ auto plan_move_gesture(const editor_edit_context_t& context,
     const auto& state = context.state;
     const auto& chart = context.scope.chart;
     const auto* bgm = chart.find_bgm_event(reference);
-    if (bgm && state.selected_notes.empty() && state.selected_objects.size() == 1 &&
-        state.selected_objects.front() ==
+    if (bgm && state.selected_note_ids().empty() && state.selected_object_ids().size() == 1 &&
+        state.selected_object_ids().front() ==
             editor_selection_object_t{editor_selection_object_kind_t::bgm_event, reference})
         return plan_single_bgm_move(context.history, state, *bgm, position, bgm_lane, virtual_row,
                                     exact_position);
@@ -1012,7 +1012,7 @@ auto stage_bgm_note_move(const document_history_t& history, editor_interaction_s
 void reselect_bar_lines(editor_interaction_state_t& state, const shift_selection_action_t* bar_line_shift) {
     if (bar_line_shift == nullptr) return;
     for (const auto measure : bar_line_shift->bar_lines)
-        state.selected_objects.push_back({editor_selection_object_kind_t::bar_line, object_id_t{measure.value}});
+        state.add_selected_object({editor_selection_object_kind_t::bar_line, object_id_t{measure.value}});
 }
 
 auto stage_scoped_note_move(chart_document_t& chart, const note_move_plan_t& plan,
@@ -1095,7 +1095,7 @@ auto apply_scoped_single_bgm_move(editor_edit_context_t& context, const note_mov
         return {.value = editor_edit_effect_t{.label = "Move BGM event", .has_document_changes = staged.value->changed,
             .cursor = move.position}};
     }, [&](editor_interaction_state_t& selected) {
-        selected.selected_objects.push_back({editor_selection_object_kind_t::bgm_event, move.note});
+        selected.add_selected_object({editor_selection_object_kind_t::bgm_event, move.note});
     });
 }
 
@@ -1119,7 +1119,7 @@ auto apply_scoped_note_move(editor_edit_context_t& context, const note_move_plan
             .selection = plan.notes, .cursor = plan.reference_position, .lane = plan.reference_lane}};
     }, [&](editor_interaction_state_t& selected) {
         for (const auto& event : plan.bgm_moves)
-            selected.selected_objects.push_back({editor_selection_object_kind_t::bgm_event, event.note});
+            selected.add_selected_object({editor_selection_object_kind_t::bgm_event, event.note});
     });
 }
 
@@ -1168,7 +1168,7 @@ auto apply_note_move_plan(editor_edit_context_t& context, const note_move_plan_t
          .lane = plan.reference_lane},
         [&](editor_interaction_state_t& selected) {
             for (const auto& moved : plan.bgm_moves)
-                selected.selected_objects.push_back(
+                selected.add_selected_object(
                     {editor_selection_object_kind_t::bgm_event, moved.note});
             reselect_bar_lines(selected, bar_line_shift);
         });

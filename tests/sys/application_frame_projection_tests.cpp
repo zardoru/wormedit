@@ -569,7 +569,7 @@ void t275_measure_selected_transport() {
     std::ranges::sort(costs);
     std::printf("T275 selected_stable_transport samples=30 note_index_builds=%zu controls_avg_ms=%.6f controls_p99_ms=%.6f\n",
         fixture.compose.cache.scene.hit_test_index.build_count() - builds, total / costs.size(), costs.back());
-    expect_compose_test(fixture.compose.interaction->selected_notes.size() == 1);
+    expect_compose_test(fixture.compose.interaction->selected_note_ids().size() == 1);
 }
 } // namespace
 

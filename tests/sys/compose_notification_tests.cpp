@@ -75,8 +75,8 @@ struct compose_notification_fixture_t {
                                                    {measure_id_t{1}, 0}, snaps, 4);
         REQUIRE(setup);
         state = *setup.state;
-        state.selected_notes = {object_id_t{1}};
-        state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{1}}};
+        state.set_selected_notes({object_id_t{1}});
+        state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{1}}});
         optional_state = state;
         const auto binding = workspace_controller_t::from(history);
         wormedit::test::require_workspace_result(binding);
@@ -96,8 +96,8 @@ struct compose_notification_fixture_t {
             place_tap_action_t{.position = state.cursor});
         REQUIRE(placed);
         REQUIRE(placed.created_note);
-        state.selected_notes = {*placed.created_note};
-        state.selected_objects = {{editor_selection_object_kind_t::note, *placed.created_note}};
+        state.set_selected_notes({*placed.created_note});
+        state.set_selected_objects({{editor_selection_object_kind_t::note, *placed.created_note}});
         return *placed.created_note;
     }
 
@@ -181,13 +181,13 @@ TEST_CASE("Compose area input follows solo target changes and disabling solo",
             .x_pixels = x, .y_pixels = downscroll ? 42.0 : 150.0}};
     fixture.application.project.semantic_layer.semantic_layer_solo_active = true;
     (void)fixture.batch(inputs);
-    CHECK(fixture.state.selected_notes == std::vector<object_id_t>{object_id_t{1}});
+    CHECK(fixture.state.selected_note_ids() == std::vector<object_id_t>{object_id_t{1}});
     fixture.application.project.semantic_layer.semantic_layer_target = layer_id_t{9};
     (void)fixture.batch(inputs);
-    CHECK(fixture.state.selected_notes == std::vector<object_id_t>{object_id_t{2}});
+    CHECK(fixture.state.selected_note_ids() == std::vector<object_id_t>{object_id_t{2}});
     fixture.application.project.semantic_layer.semantic_layer_solo_active = false;
     (void)fixture.batch(inputs);
-    CHECK(fixture.state.selected_notes == std::vector<object_id_t>{object_id_t{1}, object_id_t{2}});
+    CHECK(fixture.state.selected_note_ids() == std::vector<object_id_t>{object_id_t{1}, object_id_t{2}});
     CHECK(fixture.history.undo.empty());
     CHECK(fixture.history.document.revision == 9);
 }
@@ -484,7 +484,7 @@ TEST_CASE("Unchanged BGM move keeps the original stop boundary", "[unit][sys][co
     fixture.state.viewport_height_pixels = 400;
     fixture.state.pixels_per_standard_measure = 240;
     fixture.state.viewport_scroll_pixels = 0;
-    fixture.state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{45}}};
+    fixture.state.set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{45}}});
     REQUIRE(dispatch_editor_action(fixture.history, fixture.state,
         begin_note_move_gesture_action_t{object_id_t{45}}));
     wormedit::ui::workspace_action_t action{};
@@ -515,7 +515,7 @@ void setup_mixed_bgm_input(compose_notification_fixture_t& fixture) {
     chart.bgm_source_lanes = {{.id = object_id_t{4}}};
     chart.measures.front().bgm_events = {{.id = object_id_t{45},
         .position = {measure_id_t{1}, 240}, .source_lane = object_id_t{4}}};
-    fixture.state.selected_objects.push_back({editor_selection_object_kind_t::bgm_event, object_id_t{45}});
+    fixture.state.add_selected_object({editor_selection_object_kind_t::bgm_event, object_id_t{45}});
     fixture.state.viewport_height_pixels = 400;
     fixture.state.pixels_per_standard_measure = 240;
     fixture.state.viewport_scroll_pixels = 0;
@@ -552,7 +552,7 @@ TEST_CASE("BGM drag dispatch moves a mixed selection through the shared core ges
     check_mixed_input(measure.notes.front().position == local_position_t{measure_id_t{1}, 360});
     check_mixed_input(measure.bgm_events.front().position == local_position_t{measure_id_t{1}, 480});
     check_mixed_input(fixture.history.undo.size() == 1 && !fixture.state.gesture<wormedit::pending_note_move_gesture_t>());
-    check_mixed_input(fixture.state.selected_objects.size() == 2);
+    check_mixed_input(fixture.state.selected_object_ids().size() == 2);
 }
 
 TEST_CASE("BGM drag dispatch cancels or rejects the whole mixed selection",
@@ -580,8 +580,8 @@ TEST_CASE("BGM drag Y-lock holds the origin even outside authored chart rows",
     (void)mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_RELEASE, -10000);
     check_mixed_input(!fixture.state.gesture<wormedit::pending_note_move_gesture_t>() && fixture.history.undo.empty());
     check_mixed_input(fixture.history.document.charts.front().measures.front().bgm_events.front().position == local_position_t{measure_id_t{1}, 240});
-    fixture.state.selected_notes.clear();
-    fixture.state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{45}}};
+    fixture.state.clear_object_selection();
+    fixture.state.set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{45}}});
     (void)mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_BEGIN, 60);
     REQUIRE(fixture.state.gesture<wormedit::pending_note_move_gesture_t>());
     (void)mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_RELEASE, -10000);
@@ -593,8 +593,8 @@ TEST_CASE("Holding Ctrl during a BGM drag keeps its row without turning Y-lock o
           "[unit][sys][compose-notification][mixed-move][y-lock]") {
     compose_notification_fixture_t fixture;
     setup_mixed_bgm_input(fixture);
-    fixture.state.selected_notes.clear();
-    fixture.state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{45}}};
+    fixture.state.clear_object_selection();
+    fixture.state.set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{45}}});
     (void)mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_BEGIN, 60);
     REQUIRE(fixture.state.gesture<wormedit::pending_note_move_gesture_t>());
     (void)mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_RELEASE, 120, 4, true);
@@ -612,8 +612,8 @@ TEST_CASE("Dropping a dragged BGM event on a playfield lane turns it into a note
           "[unit][sys][compose-notification][bgm-to-lane]") {
     compose_notification_fixture_t fixture;
     setup_mixed_bgm_input(fixture);
-    fixture.state.selected_notes.clear();
-    fixture.state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{45}}};
+    fixture.state.clear_object_selection();
+    fixture.state.set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{45}}});
     const auto lane = fixture.history.document.charts.front().lane_layouts.front().layout.lanes.front().id;
     const auto status = mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BGM_MOVE_TO_LANE, 60, lane.value);
     INFO(status);
@@ -631,8 +631,8 @@ TEST_CASE("Releasing a BGM drag over a playfield lane turns it into a note in th
     compose_notification_fixture_t fixture;
     setup_mixed_bgm_input(fixture);
     fixture.state.y_lock = y_lock;
-    fixture.state.selected_notes.clear();
-    fixture.state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{45}}};
+    fixture.state.clear_object_selection();
+    fixture.state.set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{45}}});
     const auto lane = fixture.history.document.charts.front().lane_layouts.front().layout.lanes.front().id;
     (void)mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_BEGIN, 60);
     // The pointer UI sends the drag's cancel and the lane drop together on release.
@@ -663,8 +663,8 @@ TEST_CASE("Single BGM dispatcher routes horizontal and virtual targets through t
     auto& chart = fixture.history.document.charts.front();
     chart.source_family = format_family_t::bms;
     chart.bgm_source_lanes.push_back({.id = object_id_t{5}, .source_order = 1});
-    fixture.state.selected_notes.clear();
-    fixture.state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{45}}};
+    fixture.state.clear_object_selection();
+    fixture.state.set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{45}}});
     fixture.state.y_lock = !virtual_target;
     (void)mixed_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_BEGIN, 60);
     REQUIRE(fixture.state.gesture<wormedit::pending_note_move_gesture_t>());
@@ -700,8 +700,8 @@ TEST_CASE("Delete dispatcher commits stem conversion and ordinary deletion as on
         .source_clip = {.id = clip_id_t{32}, .source = asset_id_t{5}, .end_frame = 480000},
         .events = {{.id = object_id_t{31}, .position = note.position, .lane = note.lane}}}};
     chart.measures.front().notes.push_back({.id = object_id_t{2}, .position = {measure_id_t{1}, 360}, .lane = lane_id_t{1}});
-    f.state.selected_notes.push_back(object_id_t{2});
-    f.state.selected_objects.push_back({editor_selection_object_kind_t::note, object_id_t{2}});
+    f.state.add_selected_object({editor_selection_object_kind_t::note, object_id_t{2}});
+    f.state.add_selected_object({editor_selection_object_kind_t::note, object_id_t{2}});
     REQUIRE(validate_document(f.history.document).empty());
     f.optional_state = f.state;
     const auto result = invoke_application_command({.kind = application_command_kind_t::edit_delete},
@@ -782,7 +782,7 @@ struct dead_span_fixture_t : compose_notification_fixture_t {
 TEST_CASE("pasting inside a visual Stop band uses its valid chart row",
           "[unit][sys][compose-notification][dead-span]") {
     dead_span_fixture_t fixture;
-    fixture.state.selected_notes = {object_id_t{1}};
+    fixture.state.set_selected_notes({object_id_t{1}});
     auto copied = chart_clipboard_t::from(fixture.history.document, fixture.state,
                                        fixture.history.document.revision);
     REQUIRE(copied);
@@ -800,8 +800,8 @@ TEST_CASE("pasting inside a visual Stop band uses its valid chart row",
 TEST_CASE("dropping a dragged note inside a visual Stop band uses its valid chart row",
           "[unit][sys][compose-notification][dead-span]") {
     dead_span_fixture_t fixture;
-    fixture.state.selected_notes = {object_id_t{1}};
-    fixture.state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{1}}};
+    fixture.state.set_selected_notes({object_id_t{1}});
+    fixture.state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{1}}});
     REQUIRE(dispatch_editor_action(fixture.history, fixture.state,
                                    begin_note_move_gesture_action_t{object_id_t{1}}));
     const auto y = fixture.stop_band_y();
@@ -818,8 +818,7 @@ TEST_CASE("a lane key at a cursor inside a Warp places nothing",
     dead_span_fixture_t fixture;
     fixture.application.project.compose_gesture.note_paint_mode_active = true;
     if (GENERATE(false, true)) {
-        fixture.state.selected_notes.clear();
-        fixture.state.selected_objects.clear();
+        fixture.state.clear_object_selection();
     }
     fixture.state.cursor = {measure_id_t{1}, 780};
     (void)fixture.run({{.kind = WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS, .lane_id = {1}},
@@ -840,7 +839,7 @@ TEST_CASE("the same paste and drag succeed away from the Stop band",
           "[unit][sys][compose-notification][dead-span]") {
     SECTION("paste") {
         dead_span_fixture_t fixture;
-        fixture.state.selected_notes = {object_id_t{1}};
+        fixture.state.set_selected_notes({object_id_t{1}});
         auto copied = chart_clipboard_t::from(fixture.history.document, fixture.state,
                                            fixture.history.document.revision);
         REQUIRE(copied);
@@ -853,8 +852,8 @@ TEST_CASE("the same paste and drag succeed away from the Stop band",
     }
     SECTION("drag") {
         dead_span_fixture_t fixture;
-        fixture.state.selected_notes = {object_id_t{1}};
-        fixture.state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{1}}};
+        fixture.state.set_selected_notes({object_id_t{1}});
+        fixture.state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{1}}});
         REQUIRE(dispatch_editor_action(fixture.history, fixture.state,
                                        begin_note_move_gesture_action_t{object_id_t{1}}));
         const auto y = free_row_y(fixture);
@@ -868,8 +867,7 @@ TEST_CASE("a lane key at a cursor just before the Warp places a note",
           "[unit][sys][compose-notification][dead-span]") {
     dead_span_fixture_t fixture;
     fixture.application.project.compose_gesture.note_paint_mode_active = true;
-    fixture.state.selected_notes.clear();
-    fixture.state.selected_objects.clear();
+    fixture.state.clear_object_selection();
     fixture.state.cursor = {measure_id_t{1}, 600};
     (void)fixture.run({{.kind = WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS, .lane_id = {1}},
                        {.kind = WORM_UI_COMPOSE_INPUT_LANE_KEY_RELEASE, .lane_id = {1}}});
@@ -879,7 +877,7 @@ TEST_CASE("a lane key at a cursor just before the Warp places a note",
 TEST_CASE("pasting a note at a cursor inside a Warp is rejected and changes nothing",
           "[unit][sys][compose-notification][dead-span]") {
     dead_span_fixture_t fixture;
-    fixture.state.selected_notes = {object_id_t{1}};
+    fixture.state.set_selected_notes({object_id_t{1}});
     auto copied = chart_clipboard_t::from(fixture.history.document, fixture.state,
                                        fixture.history.document.revision);
     REQUIRE(copied);
@@ -927,7 +925,7 @@ TEST_CASE("Compose input history rebind failures preserve one document error",
 TEST_CASE("Compose paste keeps its original status after posting a rebind error",
           "[compose-notification][compose-outcome]") {
     dead_span_fixture_t fixture;
-    fixture.state.selected_notes = {object_id_t{1}};
+    fixture.state.set_selected_notes({object_id_t{1}});
     auto copied = chart_clipboard_t::from(fixture.history.document, fixture.state,
                                           fixture.history.document.revision);
     REQUIRE(copied);

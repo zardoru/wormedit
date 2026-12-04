@@ -1,8 +1,8 @@
 #pragma once
 #include "ui/frontend/project.h"
 #include "ui/frontend/session_requests.h"
-#include <wormedit/core/autosave_loop.h>
-#include <wormedit/core/recovery_controller.h>
+#include <wormedit/persistence/autosave_loop.h>
+#include <wormedit/persistence/recovery_controller.h>
 #include <wormedit/core/workspace.h>
 #include <wormedit/core/notifications.h>
 namespace wormedit::sys {

@@ -56,8 +56,8 @@ auto workspace_timing_cache_tracks_frame_state() -> bool {
     for (double scroll : {0.0, 150.0, 0.0}) {
         for (auto* fixture : {&cached, &reference}) {
             fixture->interaction->viewport_scroll_pixels = scroll;
-            fixture->interaction->selected_objects = {
-                {editor_selection_object_kind_t::bpm_event, object_id_t{10005}}};
+            fixture->interaction->set_selected_objects({
+                {editor_selection_object_kind_t::bpm_event, object_id_t{10005}}});
             fixture->project();
         }
         if (workspace_timing_snapshot(cached) != workspace_timing_snapshot(reference))
@@ -68,7 +68,7 @@ auto workspace_timing_cache_tracks_frame_state() -> bool {
     if (selected == cached.flattened.view.compose.timing_markers.end() || !selected->selected ||
         original == workspace_timing_snapshot(cached)) return false;
     for (auto* fixture : {&cached, &reference}) {
-        fixture->interaction->selected_objects.clear();
+        fixture->interaction->clear_object_selection();
         fixture->project();
     }
     return workspace_timing_snapshot(cached) == workspace_timing_snapshot(reference) &&
@@ -203,8 +203,8 @@ void t475_compare_fresh(compose_test_fixture_t& retained) {
 }
 
 void t475_select_note(compose_test_fixture_t& fixture, object_id_t id) {
-    fixture.interaction->selected_notes = {id};
-    fixture.interaction->selected_objects = {{editor_selection_object_kind_t::note, id}};
+    fixture.interaction->set_selected_notes({id});
+    fixture.interaction->set_selected_objects({{editor_selection_object_kind_t::note, id}});
     t475_project(fixture);
 }
 
@@ -243,8 +243,8 @@ TEST_CASE("Dense inspector locations reuse exact source values through selection
         t475_check(fixture.cache.scene.selected_source_reused > 0);
         t475_compare_fresh(fixture);
     }
-    fixture.interaction->selected_notes.clear();
-    fixture.interaction->selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{700}}};
+    fixture.interaction->clear_object_selection();
+    fixture.interaction->set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{700}}});
     t475_project(fixture);
     const auto scanned = fixture.cache.scene.selected_source_scanned;
     t475_project(fixture);

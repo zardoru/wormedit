@@ -145,13 +145,13 @@ TEST_CASE("Flat imported BMS opens with every note editable in its initial scope
 TEST_CASE("Scope selection is independent of playback and clears retained object selection", "[bms-scope]") {
     scope_flow_t flow;
     const auto evaluation = flow.history.document.find_bms_program(difficulty)->evaluation();
-    flow.state.selected_notes = {object_id_t{123}};
+    flow.state.set_selected_notes({object_id_t{123}});
     flow.state.selected_canvas_measure = 0;
     const auto arm = flow.node(ui::bms_program_node_kind_t::else_if);
     CHECK_FALSE(flow.apply(flow.action(operation_t::select, arm)).applied);
     CHECK(flow.view.selected == arm);
     CHECK(flow.history.document.find_bms_program(difficulty)->evaluation() == evaluation);
-    CHECK(flow.state.selected_notes.empty());
+    CHECK(flow.state.selected_note_ids().empty());
     CHECK_FALSE(flow.state.selected_canvas_measure);
     CHECK(flow.history.undo.empty());
 }

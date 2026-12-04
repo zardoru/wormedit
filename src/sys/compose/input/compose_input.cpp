@@ -10,6 +10,7 @@
 #include "sys/compose/compose_semantic_layer_commands.h"
 #include "sys/compose/compose_sound_selection.h"
 #include <wormedit/core/chart_clipboard.h>
+#include <wormedit/core/editor_bga_visibility.h>
 
 #include <wormedit/core/dead_span_rules.h>
 #include <wormedit/core/snap.h>
@@ -239,9 +240,9 @@ auto application_command_state_t::bmson_marker_draft_t::revise(
         return {.diagnostics = diagnostic_t{.severity = diagnostic_severity_t::info,
             .code = diagnostic_code_t::invalid_stage, .message = "BMSON razor remains on the current snapped row."}};
     }
-    if (state.selected_objects.size() != 1 ||
-        state.selected_objects.front().kind != editor_selection_object_kind_t::bgm_event ||
-        state.selected_objects.front().id != reference) {
+    if (state.selected_object_ids().size() != 1 ||
+        state.selected_object_ids().front().kind != editor_selection_object_kind_t::bgm_event ||
+        state.selected_object_ids().front().id != reference) {
         return {.diagnostics = diagnostic_t{.severity = diagnostic_severity_t::warning,
             .code = diagnostic_code_t::invalid_stage, .message = "Select one BMSON BGM marker to choose its sound channel."}};
     }
@@ -552,7 +553,7 @@ auto dispatch_compose_lane_key_press(const wormedit::ui::compose_input_action_t&
         return compose_input_family_result_t::from("Lane-key input did not identify a chart lane.");
     }
     if (!application.project.compose_gesture.note_paint_mode_active &&
-        (!state.selected_notes.empty() || std::ranges::any_of(state.selected_objects, [](const auto& object) {
+        (!state.selected_note_ids().empty() || std::ranges::any_of(state.selected_object_ids(), [](const auto& object) {
             return object.kind == editor_selection_object_kind_t::note ||
                    object.kind == editor_selection_object_kind_t::bgm_event;
         }))) {
@@ -1265,8 +1266,8 @@ auto move_compose_bga_event(const wormedit::ui::compose_input_action_t& input,
     const auto object = editor_selection_object_t{editor_selection_object_kind_t::bga_event,
                                                    input.object_id};
     if (!chart || !view || input.object_id.value == 0 ||
-        std::ranges::find(context.state.selected_objects, object) ==
-            context.state.selected_objects.end() || !std::isfinite(input.y_pixels))
+        std::ranges::find(context.state.selected_object_ids(), object) ==
+            context.state.selected_object_ids().end() || !std::isfinite(input.y_pixels))
         return "Select the current BGA event before moving it.";
     if (!context.is_timing_input_current(input))
         return stale_action_message("BGA event move");
@@ -1502,18 +1503,9 @@ auto set_compose_bga_lane_visibility_input(const wormedit::ui::compose_input_act
                                            std::string_view& accepted) -> compose_input_family_result_t {
     if (context.gesture_active)
         return compose_input_rejection("Finish or cancel the active gesture before changing BGA lane visibility.", result);
-    const auto lane = wormedit::editor_bga_lane_index(input.bga_lane_kind);
-    if (!lane || input.bga_lane_kind == wormedit::visual_event_kind_t::video)
-        return compose_input_rejection("Unsupported BGA lane kind.", result);
-    const auto bit = static_cast<std::uint8_t>(1U << *lane);
     const bool show = input.kind == WORM_UI_COMPOSE_INPUT_BGA_LANE_REVEAL;
-    if (show) {
-        context.state.bga_revealed_lane_mask |= bit;
-        context.state.bga_hidden_lane_mask &= static_cast<std::uint8_t>(~bit);
-        context.state.bga_lane_visible = true;
-    } else {
-        context.state.bga_hidden_lane_mask |= bit;
-    }
+    if (!wormedit::editor_bga_visibility_t::set_lane(context.state, input.bga_lane_kind, show))
+        return compose_input_rejection("Unsupported BGA lane kind.", result);
     result.accepted = true;
     accepted = show ? "BGA lane shown." : "BGA lane hidden.";
     return compose_input_family_result_t::continue_with_result();
@@ -1813,7 +1805,7 @@ auto lane_key_places_inside_warp(const wormedit::ui::compose_input_action_t& inp
         state.virtual_bms_cursor_row)
         return false;
     const auto selected = !context.environment.commands.project.compose_gesture.note_paint_mode_active &&
-        (!state.selected_notes.empty() || !state.selected_objects.empty());
+        (!state.selected_note_ids().empty() || !state.selected_object_ids().empty());
     const auto pending = state.hold() || !state.additional_keyboard_holds().empty();
     if (press ? selected : pending) return false;
     const auto& measures = context.environment.document.history.indices(context.input_chart->id)->measures;
@@ -2114,8 +2106,8 @@ auto select_lane_key_without_selection(const wormedit::ui::compose_input_action_
         context.environment.commands.project.compose_gesture.note_paint_mode_active)
         return false;
     const auto& state = context.state;
-    return state.selected_notes.empty() &&
-        std::ranges::none_of(state.selected_objects, [](const auto& object) {
+    return state.selected_note_ids().empty() &&
+        std::ranges::none_of(state.selected_object_ids(), [](const auto& object) {
             return object.kind == wormedit::editor_selection_object_kind_t::note ||
                    object.kind == wormedit::editor_selection_object_kind_t::bgm_event;
         });

@@ -86,11 +86,6 @@ struct lane_spec_t {
     std::string_view visible_channel;
 };
 
-[[maybe_unused]] auto make_bms_channel_map(std::string_view visible) -> bms_channel_map_t {
-    return bms_channel_map_t::from(visible);
-}
-
-
 auto lane_name(std::string_view stage_name, std::string_view role) -> std::string {
     std::string name(stage_name);
     name.push_back(' ');
@@ -407,12 +402,6 @@ auto make_bme_14k_profile_impl(scratch_placement_t left_scratch, scratch_placeme
     return make_profile(profile_id, foot_pedal ? "BME DP7 / 14K (foot pedal)" : "BME DP7 / 14K",
                         std::move(left), std::move(input), true, split_after);
 }
-
-[[maybe_unused]] auto make_generic_lane(std::uint64_t id, std::uint32_t column, stage_group_t stage)
-    -> lane_definition_t {
-    return lane_definition_t::from(id, column, stage);
-}
-
 
 } // namespace
 

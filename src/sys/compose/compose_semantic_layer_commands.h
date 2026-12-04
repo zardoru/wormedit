@@ -11,7 +11,7 @@ namespace wormedit::sys {
 inline auto selected_compose_bgm_events(const editor_interaction_state_t& state)
     -> std::vector<object_id_t> {
     std::vector<object_id_t> selected;
-    for (const auto& object : state.selected_objects)
+    for (const auto& object : state.selected_object_ids())
         if (object.kind == editor_selection_object_kind_t::bgm_event)
             selected.push_back(object.id);
     return selected;
@@ -25,7 +25,7 @@ inline auto select_compose_note_context(document_history_t& history,
         return {.diagnostics = {{.severity = diagnostic_severity_t::error,
             .code = diagnostic_code_t::invalid_id,
             .message = stale_action_message("Note context")}}};
-    if (std::ranges::find(state.selected_notes, note) != state.selected_notes.end())
+    if (std::ranges::find(state.selected_note_ids(), note) != state.selected_note_ids().end())
         return {.accepted = true};
     return dispatch_editor_action(history, state,
         select_editor_objects_action_t{{{editor_selection_object_kind_t::note, note}},
@@ -40,9 +40,9 @@ inline auto apply_compose_layer_assignment(document_history_t& history,
     const auto bgm_events = selected_compose_bgm_events(state);
     semantic_layer_edit_action_t edit = candidate_none
         ? semantic_layer_edit_action_t{clear_semantic_layer_membership_action_t{
-              state.chart, state.selected_notes, bgm_events}}
+              state.chart, state.selected_note_ids(), bgm_events}}
         : semantic_layer_edit_action_t{replace_notes_semantic_layer_action_t{
-              state.chart, candidate, state.selected_notes, false, bgm_events}};
+              state.chart, candidate, state.selected_note_ids(), false, bgm_events}};
     if (auto rejected = metadata_command_detail::stale_rejection(
             history, revision, "Semantic layer assignment"))
         return std::move(*rejected);
@@ -61,7 +61,7 @@ inline auto apply_compose_selected_sound_layer_assignment(document_history_t& hi
             history, revision, "Selected sound layer assignment"))
         return std::move(*rejected);
     return add_selected_sounds_to_semantic_layer(history,
-        {state.chart, target, state.selected_notes, selected_compose_bgm_events(state)});
+        {state.chart, target, state.selected_note_ids(), selected_compose_bgm_events(state)});
 }
 
 inline auto begin_compose_layer_paint(document_history_t& history,

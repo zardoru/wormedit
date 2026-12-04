@@ -10,7 +10,7 @@ inline auto can_copy_compose_selection(const wormedit::editor_interaction_state_
     const application_command_state_t& application) -> bool {
     const auto& timing = application.project.timing_recipe;
     return !interaction.is_pending() &&
-        (!interaction.selected_objects.empty() || !interaction.selected_notes.empty() ||
+        (!interaction.selected_object_ids().empty() || !interaction.selected_note_ids().empty() ||
          timing.kiai_selected_head != 0 || timing.recipe_selected != 0);
 }
 

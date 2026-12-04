@@ -203,7 +203,7 @@ TEST_CASE("Latched cursor range begins one snap wide follows navigation and comm
     const auto committed = dispatch_editor_action(history, state, toggle);
     expect_cursor_gesture(committed.accepted && !state.gesture<wormedit::pending_space_range_selection_t>());
     expect_cursor_gesture(state.retained_canvas_selection_range == canvas_row_span_t{480, 1200});
-    expect_cursor_gesture(state.selected_notes == std::vector<object_id_t>{object_id_t{501}, object_id_t{502}});
+    expect_cursor_gesture(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{501}, object_id_t{502}});
     expect_cursor_gesture(history.undo.empty());
 }
 
@@ -484,8 +484,8 @@ TEST_CASE("interaction recovery clears stale chart state and reconfigures snaps"
     state.active_lane = lane_id_t{99};
     state.supported_snap_denominators = {7, 8, 6, 8, 0};
     state.active_snap_denominator = 7;
-    state.selected_notes = {object_id_t{999}};
-    state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{999}}};
+    state.set_selected_notes({object_id_t{999}});
+    state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{999}}});
     state.retained_selection_range = position_span_t{{measure_id_t{99}, 0}, {measure_id_t{99}, 42}};
     state.retained_canvas_selection_range = canvas_row_span_t{0, 1'000'000'000};
     state.selected_canvas_measure = 1'000'000;
@@ -498,8 +498,8 @@ TEST_CASE("interaction recovery clears stale chart state and reconfigures snaps"
     expect_cursor_gesture(!recovered.state->virtual_bms_cursor_row);
     expect_cursor_gesture(recovered.state->cursor_subrow == 0.0);
     expect_cursor_gesture(!recovered.state->is_pending());
-    expect_cursor_gesture(recovered.state->selected_notes.empty());
-    expect_cursor_gesture(recovered.state->selected_objects.empty());
+    expect_cursor_gesture(recovered.state->selected_note_ids().empty());
+    expect_cursor_gesture(recovered.state->selected_object_ids().empty());
     expect_cursor_gesture(!recovered.state->retained_selection_range);
     expect_cursor_gesture(!recovered.state->retained_canvas_selection_range);
     expect_cursor_gesture(!recovered.state->selected_canvas_measure);
@@ -851,7 +851,7 @@ TEST_CASE("area selection in virtual BMS space excludes authored boundary events
                                               .pointer_captured = true,
                                               .operation = wormedit::proposal_operation_t::apply});
     REQUIRE(empty);
-    CHECK(state.selected_objects.empty());
+    CHECK(state.selected_object_ids().empty());
     CHECK_FALSE(state.retained_selection_range);
     CHECK((state.retained_canvas_selection_range == canvas_row_span_t{2'160, 2'400}));
 
@@ -868,7 +868,7 @@ TEST_CASE("area selection in virtual BMS space excludes authored boundary events
                                               .pointer_captured = true,
                                               .operation = wormedit::proposal_operation_t::apply});
     REQUIRE(crossing);
-    CHECK((state.selected_objects == std::vector<editor_selection_object_t>{
+    CHECK((state.selected_object_ids() == std::vector<editor_selection_object_t>{
                                          {editor_selection_object_kind_t::bgm_event,
                                           object_id_t{201}}}));
     CHECK((state.retained_canvas_selection_range == canvas_row_span_t{1'680, 2'160}));
@@ -900,7 +900,7 @@ TEST_CASE("Space selection crosses into virtual BMS measures without authoring t
     const auto committed = dispatch_editor_action(
         history, state, space_range_selection_action_t{});
     REQUIRE(committed);
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{201}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{201}});
     CHECK((state.retained_canvas_selection_range == canvas_row_span_t{1'680, 1'920}));
     CHECK_FALSE(state.retained_selection_range);
     CHECK(history.document.charts.front().measures.size() == 2);
@@ -918,7 +918,7 @@ TEST_CASE("Space selection crosses into virtual BMS measures without authoring t
     const auto empty = dispatch_editor_action(
         history, state, space_range_selection_action_t{});
     REQUIRE(empty);
-    CHECK(state.selected_notes.empty());
+    CHECK(state.selected_note_ids().empty());
     CHECK((state.retained_canvas_selection_range == canvas_row_span_t{958'080, 959'040}));
     CHECK_FALSE(state.retained_selection_range);
     CHECK(history.document.charts.front().measures.size() == 2);
@@ -1583,7 +1583,7 @@ TEST_CASE("area selection normalizes all drag directions and applies replace, ad
                                                  editor_area_selection_mode_t::replace, true});
         REQUIRE(begun);
         REQUIRE(static_cast<bool>(begun.view->gesture<wormedit::editor_area_selection_preview_t>()));
-        CHECK(state.selected_notes.empty());
+        CHECK(state.selected_note_ids().empty());
         const auto committed =
             dispatch_editor_action(history, state,
                                    update_editor_area_selection_action_t{
@@ -1621,13 +1621,13 @@ TEST_CASE("area selection normalizes all drag directions and applies replace, ad
     };
     const auto added = select_first(editor_area_selection_mode_t::add);
     REQUIRE(added);
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{102}, object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{102}, object_id_t{101}});
     const auto toggled = select_first(editor_area_selection_mode_t::toggle);
     REQUIRE(toggled);
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{102}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{102}});
     const auto replaced = select_first(editor_area_selection_mode_t::replace);
     REQUIRE(replaced);
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
     REQUIRE(dispatch_editor_action(
         history, state,
         begin_editor_area_selection_action_t{110.0, 70.0, 100.0, 200.0,
@@ -1639,7 +1639,7 @@ TEST_CASE("area selection normalizes all drag directions and applies replace, ad
                                               .pointer_captured = true,
                                               .operation = wormedit::proposal_operation_t::apply});
     REQUIRE(cleared);
-    CHECK(state.selected_notes.empty());
+    CHECK(state.selected_note_ids().empty());
 }
 
 namespace {
@@ -1676,9 +1676,9 @@ TEST_CASE("solo area selection filters candidates before replace add and toggle"
     const auto mode = GENERATE(editor_area_selection_mode_t::replace,
         editor_area_selection_mode_t::add, editor_area_selection_mode_t::toggle);
     // Add/toggle keep prior selection from another layer; solo constrains new hits.
-    state.selected_notes = {object_id_t{102}};
+    state.set_selected_notes({object_id_t{102}});
     if (mode == editor_area_selection_mode_t::toggle)
-        state.selected_notes.push_back(object_id_t{101});
+        state.add_selected_object({editor_selection_object_kind_t::note, object_id_t{101}});
     REQUIRE(dispatch_editor_action(history, state, begin_editor_area_selection_action_t{
         110.0, 40.0, 100.0, 200.0, mode, true}));
     const auto committed = dispatch_editor_action(history, state,
@@ -1690,7 +1690,7 @@ TEST_CASE("solo area selection filters candidates before replace add and toggle"
         : mode == editor_area_selection_mode_t::add
             ? std::vector<object_id_t>{object_id_t{102}, object_id_t{101}}
             : std::vector<object_id_t>{object_id_t{102}};
-    CHECK(state.selected_notes == expected);
+    CHECK(state.selected_note_ids() == expected);
 }
 
 TEST_CASE("solo hit testing excludes unlayered heads and other-layer hold heads tails and bodies",
@@ -1744,7 +1744,7 @@ TEST_CASE("solo Space range excludes its ending row and nonmatching notes",
     REQUIRE(dispatch_editor_action(history, state, space_range_selection_action_t{}));
     const auto expected = end == 240U ? std::vector<object_id_t>{}
         : std::vector<object_id_t>{object_id_t{101}};
-    CHECK(state.selected_notes == expected);
+    CHECK(state.selected_note_ids() == expected);
 }
 
 TEST_CASE("solo scoped selection and inversion operate on matching notes",
@@ -1752,9 +1752,9 @@ TEST_CASE("solo scoped selection and inversion operate on matching notes",
     auto history = document_history_t::from(solo_selection_song());
     auto state = solo_selection_state(history);
     REQUIRE(select_editor_scope(history, state, {}, false));
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
     REQUIRE(select_editor_scope(history, state, {}, true));
-    CHECK(state.selected_notes.empty());
+    CHECK(state.selected_note_ids().empty());
 }
 
 TEST_CASE("solo selection after cursor and disabling solo use their expected note sets",
@@ -1762,10 +1762,10 @@ TEST_CASE("solo selection after cursor and disabling solo use their expected not
     auto history = document_history_t::from(solo_selection_song());
     auto state = solo_selection_state(history);
     REQUIRE(select_editor_scope(history, state, {}, false, local_position_t{measure_id_t{1}, 480}));
-    CHECK(state.selected_notes.empty());
+    CHECK(state.selected_note_ids().empty());
     state.solo_semantic_layer.reset();
     REQUIRE(select_editor_scope(history, state, {}, false));
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}, object_id_t{102}, object_id_t{103}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}, object_id_t{102}, object_id_t{103}});
 }
 
 TEST_CASE("Space range selection excludes its ending row across measures and drag directions",
@@ -1813,7 +1813,7 @@ TEST_CASE("Space range selection excludes its ending row across measures and dra
           local_position_t{measure_id_t{1}, 480});
     CHECK(*armed.view->gesture<wormedit::space_range_selection_preview_t>()->notes ==
           std::vector<object_id_t>{});
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
     CHECK(history.document.revision == 1);
 
     const auto extended = dispatch_editor_action(
@@ -1825,7 +1825,7 @@ TEST_CASE("Space range selection excludes its ending row across measures and dra
     CHECK(extended.view->gesture<wormedit::space_range_selection_preview_t>()->last_row == 720);
     CHECK(*extended.view->gesture<wormedit::space_range_selection_preview_t>()->notes ==
           std::vector<object_id_t>{object_id_t{102}, object_id_t{105}});
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
 
     const auto committed = dispatch_editor_action(
         history, state, space_range_selection_action_t{editor_area_selection_mode_t::replace});
@@ -1860,7 +1860,7 @@ TEST_CASE("Space range selection excludes its ending row across measures and dra
     const auto reverse_committed = dispatch_editor_action(
         history, state, space_range_selection_action_t{editor_area_selection_mode_t::replace});
     REQUIRE(reverse_committed);
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{102}, object_id_t{103}, object_id_t{105}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{102}, object_id_t{103}, object_id_t{105}});
     CHECK(state.retained_selection_range ==
           position_span_t{{measure_id_t{2}, 0}, {measure_id_t{2}, 240}});
 }
@@ -2003,8 +2003,8 @@ TEST_CASE("area and Space selection address scoped BGM, timing, and BGA objects 
                                               .pointer_captured = true,
                                               .operation = wormedit::proposal_operation_t::apply});
     REQUIRE(area_commit);
-    CHECK(state.selected_notes.empty());
-    CHECK(state.selected_objects.size() == 11);
+    CHECK(state.selected_note_ids().empty());
+    CHECK(state.selected_object_ids().size() == 11);
     CHECK_FALSE(static_cast<bool>(area_commit.view->gesture<wormedit::editor_area_selection_preview_t>()));
 
     const editor_selection_scope_t bgm_only{.notes = false, .bgm = true};
@@ -2018,8 +2018,8 @@ TEST_CASE("area and Space selection address scoped BGM, timing, and BGA objects 
                                               .y_pixels = 49.0,
                                               .pointer_captured = true,
                                               .operation = wormedit::proposal_operation_t::apply}));
-    CHECK(state.selected_objects.size() == 10);
-    CHECK(std::ranges::none_of(state.selected_objects, [](const auto& object) {
+    CHECK(state.selected_object_ids().size() == 10);
+    CHECK(std::ranges::none_of(state.selected_object_ids(), [](const auto& object) {
         return object.kind == editor_selection_object_kind_t::bgm_event;
     }));
     REQUIRE(dispatch_editor_action(
@@ -2032,15 +2032,15 @@ TEST_CASE("area and Space selection address scoped BGM, timing, and BGA objects 
                                               .y_pixels = 49.0,
                                               .pointer_captured = true,
                                               .operation = wormedit::proposal_operation_t::apply}));
-    CHECK(state.selected_objects.size() == 11);
+    CHECK(state.selected_object_ids().size() == 11);
 
-    const auto before_cancel = state.selected_objects;
+    const auto before_cancel = state.selected_object_ids();
     REQUIRE(dispatch_editor_action(
         history, state,
         begin_editor_area_selection_action_t{120.0, 120.0, 100.0, 200.0,
                                              editor_area_selection_mode_t::toggle, true, scope}));
     REQUIRE(dispatch_editor_action(history, state, cancel_editor_area_selection_action_t{}));
-    CHECK(state.selected_objects == before_cancel);
+    CHECK(state.selected_object_ids() == before_cancel);
 
     REQUIRE(dispatch_editor_action(
         history, state,
@@ -2058,7 +2058,7 @@ TEST_CASE("area and Space selection address scoped BGM, timing, and BGA objects 
     const auto committed = dispatch_editor_action(
         history, state, space_range_selection_action_t{editor_area_selection_mode_t::replace});
     REQUIRE(committed);
-    CHECK(std::ranges::any_of(state.selected_objects, [](const auto& object) {
+    CHECK(std::ranges::any_of(state.selected_object_ids(), [](const auto& object) {
         return object.kind == editor_selection_object_kind_t::bgm_event &&
                object.id == object_id_t{201};
     }));
@@ -2091,17 +2091,17 @@ TEST_CASE("typed object selection validates BGM events and synchronizes note sel
               history.document.revision,
               chart_id_t{1},
               {editor_selection_object_kind_t::bgm_event, object_id_t{201}}});
-    CHECK(state.selected_objects ==
+    CHECK(state.selected_object_ids() ==
           std::vector<editor_selection_object_t>{
               {editor_selection_object_kind_t::bgm_event, object_id_t{201}}});
-    CHECK(state.selected_notes.empty());
+    CHECK(state.selected_note_ids().empty());
 
     const auto note_selected = dispatch_editor_action(
         history, state,
         select_editor_objects_action_t{{{editor_selection_object_kind_t::note, object_id_t{101}}}});
     REQUIRE(note_selected);
     CHECK_FALSE(note_selected.audition.has_value());
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
 
     const auto bgm_added =
         dispatch_editor_action(history, state,
@@ -2111,11 +2111,11 @@ TEST_CASE("typed object selection validates BGM events and synchronizes note sel
                                    true});
     REQUIRE(bgm_added);
     REQUIRE(bgm_added.audition.has_value());
-    CHECK(state.selected_objects ==
+    CHECK(state.selected_object_ids() ==
           std::vector<editor_selection_object_t>{
               {editor_selection_object_kind_t::note, object_id_t{101}},
               {editor_selection_object_kind_t::bgm_event, object_id_t{201}}});
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
 
     const auto bgm_toggled =
         dispatch_editor_action(history, state,
@@ -2125,9 +2125,9 @@ TEST_CASE("typed object selection validates BGM events and synchronizes note sel
                                    true});
     REQUIRE(bgm_toggled);
     CHECK_FALSE(bgm_toggled.audition.has_value());
-    CHECK(state.selected_objects == std::vector<editor_selection_object_t>{
+    CHECK(state.selected_object_ids() == std::vector<editor_selection_object_t>{
                                         {editor_selection_object_kind_t::note, object_id_t{101}}});
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
 
     const auto unknown = dispatch_editor_action(
         history, state,
@@ -2136,7 +2136,7 @@ TEST_CASE("typed object selection validates BGM events and synchronizes note sel
     CHECK_FALSE(unknown);
     CHECK_FALSE(unknown.audition.has_value());
     CHECK(has_code(unknown.diagnostics, diagnostic_code_t::invalid_id));
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
 
     const auto multiple_audition =
         dispatch_editor_action(history, state,
@@ -2148,7 +2148,7 @@ TEST_CASE("typed object selection validates BGM events and synchronizes note sel
     CHECK_FALSE(multiple_audition);
     CHECK_FALSE(multiple_audition.audition.has_value());
     CHECK(has_code(multiple_audition.diagnostics, diagnostic_code_t::invalid_id));
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
 }
 
 TEST_CASE("selection index handles a sparse 50k BGM track and rejects malformed row queries",
@@ -2204,7 +2204,7 @@ TEST_CASE("Space range selection supports add and toggle and cancels safely",
 
     REQUIRE(dispatch_editor_action(
         history, state, space_range_selection_action_t{editor_area_selection_mode_t::add}));
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
     const auto finer_snap = dispatch_editor_action(
         history, state, cycle_edit_snap_action_t{interaction_direction_t::forward});
     REQUIRE(finer_snap);
@@ -2228,7 +2228,7 @@ TEST_CASE("Space range selection supports add and toggle and cancels safely",
     const auto added = dispatch_editor_action(
         history, state, space_range_selection_action_t{editor_area_selection_mode_t::replace});
     REQUIRE(added);
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
 
     REQUIRE(dispatch_editor_action(
         history, state, space_range_selection_action_t{editor_area_selection_mode_t::toggle}));
@@ -2239,7 +2239,7 @@ TEST_CASE("Space range selection supports add and toggle and cancels safely",
     const auto toggled = dispatch_editor_action(
         history, state, space_range_selection_action_t{editor_area_selection_mode_t::replace});
     REQUIRE(toggled);
-    CHECK(state.selected_notes.empty());
+    CHECK(state.selected_note_ids().empty());
 
     REQUIRE(
         dispatch_editor_action(history, state, select_editor_notes_action_t{{object_id_t{101}}}));
@@ -2249,7 +2249,7 @@ TEST_CASE("Space range selection supports add and toggle and cancels safely",
         history, state, cancel_editor_gesture_action_t{editor_gesture_cancel_reason_t::focus_lost});
     REQUIRE(cancelled);
     CHECK_FALSE(static_cast<bool>(state.gesture<wormedit::pending_space_range_selection_t>()));
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
 
     REQUIRE(dispatch_editor_action(
         history, state, space_range_selection_action_t{editor_area_selection_mode_t::replace}));
@@ -2261,12 +2261,12 @@ TEST_CASE("Space range selection supports add and toggle and cancels safely",
     CHECK_FALSE(stale);
     CHECK(has_code(stale.diagnostics, diagnostic_code_t::invalid_hold));
     test::check_stale_action_message(stale.diagnostics, "Editor gesture");
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
     CHECK_FALSE(static_cast<bool>(state.gesture<wormedit::pending_space_range_selection_t>()));
     REQUIRE(dispatch_editor_action(
         history, state, cancel_editor_gesture_action_t{editor_gesture_cancel_reason_t::escape}));
     CHECK_FALSE(static_cast<bool>(state.gesture<wormedit::pending_space_range_selection_t>()));
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
 }
 
 namespace {
@@ -2304,7 +2304,7 @@ TEST_CASE("Space range selection uses span indexes for a sparse 50k-note chart",
     REQUIRE(static_cast<bool>(selected.view->gesture<wormedit::space_range_selection_preview_t>()));
     CHECK(*selected.view->gesture<wormedit::space_range_selection_preview_t>()->notes ==
           std::vector<object_id_t>{object_id_t{13'000}});
-    CHECK(state.selected_notes.empty());
+    CHECK(state.selected_note_ids().empty());
 }
 
 TEST_CASE("area selection maps through zoom and scroll and intersects cross-measure hold bodies",
@@ -2348,7 +2348,7 @@ TEST_CASE("area selection maps through zoom and scroll and intersects cross-meas
                                               .pointer_captured = true,
                                               .operation = wormedit::proposal_operation_t::apply});
     REQUIRE(selected_body);
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
     CHECK(history.document.revision == 1);
 
     const auto scrolled =
@@ -2367,7 +2367,7 @@ TEST_CASE("area selection maps through zoom and scroll and intersects cross-meas
                                               .pointer_captured = true,
                                               .operation = wormedit::proposal_operation_t::apply});
     REQUIRE(selected_tail);
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
 }
 
 TEST_CASE("area selection capture loss cancels and stale revisions preserve committed selection",
@@ -2390,7 +2390,7 @@ TEST_CASE("area selection capture loss cancels and stale revisions preserve comm
         begin_editor_area_selection_action_t{210.0, 95.0, 100.0, 200.0,
                                              editor_area_selection_mode_t::replace, false});
     CHECK_FALSE(failed_begin);
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
     CHECK_FALSE(static_cast<bool>(state.gesture<wormedit::pending_editor_area_selection_t>()));
 
     REQUIRE(dispatch_editor_action(
@@ -2401,7 +2401,7 @@ TEST_CASE("area selection capture loss cancels and stale revisions preserve comm
         history, state, update_editor_area_selection_action_t{290.0, 100.0, false});
     REQUIRE(capture_lost);
     CHECK_FALSE(static_cast<bool>(state.gesture<wormedit::pending_editor_area_selection_t>()));
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
 
     REQUIRE(dispatch_editor_action(
         history, state,
@@ -2415,7 +2415,7 @@ TEST_CASE("area selection capture loss cancels and stale revisions preserve comm
                                               .operation = wormedit::proposal_operation_t::apply});
     REQUIRE(capture_lost_on_release);
     CHECK_FALSE(static_cast<bool>(state.gesture<wormedit::pending_editor_area_selection_t>()));
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
 
     REQUIRE(dispatch_editor_action(
         history, state,
@@ -2433,10 +2433,10 @@ TEST_CASE("area selection capture loss cancels and stale revisions preserve comm
     CHECK_FALSE(stale);
     CHECK(has_code(stale.diagnostics, diagnostic_code_t::invalid_hold));
     test::check_stale_action_message(stale.diagnostics, "Editor gesture");
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
     CHECK_FALSE(static_cast<bool>(state.gesture<wormedit::pending_editor_area_selection_t>()));
     REQUIRE(dispatch_editor_action(history, state, cancel_editor_area_selection_action_t{}));
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
     CHECK_FALSE(static_cast<bool>(state.gesture<wormedit::pending_editor_area_selection_t>()));
 }
 
@@ -2469,7 +2469,7 @@ struct selection_history_fixture_t {
         CHECK(result.changed);
         CHECK(result.document_changed == document_changed);
     }
-    void check(std::vector<object_id_t> expected) const { CHECK(state.selected_notes == expected); }
+    void check(std::vector<object_id_t> expected) const { CHECK(state.selected_note_ids() == expected); }
     void check_saved(std::optional<std::uint64_t> saved) const {
         CHECK(history.document.revision == saved);
         CHECK(history.saved_revision == saved);
@@ -3301,12 +3301,12 @@ TEST_CASE("pointer zoom anchors chart rows and viewport scrolling clamps to cont
 TEST_CASE("Compose wheel direction and first-measure anchor follow field orientation",
           "[unit][core][interaction][viewport][first-measure]") {
     using wormedit::sys::compose_cursor_screen_anchor;
-    using wormedit::sys::compose_wheel_scroll_delta;
+    using wormedit::compose_wheel_scroll_delta;
     CHECK(compose_wheel_scroll_delta(48.0, false) == 48.0);
     CHECK(compose_wheel_scroll_delta(48.0, true) == -48.0);
     CHECK(compose_cursor_screen_anchor(400.0, false) == Catch::Approx(80.0));
     CHECK(compose_cursor_screen_anchor(400.0, true) == Catch::Approx(320.0));
-    using wormedit::sys::compose_visual_navigation_direction;
+    using wormedit::compose_visual_navigation_direction;
     CHECK(compose_visual_navigation_direction(false, true) == interaction_direction_t::backward);
     CHECK(compose_visual_navigation_direction(false, false) == interaction_direction_t::forward);
     CHECK(compose_visual_navigation_direction(true, true) == interaction_direction_t::forward);
@@ -4643,9 +4643,9 @@ TEST_CASE("Dragging notes carries bar lines only when the reference belongs to t
     expect_cursor_gesture(absolute_row(history, 101) == 480);
     expect_cursor_gesture(absolute_row(history, 103) == (reference_selected && propagate ? 1300 : 1060));
     expect_cursor_gesture(index.total_rows == (reference_selected && propagate ? 3120 : 2880));
-    expect_cursor_gesture((std::ranges::find(state.selected_objects,
+    expect_cursor_gesture((std::ranges::find(state.selected_object_ids(),
               editor_selection_object_t{editor_selection_object_kind_t::bar_line, object_id_t{2}}) !=
-          state.selected_objects.end()) == reference_selected);
+          state.selected_object_ids().end()) == reference_selected);
     expect_cursor_gesture(history.undo.size() == 1);
     expect_cursor_gesture(validate_document(history.document).empty());
 }
@@ -4749,9 +4749,9 @@ TEST_CASE("Select All After Cursor selects playable notes from the cursor row on
     const auto selected = select_editor_scope(history, state, {}, false, local_position_t{measure_id_t{1}, 480});
     REQUIRE(selected);
     CHECK(editor_quantize_selection(state).notes == std::vector{object_id_t{102}, object_id_t{103}});
-    CHECK(std::ranges::find(state.selected_objects,
+    CHECK(std::ranges::find(state.selected_object_ids(),
               editor_selection_object_t{editor_selection_object_kind_t::bar_line, object_id_t{2}}) !=
-          state.selected_objects.end());
+          state.selected_object_ids().end());
     CHECK_FALSE(select_editor_scope(history, state, {}, false, local_position_t{measure_id_t{9}, 0}));
 }
 
@@ -4767,7 +4767,7 @@ TEST_CASE("Select All Objects After Cursor also takes timing events from the cur
     auto state = make_state(history);
     REQUIRE(select_editor_scope(history, state, {true, true, true, true}, false,
                                 local_position_t{measure_id_t{1}, 480}));
-    const auto targets = editor_selection_targets(state);
+    const auto& targets = state.selected_object_ids();
     const auto has = [&](editor_selection_object_kind_t kind, std::uint64_t id) {
         return std::ranges::find(targets, editor_selection_object_t{kind, object_id_t{id}}) != targets.end();
     };
@@ -5102,7 +5102,7 @@ TEST_CASE("editor deletion removes a cursor note or selected notes atomically",
         dispatch_editor_action(history, state, select_editor_notes_action_t{{object_id_t{999}}});
     CHECK_FALSE(unknown);
     CHECK(has_code(unknown.diagnostics, diagnostic_code_t::invalid_id));
-    CHECK(state.selected_notes.empty());
+    CHECK(state.selected_note_ids().empty());
     CHECK(note_count(history) == 3);
 }
 
@@ -5164,7 +5164,7 @@ TEST_CASE("Delete merges selected bar lines with the other selected objects in o
     REQUIRE(merged.measures.front().notes.size() == 1);
     CHECK(merged.measures.front().notes.front().id == object_id_t{102});
     CHECK(merged.measures.front().notes.front().position.row == 1060);
-    CHECK(state.selected_objects.empty());
+    CHECK(state.selected_object_ids().empty());
     CHECK(history.undo.size() == 1);
     REQUIRE(undo_document_command(history));
     CHECK(history.document.charts.front().measures.size() == 2);
@@ -5183,9 +5183,8 @@ TEST_CASE("Selection refuses the first bar line and Delete rejects a stale one",
         history, state,
         select_editor_objects_action_t{{{editor_selection_object_kind_t::bar_line, object_id_t{1}}}}));
     // A selection made before an earlier merge can name what is now the first measure.
-    state.selected_objects = {{editor_selection_object_kind_t::bar_line, object_id_t{1}},
-                              {editor_selection_object_kind_t::note, object_id_t{101}}};
-    state.selected_notes = {object_id_t{101}};
+    state.set_selected_objects({{editor_selection_object_kind_t::bar_line, object_id_t{1}},
+                              {editor_selection_object_kind_t::note, object_id_t{101}}});
     const auto deleted = dispatch_editor_action(history, state, delete_editor_selection_action_t{});
     CHECK_FALSE(deleted.document_changed);
     CHECK_FALSE(deleted.diagnostics.empty());
@@ -5219,7 +5218,7 @@ TEST_CASE("Delete uses typed BGM selection instead of removing a cursor note",
     CHECK(bgm_delete.document_changed);
     CHECK(history.document.charts.front().measures.front().bgm_events.empty());
     CHECK(note_count(history) == 1);
-    CHECK(state.selected_objects.empty());
+    CHECK(state.selected_object_ids().empty());
     REQUIRE(undo_document_command(history));
 
     REQUIRE(dispatch_editor_action(
@@ -5281,7 +5280,7 @@ TEST_CASE("Delete routes a linked BMSON BGM marker through its sound channel",
         history, state, delete_editor_selection_action_t{});
     REQUIRE(deleted);
     CHECK(deleted.document_changed);
-    CHECK(state.selected_objects.empty());
+    CHECK(state.selected_object_ids().empty());
     CHECK(std::ranges::none_of(history.document.charts.front().measures,
                                [id = bgm.id](const auto& item) {
                                    return std::ranges::any_of(item.bgm_events,
@@ -5423,7 +5422,7 @@ TEST_CASE("lane assignment rejects selected and existing collisions atomically",
     CHECK_FALSE(selected_collision);
     CHECK(has_code(selected_collision.diagnostics, diagnostic_code_t::collision));
     CHECK(history.document.revision == revision);
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{101}, object_id_t{102}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}, object_id_t{102}});
 
     REQUIRE(
         dispatch_editor_action(history, state, select_editor_notes_action_t{{object_id_t{104}}}));
@@ -5608,7 +5607,7 @@ TEST_CASE("global marquee explicitly permits starting in the rail while default 
     CHECK_FALSE(strict);
     CHECK_FALSE(fixture.state.gesture<wormedit::pending_editor_area_selection_t>());
     commit_global_first_note(fixture, editor_area_selection_mode_t::replace);
-    CHECK(fixture.state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(fixture.state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
     CHECK(fixture.history.document.revision == 1);
     CHECK(fixture.history.undo.empty());
 }
@@ -5619,9 +5618,9 @@ TEST_CASE("global marquee adds and toggles notes without changing the document",
     REQUIRE(dispatch_editor_action(fixture.history, fixture.state,
                                     select_editor_notes_action_t{{object_id_t{102}}}));
     commit_global_first_note(fixture, editor_area_selection_mode_t::add);
-    CHECK(fixture.state.selected_notes == std::vector<object_id_t>{object_id_t{102}, object_id_t{101}});
+    CHECK(fixture.state.selected_note_ids() == std::vector<object_id_t>{object_id_t{102}, object_id_t{101}});
     commit_global_first_note(fixture, editor_area_selection_mode_t::toggle);
-    CHECK(fixture.state.selected_notes == std::vector<object_id_t>{object_id_t{102}});
+    CHECK(fixture.state.selected_note_ids() == std::vector<object_id_t>{object_id_t{102}});
     CHECK(fixture.history.document.revision == 1);
     CHECK(fixture.history.undo.empty());
 }
@@ -5635,7 +5634,7 @@ TEST_CASE("global marquee cancellation preserves the previous committed selectio
                                     outside_field_marquee(editor_area_selection_mode_t::replace, true)));
     REQUIRE(dispatch_editor_action(fixture.history, fixture.state,
                                     cancel_editor_area_selection_action_t{}));
-    CHECK(fixture.state.selected_notes == std::vector<object_id_t>{object_id_t{102}});
+    CHECK(fixture.state.selected_note_ids() == std::vector<object_id_t>{object_id_t{102}});
     CHECK_FALSE(fixture.state.gesture<wormedit::pending_editor_area_selection_t>());
     CHECK(fixture.history.undo.empty());
 }
@@ -5687,9 +5686,9 @@ TEST_CASE("global marquee selects only the intersected BGM lane using typed geom
                                               .y_pixels = 55.0,
                                               .pointer_captured = true,
                                               .operation = wormedit::proposal_operation_t::apply}));
-    CHECK((fixture.state.selected_objects == std::vector<editor_selection_object_t>{
+    CHECK((fixture.state.selected_object_ids() == std::vector<editor_selection_object_t>{
         {editor_selection_object_kind_t::bgm_event, object_id_t{201}}}));
-    CHECK(fixture.state.selected_notes.empty());
+    CHECK(fixture.state.selected_note_ids().empty());
     CHECK(fixture.history.undo.empty());
 }
 
@@ -5704,9 +5703,9 @@ TEST_CASE("global marquee in the timing rail excludes same-row BGM and playable 
                                               .y_pixels = 55.0,
                                               .pointer_captured = true,
                                               .operation = wormedit::proposal_operation_t::apply}));
-    CHECK((fixture.state.selected_objects == std::vector<editor_selection_object_t>{
+    CHECK((fixture.state.selected_object_ids() == std::vector<editor_selection_object_t>{
         {editor_selection_object_kind_t::bpm_event, object_id_t{203}}}));
-    CHECK(fixture.state.selected_notes.empty());
+    CHECK(fixture.state.selected_note_ids().empty());
     CHECK(fixture.history.document.revision == 1);
 }
 
@@ -5722,7 +5721,7 @@ TEST_CASE("stale global marquee geometry cannot alter the committed selection",
     const auto rejected = dispatch_editor_action(fixture.history, fixture.state, action);
     CHECK_FALSE(rejected);
     test::check_stale_action_message(rejected.diagnostics, "Projected selection geometry");
-    CHECK(fixture.state.selected_notes == std::vector<object_id_t>{object_id_t{102}});
+    CHECK(fixture.state.selected_note_ids() == std::vector<object_id_t>{object_id_t{102}});
     CHECK_FALSE(fixture.state.gesture<wormedit::pending_editor_area_selection_t>());
     CHECK(fixture.history.undo.empty());
 }
@@ -5752,7 +5751,7 @@ void check_global_projection_change_rejected(double editor_interaction_state_t::
                                               .y_pixels = 55.0,
                                               .pointer_captured = true,
                                               .operation = wormedit::proposal_operation_t::apply}));
-    CHECK(fixture.state.selected_notes == std::vector<object_id_t>{object_id_t{102}});
+    CHECK(fixture.state.selected_note_ids() == std::vector<object_id_t>{object_id_t{102}});
     CHECK(fixture.history.undo.empty());
 }
 } // namespace
@@ -5770,7 +5769,7 @@ TEST_CASE("global marquee keeps the captured source anchor when viewport scroll 
                                               .y_pixels = 31.0,
                                               .pointer_captured = true,
                                               .operation = wormedit::proposal_operation_t::apply}));
-    CHECK((fixture.state.selected_objects == std::vector<editor_selection_object_t>{
+    CHECK((fixture.state.selected_object_ids() == std::vector<editor_selection_object_t>{
         {editor_selection_object_kind_t::bgm_event, object_id_t{201}}}));
     CHECK(fixture.history.document.revision == 1);
     CHECK(fixture.history.undo.empty());
@@ -6313,7 +6312,7 @@ TEST_CASE("DP hit testing and area selection keep stage-local lanes together",
                                               .y_pixels = 50.0,
                                               .pointer_captured = true,
                                               .operation = wormedit::proposal_operation_t::apply}));
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{201}, object_id_t{202}});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{201}, object_id_t{202}});
 }
 
 namespace {
@@ -7212,9 +7211,9 @@ TEST_CASE("stale selected objects are pruned once per document revision and surv
     measure.notes.push_back({.id = object_id_t{6}, .position = {measure_id_t{1}, 480}, .lane = lane_id_t{1}});
     auto history = document_history_t::from(std::move(song));
     auto state = make_state(history);
-    state.selected_notes = {object_id_t{5}, object_id_t{6}};
-    state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{5}},
-                              {editor_selection_object_kind_t::note, object_id_t{6}}};
+    state.set_selected_notes({object_id_t{5}, object_id_t{6}});
+    state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{5}},
+                              {editor_selection_object_kind_t::note, object_id_t{6}}});
     state.retained_selection_range = position_span_t{{measure_id_t{1}, 0}, {measure_id_t{2}, 0}};
     CHECK_FALSE(prune_stale_selection(history.document.charts.front(), 1, state));
 
@@ -7223,15 +7222,15 @@ TEST_CASE("stale selected objects are pruned once per document revision and surv
     edited.measures.front().notes.pop_back();
     edited.measures.pop_back();
     CHECK(prune_stale_selection(edited, 2, state));
-    CHECK(state.selected_notes == std::vector<object_id_t>{object_id_t{5}});
-    REQUIRE(state.selected_objects.size() == 1);
-    CHECK(state.selected_objects.front().id == object_id_t{5});
+    CHECK(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{5}});
+    REQUIRE(state.selected_object_ids().size() == 1);
+    CHECK(state.selected_object_ids().front().id == object_id_t{5});
     CHECK_FALSE(state.retained_selection_range.has_value());
 
     // Same revision: nothing is rescanned, even if a stale id reappears.
-    state.selected_notes.push_back(object_id_t{99});
+    state.add_selected_object({editor_selection_object_kind_t::note, object_id_t{99}});
     CHECK_FALSE(prune_stale_selection(edited, 2, state));
-    CHECK(state.selected_notes.size() == 2);
+    CHECK(state.selected_note_ids().size() == 2);
 }
 
 TEST_CASE("setting the editing snap accepts only supported grids without touching the document",
@@ -7421,7 +7420,7 @@ TEST_CASE("Dragging a retained BMSON hold into BGM shifts its source head and ta
     feedback_check(event->end == local_position_t{measure_id_t{1}, 720});
     const auto& source = history.document.charts.front().sound_channels.front().events.front();
     feedback_check(!source.playable && source.position == event->position && source.end == event->end);
-    feedback_check(state.selected_objects == std::vector<editor_selection_object_t>{
+    feedback_check(state.selected_object_ids() == std::vector<editor_selection_object_t>{
         {editor_selection_object_kind_t::bgm_event, object_id_t{101}}});
     feedback_check(history.undo.size() == 1);
 }
@@ -7471,9 +7470,9 @@ TEST_CASE("shared lane action assigns mixed selections and audits successive BGM
                            .source_lane = object_id_t{201}}};
     auto history = document_history_t::from(song);
     auto state = make_state(history);
-    state.selected_notes = {object_id_t{101}};
-    state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{101}},
-                              {editor_selection_object_kind_t::bgm_event, object_id_t{202}}};
+    state.set_selected_notes({object_id_t{101}});
+    state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{101}},
+                              {editor_selection_object_kind_t::bgm_event, object_id_t{202}}});
     const auto successive = GENERATE(false, true);
     const auto result = dispatch_editor_action(
         history, state, assign_selected_objects_to_lane_action_t{lane_id_t{2}, successive});
@@ -7483,7 +7482,7 @@ TEST_CASE("shared lane action assigns mixed selections and audits successive BGM
     feedback_check(find_note(history, object_id_t{101})->lane == lane_id_t{successive ? 1U : 2U});
     feedback_check(state.active_lane == lane_id_t{2});
     feedback_check(result.audition.has_value() == successive);
-    feedback_check(state.selected_notes.size() == (successive ? 1 : 2));
+    feedback_check(state.selected_note_ids().size() == (successive ? 1 : 2));
     feedback_require(undo_document_command(history));
     feedback_check(history.document.charts.front().measures.front().bgm_events.front().id == object_id_t{202});
 }
@@ -7499,24 +7498,24 @@ TEST_CASE("shared lane action rejects mixed collisions without consuming selecti
                            .source_lane = object_id_t{201}}};
     auto history = document_history_t::from(song);
     auto state = make_state(history);
-    state.selected_notes = {object_id_t{101}};
-    state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{101}},
-                              {editor_selection_object_kind_t::bgm_event, object_id_t{202}}};
+    state.set_selected_notes({object_id_t{101}});
+    state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{101}},
+                              {editor_selection_object_kind_t::bgm_event, object_id_t{202}}});
     const auto result = dispatch_editor_action(
         history, state, assign_selected_objects_to_lane_action_t{lane_id_t{2}, false});
     feedback_check(!result.accepted);
     feedback_check(history.undo.empty());
     feedback_check(find_note(history, object_id_t{101})->lane == lane_id_t{1});
-    feedback_check(state.selected_objects.size() == 2);
-    feedback_check(state.selected_notes.size() == 1);
+    feedback_check(state.selected_object_ids().size() == 2);
+    feedback_check(state.selected_note_ids().size() == 1);
 }
 
 namespace {
 auto mixed_move_state(document_history_t& history) -> editor_interaction_state_t {
     auto state = make_state(history);
-    state.selected_notes = {object_id_t{101}};
-    state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{101}},
-                              {editor_selection_object_kind_t::bgm_event, object_id_t{301}}};
+    state.set_selected_notes({object_id_t{101}});
+    state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{101}},
+                              {editor_selection_object_kind_t::bgm_event, object_id_t{301}}});
     return state;
 }
 }
@@ -7544,7 +7543,7 @@ TEST_CASE("Mixed dragging from either kind translates heads and tails with one U
     feedback_check(bgm->position == local_position_t{measure_id_t{1}, 720});
     feedback_check(bgm->end == local_position_t{measure_id_t{2}, 0});
     feedback_check(bgm->source_lane == object_id_t{300});
-    feedback_check(state.selected_notes.size() == 1 && state.selected_objects.size() == 2);
+    feedback_check(state.selected_note_ids().size() == 1 && state.selected_object_ids().size() == 2);
     feedback_check(history.undo.size() == 1 && !state.gesture<pending_note_move_gesture_t>());
     feedback_require(undo_document_command(history));
     auto restored = history.document;
@@ -7565,7 +7564,7 @@ TEST_CASE("Mixed dragging rejects either part's collision atomically and clears 
     auto history = document_history_t::from(song);
     song.revision = history.document.revision;
     auto state = mixed_move_state(history);
-    const auto selected = state.selected_objects;
+    const auto selected = state.selected_object_ids();
     feedback_require(dispatch_editor_action(history, state, begin_note_move_gesture_action_t{object_id_t{101}}));
     feedback_require(dispatch_editor_action(history, state,
         update_note_move_gesture_action_t{{measure_id_t{1}, 240}}));
@@ -7575,7 +7574,7 @@ TEST_CASE("Mixed dragging rejects either part's collision atomically and clears 
         update_note_move_gesture_action_t{.reference_position = {measure_id_t{1}, 240},
                                           .operation = wormedit::proposal_operation_t::apply}));
     feedback_check(feedback_document_bytes(history.document) == feedback_document_bytes(song));
-    feedback_check(state.selected_objects == selected);
+    feedback_check(state.selected_object_ids() == selected);
     feedback_check(history.undo.empty() && !state.gesture<pending_note_move_gesture_t>());
 }
 
@@ -7611,7 +7610,7 @@ TEST_CASE("Mixed drag vacates selected BGM rows together and rejects translated 
         song.charts.front().measures.front().bgm_events.back().end = local_position_t{song.charts.front().measures.back().id, 900};
     auto history = document_history_t::from(song);
     auto state = mixed_move_state(history);
-    state.selected_objects.push_back({editor_selection_object_kind_t::bgm_event, object_id_t{302}});
+    state.add_selected_object({editor_selection_object_kind_t::bgm_event, object_id_t{302}});
     feedback_require(dispatch_editor_action(history, state, begin_note_move_gesture_action_t{object_id_t{101}}));
     const auto result = dispatch_editor_action(
         history, state,
@@ -7666,8 +7665,8 @@ TEST_CASE("Mixed BMSON drag preserves the retained stem point or rejects both pa
 namespace {
 auto single_bgm_state(document_history_t& history) -> editor_interaction_state_t {
     auto state = make_state(history);
-    state.selected_notes.clear();
-    state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{301}}};
+    state.clear_object_selection();
+    state.set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{301}}});
     return state;
 }
 void check_virtual_bgm_scene(const document_history_t& history, editor_interaction_view_model_t view) {
@@ -7904,18 +7903,18 @@ TEST_CASE("Core Delete converts stem taps and deletes ordinary mixed objects in 
     const auto invalid_member = GENERATE(false, true);
     stem_delete_fixture_t f;
     const auto original = feedback_document_bytes(f.history.document);
-    f.state.selected_notes = {f.stem, object_id_t{90000}};
-    f.state.selected_objects = {{editor_selection_object_kind_t::note, f.stem},
+    f.state.set_selected_notes({f.stem, object_id_t{90000}});
+    f.state.set_selected_objects({{editor_selection_object_kind_t::note, f.stem},
         {editor_selection_object_kind_t::note, object_id_t{90000}},
-        {editor_selection_object_kind_t::bgm_event, object_id_t{90001}}};
-    if (invalid_member) f.state.selected_objects.push_back({editor_selection_object_kind_t::bookmark, object_id_t{999999}});
-    const auto selection = f.state.selected_objects;
+        {editor_selection_object_kind_t::bgm_event, object_id_t{90001}}});
+    if (invalid_member) f.state.add_selected_object({editor_selection_object_kind_t::bookmark, object_id_t{999999}});
+    const auto selection = f.state.selected_object_ids();
     const auto result = dispatch_editor_action(f.history, f.state, delete_editor_selection_action_t{});
     feedback_check(result.accepted != invalid_member);
     feedback_check(f.history.undo.size() == (invalid_member ? 0 : 1));
     if (invalid_member) {
         feedback_check(feedback_document_bytes(f.history.document) == original);
-        feedback_check(f.state.selected_objects == selection);
+        feedback_check(f.state.selected_object_ids() == selection);
         return;
     }
     feedback_check(!find_note(f.history, f.stem) && !find_note(f.history, object_id_t{90000}));
@@ -7923,7 +7922,7 @@ TEST_CASE("Core Delete converts stem taps and deletes ordinary mixed objects in 
     feedback_require(moved);
     feedback_check(moved->sound_channel_event == f.source_event);
     feedback_check(!bgm_move_event(f.history, object_id_t{90001}));
-    feedback_check(f.state.selected_objects.empty() && f.state.selected_notes.empty());
+    feedback_check(f.state.selected_object_ids().empty() && f.state.selected_note_ids().empty());
     feedback_require(undo_document_command(f.history));
     feedback_check(feedback_document_bytes(f.history.document) == original);
 }
@@ -7935,9 +7934,8 @@ TEST_CASE("Cursor Delete on a stem point keeps its source and linked mixed rejec
     const auto original = feedback_document_bytes(f.history.document);
     if (mixed_linked) {
         const auto& linked = f.history.document.charts.front().measures[1].bgm_events.front();
-        f.state.selected_objects = {{editor_selection_object_kind_t::note, f.stem},
-            {editor_selection_object_kind_t::bgm_event, linked.id}};
-        f.state.selected_notes = {f.stem};
+        f.state.set_selected_objects({{editor_selection_object_kind_t::note, f.stem},
+            {editor_selection_object_kind_t::bgm_event, linked.id}});
     }
     const auto result = dispatch_editor_action(f.history, f.state, delete_editor_selection_action_t{});
     feedback_check(result.accepted != mixed_linked);
@@ -7970,9 +7968,9 @@ TEST_CASE("Mixed quantize retains playable and BGM stem source points with one U
             if (event.id == bgm_source) event.position = bgm.position;
         }
     const auto before = feedback_document_bytes(f.history.document);
-    f.state.selected_notes = {note.id};
-    f.state.selected_objects = {{editor_selection_object_kind_t::note, note.id},
-                               {editor_selection_object_kind_t::bgm_event, bgm_id}};
+    f.state.set_selected_notes({note.id});
+    f.state.set_selected_objects({{editor_selection_object_kind_t::note, note.id},
+                               {editor_selection_object_kind_t::bgm_event, bgm_id}});
     const auto result = apply_quantize_command(f.history, chart.id,
         {.divisions = 4, .selection = editor_quantize_selection(f.state)});
     feedback_require(result.command.applied);
@@ -8096,7 +8094,7 @@ TEST_CASE("Scratch presentation selected drag translates adjacent visual columns
     auto history = document_history_t::from(std::move(song));
     auto state = make_state(history);
     state.scratch_on_right = {false, std::nullopt};
-    state.selected_notes = {object_id_t{101}, object_id_t{102}};
+    state.set_selected_notes({object_id_t{101}, object_id_t{102}});
     REQUIRE(dispatch_editor_action(history, state, begin_note_move_gesture_action_t{object_id_t{101}}));
     check_scratch_move_preview(dispatch_editor_action(history, state,
         update_note_move_gesture_action_t{{measure_id_t{2}, 0}, lane_id_t{1}}));
@@ -8461,9 +8459,9 @@ TEST_CASE("virtual cursor delete permits either selection representation",
     auto state = make_state(history);
     state.virtual_bms_cursor_row = 1920;
     if (typed_selection)
-        state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{101}}};
+        state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{101}}});
     else
-        state.selected_notes = {object_id_t{101}};
+        state.set_selected_notes({object_id_t{101}});
     const auto result = dispatch_editor_action(history, state, delete_editor_selection_action_t{});
     feedback_require(result);
     feedback_check(result.document_changed);

@@ -6,9 +6,11 @@
 
 #include <wormedit/core/id.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 namespace wormedit {
 enum class bookmark_sort_t { custom, position, name };
@@ -84,6 +86,28 @@ enum class sound_kind_t : std::uint8_t {
 // default, so everything keeps its song time; propagation is an explicit choice (open question 19).
 enum class bar_line_time_t { keep_song_time, propagate };
 
+enum class interaction_direction_t {
+    backward,
+    forward,
+};
+
+// Horizontal BGM wheel input is unaffected by the vertical field direction.
+inline auto compose_wheel_scroll_delta(double delta_y, bool downscroll) -> double {
+    return downscroll ? -delta_y : delta_y;
+}
+
+inline auto compose_visual_navigation_direction(bool downscroll, bool visual_up)
+    -> interaction_direction_t {
+    return downscroll == visual_up ? interaction_direction_t::forward
+                                   : interaction_direction_t::backward;
+}
+
+// Convert top-down screen coordinates into source order.
+inline auto compose_source_y(double viewport_y, double viewport_height, bool downscroll)
+    -> double {
+    return downscroll ? viewport_height - viewport_y : viewport_y;
+}
+
 enum class editor_selection_object_kind_t {
     note,
     bgm_event,
@@ -104,8 +128,25 @@ enum class editor_selection_object_kind_t {
     bar_line,
 };
 
-// Four editor lanes: background (including video), layer, layer 2, poor.
-inline constexpr std::uint8_t editor_bga_lane_mask_all = 15;
+struct editor_bga_lane_descriptor_t {
+    visual_event_kind_t kind;
+    std::string_view label;
+    std::string_view visibility_help;
+};
+
+// This order determines the visibility-mask bits. Video shares the background lane.
+inline constexpr std::array editor_bga_lanes{
+    editor_bga_lane_descriptor_t{visual_event_kind_t::background, "BGA",
+        "Show or hide the background image/video lane"},
+    editor_bga_lane_descriptor_t{visual_event_kind_t::layer, "Layer",
+        "Show or hide the first overlay lane"},
+    editor_bga_lane_descriptor_t{visual_event_kind_t::layer2, "Layer 2",
+        "Show or hide the second overlay lane (BMS channel 0A)"},
+    editor_bga_lane_descriptor_t{visual_event_kind_t::poor, "Poor (miss)",
+        "Show or hide the miss/Poor image lane (used on misses during preview)"},
+};
+inline constexpr auto editor_bga_lane_mask_all =
+    static_cast<std::uint8_t>((1U << editor_bga_lanes.size()) - 1U);
 [[nodiscard]] auto editor_bga_lane_index(visual_event_kind_t kind)
     -> std::optional<std::size_t>;
 

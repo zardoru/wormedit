@@ -47,7 +47,7 @@ struct fixture_t {
                                              local_position_t{measure_id_t{3}, 0}, snaps, 4, 192.0);
         REQUIRE(setup);
         state = std::move(*setup.state);
-        state.selected_notes = {object_id_t{40}};
+        state.set_selected_notes({object_id_t{40}});
     }
 
     auto note() const -> const note_t& { return history.document.charts[0].measures[0].notes[0]; }
@@ -97,7 +97,7 @@ TEST_CASE("authored shift steps by the selection's own measure", "[sys][selectio
 
 TEST_CASE("transforms need a selection", "[sys][selection-transform]") {
     fixture_t fixture;
-    fixture.state.selected_notes.clear();
+    fixture.state.clear_object_selection();
     CHECK(apply_selection_transform(fixture.history, fixture.state, selection_transform_t::mirror) ==
           "Select notes before transforming them.");
 }

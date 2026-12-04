@@ -1,4 +1,4 @@
-#include <wormedit/core/command_journal.h>
+#include <wormedit/persistence/command_journal.h>
 #include <wormedit/formats/native_project.h>
 #include <wormedit/formats/native_project_delta.h>
 #include <wormedit/core/bms_program_edit.h>

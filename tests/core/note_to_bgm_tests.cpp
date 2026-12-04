@@ -866,29 +866,29 @@ TEST_CASE("Shift lane assignment moves mixed selected objects one at a time in d
     state.active_lane = lane_id_t{1};
     state.active_snap_denominator = 4;
     state.supported_snap_denominators = {4};
-    state.selected_notes = {object_id_t{1}, object_id_t{3}};
-    state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{50}},
+    state.set_selected_notes({object_id_t{1}, object_id_t{3}});
+    state.set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{50}},
                               {editor_selection_object_kind_t::bgm_event, object_id_t{51}},
                               {editor_selection_object_kind_t::bgm_event, object_id_t{52}},
                               {editor_selection_object_kind_t::note, object_id_t{1}},
-                              {editor_selection_object_kind_t::note, object_id_t{3}}};
+                              {editor_selection_object_kind_t::note, object_id_t{3}}});
     const auto move_next = [&] {
         return sys::move_selected_bgm_to_lane(history, state, lane_id_t{3}, std::nullopt, true);
     };
 
     auto moved = move_next();
     require_move(moved.command.applied);
-    check_move(state.selected_notes == std::vector<object_id_t>{object_id_t{3}});
-    check_move(std::ranges::none_of(state.selected_objects, [](const auto& object) {
+    check_move(state.selected_note_ids() == std::vector<object_id_t>{object_id_t{3}});
+    check_move(std::ranges::none_of(state.selected_object_ids(), [](const auto& object) {
         return object.id == object_id_t{1};
     }));
     require_move(move_next().command.applied);
-    check_move(std::ranges::none_of(state.selected_objects, [](const auto& object) {
+    check_move(std::ranges::none_of(state.selected_object_ids(), [](const auto& object) {
         return object.kind == editor_selection_object_kind_t::bgm_event &&
                object.id == object_id_t{50};
     }));
     require_move(move_next().command.applied);
-    check_move(state.selected_notes.empty());
+    check_move(state.selected_note_ids().empty());
     require_move(history.undo.size() == 3);
     require_move(undo_document_command(history));
     check_move(history.document.charts.front().measures[0].bgm_events.empty());
@@ -899,12 +899,12 @@ TEST_CASE("Shift lane assignment moves mixed selected objects one at a time in d
     auto collision_history = document_history_t::from(std::move(collision_song));
     editor_interaction_state_t collision_state;
     collision_state.chart = chart_id_t{1};
-    collision_state.selected_objects = {
-        {editor_selection_object_kind_t::bgm_event, object_id_t{60}}};
+    collision_state.set_selected_objects({
+        {editor_selection_object_kind_t::bgm_event, object_id_t{60}}});
     const auto rejected = sys::move_selected_bgm_to_lane(
         collision_history, collision_state, lane_id_t{1}, std::nullopt, true);
     check_move(!rejected.command.applied);
-    check_move(collision_state.selected_objects.size() == 1);
+    check_move(collision_state.selected_object_ids().size() == 1);
     check_move(collision_history.undo.empty());
 }
 
@@ -922,20 +922,20 @@ TEST_CASE("three selected BGM markers move on successive presses with one undo e
     state.active_lane = lane_id_t{1};
     state.active_snap_denominator = 4;
     state.supported_snap_denominators = {4};
-    state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{70}},
+    state.set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{70}},
                               {editor_selection_object_kind_t::bgm_event, object_id_t{71}},
-                              {editor_selection_object_kind_t::bgm_event, object_id_t{72}}};
+                              {editor_selection_object_kind_t::bgm_event, object_id_t{72}}});
     const std::array expected_ids{object_id_t{70}, object_id_t{71}, object_id_t{72}};
     for (std::size_t index = 0; index < expected_ids.size(); ++index) {
         const auto moved = sys::move_selected_bgm_to_lane(
             history, state, lane_id_t{2}, std::nullopt, true);
         require_move(moved.command.applied);
-        check_move(std::ranges::none_of(state.selected_objects, [&](const auto& object) {
+        check_move(std::ranges::none_of(state.selected_object_ids(), [&](const auto& object) {
             return object.id == expected_ids[index];
         }));
         check_move(history.undo.size() == index + 1);
     }
-    check_move(state.selected_objects.empty());
+    check_move(state.selected_object_ids().empty());
     require_move(history.undo.size() == 3);
     require_move(undo_document_command(history));
     check_move(history.document.charts.front().measures[0].bgm_events.size() == 1);
@@ -956,9 +956,9 @@ TEST_CASE("plain lane assignment moves a mixed selection in one undo and rejects
     state.active_lane = lane_id_t{1};
     state.active_snap_denominator = 4;
     state.supported_snap_denominators = {4};
-    state.selected_notes = {object_id_t{1}};
-    state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{1}},
-                              {editor_selection_object_kind_t::bgm_event, object_id_t{80}}};
+    state.set_selected_notes({object_id_t{1}});
+    state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{1}},
+                              {editor_selection_object_kind_t::bgm_event, object_id_t{80}}});
     const std::array notes{object_id_t{1}};
     const std::array events{object_id_t{80}};
     const auto moved = move_selected_objects_to_lane(
@@ -976,8 +976,8 @@ TEST_CASE("plain lane assignment moves a mixed selection in one undo and rejects
         {.id = object_id_t{81}, .position = {measure_id_t{1}, 240}, .source_lane = object_id_t{9}}};
     auto blocked = document_history_t::from(colliding_song);
     const auto before = blocked.document;
-    state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{1}},
-                              {editor_selection_object_kind_t::bgm_event, object_id_t{81}}};
+    state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{1}},
+                              {editor_selection_object_kind_t::bgm_event, object_id_t{81}}});
     const std::array collision_events{object_id_t{81}};
     const auto rejected = move_selected_objects_to_lane(
         blocked, state, notes, collision_events, lane_id_t{3});
@@ -1026,24 +1026,24 @@ TEST_CASE("Core Move to BGM owns mixed selection and successive document order",
     const auto before = write_native_project(history.document).value;
     editor_interaction_state_t state;
     state.chart = chart_id_t{1};
-    state.selected_notes = {object_id_t{3}, object_id_t{2}, object_id_t{1}};
-    state.selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{50}},
+    state.set_selected_notes({object_id_t{3}, object_id_t{2}, object_id_t{1}});
+    state.set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{50}},
         {editor_selection_object_kind_t::note, object_id_t{3}},
         {editor_selection_object_kind_t::note, object_id_t{2}},
-        {editor_selection_object_kind_t::note, object_id_t{1}}};
+        {editor_selection_object_kind_t::note, object_id_t{1}}});
     const auto result = move_editor_selection_to_bgm(history,
                                                      state, std::nullopt, successive);
     require_move(result.payload.handled && result.command.applied);
     check_move(history.undo.size() == 1);
-    check_move(state.selected_objects.front() == editor_selection_object_t{editor_selection_object_kind_t::bgm_event, object_id_t{50}});
+    check_move(state.selected_object_ids().front() == editor_selection_object_t{editor_selection_object_kind_t::bgm_event, object_id_t{50}});
     check_move(history.document.charts.front().measures.front().bgm_events.front().id == object_id_t{50});
     check_move(history.document.charts.front().measures.front().bgm_events.front().position.row == 0);
     if (successive) {
-        check_move(state.selected_notes == std::vector{object_id_t{3}, object_id_t{2}});
-        check_move(state.selected_objects.size() == 3);
+        check_move(state.selected_note_ids() == std::vector{object_id_t{3}, object_id_t{2}});
+        check_move(state.selected_object_ids().size() == 3);
         check_move(history.document.charts.front().measures.front().notes.front().id == object_id_t{2});
     } else {
-        check_move(state.selected_notes.empty() && state.selected_objects.size() == 4);
+        check_move(state.selected_note_ids().empty() && state.selected_object_ids().size() == 4);
         check_move(history.document.charts.front().measures.front().notes.empty());
         check_move(history.document.charts.front().measures.back().notes.empty());
     }
@@ -1058,13 +1058,14 @@ TEST_CASE("Core Move to BGM rejects missing notes and active gestures atomically
     const auto before = write_native_project(history.document).value;
     editor_interaction_state_t state;
     state.chart = chart_id_t{1};
-    state.selected_notes = {object_id_t{1}, object_id_t{2}};
-    if (rejected_kind == 0) state.selected_notes.push_back(object_id_t{999});
+    state.set_selected_notes({object_id_t{1}, object_id_t{2}});
+    if (rejected_kind == 0) state.add_selected_object(
+        {editor_selection_object_kind_t::note, object_id_t{999}});
     if (rejected_kind == 2) state.active_gesture.emplace(std::in_place_type<proposal_t<pending_note_move_gesture_t, document_stamp_t>>);
-    const auto selection = state.selected_notes;
+    const auto selection = state.selected_note_ids();
     const auto result = move_editor_selection_to_bgm(history, state, std::nullopt, true);
     require_move(result.payload.handled && !result.command.applied && !result.command.diagnostics.empty());
-    check_move(history.undo.empty() && state.selected_notes == selection);
+    check_move(history.undo.empty() && state.selected_note_ids() == selection);
     check_move(write_native_project(history.document).value == before);
 }
 

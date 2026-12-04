@@ -940,6 +940,9 @@ auto bms_program_projection_t::build(const bms_prepared_program_t& prepared,
     const bms_program_evaluation_t& evaluation, std::optional<branch_id_t> authoring_chart,
     bms_program_projection_limits_t limits)
     -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t> {
+    if (prepared.settings.maximum_projection_resolution)
+        limits.maximum_resolution = std::min(limits.maximum_resolution,
+            *prepared.settings.maximum_projection_resolution);
     projection_builder_t builder{.prepared = prepared, .limits = limits};
     if (!builder.prepare()) return {std::nullopt, std::move(builder.diagnostics)};
     if (authoring_chart) {

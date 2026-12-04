@@ -56,9 +56,8 @@ auto state_selecting(document_history_t& history, std::vector<object_id_t> event
     for (const auto& diagnostic : setup.diagnostics) UNSCOPED_INFO(diagnostic.message);
     REQUIRE(setup);
     auto state = std::move(*setup.state);
-    state.selected_notes.clear();
-    state.selected_objects.clear();
-    for (const auto id : events) state.selected_objects.push_back({editor_selection_object_kind_t::bgm_event, id});
+    state.clear_object_selection();
+    for (const auto id : events) state.add_selected_object({editor_selection_object_kind_t::bgm_event, id});
     return state;
 }
 

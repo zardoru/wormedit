@@ -79,8 +79,7 @@ finish_editor_edit(document_history_t& history, editor_interaction_state_t& stat
         interaction_detail::set_selected_notes(state, std::move(*notes));
     else if (std::holds_alternative<clear_editor_selection_t>(effect.selection)) {
         // Deletion retains the selected canvas measure and selection storage capacity.
-        state.selected_notes.clear();
-        state.selected_objects.clear();
+        state.clear_object_selection();
     }
     select(state);
     effect.apply_capture(state, history.document.revision, changed);

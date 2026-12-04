@@ -241,8 +241,7 @@ void add_bgm_column(walkthrough_t& flow) {
 
 void move_note_and_paste_imported_sound(walkthrough_t& flow, resource_id_t sound) {
     const auto note = flow.chart().measures.front().notes.front().id;
-    flow.interaction->selected_notes = {note};
-    flow.interaction->selected_objects.clear();
+    flow.interaction->set_selected_notes({note});
     flow.project();
     check_step(flow.harness.view().compose.move_to_bgm_available);
     require_step(move_editor_selection_to_bgm(flow.history, *flow.interaction).command.applied);

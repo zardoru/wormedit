@@ -912,7 +912,7 @@ inline auto dispatch_note_paint_gesture(const wormedit::ui::compose_input_action
                 .position = pending.last_position,
                 .source_geometry = compose_stem_geometry(history, state, cache, pending.sound),
                 .canvas_row = pending.last_canvas_row});
-        advance_sound_after_paint_commit(result, sound, !state.selected_notes.empty());
+        advance_sound_after_paint_commit(result, sound, !state.selected_note_ids().empty());
         accepted = "Note-paint stroke released at its last editable cell.";
         return compose_input_family_result_t::continue_with_result();
     }
@@ -949,7 +949,7 @@ inline auto dispatch_note_paint_gesture(const wormedit::ui::compose_input_action
                 .pointer_captured = captured,
                 .source_geometry = compose_stem_geometry(history, state, cache, stroke_sound),
                 .canvas_row = target->canvas_row});
-        advance_sound_after_paint_commit(result, stroke_sound, !state.selected_notes.empty());
+        advance_sound_after_paint_commit(result, stroke_sound, !state.selected_note_ids().empty());
         accepted = result.document_changed ? "Note-paint stroke committed."
                                            : "Note-paint stroke released.";
     }
@@ -1124,9 +1124,9 @@ auto dispatch_bar_line_move_gesture(const wormedit::ui::compose_input_action_t& 
     }
     if (input.kind == WORM_UI_COMPOSE_INPUT_BAR_LINE_MOVE_BEGIN) {
         const auto reference = measure_id_t{input.object_id.value};
-        if (!reference || std::ranges::find(state.selected_objects,
+        if (!reference || std::ranges::find(state.selected_object_ids(),
                 editor_selection_object_t{editor_selection_object_kind_t::bar_line,
-                                          object_id_t{reference.value}}) == state.selected_objects.end())
+                                          object_id_t{reference.value}}) == state.selected_object_ids().end())
             return compose_input_family_result_t::from(
                 "Begin a bar-line move by dragging a selected measure-lane handle.");
         result = dispatch_editor_action(

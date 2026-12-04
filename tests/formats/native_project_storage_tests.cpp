@@ -1,5 +1,5 @@
 #include <wormedit/formats/native_project_storage.h>
-#include <wormedit/core/command_journal.h>
+#include <wormedit/persistence/command_journal.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>

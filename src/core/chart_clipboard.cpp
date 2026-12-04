@@ -41,10 +41,8 @@ auto note_lane(const chart_document_t& chart, const measure_index_t& index,
 
 auto selected_objects(const editor_interaction_state_t& state)
     -> std::set<editor_selection_object_t> {
-    std::set<editor_selection_object_t> selected(state.selected_objects.begin(),
-                                               state.selected_objects.end());
-    for (const auto id : state.selected_notes)
-        selected.insert({editor_selection_object_kind_t::note, id});
+    std::set<editor_selection_object_t> selected(state.selected_object_ids().begin(),
+                                               state.selected_object_ids().end());
     return selected;
 }
 
@@ -260,7 +258,7 @@ auto stage_selection_spans(document_history_t& staged, editor_interaction_state_
             apply_marker_edit(staged, edit_kiai_span_action_t{.chart = state.chart,
                                                               .edit = {.head = options.kiai_head}});
         if (!edited) return edited.diagnostics;
-        std::erase_if(state.selected_objects, [&](const auto& object) {
+        state.erase_selected_objects_if([&](const auto& object) {
             return std::ranges::find(boundaries, object) != boundaries.end();
         });
     }
@@ -277,14 +275,14 @@ auto stage_selection_timing(document_history_t& staged, editor_interaction_state
                             bool timing_locked) -> diagnostic_list_t {
     std::vector<timing_lane_event_ref_t> timing;
     std::vector<editor_selection_object_t> other;
-    for (const auto& object : state.selected_objects) {
+    for (const auto& object : state.selected_object_ids()) {
         if (const auto lane = selection_timing_lane(object.kind)) timing.push_back({*lane, object.id});
         else other.push_back(object);
     }
     if (timing.empty()) return {};
     const auto deleted = delete_timing_lane_event_group(staged, state.chart, timing, timing_locked);
     if (!deleted) return deleted.diagnostics;
-    state.selected_objects = std::move(other);
+    state.selection.set_objects(std::move(other));
     return {};
 }
 } // namespace
@@ -298,8 +296,8 @@ static auto delete_selection_all_impl(document_history_t& history,
     if (!boundaries) return selection_error("The selected Kiai area no longer exists.");
     auto proposed_state = state;
     const auto selected = selected_objects(state);
-    proposed_state.selected_objects.assign(selected.begin(), selected.end());
-    proposed_state.selected_notes.clear();
+    proposed_state.selection.set_objects(
+        std::vector<editor_selection_object_t>{selected.begin(), selected.end()});
     const bool explicit_selection = !selected.empty() || options.kiai_head || options.recipe;
     auto staged = document_history_t::from(history.document, 1);
     auto diagnostics = stage_selection_spans(staged, proposed_state, options, *boundaries);
@@ -307,7 +305,7 @@ static auto delete_selection_all_impl(document_history_t& history,
     diagnostics = stage_selection_timing(staged, proposed_state, options.timing_locked);
     if (!diagnostics.empty()) return {.diagnostics = std::move(diagnostics)};
     auto has_document_changes = !staged.undo.empty();
-    if (!explicit_selection || !proposed_state.selected_objects.empty()) {
+    if (!explicit_selection || !proposed_state.selected_object_ids().empty()) {
         auto deleted = stage_editor_selection_delete(staged, proposed_state);
         if (!deleted.value || !deleted.ok())
             return {.diagnostics = std::move(deleted.diagnostics)};
@@ -324,8 +322,7 @@ static auto delete_selection_all_impl(document_history_t& history,
                                .retain_commit_diagnostics = true,
                                .view_policy = editor_edit_view_policy_t::omit},
                               [&](editor_interaction_state_t& published) {
-                                  proposed_state.selected_notes.clear();
-                                  proposed_state.selected_objects.clear();
+                                  proposed_state.clear_object_selection();
                                   published = std::move(proposed_state);
                               });
 }

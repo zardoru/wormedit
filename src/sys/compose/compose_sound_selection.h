@@ -26,8 +26,8 @@ inline auto compose_sound_selection_keys(const wormedit::song_document_t& song,
         add(sound_selection_object_key(song, chart, *application.project.sound_selection.sound_selection_hover));
         return keys;
     }
-    std::vector<object_id_t> sources = state.selected_notes;
-    for (const auto& object : state.selected_objects)
+    std::vector<object_id_t> sources = state.selected_note_ids();
+    for (const auto& object : state.selected_object_ids())
         if (object.kind == editor_selection_object_kind_t::note ||
             object.kind == editor_selection_object_kind_t::bgm_event)
             sources.push_back(object.id);

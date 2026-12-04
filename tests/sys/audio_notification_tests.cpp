@@ -288,7 +288,7 @@ void populate_mixed_stem_filter_fixture(mixed_stem_filter_fixture_t& fixture) {
     fixture.workspace.active_tab = workspace_tab_t::compose;
     fixture.workspace.selected_chart = chart_id_t{701};
     fixture.interaction.chart = chart_id_t{701};
-    fixture.interaction.selected_objects = {{editor_selection_object_kind_t::bgm_event, selected}};
+    fixture.interaction.set_selected_objects({{editor_selection_object_kind_t::bgm_event, selected}});
     const auto base = std::filesystem::path{WORMEDIT_FIXTURE_DIR} / "audio";
     (void)sys::register_audition_sources(fixture.document, base, 1, fixture.sources);
 }
@@ -731,8 +731,8 @@ void prepare_t459_packed_runtime_fixture(t459_packed_runtime_fixture_t& fixture)
     fixture.interaction.viewport_scroll_pixels = 0;
     fixture.interaction.viewport_height_pixels = 64;
     fixture.interaction.pixels_per_standard_measure = 960;
-    fixture.interaction.selected_objects = {
-        {editor_selection_object_kind_t::bgm_event, object_id_t{1200}}};
+    fixture.interaction.set_selected_objects({
+        {editor_selection_object_kind_t::bgm_event, object_id_t{1200}}});
     const auto timing = timing_index_t::from(stored_chart);
     check_audio_worker(timing.value.has_value());
     if (timing.value) {

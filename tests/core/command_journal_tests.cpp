@@ -1,6 +1,6 @@
-#include <wormedit/core/command_journal.h>
+#include <wormedit/persistence/command_journal.h>
 #include <wormedit/core/command.h>
-#include <wormedit/core/autosave_loop.h>
+#include <wormedit/persistence/autosave_loop.h>
 #include <wormedit/formats/native_project.h>
 #include <wormedit/formats/osu_mania.h>
 #include "../support/temporary_directory.h"

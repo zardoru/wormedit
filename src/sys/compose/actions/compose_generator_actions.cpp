@@ -27,8 +27,8 @@ auto request_generator(compose_action_context_t& context, WormUiComposeActionKin
     auto& history = context.environment.document.history;
     if (!context.environment.resources) return compose_action_outcome_t::blocked("Generator worker is unavailable.");
     if (!state.runtime) state.runtime = std::make_shared<generator_runtime_t>(context.environment.resources->jobs.scheduler);
-    auto selection = context.state.selected_objects;
-    for (const auto id : context.state.selected_notes) {
+    auto selection = context.state.selected_object_ids();
+    for (const auto id : context.state.selected_note_ids()) {
         const editor_selection_object_t item{editor_selection_object_kind_t::note, id};
         if (std::ranges::find(selection, item) == selection.end()) selection.push_back(item);
     }

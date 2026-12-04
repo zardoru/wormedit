@@ -476,13 +476,13 @@ TEST_CASE("preview session mixes generated metronome sources on the chart timeli
         .source = {"internal:metronome:measure", "chart-session-v1"},
         .interleaved_stereo = std::move(click),
     });
-    REQUIRE(generated);
+    require_session_condition(generated.has_value());
 
     decoded_block_cache_t cache;
     transport_t transport{cache, 2};
     preview_transport_bridge_t bridge{transport};
     preview_session_t session{sources, transport, bridge};
-    CHECK(session.metronome_volume() == 100);
+    check_session_condition(session.metronome_volume() == 100);
     preview_schedule_t schedule{.sample_rate = output_sample_rate};
     schedule.metronome = {{.sample_frame = 32,
                            .measure = measure_id_t{1},
@@ -495,20 +495,20 @@ TEST_CASE("preview session mixes generated metronome sources on the chart timeli
 
     const auto started =
         start_primed(session, schedule, {}, std::span{&metronome, 1}, 0, {.lookahead_frames = 96});
-    REQUIRE(started);
-    REQUIRE(started.value().detail.materialize.has_value());
-    CHECK(started.value().detail.materialize->scheduled_events == 1);
-    CHECK(session.set_metronome_volume(50));
-    CHECK(session.metronome_volume() == 50);
-    CHECK_FALSE(session.set_metronome_volume(101));
-    CHECK(session.metronome_volume() == 50);
+    require_session_condition(started.has_value());
+    require_session_condition(started.value().detail.materialize.has_value());
+    check_session_condition(started.value().detail.materialize->scheduled_events == 1);
+    check_session_condition(session.set_metronome_volume(50));
+    check_session_condition(session.metronome_volume() == 50);
+    check_session_condition(!session.set_metronome_volume(101));
+    check_session_condition(session.metronome_volume() == 50);
 
     std::vector<float> output(96 * output_channel_count);
     const auto rendered = session.render_frames(output);
-    CHECK(rendered.status.is_in_phase(session_render_phase_t::complete));
-    CHECK(std::ranges::all_of(output.begin(), output.begin() + 32 * output_channel_count,
+    check_session_condition(rendered.status.is_in_phase(session_render_phase_t::complete));
+    check_session_condition(std::ranges::all_of(output.begin(), output.begin() + 32 * output_channel_count,
                               [](float sample) { return sample == 0.0F; }));
-    CHECK(std::ranges::all_of(output.begin() + 32 * output_channel_count, output.end(),
+    check_session_condition(std::ranges::all_of(output.begin() + 32 * output_channel_count, output.end(),
                               [](float sample) { return sample == 0.125F; }));
 }
 

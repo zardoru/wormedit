@@ -121,6 +121,7 @@ class preview_transport_bridge_t {
                            std::uint64_t current_frame);
     [[nodiscard]] auto begin_session(std::uint64_t seek_frame) -> preview_bridge_start_outcome_t;
 
+    void advance_music_segment(std::uint64_t frames);
     void load_music_segment(std::size_t index, std::uint64_t seek_frame);
     std::size_t music_segment_index_{};
     void advance_voice_ids(std::size_t source_count);

@@ -23,6 +23,11 @@
 
 namespace {
 
+void expect_pitch(bool value, std::source_location where = std::source_location::current()) {
+    INFO("assertion at source line " << where.line());
+    REQUIRE(value);
+}
+
 struct preview_audio_subsystem_t {
     ~preview_audio_subsystem_t() {
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
@@ -188,23 +193,23 @@ TEST_CASE("count-in setting recompiles preview pulses without resetting paused m
             .bpms = {{.id = {2}, .position = {{1}, 0}, .beats_per_minute = {120, 1}}}}}};
     wormedit::sys::project_audio_sources_t project_sources;
     sys::runtime::chart_preview_t preview;
-    REQUIRE_FALSE(preview.compile_if_needed(document.charts.front(), document, retained_sources_for(document, project_sources)));
-    CHECK(preview.compiled.is_bound_to(wormedit::sys::runtime::chart_preview_t::source_key_t{{1}, 2, std::nullopt, preview.count_in_measures(), false}));
+    expect_pitch(!preview.compile_if_needed(document.charts.front(), document, retained_sources_for(document, project_sources)));
+    expect_pitch(preview.compiled.is_bound_to(wormedit::sys::runtime::chart_preview_t::source_key_t{{1}, 2, std::nullopt, preview.count_in_measures(), false}));
     preview.pause_at(3000);
     sys::metronome_t metronome;
     project_sources.metronome = &metronome;
     preview.metronome = &metronome;
-    REQUIRE(metronome.set_count_in(2));
-    CHECK_FALSE(metronome.set_count_in(5));
-    CHECK_FALSE(preview.compiled.is_bound_to(wormedit::sys::runtime::chart_preview_t::source_key_t{{1}, 2, std::nullopt, preview.count_in_measures(), false}));
-    REQUIRE_FALSE(preview.compile_if_needed(document.charts.front(), document, retained_sources_for(document, project_sources)));
-    CHECK(preview.compiled.is_bound_to(wormedit::sys::runtime::chart_preview_t::source_key_t{{1}, 2, std::nullopt, preview.count_in_measures(), false}));
-    CHECK(preview.resume_frame == 3000);
-    CHECK(preview.paused);
-    REQUIRE(preview.compiled.value().schedule);
-    CHECK(std::ranges::count_if(preview.compiled.value().schedule->metronome,
+    expect_pitch(metronome.set_count_in(2));
+    expect_pitch(!metronome.set_count_in(5));
+    expect_pitch(!preview.compiled.is_bound_to(wormedit::sys::runtime::chart_preview_t::source_key_t{{1}, 2, std::nullopt, preview.count_in_measures(), false}));
+    expect_pitch(!preview.compile_if_needed(document.charts.front(), document, retained_sources_for(document, project_sources)));
+    expect_pitch(preview.compiled.is_bound_to(wormedit::sys::runtime::chart_preview_t::source_key_t{{1}, 2, std::nullopt, preview.count_in_measures(), false}));
+    expect_pitch(preview.resume_frame == 3000);
+    expect_pitch(preview.paused);
+    expect_pitch(preview.compiled.value().schedule.has_value());
+    expect_pitch(std::ranges::count_if(preview.compiled.value().schedule->metronome,
         [](const auto& click) { return click.pulse < 0; }) == 8);
-    CHECK(document.revision == 2);
+    expect_pitch(document.revision == 2);
 }
 
 TEST_CASE("bookmark insertion can advance only the matching compiled preview revision",
@@ -223,11 +228,6 @@ TEST_CASE("bookmark insertion can advance only the matching compiled preview rev
 }
 
 namespace {
-void expect_pitch(bool value, std::source_location where = std::source_location::current()) {
-    INFO("pitch check caller line " << where.line());
-    REQUIRE(value);
-}
-
 auto fractional_preview_start(double subrow, std::optional<std::uint64_t> exact_start = std::nullopt)
     -> std::uint64_t {
     using namespace wormedit;

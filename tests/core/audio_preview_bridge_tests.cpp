@@ -802,13 +802,13 @@ void check_invalid_metronome_settings(metronome_session_fixture_t& fixture) {
 TEST_CASE("metronome settings update the session directly and reject invalid values", "[audio][metronome]") {
     metronome_session_fixture_t fixture;
     fixture.connect();
-    REQUIRE(fixture.metronome.set_enabled(true));
-    REQUIRE(fixture.metronome.set_volume(42));
-    REQUIRE(fixture.metronome.set_accent_volume(65));
-    REQUIRE(fixture.metronome.set_count_in(2));
-    CHECK(fixture.session.is_metronome_enabled());
-    CHECK(fixture.session.metronome_volume() == 42);
-    CHECK(fixture.session.metronome_accent_volume() == 65);
-    CHECK(fixture.has_matching_settings());
+    require_audio_condition(fixture.metronome.set_enabled(true));
+    require_audio_condition(fixture.metronome.set_volume(42));
+    require_audio_condition(fixture.metronome.set_accent_volume(65));
+    require_audio_condition(fixture.metronome.set_count_in(2));
+    check_audio_condition(fixture.session.is_metronome_enabled());
+    check_audio_condition(fixture.session.metronome_volume() == 42);
+    check_audio_condition(fixture.session.metronome_accent_volume() == 65);
+    check_audio_condition(fixture.has_matching_settings());
     check_invalid_metronome_settings(fixture);
 }

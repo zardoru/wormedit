@@ -53,9 +53,9 @@ auto scrub_reader_t::fill_window(std::int64_t first, std::size_t count) -> std::
             const auto offset = static_cast<std::size_t>(source % maximum_read_frames);
             const auto wanted = static_cast<std::size_t>(stop - at);
             auto used = std::min(wanted, maximum_read_frames - offset);
-            const audio_block_key_t key{segment.source, source / maximum_read_frames};
             float* const target = window_.data() + static_cast<std::size_t>(at - first) * output_channel_count;
-            const auto found = cache_.with_block(key, [&](const decoded_audio_block_t& block) {
+            const auto found = cache_.with_locked_block(segment.source, source / maximum_read_frames,
+                                                        [&](const decoded_audio_block_t& block) {
                 if (offset >= block.frame_count) return;
                 used = std::min(used, block.frame_count - offset);
                 const float* from = block.interleaved_stereo.data() + offset * output_channel_count;

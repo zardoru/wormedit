@@ -415,6 +415,14 @@ void preview_transport_bridge_t::load_music_segment(std::size_t index, std::uint
     music_frame_count_ = event.frame_count - skipped;
 }
 
+void preview_transport_bridge_t::advance_music_segment(std::uint64_t frames) {
+    music_timeline_frame_ += frames;
+    music_source_frame_ += frames;
+    music_frame_count_ -= frames;
+    music_pending_ = music_frame_count_ != 0;
+    if (!music_pending_) load_music_segment(music_segment_index_ + 1, 0);
+}
+
 auto preview_transport_bridge_t::begin_session(std::uint64_t seek_frame)
     -> preview_bridge_start_outcome_t {
     const auto token = transport_.start();
@@ -637,11 +645,7 @@ auto preview_transport_bridge_t::materialize_preview(std::uint64_t exclusive_end
         if (candidate->queue == queue_kind_t::assist)
             last_assist_handed_frame_ = candidate->sample_frame;
         if (candidate->queue == queue_kind_t::music) {
-            music_timeline_frame_ += music_segment;
-            music_source_frame_ += music_segment;
-            music_frame_count_ -= music_segment;
-            music_pending_ = music_frame_count_ != 0;
-            if (!music_pending_) load_music_segment(music_segment_index_ + 1, 0);
+            advance_music_segment(music_segment);
         } else {
             advance_candidate(*candidate, playable_head_, bgm_head_, resumed_playable_head_,
                               resumed_bgm_head_, metronome_head_, music_pending_, assist_head_,

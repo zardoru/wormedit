@@ -251,7 +251,6 @@ auto project_chart_runtime_t::preview_job(task_scheduler_t& scheduler) -> output
 
 void project_chart_runtime_t::cancel_preview() {
     preview_progress_.reset();
-    preview_cancelling_ = false;
     if (preview_job_) {
         preview_job_->cancel();
         preview_job_.reset();
@@ -260,57 +259,82 @@ void project_chart_runtime_t::cancel_preview() {
 
 void project_chart_runtime_t::request_cancel_preview() {
     if (!preview_job_ || !preview_job_->is_busy()) return;
-    preview_cancelling_ = true;
     preview_job_->cancel(async_job_cancel_policy_t::retain_completion);
 }
 
 auto project_chart_runtime_t::preview_view() const -> ui::file_job_view_t {
-    return {.active = preview_job_ && preview_job_->is_busy(), .cancelling = preview_cancelling_,
+    return {.active = preview_job_ && preview_job_->is_busy(),
+            .cancelling = preview_job_ && preview_job_->is_cancel_requested(),
             .completed = preview_progress_ ? preview_progress_->completed.load() : 0,
             .total = preview_progress_ ? preview_progress_->total.load() : 0,
             .label = "Converting and checking preview artifacts"};
 }
 
 namespace {
-void poll_output_group_preview(project_chart_runtime_t& runtime, const song_document_t& doc) {
-    if (runtime.output_group_song != doc.id || runtime.output_group_revision != doc.revision) {
-        runtime.cancel_preview();
-        runtime.output_group_status.assign(doc.output_groups.size(), "Preview not run");
-        runtime.output_group_paths.clear();
-        runtime.output_group_paths.resize(doc.output_groups.size());
-        runtime.output_group_plan_paths.clear();
-        runtime.output_group_plan_paths.resize(doc.output_groups.size());
-        runtime.output_group_previews.clear();
-        runtime.output_group_previews.resize(doc.output_groups.size());
-        runtime.output_group_song = doc.id;
-        runtime.output_group_revision = doc.revision;
-    }
-    if (!runtime.preview_job())
-        return;
-    const auto result = runtime.preview_job()->poll();
-    if (!result) return;
-    const auto index =
-        result->has_value() ? result->value().identity.index : result->error().identity.index;
-    if (runtime.is_preview_cancelling()) {
-        runtime.output_group_status[index] = "Conversion preview cancelled.";
-    } else if (!result->has_value()) {
-        runtime.output_group_status[index] = result->error().cause.message;
-    } else {
-        runtime.output_group_previews[index] = std::move(*result->value().payload);
-        runtime.output_group_plan_paths[index].clear();
-        const auto& preview = *runtime.output_group_previews[index];
-        const auto warnings = std::ranges::count(
-            preview.converted.diagnostics, diagnostic_severity_t::warning,
-            &conversion_diagnostic_t::severity);
-        const auto errors = std::ranges::count(
-            preview.converted.diagnostics, diagnostic_severity_t::error,
-            &conversion_diagnostic_t::severity);
-        runtime.output_group_status[index] = "Preview: " +
-            std::to_string(preview.files.size()) + " file(s), " + std::to_string(warnings) +
-            " conversion warning(s), " + std::to_string(errors) + " conversion error(s).";
-    }
+constexpr std::size_t maximum_plan_rows = 512;
 }
 
+void output_preview_record_t::accept(
+    std::shared_ptr<const output_group_export_preparation_t> result) {
+    preparation = std::move(result);
+    const auto& preview = *preparation;
+    const auto file_count = std::min(preview.files.size(), maximum_plan_rows);
+    plan_paths.resize(file_count);
+    for (std::size_t row = 0; row < file_count; ++row)
+        plan_paths[row] = preview.files[row].path.generic_string();
+    const auto warnings = std::ranges::count(
+        preview.converted.diagnostics, diagnostic_severity_t::warning,
+        &conversion_diagnostic_t::severity);
+    const auto errors = std::ranges::count(
+        preview.converted.diagnostics, diagnostic_severity_t::error,
+        &conversion_diagnostic_t::severity);
+    status = "Preview: " + std::to_string(preview.files.size()) + " file(s), " +
+             std::to_string(warnings) + " conversion warning(s), " +
+             std::to_string(errors) + " conversion error(s).";
+}
+
+void project_chart_runtime_t::bind_output_previews(const song_document_t& document) {
+    const project_chart_table_cache_key_t key{.document = document_stamp_t::from(document),
+                                             .session_generation = session_generation};
+    if (output_preview_key_ == key) return;
+    cancel_preview();
+    output_previews.clear();
+    output_previews.reserve(document.output_groups.size());
+    for (const auto& group : document.output_groups)
+        output_previews.push_back({.path = group.relative_output_path.generic_string()});
+    output_preview_key_ = key;
+}
+
+void project_chart_runtime_t::collect_output_preview(const song_document_t& document) {
+    bind_output_previews(document);
+    if (!preview_job_) return;
+    const bool cancelled = preview_job_->is_cancel_requested();
+    auto result = preview_job_->poll();
+    if (!result) return;
+    preview_progress_.reset();
+    const auto& identity = *result ? result->value().identity : result->error().identity;
+    if (identity.document != *output_preview_key_ || identity.index >= output_previews.size())
+        return;
+    auto& group = output_previews[identity.index];
+    if (cancelled)
+        group.status = "Conversion preview cancelled.";
+    else if (!*result)
+        group.status = result->error().cause.message;
+    else
+        group.accept(std::move(result->value().payload));
+}
+
+void project_chart_runtime_t::prepare_setup(const song_document_t& document) {
+    const project_chart_table_cache_key_t key{.document = document_stamp_t::from(document),
+                                             .session_generation = session_generation};
+    if (!cache.is_bound_to(key))
+        std::erase_if(row_errors, [&](const auto& error) {
+            return document.read_chart(chart_id_t{error.first}) == nullptr;
+        });
+    (void)project_chart_table_view_t::from(cache, document, session_generation);
+}
+
+namespace {
 auto ui_plan_action(output_group_export_file_action_t action) -> WormUiOutputPlanAction {
     switch (action) {
     case output_group_export_file_action_t::new_file: return WORM_UI_OUTPUT_PLAN_NEW;
@@ -321,27 +345,20 @@ auto ui_plan_action(output_group_export_file_action_t action) -> WormUiOutputPla
     return WORM_UI_OUTPUT_PLAN_NEW;
 }
 
-void build_output_preview_view(project_chart_runtime_t& runtime, std::size_t index,
+void build_output_preview_view(const output_preview_record_t& record,
                                ui::project_output_group_view_t& view) {
-    constexpr std::size_t maximum_plan_rows = 512;
-    if (!runtime.output_group_previews[index]) {
+    if (!record.preparation) {
         view.plan_rows.clear();
         view.diagnostics.clear();
         view.plan_rows_truncated = false;
         view.diagnostics_truncated = false;
         return;
     }
-    const auto& preview = *runtime.output_group_previews[index];
-    const auto file_count = std::min(preview.files.size(), maximum_plan_rows);
-    auto& paths = runtime.output_group_plan_paths[index];
-    if (paths.size() != file_count) {
-        paths.resize(file_count);
-        for (std::size_t row = 0; row < file_count; ++row)
-            paths[row] = preview.files[row].path.generic_string();
-    }
+    const auto& preview = *record.preparation;
+    const auto file_count = record.plan_paths.size();
     view.plan_rows.resize(file_count);
     for (std::size_t row = 0; row < file_count; ++row)
-        view.plan_rows[row] = {.path = paths[row], .action = ui_plan_action(preview.files[row].action),
+        view.plan_rows[row] = {.path = record.plan_paths[row], .action = ui_plan_action(preview.files[row].action),
                               .bytes = preview.files[row].bytes};
     const auto diagnostic_count = std::min(preview.converted.diagnostics.size(), maximum_plan_rows);
     view.diagnostics.resize(diagnostic_count);
@@ -364,30 +381,27 @@ auto output_group_policy_problem(const output_group_t& group) -> std::string {
     return {};
 }
 
-void build_output_group_view(project_chart_runtime_t& runtime, const song_document_t& doc,
+void build_output_group_view(const project_chart_runtime_t& runtime, const song_document_t& doc,
                              ui::setup_view_t& view) {
-    poll_output_group_preview(runtime, doc);
-    if (!view.visible) return;
     view.output_groups.resize(doc.output_groups.size());
     for (std::size_t index = 0; index < doc.output_groups.size(); ++index) {
         const auto& group = doc.output_groups[index];
         auto& projected = view.output_groups[index];
-        if (runtime.output_group_paths[index].empty())
-            runtime.output_group_paths[index] = group.relative_output_path.generic_string();
+        const auto& record = runtime.output_previews[index];
         projected.document_index = index;
         projected.name = group.name;
         projected.family = group.family;
-        projected.path = runtime.output_group_paths[index];
+        projected.path = record.path;
         projected.destination_kind = group.destination_kind;
         projected.chart_ids.assign(group.charts.begin(), group.charts.end());
-        projected.preview_status = runtime.output_group_status[index];
+        projected.preview_status = record.status;
         projected.existing_files = group.existing_files;
         projected.stepmania = group.stepmania && group.stepmania->has_known_settings()
                                   ? group.stepmania : std::nullopt;
         projected.policy_problem = output_group_policy_problem(group);
         projected.flatten_bms_branches = group.flatten_bms_branches;
         projected.audio = group.audio;
-        build_output_preview_view(runtime, index, projected);
+        build_output_preview_view(record, projected);
     }
 }
 
@@ -403,14 +417,16 @@ auto run_output_preview(const output_group_export_request_t& request, std::stop_
                                     "Cannot export: " + prepared.error()});
     return std::move(*prepared);
 }
-auto start_output_preview(project_chart_runtime_t& runtime, const song_document_t& doc,
-    size_t index, task_scheduler_t& scheduler,
+} // namespace
+
+auto project_chart_runtime_t::start_output_preview(const song_document_t& doc,
+    std::size_t index, task_scheduler_t& scheduler,
     const std::filesystem::path& asset_base) -> project_chart_ui_result_t {
-    poll_output_group_preview(runtime, doc);
-    if (runtime.preview_job() && runtime.preview_job()->is_busy())
+    bind_output_previews(doc);
+    if (preview_job_ && preview_job_->is_busy())
         return {.status = "Wait for the current conversion preview."};
     auto progress = std::make_shared<job_progress_t>();
-    const auto started = runtime.preview_job(scheduler).request(
+    const auto started = preview_job(scheduler).request(
         [&doc, index, &progress, &asset_base] {
             return output_group_export_request_t{
                 .document = doc,
@@ -418,16 +434,17 @@ auto start_output_preview(project_chart_runtime_t& runtime, const song_document_
                 .asset_base = asset_base,
                 .progress = progress};
         },
-        {.document = {.project = doc.id, .document_revision = doc.revision}, .index = index},
+        {.document = *output_preview_key_, .index = index},
         run_output_preview);
     if (!started)
         return {.status = started.error().message};
-    runtime.begin_preview(std::move(progress));
-    runtime.output_group_previews[index].reset();
-    runtime.output_group_status[index] = "Preview running…";
+    preview_progress_ = std::move(progress);
+    auto& group = output_previews[index];
+    group.preparation.reset();
+    group.plan_paths.clear();
+    group.status = "Preview running…";
     return {.status = "Conversion preview started.", .severity = notification_severity_t::info};
 }
-} // namespace
 
 auto apply_project_output_group_ui_action(project_chart_runtime_t& runtime,
     document_history_t& history, const wormedit::ui::project_output_group_action_t& action,
@@ -441,7 +458,7 @@ auto apply_project_output_group_ui_action(project_chart_runtime_t& runtime,
     if (!create && action.group_index >= history.document.output_groups.size())
         return {.status = "Output group is no longer available."};
     if (action.kind == WORM_UI_PROJECT_OUTPUT_GROUP_PREVIEW)
-        return start_output_preview(runtime, history.document, action.group_index, scheduler, asset_base);
+        return runtime.start_output_preview(history.document, action.group_index, scheduler, asset_base);
     document_command_result_t result;
     if (action.kind == WORM_UI_PROJECT_OUTPUT_GROUP_DELETE)
         result = apply_delete_output_group_command(history, action.group_index);
@@ -480,16 +497,12 @@ void wormedit::ui::project_settings_view_t::refill(const song_document_t& docume
     visual_directory = effective.visual_asset_directory.value;
 }
 
-void wormedit::ui::setup_view_t::refill(sys::project_chart_runtime_t& runtime,
+void wormedit::ui::setup_view_t::refill(const sys::project_chart_runtime_t& runtime,
                                       const song_document_t& document) {
     using namespace wormedit::sys;
-    build_output_group_view(runtime, document, *this);
     if (!visible) return;
-    if (!runtime.cache.has_value() || runtime.cache.key()->document.revision != document.revision)
-        std::erase_if(runtime.row_errors, [&](const auto& error) {
-            return document.read_chart(chart_id_t{error.first}) == nullptr;
-        });
-    const auto& table = project_chart_table_view_t::from(runtime.cache, document, runtime.session_generation);
+    build_output_group_view(runtime, document, *this);
+    const auto& table = runtime.cache.value();
     charts.resize(table.rows.size());
     for (std::size_t index = 0; index < table.rows.size(); ++index) {
         const auto& row = table.rows[index];

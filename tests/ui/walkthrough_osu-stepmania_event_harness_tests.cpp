@@ -147,18 +147,18 @@ auto preview_group(document_history_t& history, std::size_t index,
     project_chart_runtime_t runtime;
     task_scheduler_t scheduler{1, 1};
     wormedit::ui::setup_view_t view{.visible = true};
-    view.refill(runtime, history.document);
     const wormedit::ui::project_output_group_action_t action{.kind = WORM_UI_PROJECT_OUTPUT_GROUP_PREVIEW,
         .project_id = history.document.id, .document_revision = history.document.revision,
         .session_generation = runtime.session_generation, .group_index = index};
     (void)apply_project_output_group_ui_action(runtime, history, action, scheduler, root);
-    expect(runtime.preview_job());
-    for (int attempt = 0; attempt < 1000 && runtime.preview_job()->is_busy(); ++attempt) {
-        view.refill(runtime, history.document);
+    expect(runtime.preview_view().active);
+    for (int attempt = 0; attempt < 1000 && runtime.preview_view().active; ++attempt) {
+        runtime.collect_output_preview(history.document);
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
     }
+    runtime.prepare_setup(history.document);
     view.refill(runtime, history.document);
-    expect(!runtime.preview_job()->is_busy());
+    expect(!runtime.preview_view().active);
     return std::string{view.output_groups[index].preview_status};
 }
 
@@ -643,6 +643,8 @@ TEST_CASE("Tutorial BMS flattening is saved from Setup and publishes osu mania t
     view.compose.visible = false;
     view.setup.visible = true;
     view.setup.project_has_native_path = true;
+    runtime.collect_output_preview(flow.history.document);
+    runtime.prepare_setup(flow.history.document);
     view.setup.refill(runtime, flow.history.document);
     (void)click_label(flow.harness, "⋯");
     (void)click_label(flow.harness, "Edit");
@@ -659,6 +661,8 @@ TEST_CASE("Tutorial BMS flattening is saved from Setup and publishes osu mania t
     expect(undo_document_command(flow.history));
     expect(!flow.history.document.output_groups.front().flatten_bms_branches);
     expect(redo_document_command(flow.history));
+    runtime.collect_output_preview(flow.history.document);
+    runtime.prepare_setup(flow.history.document);
     view.setup.refill(runtime, flow.history.document);
     expect(view.setup.output_groups.front().flatten_bms_branches);
     const auto saved_project = write_native_project(flow.history.document);
@@ -720,6 +724,8 @@ TEST_CASE("Setup shows an invalid legacy export policy alongside usable export t
     view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
     view.compose.visible = false;
     view.setup.visible = true;
+    runtime.collect_output_preview(song);
+    runtime.prepare_setup(song);
     view.setup.refill(runtime, song);
 
     (void)harness.frame();

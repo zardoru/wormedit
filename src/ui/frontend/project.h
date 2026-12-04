@@ -373,7 +373,7 @@ struct setup_view_t {
         charts.clear();
         output_suggestions.clear();
     }
-    void refill(wormedit::sys::project_chart_runtime_t&, const wormedit::song_document_t&);
+    void refill(const wormedit::sys::project_chart_runtime_t&, const wormedit::song_document_t&);
 
 };
 } // namespace wormedit::ui

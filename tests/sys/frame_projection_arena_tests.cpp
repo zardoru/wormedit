@@ -1454,14 +1454,13 @@ TEST_CASE("Project options and shortcut projections reuse warmed nested storage"
     project_chart_runtime_t project;
     frontend_workspace_view_t frame;
     frame.view.setup.visible = true;
-    frame.view.setup.refill(project, document);
-    REQUIRE_FALSE(document.output_groups.empty());
-    project.output_group_previews[0].emplace();
-    project.output_group_previews[0]->files.push_back({
-        .path = std::string(180, 'p'), .bytes = 123});
-    project.output_group_previews[0]->converted.diagnostics.push_back({
+    project.collect_output_preview(document);
+    project.prepare_setup(document);
+    auto preview = std::make_shared<output_group_export_preparation_t>();
+    preview->files.push_back({.path = std::string(180, 'p'), .bytes = 123});
+    preview->converted.diagnostics.push_back({
         .severity = wormedit::diagnostic_severity_t::warning, .message = std::string(180, 'w')});
-    project.output_group_plan_paths[0].clear();
+    project.output_previews.front().accept(std::move(preview));
     frame.view.setup.refill(project, document);
     options_runtime_t options;
     open_options(options, wormedit::program_preferences_t{});

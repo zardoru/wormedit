@@ -87,13 +87,24 @@ struct project_chart_command_result_t {
     const project_chart_command_t& action, const default_lane_keys_t* defaults = nullptr) -> project_chart_command_result_t;
 
 struct output_preview_identity_t {
-    async_job_project_identity_t document;
+    project_chart_table_cache_key_t document;
     std::size_t index{};
     auto operator==(const output_preview_identity_t&) const -> bool = default;
 };
 using output_preview_job_t =
     async_job_t<output_group_export_request_t, output_group_export_preparation_t,
                 output_preview_identity_t>;
+
+struct output_preview_record_t {
+    std::string path;
+    std::string status{"Preview not run"};
+    std::shared_ptr<const output_group_export_preparation_t> preparation;
+    std::vector<std::string> plan_paths;
+
+    void accept(std::shared_ptr<const output_group_export_preparation_t>);
+};
+
+struct project_chart_ui_result_t;
 
 class project_chart_runtime_t {
   public:
@@ -102,29 +113,22 @@ class project_chart_runtime_t {
     std::uint64_t session_generation{1};
     project_chart_table_cache_t cache;
     std::map<std::uint64_t, std::string> row_errors;
-    std::vector<std::string> output_group_status;
-    std::vector<std::string> output_group_paths;
-    std::vector<std::optional<output_group_export_preparation_t>> output_group_previews;
-    std::vector<std::vector<std::string>> output_group_plan_paths;
-    song_id_t output_group_song;
-    uint64_t output_group_revision{};
-    [[nodiscard]] auto preview_job() noexcept -> output_preview_job_t* {
-        return preview_job_ ? &*preview_job_ : nullptr;
-    }
-    [[nodiscard]] auto preview_job(task_scheduler_t& scheduler) -> output_preview_job_t&;
-    void cancel_preview();
+    std::vector<output_preview_record_t> output_previews;
+
+    void prepare_setup(const song_document_t&);
+    void collect_output_preview(const song_document_t&);
+    [[nodiscard]] auto start_output_preview(const song_document_t&, std::size_t index,
+        task_scheduler_t&, const std::filesystem::path& asset_base) -> project_chart_ui_result_t;
     void request_cancel_preview();
-    void begin_preview(std::shared_ptr<job_progress_t> progress) {
-        preview_progress_ = std::move(progress);
-        preview_cancelling_ = false;
-    }
-    [[nodiscard]] auto is_preview_cancelling() const -> bool { return preview_cancelling_; }
     [[nodiscard]] auto preview_view() const -> ui::file_job_view_t;
 
   private:
+    [[nodiscard]] auto preview_job(task_scheduler_t& scheduler) -> output_preview_job_t&;
+    void bind_output_previews(const song_document_t&);
+    void cancel_preview();
+    std::optional<project_chart_table_cache_key_t> output_preview_key_;
     std::optional<output_preview_job_t> preview_job_;
     std::shared_ptr<job_progress_t> preview_progress_;
-    bool preview_cancelling_{};
 };
 struct project_chart_ui_result_t {
     std::string status;

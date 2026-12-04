@@ -4513,10 +4513,12 @@ struct application_t::implementation_t {
         flattened.view.close_confirmation = close_confirmation_view(
             views.pending_close, session.project_identity.has_native_path());
         flattened.view.setup.selected_chart_id = flattened.view.selected_chart_id;
-        flattened.view.setup.refill(views.project_chart_runtime, session.history.document);
         flattened.view.setup.project_has_native_path = session.project_identity.has_native_path();
-        if (flattened.view.setup.visible)
+        if (flattened.view.setup.visible) {
+            views.project_chart_runtime.prepare_setup(session.history.document);
+            flattened.view.setup.refill(views.project_chart_runtime, session.history.document);
             flattened.view.setup.settings.refill(session.history.document, preferences.program_preferences.preferences);
+        }
         build_tap_timing_view(views.project.tap_runtime, session.history.document, views.tap_clock,
                            command_registry, flattened.view);
         publish_tap_assist();
@@ -4841,6 +4843,7 @@ struct application_t::implementation_t {
             views.project_chart_runtime.session_generation, session.project_identity.session_loaded,
             jobs.is_file_job_busy() || jobs.project_open_runtime.is_busy());
 #endif
+        views.project_chart_runtime.collect_output_preview(session.history.document);
         wormedit::sys::frame_timing().restore(wormedit::sys::frame_phase_t::count);
         service_frame_audio(wormedit::sys::frame_timing().expected_presentation_ns(frame_start_ns));
         const auto field_skin_lanes = configure_frame_field_skin();

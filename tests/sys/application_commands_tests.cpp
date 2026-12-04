@@ -892,19 +892,19 @@ TEST_CASE("Note kind shortcut activates paint and keeps it active when repeated"
         fixture.application_state, fixture.sink);
     REQUIRE(result.value);
     CHECK(fixture.compose_state->armed_note_kind == wormedit::note_kind_t::hold);
-    CHECK(fixture.application_state.project.compose_gesture.note_paint_mode_active);
+    CHECK(fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note));
     CHECK(invoke_application_command(
         {.kind = application_command_kind_t::edit_note_kind, .note_kind = 1},
         fixture.fixture.history, fixture.workspace, fixture.compose_state, fixture.preview,
         fixture.application_state, fixture.sink).value);
-    CHECK(fixture.application_state.project.compose_gesture.note_paint_mode_active);
+    CHECK(fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note));
 }
 
 TEST_CASE("Timing Settings command toggles without changing chart cursor selection or tool", "[sys][timing-settings]") {
     TimingInsertFixture fixture;
     const auto revision = fixture.fixture.history.document.revision;
     const auto cursor = fixture.compose_state->cursor;
-    const auto tool = fixture.application_state.project.compose_gesture.note_paint_mode_active;
+    const auto tool = fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note);
     const auto selection = fixture.compose_state->selected_objects;
     CHECK(fixture.invoke(application_command_kind_t::timing_open_settings).value);
     CHECK(fixture.application_state.preferences.timing_settings_visible);
@@ -913,16 +913,16 @@ TEST_CASE("Timing Settings command toggles without changing chart cursor selecti
     CHECK(fixture.fixture.history.document.revision == revision);
     CHECK(fixture.fixture.history.undo.empty());
     CHECK(fixture.compose_state->cursor == cursor);
-    CHECK(fixture.application_state.project.compose_gesture.note_paint_mode_active == tool);
+    CHECK(fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note) == tool);
     CHECK(fixture.compose_state->selected_objects == selection);
 }
 
 TEST_CASE("Select shortcut ends note paint without changing the armed kind", "[sys][application_commands]") {
     TimingInsertFixture fixture;
-    fixture.application_state.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application_state.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     fixture.compose_state->armed_note_kind = wormedit::note_kind_t::hold;
     REQUIRE(fixture.invoke(application_command_kind_t::edit_tool_select).value);
-    CHECK_FALSE(fixture.application_state.project.compose_gesture.note_paint_mode_active);
+    CHECK_FALSE(fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note));
     CHECK(fixture.compose_state->armed_note_kind == wormedit::note_kind_t::hold);
     fixture.workspace.active_tab = wormedit::workspace_tab_t::metadata;
     CHECK_FALSE(fixture.invoke(application_command_kind_t::edit_tool_select).value);
@@ -936,7 +936,7 @@ TEST_CASE("Disallowed note kind leaves Select and the armed kind unchanged", "[s
         fixture.fixture.history, fixture.workspace, fixture.compose_state, fixture.preview,
         fixture.application_state, fixture.sink);
     CHECK_FALSE(result.value);
-    CHECK_FALSE(fixture.application_state.project.compose_gesture.note_paint_mode_active);
+    CHECK_FALSE(fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note));
     CHECK(fixture.compose_state->armed_note_kind == wormedit::note_kind_t::tap);
 }
 
@@ -1142,16 +1142,16 @@ TEST_CASE("Clearing Compose selection preserves the active tool and layer solo",
     TimingInsertFixture fixture;
     auto& app = fixture.application_state;
     const bool layer_brush = GENERATE(false, true);
-    app.project.compose_gesture.note_paint_mode_active = !layer_brush;
-    app.project.compose_gesture.semantic_layer_paint_mode_active = layer_brush;
+    app.project.compose_gesture.set_paint_tool(layer_brush
+        ? wormedit::sys::paint_tool_t::semantic_layer : wormedit::sys::paint_tool_t::note);
     app.project.semantic_layer.semantic_layer_solo_active = true;
-    const auto tool = app.project.compose_gesture.note_paint_mode_active;
-    const auto brush = app.project.compose_gesture.semantic_layer_paint_mode_active;
+    const auto tool = app.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note);
+    const auto brush = app.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::semantic_layer);
     REQUIRE(fixture.invoke(application_command_kind_t::selection_clear).value);
     CHECK(fixture.compose_state->selected_objects.empty());
     CHECK(fixture.compose_state->selected_notes.empty());
-    CHECK(app.project.compose_gesture.note_paint_mode_active == tool);
-    CHECK(app.project.compose_gesture.semantic_layer_paint_mode_active == brush);
+    CHECK(app.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note) == tool);
+    CHECK(app.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::semantic_layer) == brush);
     CHECK(app.project.semantic_layer.semantic_layer_solo_active);
 }
 
@@ -2691,18 +2691,18 @@ TEST_CASE("Draw and Layer shortcuts select tools without changing the armed note
     const auto revision = fixture.fixture.history.document.revision;
     fixture.compose_state->armed_note_kind = wormedit::note_kind_t::hold;
     require_transient_transport(fixture.invoke(application_command_kind_t::edit_tool_draw).value);
-    check_transient_transport(fixture.application_state.project.compose_gesture.note_paint_mode_active);
-    check_transient_transport(!fixture.application_state.project.compose_gesture.semantic_layer_paint_mode_active);
+    check_transient_transport(fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note));
+    check_transient_transport(!fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::semantic_layer));
     check_transient_transport(!fixture.invoke(application_command_kind_t::edit_tool_layer).value);
-    check_transient_transport(fixture.application_state.project.compose_gesture.note_paint_mode_active);
+    check_transient_transport(fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note));
     fixture.fixture.history.document.charts.front().semantic_layers = {
         {.id = wormedit::layer_id_t{7}, .name = "Brush"}};
     fixture.application_state.project.semantic_layer.semantic_layer_target = wormedit::layer_id_t{7};
     require_transient_transport(fixture.invoke(application_command_kind_t::edit_tool_layer).value);
-    check_transient_transport(!fixture.application_state.project.compose_gesture.note_paint_mode_active);
-    check_transient_transport(fixture.application_state.project.compose_gesture.semantic_layer_paint_mode_active);
+    check_transient_transport(!fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note));
+    check_transient_transport(fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::semantic_layer));
     require_transient_transport(fixture.invoke(application_command_kind_t::edit_tool_select).value);
-    check_transient_transport(!fixture.application_state.project.compose_gesture.semantic_layer_paint_mode_active);
+    check_transient_transport(!fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::semantic_layer));
     check_transient_transport(fixture.compose_state->armed_note_kind == wormedit::note_kind_t::hold);
     check_transient_transport(fixture.fixture.history.document.revision == revision);
     check_transient_transport(fixture.fixture.history.undo.empty());
@@ -2726,7 +2726,7 @@ TEST_CASE("Drawing and keysound painting arm osu hitsounds without editing selec
     CHECK(write_native_project(fixture.fixture.history.document).value == original);
     CHECK(fixture.fixture.history.undo.empty());
     require_transient_transport(fixture.invoke(application_command_kind_t::edit_tool_select).value);
-    CHECK_FALSE(fixture.application_state.project.compose_gesture.resource_paint_mode_active);
+    CHECK_FALSE(fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::resource));
 }
 
 TEST_CASE("Draw shortcut rejects a retained interaction without editable chart geometry",
@@ -2736,7 +2736,7 @@ TEST_CASE("Draw shortcut rejects a retained interaction without editable chart g
     history.document.charts.front().lane_layouts.clear();
     const auto revision = history.document.revision;
     check_transient_transport(!fixture.invoke(application_command_kind_t::edit_tool_draw).value);
-    check_transient_transport(!fixture.application_state.project.compose_gesture.note_paint_mode_active);
+    check_transient_transport(!fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note));
     check_transient_transport(history.document.revision == revision);
     check_transient_transport(history.undo.empty());
     check_transient_transport(fixture.latest_message() ==
@@ -2781,7 +2781,7 @@ void check_placement_audition(bool enabled) {
     compose_scene_cache_t cache;
     application_command_state_t application;
     application.preferences.editor_preferences.audition_on_click = enabled;
-    application.project.compose_gesture.note_paint_mode_active = true;
+    application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     std::optional<editor_interaction_state_t> interaction;
     frontend_workspace_view_t flattened;
     flattened.view.compose.visible = true;

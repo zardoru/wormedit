@@ -457,7 +457,7 @@ auto insert_bmson_stem_point(const wormedit::ui::compose_input_action_t& input,
     auto& [environment, action, state, gesture_active] = context;
     auto& history = environment.document.history;
     auto& application_state = environment.commands;
-    if (gesture_active || !application_state.project.compose_gesture.note_paint_mode_active ||
+    if (gesture_active || !application_state.project.compose_gesture.is_paint_tool(paint_tool_t::note) ||
         !wormedit::ui::compose_notes_editable(compose_mode_of(application_state)))
         return compose_input_family_result_t::from(
             "Draw requires an editable chart without an active gesture.");
@@ -545,7 +545,7 @@ auto dispatch_bmson_compose_input(const wormedit::ui::compose_input_window_t& ui
     case WORM_UI_COMPOSE_INPUT_BMSON_RESTART_TOGGLE:
         return toggle_bmson_restart(input, context);
     case WORM_UI_COMPOSE_INPUT_BMSON_EMPTY_SELECT:
-        if (application_state.project.compose_gesture.note_paint_mode_active)
+        if (application_state.project.compose_gesture.is_paint_tool(paint_tool_t::note))
             return {};
         (void)wormedit::dispatch_editor_action(history, state,
                                                wormedit::select_editor_objects_action_t{});
@@ -676,7 +676,7 @@ struct compose_input_context_t {
         const auto* index = environment.controls.cache.hit_test_index_for(
             chart, environment.document.history.document.revision);
         if (!index) return std::nullopt;
-        if (environment.commands.project.compose_gesture.note_paint_mode_active)
+        if (environment.commands.project.compose_gesture.is_paint_tool(paint_tool_t::note))
             return resolve_compose_paint_cell(
                 chart, *index, view, x_pixels,
                 y_pixels, field_left_pixels, field_width_pixels,
@@ -875,7 +875,7 @@ inline auto dispatch_note_paint_gesture(const wormedit::ui::compose_input_action
     using namespace wormedit;
     auto& history = environment.document.history;
     auto& application_state = environment.commands;
-    if (!application_state.project.compose_gesture.note_paint_mode_active) {
+    if (!application_state.project.compose_gesture.is_paint_tool(paint_tool_t::note)) {
         if (state.gesture<wormedit::pending_note_paint_gesture_t>()) {
             result = dispatch_editor_action(history, state, cancel_editor_gesture_action_t{});
             accepted = "Note-paint stroke canceled because paint mode is inactive.";
@@ -992,7 +992,7 @@ auto dispatch_resource_paint_gesture(const wormedit::ui::compose_input_action_t&
     compose_gesture_context_t& context, HitTargetAt&& hit_target_at) -> compose_input_family_result_t {
     const auto* chart = context.environment.document.history.read_chart(context.state.chart);
     const auto view = compose_view_for_state(context.environment.document.history, context.state);
-    if (!chart || !view || !context.environment.commands.project.compose_gesture.resource_paint_mode_active) {
+    if (!chart || !view || !context.environment.commands.project.compose_gesture.is_paint_tool(paint_tool_t::resource)) {
         (void)wormedit::dispatch_editor_action(context.environment.document.history, context.state,
             wormedit::cancel_editor_gesture_action_t{});
         return compose_input_family_result_t::from("Keysound painting is no longer active.");
@@ -1025,7 +1025,7 @@ auto dispatch_semantic_layer_paint_gesture(const wormedit::ui::compose_input_act
     const auto* layer = visible_semantic_layer_by_id(
         *chart, application_state.project.semantic_layer.semantic_layer_target.value_or(layer_id_t{}));
     if (!semantic_layer_paint_target_editable(application_state, layer)) {
-        application_state.project.compose_gesture.semantic_layer_paint_mode_active = false;
+        application_state.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
         (void)dispatch_editor_action(history, state, cancel_editor_gesture_action_t{});
         return compose_input_family_result_t::from(
             "Choose an unlocked visible semantic layer before painting chart membership.");

@@ -7010,7 +7010,7 @@ TEST_CASE("A production lane chord survives its own revision refresh but cancels
     t422_fixture_t f{std::move(song)};
     f.interaction->selected_notes.clear();
     f.interaction->selected_objects.clear();
-    f.application.project.compose_gesture.note_paint_mode_active = true;
+    f.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     f.interaction->armed_note_kind = note_kind_t::hold;
     f.project();
     (void)f.harness.frame();
@@ -7204,7 +7204,7 @@ void placement_release(t422_fixture_t& f, std::pair<float, float> point) {
 void prepare_placement(t422_fixture_t& f) {
     f.interaction->selected_notes.clear();
     f.interaction->selected_objects.clear();
-    f.application.project.compose_gesture.note_paint_mode_active = true;
+    f.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     f.project();
     (void)f.harness.frame();
 }

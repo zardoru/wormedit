@@ -82,7 +82,7 @@ struct charting_t {
         workspace.active_tab = workspace_tab_t::compose;
         project();
         expect(interaction);
-        commands.project.compose_gesture.note_paint_mode_active = true;
+        commands.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
         commands.project.timing_recipe.timing_locked = true;
         project();
         (void)harness.frame();
@@ -217,7 +217,7 @@ TEST_CASE("Osu StepMania walkthrough returns from Timing focus with F4 and opens
 TEST_CASE("Osu StepMania walkthrough explains refused Draw and follows F4 back to note editing",
           "[frontend-state][event-harness][walkthrough-osu-stepmania]") {
     charting_t flow;
-    flow.commands.project.compose_gesture.note_paint_mode_active = false;
+    flow.commands.project.compose_gesture.clear_paint_tool(wormedit::sys::paint_tool_t::note);
     const auto revision = flow.history.document.revision;
     const auto f3 = key(SDLK_F3, SDL_SCANCODE_F3);
     expect(flow.shortcut(flow.harness.frame({&f3, 1})).value.is_invoked());
@@ -230,7 +230,7 @@ TEST_CASE("Osu StepMania walkthrough explains refused Draw and follows F4 back t
     expect(refused.value.status == command_dispatch_status_t::disabled);
     expect(unavailable_application_command_message(flow.registry, refused.value.command, flow.commands) ==
            "Timing focus is on: press F4 to edit notes.");
-    expect(!flow.commands.project.compose_gesture.note_paint_mode_active);
+    expect(!flow.commands.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note));
     expect(flow.history.document.revision == revision);
 
     const auto f4 = key(SDLK_F4, SDL_SCANCODE_F4);

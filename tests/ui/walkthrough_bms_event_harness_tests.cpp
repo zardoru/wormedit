@@ -317,7 +317,7 @@ TEST_CASE("BMS walkthrough authors imported sounds with slots BGM and iBMSC past
     check_imported_slots(flow, sound);
     add_bgm_column(flow);
     // Production Draw state; Alt+2 dispatch is exercised by the existing routing test.
-    flow.application.project.compose_gesture.note_paint_mode_active = true;
+    flow.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     flow.project();
     auto& view = flow.harness.view().compose;
     require_step(view.keysounds.size() == 1);

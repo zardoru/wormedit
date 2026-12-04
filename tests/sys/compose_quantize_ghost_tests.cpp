@@ -15,7 +15,7 @@ using namespace wormedit::sys;
 namespace {
 void prepare_bga_admission_stroke(compose_test_fixture_t& fixture) {
     fixture.project();
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     auto& pending = fixture.application.project.compose_gesture.bga_draw_stroke;
     auto geometry = measure_index_t::from(*fixture.history.read_chart(chart_id_t{1}));
     expect_compose_test(geometry.has_value());

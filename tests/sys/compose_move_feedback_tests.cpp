@@ -102,7 +102,7 @@ TEST_CASE("Tool chip names are bounded UTF-8 and survive a moved frame and sourc
 TEST_CASE("Deleted Draw source remains picked and warns until an explicit repick",
           "[sys][compose][source-chip][missing]") {
     compose_test_fixture_t fixture(chip_source_song());
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     fixture.application.project.compose_gesture.draw_source_kind = 1;
     fixture.application.project.compose_gesture.draw_source_id = 179;
     t475_project(fixture);

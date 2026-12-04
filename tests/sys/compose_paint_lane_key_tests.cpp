@@ -53,7 +53,7 @@ TEST_CASE("Note click audition can be disabled without suppressing selection",
 
 TEST_CASE("Idle paint ghost follows hover without rebuilding the retained scene", "[sys][paint-ghost]") {
     compose_test_fixture_t fixture;
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     fixture.project();
     const auto& view = fixture.flattened.view.compose;
     const auto lane = view.lanes[0];
@@ -86,7 +86,7 @@ TEST_CASE("Idle paint ghost follows hover without rebuilding the retained scene"
     fixture.project();
     CHECK_FALSE(fixture.flattened.view.compose.paint_ghost_visible);
     fixture.cache.frame.paint_pointer = std::pair{x, y};
-    fixture.application.project.compose_gesture.note_paint_mode_active = false;
+    fixture.application.project.compose_gesture.clear_paint_tool(wormedit::sys::paint_tool_t::note);
     fixture.project();
     CHECK_FALSE(fixture.flattened.view.compose.paint_ghost_visible);
 }
@@ -102,7 +102,7 @@ TEST_CASE("Idle paint ghosts preview placement throughout a blank project's virt
     chart.source_family = family;
     chart.virtual_tail_measures = native_unanchored_virtual_measure_count;
     compose_test_fixture_t fixture{std::move(song)};
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     fixture.application.preferences.editor_preferences.scroll_directions.fill(downscroll ? 2 : 1);
     fixture.project();
     fixture.application.project.compose_view.edit_snap_enabled = snap_enabled;
@@ -287,7 +287,7 @@ TEST_CASE("Lane-key dispatcher does not advance for rejection silent notes delet
         const auto note = f.notes().front();
         f.compose.interaction->selected_notes = {note.id};
         f.compose.interaction->selected_objects = {{editor_selection_object_kind_t::note, note.id}};
-        f.compose.application.project.compose_gesture.note_paint_mode_active = false;
+        f.compose.application.project.compose_gesture.clear_paint_tool(wormedit::sys::paint_tool_t::note);
         (void)f.dispatch(WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS, 2, 8, true);
         (void)f.dispatch(WORM_UI_COMPOSE_INPUT_LANE_KEY_RELEASE, 2, 8);
         const auto notes = f.notes();

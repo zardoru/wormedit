@@ -1,4 +1,3 @@
-#include "sys/compose/views/compose_interaction_view.h"
 #include "sys/commands/application_command_dispatch.h"
 #include "sys/compose/compose_clipboard_selection.h"
 #include "sys/project/project_open.h"
@@ -118,8 +117,9 @@ void refresh_note_kind_commands(command_state_updates_t& updates,
     const std::optional<wormedit::editor_interaction_state_t>& compose_state,
     bool compose_ready, bool pending, const application_command_state_t& application) {
     using namespace wormedit;
-    const auto paint_active = application.project.compose_gesture.note_paint_mode_active;
-    const auto layer_active = application.project.compose_gesture.semantic_layer_paint_mode_active;
+    const auto& gesture = application.project.compose_gesture;
+    const auto paint_active = gesture.is_paint_tool(paint_tool_t::note);
+    const auto layer_active = gesture.is_paint_tool(paint_tool_t::semantic_layer);
     const auto hitsounds_ready = compose_ready && !pending &&
         compose_state->has_hitsound_palette(chart->source_family);
     for (const auto& entry : hitsound_commands())
@@ -132,8 +132,7 @@ void refresh_note_kind_commands(command_state_updates_t& updates,
     const auto layer_ready = tools_ready &&
         layer_tool_target_editable(chart, application.project.semantic_layer.semantic_layer_target);
     updates.set(command_id_t{"edit.tool_select"}, compose_ready,
-        compose_ready && !paint_active && !layer_active &&
-            !application.project.compose_gesture.resource_paint_mode_active);
+        compose_ready && gesture.is_paint_tool(paint_tool_t::none));
     updates.set(command_id_t{"edit.tool_draw"}, tools_ready, tools_ready && paint_active);
     updates.set(command_id_t{"edit.tool_layer"}, layer_ready, layer_ready && layer_active);
     constexpr std::pair<std::string_view, note_kind_t> note_kinds[]{
@@ -233,7 +232,7 @@ void refresh_resource_paint_command(command_state_updates_t& updates,
     const application_command_state_t& application, bool compose_ready) {
     updates.set({"audio.paint_hitsound"},
         compose_ready && application.project.compose_gesture.can_paint(history.document, *state),
-        application.project.compose_gesture.resource_paint_mode_active);
+        application.project.compose_gesture.is_paint_tool(paint_tool_t::resource));
 }
 
 auto refresh_semantic_layer_target(const wormedit::chart_document_t* chart,
@@ -248,10 +247,10 @@ auto refresh_semantic_layer_target(const wormedit::chart_document_t* chart,
         if (!target_valid) {
             application_state.project.semantic_layer.semantic_layer_target.reset();
             application_state.project.semantic_layer.semantic_layer_target_none = false;
-            application_state.project.compose_gesture.semantic_layer_paint_mode_active = false;
+            application_state.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
             application_state.project.semantic_layer.semantic_layer_solo_active = false;
         } else if (target_layer->locked || !target_layer->visible) {
-            application_state.project.compose_gesture.semantic_layer_paint_mode_active = false;
+            application_state.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
         }
     }
     return target_valid;
@@ -1352,48 +1351,10 @@ auto timing_insert_command(command_context_t& context) -> command_result_t {
         notification_source_t::edit, compose_message_lifetime_t::borrowed);
 }
 
+template <paint_tool_t Tool>
 auto select_tool_command(command_context_t& context) -> command_result_t {
-    const auto kind = context.command.kind;
-    auto* state = context.compose();
-    if (!state)
-        return compose_action_outcome_t::from(
-            "Select requires the active Compose chart.", notification_severity_t::warning,
-            notification_source_t::edit, diagnostic_code_t::unsupported_feature);
-    if (kind != command_kind_t::edit_tool_select &&
-        !compose_view_for_state(context.environment.document.history, *state))
-        return compose_action_outcome_t::from(
-            "Draw and Layer require editable chart geometry.", notification_severity_t::warning,
-            notification_source_t::edit, diagnostic_code_t::unsupported_feature);
-    if (kind == command_kind_t::edit_tool_layer &&
-        !compose_layer_brush_target_editable(
-            context.environment.document.history.document, state->chart,
-            context.environment.editor.commands.project.semantic_layer.semantic_layer_target))
-        return compose_action_outcome_t::from(
-            "Pick an unlocked visible layer in the Layers dock.", notification_severity_t::warning,
-            notification_source_t::edit, diagnostic_code_t::unsupported_feature);
-    if (kind == command_kind_t::audio_paint_hitsound &&
-        !context.environment.editor.commands.project.compose_gesture.can_paint(
-            context.environment.document.history.document, *state))
-        return compose_action_outcome_t::blocked("Arm a Sample resource or choose osu! hitsounds before painting.");
-    if (state->is_pending()) {
-        const auto canceled =
-            wormedit::dispatch_editor_action(context.environment.document.history, *state,
-                                             wormedit::cancel_editor_gesture_action_t{});
-        if (!canceled.accepted)
-            return compose_action_outcome_t::from(canceled, "Gesture canceled.",
-                                                  notification_severity_t::warning,
-                                                  notification_source_t::edit);
-    }
-    context.environment.editor.commands.project.compose_gesture.bga_draw_stroke.reset();
-    context.environment.editor.commands.project.compose_gesture.resource_paint_mode_active =
-        kind == command_kind_t::audio_paint_hitsound;
-    context.environment.editor.commands.project.compose_gesture.note_paint_mode_active =
-        kind == command_kind_t::edit_tool_draw;
-    context.environment.editor.commands.project.compose_gesture.semantic_layer_paint_mode_active =
-        kind == command_kind_t::edit_tool_layer;
-    return compose_action_outcome_t::from("Compose tool selected.", notification_severity_t::hint,
-                                          notification_source_t::edit,
-                                          compose_message_lifetime_t::borrowed);
+    return select_compose_tool(context.environment.document.history,
+                               context.environment.editor.commands, context.compose(), Tool);
 }
 
 auto hitsound_command(command_context_t& context) -> command_result_t {
@@ -1406,8 +1367,8 @@ auto hitsound_command(command_context_t& context) -> command_result_t {
     }
     if (!context.command.hitsound) return compose_action_outcome_t::blocked("Invalid hitsound command.");
     return apply_compose_hitsound(context.environment.document.history, *state, *context.command.hitsound,
-        context.environment.editor.commands.project.compose_gesture.resource_paint_mode_active ||
-            context.environment.editor.commands.project.compose_gesture.note_paint_mode_active);
+        context.environment.editor.commands.project.compose_gesture.is_paint_tool(paint_tool_t::resource) ||
+            context.environment.editor.commands.project.compose_gesture.is_paint_tool(paint_tool_t::note));
 }
 
 auto note_kind_command(command_context_t& context) -> command_result_t {
@@ -1420,10 +1381,7 @@ auto note_kind_command(command_context_t& context) -> command_result_t {
         wormedit::arm_note_kind(context.environment.document.history, *state,
                                 static_cast<wormedit::note_kind_t>(*context.command.note_kind));
     if (result.accepted) {
-        context.environment.editor.commands.project.compose_gesture.resource_paint_mode_active = false;
-        context.environment.editor.commands.project.compose_gesture.note_paint_mode_active = true;
-        context.environment.editor.commands.project.compose_gesture
-            .semantic_layer_paint_mode_active = false;
+        context.environment.editor.commands.project.compose_gesture.set_paint_tool(paint_tool_t::note);
     }
     return compose_action_outcome_t::from(result, "Note paint tool armed.",
                                           notification_severity_t::hint,
@@ -1513,7 +1471,7 @@ auto clear_semantic_layer_command(command_context_t& context) -> compose_action_
     auto& application_state = context.environment.editor.commands;
     application_state.project.semantic_layer.semantic_layer_target.reset();
     application_state.project.semantic_layer.semantic_layer_target_none = false;
-    application_state.project.compose_gesture.semantic_layer_paint_mode_active = false;
+    application_state.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
     application_state.project.semantic_layer.semantic_layer_solo_active = false;
     return compose_action_outcome_t::from(
         "Semantic-layer target cleared.", notification_severity_t::info,
@@ -1544,10 +1502,13 @@ auto application_command_route_t::from(command_kind_t kind) -> application_comma
         return {.operation = history_command,
                 .feedback_order = compose_feedback_order_t::before_rebind};
     case command_kind_t::audio_paint_hitsound:
+        return {.operation = select_tool_command<paint_tool_t::resource>};
     case command_kind_t::edit_tool_select:
+        return {.operation = select_tool_command<paint_tool_t::none>};
     case command_kind_t::edit_tool_draw:
+        return {.operation = select_tool_command<paint_tool_t::note>};
     case command_kind_t::edit_tool_layer:
-        return {.operation = select_tool_command};
+        return {.operation = select_tool_command<paint_tool_t::semantic_layer>};
     case command_kind_t::edit_note_kind:
         return {.operation = note_kind_command};
     case command_kind_t::hitsound_edit:
@@ -1722,9 +1683,7 @@ auto begin_compose_paste(application_command_state_t& application,
     auto external = history.read_chart(state.chart) && !state.is_pending() && read
         ? std::optional{read()} : std::nullopt;
     if (!application.project.clipboard.begin(history, state, std::move(external), status)) return false;
-    application.project.compose_gesture.note_paint_mode_active = false;
-    application.project.compose_gesture.resource_paint_mode_active = false;
-    application.project.compose_gesture.semantic_layer_paint_mode_active = false;
+    application.project.compose_gesture.set_paint_tool(paint_tool_t::none);
     return true;
 }
 }

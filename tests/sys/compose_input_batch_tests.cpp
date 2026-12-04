@@ -73,7 +73,7 @@ void place_pointer_test_note(compose_test_fixture_t& fixture, int mode) {
     expect_compose_test(y.has_value());
     auto action = cursor_placement_action(fixture);
     action.input.compose_inputs.resize(1);
-    fixture.application.project.compose_gesture.note_paint_mode_active = !resource;
+    fixture.application.project.compose_gesture.set_paint_tool(!resource ? wormedit::sys::paint_tool_t::note : wormedit::sys::paint_tool_t::none);
     action.input.compose_inputs.resize(std::max(action.input.compose_inputs.size(), std::size_t{1}));
     action.input.compose_inputs[0] = {.kind = resource ? WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_PLACE
                                                : WORM_UI_COMPOSE_INPUT_POINTER_CLICK,
@@ -135,7 +135,7 @@ void check_ten_key_note_commit() {
     for (auto& measure : chart.measures) measure.notes.clear();
     compose_test_fixture_t fixture{test::native_bms_fixture(std::move(song), std::move(chart))};
     fixture.binding.value->selected_chart = (*fixture.history.read_chart(*fixture.binding.value->selected_chart)).id;
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     fixture.project();
     expect_compose_test(fixture.flattened.view.compose.lane_key_bindings.size() == 10);
     viewport_input_controller_t viewport;
@@ -252,7 +252,7 @@ TEST_CASE("Compose batches reject later object or viewport input after an earlie
         {chart.measures.front().id, 240});
     expect_compose_test(y.has_value());
     auto action = cursor_placement_action(fixture);
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     action.input.compose_inputs.resize(1);
     action.input.compose_inputs[0] = {.kind = WORM_UI_COMPOSE_INPUT_POINTER_CLICK,
         .object_id = {fixture.history.document.resources.front().id.value},
@@ -409,7 +409,7 @@ TEST_CASE("New project mouse paint previews virtual measures and materializes on
     auto document = make_initial_document(song_id_t{991}, layout);
     REQUIRE(document);
     compose_test_fixture_t fixture{std::move(*document)};
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     fixture.project();
     const auto divisions = fixture.history.read_chart(fixture.interaction->chart)->divisions_per_standard_measure;
     dispatch_virtual_paint(fixture, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN, divisions + divisions / 4);
@@ -436,7 +436,7 @@ TEST_CASE("Note paint begin input carries the armed sound into the document and 
     fixture.binding.value->selected_chart = (*fixture.history.read_chart(*fixture.binding.value->selected_chart)).id;
     fixture.project();
     const auto sound = fixture.history.document.resources.front().id;
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     placed_resource_notifications.clear();
     viewport_input_controller_t viewport;
     editor_navigation_input_controller_t navigation;
@@ -475,7 +475,7 @@ void check_armed_layer_placement(int mode, bool no_layer) {
     const auto chosen = fixture.history.read_chart(*fixture.binding.value->selected_chart)->semantic_layers.front().id;
     fixture.application.project.semantic_layer.semantic_layer_target = no_layer ? std::nullopt : std::optional{chosen};
     fixture.application.project.semantic_layer.semantic_layer_target_none = no_layer;
-    fixture.application.project.compose_gesture.note_paint_mode_active = mode == 0 || mode == 1;
+    fixture.application.project.compose_gesture.set_paint_tool(mode == 0 || mode == 1 ? wormedit::sys::paint_tool_t::note : wormedit::sys::paint_tool_t::none);
     fixture.project();
     const auto sound = fixture.history.document.resources.front().id;
     auto action = paint_stroke_inputs(fixture, sound.value);

@@ -648,15 +648,15 @@ bool initialize_compose_view_state(
     view.resource_paint_available = false;
     view.resource_paint_has_sample = false;
     view.resource_paint_mode_active = notes_editable &&
-        application_state.project.compose_gesture.resource_paint_mode_active;
+        application_state.project.compose_gesture.is_paint_tool(paint_tool_t::resource);
     view.draw_source_kind = application_state.project.compose_gesture.draw_source_kind;
     view.draw_source_id.value = application_state.project.compose_gesture.draw_source_id;
     view.draw_source_label = ui::no_draw_sound_resource_label;
     view.draw_source_missing = false;
     view.semantic_layer_target_row = 0;
-    view.note_paint_mode_active = notes_editable && application_state.project.compose_gesture.note_paint_mode_active;
+    view.note_paint_mode_active = notes_editable && application_state.project.compose_gesture.is_paint_tool(paint_tool_t::note);
     view.semantic_layer_paint_mode_active =
-        notes_editable && application_state.project.compose_gesture.semantic_layer_paint_mode_active;
+        notes_editable && application_state.project.compose_gesture.is_paint_tool(paint_tool_t::semantic_layer);
     view.semantic_layer_gesture_active =
         retained_state && retained_state->is_pending();
     view.timing_stage_active = false;

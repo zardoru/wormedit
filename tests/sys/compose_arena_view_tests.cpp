@@ -142,7 +142,7 @@ TEST_CASE("Compose semantic arena preserves palette flags and independent text l
     expect_compose_test(view.semantic_layer_solo_active);
     arena.reset();
     fixture.application.project.semantic_layer.semantic_layer_target=layer_id_t{102};
-    fixture.application.project.compose_gesture.semantic_layer_paint_mode_active=true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::semantic_layer);
     project_geometry_arena(fixture);
     expect_compose_test(fixture.flattened.view.compose.semantic_layer_target_excluded_filter);
     expect_compose_test(!fixture.flattened.view.compose.semantic_layer_target_locked);

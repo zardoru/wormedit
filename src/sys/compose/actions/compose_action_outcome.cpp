@@ -241,7 +241,7 @@ auto finish_compose_outcome(const document_edit_inputs_t& document,
         }
     }
     if (application && outcome.clear_semantic_layer_paint_after_rebind)
-        application->project.compose_gesture.semantic_layer_paint_mode_active = false;
+        application->project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
     if (outcome.asset_selection)
         static_cast<void>(apply_workspace_action(document.workspace, document.history.document,
                                                  *outcome.asset_selection));

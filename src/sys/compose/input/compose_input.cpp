@@ -551,7 +551,7 @@ auto dispatch_compose_lane_key_press(const wormedit::ui::compose_input_action_t&
     if (input.lane_id.value == 0) {
         return compose_input_family_result_t::from("Lane-key input did not identify a chart lane.");
     }
-    if (!application.project.compose_gesture.note_paint_mode_active &&
+    if (!application.project.compose_gesture.is_paint_tool(paint_tool_t::note) &&
         (!state.selected_notes.empty() || std::ranges::any_of(state.selected_objects, [](const auto& object) {
             return object.kind == editor_selection_object_kind_t::note ||
                    object.kind == editor_selection_object_kind_t::bgm_event;
@@ -905,7 +905,7 @@ auto apply_resource_paint_input(const wormedit::ui::compose_input_action_t& inpu
 }
 
 auto semantic_layer_paint_armed(const application_command_state_t& app) -> bool {
-    return app.project.compose_gesture.semantic_layer_paint_mode_active &&
+    return app.project.compose_gesture.is_paint_tool(paint_tool_t::semantic_layer) &&
            app.project.semantic_layer.semantic_layer_target.has_value() && !app.project.semantic_layer.semantic_layer_target_none;
 }
 
@@ -1108,7 +1108,7 @@ auto pointer_click_places_notes(const compose_input_context_t& context) -> bool 
     if (!wormedit::ui::compose_notes_editable(
             compose_mode_of(context.environment.commands)))
         return false;
-    return context.environment.commands.project.compose_gesture.note_paint_mode_active ||
+    return context.environment.commands.project.compose_gesture.is_paint_tool(paint_tool_t::note) ||
            context.state.hold();
 }
 
@@ -1789,7 +1789,7 @@ auto lane_key_places_inside_warp(const wormedit::ui::compose_input_action_t& inp
         !context.environment.controls.cache.timing.dead_spans || !context.input_chart ||
         state.virtual_bms_cursor_row)
         return false;
-    const auto selected = !context.environment.commands.project.compose_gesture.note_paint_mode_active &&
+    const auto selected = !context.environment.commands.project.compose_gesture.is_paint_tool(paint_tool_t::note) &&
         (!state.selected_notes.empty() || !state.selected_objects.empty());
     const auto pending = state.hold() || !state.additional_keyboard_holds().empty();
     if (press ? selected : pending) return false;
@@ -2050,7 +2050,7 @@ auto dispatch_bga_draw_input(const wormedit::ui::compose_input_action_t& input,
         return compose_input_rejection(std::string{unsupported_compose_selector_message}, result);
     const auto* chart = context.chart();
     const auto beginning = input.kind == WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN;
-    if (!chart || !context.environment.commands.project.compose_gesture.note_paint_mode_active ||
+    if (!chart || !context.environment.commands.project.compose_gesture.is_paint_tool(paint_tool_t::note) ||
         !wormedit::ui::compose_notes_editable(
             compose_mode_of(context.environment.commands)) ||
         (beginning && !begin_bga_draw(input, context, *chart, paint->erase))) {
@@ -2088,7 +2088,7 @@ auto dispatch_bga_draw_input(const wormedit::ui::compose_input_action_t& input,
 auto select_lane_key_without_selection(const wormedit::ui::compose_input_action_t& input,
                                       const compose_input_context_t& context) -> bool {
     if (input.kind != WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS ||
-        context.environment.commands.project.compose_gesture.note_paint_mode_active)
+        context.environment.commands.project.compose_gesture.is_paint_tool(paint_tool_t::note))
         return false;
     const auto& state = context.state;
     return state.selected_notes.empty() &&

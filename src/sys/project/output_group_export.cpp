@@ -107,7 +107,7 @@ void complete_output_publication(const wormedit::conversion_publication_result_t
     completed.published = published.published;
     completed.message = published.published ? "Output target published from the selected revision."
                         : published.errors.empty() ? "Output target publication failed."
-                                                   : published.errors.front();
+                                                   : published.errors.front().message;
     completed.severity = !published.published && stop.stop_requested() ? notification_severity_t::info
                          : !published.published          ? notification_severity_t::error
                          : !published.warnings.empty() ? notification_severity_t::warning
@@ -115,10 +115,10 @@ void complete_output_publication(const wormedit::conversion_publication_result_t
     if (!published.published && stop.stop_requested())
         completed.message = "Export cancelled before publication.";
     if (published.published && !published.warnings.empty())
-        completed.message += " " + published.warnings.front();
+        completed.message += " " + published.warnings.front().message;
     if (published.published) {
         for (const auto& warning : published.warnings)
-            completed.detail += warning + "\n";
+            completed.detail += warning.message + "\n";
         report_output_conversion_losses(converted, completed);
     }
 }

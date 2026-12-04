@@ -1987,7 +1987,7 @@ auto osu_resource_path(const song_document_t& song, resource_id_t id, bool expec
         asset_path = asset->source_path;
     }
     const auto name = path_utf8(asset_path);
-    const auto safe = safe_relative_path_from_text(name);
+    const auto safe = relative_path_from_chart_text(name);
     if (!safe || !is_writer_safe_text(name))
         return std::nullopt;
     return safe->generic_string();

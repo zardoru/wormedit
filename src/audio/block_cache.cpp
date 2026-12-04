@@ -42,25 +42,27 @@ auto block_decode_result_t::from(operation_state_t<block_decode_phase_t> status,
 
 decoded_block_cache_t::decoded_block_cache_t(block_cache_limits_t limits) : limits_(limits) {}
 
-auto decoded_block_cache_t::find_entry(const audio_block_key_t& key) -> entry_iterator_t {
-    return std::ranges::find(most_recent_first_, key, &decoded_audio_block_t::key);
+auto decoded_block_cache_t::find_entry(const audio_source_identity_t& source,
+                                       std::uint64_t block_index) -> entry_iterator_t {
+    return std::ranges::find_if(most_recent_first_, [&](const auto& entry) {
+        return entry->key.block_index == block_index && entry->key.source == source;
+    });
+}
+
+auto decoded_block_cache_t::pin_block(const audio_block_key_t& key)
+    -> std::shared_ptr<const decoded_audio_block_t> {
+    std::shared_ptr<const decoded_audio_block_t> block;
+    static_cast<void>(with_locked_block(key.source, key.block_index, [&](const decoded_audio_block_t&) {
+        block = most_recent_first_.front();
+    }));
+    return block;
 }
 
 auto decoded_block_cache_t::find(const audio_block_key_t& key)
     -> std::optional<decoded_audio_block_t> {
-    std::scoped_lock lock(mutex_);
-    if (!is_valid_key(key)) {
-        ++stats_.misses;
-        return std::nullopt;
-    }
-    const auto found = find_entry(key);
-    if (found == most_recent_first_.end()) {
-        ++stats_.misses;
-        return std::nullopt;
-    }
-    ++stats_.hits;
-    most_recent_first_.splice(most_recent_first_.begin(), most_recent_first_, found);
-    return most_recent_first_.front();
+    const auto block = pin_block(key);
+    if (!block) return std::nullopt;
+    return *block;
 }
 
 auto decoded_block_cache_t::cached_frame_count(const audio_block_key_t& key)
@@ -70,13 +72,13 @@ auto decoded_block_cache_t::cached_frame_count(const audio_block_key_t& key)
         ++stats_.misses;
         return std::nullopt;
     }
-    const auto found = find_entry(key);
+    const auto found = find_entry(key.source, key.block_index);
     if (found == most_recent_first_.end()) {
         ++stats_.misses;
         return std::nullopt;
     }
     ++stats_.hits;
-    const auto frame_count = found->frame_count;
+    const auto frame_count = (*found)->frame_count;
     most_recent_first_.splice(most_recent_first_.begin(), most_recent_first_, found);
     return frame_count;
 }
@@ -109,9 +111,16 @@ auto decoded_block_cache_t::store(const audio_block_key_t& key, std::size_t fram
         return std::unexpected(failure_code_t::capacity_exceeded);
     }
 
+    entry_list_t replacement;
+    replacement.push_front(std::make_shared<const decoded_audio_block_t>(decoded_audio_block_t{
+        .key = key,
+        .frame_count = frame_count,
+        .interleaved_stereo = {interleaved_stereo.begin(), interleaved_stereo.end()},
+    }));
+    entry_list_t retired;
     std::scoped_lock lock(mutex_);
-    if (const auto existing = find_entry(key); existing != most_recent_first_.end()) {
-        erase(existing, false);
+    if (const auto existing = find_entry(key.source, key.block_index); existing != most_recent_first_.end()) {
+        retire(existing, retired, false);
     }
 
     while (true) {
@@ -130,7 +139,7 @@ auto decoded_block_cache_t::store(const audio_block_key_t& key, std::size_t fram
         if (asset_over_capacity) {
             for (auto entry = most_recent_first_.rbegin(); entry != most_recent_first_.rend();
                  ++entry) {
-                if (entry->key.source.asset_identity == key.source.asset_identity) {
+                if ((*entry)->key.source.asset_identity == key.source.asset_identity) {
                     victim = std::prev(entry.base());
                     break;
                 }
@@ -142,14 +151,10 @@ auto decoded_block_cache_t::store(const audio_block_key_t& key, std::size_t fram
             ++stats_.rejected_stores;
             return std::unexpected(failure_code_t::capacity_exceeded);
         }
-        erase(victim, true);
+        retire(victim, retired, true);
     }
 
-    most_recent_first_.push_front({
-        .key = key,
-        .frame_count = frame_count,
-        .interleaved_stereo = {interleaved_stereo.begin(), interleaved_stereo.end()},
-    });
+    most_recent_first_.splice(most_recent_first_.begin(), replacement);
     ++mutation_revision_;
     ++stats_.entries;
     stats_.cached_frames += frame_count;
@@ -161,40 +166,42 @@ auto decoded_block_cache_t::asset_usage(std::string_view asset_identity) const
     -> std::pair<std::size_t, std::size_t> {
     std::pair<std::size_t, std::size_t> usage{};
     for (const auto& entry : most_recent_first_) {
-        if (entry.key.source.asset_identity == asset_identity) {
-            usage.first += entry.frame_count;
-            usage.second += entry.interleaved_stereo.size() * sizeof(float);
+        if (entry->key.source.asset_identity == asset_identity) {
+            usage.first += entry->frame_count;
+            usage.second += entry->interleaved_stereo.size() * sizeof(float);
         }
     }
     return usage;
 }
 
-void decoded_block_cache_t::erase(entry_iterator_t entry, bool eviction) {
+void decoded_block_cache_t::retire(entry_iterator_t entry, entry_list_t& retired, bool eviction) {
     ++mutation_revision_;
-    stats_.cached_frames -= entry->frame_count;
-    stats_.cached_bytes -= entry->interleaved_stereo.size() * sizeof(float);
+    stats_.cached_frames -= (*entry)->frame_count;
+    stats_.cached_bytes -= (*entry)->interleaved_stereo.size() * sizeof(float);
     --stats_.entries;
     if (eviction) {
         ++stats_.evictions;
     }
-    most_recent_first_.erase(entry);
+    retired.splice(retired.end(), most_recent_first_, entry);
 }
 
 void decoded_block_cache_t::clear() {
+    entry_list_t retired;
     std::scoped_lock lock(mutex_);
     if (!most_recent_first_.empty()) ++mutation_revision_;
-    most_recent_first_.clear();
+    retired.splice(retired.end(), most_recent_first_);
     stats_.entries = 0;
     stats_.cached_frames = 0;
     stats_.cached_bytes = 0;
 }
 
 void decoded_block_cache_t::clear_source(const audio_source_identity_t& source) {
+    entry_list_t retired;
     std::scoped_lock lock(mutex_);
     for (auto entry = most_recent_first_.begin(); entry != most_recent_first_.end();) {
-        if (entry->key.source == source) {
+        if ((*entry)->key.source == source) {
             const auto removed = entry++;
-            erase(removed, false);
+            retire(removed, retired, false);
         } else {
             ++entry;
         }
@@ -219,29 +226,25 @@ decode_session_t::decode_session_t(std::size_t maximum_pending_blocks)
     : maximum_pending_blocks_(maximum_pending_blocks) {}
 
 auto decode_session_t::start() -> std::optional<session_token_t> {
+    decltype(ready_) retired;
     std::scoped_lock lock(mutex_);
+    retired.splice(retired.end(), ready_);
     if (generation_ == std::numeric_limits<std::uint64_t>::max()) {
         active_ = false;
         current_generation_.store(0, std::memory_order_release);
-        ready_.clear();
         return std::nullopt;
     }
     ++generation_;
     active_ = true;
-    ready_.clear();
     current_generation_.store(generation_, std::memory_order_release);
     return session_token_t{generation_};
 }
 
 void decode_session_t::stop() noexcept {
     std::scoped_lock lock(mutex_);
-    if (!active_) {
-        ready_.clear();
-        return;
-    }
+    if (!active_) return;
     active_ = false;
     current_generation_.store(0, std::memory_order_release);
-    ready_.clear();
     if (generation_ != std::numeric_limits<std::uint64_t>::max()) {
         ++generation_;
     }
@@ -258,6 +261,8 @@ auto decode_session_t::publish_if_current(session_token_t token,
     if (!is_valid_key(key)) {
         return wormedit::failure_code_t::invalid_request;
     }
+    decltype(ready_) pending;
+    pending.push_back(key);
     std::scoped_lock lock(mutex_);
     if (!active_ || token.generation != generation_) {
         return wormedit::failure_code_t::stale_generation;
@@ -268,23 +273,25 @@ auto decode_session_t::publish_if_current(session_token_t token,
     if (ready_.size() >= maximum_pending_blocks_) {
         return wormedit::failure_code_t::capacity_exceeded;
     }
-    ready_.push_back(key);
+    ready_.splice(ready_.end(), pending);
     return session_publish_phase_t::accepted;
 }
 
 auto decode_session_t::take_ready(session_token_t token) -> std::vector<audio_block_key_t> {
-    std::scoped_lock lock(mutex_);
-    if (!active_ || token.generation != generation_) {
-        return {};
+    decltype(ready_) ready;
+    {
+        std::scoped_lock lock(mutex_);
+        if (!active_ || token.generation != generation_) {
+            return {};
+        }
+        ready.splice(ready.end(), ready_);
     }
-    auto result = std::move(ready_);
-    ready_.clear();
-    return result;
+    return {std::make_move_iterator(ready.begin()), std::make_move_iterator(ready.end())};
 }
 
 auto decode_session_t::pending_count() const -> std::size_t {
     std::scoped_lock lock(mutex_);
-    return ready_.size();
+    return active_ ? ready_.size() : 0;
 }
 
 auto decode_cached_block(decoder_t& decoder, decoded_block_cache_t& cache,

@@ -1,5 +1,7 @@
 #include <wormedit/audio/preview_session.h>
 
+#include "session_preparation.h"
+
 #include <limits>
 #include <ranges>
 
@@ -36,20 +38,22 @@ auto preview_session_t::start_session(const preview_schedule_t& schedule,
                                       std::uint64_t seek_frame, preview_pump_options_t options,
                                       std::uint64_t minimum_end_frame)
     -> preview_session_start_outcome_t {
-    const std::scoped_lock lock(mutex_);
-    const auto start_frame = loop_region_ ? loop_region_->begin_frame : seek_frame;
+    const std::scoped_lock control_lock(control_mutex_);
+    const session_preparation_t preparation(mutex_, preparing_);
+    const auto region = loop_region();
+    const auto start_frame = region ? region->begin_frame : seek_frame;
     auto started = bridge_.start_preview(schedule, objects, metronome, start_frame);
     if (!started) {
         return std::unexpected(preview_session_start_error_t{
             .code = failure_code_t::transport_failed, .detail = {.bridge = started}});
     }
-    minimum_end_frame_ = minimum_end_frame;
-    return prime_started(started, start_frame, options);
+    return prime_started(started, start_frame, options, minimum_end_frame);
 }
 
 auto preview_session_t::seek_session(std::uint64_t sample_frame, preview_pump_options_t options)
     -> preview_session_start_outcome_t {
-    const std::scoped_lock lock(mutex_);
+    const std::scoped_lock control_lock(control_mutex_);
+    const session_preparation_t preparation(mutex_, preparing_);
     auto started = bridge_.seek_preview(sample_frame);
     if (!started) {
         return std::unexpected(preview_session_start_error_t{
@@ -60,16 +64,22 @@ auto preview_session_t::seek_session(std::uint64_t sample_frame, preview_pump_op
 
 auto preview_session_t::restart_session_loop(std::uint64_t expected_generation)
     -> preview_session_start_outcome_t {
-    const std::scoped_lock lock(mutex_);
-    if (generation_ != expected_generation || !token_ || !loop_region_ ||
-        timeline_frame_ < loop_region_->end_frame || !transport_.is_current(*token_))
-        return std::unexpected(preview_session_start_error_t{});
-    const loop_restart_scope_t restart_scope{loop_restart_generation_, generation_};
-    const auto started = bridge_.seek_preview(loop_region_->begin_frame);
+    const std::scoped_lock control_lock(control_mutex_);
+    const session_preparation_t preparation(mutex_, preparing_);
+    std::uint64_t begin_frame;
+    {
+        const std::scoped_lock lock(mutex_);
+        if (generation_ != expected_generation || !token_ || !loop_region_ ||
+            timeline_frame_ < loop_region_->end_frame || !transport_.is_current(*token_))
+            return std::unexpected(preview_session_start_error_t{});
+        begin_frame = loop_region_->begin_frame;
+    }
+    const loop_restart_scope_t restart_scope{loop_restart_generation_, expected_generation};
+    const auto started = bridge_.seek_preview(begin_frame);
     if (!started)
         return std::unexpected(preview_session_start_error_t{
             .code = failure_code_t::transport_failed, .detail = {.bridge = started}});
-    return prime_started(started, loop_region_->begin_frame, {}, true);
+    return prime_started(started, begin_frame, {}, std::nullopt, true);
 }
 
 void preview_session_t::set_output_playhead(std::uint64_t generation,
@@ -79,26 +89,28 @@ void preview_session_t::set_output_playhead(std::uint64_t generation,
 
 auto preview_session_t::prime_started(preview_bridge_start_outcome_t started,
                                       std::uint64_t timeline_frame, preview_pump_options_t options,
+                                      std::optional<std::uint64_t> minimum_end_frame,
                                       bool loop_restart) -> preview_session_start_outcome_t {
     preview_session_start_detail_t detail{.bridge = started};
     const auto window_end = checked_window_end(timeline_frame, options.lookahead_frames);
     if (!window_end.has_value()) {
-        static_cast<void>(bridge_.stop());
-        clear_state();
+        stop_failed_start();
         return std::unexpected(preview_session_start_error_t{
             .code = failure_code_t::materialize_failed,
             .detail = std::move(detail)});
     }
     const auto materialized = bridge_.materialize_preview(*window_end, timeline_frame);
     detail.materialize = materialized;
-    const auto& materialized_effect = materialized;
-    if (!is_materialize_succeeded(materialized_effect.status)) {
-        static_cast<void>(bridge_.stop());
-        clear_state();
+    if (!is_materialize_succeeded(materialized.status)) {
+        stop_failed_start();
         return std::unexpected(preview_session_start_error_t{
             .code = failure_code_t::materialize_failed,
             .detail = std::move(detail)});
     }
+    const std::scoped_lock lock(mutex_);
+    if (minimum_end_frame)
+        minimum_end_frame_ = *minimum_end_frame;
+    schedule_exhausted_ = bridge_.is_exhausted();
     prime_pending_ = true;
     prime_options_ = options;
     token_ = started.value();
@@ -112,36 +124,56 @@ auto preview_session_t::prime_started(preview_bridge_start_outcome_t started,
     return started_preview_session_t{.token = *token_, .detail = std::move(detail)};
 }
 
-auto preview_session_t::pump_session(preview_pump_options_t options)
-    -> preview_session_pump_effect_t {
-    std::optional<session_token_t> token;
-    std::uint64_t timeline_frame{};
-    preview_session_pump_effect_t result;
+void preview_session_t::stop_failed_start() noexcept {
+    static_cast<void>(bridge_.stop());
+    const std::scoped_lock lock(mutex_);
+    clear_state();
+}
+
+auto preview_session_t::materialize_pump(preview_pump_options_t& options)
+    -> materialized_pump_t {
+    const std::scoped_lock control_lock(control_mutex_);
+    materialized_pump_t work;
+    std::optional<std::uint64_t> window_end;
     {
         const std::scoped_lock lock(mutex_);
-        if (!token_.has_value())
-            return result;
+        if (!token_)
+            return work;
         if (loop_region_ && timeline_frame_ >= loop_region_->end_frame) {
-            result.status = preview_session_pump_phase_t::loop_boundary;
-            return result;
+            work.effect.status = preview_session_pump_phase_t::loop_boundary;
+            return work;
         }
-        token = token_;
-        timeline_frame = timeline_frame_;
         if (prime_pending_)
             options = prime_options_;
-        const auto window_end = checked_window_end(timeline_frame, options.lookahead_frames);
-        if (!window_end.has_value()) {
-            result.status = failure_code_t::invalid_request;
-            return result;
+        window_end = checked_window_end(timeline_frame_, options.lookahead_frames);
+        if (!window_end) {
+            work.effect.status = failure_code_t::invalid_request;
+            return work;
         }
-        result.materialize = bridge_.materialize_preview(*window_end, timeline_frame);
-        const auto& materialized = *result.materialize;
-        const auto& materialized_effect = materialized;
-        if (!is_materialize_succeeded(materialized_effect.status)) {
-            result.status = failure_code_t::materialize_failed;
-            return result;
-        }
+        work.token = token_;
+        work.timeline_frame = timeline_frame_;
+        // Completion must wait until the bridge has handed off this batch.
+        schedule_exhausted_ = false;
     }
+    auto& materialized = work.effect.materialize.emplace(
+        bridge_.materialize_preview(*window_end, work.timeline_frame));
+    {
+        const std::scoped_lock lock(mutex_);
+        if (token_ == work.token)
+            schedule_exhausted_ = bridge_.is_exhausted();
+    }
+    if (!is_materialize_succeeded(materialized.status)) {
+        work.token.reset();
+        work.effect.status = failure_code_t::materialize_failed;
+    }
+    return work;
+}
+
+auto preview_session_t::pump_session(preview_pump_options_t options)
+    -> preview_session_pump_effect_t {
+    auto [token, timeline_frame, result] = materialize_pump(options);
+    if (!token)
+        return result;
     result.decode = pump_preview_blocks(sources_, transport_, *token, timeline_frame, options);
     {
         const std::scoped_lock lock(mutex_);
@@ -191,6 +223,8 @@ auto preview_session_t::render_frames(std::span<float> interleaved_stereo,
     if (expected_generation && *expected_generation != generation_)
         return session_render_effect_t::from(
             failure_code_t::stale_generation);
+    if (preparing_)
+        return session_render_effect_t::from(session_render_phase_t::priming, timeline_frame_);
     if (!token_.has_value()) {
         return session_render_effect_t::from(
             session_render_phase_t::stopped, timeline_frame_,
@@ -216,18 +250,11 @@ auto preview_session_t::render_frames(std::span<float> interleaved_stereo,
         return session_render_effect_t::from(
             failure_code_t::transport_failed, first_frame, mixed);
     }
-    if (mixed.frames > std::numeric_limits<std::uint64_t>::max() - timeline_frame_) {
-        static_cast<void>(bridge_.stop());
-        clear_state();
-        std::ranges::fill(interleaved_stereo, 0.0F);
-        return session_render_effect_t::from(
-            failure_code_t::transport_failed, first_frame, mixed);
-    }
     timeline_frame_ += mixed.frames;
     publish_playhead();
-    if (mixed.missing_blocks == 0 && !loop_region_ && bridge_.is_exhausted() &&
+    if (mixed.missing_blocks == 0 && !loop_region_ && schedule_exhausted_ &&
         transport_.scheduled_voice_count() == 0 && timeline_frame_ >= minimum_end_frame_) {
-        static_cast<void>(bridge_.stop());
+        static_cast<void>(bridge_.stop_playback());
         clear_state();
         return session_render_effect_t::from(session_render_phase_t::complete,
                                                      first_frame, mixed);
@@ -240,15 +267,18 @@ auto preview_session_t::render_frames(std::span<float> interleaved_stereo,
 
 auto preview_session_t::stop(std::optional<std::uint64_t> expected_generation) noexcept
     -> transport_stop_result_t {
-    const std::scoped_lock lock(mutex_);
-    if (expected_generation && *expected_generation != generation_) return {};
-    auto stopped = bridge_.stop();
-    clear_state();
-    return stopped;
+    const std::scoped_lock control_lock(control_mutex_);
+    {
+        const std::scoped_lock lock(mutex_);
+        if (expected_generation && *expected_generation != generation_) return {};
+        clear_state();
+    }
+    return bridge_.stop();
 }
 
 auto preview_session_t::set_loop_region(std::optional<preview_loop_region_t> region) -> bool {
     if (region && region->begin_frame >= region->end_frame) return false;
+    const std::scoped_lock control_lock(control_mutex_);
     const std::scoped_lock lock(mutex_);
     loop_region_ = region;
     loop_region_set_.store(region.has_value(), std::memory_order_release);
@@ -261,8 +291,16 @@ auto preview_session_t::loop_region() const -> std::optional<preview_loop_region
 }
 
 auto preview_session_t::set_layer_tick_frames(std::span<const std::uint64_t> frames) -> bool {
-    const std::scoped_lock lock(mutex_);
-    return bridge_.set_layer_tick_frames(frames, timeline_frame_);
+    if (!bridge_.are_valid_layer_tick_frames(frames)) return false;
+    const std::scoped_lock control_lock(control_mutex_);
+    if (bridge_.has_layer_tick_frames(frames)) return true;
+    std::vector<std::uint64_t> replacement(frames.begin(), frames.end());
+    {
+        const std::scoped_lock lock(mutex_);
+        bridge_.swap_layer_tick_frames(replacement, timeline_frame_);
+        schedule_exhausted_ = bridge_.is_exhausted();
+    }
+    return true;
 }
 
 void preview_session_t::set_muted_mix_groups(std::span<const std::uint64_t> groups) {
@@ -273,8 +311,10 @@ void preview_session_t::set_hitsounds_enabled(bool enabled) noexcept {
 }
 
 void preview_session_t::set_metronome_enabled(bool enabled) {
+    const std::scoped_lock control_lock(control_mutex_);
     const std::scoped_lock lock(mutex_);
     bridge_.set_metronome_enabled(enabled, timeline_frame_);
+    schedule_exhausted_ = bridge_.is_exhausted();
 }
 
 auto preview_session_t::is_metronome_enabled() const -> bool {
@@ -293,8 +333,12 @@ auto preview_session_t::set_metronome_count_in(std::uint8_t measures) noexcept -
 
 auto preview_session_t::set_assist_grid(bool active,
     std::optional<preview_assist_click_grid_t> grid) -> bool {
+    if (grid && !bridge_.is_valid_assist_grid(*grid)) return false;
+    const std::scoped_lock control_lock(control_mutex_);
     const std::scoped_lock lock(mutex_);
-    return bridge_.set_assist_grid(active, grid, timeline_frame_);
+    bridge_.apply_assist_grid(active, grid, timeline_frame_);
+    schedule_exhausted_ = bridge_.is_exhausted();
+    return true;
 }
 
 auto preview_session_t::playhead() const noexcept -> playhead_state_t {
@@ -337,6 +381,7 @@ void preview_session_t::publish_playhead() noexcept {
 void preview_session_t::clear_state() noexcept {
     token_.reset();
     prime_pending_ = false;
+    schedule_exhausted_ = false;
     timeline_frame_ = 0;
     start_frame_ = 0;
     output_latency_frames_.store(0, std::memory_order_release);

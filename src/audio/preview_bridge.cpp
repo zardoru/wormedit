@@ -264,14 +264,6 @@ auto is_sorted_metronome_events(const auto& events) -> bool {
     return std::ranges::is_sorted(events, {}, &preview_metronome_event_t::sample_frame);
 }
 
-auto is_valid_assist_grid(const preview_assist_click_grid_t& grid) -> bool {
-    return std::isfinite(grid.bpm) && grid.bpm > 0 &&
-        static_cast<long double>(grid.sample_rate) * 60 / grid.bpm >= 1 &&
-        std::isfinite(grid.phase_source_frame) && grid.sample_rate == output_sample_rate &&
-        grid.beats_per_measure > 0 && grid.beats_per_measure <= 32 &&
-        grid.playback_rate.numerator != 0 && grid.playback_rate.denominator != 0;
-}
-
 auto assist_first_beat(const preview_assist_click_grid_t& grid, long double offset,
                        std::uint64_t minimum) -> std::optional<std::int64_t> {
     const auto period = static_cast<long double>(grid.sample_rate) * 60 / grid.bpm;
@@ -465,17 +457,22 @@ auto preview_transport_bridge_t::begin_session(std::uint64_t seek_frame)
 }
 
 auto preview_transport_bridge_t::stop() noexcept -> transport_stop_result_t {
+    const auto result = stop_playback();
+    objects_.clear();
+    resumed_objects_.clear();
+    resumed_playable_.clear();
+    resumed_bgm_.clear();
+    metronome_.clear();
+    return result;
+}
+
+auto preview_transport_bridge_t::stop_playback() noexcept -> transport_stop_result_t {
     auto result = transport_stop_result_t{};
     if (token_.has_value() && transport_.is_current(*token_)) {
         result = transport_.stop();
     }
     token_.reset();
     schedule_ = nullptr;
-    objects_.clear();
-    resumed_objects_.clear();
-    resumed_playable_.clear();
-    resumed_bgm_.clear();
-    metronome_.clear();
     playable_head_ = {};
     bgm_head_ = {};
     resumed_playable_head_ = {};
@@ -504,18 +501,33 @@ void preview_transport_bridge_t::set_metronome_enabled(bool enabled, std::uint64
     }
 }
 
-auto preview_transport_bridge_t::set_layer_tick_frames(std::span<const std::uint64_t> frames,
-                                                        std::uint64_t current_frame) -> bool {
-    if (frames.size() > 200'000 || !std::ranges::is_sorted(frames) ||
-        std::ranges::adjacent_find(frames) != frames.end() ||
-        (!frames.empty() && frames.back() > std::numeric_limits<std::uint64_t>::max() - maximum_read_frames))
-        return false;
-    if (std::ranges::equal(frames, layer_tick_frames_)) return true;
-    std::vector<std::uint64_t> replacement(frames.begin(), frames.end());
+auto preview_transport_bridge_t::are_valid_layer_tick_frames(std::span<const std::uint64_t> frames)
+    -> bool {
+    return frames.size() <= 200'000 && std::ranges::is_sorted(frames) &&
+           std::ranges::adjacent_find(frames) == frames.end() &&
+           (frames.empty() || frames.back() <= std::numeric_limits<std::uint64_t>::max() -
+                                                  maximum_read_frames);
+}
+
+auto preview_transport_bridge_t::has_layer_tick_frames(std::span<const std::uint64_t> frames) const
+    -> bool {
+    return std::ranges::equal(frames, layer_tick_frames_);
+}
+
+void preview_transport_bridge_t::swap_layer_tick_frames(std::vector<std::uint64_t>& frames,
+                                                         std::uint64_t current_frame) {
     transport_.clear_voices(voice_kind_t::layer_assist);
-    layer_tick_frames_ = std::move(replacement);
+    layer_tick_frames_.swap(frames);
     layer_tick_head_ = static_cast<std::size_t>(std::ranges::lower_bound(layer_tick_frames_, current_frame) -
                                                layer_tick_frames_.begin());
+}
+
+auto preview_transport_bridge_t::set_layer_tick_frames(std::span<const std::uint64_t> frames,
+                                                        std::uint64_t current_frame) -> bool {
+    if (!are_valid_layer_tick_frames(frames)) return false;
+    if (has_layer_tick_frames(frames)) return true;
+    std::vector<std::uint64_t> replacement(frames.begin(), frames.end());
+    swap_layer_tick_frames(replacement, current_frame);
     return true;
 }
 
@@ -523,9 +535,23 @@ auto preview_transport_bridge_t::set_metronome_volume(std::uint8_t volume_percen
     return transport_.set_click_preview_volume(volume_percent);
 }
 
+auto preview_transport_bridge_t::is_valid_assist_grid(const preview_assist_click_grid_t& grid) -> bool {
+    return std::isfinite(grid.bpm) && grid.bpm > 0 &&
+        static_cast<long double>(grid.sample_rate) * 60 / grid.bpm >= 1 &&
+        std::isfinite(grid.phase_source_frame) && grid.sample_rate == output_sample_rate &&
+        grid.beats_per_measure > 0 && grid.beats_per_measure <= 32 &&
+        grid.playback_rate.numerator != 0 && grid.playback_rate.denominator != 0;
+}
+
 auto preview_transport_bridge_t::set_assist_grid(bool active,
     std::optional<preview_assist_click_grid_t> grid, std::uint64_t current_frame) -> bool {
     if (grid && !is_valid_assist_grid(*grid)) return false;
+    apply_assist_grid(active, grid, current_frame);
+    return true;
+}
+
+void preview_transport_bridge_t::apply_assist_grid(bool active,
+    std::optional<preview_assist_click_grid_t> grid, std::uint64_t current_frame) {
     const bool reset_voices = active != assist_active_ || (assist_grid_ && !grid);
     if (reset_voices) {
         transport_.set_clicks_enabled(false);
@@ -539,7 +565,6 @@ auto preview_transport_bridge_t::set_assist_grid(bool active,
     assist_grid_ = active ? grid : std::nullopt;
     assist_begin_frame_ = current_frame;
     assist_count_ = assist_head_ = 0;
-    return true;
 }
 
 void preview_transport_bridge_t::record_assist_handoff(bool assist, std::uint64_t frame) {

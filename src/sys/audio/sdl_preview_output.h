@@ -132,6 +132,9 @@ class sdl_preview_output_t {
     bool refill_enabled_{};
     std::optional<audio::preview_session_pump_effect_t> refill_result_;
     SDL_AudioStream* stream_{};
+    // Render failure stops output immediately. The control thread retires the
+    // matching session and reclaims its bridge storage.
+    std::atomic<std::uint64_t> callback_stop_generation_{};
     std::atomic<sdl_callback_failure_t> callback_failure_{std::nullopt};
     std::atomic<std::uint64_t> silenced_voices_{};
     std::atomic<std::uint64_t> silenced_music_voices_{};

@@ -45,8 +45,11 @@ class resident_snapshot_t {
         -> const entry_t*;
     // Interleaved stereo frames of one maximum_read_frames block; empty when the
     // source or block is not resident.
-    [[nodiscard]] auto block(const audio_block_key_t& key) const noexcept
-        -> std::span<const float>;
+    [[nodiscard]] auto block(const audio_block_key_t& key) const noexcept -> std::span<const float> {
+        return block(key.source, key.block_index);
+    }
+    [[nodiscard]] auto block(const audio_source_identity_t& source, std::uint64_t block_index)
+        const noexcept -> std::span<const float>;
     [[nodiscard]] auto size() const noexcept -> std::size_t {
         return entries_.size();
     }

@@ -6,12 +6,20 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <filesystem>
+#include <new>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace {
+
+struct render_heap_activity_t {
+    std::size_t allocations{};
+    std::size_t frees{};
+};
+thread_local render_heap_activity_t* render_heap_activity{};
 
 auto fixture_path(std::string_view name) -> std::filesystem::path {
     return std::filesystem::path(WORMEDIT_FIXTURE_DIR) / "audio" / std::string(name);
@@ -91,6 +99,45 @@ auto transport_counts_dropped_music_voices_by_kind() -> bool {
 }
 
 } // namespace
+
+void* operator new(std::size_t size) {
+    if (render_heap_activity) ++render_heap_activity->allocations;
+    if (auto* value = std::malloc(size == 0 ? 1 : size)) return value;
+    throw std::bad_alloc();
+}
+
+void operator delete(void* value) noexcept {
+    if (value && render_heap_activity) ++render_heap_activity->frees;
+    std::free(value);
+}
+
+void operator delete(void* value, std::size_t) noexcept { ::operator delete(value); }
+
+TEST_CASE("Mixing and retiring voices do not allocate or free source keys",
+          "[unit][audio][transport]") {
+    using namespace wormedit::audio;
+    decoded_block_cache_t blocks;
+    transport_t transport{blocks};
+    const auto token = transport.start();
+    require_transport(token.has_value());
+    const auto identity = source("identity-long-enough-to-require-heap-storage");
+    const std::array pcm{0.25F, 0.25F};
+    require_transport(blocks.store({identity, 0}, 1, pcm).has_value());
+    const std::array voices{transport_voice_t{.id = 1, .source = identity, .frame_count = 1}};
+    require_transport(transport.schedule_voices(*token, voices) == std::monostate{});
+
+    std::array<float, output_channel_count> output{};
+    render_heap_activity_t activity;
+    render_heap_activity = &activity;
+    const auto mixed = transport.mix_frames(*token, 0, output);
+    static_cast<void>(transport.stop());
+    render_heap_activity = nullptr;
+
+    CHECK(mixed.voices_mixed == 1);
+    CHECK(output == pcm);
+    CHECK(activity.allocations == 0);
+    CHECK(activity.frees == 0);
+}
 
 TEST_CASE("transport mixes same-frame keysound polyphony from decoded cache blocks",
           "[unit][audio][transport][fixture]") {

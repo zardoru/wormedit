@@ -23,7 +23,7 @@ struct audition_session_test_access_t {
 
     static auto snapshot(const audition_session_t& session) -> captured_pump_state_t {
         const auto state = session.snapshot_pump_state();
-        return {state.token, state.clips, state.timeline_frame};
+        return {state.token, state.clips ? *state.clips : std::vector<audition_clip_t>{}, state.timeline_frame};
     }
 
     static auto complete(audition_session_t& session, session_token_t token,

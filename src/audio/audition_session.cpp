@@ -1,5 +1,7 @@
 #include <wormedit/audio/audition_session.h>
 
+#include "session_preparation.h"
+
 #include <algorithm>
 #include <limits>
 #include <ranges>
@@ -8,19 +10,22 @@ namespace wormedit::audio {
 
 auto audition_session_t::start_session(std::span<const audition_clip_t> clips)
     -> audition_session_start_outcome_t {
-    const std::scoped_lock lock(mutex_);
+    const std::scoped_lock control_lock(control_mutex_);
+    const session_preparation_t preparation(mutex_, preparing_);
     const auto transport = bridge_.start_clips(clips);
     if (!transport) {
         return std::unexpected(audition_session_start_error_t{
             .code = failure_code_t::transport_failed, .transport = transport});
     }
     const auto prime = prime_resident_audition_blocks(transport_, transport.value().token, clips);
+    auto replacement = std::make_shared<const std::vector<audition_clip_t>>(clips.begin(), clips.end());
+    const auto duration = std::ranges::max_element(clips, {}, &audition_clip_t::frame_count)->frame_count;
+    const std::scoped_lock lock(mutex_);
     prime_pending_ = !prime.has_value();
-
     token_ = transport.value().token;
-    clips_.assign(clips.begin(), clips.end());
+    clips_.swap(replacement);
     timeline_frame_ = 0;
-    duration_frames_ = std::ranges::max(clips_, {}, &audition_clip_t::frame_count).frame_count;
+    duration_frames_ = duration;
     ++generation_;
     publish_playhead();
     return started_audition_session_t{.token = *token_, .transport = transport, .prime = prime};
@@ -28,13 +33,13 @@ auto audition_session_t::start_session(std::span<const audition_clip_t> clips)
 
 auto audition_session_t::snapshot_pump_state() const -> pump_state_t {
     const std::scoped_lock lock(mutex_);
-    return {token_, clips_, timeline_frame_};
+    return preparing_ || !token_ ? pump_state_t{} : pump_state_t{token_, clips_, timeline_frame_};
 }
 
 auto audition_session_t::complete_pump(session_token_t token, audition_pump_effect_t result)
     -> audition_pump_effect_t {
     const std::scoped_lock lock(mutex_);
-    if (token_ != token)
+    if (preparing_ || token_ != token)
         return audition_pump_effect_t{.status = failure_code_t::stale_generation};
     if (!result.status.has_failure()) prime_pending_ = false;
     return result;
@@ -44,7 +49,7 @@ auto audition_session_t::pump(audition_pump_options_t options) -> audition_pump_
     const auto state = snapshot_pump_state();
     if (!state.token)
         return audition_pump_effect_t{.status = failure_code_t::stale_generation};
-    auto result = pump_audition_blocks(sources_, transport_, *state.token, state.clips,
+    auto result = pump_audition_blocks(sources_, transport_, *state.token, *state.clips,
                                           state.timeline_frame, options);
     return complete_pump(*state.token, std::move(result));
 }
@@ -61,6 +66,8 @@ auto audition_session_t::render_frames(std::span<float> interleaved_stereo)
     }
 
     const std::scoped_lock lock(mutex_);
+    if (preparing_)
+        return session_render_effect_t::from(session_render_phase_t::priming, timeline_frame_);
     if (!token_.has_value()) {
         return session_render_effect_t::from(
             session_render_phase_t::stopped, timeline_frame_,
@@ -107,10 +114,21 @@ auto audition_session_t::render_frames(std::span<float> interleaved_stereo)
 }
 
 auto audition_session_t::stop() noexcept -> transport_stop_result_t {
+    const std::scoped_lock control_lock(control_mutex_);
+    decltype(clips_) retired;
+    {
+        const std::scoped_lock lock(mutex_);
+        clips_.swap(retired);
+        clear_state();
+    }
+    return bridge_.stop();
+}
+
+void audition_session_t::stop_from_render() noexcept {
     const std::scoped_lock lock(mutex_);
-    auto stopped = bridge_.stop();
+    if (preparing_ || !token_) return;
+    static_cast<void>(bridge_.stop());
     clear_state();
-    return stopped;
 }
 
 auto audition_session_t::playhead() const noexcept -> playhead_state_t {
@@ -140,7 +158,6 @@ void audition_session_t::publish_playhead() noexcept {
 void audition_session_t::clear_state() noexcept {
     token_.reset();
     prime_pending_ = false;
-    clips_.clear();
     timeline_frame_ = 0;
     duration_frames_ = 0;
     ++generation_;

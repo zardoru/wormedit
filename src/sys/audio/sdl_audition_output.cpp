@@ -241,13 +241,13 @@ void sdl_audition_output_t::render_requested(SDL_AudioStream* stream,
         if (rendered.status.has_failure(failure_code_t::underrun) ||
             rendered.status.has_failure(failure_code_t::transport_failed)) {
             callback_failure_.store(failure_code_t::render_failed, std::memory_order_release);
-            static_cast<void>(session_.stop());
+            session_.stop_from_render();
             return;
         }
         if (bytes > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
             !SDL_PutAudioStreamData(stream, scratch_.data(), static_cast<int>(bytes))) {
             callback_failure_.store(failure_code_t::device_failed, std::memory_order_release);
-            static_cast<void>(session_.stop());
+            session_.stop_from_render();
             return;
         }
         remaining = remaining > bytes ? remaining - bytes : 0;

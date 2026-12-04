@@ -91,6 +91,8 @@ class preview_transport_bridge_t {
                   std::uint64_t seek_frame = 0) -> preview_bridge_start_outcome_t;
     [[nodiscard]] auto seek_preview(std::uint64_t sample_frame) -> preview_bridge_start_outcome_t;
     [[nodiscard]] auto stop() noexcept -> transport_stop_result_t;
+    // Retire playback without releasing the prepared binding storage on render.
+    [[nodiscard]] auto stop_playback() noexcept -> transport_stop_result_t;
     // Control-thread setter: re-enable from the current scheduling cursor, never missed beats.
     void set_metronome_enabled(bool enabled, std::uint64_t current_frame);
     // Sorted unique source frames; independent of metronome/grid assist. Control thread only.
@@ -125,6 +127,14 @@ class preview_transport_bridge_t {
     [[nodiscard]] auto is_exhausted() const noexcept -> bool;
 
   private:
+    friend class preview_session_t;
+    [[nodiscard]] static auto are_valid_layer_tick_frames(std::span<const std::uint64_t> frames)
+        -> bool;
+    [[nodiscard]] auto has_layer_tick_frames(std::span<const std::uint64_t> frames) const -> bool;
+    void swap_layer_tick_frames(std::vector<std::uint64_t>& frames, std::uint64_t current_frame);
+    [[nodiscard]] static auto is_valid_assist_grid(const preview_assist_click_grid_t& grid) -> bool;
+    void apply_assist_grid(bool active, std::optional<preview_assist_click_grid_t> grid,
+                           std::uint64_t current_frame);
     [[nodiscard]] auto begin_session(std::uint64_t seek_frame) -> preview_bridge_start_outcome_t;
 
     void load_music_segment(std::size_t index, std::uint64_t seek_frame);

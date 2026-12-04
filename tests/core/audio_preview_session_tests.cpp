@@ -775,3 +775,43 @@ TEST_CASE("Layer assist clicks are audible with metronome off and cancel queued 
     check_session_condition(session.render_frames(output).status.is_in_phase(session_render_phase_t::mixed));
     check_session_condition(std::abs(output.front()-0.15F) < 0.00001F);
 }
+
+TEST_CASE("Live assist and loop changes reach the next preview mix",
+          "[unit][audio][preview-session][metronome]") {
+    using namespace wormedit;
+    using namespace wormedit::audio;
+    decoded_source_registry_t sources;
+    const auto generated = sources.create_generated_source({
+        .source = {"internal:session-grid-click", "revision-1"},
+        .interleaved_stereo = std::vector<float>(8 * output_channel_count, 0.25F),
+    });
+    require_session_condition(generated.has_value());
+    decoded_block_cache_t cache;
+    transport_t transport{cache};
+    preview_transport_bridge_t bridge{transport};
+    preview_session_t session{sources, transport, bridge};
+    preview_schedule_t schedule{.sample_rate = output_sample_rate};
+    schedule.metronome = {{.sample_frame = 24, .accent = metronome_accent_t::measure}};
+    const preview_metronome_source_binding_t click{
+        .accent = metronome_accent_t::measure,
+        .voice = {.source = generated->source, .frame_count = 8},
+    };
+    const auto started = start_primed(session, schedule, {}, {&click, 1}, 0, {}, 128);
+    require_session_condition(started.has_value());
+    std::array<float, 16 * output_channel_count> lead_in{};
+    check_session_condition(session.render_frames(lead_in).status.is_in_phase(session_render_phase_t::mixed));
+
+    require_session_condition(session.set_assist_grid(
+        true, preview_assist_click_grid_t{.bpm = 120, .phase_source_frame = 32}));
+    require_session_condition(session.set_loop_region(preview_loop_region_t{16, 36}));
+    check_session_condition(session.pump_session().has_ready_decode());
+
+    std::array<float, 32 * output_channel_count> output{};
+    const auto rendered = session.render_frames(output);
+    check_session_condition(rendered.mix.frames == 20);
+    check_session_condition(transport.is_current(started->token));
+    check_session_condition(output[8 * output_channel_count] == 0.0F);
+    check_session_condition(output[16 * output_channel_count] == 0.25F);
+    check_session_condition(output[19 * output_channel_count] == 0.25F);
+    check_session_condition(output[20 * output_channel_count] == 0.0F);
+}

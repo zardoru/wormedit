@@ -101,15 +101,14 @@ auto mix_block_samples(std::span<float> output, const decoded_audio_block_t& blo
 auto mix_source_block(transport_mix_context_t& context, const transport_voice_t& voice,
                       std::uint64_t block_index, const transport_block_window_t& window)
     -> std::size_t {
-    const audio_block_key_t key{.source = voice.source, .block_index = block_index};
     if (context.resident != nullptr) {
-        const auto pcm = context.resident->block(key);
+        const auto pcm = context.resident->block(voice.source, block_index);
         if (!pcm.empty()) {
             return mix_pcm_samples(context.interleaved_stereo, pcm, window);
         }
     }
     std::size_t available{};
-    const auto found = context.block_cache.with_block(key, [&](const decoded_audio_block_t& block) {
+    const auto found = context.block_cache.with_locked_block(voice.source, block_index, [&](const decoded_audio_block_t& block) {
         available = mix_block_samples(context.interleaved_stereo, block, window);
     });
     return found ? available : 0;
@@ -189,8 +188,8 @@ struct transport_t::mix_operation_t {
         context.bus_gains = &owner.bus_gains_;
         context.master_gain = owner.master_gain_;
         for (auto& entry : owner.scheduled_voices_) {
-            if (entry.active && owner.is_voice_audible(entry.voice, clicks_enabled, hitsounds_enabled)) {
-                if (mix_voice(context, entry.voice)) {
+            if (entry.active && owner.is_voice_audible(*entry.voice, clicks_enabled, hitsounds_enabled)) {
+                if (mix_voice(context, *entry.voice)) {
                     entry.active = false;
                     --owner.active_scheduled_voices_;
                 }
@@ -199,32 +198,12 @@ struct transport_t::mix_operation_t {
         clip_mix_samples(context);
         for (auto& entry : owner.scheduled_voices_) {
             if (entry.active &&
-                entry.voice.timeline_start_frame + entry.voice.frame_count <= callback_end) {
+                entry.voice->timeline_start_frame + entry.voice->frame_count <= callback_end) {
                 entry.active = false;
                 --owner.active_scheduled_voices_;
             }
         }
         owner.next_timeline_frame_ = callback_end;
-    }
-};
-
-struct transport_t::snapshot_operation_t {
-    transport_t& owner;
-    std::size_t maximum_voices;
-    active_voice_snapshot_outcome_t& result;
-
-    void operator()() {
-        const std::scoped_lock lock(owner.mutex_);
-        if (owner.active_scheduled_voices_ > maximum_voices) {
-            result = std::unexpected(failure_code_t::capacity_exceeded);
-            return;
-        }
-        auto& voices = result.emplace();
-        voices.reserve(owner.active_scheduled_voices_);
-        for (const auto& entry : owner.scheduled_voices_) {
-            if (entry.active)
-                voices.push_back(entry.voice);
-        }
     }
 };
 
@@ -273,7 +252,7 @@ void transport_t::set_clicks_enabled(bool enabled) {
 void transport_t::clear_voices(voice_kind_t kind) {
     const std::scoped_lock lock(mutex_);
     for (auto& entry : scheduled_voices_) {
-        if (entry.active && entry.voice.kind == kind) {
+        if (entry.active && entry.voice->kind == kind) {
             entry.active = false;
             --active_scheduled_voices_;
         }
@@ -293,12 +272,14 @@ auto transport_t::set_click_preview_volume(std::uint8_t volume_percent) noexcept
 }
 
 auto transport_t::start() -> std::optional<session_token_t> {
+    decltype(scheduled_voices_) replacement;
+    replacement.reserve(maximum_scheduled_voices_);
     const auto token = decode_session_.start();
     if (!token.has_value()) {
         return std::nullopt;
     }
     const std::scoped_lock lock(mutex_);
-    scheduled_voices_.clear();
+    scheduled_voices_.swap(replacement);
     active_scheduled_voices_ = 0;
     next_timeline_frame_.reset();
     return token;
@@ -309,12 +290,12 @@ auto transport_t::stop() noexcept -> transport_stop_result_t {
     decode_session_.stop();
     const std::scoped_lock lock(mutex_);
     transport_stop_result_t result{.scheduled_voices = active_scheduled_voices_};
-    for (const auto& entry : scheduled_voices_) {
+    for (auto& entry : scheduled_voices_) {
         if (entry.active) {
-            ++result.voices_by_kind[static_cast<std::size_t>(entry.voice.kind)];
+            ++result.voices_by_kind[static_cast<std::size_t>(entry.voice->kind)];
+            entry.active = false;
         }
     }
-    scheduled_voices_.clear();
     active_scheduled_voices_ = 0;
     next_timeline_frame_.reset();
     return result;
@@ -381,33 +362,45 @@ auto transport_t::schedule_voices(session_token_t token, std::span<const transpo
             return failure_code_t::conflict;
         }
     }
+    std::vector<voice_ptr_t> prepared;
+    prepared.reserve(voices.size());
+    for (const auto& voice : voices)
+        prepared.push_back(std::make_shared<const transport_voice_t>(voice));
     operation_state_t<std::monostate> status{failure_code_t::stale_generation};
-    const auto current = decode_session_.with_current(token, [&] {
-        const std::scoped_lock lock(mutex_);
-        if (std::ranges::any_of(voices, [&](const auto& voice) {
-                return std::ranges::any_of(scheduled_voices_, [&](const auto& entry) {
-                    return entry.active && entry.voice.id == voice.id;
-                });
-            })) {
-            status = failure_code_t::conflict;
-        } else if (voices.size() > maximum_scheduled_voices_ - active_scheduled_voices_) {
-            status = failure_code_t::capacity_exceeded;
+    static_cast<void>(decode_session_.with_current(token, [&] {
+        status = publish_voice_batch(prepared);
+    }));
+    return status;
+}
+
+auto transport_t::publish_voice_batch(std::span<voice_ptr_t> voices)
+    -> operation_state_t<std::monostate> {
+    const std::scoped_lock lock(mutex_);
+    if (std::ranges::any_of(voices, [&](const auto& voice) {
+            return std::ranges::any_of(scheduled_voices_, [&](const auto& entry) {
+                return entry.active && entry.voice->id == voice->id;
+            });
+        })) {
+        return failure_code_t::conflict;
+    }
+    if (voices.size() > maximum_scheduled_voices_ - active_scheduled_voices_)
+        return failure_code_t::capacity_exceeded;
+    auto cursor = scheduled_voices_.begin();
+    for (auto& voice : voices) {
+        cursor = std::find_if(cursor, scheduled_voices_.end(), [](const auto& entry) {
+            return !entry.active;
+        });
+        if (cursor == scheduled_voices_.end()) {
+            scheduled_voices_.push_back({.voice = std::move(voice), .active = true});
+            cursor = scheduled_voices_.end();
         } else {
-            for (const auto& voice : voices) {
-                const auto reusable = std::ranges::find_if(
-                    scheduled_voices_, [](const auto& entry) { return !entry.active; });
-                if (reusable != scheduled_voices_.end()) {
-                    reusable->voice = voice;
-                    reusable->active = true;
-                } else {
-                    scheduled_voices_.push_back({.voice = voice, .active = true});
-                }
-            }
-            active_scheduled_voices_ += voices.size();
-            status = std::monostate{};
+            cursor->voice.swap(voice);
+            cursor->active = true;
+            ++cursor;
         }
-    });
-    return current ? status : failure_code_t::stale_generation;
+    }
+    active_scheduled_voices_ += voices.size();
+    return std::monostate{};
 }
 
 auto transport_t::mix_frames(session_token_t token, std::uint64_t first_timeline_frame,
@@ -454,13 +447,27 @@ auto transport_t::block_cache_limits() const noexcept -> block_cache_limits_t {
 
 auto transport_t::snapshot_voices(session_token_t token, std::size_t maximum_voices)
     -> active_voice_snapshot_outcome_t {
-    active_voice_snapshot_outcome_t result{
-        std::unexpected(failure_code_t::stale_generation)};
-    snapshot_operation_t operation{
-        .owner = *this, .maximum_voices = maximum_voices, .result = result};
-    if (!decode_session_.with_current(token, operation))
-        result = std::unexpected(failure_code_t::stale_generation);
-    return result;
+    std::vector<voice_ptr_t> snapshot;
+    snapshot.reserve(std::min(maximum_voices, maximum_scheduled_voices_));
+    bool over_capacity{};
+    if (!decode_session_.with_current(token, [&] {
+            const std::scoped_lock lock(mutex_);
+            over_capacity = active_scheduled_voices_ > maximum_voices;
+            if (over_capacity) return;
+            for (const auto& entry : scheduled_voices_) {
+                if (entry.active)
+                    snapshot.push_back(entry.voice);
+            }
+        })) {
+        return std::unexpected(failure_code_t::stale_generation);
+    }
+    if (over_capacity)
+        return std::unexpected(failure_code_t::capacity_exceeded);
+    std::vector<transport_voice_t> voices;
+    voices.reserve(snapshot.size());
+    for (const auto& voice : snapshot)
+        voices.push_back(*voice);
+    return voices;
 }
 
 } // namespace wormedit::audio

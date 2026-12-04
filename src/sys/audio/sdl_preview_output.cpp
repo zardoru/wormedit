@@ -273,8 +273,10 @@ auto sdl_preview_output_t::start(
     auto result = sdl_preview_start_result_t{.session = started};
     const bool preserved = !started && session_.is_active();
     const auto cleared = preserved || SDL_ClearAudioStream(stream_);
-    if (!preserved)
+    if (!preserved) {
+        callback_stop_generation_.store(0, std::memory_order_relaxed);
         callback_failure_.store(std::nullopt, std::memory_order_release);
+    }
     output_playing_.store(static_cast<bool>(started) || preserved, std::memory_order_release);
     if (!started) {
         result.error = error_t{failure_code_t::session_failed,
@@ -390,6 +392,9 @@ auto sdl_preview_output_t::service() -> std::optional<sdl_preview_service_result
     const auto callback_failure =
         callback_failure_.exchange(std::nullopt, std::memory_order_acq_rel);
     if (callback_failure) {
+        const auto stopped_generation = callback_stop_generation_.exchange(0, std::memory_order_acq_rel);
+        if (stopped_generation != 0)
+            static_cast<void>(session_.stop(stopped_generation));
         return sdl_preview_service_result_t{
             .status = *callback_failure,
             .pump = std::nullopt,
@@ -672,10 +677,10 @@ auto sdl_preview_output_t::render_source(std::size_t frames) noexcept -> std::si
         rendered.status.has_failure(failure_code_t::transport_failed) ||
         rendered.status.has_failure(failure_code_t::stale_generation) ||
         rendered.status.is_in_phase(audio::session_render_phase_t::stopped)) {
+        callback_stop_generation_.store(output_generation_, std::memory_order_relaxed);
         callback_failure_.store(failure_code_t::render_failed, std::memory_order_release);
         output_playing_.store(false, std::memory_order_release);
         output_playhead_cleared_.store(true, std::memory_order_release);
-        static_cast<void>(session_.stop(output_generation_));
         return 0;
     }
     rendered_source_frame_.fetch_add(count, std::memory_order_release);

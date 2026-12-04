@@ -38,12 +38,12 @@ auto resident_snapshot_t::find(const audio_source_identity_t& source) const noex
     return &found->second;
 }
 
-auto resident_snapshot_t::block(const audio_block_key_t& key) const noexcept
-    -> std::span<const float> {
-    const auto* entry = find(key.source);
-    if (entry == nullptr || key.block_index > entry->frame_count / maximum_read_frames)
+auto resident_snapshot_t::block(const audio_source_identity_t& source, std::uint64_t block_index)
+    const noexcept -> std::span<const float> {
+    const auto* entry = find(source);
+    if (entry == nullptr || block_index > entry->frame_count / maximum_read_frames)
         return {};
-    const auto first = static_cast<std::size_t>(key.block_index) * maximum_read_frames;
+    const auto first = static_cast<std::size_t>(block_index) * maximum_read_frames;
     if (first >= entry->frame_count)
         return {};
     const auto frames = std::min(maximum_read_frames, entry->frame_count - first);

@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -128,11 +129,13 @@ class transport_t {
 
   private:
     struct mix_operation_t;
-    struct snapshot_operation_t;
+    using voice_ptr_t = std::shared_ptr<const transport_voice_t>;
+    [[nodiscard]] auto publish_voice_batch(std::span<voice_ptr_t> voices)
+        -> operation_state_t<std::monostate>;
     [[nodiscard]] auto is_voice_audible(const transport_voice_t& voice,
         bool clicks_enabled, bool hitsounds_enabled) const -> bool;
     struct scheduled_voice_entry_t {
-        transport_voice_t voice;
+        voice_ptr_t voice;
         bool active{};
     };
 
@@ -140,10 +143,9 @@ class transport_t {
     resident_snapshot_ptr_t resident_;
     decode_session_t decode_session_;
     std::size_t maximum_scheduled_voices_{};
+    // Shared with the mixer. Prepare voice/mix replacements and release retired
+    // storage off this lock. Render retires voices by marking their slots inactive.
     mutable std::mutex mutex_;
-    // Storage is reserved once and bounded by maximum_scheduled_voices_. The
-    // mix callback only marks completed slots inactive; schedule_voice() on a
-    // control thread reuses their storage without growing the vector.
     std::vector<scheduled_voice_entry_t> scheduled_voices_;
     std::unordered_set<std::uint64_t> muted_mix_groups_;
     std::array<float, mix_bus_count> bus_gains_{};

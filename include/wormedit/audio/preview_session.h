@@ -136,9 +136,17 @@ class preview_session_t {
     }
 
   private:
+    struct materialized_pump_t {
+        std::optional<session_token_t> token;
+        std::uint64_t timeline_frame{};
+        preview_session_pump_effect_t effect;
+    };
+    [[nodiscard]] auto materialize_pump(preview_pump_options_t& options) -> materialized_pump_t;
     [[nodiscard]] auto prime_started(preview_bridge_start_outcome_t started,
-                                     std::uint64_t timeline_frame, preview_pump_options_t options, bool loop_restart = false)
-        -> preview_session_start_outcome_t;
+                                     std::uint64_t timeline_frame, preview_pump_options_t options,
+                                     std::optional<std::uint64_t> minimum_end_frame = {},
+                                     bool loop_restart = false) -> preview_session_start_outcome_t;
+    void stop_failed_start() noexcept;
     [[nodiscard]] auto mix_render_frames(std::uint64_t first_frame,
                                          std::span<float> interleaved_stereo)
         -> transport_mix_result_t;
@@ -152,7 +160,12 @@ class preview_session_t {
     playhead_snapshot_t output_playhead_;
     std::uint64_t generation_{};
     std::atomic<std::uint64_t> loop_restart_generation_{};
+    // Control/worker operations take control_mutex_ before mutex_. Render takes
+    // only mutex_. Prepare, allocate and destroy containers outside mutex_.
+    std::mutex control_mutex_;
     mutable std::mutex mutex_;
+    bool preparing_{};
+    bool schedule_exhausted_{};
     std::optional<session_token_t> token_;
     bool prime_pending_{};
     preview_pump_options_t prime_options_{};

@@ -1717,7 +1717,8 @@ struct application_t::implementation_t {
         using file_job_t = project_file_job_t<background_jobs_t>;
 
         notification_sink_t& notifications;
-        task_scheduler_t resource_copy_scheduler{1, 4, background_scheduler_options()};
+        // Allow one update fetch alongside resource work on platforms that can run both.
+        task_scheduler_t resource_copy_scheduler{2, 5, background_scheduler_options()};
         runtime::resource_copy_t resource_copy_runtime{resource_copy_scheduler, notifications};
         runtime::rendered_audio_export_t rendered_audio_runtime{resource_copy_scheduler, notifications};
         runtime::audio_slicer_t audio_slicer_runtime{resource_copy_scheduler, notifications};
@@ -3479,7 +3480,7 @@ struct application_t::implementation_t {
             options.fetch = [](std::string_view url, std::stop_token stop) {
                 return wormedit::sys::curl_fetch_manifest(url, stop, wormedit::maximum_update_manifest_bytes);
             };
-        update_service.emplace(std::move(options));
+        update_service.emplace(jobs.resource_copy_scheduler, std::move(options));
         update_service->start_if_enabled(preferences.program_preferences.preferences, unix_seconds_now());
     }
 
@@ -3772,6 +3773,7 @@ struct application_t::implementation_t {
         jobs.audio_slicer_runtime.cancel();
         jobs.metadata_asset_runtime.cancel();
         jobs.export_runtime.cancel();
+        update_service.reset();
         jobs.resource_copy_scheduler.shutdown();
         jobs.metadata_asset_runtime.cleanup(session.project_identity.asset_base);
         jobs.export_runtime.shutdown();
@@ -4299,6 +4301,7 @@ struct application_t::implementation_t {
                 jobs.metadata_asset_runtime, jobs.resource_copy_runtime, jobs.export_runtime,
                 jobs.rendered_audio_runtime,
                 session.history, session.workspace, session.project_identity.asset_base);
+            if (update_service) update_service->poll();
             poll_recipe_evaluation();
             poll_generator_jobs();
             jobs.audio_slicer_runtime.poll(session.history, session.workspace);

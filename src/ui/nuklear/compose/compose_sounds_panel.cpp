@@ -572,19 +572,13 @@ void render_group_actions(const ComposePanelContext& panel) {
     nk_layout_row_template_push_static(context, 76);
     nk_layout_row_template_push_dynamic(context);
     nk_layout_row_template_end(context);
-    const auto plain_button = [&](bool enabled, const char* label) {
-        if (!enabled) nk_widget_disable_begin(context);
-        const auto clicked = wormedit::ui::chrome::button_label(context, label);
-        if (!enabled) nk_widget_disable_end(context);
-        return clicked && enabled;
-    };
-    if (plain_button(has_selection, "Group...")) open_manual_group_review(panel);
-    if (plain_button(any_grouped, "Ungroup"))
+    if (wormedit::ui::chrome::button_label(context, "Group...", wormedit::ui::chrome::ButtonKind::secondary, has_selection)) open_manual_group_review(panel);
+    if (wormedit::ui::chrome::button_label(context, "Ungroup", wormedit::ui::chrome::ButtonKind::secondary, any_grouped))
         raise_on_selection(panel, WORM_UI_COMPOSE_ACTION_UNGROUP_SOUNDS);
     const auto has_ungrouped = std::ranges::any_of(state.keysound_catalog.keysound_selection.selected, [&](auto id) {
         return selected_group_id(*panel.view, id) == 0 && find_row(*panel.view, id);
     });
-    if (plain_button(has_ungrouped, "Suggest groups...")) open_suggested_group_review(panel);
+    if (wormedit::ui::chrome::button_label(context, "Suggest groups...", wormedit::ui::chrome::ButtonKind::secondary, has_ungrouped)) open_suggested_group_review(panel);
 }
 
 void raise_sound_renumber(const ComposePanelContext& panel, bool all) {
@@ -945,8 +939,7 @@ void clear_sound_filters(const ComposePanelContext& panel) {
     const auto clear_enabled = filters.group_filter_active ||
         filters.layer_filter_kind != WORM_UI_KEYSOUND_LAYER_FILTER_ANY ||
         panel.state->keysound_catalog.keysound_search[0] != '\0' || filters.use_filter != 0;
-    if (!clear_enabled) nk_widget_disable_begin(context);
-    if (wormedit::ui::chrome::button_label(context, "Clear filters") && clear_enabled) {
+    if (wormedit::ui::chrome::button_label(context, "Clear filters", wormedit::ui::chrome::ButtonKind::secondary, clear_enabled)) {
         panel.state->keysound_catalog.keysound_search.fill(0);
         filters.search.fill(0);
         filters.use_filter = 0;
@@ -957,7 +950,6 @@ void clear_sound_filters(const ComposePanelContext& panel) {
         filters.layer_filter_id = 0;
         reset_automatic_window(panel);
     }
-    if (!clear_enabled) nk_widget_disable_end(context);
 }
 
 void render_use_filter(const ComposePanelContext& panel) {
@@ -1112,10 +1104,9 @@ void render_layer_section(const ComposePanelContext& panel, float max_height) {
     }
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
     const auto can_clear = !panel.state->keysound_catalog.keysound_selection.selected.empty();
-    if (!can_clear) nk_widget_disable_begin(context);
-    const auto clear = wormedit::ui::chrome::button_label(context, "Clear layers of selected sounds");
-    if (!can_clear) nk_widget_disable_end(context);
-    if (clear && can_clear)
+    const auto clear = wormedit::ui::chrome::button_label(context, "Clear layers of selected sounds",
+        wormedit::ui::chrome::ButtonKind::secondary, can_clear);
+    if (clear)
         raise_on_selection(panel, WORM_UI_COMPOSE_ACTION_CLEAR_SOUND_LAYERS);
 }
 

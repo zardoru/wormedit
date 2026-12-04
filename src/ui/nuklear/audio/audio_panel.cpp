@@ -315,10 +315,8 @@ void render_slicer_controls(nk_context* context, const wormedit::ui::audio_slice
     nk_label_wrap(context, view.slicer.message.c_str());
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 1);
     const bool enabled = view.slicer.can_slice && view.selected_resource_id.value != 0;
-    if (!enabled) nk_widget_disable_begin(context);
-    const auto clicked = wormedit::ui::chrome::button_label(context, "Slice");
-    if (!enabled) nk_widget_disable_end(context);
-    if (clicked && enabled) action.audio_slicer = wormedit::ui::audio_slicer_action_t{
+    const auto clicked = wormedit::ui::chrome::button_label(context, "Slice", wormedit::ui::chrome::ButtonKind::secondary, enabled);
+    if (clicked) action.audio_slicer = wormedit::ui::audio_slicer_action_t{
         .project = view.usage_song_id, .chart = view.chart_id, .resource = view.selected_resource_id,
         .asset = view.selected_asset_id, .revision = view.document_revision,
         .settings = worm_ui_frontend_audio_slicer_settings()};
@@ -796,10 +794,8 @@ void render_editable_sound_properties(nk_context* context, const wormedit::ui::a
     const bool can_apply = changed && audio.properties_name[0] && view.usage_song_id.value &&
                            sound.resource_id.value && view.document_revision;
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 2);
-    if (!can_apply) nk_widget_disable_begin(context);
-    const auto apply = wormedit::ui::chrome::button_label(context, "Apply");
-    if (!can_apply) nk_widget_disable_end(context);
-    if (apply && can_apply && !action.sound_properties.apply) {
+    const auto apply = wormedit::ui::chrome::button_label(context, "Apply", wormedit::ui::chrome::ButtonKind::secondary, can_apply);
+    if (apply && !action.sound_properties.apply) {
         action.sound_properties.apply = true;
         stamp_sound_properties_request(view, action);
         action.sound_properties.resource_id = sound.resource_id;

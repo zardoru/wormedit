@@ -34,9 +34,9 @@ inline void worm_ui_nuklear_inline_timing_update(worm_ui_nuklear_compose_state_t
 }
 
 inline void worm_ui_nuklear_pick_draw_source(worm_ui_nuklear_compose_state_t& state,
-    wormedit::ui::workspace_action_t& action, uint8_t kind, uint64_t id) {
+    wormedit::ui::workspace_action_t& action, wormedit::ui::draw_source_t source) {
     auto window = wormedit::ui::compose_ui_window_of(action);
-    worm_ui_nuklear_pick_draw_source(state, window, kind, id);
+    worm_ui_nuklear_pick_draw_source(state, window, source);
 }
 
 inline void render_compose_sound_picker(nk_context* context, const wormedit::ui::compose_view_t& view,

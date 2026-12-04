@@ -28,8 +28,7 @@ void reset_armed_resource(worm_ui_nuklear_compose_state_t& state,
                           compose_resource_reset_reason_t reason) {
     state.resource_picker.armed_resource_id = 0;
     state.keysound_catalog.armed_from_sounds_dock = state.bga_catalog.armed_from_bga_dock = false;
-    state.pointer_capture.draw_source_kind = 0;
-    state.pointer_capture.draw_source_id = 0;
+    state.pointer_capture.draw_source = {};
     state.resource_picker.resource_pointer_mode = worm_ui_nuklear_compose_resource_pointer_mode_t::off;
     if (reason != compose_resource_reset_reason_t::source_cleared) {
         state.resource_picker.resource_selection_chart_id = state.resource_picker.resource_selection_object_id =
@@ -378,7 +377,7 @@ void worm_ui_nuklear_advance_resource_picker(std::uint64_t placed_resource_id,
         }
         if (next_resource_id) {
             set_armed_resource(state, next_resource_id, compose_resource_origin_t::bga);
-            if (state.pointer_capture.draw_source_kind == 2) state.pointer_capture.draw_source_id = next_resource_id;
+            if (state.pointer_capture.draw_source.is_bga()) state.pointer_capture.draw_source.id = {next_resource_id};
         }
         return;
     }
@@ -397,14 +396,14 @@ void worm_ui_nuklear_advance_resource_picker(std::uint64_t placed_resource_id,
         state.resource_picker.resource_pointer_mode = worm_ui_nuklear_compose_resource_pointer_mode_t::off;
     } else {
         set_armed_resource(state, next_resource_id, armed_resource_origin(state));
-        if (state.pointer_capture.draw_source_kind == 1) state.pointer_capture.draw_source_id = next_resource_id;
+        if (state.pointer_capture.draw_source.is_sound()) state.pointer_capture.draw_source.id = {next_resource_id};
     }
 }
 
 auto worm_ui_nuklear_armed_dock_sound(const worm_ui_nuklear_compose_state_t& state,
                                       const wormedit::ui::compose_view_t& view) -> std::uint64_t {
     if (state.resource_picker.armed_resource_id == 0 || !state.keysound_catalog.armed_from_sounds_dock) return 0;
-    if (view.draw_source_kind == 1 && view.draw_source_id.value == state.resource_picker.armed_resource_id)
+    if (view.draw_source.is_sound() && view.draw_source.id.value == state.resource_picker.armed_resource_id)
         return view.draw_source_missing ? 0 : state.resource_picker.armed_resource_id;
     for (std::size_t index = 0; index < view.keysounds.size(); ++index) {
         const auto& row = view.keysounds[index];
@@ -812,18 +811,20 @@ void worm_ui_nuklear_pinch_input(worm_ui_nuklear_pinch_gesture_t& gesture,
 }
 
 void worm_ui_nuklear_pick_draw_source(worm_ui_nuklear_compose_state_t& state,
-    wormedit::ui::compose_ui_window_t& action, uint8_t kind, uint64_t id) {
-    state.pointer_capture.draw_source_kind = id ? kind : 0;
-    state.pointer_capture.draw_source_id = id;
-    if (!id) reset_armed_resource(state, compose_resource_reset_reason_t::source_cleared);
+    wormedit::ui::compose_ui_window_t& action, wormedit::ui::draw_source_t source) {
+    if (!source.id.value) {
+        source = {};
+        reset_armed_resource(state, compose_resource_reset_reason_t::source_cleared);
+    }
+    state.pointer_capture.draw_source = source;
     if (action.input.compose_inputs.size() >= wormedit::ui::compose_input_admission_limit) return;
+    using wormedit::resource_role_t;
+    const auto role = source.is_sound() ? std::optional{resource_role_t::sample}
+                    : source.is_bga() ? std::optional{resource_role_t::bga} : std::nullopt;
     action.input.compose_inputs.emplace_back() = {
         .kind = WORM_UI_COMPOSE_INPUT_DRAW_SOURCE,
-        .resource_role = id == 0 ? std::nullopt
-            : std::optional{kind == 1 ? wormedit::resource_role_t::sample
-                           : kind == 2 ? wormedit::resource_role_t::bga
-                                       : static_cast<wormedit::resource_role_t>(255)},
-        .resource_id = {id}};
+        .resource_role = role,
+        .resource_id = source.id};
 }
 
 bool worm_ui_nuklear_compose_context_click(const nk_context* context, const wormedit::ui::compose_view_t& view) {

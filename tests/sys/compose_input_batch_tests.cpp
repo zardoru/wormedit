@@ -276,7 +276,7 @@ TEST_CASE("Compose batches reject later object or viewport input after an earlie
     test::check_stale_action_message(status, viewport_later ? "Remaining Compose viewport input" : "Remaining Compose input");
     expect_compose_test(fixture.history.undo.size() == 1);
     expect_compose_test((*fixture.history.read_chart(*fixture.binding.value->selected_chart)).measures.front().notes.size() == count + 1);
-    expect_compose_test(fixture.application.project.compose_gesture.draw_source_id != 999);
+    expect_compose_test(fixture.application.project.compose_gesture.draw_source.id.value != 999);
     expect_compose_test(state.viewport_scroll_pixels == scroll);
 }
 

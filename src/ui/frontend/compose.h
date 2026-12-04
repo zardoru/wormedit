@@ -1162,9 +1162,21 @@ struct compose_quantize_ghost_view_t {
 };
 } // namespace wormedit::ui
 
+namespace wormedit::ui {
+enum class draw_source_kind_t : std::uint8_t { none, sound, bga };
+
+struct draw_source_t {
+    draw_source_kind_t kind{draw_source_kind_t::none};
+    resource_id_t id{};
+    auto operator==(const draw_source_t&) const -> bool = default;
+
+    [[nodiscard]] auto is_none() const -> bool { return kind == draw_source_kind_t::none; }
+    [[nodiscard]] auto is_sound() const -> bool { return kind == draw_source_kind_t::sound; }
+    [[nodiscard]] auto is_bga() const -> bool { return kind == draw_source_kind_t::bga; }
+};
+
 // Renderer-neutral frame view. Sys refills retained storage in place; the frontend
 // reads presentation values and stable identities. Coordinates are viewport pixels.
-namespace wormedit::ui {
 struct compose_view_t {
     wormedit::ui::kind_catalog_view_t<wormedit::timing_lane_kind_t> timing_lanes;
     wormedit::ui::kind_catalog_view_t<wormedit::timing_lane_kind_t> timing_lane_captions;
@@ -1219,8 +1231,7 @@ struct compose_view_t {
     uint64_t compose_measure_count{};
     uint32_t selected_bms_measure_number_plus_one{};
     bool truncated{};
-    uint8_t draw_source_kind; /* 0 none, 1 sound, 2 BGA */
-    wormedit::resource_id_t draw_source_id{};
+    draw_source_t draw_source;
     std::string draw_source_label; /* frame-owned, bounded UTF-8; includes resource identity */
     bool draw_source_missing{};
     bool draw_source_is_stem{};

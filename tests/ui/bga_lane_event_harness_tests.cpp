@@ -1065,8 +1065,7 @@ TEST_CASE("Draw BGA source emits one stroke with the destination kind and no res
     view.note_paint_mode_active = true;
     auto& state = worm_ui_nuklear_compose_state();
     (void)harness.frame();
-    state.pointer_capture.draw_source_kind = 2;
-    state.pointer_capture.draw_source_id = {91};
+    state.pointer_capture.draw_source = {wormedit::ui::draw_source_kind_t::bga, {91}};
     (void)harness.frame();
     const auto center = rect_center(harness, view.bga_lane_rects[1]);
     const auto frames = click(harness, center.first, center.second);
@@ -1104,10 +1103,8 @@ TEST_CASE("Packed Draw emits the current keysound and rejects a stem source",
           "[event-harness][bmson-stem][draw]") {
     stem_lane_fixture_t f;
     auto& state = worm_ui_nuklear_compose_state();
-    state.pointer_capture.draw_source_kind = 1;
-    state.pointer_capture.draw_source_id = {81};
-    f.harness.view().compose.draw_source_kind = 1;
-    f.harness.view().compose.draw_source_id.value = 81;
+    state.pointer_capture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {81}};
+    f.harness.view().compose.draw_source = {wormedit::ui::draw_source_kind_t::sound, {81}};
     const auto point = f.at(662, 300);
     const auto placed = click(f.harness, point.first, point.second);
     bool matched{};
@@ -1438,10 +1435,8 @@ TEST_CASE("Emitted stem and packed draw payloads each commit one undoable BMSON 
     {
         stem_lane_fixture_t packed;
         auto& state = worm_ui_nuklear_compose_state();
-        state.pointer_capture.draw_source_kind = 1;
-        state.pointer_capture.draw_source_id = 800'001;
-        packed.harness.view().compose.draw_source_kind = 1;
-        packed.harness.view().compose.draw_source_id.value = 800'001;
+        state.pointer_capture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {800'001}};
+        packed.harness.view().compose.draw_source = {wormedit::ui::draw_source_kind_t::sound, {800'001}};
         const auto packed_point = packed.at(662, 300);
         const auto packed_click = click(packed.harness, packed_point.first, packed_point.second);
         const wormedit::ui::compose_input_action_t* packed_input{};

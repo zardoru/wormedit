@@ -105,10 +105,10 @@ auto bounded_draw_source_label(const wormedit::resource_entry_t& resource) -> st
 
 auto compose_scene_cache_t::draw_stem_source_data_t::label_t::from(
     const draw_stem_source_data_t& source, const wormedit::song_document_t& document,
-    std::uint8_t kind, std::uint64_t id) -> label_t {
-    const auto found = source.resource_indices.find(id);
-    const bool missing = kind != 0 && found == source.resource_indices.end();
-    return {.text = kind == 0 ? ui::no_draw_sound_resource_label : missing ? "missing source"
+    ui::draw_source_t draw_source) -> label_t {
+    const auto found = source.resource_indices.find(draw_source.id.value);
+    const bool missing = !draw_source.is_none() && found == source.resource_indices.end();
+    return {.text = draw_source.is_none() ? ui::no_draw_sound_resource_label : missing ? "missing source"
                    : bounded_draw_source_label(document.resources[found->second]),
             .is_missing = missing};
 }
@@ -117,12 +117,12 @@ void populate_draw_source_label(frontend_workspace_view_t& flattened, compose_sc
                                 const wormedit::song_document_t& document) {
     auto& view = flattened.view.compose;
     const auto& source = cache.stems.draw_stem_sources.value();
-    const auto& label = source.label.get_or_build(std::pair{view.draw_source_kind, view.draw_source_id.value},
+    const auto& label = source.label.get_or_build(view.draw_source,
         [&source, &document, &view] {
             return compose_scene_cache_t::draw_stem_source_data_t::label_t::from(
-                source, document, view.draw_source_kind, view.draw_source_id.value);
+                source, document, view.draw_source);
         });
-    view.draw_source_label = view.draw_source_kind == 0 ? ui::no_draw_sound_resource_label
+    view.draw_source_label = view.draw_source.is_none() ? ui::no_draw_sound_resource_label
                              : label.is_missing ? "missing source"
                              : label.text;
     view.draw_source_missing = label.is_missing;
@@ -132,7 +132,7 @@ void populate_draw_source_label(frontend_workspace_view_t& flattened, compose_sc
 // BMSON lanes use stem and packed-column drawing, which have their own source
 // tooltips.
 void populate_bgm_draw_hint(wormedit::ui::compose_view_t& view, const wormedit::chart_document_t& chart) {
-    if (view.draw_source_kind != 0 || chart.bgm_source_lanes.empty() ||
+    if (!view.draw_source.is_none() || chart.bgm_source_lanes.empty() ||
         chart.source_family == wormedit::format_family_t::bmson)
         return;
     view.draw_source_label = ui::no_draw_bgm_resource_hint;
@@ -180,15 +180,15 @@ void populate_draw_stem_sources(frontend_workspace_view_t& flattened, compose_sc
         const auto& lane = chart.bgm_source_lanes[found->second];
         row.stem_source_lane_id = lane.id;
         row.stem_lane_name = lane.name;
-        if (view.draw_source_kind == 1 && view.draw_source_id.value == row.resource_id.value) {
+        if (view.draw_source.is_sound() && view.draw_source.id == row.resource_id) {
             view.draw_source_is_stem = true;
             view.draw_source_stem_lane_id.value = row.stem_source_lane_id.value;
             view.draw_source_stem_lane_name = lane.name;
         }
     }
-    if (view.draw_source_kind != 1 || view.draw_source_is_stem)
+    if (!view.draw_source.is_sound() || view.draw_source_is_stem)
         return;
-    const auto found = cache.stems.draw_stem_sources.value().resource_lanes.find(view.draw_source_id.value);
+    const auto found = cache.stems.draw_stem_sources.value().resource_lanes.find(view.draw_source.id.value);
     if (found != cache.stems.draw_stem_sources.value().resource_lanes.end()) {
         const auto& lane = chart.bgm_source_lanes[found->second];
         view.draw_source_is_stem = true;
@@ -197,7 +197,7 @@ void populate_draw_stem_sources(frontend_workspace_view_t& flattened, compose_sc
         return;
     }
     const auto explicit_source =
-        cache.stems.draw_stem_sources.value().explicit_stem_resources.find(view.draw_source_id.value);
+        cache.stems.draw_stem_sources.value().explicit_stem_resources.find(view.draw_source.id.value);
     if (explicit_source != cache.stems.draw_stem_sources.value().explicit_stem_resources.end()) {
         view.draw_source_is_stem = true;
         view.draw_source_stem_lane_name =

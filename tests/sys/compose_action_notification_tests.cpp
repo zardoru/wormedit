@@ -999,8 +999,8 @@ TEST_CASE("Draw source choice projects session state without changing the docume
     input.input.compose_inputs[0].resource_role = wormedit::resource_role_t::bga;
     input.input.compose_inputs[0].resource_id.value = 31;
     (void)fixture.dispatch_input(input);
-    check_action(fixture.application.project.compose_gesture.draw_source_kind == 2);
-    check_action(fixture.application.project.compose_gesture.draw_source_id == 31);
+    check_action(fixture.application.project.compose_gesture.draw_source.is_bga());
+    check_action(fixture.application.project.compose_gesture.draw_source.id.value == 31);
     fixture.check_unchanged(revision);
 }
 
@@ -1087,7 +1087,7 @@ TEST_CASE("Compose selector admission rejects invalid paint and span values befo
     auto invalid_source = fixture.input(WORM_UI_COMPOSE_INPUT_DRAW_SOURCE, 0);
     invalid_source.input.compose_inputs[0].resource_role = wormedit::resource_role_t::bgm;
     check_action(rejected(invalid_source));
-    check_action(fixture.application.project.compose_gesture.draw_source_kind == 0);
+    check_action(fixture.application.project.compose_gesture.draw_source.is_none());
 
     for (const auto kind : {WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT,
                             WORM_UI_COMPOSE_INPUT_SPEED_SPAN_EDIT,

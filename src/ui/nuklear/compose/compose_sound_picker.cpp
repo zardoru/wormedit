@@ -21,7 +21,7 @@ void activate(const wormedit::ui::compose_view_t& view, wormedit::ui::compose_ui
     compose.keysound_catalog.keysound_selection.primary = compose.keysound_catalog.keysound_selection.anchor = id;
     set_armed_resource(compose, id, compose_resource_origin_t::sounds);
     action.stamp = wormedit::ui::request_stamp_t::of(view);
-    worm_ui_nuklear_pick_draw_source(compose, action, 1, id);
+    worm_ui_nuklear_pick_draw_source(compose, action, {wormedit::ui::draw_source_kind_t::sound, {id}});
     cancel_compose_sound_picker(picker);
 }
 void render_search(nk_context* context, sound_picker_state_t& state) {

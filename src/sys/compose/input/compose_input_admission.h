@@ -59,20 +59,19 @@ struct admitted_bga_draw_t {
         return admitted_bga_draw_t{raw == 2};
     }
 };
-struct admitted_draw_source_t {
-    std::optional<wormedit::resource_role_t> role;
-    wormedit::resource_id_t resource{};
-    auto operator==(const admitted_draw_source_t&) const -> bool = default;
-    [[nodiscard]] static auto from(const wormedit::ui::compose_input_action_t& input)
-        -> std::optional<admitted_draw_source_t> {
-        using role_t = wormedit::resource_role_t;
-        if (input.resource_role && *input.resource_role != role_t::sample &&
-            *input.resource_role != role_t::bga)
-            return std::nullopt;
-        if (!input.resource_role && input.resource_id.value != 0) return std::nullopt;
-        return admitted_draw_source_t{input.resource_role, input.resource_id};
-    }
-};
+inline auto admit_draw_source(const wormedit::ui::compose_input_action_t& input)
+    -> std::optional<wormedit::ui::draw_source_t> {
+    using wormedit::ui::draw_source_kind_t;
+    using wormedit::ui::draw_source_t;
+    using role_t = wormedit::resource_role_t;
+    if (input.resource_role == role_t::sample)
+        return draw_source_t{draw_source_kind_t::sound, input.resource_id};
+    if (input.resource_role == role_t::bga)
+        return draw_source_t{draw_source_kind_t::bga, input.resource_id};
+    if (!input.resource_role && !input.resource_id.value)
+        return draw_source_t{};
+    return std::nullopt;
+}
 struct admitted_span_handle_t {
     wormedit::span_handle_t handle{};
     auto operator==(const admitted_span_handle_t&) const -> bool = default;
@@ -109,7 +108,7 @@ struct admitted_recipe_command_t {
 };
 
 using admitted_compose_selector_t = std::variant<admitted_note_paint_t,
-    admitted_semantic_layer_paint_t, admitted_bga_draw_t, admitted_draw_source_t, admitted_kiai_handle_t,
+    admitted_semantic_layer_paint_t, admitted_bga_draw_t, wormedit::ui::draw_source_t, admitted_kiai_handle_t,
     admitted_span_handle_t, admitted_recipe_range_handle_t, admitted_recipe_command_t>;
 
 using compose_selector_admission_t = wormedit::result_t<
@@ -161,7 +160,7 @@ inline auto admit_compose_input_selector(const wormedit::ui::compose_input_actio
         return as_compose_selector(admitted_recipe_command_t::from(input.span_edge),
                                     "Unknown SV recipe command.");
     case WORM_UI_COMPOSE_INPUT_DRAW_SOURCE:
-        return as_compose_selector(admitted_draw_source_t::from(input), "Unsupported Draw source.");
+        return as_compose_selector(admit_draw_source(input), "Unsupported Draw source.");
     default:
         return std::optional<admitted_compose_selector_t>{};
     }

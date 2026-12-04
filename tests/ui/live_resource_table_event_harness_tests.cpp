@@ -171,7 +171,7 @@ TEST_CASE("Images table preserves hidden selection and disarms actual removed re
     view.bga_all_resource_ids.assign(fixture.ids.begin() + 1, fixture.ids.end()); view.bga_all_resource_ids.resize(2);
     (void)fixture.harness.frame();
     check_resource_table(state.resource_picker.armed_resource_id == 0);
-    check_resource_table(state.pointer_capture.draw_source_id == 0);
+    check_resource_table(state.pointer_capture.draw_source.id.value == 0);
 }
 
 TEST_CASE("Images row deletion protects references and stamps the unused resource", "[event-harness][resource-table]") {

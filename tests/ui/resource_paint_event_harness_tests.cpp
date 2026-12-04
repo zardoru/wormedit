@@ -20,8 +20,7 @@ struct resource_brush_fixture_t {
         auto& view = harness.view().compose;
         view.resource_paint_mode_active = view.resource_paint_available = true;
         view.resource_paint_has_sample = true;
-        view.draw_source_kind = 1;
-        view.draw_source_id = resource_id_t{2};
+        view.draw_source = {wormedit::ui::draw_source_kind_t::sound, {2}};
         view.draw_source_label = "two.wav";
         for (std::uint64_t i = 0; i < 10; ++i)
             view.note_endpoints.push_back({.bounds = {250, 100.0 + i * 40, 350, 110.0 + i * 40},

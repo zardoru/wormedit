@@ -706,7 +706,7 @@ static auto bgm_draw_lane_at(const wormedit::ui::compose_view_t& view, double x,
 
 // A sound is the current Draw source and, on BMSON, it is not owned by a stem lane.
 static auto bgm_draw_source_ready(const wormedit::ui::compose_view_t& view) -> bool {
-    return state.pointer_capture.draw_source_kind == 1 && state.pointer_capture.draw_source_id != 0 &&
+    return state.pointer_capture.draw_source.is_sound() && state.pointer_capture.draw_source.id.value != 0 &&
            !view.draw_source_stem_lane_id.value && !view.draw_source_is_stem;
 }
 
@@ -717,7 +717,7 @@ static void emit_draw_stroke(const ComposePointerEventContext& input,
     if (!action->input.compose_inputs.size() || state.input_queue.action_overflowed) return;
     auto& output = action->input.compose_inputs[action->input.compose_inputs.size() - 1];
     output.paint_intent = erase ? 2 : 1;
-    output.resource_id.value = erase ? 0 : state.pointer_capture.draw_source_id;
+    output.resource_id = erase ? wormedit::resource_id_t{} : state.pointer_capture.draw_source.id;
     if (kind == WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN) {
         const auto* pressed = erase
             ? bgm_draw_lane_at(*input.view, state.pointer_capture.draw_right_anchor_x, state.pointer_capture.draw_right_anchor_y)
@@ -731,14 +731,14 @@ static void emit_draw_stroke(const ComposePointerEventContext& input,
     } else if (state.pointer_capture.draw_stroke_bgm_lane != 0) {
         output.resource_role = wormedit::resource_role_t::bgm;
         output.lane_id.value = state.pointer_capture.draw_stroke_bgm_lane;
-    } else if (!erase && state.pointer_capture.draw_source_kind != 1) {
+    } else if (!erase && !state.pointer_capture.draw_source.is_sound()) {
         output.resource_id.value = 0;
     }
     if (kind == WORM_UI_COMPOSE_INPUT_NOTE_PAINT_RELEASE) state.pointer_capture.draw_stroke_bgm_lane = 0;
 }
 
 void append_note_paint_begin(const ComposePointerEventContext& input) {
-    state.pointer_capture.draw_stroke_bga = state.pointer_capture.draw_source_kind == 2;
+    state.pointer_capture.draw_stroke_bga = state.pointer_capture.draw_source.is_bga();
     emit_draw_stroke(input, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN,
         state.pointer_capture.draw_stroke_bga ? input.pointer_started_x : input.paint_anchor_x,
         input.paint_anchor_y);
@@ -814,7 +814,7 @@ static void update_draw_left_pointer(const ComposePointerEventContext& input) {
 
 static bool draw_left_can_start(const ComposePointerEventContext& input) {
     const auto& view = *input.view;
-    const auto bga = state.pointer_capture.draw_source_kind == 2;
+    const auto bga = state.pointer_capture.draw_source.is_bga();
     const auto bgm = bgm_draw_source_ready(view) &&
         bgm_draw_lane_at(view, input.pointer_started_x, input.pointer_started_y) != nullptr;
     const auto target = bga ? compose_bga_lane_kind_at(view, input.pointer_started_x,
@@ -866,7 +866,7 @@ static bool bmson_point_capture_current(const ComposePointerEventContext& input)
 static bool bmson_draw_can_start(const ComposePointerEventContext& input) {
     const auto& view = *input.view;
     return view.bmson_tools_available && view.note_paint_mode_active && !view.timing_focus &&
-        input.window_focused && state.pointer_capture.draw_source_kind != 2 && input.pointer_inside &&
+        input.window_focused && !state.pointer_capture.draw_source.is_bga() && input.pointer_inside &&
         input.pointer_started_in_view && !input.shortcut_event_count && !input.compose_pointer_captured &&
         state.bmson_input.bmson_razor_mode == worm_ui_nuklear_bmson_razor_mode_t::off &&
         !compose_bgm_event_at(input.view, input.pointer_started_x, input.pointer_started_y) &&
@@ -904,7 +904,7 @@ static bool process_bmson_draw_pointer(const ComposePointerEventContext& input) 
     if (!lane->stem) return !packed_draw_source_available(view);
     state.bmson_input.bmson_point_capture = worm_ui_nuklear_compose_state_t::bmson_point_capture_t{
         view.project_id.value, view.chart_id.value, view.document_revision, lane->source_lane_id.value,
-        state.pointer_capture.draw_source_id, input.pointer_started_x, input.pointer_started_y,
+        state.pointer_capture.draw_source.id.value, input.pointer_started_x, input.pointer_started_y,
         (input.pointer_modifiers & SDL_KMOD_SHIFT) != 0, !lane->stem, false};
     if (!input.left_down) finish_bmson_point_capture(input);
     return true;
@@ -936,7 +936,7 @@ void process_note_paint_pointer(const ComposePointerEventContext& input,
     if (input.view->paste_active) { paint_pointer_consumed = true; return; }
     if (compose_area_pointer_consumed()) return;
     const auto& view = *input.view;
-    if (state.pointer_capture.draw_source_kind == 2 && view.note_paint_mode_active &&
+    if (state.pointer_capture.draw_source.is_bga() && view.note_paint_mode_active &&
         input.pointer_started_in_note_field && !state.pointer_capture.note_paint_pointer_active) {
         paint_pointer_consumed = true;
         return;

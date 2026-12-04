@@ -20,8 +20,8 @@ void require_bga_row_armed(const worm_ui_nuklear_compose_state_t& state) {
 }
 void require_bga_draw_source(const worm_ui_nuklear_compose_state_t& state) {
     REQUIRE(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
-    REQUIRE(state.pointer_capture.draw_source_kind == 2);
-    REQUIRE(state.pointer_capture.draw_source_id == 1400);
+    REQUIRE(state.pointer_capture.draw_source.is_bga());
+    REQUIRE(state.pointer_capture.draw_source.id.value == 1400);
 }
 void require_bga_auto_advance(const worm_ui_nuklear_compose_state_t& state) {
     REQUIRE(state.bga_catalog.bga_auto_increment_on_place);

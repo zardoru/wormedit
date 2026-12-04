@@ -884,9 +884,9 @@ auto apply_resource_paint_input(const wormedit::ui::compose_input_action_t& inpu
     compose_gesture_context_t& context, wormedit::object_id_t note) -> compose_input_family_result_t {
     using namespace wormedit;
     if (input.kind == WORM_UI_COMPOSE_INPUT_RESOURCE_PAINT_BEGIN) {
-        const auto& source = context.environment.commands.project.compose_gesture;
-        const auto resource = source.draw_source_kind == 1 && source.draw_source_id
-            ? std::optional{resource_id_t{source.draw_source_id}} : std::nullopt;
+        const auto& source = context.environment.commands.project.compose_gesture.draw_source;
+        const auto resource = source.is_sound() && source.id.value
+            ? std::optional{source.id} : std::nullopt;
         const auto* chart = context.environment.document.history.read_chart(context.state.chart);
         const auto hitsample = chart && context.state.has_hitsound_palette(chart->source_family)
             ? std::optional{context.state.armed_hitsample.value_or(osu_hitsample_t{})} : std::nullopt;
@@ -2119,12 +2119,10 @@ auto dispatch_compose_input_event(const wormedit::ui::compose_input_action_t& in
     if (auto draw = dispatch_bga_draw_input(input, context, result, accepted))
         return std::move(*draw);
     if (input.kind == WORM_UI_COMPOSE_INPUT_DRAW_SOURCE) {
-        const auto* source = context.admitted<admitted_draw_source_t>();
+        const auto* source = context.admitted<wormedit::ui::draw_source_t>();
         if (!source)
             return compose_input_rejection(std::string{unsupported_compose_selector_message}, result);
-        context.environment.commands.project.compose_gesture.draw_source_kind =
-            !source->role ? 0 : *source->role == wormedit::resource_role_t::sample ? 1 : 2;
-        context.environment.commands.project.compose_gesture.draw_source_id = source->resource.value;
+        context.environment.commands.project.compose_gesture.draw_source = *source;
         result.accepted = true;
         accepted = "Draw source selected.";
         return compose_input_family_result_t::continue_with_result();

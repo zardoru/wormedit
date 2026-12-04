@@ -426,6 +426,43 @@ auto player_preview_index_t::from(const chart_document_t& chart, std::uint64_t d
     return result;
 }
 
+namespace {
+// Places the visible lanes left to right, with the split-stage gutter before the right stage, and a
+// receptor per lane; returns each lane's index in that order.
+auto place_preview_lanes(player_preview_scene_view_t& scene,
+                         const std::vector<const lane_definition_t*>& lanes, double lane_width,
+                         double gutter, const player_preview_scene_request_t& request)
+    -> std::unordered_map<std::uint64_t, std::size_t> {
+    std::unordered_map<std::uint64_t, std::size_t> indices;
+    indices.reserve(lanes.size());
+    std::size_t right_stage_begin = lanes.size();
+    for (std::size_t lane_index = 0; lane_index < lanes.size(); ++lane_index) {
+        const auto& lane = *lanes[lane_index];
+        if (right_stage_begin == lanes.size() && lane.stage == stage_group_t::right)
+            right_stage_begin = lane_index;
+        const auto extra = lane_index >= right_stage_begin ? gutter : 0.0;
+        const auto left = static_cast<double>(lane_index) * lane_width + extra;
+        const auto right = left + lane_width;
+        const auto glyph = glyph_for_skin(lane, request.skin);
+        scene.lanes.push_back({.lane = lane.id,
+                               .role = lane.role,
+                               .stage = lane.stage,
+                               .glyph = glyph,
+                               .display_order = lane.display_order,
+                               .key_color = resolved_lane_key_color(lane.key_color, lane.role),
+                               .bounds = {left, 0.0, right, request.viewport_height_pixels}});
+        // The receptor shares the head anchoring, so a note fills it exactly at its hit time.
+        const auto [receptor_top, receptor_bottom] = preview_head_bounds(
+            request.receptor_y_pixels, request.receptor_height_pixels, glyph, request);
+        scene.receptors.push_back({.lane = lane.id,
+                                   .glyph = glyph,
+                                   .bounds = {left + 1.0, receptor_top, right - 1.0, receptor_bottom}});
+        indices.emplace(lane.id.value, lane_index);
+    }
+    return indices;
+}
+} // namespace
+
 auto player_preview_scene_view_t::from(const player_preview_index_t& index,
                                       const player_preview_scene_request_t& request)
     -> player_preview_scene_view_outcome_t {
@@ -508,32 +545,7 @@ auto player_preview_scene_view_t::from(const player_preview_index_t& index,
                                            "player-preview lanes do not fit the viewport"));
         return result;
     }
-    std::unordered_map<std::uint64_t, std::size_t> lane_indices;
-    lane_indices.reserve(lanes.size());
-    std::size_t right_stage_begin = lanes.size();
-    for (std::size_t lane_index = 0; lane_index < lanes.size(); ++lane_index) {
-        if (right_stage_begin == lanes.size() && lanes[lane_index]->stage == stage_group_t::right) {
-            right_stage_begin = lane_index;
-        }
-        const auto extra = lane_index >= right_stage_begin ? gutter : 0.0;
-        const auto left = static_cast<double>(lane_index) * lane_width + extra;
-        const auto right = left + lane_width;
-        const auto glyph = glyph_for_skin(*lanes[lane_index], request.skin);
-        scene.lanes.push_back({.lane = lanes[lane_index]->id,
-                               .role = lanes[lane_index]->role,
-                               .stage = lanes[lane_index]->stage,
-                               .glyph = glyph,
-                               .display_order = lanes[lane_index]->display_order,
-                               .key_color = resolved_lane_key_color(lanes[lane_index]->key_color, lanes[lane_index]->role),
-                               .bounds = {left, 0.0, right, request.viewport_height_pixels}});
-        // The receptor shares the head anchoring, so a note fills it exactly at its hit time.
-        const auto [receptor_top, receptor_bottom] = preview_head_bounds(
-            request.receptor_y_pixels, request.receptor_height_pixels, glyph, request);
-        scene.receptors.push_back({.lane = lanes[lane_index]->id,
-                                   .glyph = glyph,
-                                   .bounds = {left + 1.0, receptor_top, right - 1.0, receptor_bottom}});
-        lane_indices.emplace(lanes[lane_index]->id.value, lane_index);
-    }
+    const auto lane_indices = place_preview_lanes(scene, lanes, lane_width, gutter, request);
 
     const auto padding = request.note_head_height_pixels;
     const auto delta_a =

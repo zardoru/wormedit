@@ -612,13 +612,15 @@ TEST_CASE("Compose tool actions use command feedback and preserve the tool on re
     auto action = cursor_placement_action(fixture);
     action.stamp.project_id.value = fixture.history.document.id.value;
     action.compose.kind = WORM_UI_COMPOSE_ACTION_DRAW_TOOL;
-    expect_compose_test(dispatch_gesture_test_action(fixture, action, sink) == "Compose tool selected.");
+    // The selection hint is a borrowed message: delivered as the status line, not returned.
+    expect_compose_test(dispatch_gesture_test_action(fixture, action, sink).empty());
     expect_compose_test(gesture.is_paint_tool(paint_tool_t::note));
     center.drain_inbox(notification_time_t{});
     expect_compose_test(center.snapshot(256).empty());
     expect_compose_test(center.current_line() != nullptr);
     expect_compose_test(center.current_line()->severity == notification_severity_t::hint);
     expect_compose_test(center.current_line()->source == notification_source_t::edit);
+    expect_compose_test(center.current_line()->message == "Compose tool selected.");
 
     action.compose.kind = WORM_UI_COMPOSE_ACTION_RESOURCE_PAINT_TOOL;
     expect_compose_test(dispatch_gesture_test_action(fixture, action, sink) ==

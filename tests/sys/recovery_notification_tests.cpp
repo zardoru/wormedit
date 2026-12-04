@@ -7,6 +7,15 @@ using namespace wormedit;
 using namespace wormedit::sys;
 namespace {
 void expect_recovery(bool value) { REQUIRE(value); }
+inline auto dispatch_recovery_ui_action(const wormedit::ui::workspace_action_t& action,
+    native_project_recovery_controller_t& controller, document_history_t& history,
+    workspace_controller_t& workspace,
+    const project_identity_t& current, native_project_autosave_loop_t& autosave_loop,
+    std::optional<project_identity_t>& recovered, const notification_sink_t& notifications) -> std::string {
+    return wormedit::sys::dispatch_recovery_ui_action(action.kind, action.recovery, controller, history, workspace,
+                                       current, autosave_loop, recovered, notifications);
+}
+
 struct recovery_fixture_t {
     notification_center_t center;
     notification_sink_t sink{center};

@@ -1171,6 +1171,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
     if(TARGET wormedit_audio_decoder)
         target_sources(wormedit_frame_timing_tests PRIVATE
             sys/compose_action_notification_tests.cpp
+            sys/compose_output_export_admission_tests.cpp
             ../src/sys/compose/actions/compose_actions.cpp
             ../src/sys/compose/actions/compose_resource_actions.cpp
             ../src/sys/compose/actions/compose_marker_actions.cpp

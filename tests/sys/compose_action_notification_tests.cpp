@@ -108,8 +108,7 @@ struct action_notification_fixture_t {
                                             false, sink, post_notifications);
     }
     auto dispatch_workspace(const wormedit::ui::workspace_action_t& value,
-                            std::optional<editor_interaction_state_t>& interaction,
-                            bool external_file_job_busy = false) -> bool {
+                            std::optional<editor_interaction_state_t>& interaction) -> bool {
         metadata_drop_state_t drop;
         runtime::metadata_asset_t metadata{sink};
         const compose_action_inputs_t environment{
@@ -118,7 +117,7 @@ struct action_notification_fixture_t {
             .editor = {application, interaction},
             .resources = compose_resource_inputs_t{.asset_base = asset_base, .jobs = {scheduler, resource_copy, export_runtime},
                                                    .metadata = {drop, metadata}}};
-        return dispatch_compose_workspace_action(value, environment, 800, external_file_job_busy);
+        return dispatch_compose_workspace_action(value, environment, 800, false);
     }
     auto invoke_registered(const char* id) -> bool {
         std::optional<editor_interaction_state_t> interaction = state;
@@ -1286,28 +1285,6 @@ TEST_CASE("Export all publishes every target from the Project tab without Compos
     check_action(!retained);
     check_action(fixture.history.undo.empty());
     check_action(write_native_project(document).value == before);
-}
-
-TEST_CASE("Output export waits while a file job outside Compose is running",
-          "[unit][sys][conversion][publication]") {
-    action_notification_fixture_t fixture;
-    auto directory = test::temporary_directory_t::from();
-    require_action(directory.has_value());
-    fixture.asset_base = directory->path();
-    fixture.workspace.active_tab = workspace_tab_t::setup;
-    auto& document = fixture.history.document;
-    document.output_groups = {
-        {.name = "First", .family = format_family_t::native_project,
-         .charts = {fixture.state.chart}, .destination_kind = output_destination_kind_t::file,
-         .relative_output_path = "exports/first.wormedit"}};
-    std::optional<editor_interaction_state_t> retained;
-    const auto kind = GENERATE(WORM_UI_COMPOSE_ACTION_EXPORT_OUTPUT_GROUP,
-                               WORM_UI_COMPOSE_ACTION_EXPORT_ALL_OUTPUT_GROUPS);
-
-    // Rendered audio, slicing and metadata import report as one external file job.
-    require_action(fixture.dispatch_workspace(fixture.action(kind), retained, true));
-    check_action(!fixture.export_runtime.is_busy());
-    check_action(!std::filesystem::exists(fixture.asset_base / "exports/first.wormedit"));
 }
 
 TEST_CASE("BMSON output export rejects missing stem before writing music or destination",

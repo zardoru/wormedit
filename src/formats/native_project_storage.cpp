@@ -2546,11 +2546,6 @@ auto native_project_autosave_coordinator_t::create_autosave(
     return result;
 }
 
-auto native_project_autosave_coordinator_t::last_autosaved_version() const noexcept
-    -> std::optional<native_project_document_version_t> {
-    return last_autosaved_;
-}
-
 auto native_project_autosave_coordinator_t::session_sequence() const noexcept -> std::uint64_t {
     return session_sequence_;
 }

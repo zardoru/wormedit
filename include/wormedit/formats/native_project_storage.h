@@ -319,8 +319,6 @@ class native_project_autosave_coordinator_t {
         -> native_project_autosave_outcome_t;
 
 
-    [[nodiscard]] auto last_autosaved_version() const noexcept
-        -> std::optional<native_project_document_version_t>;
     [[nodiscard]] auto session_sequence() const noexcept -> std::uint64_t;
 
   private:

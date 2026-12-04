@@ -14,6 +14,13 @@ concept editor_gesture = requires(Gesture& gesture, editor_edit_context_t& conte
     { gesture.apply(context) } -> std::same_as<editor_interaction_result_t>;
 };
 
+// A gesture that can be revised with these arguments and then applied.
+template<class Gesture, class... Arguments>
+concept revisable_gesture = requires(Gesture& gesture, editor_edit_context_t& context, Arguments... arguments) {
+    { gesture.revise(context, arguments...) } -> std::same_as<diagnostic_list_t>;
+    { gesture.apply(context) } -> std::same_as<editor_interaction_result_t>;
+};
+
 // Shared boundary for dispatched actions and direct Core gesture entry points.
 inline auto validate_gesture_capture(document_history_t& history, editor_interaction_state_t& state)
     -> std::optional<editor_interaction_result_t> {
@@ -150,19 +157,25 @@ template <class Gesture, class... Arguments>
     return transaction.finish(publish_gesture<Gesture>(context));
 }
 
-template <class Gesture, class... Arguments>
-[[nodiscard]] auto begin_gesture(editor_edit_context_t& context, Arguments&&... arguments)
+// Gives a failed gesture result the failure view before it leaves the entry point.
+template<class Run>
+[[nodiscard]] auto with_failure_view(editor_edit_context_t& context, Run&& run)
     -> editor_interaction_result_t {
-    auto result = begin_gesture_impl<Gesture>(context, std::forward<Arguments>(arguments)...);
+    auto result = std::forward<Run>(run)();
     context.ensure_failure_view(result);
     return result;
 }
 
 template <class Gesture, class... Arguments>
-    requires requires(Gesture& gesture, editor_edit_context_t& context, Arguments... arguments) {
-        { gesture.revise(context, arguments...) } -> std::same_as<diagnostic_list_t>;
-        { gesture.apply(context) } -> std::same_as<editor_interaction_result_t>;
-    }
+[[nodiscard]] auto begin_gesture(editor_edit_context_t& context, Arguments&&... arguments)
+    -> editor_interaction_result_t {
+    return with_failure_view(context, [&] {
+        return begin_gesture_impl<Gesture>(context, std::forward<Arguments>(arguments)...);
+    });
+}
+
+template <class Gesture, class... Arguments>
+    requires revisable_gesture<Gesture, Arguments...>
 [[nodiscard]] auto revise_gesture_impl(editor_edit_context_t& context, Arguments&&... arguments)
     -> editor_interaction_result_t {
     auto active = require_active_gesture<Gesture>(context, arguments...);
@@ -180,36 +193,27 @@ template <class Gesture, class... Arguments>
 }
 
 template <class Gesture, class... Arguments>
-    requires requires(Gesture& gesture, editor_edit_context_t& context, Arguments... arguments) {
-        { gesture.revise(context, arguments...) } -> std::same_as<diagnostic_list_t>;
-        { gesture.apply(context) } -> std::same_as<editor_interaction_result_t>;
-    }
+    requires revisable_gesture<Gesture, Arguments...>
 [[nodiscard]] auto revise_gesture(editor_edit_context_t& context, Arguments&&... arguments)
     -> editor_interaction_result_t {
-    auto result = revise_gesture_impl<Gesture>(context, std::forward<Arguments>(arguments)...);
-    context.ensure_failure_view(result);
-    return result;
+    return with_failure_view(context, [&] {
+        return revise_gesture_impl<Gesture>(context, std::forward<Arguments>(arguments)...);
+    });
 }
 
-template<class Gesture, class... Arguments> requires requires(Gesture& gesture, editor_edit_context_t& context, Arguments... arguments) {
-    { gesture.revise(context, arguments...) } -> std::same_as<diagnostic_list_t>;
-    { gesture.apply(context) } -> std::same_as<editor_interaction_result_t>;
-}
+template<class Gesture, class... Arguments> requires revisable_gesture<Gesture, Arguments...>
 [[nodiscard]] auto apply_gesture(editor_edit_context_t& context, Arguments&&... arguments)
     -> editor_interaction_result_t {
-    auto revised = revise_gesture_impl<Gesture>(context, std::forward<Arguments>(arguments)...);
-    auto result = finish_gesture<Gesture>(context, static_cast<bool>(revised),
-                                          std::move(revised.diagnostics));
-    context.ensure_failure_view(result);
-    return result;
+    return with_failure_view(context, [&] {
+        auto revised = revise_gesture_impl<Gesture>(context, std::forward<Arguments>(arguments)...);
+        return finish_gesture<Gesture>(context, static_cast<bool>(revised),
+                                       std::move(revised.diagnostics));
+    });
 }
 
 enum class editor_gesture_apply_view_policy_t { rebuild, captured };
 
-template<class Gesture, class... Arguments> requires requires(Gesture& gesture, editor_edit_context_t& context, Arguments... arguments) {
-    { gesture.revise(context, arguments...) } -> std::same_as<diagnostic_list_t>;
-    { gesture.apply(context) } -> std::same_as<editor_interaction_result_t>;
-}
+template<class Gesture, class... Arguments> requires revisable_gesture<Gesture, Arguments...>
 [[nodiscard]] auto apply_gesture(editor_edit_context_t& context, editor_gesture_apply_view_policy_t policy,
                                   Arguments&&... arguments) -> editor_interaction_result_t {
     if (policy == editor_gesture_apply_view_policy_t::rebuild)
@@ -218,9 +222,9 @@ template<class Gesture, class... Arguments> requires requires(Gesture& gesture, 
     auto diagnostics = active ? (*active)->revise(context, std::forward<Arguments>(arguments)...)
                               : std::move(active.error().diagnostics);
     const auto is_valid = active && !diagnostic_queries::has_errors(diagnostics);
-    auto result = finish_gesture<Gesture>(context, is_valid, std::move(diagnostics));
-    context.ensure_failure_view(result);
-    return result;
+    return with_failure_view(context, [&] {
+        return finish_gesture<Gesture>(context, is_valid, std::move(diagnostics));
+    });
 }
 
 inline auto cancel_gesture(document_history_t& history, editor_interaction_state_t& state)

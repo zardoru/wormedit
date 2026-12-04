@@ -1032,12 +1032,17 @@ struct branch_projection_context_t {
     std::vector<const bms_control_node_t*>& projected_statements;
     std::vector<branch_selection_t>& active_selections;
     bms_parse_outcome_t& result;
+    // #SETRANDOM and #SETSWITCH apply to the next sibling RANDOM or SWITCH only.
+    std::optional<std::int64_t> pending_random{};
+    std::optional<std::int64_t> pending_switch{};
+    // Set by SKIP. The innermost enclosing SWITCH stops its remaining branches; RANDOM and IF
+    // blocks pass the flag through to that switch. A switch clears it on entry and restores the
+    // outer value on exit, so a SKIP never leaks into an enclosing switch.
+    bool switch_stopped{};
 };
 
 void project_control_node(const bms_control_node_t& node,
                           std::optional<std::int64_t> random_value, bool inside_control,
-                          std::optional<std::int64_t>& pending_random,
-                          std::optional<std::int64_t>& pending_switch, bool* switch_stopped,
                           branch_projection_context_t& context);
 
 void add_projection_warning(branch_projection_context_t& context,
@@ -1077,20 +1082,16 @@ auto projection_switch_branch(const bms_control_node_t& block, std::int64_t valu
     return fallback;
 }
 
-void project_random_node(const bms_control_node_t& node,
-                         std::optional<std::int64_t> random_value,
-                         std::optional<std::int64_t>& pending_random,
-                         std::optional<std::int64_t>& pending_switch, bool* switch_stopped,
-                         branch_projection_context_t& context) {
+void project_random_node(const bms_control_node_t& node, branch_projection_context_t& context) {
     auto selected = std::optional<std::int64_t>{};
     if (const auto choice = context.branch_choices.find(node.source_order);
         choice != context.branch_choices.end()) {
         selected = choice->second;
         context.visited_choices[node.source_order] = true;
-    } else if (pending_random) {
-        selected = pending_random;
+    } else if (context.pending_random) {
+        selected = context.pending_random;
     }
-    pending_random.reset();
+    context.pending_random.reset();
     if (selected && (!node.value || *selected < 1 || *selected > *node.value)) {
         add_projection_warning(
             context, node,
@@ -1102,26 +1103,22 @@ void project_random_node(const bms_control_node_t& node,
     }
     context.active_selections.push_back({node.id, *selected});
     for (const auto& child : node.children) {
-        project_control_node(child, selected, true, pending_random, pending_switch, switch_stopped,
-                             context);
+        project_control_node(child, selected, true, context);
     }
-    (void)random_value;
 }
 
 void project_switch_node(const bms_control_node_t& node,
                          std::optional<std::int64_t> random_value,
-                         std::optional<std::int64_t>& pending_random,
-                         std::optional<std::int64_t>& pending_switch, bool* switch_stopped,
                          branch_projection_context_t& context) {
     auto selected_value = std::optional<std::int64_t>{};
     if (const auto choice = context.branch_choices.find(node.source_order);
         choice != context.branch_choices.end()) {
         selected_value = choice->second;
         context.visited_choices[node.source_order] = true;
-    } else if (pending_switch) {
-        selected_value = pending_switch;
+    } else if (context.pending_switch) {
+        selected_value = context.pending_switch;
     }
-    pending_switch.reset();
+    context.pending_switch.reset();
     auto* selected = selected_value ? projection_switch_branch(node, *selected_value) : nullptr;
     if (selected_value && selected == nullptr) {
         add_projection_warning(
@@ -1131,25 +1128,22 @@ void project_switch_node(const bms_control_node_t& node,
     } else if (selected_value) {
         context.active_selections.push_back({node.id, *selected_value});
     }
-    auto stopped = false;
+    const auto enclosing_stopped = std::exchange(context.switch_stopped, false);
     auto entered = false;
     for (const auto& child : node.children) {
         if (child.kind == bms_control_kind_t::case_branch ||
             child.kind == bms_control_kind_t::default_branch) {
             entered = entered || &child == selected;
         }
-        if (entered && !stopped) {
-            project_control_node(child, random_value, true, pending_random, pending_switch, &stopped,
-                                 context);
+        if (entered && !context.switch_stopped) {
+            project_control_node(child, random_value, true, context);
         }
     }
-    (void)switch_stopped;
+    context.switch_stopped = enclosing_stopped;
 }
 
 void project_control_node(const bms_control_node_t& node,
                           std::optional<std::int64_t> random_value, bool inside_control,
-                          std::optional<std::int64_t>& pending_random,
-                          std::optional<std::int64_t>& pending_switch, bool* switch_stopped,
                           branch_projection_context_t& context) {
     switch (node.kind) {
     case bms_control_kind_t::raw_statement:
@@ -1158,38 +1152,33 @@ void project_control_node(const bms_control_node_t& node,
         }
         return;
     case bms_control_kind_t::set_random:
-        pending_random = node.value;
+        context.pending_random = node.value;
         return;
     case bms_control_kind_t::set_switch:
-        pending_switch = node.value;
+        context.pending_switch = node.value;
         return;
     case bms_control_kind_t::skip:
-        if (switch_stopped != nullptr) {
-            *switch_stopped = true;
-        }
+        context.switch_stopped = true;
         return;
     case bms_control_kind_t::random:
-        project_random_node(node, random_value, pending_random, pending_switch, switch_stopped,
-                            context);
+        project_random_node(node, context);
         return;
     case bms_control_kind_t::if_group:
         if (random_value) {
             if (const auto* selected = projection_if_branch(node, *random_value);
                 selected != nullptr) {
-                project_control_node(*selected, random_value, true, pending_random, pending_switch,
-                                     switch_stopped, context);
+                project_control_node(*selected, random_value, true, context);
             }
         }
         return;
     case bms_control_kind_t::switch_block:
-        project_switch_node(node, random_value, pending_random, pending_switch, switch_stopped,
-                            context);
+        project_switch_node(node, random_value, context);
         return;
     default:
         for (const auto& child : node.children) {
             project_control_node(child, random_value,
                                  inside_control || node.kind != bms_control_kind_t::root,
-                                 pending_random, pending_switch, switch_stopped, context);
+                                 context);
         }
         return;
     }
@@ -1294,10 +1283,7 @@ auto collect_active_statements(const bms_control_node_t& root,
     std::map<std::size_t, bool> visited;
     auto projection = branch_projection_context_t{choices, visited, projected,
                                                   chart.active_branch_selection, result};
-    auto pending_random = std::optional<std::int64_t>{};
-    auto pending_switch = std::optional<std::int64_t>{};
-    project_control_node(root, std::nullopt, false, pending_random, pending_switch, nullptr,
-                         projection);
+    project_control_node(root, std::nullopt, false, projection);
     for (const auto& [order, value] : choices) {
         (void)value;
         if (!visited.contains(order)) {

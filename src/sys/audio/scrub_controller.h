@@ -15,7 +15,7 @@ namespace wormedit::sys {
 
 struct scrub_frame_input_t {
     double now_seconds{};
-    // "Scrub audio while scrolling" preference.
+    // "Scrub audio while scrolling" preference, and the song being ready to scrub.
     bool enabled{true};
     // Continuous scroll input (touchpad, inertia) arrived this frame.
     bool scrolled{};
@@ -24,6 +24,9 @@ struct scrub_frame_input_t {
     // A scroll holds the playhead (hold_scrolled_playhead): the song stays silent until the hold
     // has sought back to the held row, with or without scrub audio.
     bool playhead_held{};
+    // The preview stopped by playing out its source (sdl_preview_output_t::ran_to_end). Under a
+    // held scroll the hold restarts it this frame, so the gesture keeps going as if it played.
+    bool preview_ran_out{};
     // Where the scroll has dragged the view or playhead, as a playback timeline frame.
     std::optional<std::uint64_t> timeline_frame;
     // Fingers resting on the pad; empty when the platform does not report them.

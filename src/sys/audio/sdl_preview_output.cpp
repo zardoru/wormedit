@@ -409,7 +409,7 @@ auto sdl_preview_output_t::service() -> std::optional<sdl_preview_service_result
     // not wait for its stream lock while active audio is being rendered.
     if (stream_ != nullptr && output_drained_.load(std::memory_order_acquire) && SDL_GetAudioStreamQueued(stream_) == 0)
     {
-        output_playing_.store(false, std::memory_order_release);
+        if (output_playing_.exchange(false, std::memory_order_acq_rel)) ran_to_end_ = true;
         if (session_.is_active()) static_cast<void>(session_.stop());
     }
     frame_phase_scope_t pump(frame_phase_t::audio_pump);
@@ -455,6 +455,7 @@ auto sdl_preview_output_t::service_refill_result(
 }
 
 auto sdl_preview_output_t::stop() noexcept -> audio::transport_stop_result_t {
+    ran_to_end_ = false;
     loop_enabled_.store(false, std::memory_order_release);
     set_refill_enabled(false);
     output_playing_.store(false, std::memory_order_release);
@@ -575,6 +576,7 @@ auto sdl_preview_output_t::source_latency_frames() const noexcept -> std::uint64
 }
 
 void sdl_preview_output_t::reset_output(std::uint64_t frame) noexcept {
+    ran_to_end_ = false;
     const auto current = session_.playhead();
     output_generation_ = current.generation;
     output_transport_generation_ = current.transport_generation;

@@ -99,12 +99,12 @@ template <typename PositionAtComposeY>
 auto dispatch_bmson_razor_input(const wormedit::ui::compose_input_action_t& input,
                                 const wormedit::document_history_t& history,
                                 const wormedit::editor_interaction_state_t& state,
-                                application_command_state_t& application_state, bool gesture_active,
+                                application_command_state_t& application_state,
                                 PositionAtComposeY&& position_at_compose_y,
                                 wormedit::notification_severity_t& severity) -> std::string {
     severity = wormedit::notification_severity_t::warning;
     using namespace wormedit;
-    if (gesture_active) {
+    if (application_state.project.has_active_gesture(&state, compose_gesture_exception_t::bmson_markers)) {
         return "Finish or cancel the active Compose gesture before using the BMSON razor.";
     }
     const auto* chart = history.read_chart(state.chart);
@@ -339,7 +339,6 @@ struct bmson_compose_context_t {
     const compose_input_inputs_t& environment;
     const wormedit::ui::compose_input_window_t& action;
     wormedit::editor_interaction_state_t& state;
-    bool gesture_active;
 };
 
 auto begin_bmson_bgm_move(const wormedit::ui::compose_input_action_t& input, bmson_compose_context_t& context)
@@ -369,7 +368,7 @@ auto update_bmson_bgm_move(const wormedit::ui::compose_input_action_t& input, bm
                            PositionAtComposeY&& position_at_compose_y,
                            VirtualBmsRowAt&& virtual_bms_row_at) -> compose_input_family_result_t {
     using namespace wormedit;
-    auto& [environment, action, state, gesture_active] = context;
+    auto& [environment, action, state] = context;
     auto& history = environment.document.history;
     if (!state.gesture<wormedit::pending_note_move_gesture_t>() ||
         state.gesture<wormedit::pending_note_move_gesture_t>()->reference_note != input.object_id)
@@ -454,10 +453,11 @@ auto insert_bmson_stem_point(const wormedit::ui::compose_input_action_t& input,
                              PositionAtComposeY&& position_at_compose_y)
     -> compose_input_family_result_t {
     using namespace wormedit;
-    auto& [environment, action, state, gesture_active] = context;
+    auto& [environment, action, state] = context;
     auto& history = environment.document.history;
     auto& application_state = environment.commands;
-    if (gesture_active || !application_state.project.compose_gesture.is_paint_tool(paint_tool_t::note) ||
+    if (application_state.project.has_active_gesture(&state) ||
+        !application_state.project.compose_gesture.is_paint_tool(paint_tool_t::note) ||
         !wormedit::ui::compose_notes_editable(compose_mode_of(application_state)))
         return compose_input_family_result_t::from(
             "Draw requires an editable chart without an active gesture.");
@@ -492,14 +492,14 @@ template <typename PositionAtComposeY, typename VirtualBmsRowAt>
 auto dispatch_bmson_compose_input(const wormedit::ui::compose_input_window_t& ui_action,
                                   const wormedit::ui::compose_input_action_t& input,
                                   const compose_input_inputs_t& environment,
-                                  wormedit::editor_interaction_state_t& state, bool gesture_active,
+                                  wormedit::editor_interaction_state_t& state,
                                   PositionAtComposeY&& position_at_compose_y,
                                   VirtualBmsRowAt&& virtual_bms_row_at)
     -> compose_input_family_result_t {
     auto& history = environment.document.history;
     auto& application_state = environment.commands;
 
-    auto context = bmson_compose_context_t{environment, ui_action, state, gesture_active};
+    auto context = bmson_compose_context_t{environment, ui_action, state};
     switch (input.kind) {
     case WORM_UI_COMPOSE_INPUT_BMSON_BGM_MOVE_BEGIN:
         return begin_bmson_bgm_move(input, context);
@@ -516,7 +516,7 @@ auto dispatch_bmson_compose_input(const wormedit::ui::compose_input_window_t& ui
     case WORM_UI_COMPOSE_INPUT_BMSON_RAZOR_RESTART: {
         auto severity = wormedit::notification_severity_t::warning;
         auto message = dispatch_bmson_razor_input(input, history, state, application_state,
-                                                  gesture_active, position_at_compose_y, severity);
+                                                  position_at_compose_y, severity);
         return compose_input_family_result_t::stop_with_feedback(
             std::move(message), severity, wormedit::notification_source_t::input);
     }
@@ -578,7 +578,6 @@ struct compose_input_context_t {
     wormedit::editor_interaction_state_t& state;
     const wormedit::notification_sink_t* notifications{};
     const wormedit::chart_document_t* input_chart{};
-    bool gesture_active{};
     std::size_t bgm_lane_count{};
     double bgm_pane_width{};
     double bgm_pane_left_pixels{};

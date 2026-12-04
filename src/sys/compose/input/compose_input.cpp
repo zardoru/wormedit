@@ -609,10 +609,10 @@ auto dispatch_compose_lane_key_release(const wormedit::ui::compose_input_action_
 auto begin_bmson_bgm_move(const wormedit::ui::compose_input_action_t& input, bmson_compose_context_t& context)
     -> compose_input_family_result_t {
     using namespace wormedit;
-    auto& [environment, action, state, gesture_active] = context;
+    auto& [environment, action, state] = context;
     auto& history = environment.document.history;
     auto& application_state = environment.commands;
-    if (gesture_active)
+    if (application_state.project.has_active_gesture(&state))
         return compose_input_family_result_t::from(
             "Finish or cancel the active Compose gesture before moving a BGM event.");
     const auto result = dispatch_editor_action(history, state,
@@ -629,10 +629,10 @@ auto begin_bmson_bgm_move(const wormedit::ui::compose_input_action_t& input, bms
 auto revise_bmson_draft_marker(const wormedit::ui::compose_input_action_t& input,
                              bmson_compose_context_t& context) -> compose_input_family_result_t {
     using namespace wormedit;
-    auto& [environment, action, state, gesture_active] = context;
+    auto& [environment, action, state] = context;
     auto& history = environment.document.history;
     auto& application_state = environment.commands;
-    if (gesture_active)
+    if (application_state.project.has_active_gesture(&state, compose_gesture_exception_t::bmson_markers))
         return compose_input_family_result_t::from(
             "Finish or cancel the active Compose gesture before editing a staged BMSON region.");
     auto& draft = application_state.project.compose_gesture.bmson_marker_draft;
@@ -646,7 +646,7 @@ auto revise_bmson_draft_marker(const wormedit::ui::compose_input_action_t& input
     if (input.kind == WORM_UI_COMPOSE_INPUT_BMSON_REMOVE_DRAFT) {
         proposed.erase(proposed.begin() + index);
         if (proposed.empty()) {
-            draft.reset();
+            application_state.project.compose_gesture.clear_bmson_marker_draft();
             return compose_input_family_result_t::continue_batch(
                 "The last staged BMSON region was removed.");
         }
@@ -688,9 +688,9 @@ auto revise_bmson_draft_marker(const wormedit::ui::compose_input_action_t& input
 auto toggle_bmson_restart(const wormedit::ui::compose_input_action_t& input, bmson_compose_context_t& context)
     -> compose_input_family_result_t {
     using namespace wormedit;
-    auto& [environment, action, state, gesture_active] = context;
+    auto& [environment, action, state] = context;
     auto& history = environment.document.history;
-    if (gesture_active)
+    if (environment.commands.project.has_active_gesture(&state))
         return compose_input_family_result_t::from(
             "Finish or cancel the active Compose gesture before editing a BMSON reset.");
     const auto* chart = history.read_chart(state.chart);
@@ -1445,6 +1445,7 @@ auto retire_interrupted_compose_input(wormedit::document_history_t& history,
     cache.clear_beat_fit_capture();
     cache.timing.offset_fit_drag.reset();
     application.project.compose_gesture.bga_draw_stroke.reset();
+    application.project.compose_gesture.bmson_razor_stroke.reset();
     return wormedit::dispatch_editor_action(history, state, wormedit::cancel_editor_gesture_action_t{});
 }
 
@@ -1477,7 +1478,7 @@ auto set_compose_bga_lane_visibility_input(const wormedit::ui::compose_input_act
                                            compose_input_context_t& context,
                                            wormedit::editor_interaction_result_t& result,
                                            std::string_view& accepted) -> compose_input_family_result_t {
-    if (context.gesture_active)
+    if (context.environment.commands.project.has_active_gesture(&context.state))
         return compose_input_rejection("Finish or cancel the active gesture before changing BGA lane visibility.", result);
     const auto lane = wormedit::editor_bga_lane_index(input.bga_lane_kind);
     if (!lane || input.bga_lane_kind == wormedit::visual_event_kind_t::video)
@@ -1868,7 +1869,7 @@ auto dispatch_compose_input_families(const wormedit::ui::compose_input_action_t&
     };
     auto bmson =
         dispatch_bmson_compose_input(context.ui_action, input, context.environment, context.state,
-                                     context.gesture_active, position, virtual_row);
+                                     position, virtual_row);
     if (bmson.is_handled())
         return bmson;
     const auto hit_target = [&context, &input](const auto& chart, const auto& view, double x, double y) {
@@ -2559,7 +2560,6 @@ auto dispatch_compose_input_action_impl(wormedit::ui::compose_input_window_t& ui
                                 .state = state,
                                 .notifications = notifications,
                                 .input_chart = input_chart == nullptr ? nullptr : &*input_chart,
-                                .gesture_active = gesture_active,
                                 .bgm_lane_count = bgm_lane_count,
                                 .bgm_pane_width = bgm_pane_width,
                                 .bgm_pane_left_pixels = bgm_pane_left_pixels,

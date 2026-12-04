@@ -508,10 +508,6 @@ auto toggle_compose_scroll_direction_action_t::validate(compose_action_context_t
     if (auto blocked = context.require_no_gesture(
             "Finish or cancel the active gesture before changing scroll direction."))
         return *blocked;
-    if (context.environment.editor.commands.project.compose_gesture.bga_draw_stroke)
-        return compose_action_outcome_t::blocked(
-            "Finish or cancel the active gesture before changing scroll direction.",
-            notification_source_t::edit);
     chart =
         context.environment.document.history.read_chart(context.state.chart);
     if (chart == nullptr)
@@ -1041,12 +1037,10 @@ static_assert(compose_action<apply_bmson_marker_batch_action_t, compose_action_c
 
 auto apply_bmson_marker_batch_action_t::validate(compose_action_context_t& context) const
     -> std::optional<compose_action_outcome_t> {
-    using namespace wormedit;
-    if (auto blocked = context.require_no_gesture(
-            "Finish or cancel the active Compose gesture before committing BMSON markers.")) {
-        blocked->source = notification_source_t::edit;
-        return std::move(*blocked);
-    }
+    const auto& project = context.environment.editor.commands.project;
+    if (project.has_active_gesture(&context.state, compose_gesture_exception_t::bmson_markers))
+        return compose_action_outcome_t::blocked(
+            "Finish or cancel the active Compose gesture before committing BMSON markers.");
     return std::nullopt;
 }
 
@@ -1055,15 +1049,16 @@ auto apply_bmson_marker_batch_action_t::perform(compose_action_context_t& contex
     using namespace wormedit;
     constexpr std::string_view rebind_failure =
         "BMSON markers inserted, but workspace rebinding failed.";
-    auto& draft = context.environment.editor.commands.project.compose_gesture.bmson_marker_draft;
+    auto& gesture = context.environment.editor.commands.project.compose_gesture;
+    auto& draft = gesture.bmson_marker_draft;
     if (!draft || draft->payload.markers.empty()) {
-        draft.reset();
+        gesture.clear_bmson_marker_draft();
         return compose_action_outcome_t::blocked(
             "The BMSON marker batch is no longer available for this chart revision.",
             notification_source_t::edit);
     }
     if (draft->stamp.chart != context.state.chart) {
-        draft.reset();
+        gesture.clear_bmson_marker_draft();
         return compose_action_outcome_t::blocked(stale_action_message("BMSON marker batch"),
                                                  notification_source_t::edit);
     }
@@ -1071,7 +1066,7 @@ auto apply_bmson_marker_batch_action_t::perform(compose_action_context_t& contex
         context.environment.document.history, "BMSON marker batch",
         document_identity_policy_t::revision_only);
     if (!transaction.is_ready()) {
-        draft.reset();
+        gesture.clear_bmson_marker_draft();
         return compose_action_outcome_t::blocked(transaction.outcome().diagnostics.front().message,
                                                  notification_source_t::edit);
     }
@@ -1082,7 +1077,7 @@ auto apply_bmson_marker_batch_action_t::perform(compose_action_context_t& contex
             std::move(inserted),
             compose_action_description_t{.rebind_failure = rebind_failure,
                                          .source = notification_source_t::edit});
-    draft.reset();
+    gesture.clear_bmson_marker_draft();
     auto outcome = compose_action_outcome_t::from(
         std::string{"BMSON markers inserted in one undoable edit."},
         notification_severity_t::success, notification_source_t::edit, inserted.applied);
@@ -2569,10 +2564,6 @@ auto set_compose_edit_snap_action_t::validate(compose_action_context_t& context)
     if (auto blocked = context.require_no_gesture(
             "Finish or cancel the active Compose gesture before changing snapping."))
         return *blocked;
-    if (context.environment.editor.commands.project.clipboard.paste_session)
-        return compose_action_outcome_t::blocked(
-            "Finish or cancel the active Compose gesture before changing snapping.",
-            notification_source_t::edit);
     if (std::ranges::find(context.state.supported_snap_denominators, divisions) ==
         context.state.supported_snap_denominators.end())
         return compose_action_outcome_t::blocked("This chart cannot snap to that grid.",
@@ -2638,10 +2629,6 @@ auto find_compose_selection_snap_action_t::validate(compose_action_context_t& co
     if (auto blocked = context.require_no_gesture(
             "Finish or cancel the active Compose gesture before changing snapping."))
         return *blocked;
-    if (context.environment.editor.commands.project.clipboard.paste_session)
-        return compose_action_outcome_t::blocked(
-            "Finish or cancel the active Compose gesture before changing snapping.",
-            notification_source_t::edit);
     const auto* chart =
         selected_chart(context.environment.document.history, context.environment.document.workspace);
     if (!chart)
@@ -2719,7 +2706,7 @@ namespace compose_action_detail {
 
 auto cancel_compose_bmson_marker_batch(compose_action_context_t& context)
     -> compose_action_outcome_t {
-    context.environment.editor.commands.project.compose_gesture.bmson_marker_draft.reset();
+    context.environment.editor.commands.project.compose_gesture.clear_bmson_marker_draft();
     return compose_action_outcome_t::from("BMSON marker batch canceled.",
                                           notification_severity_t::hint,
                                           notification_source_t::input);
@@ -3006,8 +2993,7 @@ auto process_compose_action_boundary(compose_action_context_t& context,
     auto& application = context.environment.editor.commands;
     const auto& action = context.action;
     if (action.compose.kind == WORM_UI_COMPOSE_ACTION_AREA_QUANTIZE) {
-        if (application.project.compose_view.compose_timing_focus ||
-            application.project.clipboard.paste_session)
+        if (application.project.compose_view.compose_timing_focus)
             return compose_action_outcome_t::blocked(compose_quantize_idle_message,
                                                      notification_source_t::input);
         if (auto blocked = context.require_no_gesture(compose_quantize_idle_message)) {
@@ -3015,10 +3001,7 @@ auto process_compose_action_boundary(compose_action_context_t& context,
             return blocked;
         }
     }
-    if (compose_area_timing_edit(action.compose.kind) &&
-        (application.project.clipboard.paste_session ||
-         application.project.compose_gesture.bga_draw_stroke ||
-         application.project.compose_gesture.bmson_razor_stroke)) {
+    if (compose_area_timing_edit(action.compose.kind) && application.project.has_active_gesture(nullptr)) {
         return compose_action_outcome_t::from(
             application.project.clipboard.paste_session
                 ? "Finish the paste before converting the area."
@@ -3174,7 +3157,7 @@ auto dispatch_project_export_action(const wormedit::ui::compose_window_t& action
                            wormedit::stale_action_message("Export"));
         return true;
     }
-    if (application.project.clipboard.paste_session || (retained && retained->is_pending())) {
+    if (application.project.has_active_gesture(retained ? &*retained : nullptr)) {
         notifications.post(notification_severity_t::warning, notification_source_t::export_,
                            "Finish or cancel the active editor gesture before exporting.");
         return true;

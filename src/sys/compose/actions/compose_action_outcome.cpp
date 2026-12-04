@@ -290,7 +290,7 @@ auto compose_action_context_t::require_resources() const
 
 auto compose_action_context_t::require_no_gesture(std::string_view message) const
     -> std::optional<compose_action_outcome_t> {
-    if ((state).is_pending())
+    if (environment.editor.commands.project.has_active_gesture(&state))
         return compose_action_outcome_t::blocked(std::string{message});
     return std::nullopt;
 }

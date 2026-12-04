@@ -200,7 +200,7 @@ void refresh_same_sound_command(command_state_updates_t& updates,
 void refresh_quantize_commands(command_state_updates_t& updates, bool ready, bool pending,
     const std::optional<wormedit::editor_interaction_state_t>& state,
     const wormedit::document_history_t& history, const application_command_state_t& application) {
-    const bool enabled = ready && !pending && !application.project.clipboard.paste_session;
+    const bool enabled = ready && !pending;
     const bool checked = enabled && application.project.quantize.quantize_editor &&
         application.project.quantize.quantize_editor->stamp.is_identity_current(history.document, state->chart) && application.project.quantize.quantize_editor->preview_enabled;
     updates.set({"edit.toggle_quantize_preview"}, enabled, checked);
@@ -209,8 +209,8 @@ void refresh_quantize_commands(command_state_updates_t& updates, bool ready, boo
 }
 
 void refresh_compose_dock_commands(command_state_updates_t& updates, bool compose_ready,
-                                    bool pending, const application_command_state_t& application) {
-    const bool enabled = compose_ready && !pending && !application.project.clipboard.paste_session;
+                                    bool pending) {
+    const bool enabled = compose_ready && !pending;
     for (const auto id : {"view.open_layers", "semantic_layer.create", "view.toggle_sounds"})
         updates.set({id}, enabled, std::nullopt);
 }
@@ -222,8 +222,7 @@ auto sound_picker_command_available(bool compose_ready, bool pending) -> bool {
 auto project_export_available(const wormedit::chart_document_t* chart,
     const std::optional<wormedit::editor_interaction_state_t>& compose,
     const application_command_state_t& application) -> bool {
-    return chart && !application.project.clipboard.paste_session &&
-        (!compose || !compose->is_pending());
+    return chart && !application.project.has_active_gesture(compose ? &*compose : nullptr);
 }
 
 void refresh_resource_paint_command(command_state_updates_t& updates,
@@ -367,7 +366,7 @@ auto refresh_application_command_states(
     const auto* chart = selected_chart(history, workspace);
     const bool compose_ready = workspace.active_tab == workspace_tab_t::compose && chart &&
                                compose_state && compose_state->chart == chart->id;
-    const bool pending = compose_ready && compose_state->is_pending();
+    const bool pending = compose_ready && application_state.project.has_active_gesture(&*compose_state);
     const bool target_valid = refresh_semantic_layer_target(chart, application_state);
     refresh_document_commands(updates, history, chart, project);
     updates.set({"edit.delete"}, compose_ready);
@@ -396,7 +395,7 @@ auto refresh_application_command_states(
     updates.set({"navigation.go_to_sound"}, sound_picker_command_available(compose_ready, pending));
     updates.set({"navigation.next_free_wav_slot"}, sound_picker_command_available(compose_ready, pending));
     updates.set({"navigation.next_free_bmp_slot"}, sound_picker_command_available(compose_ready, pending));
-    refresh_compose_dock_commands(updates, compose_ready, pending, application_state);
+    refresh_compose_dock_commands(updates, compose_ready, pending);
     updates.set({"document.export_output_group"}, project_export_available(chart, compose_state, application_state));
     refresh_quantize_commands(updates, compose_ready, pending, compose_state, history, application_state);
     updates.set({"navigation.previous_bookmark"}, compose_ready);
@@ -576,10 +575,9 @@ auto measure_command(command_context_t& context) -> command_result_t {
         return compose_action_outcome_t::from(
             "Measure editing requires the active Compose chart.", notification_severity_t::warning,
             notification_source_t::edit, diagnostic_code_t::unsupported_feature);
-    if (const auto error = compose_measure_edit_rejection(
-            *state,
-            context.environment.editor.commands.project.clipboard.paste_session.has_value()))
-        return compose_action_outcome_t::from(*error, notification_severity_t::warning,
+    if (context.environment.editor.commands.project.has_active_gesture(state))
+        return compose_action_outcome_t::from(std::string{compose_measure_gesture_message},
+                                              notification_severity_t::warning,
                                               notification_source_t::edit,
                                               diagnostic_code_t::unsupported_feature);
     auto severity = notification_severity_t::warning;
@@ -603,8 +601,7 @@ auto loop_selection_command(command_context_t& context) -> command_result_t {
     const auto* chart = context.environment.document.history.read_chart(
         state ? state->chart : chart_id_t{});
     if (!state || chart == nullptr || (!disable && !state->retained_selection_range) ||
-        state->is_pending() ||
-        context.environment.editor.commands.project.clipboard.paste_session ||
+        context.environment.editor.commands.project.has_active_gesture(state) ||
         !context.environment.editor.commands.services.transport_set_loop_selection)
         return compose_action_outcome_t::from(
             "Select a committed area to loop playback.", notification_severity_t::warning,
@@ -1000,14 +997,15 @@ auto navigation_commands(command_context_t& context) -> command_result_t {
 auto run_targeted_ui_command(command_context_t& context, worm_ui_targeted_action_t action,
                              std::uint64_t chart, std::string_view unavailable_message,
                              std::string_view missing_message, std::string_view pending_message,
-                             notification_source_t source, bool pending) -> command_result_t {
+                             notification_source_t source,
+                             const editor_interaction_state_t* interaction) -> command_result_t {
     const auto& run = context.environment.editor.commands.services.run_targeted_ui_action;
     const auto rejected = [&](std::string_view message) {
         return compose_action_outcome_t::from(std::string{message}, notification_severity_t::warning, source,
                                               diagnostic_code_t::unsupported_feature);
     };
     if (!chart || !run) return rejected(missing_message);
-    if (pending || context.environment.editor.commands.project.clipboard.paste_session)
+    if (context.environment.editor.commands.project.has_active_gesture(interaction))
         return rejected(pending_message);
     if (!run(action, {context.environment.document.history.document.id.value, chart,
                       context.environment.document.history.document.revision}))
@@ -1022,7 +1020,7 @@ auto open_bookmark_chooser_command(command_context_t& context) -> command_result
         "Bookmark chooser is unavailable while another editor owns input.",
         "Bookmark chooser requires the active Compose chart.",
         "Finish or cancel the active Compose gesture first.", notification_source_t::input,
-        interaction && interaction->is_pending());
+        interaction);
 }
 
 auto open_sound_picker_command(command_context_t& context) -> command_result_t {
@@ -1032,7 +1030,7 @@ auto open_sound_picker_command(command_context_t& context) -> command_result_t {
         "Sound picker is unavailable while another editor owns input.",
         "Sound picker requires the active Compose chart.",
         "Finish or cancel the active Compose gesture first.", notification_source_t::input,
-        interaction && interaction->is_pending());
+        interaction);
 }
 
 auto next_free_slot_command(command_context_t& context) -> command_result_t {
@@ -1046,8 +1044,7 @@ auto next_free_slot_command(command_context_t& context) -> command_result_t {
         return compose_action_outcome_t::from(
             "Finding a free slot requires the active Compose chart.", notification_severity_t::warning,
             notification_source_t::input, diagnostic_code_t::unsupported_feature);
-    if (interaction->is_pending() ||
-        context.environment.editor.commands.project.clipboard.paste_session)
+    if (context.environment.editor.commands.project.has_active_gesture(interaction))
         return compose_action_outcome_t::from(
             "Finish or cancel the active Compose gesture first.", notification_severity_t::warning,
             notification_source_t::input, diagnostic_code_t::unsupported_feature);
@@ -1110,7 +1107,7 @@ auto project_export_command(command_context_t& context) -> command_result_t {
         "Export is unavailable while another window owns input.",
         "Export requires a selected project difficulty.",
         "Finish or cancel the active editor gesture before exporting.", notification_source_t::export_,
-        context.environment.editor.retained && context.environment.editor.retained->is_pending());
+        context.environment.editor.retained ? &*context.environment.editor.retained : nullptr);
 }
 
 auto compose_auxiliary_command(command_context_t& context) -> command_result_t {
@@ -1135,7 +1132,7 @@ auto compose_auxiliary_command(command_context_t& context) -> command_result_t {
         "Dock command is unavailable while another editor owns input.",
         "Dock command requires the active Compose chart.",
         "Finish or cancel the active Compose gesture first.", notification_source_t::input,
-        interaction && interaction->is_pending());
+        interaction);
 }
 
 auto run_bookmark_command(application_command_context_t& context, editor_interaction_state_t& state,
@@ -1167,8 +1164,7 @@ auto bookmark_commands(command_context_t& context) -> command_result_t {
             "Bookmark commands require the active Compose chart.", notification_severity_t::warning,
             notification_source_t::input, diagnostic_code_t::unsupported_feature);
     if (kind == command_kind_t::markers_add_bookmark &&
-        (state->is_pending() ||
-         context.environment.editor.commands.project.clipboard.paste_session))
+        context.environment.editor.commands.project.has_active_gesture(state))
         return compose_action_outcome_t::from(
             "Finish or cancel the active Compose gesture before editing bookmarks.",
             notification_severity_t::warning, notification_source_t::edit,

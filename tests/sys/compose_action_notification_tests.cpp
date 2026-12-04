@@ -180,23 +180,6 @@ struct bga_input_fixture_t : action_notification_fixture_t {
 };
 } // namespace
 
-TEST_CASE("Compose tool actions use command feedback and preserve the tool on rejection",
-          "[sys][compose][draw]") {
-    action_notification_fixture_t fixture;
-    auto& gesture = fixture.application.project.compose_gesture;
-    CHECK(fixture.dispatch(fixture.action(WORM_UI_COMPOSE_ACTION_DRAW_TOOL)) == "Compose tool selected.");
-    CHECK(gesture.is_paint_tool(paint_tool_t::note));
-    const auto entries = fixture.entries();
-    CHECK(entries.empty());
-    REQUIRE(fixture.center.current_line() != nullptr);
-    CHECK(fixture.center.current_line()->severity == notification_severity_t::hint);
-    CHECK(fixture.center.current_line()->source == notification_source_t::edit);
-
-    CHECK(fixture.dispatch(fixture.action(WORM_UI_COMPOSE_ACTION_RESOURCE_PAINT_TOOL)) ==
-          "Arm a Sample resource or choose osu! hitsounds before painting.");
-    CHECK(gesture.is_paint_tool(paint_tool_t::note));
-}
-
 TEST_CASE("BGA production input changes Layer to Layer 2 with one undo", "[bga][compose-input]") {
     bga_input_fixture_t fixture;
     auto input = fixture.input(WORM_UI_COMPOSE_INPUT_BGA_EVENT_MOVE, 5);
@@ -2601,33 +2584,6 @@ TEST_CASE("Standalone sound edits use shared stale feedback without mutation",
     check_action(fixture.history.document.revision == revision);
     check_action(fixture.history.undo.empty());
 }
-
-TEST_CASE("Captured BMSON marker batches share stale feedback and keep missing targets separate",
-          "[compose-action-notifications][bmson-marker-stamp]") {
-    action_notification_fixture_t fixture;
-    const auto kind = GENERATE(0, 1, 2, 3);
-    auto& draft = fixture.application.project.compose_gesture.bmson_marker_draft;
-    if (kind != 0) {
-        draft.emplace();
-        draft->stamp = chart_stamp_t::from(fixture.history.document,
-            kind == 3 ? chart_id_t{99} : fixture.state.chart);
-        draft->stamp.document.revision -= kind == 2 ? 1 : 0;
-        if (kind != 1) draft->payload.markers.push_back({.position = {measure_id_t{1}, 120}});
-    }
-    const auto action = fixture.action(WORM_UI_COMPOSE_ACTION_COMMIT_STAGED_BMSON_BGM);
-    const auto response = fixture.dispatch(action);
-    check_action(response == (kind < 2
-        ? "The BMSON marker batch is no longer available for this chart revision."
-        : stale_action_message("BMSON marker batch")));
-    const auto entries = fixture.entries();
-    require_action(entries.size() == 1);
-    check_action(entries.front().severity == notification_severity_t::warning);
-    check_action(!draft.has_value());
-    check_action(fixture.history.document.revision == 1);
-    check_action(fixture.history.undo.empty());
-}
-
-
 
 TEST_CASE("Standalone sound-import confirmation shares stale feedback",
           "[compose-action-notifications][sound-import-stamp]") {

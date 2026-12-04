@@ -966,8 +966,7 @@ void populate_compose_selected_objects_and_drafts(
     if (application_state.project.compose_gesture.bmson_marker_draft &&
         !application_state.project.compose_gesture.bmson_marker_draft->stamp.is_current(
             history.document, chart.id, wormedit::document_identity_policy_t::revision_only)) {
-        application_state.project.compose_gesture.bmson_marker_draft.reset();
-        application_state.project.compose_gesture.bmson_razor_stroke.reset();
+        application_state.project.compose_gesture.clear_bmson_marker_draft();
     }
     populate_compose_staged_draft(application_state, view);
 

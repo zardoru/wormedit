@@ -13,13 +13,8 @@
 
 namespace wormedit::sys {
 
-inline auto compose_measure_edit_rejection(const editor_interaction_state_t& state,
-                                           bool paste_active)
-    -> std::optional<std::string> {
-    if (state.is_pending() || paste_active)
-        return "Finish or cancel the active Compose gesture before editing measures.";
-    return std::nullopt;
-}
+inline constexpr std::string_view compose_measure_gesture_message =
+    "Finish or cancel the active Compose gesture before editing measures.";
 
 [[nodiscard]] auto apply_cursor_measure_split(document_history_t& history,
     editor_interaction_state_t& state, notification_severity_t* severity = nullptr) -> std::string;

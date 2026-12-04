@@ -4244,6 +4244,14 @@ static void consume_pending_file_action(const wormedit::ui::workspace_view_t* vi
     else action.kind = pending.kind;
 }
 
+// Overlays that stay above every workspace state, including workspace errors and first run.
+static void render_frame_overlays(wormedit::ui::workspace_view_t& view,
+                                  wormedit::ui::workspace_action_t& action, int width, int height) {
+    render_about(view);
+    render_first_run(view, action);
+    render_notification_frame(view.notifications, action, width, height, project_modal_active(view));
+}
+
 wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspace_view_t* view) {
     struct RequestFrame {
         ~RequestFrame() { wormedit::ui::chrome::context_menu_finish_frame(); }
@@ -4311,9 +4319,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
         worm_ui_nuklear_render_keysound_group_review(g_context, view->compose, action.compose, action.stamp,
             worm_ui_nuklear_compose_state().keysound_catalog.keysound_group_review,
             worm_ui_nuklear_compose_state().keysound_catalog.keysound_group_menu.release_pending, width, height);
-        render_about(*view);
-        render_first_run(*view, action);
-        render_notification_frame(view->notifications, action, width, height, project_modal_active(*view));
+        render_frame_overlays(*view, action, width, height);
         return action;
     }
 
@@ -4325,13 +4331,11 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     if (!view->project_loaded) {
         worm_ui_nuklear_compose_discard_frame_input();
         worm_ui_nuklear_audio_state().sound_list_valid = false;
-    worm_ui_nuklear_compose_state().sounds_dock.sound_list_valid = false;
-    render_workspace_main_window(WorkspaceRenderContext{*view, action, width, height});
+        worm_ui_nuklear_compose_state().sounds_dock.sound_list_valid = false;
+        render_workspace_main_window(WorkspaceRenderContext{*view, action, width, height});
         render_auxiliary_windows(WorkspaceRenderContext{*view, action, width, height});
         render_command_menu(g_context, *view, action, width, height);
-        render_about(*view);
-        render_first_run(*view, action);
-        render_notification_frame(view->notifications, action, width, height, project_modal_active(*view));
+        render_frame_overlays(*view, action, width, height);
         expose_shortcut_input(&action);
         g_audio.offset_escape_pending = false;
         return action;
@@ -4365,9 +4369,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     worm_ui_nuklear_render_keysound_group_review(g_context, view->compose, action.compose, action.stamp,
         worm_ui_nuklear_compose_state().keysound_catalog.keysound_group_review,
             worm_ui_nuklear_compose_state().keysound_catalog.keysound_group_menu.release_pending, width, height);
-    render_about(*view);
-    render_first_run(*view, action);
-    render_notification_frame(view->notifications, action, width, height, project_modal_active(*view));
+    render_frame_overlays(*view, action, width, height);
     const bool compose_lane_focused =
         !worm_ui_nuklear_compose_state().inline_offset.bgm_column_count_edit.input_owned &&
         worm_ui_nuklear_compose_lane_focused(&view->compose, compose_tab_active, g_window_focused);

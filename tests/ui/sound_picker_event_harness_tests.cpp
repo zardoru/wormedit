@@ -63,7 +63,7 @@ TEST_CASE("Go to sound keyboard selection arms through Draw source without short
     const auto selected = press(harness, SDLK_RETURN, SDL_SCANCODE_RETURN);
     check_source(selected.get(), 42);
     const auto& state = worm_ui_nuklear_compose_state();
-    check_picker(state.pointer_capture.draw_source_id == 42);
+    check_picker(state.pointer_capture.draw_source.id.value == 42);
     check_picker(state.resource_picker.armed_resource_id == 42);
     check_picker(state.keysound_catalog.keysound_selection.primary == 42);
     check_picker(!(state.sound_picker_ui.sound_picker.open));
@@ -108,7 +108,8 @@ TEST_CASE("Go to sound Escape and context loss leave the armed source unchanged"
         nuklear_event_harness_t harness{1280, 800};
         prepare(harness);
         auto& state = worm_ui_nuklear_compose_state();
-        state.pointer_capture.draw_source_id = state.resource_picker.armed_resource_id = 90;
+        state.pointer_capture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {90}};
+        state.resource_picker.armed_resource_id = 90;
         workspace_action_snapshot_t action{{}};
         if (cause == 0) action = press(harness, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
         if (cause == 1) {
@@ -129,7 +130,7 @@ TEST_CASE("Go to sound Escape and context loss leave the armed source unchanged"
             action = harness.frame();
         }
         check_picker(!(state.sound_picker_ui.sound_picker.open));
-        check_picker(state.pointer_capture.draw_source_id == 90);
+        check_picker(state.pointer_capture.draw_source.id.value == 90);
         check_picker(state.resource_picker.armed_resource_id == 90);
         if (cause == 3) {
             require_picker(action.get().input.compose_inputs.size() == 1);

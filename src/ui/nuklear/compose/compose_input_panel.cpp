@@ -625,7 +625,7 @@ static void sync_armed_resource_context(const wormedit::ui::compose_view_t& view
         state.document_context.last_project_id = view.project_id.value;
     } else if (chart_changed && state.bga_catalog.armed_from_bga_dock && state.bga_catalog.bga_chart_id != view.chart_id.value) {
         reset_armed_resource(state, compose_resource_reset_reason_t::chart_changed);
-        worm_ui_nuklear_pick_draw_source(state, action, 0, 0);
+        worm_ui_nuklear_pick_draw_source(state, action, {});
     }
 }
 
@@ -781,7 +781,7 @@ static bool begin_bookmark_rename_from_double_click(const ComposeDoubleClickCont
 
 static void arm_compose_stem_source(wormedit::ui::compose_ui_window_t& action, std::uint64_t resource) {
     set_armed_resource(state, resource, compose_resource_origin_t::sounds);
-    worm_ui_nuklear_pick_draw_source(state, action, 1, resource);
+    worm_ui_nuklear_pick_draw_source(state, action, {wormedit::ui::draw_source_kind_t::sound, {resource}});
 }
 
 static auto arm_double_clicked_stem(const ComposeDoubleClickContext& input, double x, double y) -> bool {

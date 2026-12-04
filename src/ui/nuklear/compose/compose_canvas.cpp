@@ -3956,10 +3956,10 @@ auto tool_chip(nk_context* context, const wormedit::ui::compose_view_t& view, st
         return chip;
     chip.layer = view.semantic_layer_paint_mode_active;
     chip.prefix = chip.layer ? "Layer · "
-        : view.draw_source_kind == 1 && view.bmson_tools_available
+        : view.draw_source.is_sound() && view.bmson_tools_available
             ? (view.draw_source_is_stem ? "Draw stem · " : "Draw packed keysound · ")
             : "Draw · ";
-    chip.suffix = available < 360 || (!chip.layer && !view.draw_source_kind) ? ""
+    chip.suffix = available < 360 || (!chip.layer && view.draw_source.is_none()) ? ""
         : chip.layer ? " · Alt+drag removes" : " · right-drag erases";
     chip.warning = !chip.layer && view.draw_source_missing;
     const auto* source = chip.layer ? view.semantic_layer_target.name.data() : view.draw_source_label.c_str();
@@ -3984,15 +3984,15 @@ void reveal_chip_sound(const wormedit::ui::compose_view_t& view) {
     state.keysound_catalog.keysound_search.fill(0);
     state.keysound_filters.keysound_filters = {};
     state.keysound_filters.keysound_filters.include_ungrouped = true;
-    state.keysound_catalog.keysound_selection.primary = view.draw_source_id.value;
-    state.keysound_catalog.keysound_selection.selected = {view.draw_source_id.value};
+    state.keysound_catalog.keysound_selection.primary = view.draw_source.id.value;
+    state.keysound_catalog.keysound_selection.selected = {view.draw_source.id.value};
     state.keysound_catalog.keysound_reveal_primary = true;
 }
 
 void reveal_chip_source(const wormedit::ui::compose_view_t& view, bool layer) {
     if (view.resource_paint_mode_active && !view.resource_paint_has_sample) return;
-    state.pointer_capture.source_chip_reveal_kind = 0;
-    state.pointer_capture.source_chip_reveal_id = state.pointer_capture.layer_chip_reveal_id = 0;
+    state.pointer_capture.source_chip_reveal = {};
+    state.pointer_capture.layer_chip_reveal_id = 0;
     state.keysound_catalog.keysound_reveal_primary = state.bga_catalog.bga_reveal_primary = false;
     state.pointer_capture.chip_reveal_project = view.project_id.value;
     state.pointer_capture.chip_reveal_chart = view.chart_id.value;
@@ -4002,15 +4002,14 @@ void reveal_chip_source(const wormedit::ui::compose_view_t& view, bool layer) {
         state.pointer_capture.layer_chip_reveal_id = view.semantic_layer_target.layer_id.value;
         return;
     }
-    if (!view.draw_source_id.value || view.draw_source_missing) return;
-    state.pointer_capture.source_chip_reveal_kind = view.draw_source_kind;
-    state.pointer_capture.source_chip_reveal_id = view.draw_source_id.value;
-    if (view.draw_source_kind == 1) reveal_chip_sound(view);
-    else if (view.draw_source_kind == 2) {
+    if (!view.draw_source.id.value || view.draw_source_missing) return;
+    state.pointer_capture.source_chip_reveal = view.draw_source;
+    if (view.draw_source.is_sound()) reveal_chip_sound(view);
+    else if (view.draw_source.is_bga()) {
         state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
         state.bga_catalog.bga_search.fill(0);
-        state.bga_catalog.bga_selection.primary = view.draw_source_id.value;
-        state.bga_catalog.bga_selection.selected = {view.draw_source_id.value};
+        state.bga_catalog.bga_selection.primary = view.draw_source.id.value;
+        state.bga_catalog.bga_selection.selected = {view.draw_source.id.value};
         state.bga_catalog.bga_reveal_primary = true;
     }
 }
@@ -4047,14 +4046,14 @@ auto process_compose_tool_chip(nk_context* context, const wormedit::ui::compose_
                               struct nk_rect field, bool focused) -> bool {
     const auto chip = tool_chip(context, view, field);
     const auto& button = context->input.mouse.buttons[NK_BUTTON_LEFT];
-    const auto source = chip.layer ? view.semantic_layer_target.layer_id.value : view.draw_source_id.value;
-    const auto kind = static_cast<std::uint8_t>(chip.layer ? 3
-        : view.note_paint_mode_active ? view.draw_source_kind : 4);
+    using source_t = worm_ui_nuklear_compose_state_t::tool_chip_stamp_t::source_t;
+    const auto source = chip.layer ? source_t{view.semantic_layer_target.layer_id}
+        : view.note_paint_mode_active ? source_t{view.draw_source} : source_t{view.draw_source.id};
     if (state.pointer_capture.tool_chip_pointer_active) {
         const auto& stamp = state.pointer_capture.tool_chip_stamp;
         state.pointer_capture.tool_chip_pointer_canceled |= !focused || view.input_occluded ||
             stamp.project != view.project_id.value || stamp.chart != view.chart_id.value ||
-            stamp.revision != view.document_revision || stamp.source != source || stamp.kind != kind;
+            stamp.revision != view.document_revision || stamp.source != source;
         if (!button.down) state.pointer_capture.tool_chip_pointer_active = false;
         return true;
     }
@@ -4063,7 +4062,7 @@ auto process_compose_tool_chip(nk_context* context, const wormedit::ui::compose_
         !nk_input_has_mouse_click_in_rect(&context->input, NK_BUTTON_LEFT, chip.bounds)) return false;
     state.pointer_capture.tool_chip_pointer_active = button.down != 0;
     state.pointer_capture.tool_chip_pointer_canceled = false;
-    state.pointer_capture.tool_chip_stamp = {view.project_id.value, view.chart_id.value, view.document_revision, source, kind};
+    state.pointer_capture.tool_chip_stamp = {view.project_id.value, view.chart_id.value, view.document_revision, source};
     if (nk_input_has_mouse_click_in_rect(&context->input, NK_BUTTON_LEFT, chip.source_bounds))
         reveal_chip_source(view, chip.layer);
     return true;

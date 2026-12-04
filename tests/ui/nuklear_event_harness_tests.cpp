@@ -1491,8 +1491,8 @@ TEST_CASE("Selecting a sound keeps note painting armed with that sound and prese
         return action.get().compose.kind == WORM_UI_COMPOSE_ACTION_TOGGLE_NOTE_PAINT_MODE;
     }));
     CHECK(state.resource_picker.armed_resource_id == 1400);
-    check_draw_source(state.pointer_capture.draw_source_kind == 1);
-    check_draw_source(state.pointer_capture.draw_source_id == 1400);
+    check_draw_source(state.pointer_capture.draw_source.is_sound());
+    check_draw_source(state.pointer_capture.draw_source.id.value == 1400);
     CHECK(state.keysound_catalog.armed_from_sounds_dock);
     CHECK(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
     worm_ui_nuklear_advance_resource_picker(1400, 0);
@@ -1525,12 +1525,12 @@ TEST_CASE("BGA dock reuses list selection and arms resources outside the drawer 
     check_bga_dock(state.bga_catalog.bga_selection.primary == 1400);
     check_bga_dock(state.resource_picker.armed_resource_id == 1400);
     check_bga_dock(state.resource_picker.resource_filter == worm_ui_nuklear_compose_resource_filter_t::bga);
-    check_bga_dock(state.pointer_capture.draw_source_kind == 2);
-    check_bga_dock(state.pointer_capture.draw_source_id == 1400);
+    check_bga_dock(state.pointer_capture.draw_source.is_bga());
+    check_bga_dock(state.pointer_capture.draw_source.id.value == 1400);
     check_bga_dock(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
     view.bga_rows.assign(rows.begin() + 1, rows.end()); view.bga_rows.resize(1); view.bga_first_row = 1;
     (void)harness.frame();
-    check_bga_dock(state.pointer_capture.draw_source_id == 1400);
+    check_bga_dock(state.pointer_capture.draw_source.id.value == 1400);
     check_bga_dock(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, false);
     (void)harness.frame();
@@ -1853,8 +1853,7 @@ TEST_CASE("Note paint carries the Sounds dock sound whichever was picked first",
     // Tool first, then sound: the sound pick leaves note paint and the place mode alone.
     view.note_paint_mode_active = true;
     state.resource_picker.armed_resource_id = 40;
-    state.pointer_capture.draw_source_kind = 1;
-    state.pointer_capture.draw_source_id = {40};
+    state.pointer_capture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {40}};
     state.keysound_catalog.armed_from_sounds_dock = true;
     state.resource_picker.resource_pointer_mode = worm_ui_nuklear_compose_resource_pointer_mode_t::off;
     (void)harness.frame();
@@ -3310,15 +3309,12 @@ TEST_CASE("sound_import section controls stay BMSON only and fixed review cancel
 namespace {
 
 auto has_draw_source_payload(const std::vector<workspace_action_snapshot_t>& frames,
-                             std::uint8_t kind, std::uint64_t id) -> bool {
+                             wormedit::resource_role_t role, std::uint64_t id) -> bool {
     for (const auto& frame : frames)
         for (std::size_t index = 0; index < frame.get().input.compose_inputs.size(); ++index) {
             const auto& input = frame.get().input.compose_inputs[index];
             if (input.kind == WORM_UI_COMPOSE_INPUT_DRAW_SOURCE &&
-                input.resource_role == (kind == 0 ? std::nullopt
-                    : std::optional{kind == 1 ? wormedit::resource_role_t::sample
-                                             : wormedit::resource_role_t::bga}) &&
-                input.resource_id.value == id) return true;
+                input.resource_role == role && input.resource_id.value == id) return true;
         }
     return false;
 }
@@ -3371,8 +3367,8 @@ TEST_CASE("Sound dock row sets the Draw source without activating a brush",
     const auto row = harness.drawn_text_center("kick.wav");
     REQUIRE(row.has_value());
     const auto selected = click_at(harness, row->first, row->second, true);
-    expect_draw(has_draw_source_payload(selected, 1, 1400));
-    expect_draw(state.pointer_capture.draw_source_kind == 1 && state.pointer_capture.draw_source_id == 1400);
+    expect_draw(has_draw_source_payload(selected, wormedit::resource_role_t::sample, 1400));
+    expect_draw(state.pointer_capture.draw_source.is_sound() && state.pointer_capture.draw_source.id.value == 1400);
     expect_draw(!view.note_paint_mode_active);
     expect_draw(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
 }
@@ -3399,7 +3395,7 @@ TEST_CASE("BGA dock row carries its source payload without enabling resource pla
     const auto clip = harness.drawn_text_center("clip.png");
     REQUIRE(clip);
     const auto selected = click_at(harness, clip->first, clip->second, true);
-    expect_draw(has_draw_source_payload(selected, 2, 1400));
+    expect_draw(has_draw_source_payload(selected, wormedit::resource_role_t::bga, 1400));
     expect_draw(!view.note_paint_mode_active);
     expect_draw(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
 }
@@ -3412,10 +3408,9 @@ TEST_CASE("Selecting the silent source emits a source payload and keeps Draw act
     view.note_paint_mode_active = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
-    state.pointer_capture.draw_source_kind = 1;
-    state.pointer_capture.draw_source_id = {40};
+    state.pointer_capture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {40}};
     wormedit::ui::workspace_action_t picked{};
-    worm_ui_nuklear_pick_draw_source(state, picked, 0, 0);
+    worm_ui_nuklear_pick_draw_source(state, picked, {});
     expect_draw(picked.input.compose_inputs.size() == 1);
     expect_draw(picked.input.compose_inputs[0].kind == WORM_UI_COMPOSE_INPUT_DRAW_SOURCE);
     expect_draw(!picked.input.compose_inputs[0].resource_role &&
@@ -4271,8 +4266,7 @@ struct bgm_draw_fixture_t {
                     .source_lane_id = wormedit::object_id_t{72}};
         view.bgm_lanes.assign(lanes.begin(), lanes.end());
 
-        view.draw_source_kind = state.pointer_capture.draw_source_kind = 1;
-        view.draw_source_id.value = state.pointer_capture.draw_source_id = {40};
+        view.draw_source = state.pointer_capture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {40}};
         state.resource_picker.resource_pointer_mode = worm_ui_nuklear_compose_resource_pointer_mode_t::off;
         (void)harness.frame();
     }
@@ -4346,10 +4340,8 @@ TEST_CASE("Draw without a sound source does nothing on a BGM lane",
           "[frontend-state][event-harness][draw][bgm-draw]") {
     bgm_draw_fixture_t f;
     auto& state = worm_ui_nuklear_compose_state();
-    state.pointer_capture.draw_source_kind = 0;
-    state.pointer_capture.draw_source_id = {0};
-    f.harness.view().compose.draw_source_kind = 0;
-    f.harness.view().compose.draw_source_id.value = 0;
+    state.pointer_capture.draw_source = {};
+    f.harness.view().compose.draw_source = {};
     (void)f.harness.frame();
     const auto frames = bgm_draw_drag(f, 20, 60);
     for (const auto kind : {WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_UPDATE,
@@ -4402,8 +4394,8 @@ TEST_CASE("Draw on a BMSON packed column with no usable sound does nothing",
     const auto stem_source = bgm_draw_drag(f, 60, 60);
     f.harness.view().compose.draw_source_is_stem = false;
     f.harness.view().compose.draw_source_stem_lane_id.value = 0;
-    worm_ui_nuklear_compose_state().pointer_capture.draw_source_kind = 0;
-    f.harness.view().compose.draw_source_kind = 0;
+    worm_ui_nuklear_compose_state().pointer_capture.draw_source = {};
+    f.harness.view().compose.draw_source = {};
     (void)f.harness.frame();
     const auto silent = bgm_draw_drag(f, 60, 60);
     for (const auto* frames : {&stem_source, &silent})
@@ -4427,8 +4419,7 @@ struct stem_edge_fixture_t {
         state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, false);
         state.dock_layout.layout.show(wormedit::dock_panel_t::layers, false);
         state.dock_layout.layout.show(wormedit::dock_panel_t::images, false);
-        state.pointer_capture.draw_source_kind = 0;
-        state.pointer_capture.draw_source_id = {0};
+        state.pointer_capture.draw_source = {};
         harness.view().project_id.value = 123;
         auto& view = harness.view().compose;
         view.visible = true;
@@ -6800,8 +6791,7 @@ TEST_CASE("Double-clicking a stem note arms it without opening its label editor"
         section_import_require(source != nullptr);
         expect_draw(source->resource_id.value == 40);
         expect_draw(!label);
-        view.draw_source_kind = 1;
-        view.draw_source_id.value = 40;
+        view.draw_source = {wormedit::ui::draw_source_kind_t::sound, {40}};
         const auto& state = worm_ui_nuklear_compose_state();
         expect_draw(worm_ui_nuklear_armed_dock_sound(state, view) == 40);
         view.draw_source_missing = true;
@@ -7010,7 +7000,7 @@ TEST_CASE("A production lane chord survives its own revision refresh but cancels
     t422_fixture_t f{std::move(song)};
     f.interaction->selected_notes.clear();
     f.interaction->selected_objects.clear();
-    f.application.project.compose_gesture.note_paint_mode_active = true;
+    f.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     f.interaction->armed_note_kind = note_kind_t::hold;
     f.project();
     (void)f.harness.frame();
@@ -7204,7 +7194,7 @@ void placement_release(t422_fixture_t& f, std::pair<float, float> point) {
 void prepare_placement(t422_fixture_t& f) {
     f.interaction->selected_notes.clear();
     f.interaction->selected_objects.clear();
-    f.application.project.compose_gesture.note_paint_mode_active = true;
+    f.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     f.project();
     (void)f.harness.frame();
 }
@@ -7342,8 +7332,7 @@ TEST_CASE("Production click-click stem holds retain decoded geometry through rel
     const auto short_source = GENERATE(false, true);
     t422_fixture_t f{placement_stem_song()};
     f.interaction->armed_note_kind = note_kind_t::hold;
-    f.application.project.compose_gesture.draw_source_kind = 1;
-    f.application.project.compose_gesture.draw_source_id = {1};
+    f.application.project.compose_gesture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {1}};
     prepare_placement(f);
     auto& ui = worm_ui_nuklear_compose_state();
     ui.resource_picker.armed_resource_id = 1;
@@ -7829,7 +7818,7 @@ TEST_CASE("Context replacement shares pointer resource-role rejection",
     s.dock_layout.layout.show(wormedit::dock_panel_t::layers, false);
     (void)f.harness.frame();
     // A BGM stem can supply this armed sound through the shared Draw source input.
-    s.pointer_capture.draw_source_kind = 1; s.pointer_capture.draw_source_id = {2};
+    s.pointer_capture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {2}};
     const auto p = t422_note_screen_center(f, 101);
     expect_t422(p.has_value());
     (void)right_click_at(f.harness, p->first, p->second);
@@ -7867,12 +7856,12 @@ TEST_CASE("BGA chart switches disarm the complete source even with its dock hidd
     const auto center = h.drawn_text_center("switch.png");
     expect_t422(center.has_value());
     (void)click_at(h, center->first, center->second, true);
-    expect_t422(s.resource_picker.armed_resource_id == 1400 && s.bga_catalog.armed_from_bga_dock && s.pointer_capture.draw_source_kind == 2);
+    expect_t422(s.resource_picker.armed_resource_id == 1400 && s.bga_catalog.armed_from_bga_dock && s.pointer_capture.draw_source.is_bga());
     s.dock_layout.layout.show(wormedit::dock_panel_t::images, false);
     ++v.chart_id.value; ++h.view().selected_chart_id.value;
     const auto changed = h.frame();
     expect_t422(s.resource_picker.armed_resource_id == 0 && !s.bga_catalog.armed_from_bga_dock && !s.keysound_catalog.armed_from_sounds_dock);
-    expect_t422(s.pointer_capture.draw_source_kind == 0 && s.pointer_capture.draw_source_id == 0);
+    expect_t422(s.pointer_capture.draw_source.is_none() && s.pointer_capture.draw_source.id.value == 0);
     const std::vector changed_frames{changed};
     const auto* cleared = find_compose_input(changed_frames, WORM_UI_COMPOSE_INPUT_DRAW_SOURCE);
     expect_t422(cleared && cleared->resource_id.value == 0 && !cleared->resource_role);

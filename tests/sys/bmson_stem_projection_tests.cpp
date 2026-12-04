@@ -623,13 +623,12 @@ void t463_check_projected_rows(const compose_test_fixture_t& fixture) {
 TEST_CASE("BMSON Draw projection keeps duplicate asset stem and packed resource ownership distinct",
           "[sys][compose][bmson][stem][draw-source]") {
     compose_test_fixture_t fixture(t463_shared_asset_song());
-    fixture.application.project.compose_gesture.draw_source_kind = 1;
-    fixture.application.project.compose_gesture.draw_source_id = 101;
+    fixture.application.project.compose_gesture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {101}};
     t475_project(fixture);
     t463_check_projected_rows(fixture);
     t475_check(fixture.flattened.view.compose.draw_source_stem_lane_id.value == 601);
     const auto builds = fixture.cache.stems.draw_stem_sources.build_count();
-    fixture.application.project.compose_gesture.draw_source_id = 102;
+    fixture.application.project.compose_gesture.draw_source.id.value = 102;
     t475_project(fixture);
     t463_check_projected_rows(fixture);
     t475_check(fixture.flattened.view.compose.draw_source_stem_lane_id.value == 0);
@@ -658,8 +657,7 @@ TEST_CASE("BMSON Draw resource ownership cache invalidates revision and replacem
 TEST_CASE("BMSON Draw source names remain frame owned after document edits and frame moves",
           "[sys][compose][bmson][stem][draw-source][frame-arena]") {
     compose_test_fixture_t fixture(t463_shared_asset_song());
-    fixture.application.project.compose_gesture.draw_source_kind = 1;
-    fixture.application.project.compose_gesture.draw_source_id = 101;
+    fixture.application.project.compose_gesture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {101}};
     t475_project(fixture);
     const std::string original{fixture.flattened.view.compose.draw_source_stem_lane_name};
     auto retained = std::move(fixture.flattened);

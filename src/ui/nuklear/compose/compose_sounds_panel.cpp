@@ -222,7 +222,7 @@ void sync_with_document(const ComposePanelContext& panel) {
     worm_ui_keysound_prune(state.keysound_catalog.keysound_selection, state.keysound_catalog.keysound_all_ids);
     if (state.keysound_catalog.armed_from_sounds_dock &&
         std::ranges::find(state.keysound_catalog.keysound_all_ids, state.resource_picker.armed_resource_id) == state.keysound_catalog.keysound_all_ids.end())
-        worm_ui_nuklear_pick_draw_source(state, *panel.action, 0, 0);
+        worm_ui_nuklear_pick_draw_source(state, *panel.action, {});
 }
 
 void reset_sound_slots(worm_ui_nuklear_compose_state_t& state, std::uint64_t project,
@@ -467,8 +467,8 @@ void render_toolbar(const ComposePanelContext& panel) {
     IconButton::layout_columns(context, columns, cell_width);
     nk_layout_row_template_end(context);
 
-    if (IconButton{Glyph::minus, wormedit::ui::no_draw_sound_resource_tooltip, state.pointer_capture.draw_source_kind == 0}.render(context))
-        worm_ui_nuklear_pick_draw_source(state, *panel.action, 0, 0);
+    if (IconButton{Glyph::minus, wormedit::ui::no_draw_sound_resource_tooltip, state.pointer_capture.draw_source.is_none()}.render(context))
+        worm_ui_nuklear_pick_draw_source(state, *panel.action, {});
     if (IconButton{Glyph::chevron_right, "Advance after place: arm the next available sound shown",
                    state.resource_picker.auto_increment_on_place}.render(context)) {
         state.resource_picker.auto_increment_on_place = !state.resource_picker.auto_increment_on_place;
@@ -690,11 +690,11 @@ void render_sound_slot_row(const ComposePanelContext& panel, std::size_t index) 
         const std::array resource{slot.resource_id.value};
         worm_ui_keysound_select_all(state.keysound_catalog.keysound_selection, resource);
         set_armed_resource(state, slot.resource_id.value, compose_resource_origin_t::sounds);
-        worm_ui_nuklear_pick_draw_source(state, *panel.action, 1, slot.resource_id.value);
+        worm_ui_nuklear_pick_draw_source(state, *panel.action, {wormedit::ui::draw_source_kind_t::sound, slot.resource_id});
         if (state.dock_layout.sounds_preview_on_click && raise(panel, WORM_UI_COMPOSE_ACTION_AUDITION_SOUND))
             panel.action->compose.resource.id.value = slot.resource_id.value;
     } else {
-        worm_ui_nuklear_pick_draw_source(state, *panel.action, 0, 0);
+        worm_ui_nuklear_pick_draw_source(state, *panel.action, {});
     }
 }
 
@@ -1223,7 +1223,7 @@ void click_row(const ComposePanelContext& panel, std::size_t shown_index, std::u
     if (!primary || primary->missing || ctrl || shift) return;
     if (!double_click && !primary->stem_source_lane_id.value) return;
     set_armed_resource(state, primary->resource_id.value, compose_resource_origin_t::sounds);
-    worm_ui_nuklear_pick_draw_source(state, *panel.action, 1, state.keysound_catalog.keysound_selection.primary);
+    worm_ui_nuklear_pick_draw_source(state, *panel.action, {wormedit::ui::draw_source_kind_t::sound, {state.keysound_catalog.keysound_selection.primary}});
 }
 
 bool keysound_row_input_available(const ComposePanelContext& panel) {
@@ -1452,24 +1452,23 @@ void render_sound_group_context_menu(const ComposePanelContext& panel) {
 auto chip_sound_reveal_ready(const ComposePanelContext& panel) -> bool {
     const auto& state = *panel.state;
     const auto& view = *panel.view;
-    return state.pointer_capture.source_chip_reveal_kind != 1 ||
-        (view.keysound_projected_primary_resource_id.value == state.pointer_capture.source_chip_reveal_id &&
+    return !state.pointer_capture.source_chip_reveal.is_sound() ||
+        (view.keysound_projected_primary_resource_id.value == state.pointer_capture.source_chip_reveal.id.value &&
          view.keysound_projected_filters_unrestricted && view.keysound_primary_display_index_valid);
 }
 
 void restore_chip_sound_selection(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     const auto& view = *panel.view;
-    if (state.pointer_capture.source_chip_reveal_kind != 1) return;
+    if (!state.pointer_capture.source_chip_reveal.is_sound()) return;
     if (state.pointer_capture.chip_reveal_project != view.project_id.value || state.pointer_capture.chip_reveal_chart != view.chart_id.value ||
-        view.draw_source_kind != 1 || view.draw_source_id.value != state.pointer_capture.source_chip_reveal_id || view.draw_source_missing) {
-        state.pointer_capture.source_chip_reveal_kind = 0;
-        state.pointer_capture.source_chip_reveal_id = 0;
+        view.draw_source != state.pointer_capture.source_chip_reveal || view.draw_source_missing) {
+        state.pointer_capture.source_chip_reveal = {};
         state.keysound_catalog.keysound_reveal_primary = false;
         return;
     }
-    state.keysound_catalog.keysound_selection.primary = state.pointer_capture.source_chip_reveal_id;
-    state.keysound_catalog.keysound_selection.selected = {state.pointer_capture.source_chip_reveal_id};
+    state.keysound_catalog.keysound_selection.primary = state.pointer_capture.source_chip_reveal.id.value;
+    state.keysound_catalog.keysound_selection.selected = {state.pointer_capture.source_chip_reveal.id.value};
     state.keysound_catalog.keysound_search.fill(0);
     state.keysound_filters.keysound_filters = {};
     state.keysound_filters.keysound_filters.include_ungrouped = true;
@@ -1481,13 +1480,13 @@ void restore_chip_sound_selection(const ComposePanelContext& panel) {
 auto chip_sound_page_ready(const ComposePanelContext& panel) -> bool {
     const auto& state = *panel.state;
     const auto& view = *panel.view;
-    if (state.pointer_capture.source_chip_reveal_kind != 1) return true;
+    if (!state.pointer_capture.source_chip_reveal.is_sound()) return true;
     const auto primary = view.keysound_primary_display_index;
     if (primary < view.keysound_display_first_row ||
         primary - view.keysound_display_first_row >= view.keysound_display_rows.size()) return false;
     const auto& row = view.keysound_display_rows[primary - view.keysound_display_first_row];
     return row.kind == WORM_UI_COMPOSE_KEYSOUND_SOUND_ROW &&
-        row.resource_id.value == state.pointer_capture.source_chip_reveal_id;
+        row.resource_id.value == state.pointer_capture.source_chip_reveal.id.value;
 }
 
 void reveal_sound_primary(const ComposePanelContext& panel) {
@@ -1510,9 +1509,8 @@ void reveal_sound_primary(const ComposePanelContext& panel) {
     }
     if (!chip_sound_page_ready(panel)) return;
     panel.state->keysound_catalog.keysound_reveal_primary = false;
-    if (panel.state->pointer_capture.source_chip_reveal_kind == 1) {
-        panel.state->pointer_capture.source_chip_reveal_kind = 0;
-        panel.state->pointer_capture.source_chip_reveal_id = 0;
+    if (panel.state->pointer_capture.source_chip_reveal.is_sound()) {
+        panel.state->pointer_capture.source_chip_reveal = {};
     }
 }
 

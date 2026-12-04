@@ -73,7 +73,7 @@ void place_pointer_test_note(compose_test_fixture_t& fixture, int mode) {
     expect_compose_test(y.has_value());
     auto action = cursor_placement_action(fixture);
     action.input.compose_inputs.resize(1);
-    fixture.application.project.compose_gesture.note_paint_mode_active = !resource;
+    fixture.application.project.compose_gesture.set_paint_tool(!resource ? wormedit::sys::paint_tool_t::note : wormedit::sys::paint_tool_t::none);
     action.input.compose_inputs.resize(std::max(action.input.compose_inputs.size(), std::size_t{1}));
     action.input.compose_inputs[0] = {.kind = resource ? WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_PLACE
                                                : WORM_UI_COMPOSE_INPUT_POINTER_CLICK,
@@ -135,7 +135,7 @@ void check_ten_key_note_commit() {
     for (auto& measure : chart.measures) measure.notes.clear();
     compose_test_fixture_t fixture{test::native_bms_fixture(std::move(song), std::move(chart))};
     fixture.binding.value->selected_chart = (*fixture.history.read_chart(*fixture.binding.value->selected_chart)).id;
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     fixture.project();
     expect_compose_test(fixture.flattened.view.compose.lane_key_bindings.size() == 10);
     viewport_input_controller_t viewport;
@@ -252,7 +252,7 @@ TEST_CASE("Compose batches reject later object or viewport input after an earlie
         {chart.measures.front().id, 240});
     expect_compose_test(y.has_value());
     auto action = cursor_placement_action(fixture);
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     action.input.compose_inputs.resize(1);
     action.input.compose_inputs[0] = {.kind = WORM_UI_COMPOSE_INPUT_POINTER_CLICK,
         .object_id = {fixture.history.document.resources.front().id.value},
@@ -276,7 +276,7 @@ TEST_CASE("Compose batches reject later object or viewport input after an earlie
     test::check_stale_action_message(status, viewport_later ? "Remaining Compose viewport input" : "Remaining Compose input");
     expect_compose_test(fixture.history.undo.size() == 1);
     expect_compose_test((*fixture.history.read_chart(*fixture.binding.value->selected_chart)).measures.front().notes.size() == count + 1);
-    expect_compose_test(fixture.application.project.compose_gesture.draw_source_id != 999);
+    expect_compose_test(fixture.application.project.compose_gesture.draw_source.id.value != 999);
     expect_compose_test(state.viewport_scroll_pixels == scroll);
 }
 
@@ -409,7 +409,7 @@ TEST_CASE("New project mouse paint previews virtual measures and materializes on
     auto document = make_initial_document(song_id_t{991}, layout);
     REQUIRE(document);
     compose_test_fixture_t fixture{std::move(*document)};
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     fixture.project();
     const auto divisions = fixture.history.read_chart(fixture.interaction->chart)->divisions_per_standard_measure;
     dispatch_virtual_paint(fixture, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN, divisions + divisions / 4);
@@ -436,7 +436,7 @@ TEST_CASE("Note paint begin input carries the armed sound into the document and 
     fixture.binding.value->selected_chart = (*fixture.history.read_chart(*fixture.binding.value->selected_chart)).id;
     fixture.project();
     const auto sound = fixture.history.document.resources.front().id;
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     placed_resource_notifications.clear();
     viewport_input_controller_t viewport;
     editor_navigation_input_controller_t navigation;
@@ -475,7 +475,7 @@ void check_armed_layer_placement(int mode, bool no_layer) {
     const auto chosen = fixture.history.read_chart(*fixture.binding.value->selected_chart)->semantic_layers.front().id;
     fixture.application.project.semantic_layer.semantic_layer_target = no_layer ? std::nullopt : std::optional{chosen};
     fixture.application.project.semantic_layer.semantic_layer_target_none = no_layer;
-    fixture.application.project.compose_gesture.note_paint_mode_active = mode == 0 || mode == 1;
+    fixture.application.project.compose_gesture.set_paint_tool(mode == 0 || mode == 1 ? wormedit::sys::paint_tool_t::note : wormedit::sys::paint_tool_t::none);
     fixture.project();
     const auto sound = fixture.history.document.resources.front().id;
     auto action = paint_stroke_inputs(fixture, sound.value);
@@ -566,3 +566,131 @@ TEST_CASE("Stopped BMS transport seek moves cursor and viewport without editing"
     expect_compose_test(messages[0].severity == notification_severity_t::warning);
     expect_compose_test(messages[0].message == "Compose seek is unavailable until the chart is ready.");
 }
+
+#ifdef WORMEDIT_HAS_AUDIO_DECODER
+namespace {
+auto dispatch_gesture_test_action(compose_test_fixture_t& fixture,
+    const wormedit::ui::workspace_action_t& action, notification_sink_t& sink) -> std::string {
+    const compose_action_inputs_t environment{
+        .document = {fixture.history, *fixture.binding.value, sink},
+        .editor = {fixture.application, fixture.interaction},
+        .resources = std::nullopt};
+    return dispatch_compose_view_action(action, environment, *fixture.interaction,
+                                        fixture.interaction->viewport_height_pixels, false);
+}
+
+auto bga_stroke_event(compose_test_fixture_t& fixture, WormUiComposeInputKind kind,
+                      std::uint64_t row) -> wormedit::ui::workspace_action_t {
+    auto action = cursor_placement_action(fixture);
+    action.stamp.project_id.value = fixture.history.document.id.value;
+    const auto& state = *fixture.interaction;
+    const auto& chart = *fixture.history.read_chart(state.chart);
+    action.input.compose_inputs = {{
+        .kind = kind,
+        .resource_role = resource_role_t::bga,
+        .x_pixels = 150,
+        .y_pixels = compose_source_y(
+            row * state.pixels_per_standard_measure / chart.divisions_per_standard_measure -
+                state.viewport_scroll_pixels,
+            state.viewport_height_pixels, compose_field_downscroll(
+                chart, fixture.application.preferences.editor_preferences)),
+        .resource_id = {501},
+        .bga_lane_kind = visual_event_kind_t::layer2,
+        .bga_lane_kind_valid = true,
+        .paint_intent = 1}};
+    return action;
+}
+} // namespace
+
+TEST_CASE("Compose tool actions use command feedback and preserve the tool on rejection",
+          "[sys][compose][draw]") {
+    compose_test_fixture_t fixture{action_notification_song()};
+    fixture.project();
+    notification_center_t center;
+    notification_sink_t sink{center};
+    auto& gesture = fixture.application.project.compose_gesture;
+    auto action = cursor_placement_action(fixture);
+    action.stamp.project_id.value = fixture.history.document.id.value;
+    action.compose.kind = WORM_UI_COMPOSE_ACTION_DRAW_TOOL;
+    expect_compose_test(dispatch_gesture_test_action(fixture, action, sink) == "Compose tool selected.");
+    expect_compose_test(gesture.is_paint_tool(paint_tool_t::note));
+    center.drain_inbox(notification_time_t{});
+    expect_compose_test(center.snapshot(256).empty());
+    expect_compose_test(center.current_line() != nullptr);
+    expect_compose_test(center.current_line()->severity == notification_severity_t::hint);
+    expect_compose_test(center.current_line()->source == notification_source_t::edit);
+
+    action.compose.kind = WORM_UI_COMPOSE_ACTION_RESOURCE_PAINT_TOOL;
+    expect_compose_test(dispatch_gesture_test_action(fixture, action, sink) ==
+          "Arm a Sample resource or choose osu! hitsounds before painting.");
+    expect_compose_test(gesture.is_paint_tool(paint_tool_t::note));
+}
+
+TEST_CASE("A captured BGA stroke blocks a conflicting measure edit",
+          "[bga][draw][compose-input][gesture-admission]") {
+    compose_test_fixture_t fixture{bga_virtual_preview_song()};
+    fixture.project();
+    auto& gesture = fixture.application.project.compose_gesture;
+    gesture.set_paint_tool(paint_tool_t::note);
+    viewport_input_controller_t viewport;
+    editor_navigation_input_controller_t navigation;
+    const auto dispatch_stroke = [&](WormUiComposeInputKind kind, std::uint64_t row) {
+        auto action = bga_stroke_event(fixture, kind, row);
+        return dispatch_compose_input_action(action, fixture.history, *fixture.binding.value,
+            *fixture.interaction, viewport, navigation, fixture.application, fixture.cache, 0);
+    };
+    (void)dispatch_stroke(WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN, 240);
+    expect_compose_test(gesture.bga_draw_stroke.has_value());
+    expect_compose_test(!fixture.interaction->is_pending());
+
+    const auto revision = fixture.history.document.revision;
+    auto meter = cursor_placement_action(fixture);
+    meter.stamp.project_id.value = fixture.history.document.id.value;
+    meter.compose.kind = WORM_UI_COMPOSE_ACTION_SET_MEASURE_METER;
+    meter.compose.measure.meter_numerator_text = "3";
+    meter.compose.measure.meter_denominator_text = "4";
+    auto sink = notification_sink_t::muted();
+    CHECK(dispatch_gesture_test_action(fixture, meter, sink) ==
+          "Finish or cancel the active Compose gesture before editing measures.");
+    expect_compose_test(fixture.history.document.revision == revision);
+    expect_compose_test(fixture.history.undo.empty());
+    expect_compose_test(gesture.bga_draw_stroke.has_value());
+
+    expect_compose_test(dispatch_stroke(WORM_UI_COMPOSE_INPUT_NOTE_PAINT_RELEASE, 720) == "BGA Draw stroke committed.");
+    expect_compose_test(fixture.history.undo.size() == 1);
+}
+
+TEST_CASE("Captured BMSON marker batches share stale feedback and keep missing targets separate",
+          "[compose-action-notifications][bmson-marker-stamp]") {
+    compose_test_fixture_t fixture{action_notification_song()};
+    fixture.project();
+    const auto kind = GENERATE(0, 1, 2, 3);
+    auto& gesture = fixture.application.project.compose_gesture;
+    auto& draft = gesture.bmson_marker_draft;
+    if (kind != 0) {
+        gesture.bmson_razor_stroke.emplace();
+        draft.emplace();
+        draft->stamp = chart_stamp_t::from(fixture.history.document,
+            kind == 3 ? chart_id_t{99} : fixture.interaction->chart);
+        draft->stamp.document.revision -= kind == 2 ? 1 : 0;
+        if (kind != 1) draft->payload.markers.push_back({.position = {measure_id_t{1}, 120}});
+    }
+    auto action = cursor_placement_action(fixture);
+    action.stamp.project_id.value = fixture.history.document.id.value;
+    action.compose.kind = WORM_UI_COMPOSE_ACTION_COMMIT_STAGED_BMSON_BGM;
+    notification_center_t center;
+    notification_sink_t sink{center};
+    const auto response = dispatch_gesture_test_action(fixture, action, sink);
+    expect_compose_test(response == (kind < 2
+        ? "The BMSON marker batch is no longer available for this chart revision."
+        : stale_action_message("BMSON marker batch")));
+    center.drain_inbox(notification_time_t{});
+    const auto entries = center.snapshot(256);
+    expect_compose_test(entries.size() == 1);
+    expect_compose_test(entries.front().severity == notification_severity_t::warning);
+    expect_compose_test(!draft.has_value());
+    expect_compose_test(!gesture.bmson_razor_stroke.has_value());
+    expect_compose_test(fixture.history.document.revision == 1);
+    expect_compose_test(fixture.history.undo.empty());
+}
+#endif

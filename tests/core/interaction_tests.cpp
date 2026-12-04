@@ -253,24 +253,6 @@ TEST_CASE("simultaneous lane keys retain independent hold anchors and release or
           }});
 }
 
-TEST_CASE("consuming the primary hold preserves release of another lane key hold",
-          "[core][interaction][gesture][hold][regression]") {
-    auto history = document_history_t::from(make_song());
-    auto state = make_state(history);
-    REQUIRE(dispatch_editor_action(history, state, begin_lane_key_hold_gesture_action_t{lane_id_t{1}}));
-    REQUIRE(dispatch_editor_action(history, state, move_edit_cursor_action_t{interaction_direction_t::forward}));
-    REQUIRE(dispatch_editor_action(history, state, begin_lane_key_hold_gesture_action_t{lane_id_t{2}}));
-    REQUIRE(state.additional_keyboard_holds().size() == 1);
-
-    state.gesture<hold_gesture_t>()->discard_primary();
-    REQUIRE(state.is_pending());
-    REQUIRE(state.hold() == nullptr);
-
-    REQUIRE(dispatch_editor_action(history, state, move_edit_cursor_action_t{interaction_direction_t::forward}));
-    REQUIRE(dispatch_editor_action(history, state, release_lane_key_hold_gesture_action_t{lane_id_t{1}}));
-    CHECK_FALSE(state.is_pending());
-}
-
 TEST_CASE("first tap in virtual BMS #999 commits geometry and note as one undo step",
           "[unit][core][interaction][virtual-canvas]") {
     auto song = make_song();

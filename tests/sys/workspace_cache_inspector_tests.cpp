@@ -316,7 +316,7 @@ TEST_CASE("Indexed paint occupancy uses only matching heads including across hol
              .lane = lane_id_t{1}, .kind = note_kind_t::hold, .end = local_position_t{measure_id_t{1}, 480}},
             {.id = object_id_t{600}, .position = {measure_id_t{1}, 240}, .lane = lane_id_t{2}}};
         compose_test_fixture_t fixture{std::move(song)};
-        fixture.application.project.compose_gesture.note_paint_mode_active = true;
+        fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
         for (const auto row : {0U, 240U, 480U, 720U}) {
             const auto scanned = fixture.cache.scene.paint_occupancy_scanned;
             t475_project_at_row(fixture, row, downscroll);

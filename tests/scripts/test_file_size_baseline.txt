@@ -10,8 +10,8 @@ tests/formats/native_project_tests.cpp 1950
 tests/formats/osu_mania_tests.cpp 2462
 tests/formats/stepmania_tests.cpp 1515
 tests/sys/application_commands_tests.cpp 3968
-tests/sys/compose_action_notification_tests.cpp 3413
+tests/sys/compose_action_notification_tests.cpp 3386
 tests/sys/frame_projection_arena_tests.cpp 1741
 tests/sys/sdl_preview_output_tests.cpp 2011
-tests/ui/bga_lane_event_harness_tests.cpp 1543
-tests/ui/nuklear_event_harness_tests.cpp 9915
+tests/ui/bga_lane_event_harness_tests.cpp 1538
+tests/ui/nuklear_event_harness_tests.cpp 9904

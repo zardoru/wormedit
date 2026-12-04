@@ -30,6 +30,9 @@ namespace wormedit::sys {
 class generator_runtime_t;
 namespace compose_input_detail { struct compose_input_context_t; }
 enum class external_player_action_t;
+enum class paint_tool_t { none, note, semantic_layer, resource };
+// A BMSON marker operation may revise or finish its own draft and razor capture.
+enum class compose_gesture_exception_t { none, bmson_markers };
 
 // Application-lifetime callbacks are one unit. Replacing a project resets chart state,
 // while this complete bundle stays in place.
@@ -230,11 +233,14 @@ struct application_command_state_t {
             std::optional<bmson_marker_draft_proposal_t> bmson_marker_draft;
             std::optional<bmson_razor_stroke_proposal_t> bmson_razor_stroke;
             std::optional<bga_draw_stroke_proposal_t> bga_draw_stroke;
-            uint8_t draw_source_kind{};
-            uint64_t draw_source_id{};
-            bool note_paint_mode_active{};
-            bool semantic_layer_paint_mode_active{};
-            bool resource_paint_mode_active{};
+            ui::draw_source_t draw_source;
+            [[nodiscard]] auto is_paint_tool(paint_tool_t tool) const -> bool {
+                return paint_tool_ == tool;
+            }
+            void set_paint_tool(paint_tool_t tool) { paint_tool_ = tool; }
+            void clear_paint_tool(paint_tool_t tool) {
+                if (is_paint_tool(tool)) set_paint_tool(paint_tool_t::none);
+            }
             [[nodiscard]] auto can_paint(const wormedit::song_document_t& document,
                 const wormedit::editor_interaction_state_t& state) const -> bool {
                 const auto* chart = document.read_chart(state.chart);
@@ -243,14 +249,29 @@ struct application_command_state_t {
             }
             [[nodiscard]] auto sample_resource(const wormedit::song_document_t& document) const
                 -> std::optional<wormedit::resource_id_t> {
-                if (draw_source_kind != 1) return std::nullopt;
+                if (!draw_source.is_sound()) return std::nullopt;
                 wormedit::document_command_result_t eligibility;
-                const auto id = wormedit::resource_id_t{draw_source_id};
-                if (!wormedit::validate_resource_role(document, id, wormedit::resource_role_t::sample, eligibility))
+                if (!wormedit::validate_resource_role(document, draw_source.id, wormedit::resource_role_t::sample, eligibility))
                     return std::nullopt;
-                return id;
+                return draw_source.id;
             }
+
+            void clear_bmson_marker_draft() {
+                bmson_marker_draft.reset();
+                bmson_razor_stroke.reset();
+            }
+
+        private:
+            paint_tool_t paint_tool_{paint_tool_t::none};
         } compose_gesture;
+
+        [[nodiscard]] auto has_active_gesture(const wormedit::editor_interaction_state_t* state,
+            compose_gesture_exception_t exception = compose_gesture_exception_t::none) const -> bool {
+            const bool markers_active = exception != compose_gesture_exception_t::bmson_markers &&
+                (compose_gesture.bmson_marker_draft || compose_gesture.bmson_razor_stroke);
+            return (state && state->is_pending()) || compose_gesture.bga_draw_stroke ||
+                clipboard.paste_session || markers_active;
+        }
 
         struct semantic_layer_state_t {
             bool semantic_layer_solo_active{};

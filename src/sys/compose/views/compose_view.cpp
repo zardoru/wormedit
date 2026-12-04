@@ -781,6 +781,18 @@ void refill_semantic_layer_row(wormedit::ui::compose_semantic_layer_view_t& targ
     target.name.assign(layer.name);
 }
 
+void count_semantic_bgm_membership(compose_scene_cache_t& cache,
+                                   std::span<const wormedit::bgm_event_t> events) {
+    for (const auto& event : events) {
+        if (event.semantic_layers.empty()) ++cache.frame.semantic_layer_bgm_membership_counts[0];
+        for (const auto layer : event.semantic_layers) {
+            auto& count = cache.frame.semantic_layer_bgm_membership_counts[layer.value];
+            if (count != std::numeric_limits<std::size_t>::max()) ++count;
+            if (event.sound) ++cache.frame.semantic_layer_bgm_sound_counts[layer.value];
+        }
+    }
+}
+
 void populate_semantic_membership_counts(compose_scene_cache_t& cache,
                                           const wormedit::chart_document_t& chart) {
     cache.frame.semantic_layer_membership_counts.clear();
@@ -794,14 +806,7 @@ void populate_semantic_membership_counts(compose_scene_cache_t& cache,
                 if (count != std::numeric_limits<std::size_t>::max()) ++count;
             }
         }
-        for (const auto& event : measure.bgm_events) {
-            if (event.semantic_layers.empty()) ++cache.frame.semantic_layer_bgm_membership_counts[0];
-            for (const auto layer : event.semantic_layers) {
-                auto& count = cache.frame.semantic_layer_bgm_membership_counts[layer.value];
-                if (count != std::numeric_limits<std::size_t>::max()) ++count;
-                if (event.sound) ++cache.frame.semantic_layer_bgm_sound_counts[layer.value];
-            }
-        }
+        count_semantic_bgm_membership(cache, measure.bgm_events);
     }
 }
 
@@ -961,8 +966,7 @@ void populate_compose_selected_objects_and_drafts(
     if (application_state.project.compose_gesture.bmson_marker_draft &&
         !application_state.project.compose_gesture.bmson_marker_draft->stamp.is_current(
             history.document, chart.id, wormedit::document_identity_policy_t::revision_only)) {
-        application_state.project.compose_gesture.bmson_marker_draft.reset();
-        application_state.project.compose_gesture.bmson_razor_stroke.reset();
+        application_state.project.compose_gesture.clear_bmson_marker_draft();
     }
     populate_compose_staged_draft(application_state, view);
 
@@ -1066,7 +1070,7 @@ const wormedit::measure_index_t* prepare_compose_chart_view(
         application_state.project.semantic_layer.required_semantic_layer_filters.clear();
         application_state.project.semantic_layer.excluded_semantic_layer_filters.clear();
     }
-    view.semantic_layer_paint_mode_active = application_state.project.compose_gesture.semantic_layer_paint_mode_active;
+    view.semantic_layer_paint_mode_active = application_state.project.compose_gesture.is_paint_tool(paint_tool_t::semantic_layer);
     view.semantic_layer_solo_active = application_state.project.semantic_layer.effective_solo_layer(chart).has_value();
     view.project_id.value = history.document.id.value;
     view.chart_id.value = chart.id.value;
@@ -1893,8 +1897,8 @@ bool compose_project_scene(const compose_projection_context_t<wormedit::editor_i
     view.resource_paint_available = wormedit::ui::compose_notes_editable(compose_mode_of(application_state)) &&
         application_state.project.compose_gesture.can_paint(history.document, *retained_state);
     if (!view.resource_paint_available)
-        application_state.project.compose_gesture.resource_paint_mode_active = false;
-    view.resource_paint_mode_active = application_state.project.compose_gesture.resource_paint_mode_active;
+        application_state.project.compose_gesture.clear_paint_tool(paint_tool_t::resource);
+    view.resource_paint_mode_active = application_state.project.compose_gesture.is_paint_tool(paint_tool_t::resource);
     view.resource_paint_has_sample = application_state.project.compose_gesture.sample_resource(history.document).has_value();
     populate_compose_hitsounds(chart, *retained_state, view, cache);
     view.allowed_note_kind_mask = 0;

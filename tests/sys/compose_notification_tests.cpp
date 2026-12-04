@@ -118,7 +118,7 @@ struct compose_notification_fixture_t {
         REQUIRE(bound.value);
         workspace = *bound.value;
         workspace.active_tab = workspace_tab_t::compose;
-        application.project.compose_gesture.note_paint_mode_active = true;
+        application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     }
 
     auto batch(std::span<const wormedit::ui::compose_input_action_t> inputs) -> std::string {
@@ -240,7 +240,7 @@ TEST_CASE("Lane keys follow Draw or Select after placing a selected note", "[uni
     fixture.prepare_lane_chord();
     const auto placed = fixture.place_selected_tap();
     const auto draw = GENERATE(false, true);
-    fixture.application.project.compose_gesture.note_paint_mode_active = draw;
+    fixture.application.project.compose_gesture.set_paint_tool(draw ? wormedit::sys::paint_tool_t::note : wormedit::sys::paint_tool_t::none);
     const std::array inputs{
         wormedit::ui::compose_input_action_t{.kind = WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS, .lane_id = {2}},
         wormedit::ui::compose_input_action_t{.kind = WORM_UI_COMPOSE_INPUT_LANE_KEY_RELEASE, .lane_id = {2}}};
@@ -816,7 +816,7 @@ TEST_CASE("dropping a dragged note inside a visual Stop band uses its valid char
 TEST_CASE("a lane key at a cursor inside a Warp places nothing",
           "[unit][sys][compose-notification][dead-span]") {
     dead_span_fixture_t fixture;
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     if (GENERATE(false, true)) {
         fixture.state.selected_notes.clear();
         fixture.state.selected_objects.clear();
@@ -867,7 +867,7 @@ TEST_CASE("the same paste and drag succeed away from the Stop band",
 TEST_CASE("a lane key at a cursor just before the Warp places a note",
           "[unit][sys][compose-notification][dead-span]") {
     dead_span_fixture_t fixture;
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     fixture.state.selected_notes.clear();
     fixture.state.selected_objects.clear();
     fixture.state.cursor = {measure_id_t{1}, 600};

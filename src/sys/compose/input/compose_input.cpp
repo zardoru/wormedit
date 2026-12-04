@@ -551,7 +551,7 @@ auto dispatch_compose_lane_key_press(const wormedit::ui::compose_input_action_t&
     if (input.lane_id.value == 0) {
         return compose_input_family_result_t::from("Lane-key input did not identify a chart lane.");
     }
-    if (!application.project.compose_gesture.note_paint_mode_active &&
+    if (!application.project.compose_gesture.is_paint_tool(paint_tool_t::note) &&
         (!state.selected_notes.empty() || std::ranges::any_of(state.selected_objects, [](const auto& object) {
             return object.kind == editor_selection_object_kind_t::note ||
                    object.kind == editor_selection_object_kind_t::bgm_event;
@@ -609,10 +609,10 @@ auto dispatch_compose_lane_key_release(const wormedit::ui::compose_input_action_
 auto begin_bmson_bgm_move(const wormedit::ui::compose_input_action_t& input, bmson_compose_context_t& context)
     -> compose_input_family_result_t {
     using namespace wormedit;
-    auto& [environment, action, state, gesture_active] = context;
+    auto& [environment, action, state] = context;
     auto& history = environment.document.history;
     auto& application_state = environment.commands;
-    if (gesture_active)
+    if (application_state.project.has_active_gesture(&state))
         return compose_input_family_result_t::from(
             "Finish or cancel the active Compose gesture before moving a BGM event.");
     const auto result = dispatch_editor_action(history, state,
@@ -629,10 +629,10 @@ auto begin_bmson_bgm_move(const wormedit::ui::compose_input_action_t& input, bms
 auto revise_bmson_draft_marker(const wormedit::ui::compose_input_action_t& input,
                              bmson_compose_context_t& context) -> compose_input_family_result_t {
     using namespace wormedit;
-    auto& [environment, action, state, gesture_active] = context;
+    auto& [environment, action, state] = context;
     auto& history = environment.document.history;
     auto& application_state = environment.commands;
-    if (gesture_active)
+    if (application_state.project.has_active_gesture(&state, compose_gesture_exception_t::bmson_markers))
         return compose_input_family_result_t::from(
             "Finish or cancel the active Compose gesture before editing a staged BMSON region.");
     auto& draft = application_state.project.compose_gesture.bmson_marker_draft;
@@ -646,7 +646,7 @@ auto revise_bmson_draft_marker(const wormedit::ui::compose_input_action_t& input
     if (input.kind == WORM_UI_COMPOSE_INPUT_BMSON_REMOVE_DRAFT) {
         proposed.erase(proposed.begin() + index);
         if (proposed.empty()) {
-            draft.reset();
+            application_state.project.compose_gesture.clear_bmson_marker_draft();
             return compose_input_family_result_t::continue_batch(
                 "The last staged BMSON region was removed.");
         }
@@ -688,9 +688,9 @@ auto revise_bmson_draft_marker(const wormedit::ui::compose_input_action_t& input
 auto toggle_bmson_restart(const wormedit::ui::compose_input_action_t& input, bmson_compose_context_t& context)
     -> compose_input_family_result_t {
     using namespace wormedit;
-    auto& [environment, action, state, gesture_active] = context;
+    auto& [environment, action, state] = context;
     auto& history = environment.document.history;
-    if (gesture_active)
+    if (environment.commands.project.has_active_gesture(&state))
         return compose_input_family_result_t::from(
             "Finish or cancel the active Compose gesture before editing a BMSON reset.");
     const auto* chart = history.read_chart(state.chart);
@@ -884,9 +884,9 @@ auto apply_resource_paint_input(const wormedit::ui::compose_input_action_t& inpu
     compose_gesture_context_t& context, wormedit::object_id_t note) -> compose_input_family_result_t {
     using namespace wormedit;
     if (input.kind == WORM_UI_COMPOSE_INPUT_RESOURCE_PAINT_BEGIN) {
-        const auto& source = context.environment.commands.project.compose_gesture;
-        const auto resource = source.draw_source_kind == 1 && source.draw_source_id
-            ? std::optional{resource_id_t{source.draw_source_id}} : std::nullopt;
+        const auto& source = context.environment.commands.project.compose_gesture.draw_source;
+        const auto resource = source.is_sound() && source.id.value
+            ? std::optional{source.id} : std::nullopt;
         const auto* chart = context.environment.document.history.read_chart(context.state.chart);
         const auto hitsample = chart && context.state.has_hitsound_palette(chart->source_family)
             ? std::optional{context.state.armed_hitsample.value_or(osu_hitsample_t{})} : std::nullopt;
@@ -905,7 +905,7 @@ auto apply_resource_paint_input(const wormedit::ui::compose_input_action_t& inpu
 }
 
 auto semantic_layer_paint_armed(const application_command_state_t& app) -> bool {
-    return app.project.compose_gesture.semantic_layer_paint_mode_active &&
+    return app.project.compose_gesture.is_paint_tool(paint_tool_t::semantic_layer) &&
            app.project.semantic_layer.semantic_layer_target.has_value() && !app.project.semantic_layer.semantic_layer_target_none;
 }
 
@@ -969,13 +969,11 @@ auto handle_empty_semantic_layer_paint_target(const wormedit::ui::compose_input_
 auto handle_inactive_semantic_layer_paint(compose_gesture_context_t& context)
     -> compose_input_family_result_t {
     using namespace wormedit;
-    auto& history = context.environment.document.history;
     auto& state = context.state;
     auto& result = context.result;
     auto& accepted = context.accepted;
     if (state.gesture<wormedit::pending_semantic_layer_paint_gesture_t>()) {
-        result = dispatch_editor_action(history, state, cancel_editor_gesture_action_t{});
-        accepted = "Semantic-layer paint stroke canceled because paint mode is inactive.";
+        context.cancel_gesture_with("Semantic-layer paint stroke canceled because paint mode is inactive.");
     } else {
         result.accepted = true;
         accepted = "Semantic-layer paint input ignored because paint mode is inactive.";
@@ -1066,9 +1064,8 @@ auto place_virtual_note_from_pointer(const wormedit::ui::compose_input_action_t&
             if (measures) anchor = measures->row_of(pending->position);
         }
         if (!anchor) {
-            result = dispatch_editor_action(context.environment.document.history, context.state,
-                                            cancel_editor_gesture_action_t{});
-            accepted = "Hold anchor is unavailable; gesture canceled.";
+            compose_gesture_context_t{context.environment, context.state, result, accepted}
+                .cancel_gesture_with("Hold anchor is unavailable; gesture canceled.");
             return;
         }
         result = dispatch_editor_action(
@@ -1108,7 +1105,7 @@ auto pointer_click_places_notes(const compose_input_context_t& context) -> bool 
     if (!wormedit::ui::compose_notes_editable(
             compose_mode_of(context.environment.commands)))
         return false;
-    return context.environment.commands.project.compose_gesture.note_paint_mode_active ||
+    return context.environment.commands.project.compose_gesture.is_paint_tool(paint_tool_t::note) ||
            context.state.hold();
 }
 
@@ -1445,7 +1442,8 @@ auto retire_interrupted_compose_input(wormedit::document_history_t& history,
     cache.clear_beat_fit_capture();
     cache.timing.offset_fit_drag.reset();
     application.project.compose_gesture.bga_draw_stroke.reset();
-    return wormedit::dispatch_editor_action(history, state, wormedit::cancel_editor_gesture_action_t{});
+    application.project.compose_gesture.bmson_razor_stroke.reset();
+    return compose_input_detail::cancel_input_gesture(history, state);
 }
 
 auto cancel_compose_gesture(compose_input_context_t& context,
@@ -1477,7 +1475,7 @@ auto set_compose_bga_lane_visibility_input(const wormedit::ui::compose_input_act
                                            compose_input_context_t& context,
                                            wormedit::editor_interaction_result_t& result,
                                            std::string_view& accepted) -> compose_input_family_result_t {
-    if (context.gesture_active)
+    if (context.environment.commands.project.has_active_gesture(&context.state))
         return compose_input_rejection("Finish or cancel the active gesture before changing BGA lane visibility.", result);
     const auto lane = wormedit::editor_bga_lane_index(input.bga_lane_kind);
     if (!lane || input.bga_lane_kind == wormedit::visual_event_kind_t::video)
@@ -1789,7 +1787,7 @@ auto lane_key_places_inside_warp(const wormedit::ui::compose_input_action_t& inp
         !context.environment.controls.cache.timing.dead_spans || !context.input_chart ||
         state.virtual_bms_cursor_row)
         return false;
-    const auto selected = !context.environment.commands.project.compose_gesture.note_paint_mode_active &&
+    const auto selected = !context.environment.commands.project.compose_gesture.is_paint_tool(paint_tool_t::note) &&
         (!state.selected_notes.empty() || !state.selected_objects.empty());
     const auto pending = state.hold() || !state.additional_keyboard_holds().empty();
     if (press ? selected : pending) return false;
@@ -1868,7 +1866,7 @@ auto dispatch_compose_input_families(const wormedit::ui::compose_input_action_t&
     };
     auto bmson =
         dispatch_bmson_compose_input(context.ui_action, input, context.environment, context.state,
-                                     context.gesture_active, position, virtual_row);
+                                     position, virtual_row);
     if (bmson.is_handled())
         return bmson;
     const auto hit_target = [&context, &input](const auto& chart, const auto& view, double x, double y) {
@@ -2050,7 +2048,7 @@ auto dispatch_bga_draw_input(const wormedit::ui::compose_input_action_t& input,
         return compose_input_rejection(std::string{unsupported_compose_selector_message}, result);
     const auto* chart = context.chart();
     const auto beginning = input.kind == WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN;
-    if (!chart || !context.environment.commands.project.compose_gesture.note_paint_mode_active ||
+    if (!chart || !context.environment.commands.project.compose_gesture.is_paint_tool(paint_tool_t::note) ||
         !wormedit::ui::compose_notes_editable(
             compose_mode_of(context.environment.commands)) ||
         (beginning && !begin_bga_draw(input, context, *chart, paint->erase))) {
@@ -2088,7 +2086,7 @@ auto dispatch_bga_draw_input(const wormedit::ui::compose_input_action_t& input,
 auto select_lane_key_without_selection(const wormedit::ui::compose_input_action_t& input,
                                       const compose_input_context_t& context) -> bool {
     if (input.kind != WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS ||
-        context.environment.commands.project.compose_gesture.note_paint_mode_active)
+        context.environment.commands.project.compose_gesture.is_paint_tool(paint_tool_t::note))
         return false;
     const auto& state = context.state;
     return state.selected_notes.empty() &&
@@ -2118,12 +2116,10 @@ auto dispatch_compose_input_event(const wormedit::ui::compose_input_action_t& in
     if (auto draw = dispatch_bga_draw_input(input, context, result, accepted))
         return std::move(*draw);
     if (input.kind == WORM_UI_COMPOSE_INPUT_DRAW_SOURCE) {
-        const auto* source = context.admitted<admitted_draw_source_t>();
+        const auto* source = context.admitted<wormedit::ui::draw_source_t>();
         if (!source)
             return compose_input_rejection(std::string{unsupported_compose_selector_message}, result);
-        context.environment.commands.project.compose_gesture.draw_source_kind =
-            !source->role ? 0 : *source->role == wormedit::resource_role_t::sample ? 1 : 2;
-        context.environment.commands.project.compose_gesture.draw_source_id = source->resource.value;
+        context.environment.commands.project.compose_gesture.draw_source = *source;
         result.accepted = true;
         accepted = "Draw source selected.";
         return compose_input_family_result_t::continue_with_result();
@@ -2245,6 +2241,17 @@ auto dispatch_compose_input_step(const wormedit::ui::compose_input_action_t& inp
     return process_compose_input_result(input, context, std::move(dispatched), result, accepted);
 }
 
+auto cancel_gesture_with(wormedit::document_history_t& history,
+                         wormedit::editor_interaction_state_t& state,
+                         const wormedit::notification_sink_t* notifications,
+                         std::string message) -> std::string {
+    (void)cancel_input_gesture(history, state);
+    wormedit::notification_sink_t::from(notifications)
+        .post_feedback(wormedit::notification_severity_t::warning, wormedit::notification_source_t::input,
+                       message);
+    return message;
+}
+
 auto dispatch_compose_input_batch(compose_input_context_t& context) -> std::string {
     using namespace wormedit;
     auto status = std::string{};
@@ -2256,13 +2263,8 @@ auto dispatch_compose_input_batch(compose_input_context_t& context) -> std::stri
             ? context.is_input_current(lane_stamp) : context.is_input_current();
         if (index != 0 && !current) {
             context.environment.commands.project.compose_gesture.bga_draw_stroke.reset();
-            (void)dispatch_editor_action(context.environment.document.history, context.state,
-                                         cancel_editor_gesture_action_t{});
-            const auto message = stale_action_message("Remaining Compose input");
-            notification_sink_t::from(context.notifications)
-                .post_feedback(notification_severity_t::warning, notification_source_t::input,
-                               message);
-            return message;
+            return cancel_gesture_with(context.environment.document.history, context.state,
+                                       context.notifications, stale_action_message("Remaining Compose input"));
         }
         auto step = dispatch_compose_input_step(input, context, lane_stamp);
         if (!step.handled) continue;
@@ -2514,19 +2516,13 @@ auto dispatch_compose_input_action_impl(wormedit::ui::compose_input_window_t& ui
     }
     if (ui_action.input.compose_inputs.size() > wormedit::ui::compose_input_admission_limit) {
         scene_cache.navigation_travel.cancel();
-        (void)dispatch_editor_action(history, state, cancel_editor_gesture_action_t{});
-        const auto message = "Compose input batch exceeded its capacity; the active gesture was canceled.";
-        notification_sink_t::from(notifications)
-            .post_feedback(notification_severity_t::warning, notification_source_t::input, message);
-        return message;
+        return cancel_gesture_with(history, state, notifications,
+                                   "Compose input batch exceeded its capacity; the active gesture was canceled.");
     }
     if (ui_action.input.compose_viewport_inputs.size() > wormedit::ui::compose_viewport_input_admission_limit) {
         scene_cache.navigation_travel.cancel();
-        (void)dispatch_editor_action(history, state, cancel_editor_gesture_action_t{});
-        const auto message = "Compose viewport input exceeded its capacity; the active gesture was canceled.";
-        notification_sink_t::from(notifications)
-            .post_feedback(notification_severity_t::warning, notification_source_t::input, message);
-        return message;
+        return cancel_gesture_with(history, state, notifications,
+                                   "Compose viewport input exceeded its capacity; the active gesture was canceled.");
     }
     const auto* input_chart = history.read_chart(state.chart);
     state.solo_semantic_layer = input_chart
@@ -2559,7 +2555,6 @@ auto dispatch_compose_input_action_impl(wormedit::ui::compose_input_window_t& ui
                                 .state = state,
                                 .notifications = notifications,
                                 .input_chart = input_chart == nullptr ? nullptr : &*input_chart,
-                                .gesture_active = gesture_active,
                                 .bgm_lane_count = bgm_lane_count,
                                 .bgm_pane_width = bgm_pane_width,
                                 .bgm_pane_left_pixels = bgm_pane_left_pixels,

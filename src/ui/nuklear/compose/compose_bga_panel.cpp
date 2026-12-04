@@ -219,7 +219,7 @@ void select_bga_row(nk_context* context, const wormedit::ui::compose_view_t& vie
     if (!nk_input_is_mouse_released(&context->input, NK_BUTTON_DOUBLE) || value.missing ||
         !advance_eligible(view, state.bga_catalog.bga_selection.primary)) return;
     set_armed_resource(state, state.bga_catalog.bga_selection.primary, compose_resource_origin_t::bga);
-    worm_ui_nuklear_pick_draw_source(state, action, 2, state.bga_catalog.bga_selection.primary);
+    worm_ui_nuklear_pick_draw_source(state, action, {wormedit::ui::draw_source_kind_t::bga, {state.bga_catalog.bga_selection.primary}});
     reveal_empty_base_lane(action, view, false);
 }
 
@@ -283,11 +283,10 @@ void reveal_armed_bga(nk_context* context, const wormedit::ui::compose_view_t& v
         const auto index = static_cast<std::size_t>(found - matches.begin());
         const auto y = index * static_cast<std::size_t>(bga_row_height + context->style.window.spacing.y);
         nk_group_set_scroll(context, "Compose BGA list", 0, static_cast<nk_uint>(y));
-        if (state.pointer_capture.source_chip_reveal_kind == 2) {
+        if (state.pointer_capture.source_chip_reveal.is_bga()) {
             if (index < view.bga_first_row || index - view.bga_first_row >= view.bga_rows.size()) return;
-            if (view.bga_rows[index - view.bga_first_row].resource_id.value != state.pointer_capture.source_chip_reveal_id) return;
-            state.pointer_capture.source_chip_reveal_kind = 0;
-            state.pointer_capture.source_chip_reveal_id = 0;
+            if (view.bga_rows[index - view.bga_first_row].resource_id.value != state.pointer_capture.source_chip_reveal.id.value) return;
+            state.pointer_capture.source_chip_reveal = {};
         }
     }
     if (found != matches.end()) state.bga_catalog.bga_reveal_primary = false;
@@ -295,16 +294,15 @@ void reveal_armed_bga(nk_context* context, const wormedit::ui::compose_view_t& v
 
 void restore_chip_bga_selection(const wormedit::ui::compose_view_t& view,
                                worm_ui_nuklear_compose_state_t& state) {
-    if (state.pointer_capture.source_chip_reveal_kind != 2) return;
+    if (!state.pointer_capture.source_chip_reveal.is_bga()) return;
     if (state.pointer_capture.chip_reveal_project != view.project_id.value || state.pointer_capture.chip_reveal_chart != view.chart_id.value ||
-        view.draw_source_kind != 2 || view.draw_source_id.value != state.pointer_capture.source_chip_reveal_id || view.draw_source_missing) {
-        state.pointer_capture.source_chip_reveal_kind = 0;
-        state.pointer_capture.source_chip_reveal_id = 0;
+        view.draw_source != state.pointer_capture.source_chip_reveal || view.draw_source_missing) {
+        state.pointer_capture.source_chip_reveal = {};
         state.bga_catalog.bga_reveal_primary = false;
         return;
     }
-    state.bga_catalog.bga_selection.primary = state.pointer_capture.source_chip_reveal_id;
-    state.bga_catalog.bga_selection.selected = {state.pointer_capture.source_chip_reveal_id};
+    state.bga_catalog.bga_selection.primary = state.pointer_capture.source_chip_reveal.id.value;
+    state.bga_catalog.bga_selection.selected = {state.pointer_capture.source_chip_reveal.id.value};
     state.bga_catalog.bga_reveal_primary = true;
 }
 }
@@ -329,7 +327,7 @@ static void sync_bga_document(const wormedit::ui::compose_view_t* view,
         const auto all = std::span(view->bga_all_resource_ids);
         worm_ui_keysound_prune(state->bga_catalog.bga_selection, all);
         if (state->bga_catalog.armed_from_bga_dock && std::ranges::find(all, state->resource_picker.armed_resource_id) == all.end())
-            worm_ui_nuklear_pick_draw_source(*state, *action, 0, 0);
+            worm_ui_nuklear_pick_draw_source(*state, *action, {});
     }
 }
 

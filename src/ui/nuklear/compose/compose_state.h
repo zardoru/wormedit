@@ -29,6 +29,7 @@
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 // Historical panel focus does not decide canvas ownership. Actual entry/occlusion does.
@@ -299,8 +300,11 @@ struct worm_ui_nuklear_compose_state_t {
     void retire_palette_context_menus(nk_context* context);
     void abandon_palette_context_menus();
     struct tool_chip_stamp_t {
-        std::uint64_t project{}, chart{}, revision{}, source{};
-        std::uint8_t kind{};
+        // Draw source, layer brush target, or keysound brush resource.
+        using source_t = std::variant<wormedit::ui::draw_source_t, wormedit::layer_id_t,
+                                      wormedit::resource_id_t>;
+        std::uint64_t project{}, chart{}, revision{};
+        source_t source;
     };
     struct bmson_point_capture_t {
         uint64_t project{}, chart{}, revision{}, lane{}, resource{};
@@ -366,14 +370,12 @@ struct worm_ui_nuklear_compose_state_t {
         bool draw_right_dragged{};
         double draw_right_anchor_x{};
         double draw_right_anchor_y{};
-        uint8_t draw_source_kind{};
-        uint64_t draw_source_id{};
+        wormedit::ui::draw_source_t draw_source;
         bool tool_chip_pointer_active{};
         bool tool_chip_pointer_canceled{};
         tool_chip_stamp_t tool_chip_stamp;
-        std::uint64_t chip_reveal_project{}, chip_reveal_chart{}, source_chip_reveal_id{},
-            layer_chip_reveal_id{};
-        std::uint8_t source_chip_reveal_kind{};
+        std::uint64_t chip_reveal_project{}, chip_reveal_chart{}, layer_chip_reveal_id{};
+        wormedit::ui::draw_source_t source_chip_reveal;
         bool semantic_layer_paint_pointer_active{};
         bool resource_paint_pointer_active{};
         double resource_paint_last_x{}, resource_paint_last_y{};
@@ -1019,7 +1021,8 @@ auto worm_ui_nuklear_begin_shift_range(worm_ui_nuklear_compose_state_t& state,
 auto worm_ui_nuklear_release_shift_range(worm_ui_nuklear_compose_state_t& state,
     std::uint8_t released_key) -> bool;
 
-void worm_ui_nuklear_pick_draw_source(worm_ui_nuklear_compose_state_t&, wormedit::ui::compose_ui_window_t&, uint8_t kind, uint64_t id);
+void worm_ui_nuklear_pick_draw_source(worm_ui_nuklear_compose_state_t&, wormedit::ui::compose_ui_window_t&,
+    wormedit::ui::draw_source_t);
 
 struct nk_context;
 bool worm_ui_nuklear_compose_context_click(const nk_context*, const wormedit::ui::compose_view_t&);

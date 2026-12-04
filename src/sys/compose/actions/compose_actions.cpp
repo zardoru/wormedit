@@ -12,6 +12,7 @@
 #include "sys/compose/actions/compose_quantize.h"
 #include "sys/compose/actions/compose_quantize_request.h"
 #include "sys/compose/views/compose_resource_presenter.h"
+#include "sys/compose/views/compose_interaction_view.h"
 #include "sys/compose/compose_scroll_geometry.h"
 #include "sys/compose/compose_semantic_layer_commands.h"
 #include "sys/metadata/metadata_commands.h"
@@ -53,6 +54,48 @@
 #include <vector>
 
 namespace wormedit::sys {
+auto select_compose_tool(document_history_t& history, application_command_state_t& application,
+                         editor_interaction_state_t* state, paint_tool_t tool) -> compose_action_outcome_t {
+    if (!state)
+        return compose_action_outcome_t::from(
+            "Select requires the active Compose chart.", notification_severity_t::warning,
+            notification_source_t::edit, diagnostic_code_t::unsupported_feature);
+    if (tool != paint_tool_t::none &&
+        !wormedit::ui::compose_notes_editable(compose_mode_of(application)))
+        return compose_action_outcome_t::from(
+            "Timing focus is on: press F4 to edit notes.", notification_severity_t::warning,
+            notification_source_t::input, diagnostic_code_t::unsupported_feature);
+    if (tool != paint_tool_t::none && !compose_view_for_state(history, *state))
+        return compose_action_outcome_t::from(
+            "Draw and Layer require editable chart geometry.", notification_severity_t::warning,
+            notification_source_t::edit, diagnostic_code_t::unsupported_feature);
+    if (tool == paint_tool_t::semantic_layer &&
+        !compose_layer_brush_target_editable(
+            history.document, state->chart,
+            application.project.semantic_layer.semantic_layer_target))
+        return compose_action_outcome_t::from(
+            "Pick an unlocked visible layer in the Layers dock.", notification_severity_t::warning,
+            notification_source_t::edit, diagnostic_code_t::unsupported_feature);
+    if (tool == paint_tool_t::resource &&
+        !application.project.compose_gesture.can_paint(
+            history.document, *state))
+        return compose_action_outcome_t::blocked("Arm a Sample resource or choose osu! hitsounds before painting.");
+    if (state->is_pending()) {
+        const auto canceled =
+            wormedit::dispatch_editor_action(history, *state,
+                                             wormedit::cancel_editor_gesture_action_t{});
+        if (!canceled.accepted)
+            return compose_action_outcome_t::from(canceled, "Gesture canceled.",
+                                                  notification_severity_t::warning,
+                                                  notification_source_t::edit);
+    }
+    application.project.compose_gesture.bga_draw_stroke.reset();
+    application.project.compose_gesture.set_paint_tool(tool);
+    return compose_action_outcome_t::from("Compose tool selected.", notification_severity_t::hint,
+                                          notification_source_t::edit,
+                                          compose_message_lifetime_t::borrowed);
+}
+
 auto apply_compose_hitsound(document_history_t& history, editor_interaction_state_t& state,
                             hitsound_change_t change, bool arm_only) -> compose_action_outcome_t {
     if (!change.is_valid()) return compose_action_outcome_t::blocked("Invalid hitsound edit.");
@@ -439,49 +482,17 @@ auto edit_compose_audio_offset_action_t::perform(compose_action_context_t& conte
 }
 
 struct select_compose_tool_action_t {
+    paint_tool_t tool{};
     auto operator==(const select_compose_tool_action_t&) const -> bool = default;
-    auto validate(compose_action_context_t& context) const -> std::optional<compose_action_outcome_t>;
-    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
+    auto validate(compose_action_context_t&) const -> std::optional<compose_action_outcome_t> {
+        return std::nullopt;
+    }
+    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t {
+        return select_compose_tool(context.environment.document.history,
+                                   context.environment.editor.commands, &context.state, tool);
+    }
 };
 static_assert(compose_action<select_compose_tool_action_t, compose_action_context_t>);
-
-auto select_compose_tool_action_t::validate(compose_action_context_t& context) const
-    -> std::optional<compose_action_outcome_t> {
-    using namespace wormedit;
-    const auto& action = context.action;
-    auto& application_state = context.environment.editor.commands;
-    if (action.compose.kind != WORM_UI_COMPOSE_ACTION_SELECT_TOOL &&
-        !wormedit::ui::compose_notes_editable(compose_mode_of(application_state)))
-        return compose_action_outcome_t::blocked("Draw and Layer are unavailable in Timing focus.",
-                                                 notification_source_t::edit);
-    if (action.compose.kind == WORM_UI_COMPOSE_ACTION_LAYER_TOOL &&
-        !compose_layer_brush_target_editable(context.environment.document.history.document,
-                                             context.state.chart,
-                                             application_state.project.semantic_layer.semantic_layer_target))
-        return compose_action_outcome_t::blocked(
-            "Pick an unlocked visible layer in the Layers dock.", notification_source_t::edit);
-    if (action.compose.kind == WORM_UI_COMPOSE_ACTION_RESOURCE_PAINT_TOOL &&
-        !application_state.project.compose_gesture.can_paint(
-            context.environment.document.history.document, context.state))
-        return compose_action_outcome_t::blocked("Arm a Sample resource before keysound painting.");
-    return std::nullopt;
-}
-
-auto select_compose_tool_action_t::perform(compose_action_context_t& context) const
-    -> compose_action_outcome_t {
-    using namespace wormedit;
-    const auto& action = context.action;
-    auto& application_state = context.environment.editor.commands;
-    (void)dispatch_editor_action(context.environment.document.history, context.state,
-                                 cancel_editor_gesture_action_t{});
-    application_state.project.compose_gesture.bga_draw_stroke.reset();
-    application_state.project.compose_gesture.resource_paint_mode_active =
-        action.compose.kind == WORM_UI_COMPOSE_ACTION_RESOURCE_PAINT_TOOL;
-    application_state.project.compose_gesture.note_paint_mode_active = action.compose.kind == WORM_UI_COMPOSE_ACTION_DRAW_TOOL;
-    application_state.project.compose_gesture.semantic_layer_paint_mode_active = action.compose.kind == WORM_UI_COMPOSE_ACTION_LAYER_TOOL;
-    return compose_action_outcome_t::from("Compose tool selected.", notification_severity_t::info,
-                                          notification_source_t::input);
-}
 
 struct toggle_compose_scroll_direction_action_t {
     const chart_document_t* chart{};
@@ -497,10 +508,6 @@ auto toggle_compose_scroll_direction_action_t::validate(compose_action_context_t
     if (auto blocked = context.require_no_gesture(
             "Finish or cancel the active gesture before changing scroll direction."))
         return *blocked;
-    if (context.environment.editor.commands.project.compose_gesture.bga_draw_stroke)
-        return compose_action_outcome_t::blocked(
-            "Finish or cancel the active gesture before changing scroll direction.",
-            notification_source_t::edit);
     chart =
         context.environment.document.history.read_chart(context.state.chart);
     if (chart == nullptr)
@@ -606,11 +613,10 @@ struct toggle_compose_note_paint_action_t {
             if (!result.accepted)
                 return compose_action_outcome_t::from(std::move(result), "Compose gesture canceled.");
         }
-        application_state.project.compose_gesture.resource_paint_mode_active = false;
-        application_state.project.compose_gesture.note_paint_mode_active = !application_state.project.compose_gesture.note_paint_mode_active;
-        if (application_state.project.compose_gesture.note_paint_mode_active)
-            application_state.project.compose_gesture.semantic_layer_paint_mode_active = false;
-        status = application_state.project.compose_gesture.note_paint_mode_active
+        auto& gesture = application_state.project.compose_gesture;
+        const auto enable = !gesture.is_paint_tool(paint_tool_t::note);
+        gesture.set_paint_tool(enable ? paint_tool_t::note : paint_tool_t::none);
+        status = enable
                      ? "Note-paint mode enabled." : "Note-paint mode disabled.";
         return compose_action_outcome_t::from(status, notification_severity_t::info,
                                               notification_source_t::input);
@@ -649,9 +655,7 @@ struct toggle_compose_timing_focus_action_t {
         application_state.project.compose_view.compose_timing_focus = !application_state.project.compose_view.compose_timing_focus;
         if (application_state.project.compose_view.compose_timing_focus) {
             // Timing focus never edits notes, so leave any note tool.
-            application_state.project.compose_gesture.resource_paint_mode_active = false;
-            application_state.project.compose_gesture.note_paint_mode_active = false;
-            application_state.project.compose_gesture.semantic_layer_paint_mode_active = false;
+            application_state.project.compose_gesture.set_paint_tool(paint_tool_t::none);
         }
         return compose_action_outcome_t::from(
             application_state.project.compose_view.compose_timing_focus ? "Timing focus on." : "Timing focus off.",
@@ -1033,12 +1037,10 @@ static_assert(compose_action<apply_bmson_marker_batch_action_t, compose_action_c
 
 auto apply_bmson_marker_batch_action_t::validate(compose_action_context_t& context) const
     -> std::optional<compose_action_outcome_t> {
-    using namespace wormedit;
-    if (auto blocked = context.require_no_gesture(
-            "Finish or cancel the active Compose gesture before committing BMSON markers.")) {
-        blocked->source = notification_source_t::edit;
-        return std::move(*blocked);
-    }
+    const auto& project = context.environment.editor.commands.project;
+    if (project.has_active_gesture(&context.state, compose_gesture_exception_t::bmson_markers))
+        return compose_action_outcome_t::blocked(
+            "Finish or cancel the active Compose gesture before committing BMSON markers.");
     return std::nullopt;
 }
 
@@ -1047,15 +1049,16 @@ auto apply_bmson_marker_batch_action_t::perform(compose_action_context_t& contex
     using namespace wormedit;
     constexpr std::string_view rebind_failure =
         "BMSON markers inserted, but workspace rebinding failed.";
-    auto& draft = context.environment.editor.commands.project.compose_gesture.bmson_marker_draft;
+    auto& gesture = context.environment.editor.commands.project.compose_gesture;
+    auto& draft = gesture.bmson_marker_draft;
     if (!draft || draft->payload.markers.empty()) {
-        draft.reset();
+        gesture.clear_bmson_marker_draft();
         return compose_action_outcome_t::blocked(
             "The BMSON marker batch is no longer available for this chart revision.",
             notification_source_t::edit);
     }
     if (draft->stamp.chart != context.state.chart) {
-        draft.reset();
+        gesture.clear_bmson_marker_draft();
         return compose_action_outcome_t::blocked(stale_action_message("BMSON marker batch"),
                                                  notification_source_t::edit);
     }
@@ -1063,7 +1066,7 @@ auto apply_bmson_marker_batch_action_t::perform(compose_action_context_t& contex
         context.environment.document.history, "BMSON marker batch",
         document_identity_policy_t::revision_only);
     if (!transaction.is_ready()) {
-        draft.reset();
+        gesture.clear_bmson_marker_draft();
         return compose_action_outcome_t::blocked(transaction.outcome().diagnostics.front().message,
                                                  notification_source_t::edit);
     }
@@ -1074,7 +1077,7 @@ auto apply_bmson_marker_batch_action_t::perform(compose_action_context_t& contex
             std::move(inserted),
             compose_action_description_t{.rebind_failure = rebind_failure,
                                          .source = notification_source_t::edit});
-    draft.reset();
+    gesture.clear_bmson_marker_draft();
     auto outcome = compose_action_outcome_t::from(
         std::string{"BMSON markers inserted in one undoable edit."},
         notification_severity_t::success, notification_source_t::edit, inserted.applied);
@@ -1815,7 +1818,7 @@ auto delete_semantic_layer_catalog_entry_action_t::perform(compose_action_contex
     std::erase(state.project.semantic_layer.excluded_semantic_layer_filters, id);
     state.project.semantic_layer.semantic_layer_target.reset();
     state.project.semantic_layer.semantic_layer_target_none = false;
-    state.project.compose_gesture.semantic_layer_paint_mode_active = false;
+    state.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
     state.project.semantic_layer.semantic_layer_solo_active = false;
     auto outcome = compose_action_outcome_t::from(std::string{"Semantic layer deleted."},
                                                   notification_severity_t::success,
@@ -1965,7 +1968,7 @@ auto unlink_small_layers_compose_action_t::perform(compose_action_context_t& con
     if (layers.semantic_layer_target && !exists(*layers.semantic_layer_target)) {
         layers.semantic_layer_target.reset();
         layers.semantic_layer_target_none = false;
-        context.environment.editor.commands.project.compose_gesture.semantic_layer_paint_mode_active = false;
+        context.environment.editor.commands.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
         layers.semantic_layer_solo_active = false;
     }
     std::erase_if(layers.required_semantic_layer_filters, [&](layer_id_t id) { return !exists(id); });
@@ -2106,7 +2109,7 @@ void clear_semantic_layer_selection(application_command_state_t& app, bool clear
     app.project.semantic_layer.semantic_layer_target.reset();
     app.project.semantic_layer.semantic_layer_target_none = false;
     if (!clear_modes) return;
-    app.project.compose_gesture.semantic_layer_paint_mode_active = false;
+    app.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
     app.project.semantic_layer.semantic_layer_solo_active = false;
 }
 
@@ -2224,7 +2227,7 @@ auto toggle_semantic_layer_visibility_or_lock_action_t::perform(compose_action_c
                          compose_action_description_t{.rebind_failure = rebind_failure,
                                                       .source = notification_source_t::edit});
     if (!toggle_lock && previous) {
-        app.project.compose_gesture.semantic_layer_paint_mode_active = false;
+        app.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
         app.project.semantic_layer.semantic_layer_solo_active = false;
     }
     auto outcome = compose_action_outcome_t::from(
@@ -2309,18 +2312,16 @@ auto toggle_semantic_layer_paint_mode_action_t::perform(compose_action_context_t
     }
     const auto [chart, layer] = selected_catalog_layer(context);
     if (!chart || (!app.project.semantic_layer.semantic_layer_target_none && (!layer || layer->locked))) {
-        app.project.compose_gesture.semantic_layer_paint_mode_active = false;
+        app.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
         return compose_action_outcome_t::blocked(
             "Choose an unlocked visible semantic layer before painting note membership.",
             notification_source_t::edit);
     }
-    app.project.compose_gesture.semantic_layer_paint_mode_active = !app.project.compose_gesture.semantic_layer_paint_mode_active;
-    if (app.project.compose_gesture.semantic_layer_paint_mode_active) {
-        app.project.compose_gesture.resource_paint_mode_active = false;
-        app.project.compose_gesture.note_paint_mode_active = false;
-    }
+    auto& gesture = app.project.compose_gesture;
+    const auto enable = !gesture.is_paint_tool(paint_tool_t::semantic_layer);
+    gesture.set_paint_tool(enable ? paint_tool_t::semantic_layer : paint_tool_t::none);
     return compose_action_outcome_t::from(
-        app.project.compose_gesture.semantic_layer_paint_mode_active
+        enable
             ? "Semantic-layer paint mode enabled."
             : "Semantic-layer paint mode disabled.",
         notification_severity_t::info, notification_source_t::input);
@@ -2393,7 +2394,7 @@ auto select_semantic_layer_notes_action_t::perform(compose_action_context_t& con
     if (!layer) {
         context.environment.editor.commands.project.semantic_layer.semantic_layer_target.reset();
         context.environment.editor.commands.project.semantic_layer.semantic_layer_target_none = false;
-        context.environment.editor.commands.project.compose_gesture.semantic_layer_paint_mode_active = false;
+        context.environment.editor.commands.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
         context.environment.editor.commands.project.semantic_layer.semantic_layer_solo_active = false;
         return compose_action_outcome_t::blocked(
             "The selected semantic layer is no longer visible.", notification_source_t::edit);
@@ -2519,7 +2520,7 @@ struct clear_semantic_layer_target_action_t {
     auto perform(compose_action_context_t& context) const -> compose_action_outcome_t {
         context.environment.editor.commands.project.semantic_layer.semantic_layer_target.reset();
         context.environment.editor.commands.project.semantic_layer.semantic_layer_target_none = false;
-        context.environment.editor.commands.project.compose_gesture.semantic_layer_paint_mode_active = false;
+        context.environment.editor.commands.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
         context.environment.editor.commands.project.semantic_layer.semantic_layer_solo_active = false;
         return compose_action_outcome_t::from("Semantic-layer target cleared.",
                                               notification_severity_t::info,
@@ -2563,10 +2564,6 @@ auto set_compose_edit_snap_action_t::validate(compose_action_context_t& context)
     if (auto blocked = context.require_no_gesture(
             "Finish or cancel the active Compose gesture before changing snapping."))
         return *blocked;
-    if (context.environment.editor.commands.project.clipboard.paste_session)
-        return compose_action_outcome_t::blocked(
-            "Finish or cancel the active Compose gesture before changing snapping.",
-            notification_source_t::edit);
     if (std::ranges::find(context.state.supported_snap_denominators, divisions) ==
         context.state.supported_snap_denominators.end())
         return compose_action_outcome_t::blocked("This chart cannot snap to that grid.",
@@ -2632,10 +2629,6 @@ auto find_compose_selection_snap_action_t::validate(compose_action_context_t& co
     if (auto blocked = context.require_no_gesture(
             "Finish or cancel the active Compose gesture before changing snapping."))
         return *blocked;
-    if (context.environment.editor.commands.project.clipboard.paste_session)
-        return compose_action_outcome_t::blocked(
-            "Finish or cancel the active Compose gesture before changing snapping.",
-            notification_source_t::edit);
     const auto* chart =
         selected_chart(context.environment.document.history, context.environment.document.workspace);
     if (!chart)
@@ -2713,7 +2706,7 @@ namespace compose_action_detail {
 
 auto cancel_compose_bmson_marker_batch(compose_action_context_t& context)
     -> compose_action_outcome_t {
-    context.environment.editor.commands.project.compose_gesture.bmson_marker_draft.reset();
+    context.environment.editor.commands.project.compose_gesture.clear_bmson_marker_draft();
     return compose_action_outcome_t::from("BMSON marker batch canceled.",
                                           notification_severity_t::hint,
                                           notification_source_t::input);
@@ -2757,13 +2750,13 @@ constexpr auto local_route_entries = std::array{
     compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_RESET_VIEW,
                            .operation = run_routed_compose_action<reset_compose_view_action_t>},
     compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_RESOURCE_PAINT_TOOL,
-                           .operation = run_routed_compose_action<select_compose_tool_action_t>},
+                           .operation = run_routed_compose_action<select_compose_tool_action_t, paint_tool_t::resource>},
     compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_SELECT_TOOL,
-                           .operation = run_routed_compose_action<select_compose_tool_action_t>},
+                           .operation = run_routed_compose_action<select_compose_tool_action_t, paint_tool_t::none>},
     compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_DRAW_TOOL,
-                           .operation = run_routed_compose_action<select_compose_tool_action_t>},
+                           .operation = run_routed_compose_action<select_compose_tool_action_t, paint_tool_t::note>},
     compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_LAYER_TOOL,
-                           .operation = run_routed_compose_action<select_compose_tool_action_t>},
+                           .operation = run_routed_compose_action<select_compose_tool_action_t, paint_tool_t::semantic_layer>},
     compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_TOGGLE_NOTE_PAINT_MODE,
                            .operation =
                                run_routed_compose_action<toggle_compose_note_paint_action_t>},
@@ -3000,8 +2993,7 @@ auto process_compose_action_boundary(compose_action_context_t& context,
     auto& application = context.environment.editor.commands;
     const auto& action = context.action;
     if (action.compose.kind == WORM_UI_COMPOSE_ACTION_AREA_QUANTIZE) {
-        if (application.project.compose_view.compose_timing_focus ||
-            application.project.clipboard.paste_session)
+        if (application.project.compose_view.compose_timing_focus)
             return compose_action_outcome_t::blocked(compose_quantize_idle_message,
                                                      notification_source_t::input);
         if (auto blocked = context.require_no_gesture(compose_quantize_idle_message)) {
@@ -3009,10 +3001,7 @@ auto process_compose_action_boundary(compose_action_context_t& context,
             return blocked;
         }
     }
-    if (compose_area_timing_edit(action.compose.kind) &&
-        (application.project.clipboard.paste_session ||
-         application.project.compose_gesture.bga_draw_stroke ||
-         application.project.compose_gesture.bmson_razor_stroke)) {
+    if (compose_area_timing_edit(action.compose.kind) && application.project.has_active_gesture(nullptr)) {
         return compose_action_outcome_t::from(
             application.project.clipboard.paste_session
                 ? "Finish the paste before converting the area."
@@ -3042,8 +3031,8 @@ auto perform_compose_view_action(compose_action_context_t& context) -> compose_a
     if (context.action.compose.resource.hitsound)
         return apply_compose_hitsound(context.environment.document.history, context.state,
                                        *context.action.compose.resource.hitsound,
-            context.environment.editor.commands.project.compose_gesture.resource_paint_mode_active ||
-            context.environment.editor.commands.project.compose_gesture.note_paint_mode_active);
+            context.environment.editor.commands.project.compose_gesture.is_paint_tool(paint_tool_t::resource) ||
+            context.environment.editor.commands.project.compose_gesture.is_paint_tool(paint_tool_t::note));
     const auto* route = compose_action_route_t::find(context.action.compose.kind);
     if (auto blocked = process_compose_action_boundary(context, route))
         return std::move(*blocked);
@@ -3168,7 +3157,7 @@ auto dispatch_project_export_action(const wormedit::ui::compose_window_t& action
                            wormedit::stale_action_message("Export"));
         return true;
     }
-    if (application.project.clipboard.paste_session || (retained && retained->is_pending())) {
+    if (application.project.has_active_gesture(retained ? &*retained : nullptr)) {
         notifications.post(notification_severity_t::warning, notification_source_t::export_,
                            "Finish or cancel the active editor gesture before exporting.");
         return true;

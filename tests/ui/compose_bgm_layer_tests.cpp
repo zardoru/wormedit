@@ -184,7 +184,7 @@ TEST_CASE("Layers row selects the brush target without assigning the selected ob
 }
 
 namespace {
-void initialize_chip(nuklear_event_harness_t& harness, uint8_t kind, uint64_t id,
+void initialize_chip(nuklear_event_harness_t& harness, wormedit::ui::draw_source_t source,
                      const char* label) {
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::inspector, false);
@@ -194,8 +194,7 @@ void initialize_chip(nuklear_event_harness_t& harness, uint8_t kind, uint64_t id
     auto& view = harness.view().compose;
     view.note_paint_mode_active = true;
     view.keysounds_available = true;
-    view.draw_source_kind = kind;
-    view.draw_source_id.value = id;
+    view.draw_source = source;
     view.draw_source_label = label;
 }
 
@@ -216,7 +215,7 @@ TEST_CASE("Draw chip opens a hidden Sounds dock and waits for the exact unrestri
           "[unit][event-harness][tool-chip]") {
     nuklear_event_harness_t harness{1280, 900};
     require_layer_brush(harness.ready());
-    initialize_chip(harness, 1, 179, "0A 音楽.wav");
+    initialize_chip(harness, {wormedit::ui::draw_source_kind_t::sound, {179}}, "0A 音楽.wav");
     auto& state = worm_ui_nuklear_compose_state();
     auto& view = harness.view().compose;
     state.keysound_catalog.keysound_search[0] = 'z';
@@ -233,7 +232,7 @@ TEST_CASE("Draw chip opens a hidden Sounds dock and waits for the exact unrestri
     check_layer_brush(request.primary_resource_id == wormedit::resource_id_t{179} && !request.slots_mode);
     check_layer_brush(request.automatic_search.empty() && !request.group_filter_active);
     check_layer_brush(request.include_ungrouped && request.layer_filter_kind == wormedit::keysound_layer_filter_kind_t::any);
-    check_layer_brush(state.pointer_capture.source_chip_reveal_id == 179 && state.keysound_catalog.keysound_reveal_primary);
+    check_layer_brush(state.pointer_capture.source_chip_reveal.id.value == 179 && state.keysound_catalog.keysound_reveal_primary);
     view.keysound_projected_primary_resource_id.value = request.primary_resource_id.value;
     view.keysound_projected_filters_unrestricted = true;
     view.keysound_primary_display_index = 80;
@@ -241,7 +240,7 @@ TEST_CASE("Draw chip opens a hidden Sounds dock and waits for the exact unrestri
     (void)harness.frame();
     worm_ui_frontend_keysound_dock_request(&request);
     check_layer_brush(request.automatic_first_row > 8);
-    check_layer_brush(state.pointer_capture.source_chip_reveal_id == 179 && state.keysound_catalog.keysound_reveal_primary);
+    check_layer_brush(state.pointer_capture.source_chip_reveal.id.value == 179 && state.keysound_catalog.keysound_reveal_primary);
     const uint64_t id{179};
     wormedit::ui::compose_keysound_row_view_t row{.resource_id = wormedit::resource_id_t{id}, .slot = "0A", .name = "音楽.wav"};
     wormedit::ui::compose_keysound_display_row_view_t display{.kind = WORM_UI_COMPOSE_KEYSOUND_SOUND_ROW,
@@ -255,14 +254,14 @@ TEST_CASE("Draw chip opens a hidden Sounds dock and waits for the exact unrestri
     view.keysound_display_first_row = 80;
     (void)harness.frame();
     check_layer_brush(harness.drawn_text_center("音楽.wav").has_value());
-    check_layer_brush(state.pointer_capture.source_chip_reveal_id == 0 && !state.keysound_catalog.keysound_reveal_primary);
+    check_layer_brush(state.pointer_capture.source_chip_reveal.id.value == 0 && !state.keysound_catalog.keysound_reveal_primary);
 }
 
 TEST_CASE("Draw chip opens hidden BGA and retains reveal until its exact off-page resource arrives",
           "[unit][event-harness][tool-chip][bga]") {
     nuklear_event_harness_t harness{1280, 900};
     require_layer_brush(harness.ready());
-    initialize_chip(harness, 2, 501, "501 preview image");
+    initialize_chip(harness, {wormedit::ui::draw_source_kind_t::bga, {501}}, "501 preview image");
     auto& state = worm_ui_nuklear_compose_state();
     auto& view = harness.view().compose;
     state.bga_catalog.bga_search[0] = 'z';
@@ -272,7 +271,7 @@ TEST_CASE("Draw chip opens hidden BGA and retains reveal until its exact off-pag
     wormedit::ui::bga_dock_request_t request{};
     worm_ui_frontend_bga_dock_request(&request);
     check_layer_brush(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::images) && state.bga_catalog.bga_selection.primary == 501);
-    check_layer_brush(request.search.empty() && state.pointer_capture.source_chip_reveal_id == 501);
+    check_layer_brush(request.search.empty() && state.pointer_capture.source_chip_reveal.id.value == 501);
     std::array<uint64_t, 80> ids{};
     for (std::size_t index = 0; index < ids.size(); ++index) ids[index] = index + 100;
     ids.back() = 501;
@@ -280,13 +279,13 @@ TEST_CASE("Draw chip opens hidden BGA and retains reveal until its exact off-pag
     view.bga_matching_ids.assign(std::begin(ids), std::end(ids));
     view.bga_total_matching = ids.size();
     (void)harness.frame();
-    check_layer_brush(state.pointer_capture.source_chip_reveal_id == 501);
+    check_layer_brush(state.pointer_capture.source_chip_reveal.id.value == 501);
     wormedit::ui::compose_bga_row_view_t row{.resource_id = wormedit::resource_id_t{501}, .slot = "0A", .name = "preview image"};
     view.bga_rows = {row};
     view.bga_rows.resize(1);
     view.bga_first_row = 79;
     (void)harness.frame();
-    check_layer_brush(state.pointer_capture.source_chip_reveal_id == 0 && !state.bga_catalog.bga_reveal_primary);
+    check_layer_brush(state.pointer_capture.source_chip_reveal.id.value == 0 && !state.bga_catalog.bga_reveal_primary);
     check_layer_brush(harness.drawn_text().find("preview") != std::string::npos);
 }
 
@@ -294,14 +293,14 @@ TEST_CASE("Tool chip owns a held click across source change without painting on 
           "[unit][event-harness][tool-chip]") {
     nuklear_event_harness_t harness{1280, 900};
     require_layer_brush(harness.ready());
-    initialize_chip(harness, 1, 179, "0A sample");
+    initialize_chip(harness, {wormedit::ui::draw_source_kind_t::sound, {179}}, "0A sample");
     (void)harness.frame();
     const auto source = harness.drawn_text_center("0A sample");
     require_layer_brush(source.has_value());
     const auto pressed = harness.frame(std::array{motion_event(source->first, source->second),
         button_event(true, source->first, source->second)});
     check_chip_inputs_empty({pressed});
-    harness.view().compose.draw_source_id.value = 180;
+    harness.view().compose.draw_source.id.value = 180;
     harness.view().compose.document_revision = 2;
     const auto held = harness.frame(std::array{motion_event(300, 400)});
     check_layer_brush(held.get().input.compose_inputs.size() == 0);
@@ -315,7 +314,7 @@ TEST_CASE("Layer chip opens hidden Layers for its off-page target and ignores an
           "[unit][event-harness][tool-chip][semantic-layer]") {
     nuklear_event_harness_t harness{1280, 900};
     require_layer_brush(harness.ready());
-    initialize_chip(harness, 0, 0, "no sound resource");
+    initialize_chip(harness, {}, "no sound resource");
     auto& view = harness.view().compose;
     view.note_paint_mode_active = false;
     view.semantic_layer_paint_mode_active = true;
@@ -337,7 +336,7 @@ TEST_CASE("Tool chip leaves outside canvas presses available and missing source 
           "[unit][event-harness][tool-chip]") {
     nuklear_event_harness_t harness{1280, 900};
     require_layer_brush(harness.ready());
-    initialize_chip(harness, 0, 0, "no sound resource");
+    initialize_chip(harness, {}, "no sound resource");
     const auto outside = click_at(harness, 300, 400);
     bool began{};
     for (const auto& frame : outside) {
@@ -345,8 +344,7 @@ TEST_CASE("Tool chip leaves outside canvas presses available and missing source 
             began |= frame.get().input.compose_inputs[index].kind == WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN;
     }
     check_layer_brush(began);
-    harness.view().compose.draw_source_kind = 1;
-    harness.view().compose.draw_source_id.value = 179;
+    harness.view().compose.draw_source = {wormedit::ui::draw_source_kind_t::sound, {179}};
     harness.view().compose.draw_source_label = "missing source";
     harness.view().compose.draw_source_missing = true;
     check_chip_inputs_empty(click_chip(harness, "missing source"));
@@ -358,7 +356,7 @@ TEST_CASE("A short Compose viewport never exposes an invisible tool-chip hit tar
           "[unit][event-harness][tool-chip]") {
     nuklear_event_harness_t harness{1280, 180};
     require_layer_brush(harness.ready());
-    initialize_chip(harness, 1, 179, "0A sample");
+    initialize_chip(harness, {wormedit::ui::draw_source_kind_t::sound, {179}}, "0A sample");
     (void)harness.frame();
     check_no_layer_brush(harness.drawn_text_center("0A sample").has_value());
     (void)click_at(harness, 250, 170);
@@ -371,7 +369,7 @@ TEST_CASE("BMSON armed source chip distinguishes stems and packed keysounds",
     const auto stem = GENERATE(false, true);
     nuklear_event_harness_t harness{1280, 900};
     require_layer_brush(harness.ready());
-    initialize_chip(harness, 1, 179, "voice.wav");
+    initialize_chip(harness, {wormedit::ui::draw_source_kind_t::sound, {179}}, "voice.wav");
     auto& view = harness.view().compose;
     view.bmson_tools_available = true;
     view.draw_source_is_stem = stem;

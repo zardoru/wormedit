@@ -580,7 +580,7 @@ struct lane_key_callback_fixture_t {
     editor_navigation_input_controller_t navigation;
     lane_key_callback_fixture_t() {
         placed_resource_notifications.clear();
-        compose.application.project.compose_gesture.note_paint_mode_active = true;
+        compose.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
         compose.project();
         compose.interaction->active_snap_denominator = 4;
     }

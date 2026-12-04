@@ -3,11 +3,7 @@
 namespace wormedit::sys::compose_action_detail {
 auto edit_cursor_measure_action_t::validate(compose_action_context_t& context) const
     -> std::optional<compose_action_outcome_t> {
-    if (const auto error = compose_measure_edit_rejection(
-            context.state,
-            context.environment.editor.commands.project.clipboard.paste_session.has_value()))
-        return compose_action_outcome_t::blocked(*error);
-    return std::nullopt;
+    return context.require_no_gesture(compose_measure_gesture_message);
 }
 
 auto edit_cursor_measure_action_t::perform(compose_action_context_t& context) const
@@ -28,7 +24,7 @@ auto edit_cursor_measure_action_t::perform(compose_action_context_t& context) co
 auto set_cursor_measure_meter_action_t::validate(compose_action_context_t& context) const
     -> std::optional<compose_action_outcome_t> {
     if (auto blocked = context.require_no_gesture(
-            "Finish or cancel the active Compose gesture before editing measures."))
+            compose_measure_gesture_message))
         return std::move(*blocked);
     return std::nullopt;
 }
@@ -53,7 +49,7 @@ auto set_cursor_measure_meter_action_t::perform(compose_action_context_t& contex
 auto set_measures_meter_action_t::validate(compose_action_context_t& context) const
     -> std::optional<compose_action_outcome_t> {
     if (auto blocked = context.require_no_gesture(
-            "Finish or cancel the active Compose gesture before editing measures."))
+            compose_measure_gesture_message))
         return std::move(*blocked);
     return std::nullopt;
 }
@@ -77,7 +73,7 @@ auto set_measures_meter_action_t::perform(compose_action_context_t& context) con
 
 auto set_measures_length_action_t::validate(compose_action_context_t& context) const
     -> std::optional<compose_action_outcome_t> {
-    return context.require_no_gesture("Finish or cancel the active Compose gesture before editing measures.");
+    return context.require_no_gesture(compose_measure_gesture_message);
 }
 
 auto set_measures_length_action_t::perform(compose_action_context_t& context) const -> compose_action_outcome_t {
@@ -91,7 +87,7 @@ auto set_measures_length_action_t::perform(compose_action_context_t& context) co
 auto move_compose_bar_line_action_t::validate(compose_action_context_t& context) const
     -> std::optional<compose_action_outcome_t> {
     if (auto blocked = context.require_no_gesture(
-            "Finish or cancel the active Compose gesture before editing measures."))
+            compose_measure_gesture_message))
         return std::move(*blocked);
     if (context.action.compose.measure.ids.size() != 1)
         return compose_action_outcome_t::blocked(

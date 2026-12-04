@@ -3,7 +3,7 @@ namespace wormedit::sys::compose_input_detail {
 auto resource_pointer_spec(const wormedit::ui::compose_input_action_t& input, compose_input_context_t& context)
     -> std::variant<resource_pointer_spec_t, std::string> {
     using namespace wormedit;
-    if (context.gesture_active)
+    if (context.environment.commands.project.has_active_gesture(&context.state))
         return "Finish or cancel the active Compose gesture before editing a resource.";
     if (!context.chart() ||
         !compose_view_for_state(context.environment.document.history, context.state) ||

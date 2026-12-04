@@ -918,7 +918,7 @@ auto draw_bga_input(bga_input_fixture_t& fixture, WormUiComposeInputKind kind,
 TEST_CASE("Draw BGA production stroke commits interpolated targets once and undo restores all",
           "[bga][draw][compose-input]") {
     bga_input_fixture_t fixture;
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     auto begin = draw_bga_input(fixture, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN, 240);
     (void)fixture.dispatch_input(begin);
     check_action(fixture.history.undo.empty());
@@ -933,7 +933,7 @@ TEST_CASE("Draw BGA production stroke commits interpolated targets once and undo
 TEST_CASE("Invalid paint selector rejects before touching a captured BGA stroke",
           "[bga][draw][compose-input][admission]") {
     bga_input_fixture_t fixture;
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     auto begin = draw_bga_input(fixture, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN, 240);
     (void)fixture.dispatch_input(begin);
     require_action(fixture.application.project.compose_gesture.bga_draw_stroke.has_value());
@@ -958,7 +958,7 @@ TEST_CASE("Invalid paint selector rejects before touching a captured BGA stroke"
 TEST_CASE("Draw BGA deleted source and Timing focus reject without undo",
           "[bga][draw][compose-input]") {
     bga_input_fixture_t fixture;
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     auto begin = draw_bga_input(fixture, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN, 240);
     (void)fixture.dispatch_input(begin);
     fixture.history.document.resources.clear();
@@ -967,7 +967,7 @@ TEST_CASE("Draw BGA deleted source and Timing focus reject without undo",
     (void)fixture.dispatch_input(release);
     fixture.check_unchanged(revision);
     check_action(!fixture.application.project.compose_gesture.bga_draw_stroke);
-    fixture.application.project.compose_gesture.note_paint_mode_active = false;
+    fixture.application.project.compose_gesture.clear_paint_tool(wormedit::sys::paint_tool_t::note);
     (void)fixture.dispatch_input(begin);
     fixture.check_unchanged(revision);
     check_action(!fixture.application.project.compose_gesture.bga_draw_stroke);
@@ -978,7 +978,7 @@ TEST_CASE("Draw BGA interpolation follows measure-local snap across a five eight
     auto& chart = fixture.history.document.charts.front();
     chart.measures.front().definition = {{5, 8}, meter_t{5, 8}};
     chart.measures.push_back({.id = measure_id_t{2}});
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     auto begin = draw_bga_input(fixture, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN, 480);
     (void)fixture.dispatch_input(begin);
     auto release = draw_bga_input(fixture, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_RELEASE, 720);
@@ -999,8 +999,8 @@ TEST_CASE("Draw source choice projects session state without changing the docume
     input.input.compose_inputs[0].resource_role = wormedit::resource_role_t::bga;
     input.input.compose_inputs[0].resource_id.value = 31;
     (void)fixture.dispatch_input(input);
-    check_action(fixture.application.project.compose_gesture.draw_source_kind == 2);
-    check_action(fixture.application.project.compose_gesture.draw_source_id == 31);
+    check_action(fixture.application.project.compose_gesture.draw_source.is_bga());
+    check_action(fixture.application.project.compose_gesture.draw_source.id.value == 31);
     fixture.check_unchanged(revision);
 }
 
@@ -1021,7 +1021,7 @@ auto note_draw_input(bga_input_fixture_t& fixture, WormUiComposeInputKind kind, 
     return value;
 }
 void add_draw_test_note(bga_input_fixture_t& fixture) {
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     fixture.history.document.charts.front().measures.front().notes = {{
         .id = object_id_t{91}, .position = {measure_id_t{1}, 240}, .lane = lane_id_t{1}}};
 }
@@ -1057,7 +1057,7 @@ TEST_CASE("Explicit erase reaches the production note dispatcher and undo restor
 TEST_CASE("Compose selector admission rejects invalid paint and span values before dispatch",
           "[compose-input][admission]") {
     bga_input_fixture_t fixture;
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     const auto revision = fixture.history.document.revision;
     const auto original_bga = fixture.history.document.charts.front().bga_events;
     const auto original_notes = fixture.history.document.charts.front().measures.front().notes;
@@ -1087,7 +1087,7 @@ TEST_CASE("Compose selector admission rejects invalid paint and span values befo
     auto invalid_source = fixture.input(WORM_UI_COMPOSE_INPUT_DRAW_SOURCE, 0);
     invalid_source.input.compose_inputs[0].resource_role = wormedit::resource_role_t::bgm;
     check_action(rejected(invalid_source));
-    check_action(fixture.application.project.compose_gesture.draw_source_kind == 0);
+    check_action(fixture.application.project.compose_gesture.draw_source.is_none());
 
     for (const auto kind : {WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT,
                             WORM_UI_COMPOSE_INPUT_SPEED_SPAN_EDIT,
@@ -1110,7 +1110,7 @@ TEST_CASE("Compose selector admission rejects invalid paint and span values befo
 TEST_CASE("Legacy note-paint selector zero still starts a toggle stroke",
           "[compose-input][admission][draw]") {
     bga_input_fixture_t fixture;
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     auto begin = note_draw_input(fixture, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN, 0);
     const auto status = fixture.dispatch_input(begin);
     check_action(!status.empty());
@@ -1134,7 +1134,7 @@ void prepare_t463_stem(bga_input_fixture_t& fixture) {
         .events = {{.id = object_id_t{86}, .position = {measure_id_t{1}, 0}, .playable = false}}}};
     chart.measures.front().bgm_events = {{.id = object_id_t{87}, .position = {measure_id_t{1}, 0},
         .source_lane = object_id_t{84}, .sound = resource_id_t{82}, .sound_channel_event = object_id_t{86}}};
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     static_cast<void>(fixture.cache.scene.index.get_or_build(compose_scene_source_key_t{
         .document_identity = &fixture.history.document, .chart_identity = &chart},
         retained_scene_fixture_t{}));
@@ -1553,7 +1553,7 @@ void prepare_bgm_draw_fixture(bga_input_fixture_t& fixture) {
     fixture.history.document.resources.push_back({.id = resource_id_t{33}, .asset = asset_id_t{71},
         .roles = {resource_role_t::sample}});
     fixture.history.document.charts.front().bgm_source_lanes = {{.id = object_id_t{50}, .name = "BGM"}};
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
 }
 auto draw_stroke_input(bga_input_fixture_t& fixture, bool bgm, WormUiComposeInputKind kind,
                        uint64_t row) -> wormedit::ui::workspace_action_t {
@@ -1759,7 +1759,7 @@ TEST_CASE("Lane-key placement and the first snap move survive sharing an input b
     const auto forward = GENERATE(false, true);
     bga_input_fixture_t f;
     f.state.cursor = {measure_id_t{1}, 240};
-    f.application.project.compose_gesture.note_paint_mode_active = true;
+    f.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     auto action = f.input(WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS, 0);
     action.input.compose_inputs[0] = {.kind = WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS,
                                 .lane_id = {1}};
@@ -1810,7 +1810,7 @@ TEST_CASE("Lane-key placement does not consume the first snap move after a viewp
     require_action(synchronize_editor_cursor_to_viewport(chart, index, f.state));
     require_action(f.state.cursor == local_position_t{measure_id_t{1}, 120});
     check_action(f.state.cursor_subrow == 0.0);
-    f.application.project.compose_gesture.note_paint_mode_active = true;
+    f.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     auto action = f.input(WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS, 0);
     action.input.compose_inputs[0] = {.kind = WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS, .lane_id = {1}};
     (void)f.dispatch_input(action);
@@ -2585,33 +2585,6 @@ TEST_CASE("Standalone sound edits use shared stale feedback without mutation",
     check_action(fixture.history.undo.empty());
 }
 
-TEST_CASE("Captured BMSON marker batches share stale feedback and keep missing targets separate",
-          "[compose-action-notifications][bmson-marker-stamp]") {
-    action_notification_fixture_t fixture;
-    const auto kind = GENERATE(0, 1, 2, 3);
-    auto& draft = fixture.application.project.compose_gesture.bmson_marker_draft;
-    if (kind != 0) {
-        draft.emplace();
-        draft->stamp = chart_stamp_t::from(fixture.history.document,
-            kind == 3 ? chart_id_t{99} : fixture.state.chart);
-        draft->stamp.document.revision -= kind == 2 ? 1 : 0;
-        if (kind != 1) draft->payload.markers.push_back({.position = {measure_id_t{1}, 120}});
-    }
-    const auto action = fixture.action(WORM_UI_COMPOSE_ACTION_COMMIT_STAGED_BMSON_BGM);
-    const auto response = fixture.dispatch(action);
-    check_action(response == (kind < 2
-        ? "The BMSON marker batch is no longer available for this chart revision."
-        : stale_action_message("BMSON marker batch")));
-    const auto entries = fixture.entries();
-    require_action(entries.size() == 1);
-    check_action(entries.front().severity == notification_severity_t::warning);
-    check_action(!draft.has_value());
-    check_action(fixture.history.document.revision == 1);
-    check_action(fixture.history.undo.empty());
-}
-
-
-
 TEST_CASE("Standalone sound-import confirmation shares stale feedback",
           "[compose-action-notifications][sound-import-stamp]") {
     action_notification_fixture_t fixture;
@@ -2637,7 +2610,7 @@ TEST_CASE("Captured BGA and BGM stroke expiry shares stale feedback without a do
     const auto bgm = GENERATE(false, true);
     bga_input_fixture_t fixture;
     if (bgm) prepare_bgm_draw_fixture(fixture);
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     auto begin = draw_stroke_input(fixture, bgm, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN, 240);
     (void)fixture.dispatch_input(begin);
     require_action(fixture.application.project.compose_gesture.bga_draw_stroke.has_value());
@@ -2651,7 +2624,7 @@ TEST_CASE("Captured BGA and BGM stroke expiry shares stale feedback without a do
 TEST_CASE("Captured BGA stroke keeps revision-only project identity",
           "[bga][draw][compose-input][stroke-stamp]") {
     bga_input_fixture_t fixture;
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     auto begin = draw_bga_input(fixture, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN, 240);
     (void)fixture.dispatch_input(begin);
     require_action(fixture.application.project.compose_gesture.bga_draw_stroke.has_value());

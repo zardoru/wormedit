@@ -150,7 +150,7 @@ TEST_CASE("Mouse stem entry receives the same decoded source geometry as lane ke
     auto song = t463_shared_asset_song();
     song.audio_assets.front().stream = {};
     compose_test_fixture_t fixture{std::move(song)};
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     fixture.project();
     seed_stem_geometry_fixture(fixture.cache.stems.stem_index, chart_stamp_t::from(fixture.history.document, fixture.history.document.charts.front().id),
         {{.asset = asset_id_t{200}, .source_sample_rate = 48000,

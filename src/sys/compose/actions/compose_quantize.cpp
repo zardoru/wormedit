@@ -43,7 +43,7 @@ auto compose_quantize_editor_for(document_history_t& history, editor_interaction
 auto can_apply_compose_quantize(const application_command_state_t& application,
                                 const editor_interaction_state_t& state) -> bool {
     return !application.project.compose_view.compose_timing_focus &&
-           !application.project.clipboard.paste_session && !state.is_pending();
+           !application.project.has_active_gesture(&state);
 }
 
 auto toggle_compose_quantize_preview(document_history_t& history,

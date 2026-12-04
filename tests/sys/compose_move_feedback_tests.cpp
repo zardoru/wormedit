@@ -57,8 +57,7 @@ auto dispatch_chip_input(compose_test_fixture_t& fixture, wormedit::ui::compose_
 TEST_CASE("Tool chip projects the actual off-page filtered sound with a retained source cache",
           "[sys][compose][source-chip][frame-arena]") {
     compose_test_fixture_t fixture(chip_source_song());
-    fixture.application.project.compose_gesture.draw_source_kind = 1;
-    fixture.application.project.compose_gesture.draw_source_id = 179;
+    fixture.application.project.compose_gesture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {179}};
     wormedit::ui::keysound_dock_request_t request{};
     request.include_ungrouped = true;
     request.primary_resource_id = wormedit::resource_id_t{100};
@@ -83,8 +82,7 @@ TEST_CASE("Tool chip projects the actual off-page filtered sound with a retained
 TEST_CASE("Tool chip names are bounded UTF-8 and survive a moved frame and source rename",
           "[sys][compose][source-chip][frame-arena]") {
     compose_test_fixture_t fixture(chip_source_song());
-    fixture.application.project.compose_gesture.draw_source_kind = 1;
-    fixture.application.project.compose_gesture.draw_source_id = 179;
+    fixture.application.project.compose_gesture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {179}};
     t475_project(fixture);
     auto retained = std::move(fixture.flattened);
     auto proposed = fixture.history.document;
@@ -102,15 +100,14 @@ TEST_CASE("Tool chip names are bounded UTF-8 and survive a moved frame and sourc
 TEST_CASE("Deleted Draw source remains picked and warns until an explicit repick",
           "[sys][compose][source-chip][missing]") {
     compose_test_fixture_t fixture(chip_source_song());
-    fixture.application.project.compose_gesture.note_paint_mode_active = true;
-    fixture.application.project.compose_gesture.draw_source_kind = 1;
-    fixture.application.project.compose_gesture.draw_source_id = 179;
+    fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
+    fixture.application.project.compose_gesture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {179}};
     t475_project(fixture);
     auto proposed = fixture.history.document;
     proposed.resources.pop_back();
     t475_require(commit_document_command(fixture.history, std::move(proposed), "Delete chip source"));
     t475_project(fixture);
-    t475_check(fixture.application.project.compose_gesture.draw_source_kind == 1 && fixture.application.project.compose_gesture.draw_source_id == 179);
+    t475_check(fixture.application.project.compose_gesture.draw_source.is_sound() && fixture.application.project.compose_gesture.draw_source.id.value == 179);
     t475_check(fixture.flattened.view.compose.draw_source_missing);
     t475_check(std::string_view(fixture.flattened.view.compose.draw_source_label) == "missing source");
     const auto revision = fixture.history.document.revision;
@@ -140,8 +137,7 @@ TEST_CASE("Unassigned Draw source describes resource assignment rather than hits
 TEST_CASE("Tool chip BGA uses resource identity and Layer reveals the off-page target ordinal",
           "[sys][compose][source-chip][bga][semantic-layer]") {
     compose_test_fixture_t fixture(bga_virtual_preview_song());
-    fixture.application.project.compose_gesture.draw_source_kind = 2;
-    fixture.application.project.compose_gesture.draw_source_id = 501;
+    fixture.application.project.compose_gesture.draw_source = {wormedit::ui::draw_source_kind_t::bga, {501}};
     for (std::uint64_t index = 0; index < 100; ++index)
         fixture.history.document.charts.front().semantic_layers.push_back({
             .id = layer_id_t{index + 1}, .name = "Drums " + std::to_string(index)});
@@ -149,7 +145,7 @@ TEST_CASE("Tool chip BGA uses resource identity and Layer reveals the off-page t
     t475_project(fixture);
     const auto& view = fixture.flattened.view.compose;
     t475_check(std::string_view(view.draw_source_label) == "501 preview image");
-    t475_check(!view.draw_source_missing && view.draw_source_id.value != fixture.history.document.resources.front().asset.value);
+    t475_check(!view.draw_source_missing && view.draw_source.id.value != fixture.history.document.resources.front().asset.value);
     t475_check(view.semantic_layer_target_row == 99);
     t475_check(std::string_view(view.semantic_layer_target.name) == "Drums 99");
 }

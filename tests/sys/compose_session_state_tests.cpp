@@ -55,7 +55,7 @@ TEST_CASE("BMSON lane_mode projects current channel ownership in Compose and Sou
 TEST_CASE("Select lane keys cannot start notes at authored or virtual cursor rows",
           "[sys][compose-input][lane-keys][select-tool]") {
     lane_key_callback_fixture_t f;
-    f.compose.application.project.compose_gesture.note_paint_mode_active = false;
+    f.compose.application.project.compose_gesture.clear_paint_tool(wormedit::sys::paint_tool_t::note);
     SECTION("authored cursor") {}
     SECTION("virtual cursor") {
         for (int step = 0; step < 8; ++step)
@@ -381,7 +381,7 @@ TEST_CASE("Lane-key dispatcher uses revision-bound decoded geometry for linked B
         expect_compose_test(result.applied);
         expect_compose_test(f.history.document.resources.front().sound_kind == sound_kind_t::stem);
     }
-    f.application.project.compose_gesture.note_paint_mode_active = true;
+    f.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     f.project();
     f.interaction->cursor = {measure_id_t{1}, 480};
     seed_stem_geometry_fixture(f.cache.stems.stem_index, chart_stamp_t::from(f.history.document, f.history.document.charts.front().id),

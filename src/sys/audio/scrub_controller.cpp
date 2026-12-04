@@ -9,12 +9,12 @@ void scrub_controller_t::cancel() {
         tracker_.cancel();
         scrub_.end();
     }
-    preview_.set_muted(false);
 }
 
 void scrub_controller_t::update(const scrub_frame_input_t& input) {
     if (!input.enabled || !scrub_.available() || input.segments.empty()) {
         cancel();
+        preview_.set_muted(input.playhead_held && input.playing);
         scrub_.service();
         return;
     }
@@ -30,14 +30,14 @@ void scrub_controller_t::update(const scrub_frame_input_t& input) {
     });
     if (out.began && !scrub_.begin(*input.timeline_frame)) {
         tracker_.cancel();
-        preview_.set_muted(false);
+        preview_.set_muted(input.playhead_held && input.playing);
         return;
     }
     if (out.is_active()) scrub_.set_motion(out.speed, out.phase == scrub_phase_t::held);
     if (out.ended) scrub_.end();
     // The song stays silent from the first scrub until playback resumes; a stopped chart
     // preview has nothing to mute.
-    preview_.set_muted(holds_playback() && input.playing);
+    preview_.set_muted((holds_playback() || input.playhead_held) && input.playing);
     scrub_.service();
 }
 

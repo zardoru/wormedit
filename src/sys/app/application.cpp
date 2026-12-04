@@ -3907,13 +3907,16 @@ struct application_t::implementation_t {
             .enabled = enabled && ready,
             .scrolled = scrolled && !tab_held,
             .playing = playing,
+            .playhead_held = commands.project.transport.last_playhead_scroll.has_value(),
             .timeline_frame = ready ? scrub_timeline_frame(*chart) : std::nullopt,
             .fingers = fingers.is_reported() ? std::optional{fingers.count()} : std::nullopt,
             .segments = audio_runtime.scrub_segments,
         });
     }
 
-    // After scrub audio has decided whether it still holds playback for this frame.
+    // After scrub audio has decided whether it still holds playback for this frame. The song
+    // stays muted while the hold lasts, so a release seek lands before anything is heard; the
+    // next frame's scrub update unmutes it.
     void hold_scrolled_playhead() {
         const auto* chart = session.workspace.active_tab == wormedit::workspace_tab_t::compose
             ? selected_chart(session.history, session.workspace) : nullptr;
@@ -4115,8 +4118,11 @@ struct application_t::implementation_t {
         };
     }
 
+    // Every seek ends a repeat sequence and a held scroll; callers that keep a record write it
+    // after their seek returns.
     void configure_transport_seek_commands() {
         commands.services.transport_seek = [this](std::uint64_t frame) -> compose_action_outcome_t {
+            commands.invalidate_playing_seek_records();
             return on_transport_seek(frame);
         };
         commands.services.transport_audio_milliseconds = [this]() {
@@ -4124,6 +4130,7 @@ struct application_t::implementation_t {
         };
         commands.services.transport_seek_audio_milliseconds =
             [this](std::int64_t milliseconds) -> compose_action_outcome_t {
+            commands.invalidate_playing_seek_records();
             return on_transport_seek_audio_milliseconds(milliseconds);
         };
     }

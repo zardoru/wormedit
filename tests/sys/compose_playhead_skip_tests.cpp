@@ -294,6 +294,7 @@ struct held_scroll_fixture_t {
         std::chrono::steady_clock::time_point{} + std::chrono::seconds{5};
     std::vector<std::uint64_t> seeks;
     bool playing = true;
+    bool seek_accepted = true;
     editor_interaction_state_t state;
 
     held_scroll_fixture_t() {
@@ -301,8 +302,10 @@ struct held_scroll_fixture_t {
         application.services.transport_preview_playing = [this] { return playing; };
         application.services.transport_seek = [this](std::uint64_t frame) {
             seeks.push_back(frame);
-            return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
-                                                  notification_source_t::input);
+            return compose_action_outcome_t::from(
+                seek_accepted ? std::string{} : std::string{"Seek failed."},
+                seek_accepted ? notification_severity_t::hint : notification_severity_t::warning,
+                notification_source_t::audio, false, seek_accepted);
         };
         state.chart = chart.id;
         // One pixel per row.
@@ -414,4 +417,29 @@ TEST_CASE("stopping playback or leaving the chart drops a held scroll without se
     CHECK_FALSE(hold_scrolled_playhead(fixture.history, fixture.application, nullptr, true));
     CHECK_FALSE(fixture.application.project.transport.last_playhead_scroll);
     CHECK(fixture.seeks.empty());
+}
+
+TEST_CASE("a rejected release seek reports the failure and leaves the clock in charge",
+          "[sys][playhead-skip][scroll-hold]") {
+    held_scroll_fixture_t fixture;
+    fixture.clock_reads(96.0);
+    fixture.scroll(32.0);
+    fixture.now += std::chrono::milliseconds{400};
+    fixture.clock_reads(500.0);
+    fixture.seek_accepted = false;
+    const auto resumed = fixture.hold();
+    CHECK((resumed && !resumed->accepted));
+    CHECK(fixture.playhead() == 500.0);
+    CHECK_FALSE(fixture.application.project.transport.last_playhead_scroll);
+}
+
+TEST_CASE("a rejected scroll seek starts no hold", "[sys][playhead-skip][scroll-hold]") {
+    held_scroll_fixture_t fixture;
+    fixture.clock_reads(96.0);
+    fixture.seek_accepted = false;
+    CHECK_FALSE(scroll_playing_playhead(fixture.history, fixture.application,
+                                        fixture.history.document.charts.front(), fixture.state,
+                                        32.0).accepted);
+    CHECK(fixture.playhead() == 96.0);
+    CHECK_FALSE(fixture.application.project.transport.last_playhead_scroll);
 }

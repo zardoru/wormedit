@@ -12,6 +12,9 @@ struct compose_navigation_target_t {
     std::optional<std::int64_t> audio_milliseconds;
     bool minimap{};
     bool primary{};
+    // Navigation goes on when the transport rejects a seek, so the outcome reads accepted. A
+    // caller that records where the playhead went keeps the transport's own verdict instead.
+    bool keep_seek_rejection{};
 };
 
 enum class compose_navigation_transport_t { keep, seek, stop };
@@ -22,7 +25,8 @@ enum class compose_navigation_transport_t { keep, seek, stop };
 [[nodiscard]] auto apply_compose_navigation_transport(
     application_command_state_t& application, compose_navigation_transport_t policy,
     std::optional<std::uint64_t> frame,
-    std::optional<std::int64_t> audio_milliseconds = std::nullopt) -> compose_action_outcome_t;
+    std::optional<std::int64_t> audio_milliseconds = std::nullopt,
+    bool keep_seek_rejection = false) -> compose_action_outcome_t;
 
 [[nodiscard]] auto move_compose_navigation_cursor(document_history_t& history,
     editor_interaction_state_t& state, const compose_navigation_target_t& target,

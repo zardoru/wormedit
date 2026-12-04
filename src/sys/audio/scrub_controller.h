@@ -21,6 +21,9 @@ struct scrub_frame_input_t {
     bool scrolled{};
     // The chart preview was playing.
     bool playing{};
+    // A scroll holds the playhead (hold_scrolled_playhead): the song stays silent until the hold
+    // has sought back to the held row, with or without scrub audio.
+    bool playhead_held{};
     // Where the scroll has dragged the view or playhead, as a playback timeline frame.
     std::optional<std::uint64_t> timeline_frame;
     // Fingers resting on the pad; empty when the platform does not report them.
@@ -31,7 +34,7 @@ struct scrub_frame_input_t {
 
 // Drives the scrub output from the per-frame scroll position: the tracker turns that into needle
 // speed, the output plays it, and while the chart preview is playing the song is muted until a
-// short moment after the gesture ends.
+// short moment after the gesture ends, and while a scroll holds the playhead.
 class scrub_controller_t {
   public:
     scrub_controller_t(sdl_scrub_output_t& scrub, sdl_preview_output_t& preview)

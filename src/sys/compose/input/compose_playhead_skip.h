@@ -56,7 +56,8 @@ inline constexpr auto playhead_hold_idle_window = std::chrono::milliseconds{100}
 // after the audio clock is read. While the gesture lasts (`scrub_holding`, or a scroll within
 // playhead_hold_idle_window) the playhead is the scrolled row, not the muted audio clock that
 // runs on between seeks. When it ends, one seek resumes playback from the held row and the hold
-// clears; the outcome of that seek is returned. Leaving the chart or stopping drops the hold.
+// clears; the outcome of that seek is returned, keeping a transport rejection. Leaving the chart,
+// stopping, or any other seek drops the hold.
 [[nodiscard]] auto hold_scrolled_playhead(const document_history_t& history,
     application_command_state_t& application, const chart_document_t* chart, bool scrub_holding)
     -> std::optional<compose_action_outcome_t>;

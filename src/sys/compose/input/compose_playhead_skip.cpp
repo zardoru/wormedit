@@ -237,7 +237,8 @@ auto seek_playing_row(const document_history_t& history, application_command_sta
     if (const auto* error = std::get_if<std::string>(&frame))
         return compose_action_outcome_t::blocked(*error, notification_source_t::input);
     auto outcome = seek_compose_navigation_position(history, chart, application,
-        {.position = *position, .preview_frame = std::get<std::uint64_t>(frame)}, &measures);
+        {.position = *position, .preview_frame = std::get<std::uint64_t>(frame),
+         .keep_seek_rejection = true}, &measures);
     if (outcome.accepted)
         application.project.transport.preview_playhead_absolute_row = static_cast<double>(target);
     return outcome;

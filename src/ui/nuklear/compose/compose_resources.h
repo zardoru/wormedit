@@ -14,6 +14,14 @@ void worm_ui_nuklear_render_compose_resources(struct nk_context* context,
                                               wormedit::ui::compose_ui_window_t* action,
                                               worm_ui_nuklear_compose_state_t* state);
 
+// Stack bundle the compose resource and sound panels render from, built once per dispatch.
+struct ComposePanelContext {
+    nk_context* context;
+    const wormedit::ui::compose_view_t* view;
+    wormedit::ui::compose_ui_window_t* action;
+    worm_ui_nuklear_compose_state_t* state;
+};
+
 // Modal surfaces render after the workspace, never inside the inspector window.
 void worm_ui_nuklear_open_export_dialog(const wormedit::ui::compose_view_t& view,
     worm_ui_nuklear_compose_state_t& state);

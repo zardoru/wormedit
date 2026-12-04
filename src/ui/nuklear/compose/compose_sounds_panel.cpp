@@ -46,15 +46,8 @@ constexpr float row_height = 22.0f;
 constexpr float layer_row_height = 22.0f;
 constexpr float chip_size = 8.0f;
 
-struct SoundsPanel {
-    nk_context* context;
-    const wormedit::ui::compose_view_t* view;
-    wormedit::ui::compose_ui_window_t* action;
-    worm_ui_nuklear_compose_state_t* state;
-};
-
-void prepare_pending_group_review(const SoundsPanel& panel);
-void render_sound_group_context_menu(const SoundsPanel& panel);
+void prepare_pending_group_review(const ComposePanelContext& panel);
+void render_sound_group_context_menu(const ComposePanelContext& panel);
 
 auto bms_slot_label(std::uint16_t number) -> std::string {
     constexpr std::string_view digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -67,23 +60,23 @@ auto bms_slot_label(std::uint16_t number) -> std::string {
 
 // ---- Actions ----
 
-auto raise(const SoundsPanel& panel, WormUiComposeActionKind kind) -> bool {
+auto raise(const ComposePanelContext& panel, WormUiComposeActionKind kind) -> bool {
     return wormedit::ui::raise_compose_action(*panel.action, *panel.view, kind);
 }
 
-void stage_selection(const SoundsPanel& panel) {
+void stage_selection(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     panel.action->compose.resource.set_sound_resources(state.keysound_catalog.keysound_selection.selected);
 }
 
-void raise_on_selection(const SoundsPanel& panel, WormUiComposeActionKind kind,
+void raise_on_selection(const ComposePanelContext& panel, WormUiComposeActionKind kind,
                         std::uint64_t layer_id = 0) {
     if (!raise(panel, kind)) return;
     stage_selection(panel);
     panel.action->compose.layer.id.value = layer_id;
 }
 
-void raise_sound_slot_assignment(const SoundsPanel& panel, std::uint16_t slot,
+void raise_sound_slot_assignment(const ComposePanelContext& panel, std::uint16_t slot,
                                  std::string_view path, bool confirmed) {
     if (!raise(panel, WORM_UI_COMPOSE_ACTION_ASSIGN_SOUND_SLOT)) return;
     panel.action->compose.resource.sound_slot = slot;
@@ -91,7 +84,7 @@ void raise_sound_slot_assignment(const SoundsPanel& panel, std::uint16_t slot,
     panel.action->compose.resource.import_paths = {std::string{path}};
 }
 
-void process_slot_file(const SoundsPanel& panel, std::uint64_t project, std::uint64_t chart,
+void process_slot_file(const ComposePanelContext& panel, std::uint64_t project, std::uint64_t chart,
                        std::uint64_t revision, std::uint16_t slot,
                        std::uint64_t occupied_resource, std::string_view path) {
     auto& state = *panel.state;
@@ -115,7 +108,7 @@ void process_slot_file(const SoundsPanel& panel, std::uint64_t project, std::uin
     raise_sound_slot_assignment(panel, slot, path, false);
 }
 
-void process_pending_slot_file(const SoundsPanel& panel) {
+void process_pending_slot_file(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     if (!state.keysound_slots.keysound_pending_file || panel.action->compose.kind != WORM_UI_COMPOSE_ACTION_NONE)
         return;
@@ -167,7 +160,7 @@ void prune_filter_ids(std::vector<std::uint64_t>& ids,
     });
 }
 
-void sync_filter_state(const SoundsPanel& panel) {
+void sync_filter_state(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     const auto& view = *panel.view;
     if (state.keysound_filters.keysound_filter_project_id != view.project_id.value) {
@@ -206,7 +199,7 @@ void sync_filter_state(const SoundsPanel& panel) {
     prepare_pending_group_review(panel);
 }
 
-void sync_with_document(const SoundsPanel& panel) {
+void sync_with_document(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     const auto& view = *panel.view;
     if (state.keysound_catalog.keysound_project_id != view.project_id.value || state.keysound_catalog.keysound_chart_id != view.chart_id.value) {
@@ -253,7 +246,7 @@ void reset_sound_slots(worm_ui_nuklear_compose_state_t& state, std::uint64_t pro
     state.keysound_catalog.keysound_slots_revision = revision;
 }
 
-void sync_sound_slots(const SoundsPanel& panel) {
+void sync_sound_slots(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     const auto& view = *panel.view;
     if (state.keysound_catalog.keysound_slots_project != view.project_id.value ||
@@ -275,7 +268,7 @@ void sync_sound_slots(const SoundsPanel& panel) {
         reset_sound_slots(state, view.project_id.value, view.chart_id.value, view.document_revision);
 }
 
-void collect_shown_and_masks(const SoundsPanel& panel) {
+void collect_shown_and_masks(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     const auto& view = *panel.view;
     state.keysound_catalog.keysound_shown.clear();
@@ -327,7 +320,7 @@ auto parse_slot_number(std::string_view identifier) -> std::uint16_t {
     return number > wormedit::bms_max_slot ? 0 : static_cast<std::uint16_t>(number);
 }
 
-void refresh_selected_slot_resource(const SoundsPanel& panel) {
+void refresh_selected_slot_resource(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     const auto& view = *panel.view;
     for (std::size_t index = 0; index < view.sound_slots.size(); ++index) {
@@ -339,7 +332,7 @@ void refresh_selected_slot_resource(const SoundsPanel& panel) {
     }
 }
 
-void sync_selected_slot_to_armed_resource(const SoundsPanel& panel) {
+void sync_selected_slot_to_armed_resource(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     if (!state.keysound_filters.keysound_slots_mode || !state.keysound_catalog.keysound_reveal_primary) return;
     const auto* row = find_row(*panel.view, state.keysound_catalog.keysound_selection.primary);
@@ -366,7 +359,7 @@ auto sound_mode_button(nk_context* context, const char* label, bool active) -> b
     return clicked;
 }
 
-void render_mode_row(const SoundsPanel& panel) {
+void render_mode_row(const ComposePanelContext& panel) {
     if (!panel.view->keysound_ids_available) return;
     auto& state = *panel.state;
     auto* context = panel.context;
@@ -401,7 +394,7 @@ void render_mode_row(const SoundsPanel& panel) {
     }
 }
 
-void render_add_sounds_button(const SoundsPanel& panel) {
+void render_add_sounds_button(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     const auto label = state.keysound_filters.keysound_slots_mode && state.keysound_catalog.keysound_selected_slot_explicit
         ? "Choose files for consecutive BMS WAV slots"
@@ -415,7 +408,7 @@ void render_add_sounds_button(const SoundsPanel& panel) {
     panel.action->sound_import.pick_requested = true;
 }
 
-void render_section_add_buttons(const SoundsPanel& panel) {
+void render_section_add_buttons(const ComposePanelContext& panel) {
     if (!panel.view->bmson_tools_available || panel.state->keysound_filters.keysound_slots_mode) return;
     nk_layout_row_template_begin(panel.context, 24);
     nk_layout_row_template_push_dynamic(panel.context);
@@ -437,7 +430,7 @@ void render_section_add_buttons(const SoundsPanel& panel) {
     }
 }
 
-void render_id_sort_controls(const SoundsPanel& panel) {
+void render_id_sort_controls(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     auto* context = panel.context;
     if (!panel.view->keysound_ids_available || state.keysound_filters.keysound_slots_mode) return;
@@ -459,7 +452,7 @@ auto toolbar_button(nk_context* context, bool enabled, const Button& button) -> 
     return clicked && enabled;
 }
 
-void render_toolbar(const SoundsPanel& panel) {
+void render_toolbar(const ComposePanelContext& panel) {
     auto* context = panel.context;
     auto& state = *panel.state;
     const auto has_primary = state.keysound_catalog.keysound_selection.primary != 0;
@@ -508,7 +501,7 @@ void render_toolbar(const SoundsPanel& panel) {
     if (pushed) (void)nk_style_pop_vec2(context);
 }
 
-auto group_candidates(const SoundsPanel& panel, bool ungrouped_only)
+auto group_candidates(const ComposePanelContext& panel, bool ungrouped_only)
     -> std::vector<worm_ui_keysound_group_candidate_t> {
     std::vector<worm_ui_keysound_group_candidate_t> candidates;
     for (const auto id : panel.state->keysound_catalog.keysound_selection.selected) {
@@ -519,7 +512,7 @@ auto group_candidates(const SoundsPanel& panel, bool ungrouped_only)
     return candidates;
 }
 
-void open_manual_group_review(const SoundsPanel& panel) {
+void open_manual_group_review(const ComposePanelContext& panel) {
     auto& review = panel.state->keysound_catalog.keysound_group_review;
     wormedit::ui::chrome::popup_arm_release(panel.state->keysound_catalog.keysound_group_menu.release_pending);
     review = {};
@@ -533,7 +526,7 @@ void open_manual_group_review(const SoundsPanel& panel) {
                   "New group");
 }
 
-void open_suggested_group_review(const SoundsPanel& panel) {
+void open_suggested_group_review(const ComposePanelContext& panel) {
     auto& review = panel.state->keysound_catalog.keysound_group_review;
     wormedit::ui::chrome::popup_arm_release(panel.state->keysound_catalog.keysound_group_menu.release_pending);
     review = {};
@@ -544,7 +537,7 @@ void open_suggested_group_review(const SoundsPanel& panel) {
     review.keep_ids_together = true;
 }
 
-void prepare_pending_group_review(const SoundsPanel& panel) {
+void prepare_pending_group_review(const ComposePanelContext& panel) {
     auto& review = panel.state->keysound_catalog.keysound_group_review;
     if (!review.open_pending || review.preparation_complete) return;
     const auto candidates = group_candidates(panel, !review.manual);
@@ -567,7 +560,7 @@ void prepare_pending_group_review(const SoundsPanel& panel) {
     review.preparation_complete = true;
 }
 
-void render_group_actions(const SoundsPanel& panel) {
+void render_group_actions(const ComposePanelContext& panel) {
     auto* context = panel.context;
     auto& state = *panel.state;
     const auto has_selection = !state.keysound_catalog.keysound_selection.selected.empty();
@@ -594,7 +587,7 @@ void render_group_actions(const SoundsPanel& panel) {
     if (plain_button(has_ungrouped, "Suggest groups...")) open_suggested_group_review(panel);
 }
 
-void raise_sound_renumber(const SoundsPanel& panel, bool all) {
+void raise_sound_renumber(const ComposePanelContext& panel, bool all) {
     if (!raise(panel, WORM_UI_COMPOSE_ACTION_RENUMBER_BMS_IDS)) return;
     auto& state = *panel.state;
     if (!all) panel.action->compose.resource.set_sound_resources(state.keysound_slots.keysound_renumber_resources);
@@ -605,19 +598,19 @@ void raise_sound_renumber(const SoundsPanel& panel, bool all) {
         wormedit::ui::nuklear::catalog_confirmation(state, false));
 }
 
-void render_sound_renumber_confirmation(const SoundsPanel& panel) {
+void render_sound_renumber_confirmation(const ComposePanelContext& panel) {
     const auto choice = wormedit::ui::nuklear::render_catalog_confirmation(panel.context, *panel.view,
         wormedit::ui::nuklear::catalog_confirmation(*panel.state, false), false);
     if (choice) raise_sound_renumber(panel, *choice);
 }
 
-void close_sound_slot_confirmation(const SoundsPanel& panel) {
+void close_sound_slot_confirmation(const ComposePanelContext& panel) {
     panel.state->keysound_slots.keysound_slot_confirmation_open = false;
     panel.state->keysound_slots.keysound_slot_confirmation_path.clear();
     panel.state->keysound_slots.keysound_slot_release_pending = true;
 }
 
-void render_sound_slot_confirmation(const SoundsPanel& panel) {
+void render_sound_slot_confirmation(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     if (!state.keysound_slots.keysound_slot_confirmation_open) return;
     auto* context = panel.context;
@@ -659,7 +652,7 @@ void render_sound_slot_confirmation(const SoundsPanel& panel) {
     wormedit::ui::chrome::surface_popup_end(context, surface);
 }
 
-void render_sound_slot_row(const SoundsPanel& panel, std::size_t index) {
+void render_sound_slot_row(const ComposePanelContext& panel, std::size_t index) {
     auto* context = panel.context;
     const auto& view = *panel.view;
     auto& state = *panel.state;
@@ -711,7 +704,7 @@ void render_sound_slot_row(const SoundsPanel& panel, std::size_t index) {
     }
 }
 
-void render_sound_slot_list(const SoundsPanel& panel, float height) {
+void render_sound_slot_list(const ComposePanelContext& panel, float height) {
     auto* context = panel.context;
     auto& state = *panel.state;
     const auto& view = *panel.view;
@@ -742,7 +735,7 @@ void render_sound_slot_list(const SoundsPanel& panel, float height) {
     wormedit::ui::chrome::scroll_list_view_end(&list);
 }
 
-void render_sound_slot_search(const SoundsPanel& panel) {
+void render_sound_slot_search(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     const auto before = state.keysound_catalog.keysound_slots_search;
     nk_layout_row_dynamic(panel.context, wormedit::ui::metrics::control_compact, 1);
@@ -755,7 +748,7 @@ void render_sound_slot_search(const SoundsPanel& panel) {
     }
 }
 
-void render_search(const SoundsPanel& panel) {
+void render_search(const ComposePanelContext& panel) {
     auto* context = panel.context;
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
     (void)wormedit::ui::chrome::worm_ui_nuklear_text_field(
@@ -768,7 +761,7 @@ void render_search(const SoundsPanel& panel) {
     }
 }
 
-void reset_automatic_window(const SoundsPanel& panel) {
+void reset_automatic_window(const ComposePanelContext& panel) {
     panel.state->keysound_filters.keysound_auto_first_row = 0;
     nk_group_set_scroll(panel.context, "Compose sound list", 0, 0);
 }
@@ -778,7 +771,7 @@ auto filter_popup_dismiss_requested(nk_context* context, bool was_open) -> bool 
         context, nk_window_get_bounds(context), was_open);
 }
 
-void start_group_filter_from_all(const SoundsPanel& panel) {
+void start_group_filter_from_all(const ComposePanelContext& panel) {
     auto& filters = panel.state->keysound_filters.keysound_filters;
     filters.group_ids.clear();
     for (std::size_t index = 0; index < panel.view->compose_sound_groups.size(); ++index)
@@ -787,7 +780,7 @@ void start_group_filter_from_all(const SoundsPanel& panel) {
     filters.group_filter_active = true;
 }
 
-auto close_filter_popup_if_requested(const SoundsPanel& panel, bool group_popup,
+auto close_filter_popup_if_requested(const ComposePanelContext& panel, bool group_popup,
                                      bool was_open) -> bool {
     auto& state = *panel.state;
     auto* context = panel.context;
@@ -801,7 +794,7 @@ auto close_filter_popup_if_requested(const SoundsPanel& panel, bool group_popup,
 }
 
 // Narrows the filter to one group (0 = the ungrouped sounds).
-void filter_only_group(const SoundsPanel& panel, std::uint64_t group_id) {
+void filter_only_group(const ComposePanelContext& panel, std::uint64_t group_id) {
     auto& filters = panel.state->keysound_filters.keysound_filters;
     filters.group_filter_active = true;
     filters.group_ids.clear();
@@ -812,7 +805,7 @@ void filter_only_group(const SoundsPanel& panel, std::uint64_t group_id) {
 }
 
 // One checkbox row with an "Only" button beside it; returns the new checkbox value.
-auto group_filter_row(const SoundsPanel& panel, const char* name, bool selected, std::uint64_t group_id) -> bool {
+auto group_filter_row(const ComposePanelContext& panel, const char* name, bool selected, std::uint64_t group_id) -> bool {
     auto* context = panel.context;
     nk_layout_row_template_begin(context, wormedit::ui::metrics::control_compact);
     nk_layout_row_template_push_dynamic(context);
@@ -825,7 +818,7 @@ auto group_filter_row(const SoundsPanel& panel, const char* name, bool selected,
     return checked;
 }
 
-void render_group_filter_items(const SoundsPanel& panel) {
+void render_group_filter_items(const ComposePanelContext& panel) {
     auto& filters = panel.state->keysound_filters.keysound_filters;
     for (std::size_t index = 0; index < panel.view->compose_sound_groups.size(); ++index) {
         const auto& group = panel.view->compose_sound_groups[index];
@@ -849,7 +842,7 @@ void render_group_filter_items(const SoundsPanel& panel) {
     }
 }
 
-auto render_layer_filter_items(const SoundsPanel& panel) -> bool {
+auto render_layer_filter_items(const ComposePanelContext& panel) -> bool {
     auto& filters = panel.state->keysound_filters.keysound_filters;
     auto* context = panel.context;
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
@@ -890,7 +883,7 @@ auto render_layer_filter_items(const SoundsPanel& panel) -> bool {
     return false;
 }
 
-void render_group_filter_choices(const SoundsPanel& panel) {
+void render_group_filter_choices(const ComposePanelContext& panel) {
     auto& filters = panel.state->keysound_filters.keysound_filters;
     auto& state = *panel.state;
     auto* context = panel.context;
@@ -912,7 +905,7 @@ void render_group_filter_choices(const SoundsPanel& panel) {
     }
 }
 
-void render_layer_filter_choice(const SoundsPanel& panel) {
+void render_layer_filter_choice(const ComposePanelContext& panel) {
     auto& filters = panel.state->keysound_filters.keysound_filters;
     auto& state = *panel.state;
     auto* context = panel.context;
@@ -945,7 +938,7 @@ void render_layer_filter_choice(const SoundsPanel& panel) {
     }
 }
 
-void clear_sound_filters(const SoundsPanel& panel) {
+void clear_sound_filters(const ComposePanelContext& panel) {
     auto& filters = panel.state->keysound_filters.keysound_filters;
     auto* context = panel.context;
     nk_layout_row_dynamic(context, 23, 1);
@@ -967,7 +960,7 @@ void clear_sound_filters(const SoundsPanel& panel) {
     if (!clear_enabled) nk_widget_disable_end(context);
 }
 
-void render_use_filter(const SoundsPanel& panel) {
+void render_use_filter(const ComposePanelContext& panel) {
     auto* context = panel.context;
     auto& state = *panel.state;
     const bool blocked = state.keysound_filters.is_popup_open() || state.keysound_filters.keysound_filter_release_pending ||
@@ -981,7 +974,7 @@ void render_use_filter(const SoundsPanel& panel) {
     }
 }
 
-void render_group_filter(const SoundsPanel& panel) {
+void render_group_filter(const ComposePanelContext& panel) {
     nk_layout_row_dynamic(panel.context, wormedit::ui::metrics::control_compact, 2);
     render_group_filter_choices(panel);
     render_layer_filter_choice(panel);
@@ -1000,7 +993,7 @@ void draw_tri_state(struct nk_command_buffer* canvas, struct nk_rect box, worm_u
                      0.0f, tint);
 }
 
-void assign_sound_layer(const SoundsPanel& panel, std::size_t index) {
+void assign_sound_layer(const ComposePanelContext& panel, std::size_t index) {
     const auto& layer = panel.view->keysound_layers[index];
     const auto mask = std::uint64_t{1} << index;
     const auto conflicts = std::ranges::any_of(panel.state->keysound_catalog.keysound_selection.selected,
@@ -1020,7 +1013,7 @@ void assign_sound_layer(const SoundsPanel& panel, std::size_t index) {
     state.keysound_slots.sound_layer_confirmation_resources = state.keysound_catalog.keysound_selection.selected;
 }
 
-void confirm_sound_layer(const SoundsPanel& panel, bool overwrite) {
+void confirm_sound_layer(const ComposePanelContext& panel, bool overwrite) {
     if (!raise(panel, WORM_UI_COMPOSE_ACTION_ADD_SOUND_LAYER)) return;
     auto& state = *panel.state;
     panel.action->compose.resource.set_sound_resources(state.keysound_slots.sound_layer_confirmation_resources);
@@ -1030,7 +1023,7 @@ void confirm_sound_layer(const SoundsPanel& panel, bool overwrite) {
     state.keysound_slots.sound_layer_confirmation_open = false;
 }
 
-void render_sound_layer_confirmation(const SoundsPanel& panel) {
+void render_sound_layer_confirmation(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     if (!state.keysound_slots.sound_layer_confirmation_open) return;
     const auto& view = *panel.view;
@@ -1060,7 +1053,7 @@ void render_sound_layer_confirmation(const SoundsPanel& panel) {
     wormedit::ui::chrome::surface_popup_end(context, surface);
 }
 
-void render_layer_row(const SoundsPanel& panel, std::size_t index) {
+void render_layer_row(const ComposePanelContext& panel, std::size_t index) {
     auto* context = panel.context;
     const auto& layer = panel.view->keysound_layers[index];
     const auto layer_state = worm_ui_keysound_layer_state(
@@ -1098,7 +1091,7 @@ void render_layer_row(const SoundsPanel& panel, std::size_t index) {
 
 // The strip takes at most max_height (its Clear button included) and scrolls inside it, so the
 // sound list below always keeps most of the dock.
-void render_layer_section(const SoundsPanel& panel, float max_height) {
+void render_layer_section(const ComposePanelContext& panel, float max_height) {
     auto* context = panel.context;
     const auto& view = *panel.view;
     if (view.keysound_layers.size() == 0) {
@@ -1133,7 +1126,7 @@ auto modifier_state() -> std::pair<bool, bool> {
     return {(modifiers & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0, (modifiers & SDL_KMOD_SHIFT) != 0};
 }
 
-void draw_row(const SoundsPanel& panel, struct nk_rect bounds, const wormedit::ui::compose_keysound_row_view_t& row,
+void draw_row(const ComposePanelContext& panel, struct nk_rect bounds, const wormedit::ui::compose_keysound_row_view_t& row,
               bool selected, bool hovered) {
     auto* context = panel.context;
     auto* canvas = nk_window_get_canvas(context);
@@ -1204,7 +1197,7 @@ auto fallback_text(const wormedit::ui::compose_view_t& view, const wormedit::ui:
     return text + ". ";
 }
 
-auto layer_tooltip(const SoundsPanel& panel, const wormedit::ui::compose_keysound_row_view_t& row)
+auto layer_tooltip(const ComposePanelContext& panel, const wormedit::ui::compose_keysound_row_view_t& row)
     -> std::string {
     std::string text = row.source_path.c_str();
     text += "\n" + std::to_string(row.use_count) + " stored references. ";
@@ -1224,7 +1217,7 @@ auto layer_tooltip(const SoundsPanel& panel, const wormedit::ui::compose_keysoun
     return text;
 }
 
-void click_row(const SoundsPanel& panel, std::size_t shown_index, std::uint64_t id) {
+void click_row(const ComposePanelContext& panel, std::size_t shown_index, std::uint64_t id) {
     auto& state = *panel.state;
     state.input_queue.keyboard_focus = false;
     wormedit::ui::chrome::context_menu_focus(wormedit::ui::chrome::KeyboardContextTarget::sounds, id);
@@ -1242,7 +1235,7 @@ void click_row(const SoundsPanel& panel, std::size_t shown_index, std::uint64_t 
     worm_ui_nuklear_pick_draw_source(state, *panel.action, 1, state.keysound_catalog.keysound_selection.primary);
 }
 
-bool keysound_row_input_available(const SoundsPanel& panel) {
+bool keysound_row_input_available(const ComposePanelContext& panel) {
     return !panel.view->input_occluded &&
         !wormedit::ui::chrome::context_menu_owns_input(panel.state->keysound_catalog.keysound_group_menu) &&
         !panel.state->keysound_filters.is_popup_open() && !panel.state->keysound_filters.keysound_filter_release_pending &&
@@ -1251,7 +1244,7 @@ bool keysound_row_input_available(const SoundsPanel& panel) {
         !panel.state->keysound_catalog.keysound_group_review.open && !panel.state->keysound_slots.sound_layer_confirmation_open;
 }
 
-void render_row_actions(const SoundsPanel& panel, const wormedit::ui::compose_keysound_row_view_t& row) {
+void render_row_actions(const ComposePanelContext& panel, const wormedit::ui::compose_keysound_row_view_t& row) {
     auto* context = panel.context;
     const bool available = keysound_row_input_available(panel);
     nk_layout_row_push(context, 22);
@@ -1269,7 +1262,7 @@ void render_row_actions(const SoundsPanel& panel, const wormedit::ui::compose_ke
     }
 }
 
-void render_row(const SoundsPanel& panel, std::size_t shown_index) {
+void render_row(const ComposePanelContext& panel, std::size_t shown_index) {
     auto* context = panel.context;
     const auto id = panel.state->keysound_catalog.keysound_shown[shown_index];
     const auto* row = find_row(*panel.view, id);
@@ -1321,7 +1314,7 @@ void render_row(const SoundsPanel& panel, std::size_t shown_index) {
     nk_layout_row_end(context);
 }
 
-void render_list_hint(const SoundsPanel& panel) {
+void render_list_hint(const ComposePanelContext& panel) {
     auto* context = panel.context;
     const auto& view = *panel.view;
     nk_layout_row_dynamic(context, 52, 1);
@@ -1331,7 +1324,7 @@ void render_list_hint(const SoundsPanel& panel) {
         nk_label_wrap(context, "No sound matches the search.");
 }
 
-void toggle_collapsed_group(const SoundsPanel& panel, std::uint64_t group_id) {
+void toggle_collapsed_group(const ComposePanelContext& panel, std::uint64_t group_id) {
     auto& state = *panel.state;
     if (group_id == 0) state.keysound_filters.keysound_filters.ungrouped_collapsed =
         !state.keysound_filters.keysound_filters.ungrouped_collapsed;
@@ -1344,7 +1337,7 @@ void toggle_collapsed_group(const SoundsPanel& panel, std::uint64_t group_id) {
 }
 
 // Selects every sound listed under the section, including the rows of a collapsed group.
-void select_group_sounds(const SoundsPanel& panel, std::uint64_t group_id) {
+void select_group_sounds(const ComposePanelContext& panel, std::uint64_t group_id) {
     std::vector<std::uint64_t> members;
     for (const auto& row : panel.view->keysound_advance_rows)
         if (row.group_id.value == group_id) members.push_back(row.resource_id.value);
@@ -1355,7 +1348,7 @@ void select_group_sounds(const SoundsPanel& panel, std::uint64_t group_id) {
 }
 
 // The chevron and title: one hit area that collapses or expands the section.
-void render_group_title(const SoundsPanel& panel, const wormedit::ui::compose_keysound_display_row_view_t& row,
+void render_group_title(const ComposePanelContext& panel, const wormedit::ui::compose_keysound_display_row_view_t& row,
                         bool input) {
     auto* context = panel.context;
     const auto hovered = input && nk_widget_is_hovered(context);
@@ -1379,7 +1372,7 @@ void render_group_title(const SoundsPanel& panel, const wormedit::ui::compose_ke
 }
 
 // Shared by the in-list header and the copy pinned above a scrolled group's sounds.
-void render_group_header(const SoundsPanel& panel,
+void render_group_header(const ComposePanelContext& panel,
                          const wormedit::ui::compose_keysound_display_row_view_t& row) {
     auto* context = panel.context;
     const bool input = keysound_row_input_available(panel);
@@ -1399,7 +1392,7 @@ void render_group_header(const SoundsPanel& panel,
     }
 }
 
-void render_display_row(const SoundsPanel& panel,
+void render_display_row(const ComposePanelContext& panel,
                         const wormedit::ui::compose_keysound_display_row_view_t& display, bool top) {
     // The top slot of a scrolled list shows the header of the group whose sounds fill it.
     if (display.kind == WORM_UI_COMPOSE_KEYSOUND_GROUP_HEADER || top) {
@@ -1415,7 +1408,7 @@ void render_display_row(const SoundsPanel& panel,
     render_row(panel, static_cast<std::size_t>(shown - panel.state->keysound_catalog.keysound_shown.begin()));
 }
 
-void render_sound_group_context_menu(const SoundsPanel& panel) {
+void render_sound_group_context_menu(const ComposePanelContext& panel) {
     namespace chrome = wormedit::ui::chrome;
     auto* context = panel.context;
     auto& state = *panel.state;
@@ -1465,7 +1458,7 @@ void render_sound_group_context_menu(const SoundsPanel& panel) {
     chrome::context_menu_end(menu, context);
 }
 
-auto chip_sound_reveal_ready(const SoundsPanel& panel) -> bool {
+auto chip_sound_reveal_ready(const ComposePanelContext& panel) -> bool {
     const auto& state = *panel.state;
     const auto& view = *panel.view;
     return state.pointer_capture.source_chip_reveal_kind != 1 ||
@@ -1473,7 +1466,7 @@ auto chip_sound_reveal_ready(const SoundsPanel& panel) -> bool {
          view.keysound_projected_filters_unrestricted && view.keysound_primary_display_index_valid);
 }
 
-void restore_chip_sound_selection(const SoundsPanel& panel) {
+void restore_chip_sound_selection(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     const auto& view = *panel.view;
     if (state.pointer_capture.source_chip_reveal_kind != 1) return;
@@ -1494,7 +1487,7 @@ void restore_chip_sound_selection(const SoundsPanel& panel) {
     state.keysound_catalog.keysound_reveal_primary = true;
 }
 
-auto chip_sound_page_ready(const SoundsPanel& panel) -> bool {
+auto chip_sound_page_ready(const ComposePanelContext& panel) -> bool {
     const auto& state = *panel.state;
     const auto& view = *panel.view;
     if (state.pointer_capture.source_chip_reveal_kind != 1) return true;
@@ -1506,7 +1499,7 @@ auto chip_sound_page_ready(const SoundsPanel& panel) -> bool {
         row.resource_id.value == state.pointer_capture.source_chip_reveal_id;
 }
 
-void reveal_sound_primary(const SoundsPanel& panel) {
+void reveal_sound_primary(const ComposePanelContext& panel) {
     auto* context = panel.context;
     if (!panel.state->keysound_catalog.keysound_reveal_primary || !chip_sound_reveal_ready(panel)) return;
     if (!panel.state->keysound_filters.keysound_slots_mode &&
@@ -1532,7 +1525,7 @@ void reveal_sound_primary(const SoundsPanel& panel) {
     }
 }
 
-void render_list(const SoundsPanel& panel, float height) {
+void render_list(const ComposePanelContext& panel, float height) {
     auto* context = panel.context;
     wormedit::ui::nuklear::render_catalog_header(context,
         wormedit::ui::nuklear::catalog_layout_t::sounds);
@@ -1575,7 +1568,7 @@ void render_list(const SoundsPanel& panel, float height) {
     render_sound_group_context_menu(panel);
 }
 
-void render_title(const SoundsPanel& panel) {
+void render_title(const ComposePanelContext& panel) {
     auto* context = panel.context;
     const auto& view = *panel.view;
     const auto& state = *panel.state;
@@ -1585,7 +1578,7 @@ void render_title(const SoundsPanel& panel) {
     wormedit::ui::chrome::panel_header(context, text);
 }
 
-void publish_drop_bounds(const SoundsPanel& panel) {
+void publish_drop_bounds(const ComposePanelContext& panel) {
     const auto bounds = nk_window_get_content_region(panel.context);
     auto& state = *panel.state;
     state.sounds_dock.sound_list_valid = true;
@@ -1595,13 +1588,13 @@ void publish_drop_bounds(const SoundsPanel& panel) {
     state.sounds_dock.sound_list_height = bounds.h;
 }
 
-void clear_filter_release_guard_if_quiet(const SoundsPanel& panel) {
+void clear_filter_release_guard_if_quiet(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     (void)wormedit::ui::chrome::popup_update_release_pending(
         panel.context, state.keysound_filters.keysound_filter_release_pending);
 }
 
-void render_sound_panel_controls(const SoundsPanel& panel) {
+void render_sound_panel_controls(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     render_title(panel);
     render_mode_row(panel);
@@ -1618,7 +1611,7 @@ void render_sound_panel_controls(const SoundsPanel& panel) {
 } // namespace
 
 // Sounds and BMSON tabs; the strip exists only on BMSON charts.
-static void render_sounds_dock_tabs(const SoundsPanel& panel) {
+static void render_sounds_dock_tabs(const ComposePanelContext& panel) {
     nk_layout_row_dynamic(panel.context, wormedit::ui::metrics::control_compact, 2);
     const auto sounds = wormedit::ui::chrome::mode_button(
         panel.context, "Sounds", "Sample list and sound tools", !panel.state->dock_layout.sounds_dock_bmson_tab);
@@ -1634,7 +1627,7 @@ void worm_ui_nuklear_render_compose_sounds(struct nk_context* context,
                                            wormedit::ui::compose_ui_window_t* action,
                                            worm_ui_nuklear_compose_state_t* state) {
     if (!context || !view || !action || !state) return;
-    const SoundsPanel panel{context, view, action, state};
+    const ComposePanelContext panel{context, view, action, state};
     if (!view->bmson_tools_available) state->dock_layout.sounds_dock_bmson_tab = false;
     else render_sounds_dock_tabs(panel);
     if (state->dock_layout.sounds_dock_bmson_tab) {

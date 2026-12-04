@@ -55,6 +55,10 @@ struct application_command_services_t {
     std::function<std::string()> transport_play_pause;
     std::function<std::string()> transport_play_from_start;
     std::function<compose_action_outcome_t(std::uint64_t)> transport_seek;
+    // Starts the stopped chart preview at an exact source frame (a chart position's own time).
+    std::function<compose_action_outcome_t(std::uint64_t)> transport_play_at_source_frame;
+    // The mute the next preview start or seek applies while the device is paused; empty withdraws.
+    std::function<void(std::optional<bool>)> transport_mute_at_next_restart;
     std::function<std::optional<std::int64_t>()> transport_audio_milliseconds;
     std::function<compose_action_outcome_t(std::int64_t)> transport_seek_audio_milliseconds;
     std::function<void()> transport_stop;
@@ -176,8 +180,8 @@ struct application_command_state_t {
         std::chrono::steady_clock::time_point at;
     };
 
-    // Where the last pixel scroll moved the playing playhead. A seek takes a moment to reach the
-    // audio clock, so a scroll within the repeat window continues from here, not the lagging clock.
+    // Where pixel scrolling holds the playing playhead. While the gesture lasts this row, not the
+    // audio clock, is the playhead; hold_scrolled_playhead resumes playback here and clears it.
     struct playhead_scroll_record_t {
         wormedit::chart_id_t chart{};
         double row{};

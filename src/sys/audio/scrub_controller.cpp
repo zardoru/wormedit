@@ -9,12 +9,14 @@ void scrub_controller_t::cancel() {
         tracker_.cancel();
         scrub_.end();
     }
-    preview_.set_muted(false);
 }
 
 void scrub_controller_t::update(const scrub_frame_input_t& input) {
-    if (!input.enabled || !scrub_.available() || input.segments.empty()) {
+    // A held preview that ran out restarts this frame; the gesture must not end with it.
+    const auto playing = input.playing || (input.playhead_held && input.preview_ran_out);
+    if (!input.enabled || !playing || !scrub_.available() || input.segments.empty()) {
         cancel();
+        preview_.set_muted(input.playhead_held && playing);
         scrub_.service();
         return;
     }
@@ -26,19 +28,18 @@ void scrub_controller_t::update(const scrub_frame_input_t& input) {
             ? std::optional{static_cast<double>(*input.timeline_frame) / sample_rate} : std::nullopt,
         .scrolled = input.scrolled,
         .fingers = input.fingers,
-        .was_playing = input.playing,
+        .was_playing = playing,
     });
     if (out.began && !scrub_.begin(*input.timeline_frame)) {
         tracker_.cancel();
-        preview_.set_muted(false);
+        preview_.set_muted(input.playhead_held && playing);
         return;
     }
     if (out.is_active()) scrub_.set_motion(out.speed, out.phase == scrub_phase_t::held);
     if (out.ended) scrub_.end();
     // The song stays silent from the first scrub until playback resumes; a stopped chart
     // preview has nothing to mute.
-    const auto interrupted = tracker_.phase() != scrub_phase_t::idle || tracker_.is_resume_pending();
-    preview_.set_muted(interrupted && input.playing);
+    preview_.set_muted((holds_playback() || input.playhead_held) && playing);
     scrub_.service();
 }
 

@@ -49,6 +49,7 @@
 #include "sys/project/workspace_frame_view.h"
 #include "sys/audio/transport_player_actions.h"
 #include "sys/compose/input/compose_minimap_navigation.h"
+#include "sys/compose/input/compose_playhead_skip.h"
 #include "sys/timing/timing_view.h"
 #include "sys/timing/timing_edit_runtime.h"
 #include "sys/compose/actions/compose_sound_actions.h"
@@ -3863,13 +3864,12 @@ struct application_t::implementation_t {
         const auto& compiled = state.compiled.value();
         if (!compiled.timing) return std::nullopt;
         std::optional<std::uint64_t> source;
-        if (audio_runtime.preview_output.playing()) {
-            const auto& scrolled = commands.project.transport.last_playhead_scroll;
-            const auto row = scrolled && scrolled->chart == chart.id
-                                 ? std::optional{scrolled->row}
-                                 : commands.project.transport.preview_playhead_absolute_row;
-            if (row) source = wormedit::sys::scrub_source_frame_at_row(*compiled.timing, *row);
-        }
+        // A held scroll is the needle even on the frame its muted preview runs out.
+        const auto& scrolled = commands.project.transport.last_playhead_scroll;
+        const auto row = scrolled && scrolled->chart == chart.id ? std::optional{scrolled->row}
+            : audio_runtime.preview_output.playing()
+            ? commands.project.transport.preview_playhead_absolute_row : std::nullopt;
+        if (row) source = wormedit::sys::scrub_source_frame_at_row(*compiled.timing, *row);
         return source ? std::optional{state.collapsed_frame(*source)} : std::nullopt;
     }
 
@@ -3877,11 +3877,12 @@ struct application_t::implementation_t {
     void service_scrub_audio() {
         auto& state = audio_runtime.preview_state;
         const bool scrolled = std::exchange(commands.project.transport.scrub_scrolled, false);
-        // The needle is only down while the chart plays, and Tab-modified scrolling (the fast
-        // wheel) is navigation, not scrubbing.
+        // The needle is only down while the chart plays (the controller decides, see
+        // scrub_frame_input_t), and Tab-modified scrolling (the fast wheel) is navigation.
         const bool playing = audio_runtime.preview_output.playing();
         const bool tab_held = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_TAB];
-        const bool enabled = preferences.program_preferences.preferences.editor.scrub_audio_on_scroll && playing;
+        const bool preferred = preferences.program_preferences.preferences.editor.scrub_audio_on_scroll;
+        const bool enabled = preferred && playing;
         const auto* chart = selected_chart(session.history, session.workspace);
         const auto* cursor =
             session.workspace.active_tab == wormedit::workspace_tab_t::compose && chart &&
@@ -3903,13 +3904,27 @@ struct application_t::implementation_t {
         const auto& fingers = wormedit::sys::touchpad_fingers();
         audio_runtime.scrub.update({
             .now_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(),
-            .enabled = enabled && ready,
+            .enabled = preferred && ready,
             .scrolled = scrolled && !tab_held,
             .playing = playing,
+            .playhead_held = commands.project.transport.last_playhead_scroll.has_value(),
+            .preview_ran_out = audio_runtime.preview_output.ran_to_end(),
             .timeline_frame = ready ? scrub_timeline_frame(*chart) : std::nullopt,
             .fingers = fingers.is_reported() ? std::optional{fingers.count()} : std::nullopt,
             .segments = audio_runtime.scrub_segments,
         });
+    }
+
+    // After scrub audio has decided whether it still holds playback for this frame. The song
+    // stays muted while the hold lasts; the release seek unmutes it while the device is paused.
+    void hold_scrolled_playhead() {
+        const auto* chart = session.workspace.active_tab == wormedit::workspace_tab_t::compose
+            ? selected_chart(session.history, session.workspace) : nullptr;
+        const auto outcome = wormedit::sys::hold_scrolled_playhead(session.history, commands, chart,
+            {.scrub_holding = audio_runtime.scrub.holds_playback(),
+             .preview_ran_out = audio_runtime.preview_output.ran_to_end()});
+        if (outcome && !outcome->accepted)
+            platform.notification_sink.post(outcome->severity, outcome->source, outcome->message);
     }
 #endif
 
@@ -3970,6 +3985,21 @@ struct application_t::implementation_t {
         const auto result = audio_runtime.preview_state.seek(
             frame, session.history.document, session.workspace, audio_runtime.audition_output,
             audio_runtime.preview_session, audio_runtime.preview_output);
+        return compose_action_outcome_t::from(result, audio_runtime.preview_state.feedback.severity,
+                                              wormedit::notification_source_t::audio, false,
+                                              audio_runtime.preview_state.feedback.accepted);
+    }
+
+    // Restarts a preview that stopped on its own; play/pause would start from the cursor instead.
+    auto on_transport_play_at_source_frame(std::uint64_t source_frame) -> compose_action_outcome_t {
+        if (audio_runtime.preview_output.playing() || audio_runtime.preview_state.paused)
+            return compose_action_outcome_t::blocked("Chart preview is already running.",
+                                                     wormedit::notification_source_t::audio);
+        const auto result = audio_runtime.preview_state.play_pause(
+            selected_chart(session.history, session.workspace), session.history.document,
+            audio_runtime.project_sources, audio_runtime.audition_output,
+            audio_runtime.preview_session, audio_runtime.preview_output, std::nullopt, false,
+            source_frame);
         return compose_action_outcome_t::from(result, audio_runtime.preview_state.feedback.severity,
                                               wormedit::notification_source_t::audio, false,
                                               audio_runtime.preview_state.feedback.accepted);
@@ -4087,6 +4117,7 @@ struct application_t::implementation_t {
     }
 
     auto on_transport_cancel_restore() -> std::string {
+        commands.invalidate_playing_seek_records();
         audio_runtime.preview_state.stop(audio_runtime.audition_output,
                                          audio_runtime.preview_output);
         const bool restored = views.inline_preview_cursor.restore(
@@ -4104,15 +4135,26 @@ struct application_t::implementation_t {
         };
     }
 
+    // Every seek ends a repeat sequence and a held scroll; callers that keep a record write it
+    // after their seek returns.
     void configure_transport_seek_commands() {
         commands.services.transport_seek = [this](std::uint64_t frame) -> compose_action_outcome_t {
+            commands.invalidate_playing_seek_records();
             return on_transport_seek(frame);
+        };
+        commands.services.transport_play_at_source_frame =
+            [this](std::uint64_t source_frame) -> compose_action_outcome_t {
+            return on_transport_play_at_source_frame(source_frame);
+        };
+        commands.services.transport_mute_at_next_restart = [this](std::optional<bool> muted) {
+            audio_runtime.preview_output.mute_at_next_restart(muted);
         };
         commands.services.transport_audio_milliseconds = [this]() {
             return on_transport_audio_milliseconds();
         };
         commands.services.transport_seek_audio_milliseconds =
             [this](std::int64_t milliseconds) -> compose_action_outcome_t {
+            commands.invalidate_playing_seek_records();
             return on_transport_seek_audio_milliseconds(milliseconds);
         };
     }
@@ -4333,6 +4375,7 @@ struct application_t::implementation_t {
             audio_runtime.preview_output, commands.project.transport.preview_playhead_absolute_row,
             platform.notification_sink, expected_presentation_ns);
         service_scrub_audio();
+        hold_scrolled_playhead();
         wormedit::sys::frame_timing().restore(wormedit::sys::frame_phase_t::count);
         audio_runtime.waveform_runtime.service(
             session.history.document, session.workspace, views.project.compose_scene_cache,

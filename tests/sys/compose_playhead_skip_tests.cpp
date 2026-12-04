@@ -279,3 +279,212 @@ TEST_CASE("measure and page steps skip measures the cut hides entirely", "[sys][
     check_cut_skip(hidden_measures_before(measures, &hidden, 16) == 0);
     check_cut_skip(hidden_measures_before(measures, nullptr, 24) == 0);
 }
+
+namespace {
+
+struct held_scroll_fixture_t {
+    chart_document_t chart = skip_chart();
+    document_history_t history = [this] {
+        song_document_t document;
+        document.charts.push_back(chart);
+        return document_history_t::from(std::move(document));
+    }();
+    application_command_state_t application;
+    std::chrono::steady_clock::time_point now =
+        std::chrono::steady_clock::time_point{} + std::chrono::seconds{5};
+    std::vector<std::uint64_t> seeks;
+    bool playing = true;
+    bool seek_accepted = true;
+    std::vector<std::uint64_t> restarts;
+    // Every mute request, in order; empty entries withdraw the one before.
+    std::vector<std::optional<bool>> mute_requests;
+    editor_interaction_state_t state;
+
+    held_scroll_fixture_t() {
+        application.bookmarks.fixed_clock = &now;
+        application.services.transport_preview_playing = [this] { return playing; };
+        application.services.transport_seek = [this](std::uint64_t frame) {
+            seeks.push_back(frame);
+            return compose_action_outcome_t::from(
+                seek_accepted ? std::string{} : std::string{"Seek failed."},
+                seek_accepted ? notification_severity_t::hint : notification_severity_t::warning,
+                notification_source_t::audio, false, seek_accepted);
+        };
+        application.services.transport_play_at_source_frame = [this](std::uint64_t frame) {
+            restarts.push_back(frame);
+            playing = true;
+            return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
+                                                  notification_source_t::audio);
+        };
+        application.services.transport_mute_at_next_restart = [this](std::optional<bool> muted) {
+            mute_requests.push_back(muted);
+        };
+        state.chart = chart.id;
+        // One pixel per row.
+        state.pixels_per_standard_measure = 960.0;
+        state.viewport_height_pixels = 600.0;
+    }
+    [[nodiscard]] auto hold(bool scrub_holding = false, bool ran_out = false)
+        -> std::optional<compose_action_outcome_t> {
+        return hold_scrolled_playhead(history, application, &history.document.charts.front(),
+                                      {.scrub_holding = scrub_holding, .preview_ran_out = ran_out});
+    }
+    void scroll(double pixels) {
+        REQUIRE(scroll_playing_playhead(history, application, history.document.charts.front(),
+                                        state, pixels).accepted);
+    }
+    // The muted audio clock keeps running between seeks.
+    void clock_reads(double row) {
+        application.project.transport.preview_playhead_absolute_row = row;
+    }
+    [[nodiscard]] auto playhead() const -> double {
+        return *application.project.transport.preview_playhead_absolute_row;
+    }
+};
+
+// 240 BPM in 4/4 with 960 rows a measure: one row is 1/960 s, so every 16 rows is a whole frame count.
+constexpr auto frame_of(std::uint64_t row) -> std::uint64_t {
+    return row * audio::output_sample_rate / 960;
+}
+
+} // namespace
+
+TEST_CASE("a playing scroll holds the playhead at the scrolled row while the gesture lasts",
+          "[sys][playhead-skip][scroll-hold]") {
+    held_scroll_fixture_t fixture;
+    fixture.clock_reads(96.0);
+    fixture.scroll(32.0);
+    REQUIRE(fixture.seeks.size() == 1);
+    CHECK(fixture.seeks.back() == frame_of(128));
+
+    for (int frame = 0; frame < 3; ++frame) {
+        fixture.now += std::chrono::milliseconds{16};
+        fixture.clock_reads(150.0 + frame * 10.0);
+        CHECK_FALSE(fixture.hold());
+        CHECK(fixture.playhead() == 128.0 + 16.0 * frame);
+        fixture.scroll(16.0);
+    }
+    // Every step continued from the held row, never from the running clock.
+    CHECK(fixture.seeks == std::vector<std::uint64_t>{frame_of(128), frame_of(144),
+                                                      frame_of(160), frame_of(176)});
+}
+
+TEST_CASE("scrub audio keeps a playing scroll held past the idle window",
+          "[sys][playhead-skip][scroll-hold]") {
+    held_scroll_fixture_t fixture;
+    fixture.clock_reads(96.0);
+    fixture.scroll(32.0);
+    fixture.seeks.clear();
+    fixture.now += std::chrono::milliseconds{400};
+    fixture.clock_reads(500.0);
+    CHECK_FALSE(fixture.hold(true));
+    CHECK(fixture.playhead() == 128.0);
+    CHECK(fixture.seeks.empty());
+}
+
+TEST_CASE("a held playing scroll resumes playback from the held row once the gesture ends",
+          "[sys][playhead-skip][scroll-hold]") {
+    held_scroll_fixture_t fixture;
+    fixture.clock_reads(96.0);
+    fixture.scroll(32.0);
+    fixture.seeks.clear();
+    fixture.now += std::chrono::milliseconds{400};
+    fixture.clock_reads(500.0);
+    // One seek back to the held row, and the clock owns the playhead again.
+    const auto resumed = fixture.hold(false);
+    CHECK((resumed && resumed->accepted));
+    CHECK(fixture.seeks == std::vector<std::uint64_t>{frame_of(128)});
+    // The seek itself unmutes, and the request is withdrawn afterwards.
+    CHECK(fixture.mute_requests == std::vector<std::optional<bool>>{false, std::nullopt});
+    fixture.clock_reads(140.0);
+    CHECK_FALSE(fixture.hold());
+    CHECK(fixture.playhead() == 140.0);
+}
+
+TEST_CASE("without scrub audio a held playing scroll ends after the idle window",
+          "[sys][playhead-skip][scroll-hold]") {
+    held_scroll_fixture_t fixture;
+    fixture.clock_reads(96.0);
+    fixture.scroll(32.0);
+    fixture.seeks.clear();
+    fixture.now += playhead_hold_idle_window;
+    CHECK_FALSE(fixture.hold());
+    CHECK(fixture.seeks.empty());
+    fixture.now += std::chrono::milliseconds{1};
+    REQUIRE(fixture.hold());
+    CHECK(fixture.seeks == std::vector<std::uint64_t>{frame_of(128)});
+}
+
+TEST_CASE("stopping playback or leaving the chart drops a held scroll without seeking",
+          "[sys][playhead-skip][scroll-hold]") {
+    held_scroll_fixture_t fixture;
+    fixture.clock_reads(96.0);
+    fixture.scroll(32.0);
+    fixture.seeks.clear();
+    fixture.playing = false;
+    CHECK_FALSE(fixture.hold());
+    CHECK_FALSE(fixture.application.project.transport.last_playhead_scroll);
+
+    fixture.playing = true;
+    fixture.scroll(32.0);
+    fixture.seeks.clear();
+    CHECK_FALSE(hold_scrolled_playhead(fixture.history, fixture.application, nullptr,
+                                       {.scrub_holding = true}));
+    CHECK_FALSE(fixture.application.project.transport.last_playhead_scroll);
+    CHECK(fixture.seeks.empty());
+}
+
+TEST_CASE("a rejected release seek reports the failure and leaves the clock in charge",
+          "[sys][playhead-skip][scroll-hold]") {
+    held_scroll_fixture_t fixture;
+    fixture.clock_reads(96.0);
+    fixture.scroll(32.0);
+    fixture.now += std::chrono::milliseconds{400};
+    fixture.clock_reads(500.0);
+    fixture.seek_accepted = false;
+    const auto resumed = fixture.hold();
+    CHECK((resumed && !resumed->accepted));
+    CHECK(fixture.playhead() == 500.0);
+    CHECK_FALSE(fixture.application.project.transport.last_playhead_scroll);
+}
+
+TEST_CASE("a rejected scroll seek starts no hold", "[sys][playhead-skip][scroll-hold]") {
+    held_scroll_fixture_t fixture;
+    fixture.clock_reads(96.0);
+    fixture.seek_accepted = false;
+    CHECK_FALSE(scroll_playing_playhead(fixture.history, fixture.application,
+                                        fixture.history.document.charts.front(), fixture.state,
+                                        32.0).accepted);
+    CHECK(fixture.playhead() == 96.0);
+    CHECK_FALSE(fixture.application.project.transport.last_playhead_scroll);
+}
+
+TEST_CASE("a preview that runs out under a live hold restarts silently at the held row",
+          "[sys][playhead-skip][scroll-hold]") {
+    held_scroll_fixture_t fixture;
+    fixture.clock_reads(96.0);
+    fixture.scroll(32.0);
+    fixture.seeks.clear();
+    fixture.playing = false;
+    const auto restarted = fixture.hold(true, true);
+    CHECK((restarted && restarted->accepted));
+    CHECK(fixture.restarts == std::vector<std::uint64_t>{frame_of(128)});
+    CHECK(fixture.mute_requests == std::vector<std::optional<bool>>{true, std::nullopt});
+    // The gesture still holds the row.
+    CHECK(fixture.application.project.transport.last_playhead_scroll);
+    CHECK(fixture.playhead() == 128.0);
+}
+
+TEST_CASE("a preview that ran out before the gesture ended plays on from the held row",
+          "[sys][playhead-skip][scroll-hold]") {
+    held_scroll_fixture_t fixture;
+    fixture.clock_reads(96.0);
+    fixture.scroll(32.0);
+    fixture.now += std::chrono::milliseconds{400};
+    fixture.playing = false;
+    const auto restarted = fixture.hold(false, true);
+    CHECK((restarted && restarted->accepted));
+    CHECK(fixture.restarts == std::vector<std::uint64_t>{frame_of(128)});
+    CHECK(fixture.mute_requests == std::vector<std::optional<bool>>{false, std::nullopt});
+    CHECK_FALSE(fixture.application.project.transport.last_playhead_scroll);
+}

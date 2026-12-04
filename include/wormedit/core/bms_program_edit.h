@@ -23,7 +23,6 @@ class bms_program_document_t {
         -> attempt_t<std::shared_ptr<const bms_program_document_t>, bms_program_projection_diagnostics_t>;
     [[nodiscard]] auto read_bound_resource(resource_id_t id,
         std::optional<branch_id_t> authoring_chart = {}) const -> const resource_entry_t*;
-    [[nodiscard]] auto read_resource(resource_id_t id) const -> const resource_entry_t*;
     [[nodiscard]] auto read_catalog(std::optional<branch_id_t> authoring_chart = {}) const
         -> const song_document_t*;
     [[nodiscard]] auto read_chart() const -> const chart_document_t*;

@@ -749,14 +749,6 @@ auto bms_program_document_t::read_bound_resource(resource_id_t id,
     return authoring_chart ? authoring_resources_.find(id) : playback_resources_.find(id);
 }
 
-auto bms_program_document_t::read_resource(resource_id_t id) const -> const resource_entry_t* {
-    const auto canonical = std::ranges::find(prepared_.resources, id, &resource_entry_t::id);
-    if (canonical != prepared_.resources.end()) return &*canonical;
-    if (!read_chart()) return nullptr;
-    const auto found = std::ranges::find(view_->resources, id, &resource_entry_t::id);
-    return found == view_->resources.end() ? nullptr : &*found;
-}
-
 auto bms_program_document_t::build_projection(std::optional<branch_id_t> authoring_chart) const
     -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t> {
     return *read_projection(evaluation_, authoring_chart);

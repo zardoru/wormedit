@@ -181,10 +181,6 @@ class storyboard_event_cursor_t {
 
     void stop() noexcept;
 
-    [[nodiscard]] auto head_index() const noexcept -> std::size_t {
-        return head_;
-    }
-
   private:
     const storyboard_schedule_t* schedule_{};
     std::size_t head_{};

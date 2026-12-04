@@ -47,8 +47,6 @@ struct bms_wav_slot_owner_t {
     resource_id_t resource;
     bool ambiguous{};
 };
-[[nodiscard]] auto bms_wav_slot_owner(const song_document_t& document, std::size_t slot)
-    -> bms_wav_slot_owner_t;
 
 struct renumber_bms_identifiers_action_t {
     std::string name_space;

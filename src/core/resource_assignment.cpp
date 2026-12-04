@@ -29,6 +29,79 @@ namespace {
 
 auto has_role(const resource_entry_t& resource, resource_role_t role) -> bool;
 
+// Shared by the BGA and BGM strokes. `stroke` is "BGA" or "BGM" and prefixes each diagnostic.
+constexpr std::size_t max_stroke_targets = 50'000;
+
+auto reject_over_stroke_cap(std::string_view stroke, std::size_t target_count,
+                            document_command_result_t& result) -> bool {
+    if (target_count <= max_stroke_targets) return false;
+    reject(result, diagnostic_code_t::invalid_resolution,
+           std::string{stroke} + " stroke exceeds the per-gesture target cap");
+    return true;
+}
+
+// Admits a stroke's chart: the per-gesture cap first, then the chart the stroke names.
+auto admit_stroke_chart(const song_document_t& source, chart_id_t chart_id, std::size_t target_count,
+                        std::string_view stroke, document_command_result_t& result)
+    -> const chart_document_t* {
+    if (reject_over_stroke_cap(stroke, target_count, result)) return nullptr;
+    const auto* chart = source.read_chart(chart_id);
+    if (!chart_id || chart == nullptr) {
+        reject(result, diagnostic_code_t::invalid_id, std::string{stroke} + " stroke chart is missing");
+        return nullptr;
+    }
+    return chart;
+}
+
+// The projection a scoped BMS program resolves its stroke resources through; empty for a plain chart.
+auto build_stroke_projection(const bms_program_document_t* owner)
+    -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t> {
+    return owner ? owner->build_projection() : attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>{};
+}
+
+// The first of `count` consecutive object IDs a stroke adds to `chart`, or a rejection when the chart
+// has no room for them.
+auto reserve_stroke_object_ids(const chart_document_t& chart, std::size_t count, std::string_view stroke,
+                               document_command_result_t& result) -> std::optional<std::uint64_t> {
+    const auto first_id = next_chart_object_id(chart, default_maximum_chart_objects).id;
+    if (!first_id || count - 1 > std::numeric_limits<std::uint64_t>::max() - first_id->value) {
+        reject(result, diagnostic_code_t::invalid_id,
+               std::string{stroke} + " stroke chart object limit or ID space is exhausted");
+        return std::nullopt;
+    }
+    return first_id->value;
+}
+
+// Stages a scoped BMS stroke's native removals and additions and commits them as one undo step.
+auto commit_native_stroke(document_command_transaction_t& transaction, chart_id_t difficulty,
+                          std::span<const object_id_t> removals,
+                          std::span<const bms_native_event_t> additions, std::string label)
+    -> document_command_result_t {
+    if (removals.empty() && additions.empty()) return transaction.finish_without_commit();
+    auto staged = transaction.stage_bms_native_events(difficulty, removals, additions, label);
+    if (!staged.value || !staged.ok()) return transaction.finish_without_commit();
+    return transaction.commit(std::move(label));
+}
+
+// Runs one staged edit in a fresh transaction on `history`.
+template<class Action, class Stage>
+auto apply_in_history(document_history_t& history, const Action& action, Stage stage)
+    -> document_command_result_t {
+    document_command_transaction_t transaction(history);
+    return transaction.finish_execution(stage(transaction, action));
+}
+
+// Snaps a moved event's destination, or rejects a row outside the chart. `kind` is "BGA" or "BGM".
+auto snap_move_destination(const chart_document_t& chart, const measure_index_t& index,
+                           local_position_t position, snap_grid_t snap, std::string_view kind)
+    -> attempt_t<local_position_t> {
+    const auto snapped = snap_position_or_exact(chart, index, position, snap);
+    if (!snapped)
+        return {.diagnostics = {error(diagnostic_code_t::row_out_of_range,
+                    std::string{kind} + " move row is outside the chart")}};
+    return {.value = *snapped};
+}
+
 auto resolve_bga_resource_kind(const song_document_t& document, resource_id_t id,
                                visual_event_kind_t requested, document_command_result_t& result)
     -> std::optional<visual_event_kind_t> {
@@ -178,14 +251,10 @@ auto commit_bga_stroke_targets(document_command_transaction_t& transaction, std:
     for (const auto& target : targets)
         if (occupied.emplace(target.row, target.lane).second) additions.push_back(target);
     if (additions.empty()) return unchanged;
-    const auto first_id = next_chart_object_id(source.charts[chart_offset], default_maximum_chart_objects).id;
-    if (!first_id || additions.size() - 1 >
-            std::numeric_limits<std::uint64_t>::max() - first_id->value) {
-        reject(unchanged, diagnostic_code_t::invalid_id,
-               "BGA stroke chart object limit or ID space is exhausted");
-        return unchanged;
-    }
-    auto next_id = first_id->value;
+    const auto first_id = reserve_stroke_object_ids(source.charts[chart_offset], additions.size(),
+                                                    "BGA", unchanged);
+    if (!first_id) return unchanged;
+    auto next_id = *first_id;
     for (const auto& target : additions)
         chart.bga_events.push_back({.id = object_id_t{next_id++}, .position = target.position,
                                     .resource = *resource, .kind = target.kind});
@@ -875,8 +944,7 @@ auto stage_resource_placement(document_command_transaction_t& transaction, const
 }
 }
 auto apply_resource_placement(document_history_t& history, const place_resource_action_t& action) -> document_command_result_t {
-    document_command_transaction_t transaction(history);
-    return transaction.finish_execution(stage_resource_placement(transaction, action));
+    return apply_in_history(history, action, stage_resource_placement);
 }
 
 namespace {
@@ -899,10 +967,7 @@ auto commit_scoped_bga_stroke(document_command_transaction_t& transaction, chart
             additions.push_back(bga_event_t{.position = target.position,
                 .resource = *resource, .kind = target.kind});
     }
-    if (removals.empty() && additions.empty()) return transaction.finish_without_commit();
-    auto staged = transaction.stage_bms_native_events(difficulty, removals, additions, "Paint BGA events");
-    if (!staged.value || !staged.ok()) return transaction.finish_without_commit();
-    return transaction.commit("Paint BGA events");
+    return commit_native_stroke(transaction, difficulty, removals, additions, "Paint BGA events");
 }
 
 auto run_apply_bga_stroke(document_command_transaction_t& transaction,
@@ -911,20 +976,11 @@ auto run_apply_bga_stroke(document_command_transaction_t& transaction,
     -> document_command_result_t {
     const auto& source = transaction.source_document();
     document_command_result_t result{.revision = source.revision, .diagnostics = {}};
-    if (targets.size() > 50'000) {
-        reject(result, diagnostic_code_t::invalid_resolution,
-               "BGA stroke exceeds the per-gesture target cap");
-        return result;
-    }
+    const auto* source_chart = admit_stroke_chart(source, chart_id, targets.size(), "BGA", result);
+    if (!source_chart) return result;
     const auto* scoped_owner = source.find_bms_program(chart_id);
-    const auto projection = scoped_owner ? scoped_owner->build_projection()
-        : attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>{};
+    const auto projection = build_stroke_projection(scoped_owner);
     const auto& catalog = projection.value ? projection.value->song() : source;
-    const auto source_chart = source.read_chart(chart_id);
-    if (!chart_id || source_chart == nullptr) {
-        reject(result, diagnostic_code_t::invalid_id, "BGA stroke chart is missing");
-        return result;
-    }
     const auto asset_kind = erase ? std::optional<asset_kind_t>{}
                                   : resolve_bga_stroke_resource(catalog, resource, result);
     if (!erase && !asset_kind) return result;
@@ -1084,17 +1140,12 @@ auto commit_bgm_stroke_draw(document_command_transaction_t& transaction, std::si
         }
     }
     if (additions.empty()) return unchanged;
-    const auto first_id = next_chart_object_id(chart_source, default_maximum_chart_objects).id;
-    if (!first_id || additions.size() - 1 >
-                        std::numeric_limits<std::uint64_t>::max() - first_id->value) {
-        reject(unchanged, diagnostic_code_t::invalid_id,
-               "BGM stroke chart object limit or ID space is exhausted");
-        return unchanged;
-    }
+    const auto first_id = reserve_stroke_object_ids(chart_source, additions.size(), "BGM", unchanged);
+    if (!first_id) return unchanged;
     auto& proposed = transaction.document();
     auto& chart = proposed.charts[chart_offset];
     const auto layers = resolve_placement_layers(chart, std::nullopt, sound);
-    auto next_id = first_id->value;
+    auto next_id = *first_id;
     for (const auto& cell : additions) {
         const auto measure = chart.find_measure(cell.position.measure);
         if (measure == nullptr) {
@@ -1130,10 +1181,7 @@ auto commit_scoped_bgm_stroke(document_command_transaction_t& transaction, chart
                     "A different sound occupies this scoped BGM lane and row.");
         } else additions.push_back(bgm_event_t{.position = cell.position, .source_lane = lane, .sound = resource});
     }
-    if (removals.empty() && additions.empty()) return transaction.finish_without_commit();
-    auto staged = transaction.stage_bms_native_events(difficulty, removals, additions, "Paint BGM events");
-    if (!staged.value || !staged.ok()) return transaction.finish_without_commit();
-    return transaction.commit("Paint BGM events");
+    return commit_native_stroke(transaction, difficulty, removals, additions, "Paint BGM events");
 }
 
 auto run_apply_bgm_stroke(document_command_transaction_t& transaction,
@@ -1143,20 +1191,11 @@ auto run_apply_bgm_stroke(document_command_transaction_t& transaction,
     -> document_command_result_t {
     const auto& source = transaction.source_document();
     document_command_result_t result{.revision = source.revision, .diagnostics = {}};
-    if (targets.size() > 50'000) {
-        reject(result, diagnostic_code_t::invalid_resolution,
-               "BGM stroke exceeds the per-gesture target cap");
-        return result;
-    }
+    const auto* source_chart = admit_stroke_chart(source, chart_id, targets.size(), "BGM", result);
+    if (!source_chart) return result;
     const auto* scoped_owner = source.find_bms_program(chart_id);
-    const auto projection = scoped_owner ? scoped_owner->build_projection()
-        : attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>{};
+    const auto projection = build_stroke_projection(scoped_owner);
     const auto& catalog = projection.value ? projection.value->song() : source;
-    const auto source_chart = source.read_chart(chart_id);
-    if (!chart_id || source_chart == nullptr) {
-        reject(result, diagnostic_code_t::invalid_id, "BGM stroke chart is missing");
-        return result;
-    }
     if (source_chart->source_family == format_family_t::bmson)
         return apply_bmson_packed_stroke(transaction, chart_id, source_lane,
                                          resource, targets, erase);
@@ -1260,20 +1299,21 @@ auto plan_bgm_event_move(const chart_document_t& chart, const move_bgm_event_act
     -> attempt_t<bgm_event_t> {
     const auto index = measure_index_t::from(chart);
     if (!index) return {.diagnostics = index.error()};
-    const auto position = snap_position_or_exact(chart, *index, action.position, action.snap);
-    if (!position) return {.diagnostics = {error(diagnostic_code_t::row_out_of_range, "BGM move row is outside the chart")}};
+    const auto snapped = snap_move_destination(chart, *index, action.position, action.snap, "BGM");
+    if (!snapped.value) return {.diagnostics = snapped.diagnostics};
+    const auto position = *snapped.value;
     const auto* original = chart.find_bgm_event(action.event);
     if (!original) return {.diagnostics = {error(diagnostic_code_t::invalid_id, "BGM move event no longer exists")}};
     if (is_branch_bgm_event(chart, *original)) return {.diagnostics = {error(diagnostic_code_t::unsupported_feature, "BGM move requires an ordinary root event")}};
     auto value = *original;
     if (value.end) {
-        value.end = translate_bgm_end(*index, original->position, *position, *value.end);
+        value.end = translate_bgm_end(*index, original->position, position, *value.end);
         if (!value.end) return {.diagnostics = {error(diagnostic_code_t::row_out_of_range, "BGM move would place its end outside the chart")}};
     }
-    const auto lane = bgm_destination_lane(chart, action.source_lane ? action.source_lane : original->source_lane, *position, action.event);
+    const auto lane = bgm_destination_lane(chart, action.source_lane ? action.source_lane : original->source_lane, position, action.event);
     if (!lane.value) return {.diagnostics = lane.diagnostics};
-    if (*position == original->position && *lane.value == original->source_lane) return {.value = *original};
-    value.position = *position; value.source_lane = *lane.value; value.structural_slot = 0; value.provenance = {};
+    if (position == original->position && *lane.value == original->source_lane) return {.value = *original};
+    value.position = position; value.source_lane = *lane.value; value.structural_slot = 0; value.provenance = {};
     return {.value = std::move(value)};
 }
 auto apply_bgm_move(chart_document_t& chart, bgm_event_t value) -> attempt_t<document_edit_effect_t> {
@@ -1335,13 +1375,14 @@ auto plan_bga_event_move(const song_document_t& catalog, const chart_document_t&
     if (!editor_bga_lane_index(found->kind)) return {.diagnostics = {error(diagnostic_code_t::unsupported_feature, "This visual event has no editable BGA lane")}};
     const auto index = measure_index_t::from(chart);
     if (!index) return {.diagnostics = index.error()};
-    const auto position = snap_position_or_exact(chart, *index, action.position, action.snap);
-    if (!position) return {.diagnostics = {error(diagnostic_code_t::row_out_of_range, "BGA move row is outside the chart")}};
+    const auto snapped = snap_move_destination(chart, *index, action.position, action.snap, "BGA");
+    if (!snapped.value) return {.diagnostics = snapped.diagnostics};
+    const auto position = *snapped.value;
     document_command_result_t validation;
     const auto kind = resolve_bga_resource_kind(catalog, found->resource, action.bga_kind.value_or(found->kind), validation);
     if (!kind) return {.diagnostics = std::move(validation.diagnostics)};
     auto value = *found;
-    value.position = *position; value.kind = *kind;
+    value.position = position; value.kind = *kind;
     return {.value = std::move(value)};
 }
 auto stage_bga_event_move(document_command_transaction_t& transaction, const move_bga_event_action_t& action)
@@ -1372,12 +1413,10 @@ auto stage_bga_event_move(document_command_transaction_t& transaction, const mov
 } // namespace
 
 auto apply_bgm_event_move(document_history_t& history, const move_bgm_event_action_t& action) -> document_command_result_t {
-    document_command_transaction_t transaction(history);
-    return transaction.finish_execution(stage_bgm_event_move(transaction, action));
+    return apply_in_history(history, action, stage_bgm_event_move);
 }
 auto apply_bga_event_move(document_history_t& history, const move_bga_event_action_t& action) -> document_command_result_t {
-    document_command_transaction_t transaction(history);
-    return transaction.finish_execution(stage_bga_event_move(transaction, action));
+    return apply_in_history(history, action, stage_bga_event_move);
 }
 
 namespace {

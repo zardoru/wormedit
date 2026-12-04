@@ -408,7 +408,7 @@ void add_stepmania_music(const std::vector<field_t>& fields,
     if (!music || trim(music->value).empty())
         return;
     const auto name = std::string(trim(music->value));
-    const auto path = safe_relative_path_from_text(name);
+    const auto path = relative_path_from_chart_text(name);
     if (!path)
         return;
     add_audio_resource(song, ids, options, name, *path, resource_role_t::music, "MUSIC",
@@ -436,7 +436,7 @@ void add_stepmania_background(const std::vector<field_t>& fields,
     const auto* field = last_field(fields, "BACKGROUND");
     if (!field) return;
     const auto name = std::string(trim(field->value));
-    const auto path = safe_relative_path_from_text(name);
+    const auto path = relative_path_from_chart_text(name);
     if (!path) return;
     remove_retained_background(song);
     const auto asset = ids.take<asset_id_t>();
@@ -488,7 +488,7 @@ auto read_keysound_list(const std::vector<field_t>& song_fields, stepmania_profi
     for (const auto entry : split(value, ',')) {
         const auto position = list.names.size();
         list.names.emplace_back(entry);
-        list.paths.push_back(safe_relative_path_from_text(entry));
+        list.paths.push_back(relative_path_from_chart_text(entry));
         if (entry.empty())
             append_keysound_warning(diagnostics, *field,
                 "Empty #KEYSOUNDS entry " + std::to_string(position) + " is kept as a placeholder");

@@ -1363,7 +1363,7 @@ class osu_resource_catalog_t {
 
     auto add_audio(std::string_view name, resource_role_t role, std::string source_field,
                    std::size_t source_order) -> std::optional<resource_id_t> {
-        const auto path = safe_relative_path_from_text(name);
+        const auto path = relative_path_from_chart_text(name);
         if (!path)
             fail(osu_mania_parse_diagnostic_code_t::invalid_resource_path,
                  "osu! resource path must be a safe relative path", source_order);
@@ -1418,7 +1418,7 @@ class osu_resource_catalog_t {
     auto add_visual(std::string_view name, asset_kind_t kind, resource_role_t role,
                     std::string source_field, std::size_t source_order)
         -> std::optional<resource_id_t> {
-        const auto path = safe_relative_path_from_text(name);
+        const auto path = relative_path_from_chart_text(name);
         if (!path)
             fail(osu_mania_parse_diagnostic_code_t::invalid_resource_path,
                  "osu! visual resource path must be a safe relative path", source_order);

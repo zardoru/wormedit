@@ -775,7 +775,7 @@ auto select_bmson_mode_lanes(std::string mode_hint, std::uint32_t max_x,
 auto validate_bmson_resource_path(std::string_view name, std::string path)
     -> std::filesystem::path {
             const auto context = " (" + path + ": " + nlohmann::json(name).dump() + ")";
-            const auto source_path = safe_relative_path_from_text(name);
+            const auto source_path = relative_path_from_chart_text(name);
             if (!source_path) {
                 std::string normalized(name);
                 std::ranges::replace(normalized, '\\', '/');

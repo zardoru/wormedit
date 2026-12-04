@@ -54,4 +54,19 @@ auto safe_relative_path_from_text(std::string_view text)
     return path;
 }
 
+auto relative_path_from_chart_text(std::string_view text)
+    -> std::optional<std::filesystem::path> {
+    if (text.empty() || text.find('\0') != std::string_view::npos) return std::nullopt;
+    std::string normalized(text);
+    std::ranges::replace(normalized, '\\', '/');
+    if (normalized.front() == '/' || has_drive_prefix(normalized)) return std::nullopt;
+    const auto path = text_util::path_from_utf8(normalized);
+    if (path.is_absolute() || path.has_root_name() || path.has_root_directory() ||
+        std::ranges::any_of(path, [](const auto& component) { return component == ".."; }))
+        return std::nullopt;
+    auto result = path.lexically_normal();
+    if (result.filename().empty() || result.filename() == ".") return std::nullopt;
+    return result;
+}
+
 } // namespace wormedit

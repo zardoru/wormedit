@@ -309,6 +309,7 @@ void check_legacy_seek(compose_notification_fixture_t& fixture) {
 }
 
 void check_producer_seek(compose_notification_fixture_t& fixture) {
+    test_transport_t transport{fixture.application, true};
     transport.seek_frame = [&](std::uint64_t) {
         return compose_action_outcome_t::from(
             std::string{"Audio seek was clamped."}, notification_severity_t::warning,

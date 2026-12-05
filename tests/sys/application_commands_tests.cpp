@@ -253,7 +253,7 @@ TEST_CASE("Application command refresh updates only registered IDs",
     std::optional<wormedit::editor_interaction_state_t> compose = fixture.state;
     application_command_state_t application;
     application.project.compose_view.compose_timing_focus = mode == 2;
-    const project_identity_t project{.session_loaded = true, .asset_base = "/project"};
+    const project_identity_t project{.kind = project_session_kind_t::loaded, .asset_base = "/project"};
     auto registry = wormedit::command_registry_t::from(
         [](const wormedit::command_invocation_context_t&) { return wormedit::dispatch_outcome_t{}; });
     const auto diagnostics = refresh_application_command_states(

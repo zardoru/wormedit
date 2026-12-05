@@ -28,29 +28,6 @@
 
 namespace wormedit::sys {
 
-enum class close_target_t { none, application, project, new_project, open_file };
-struct pending_close_t {
-    close_target_t target{close_target_t::none};
-    wormedit::song_id_t project;
-    std::uint64_t revision{};
-    bool save_requested{};
-    std::string project_path;
-    std::string layout_id;
-    wormedit::text_encoding_t encoding_id{};
-    std::string bms_lane_profile_id;
-    bool awaiting_encoding{};
-    // Shown in the confirmation only when a save started from it failed.
-    std::string save_failure;
-
-    // A project-open completion may only touch the confirmation it was started from: a stale
-    // completion leaves a newer confirmation alone, and a current failure dismisses it.
-    auto accept_open_completion(bool is_current, bool succeeded) -> bool {
-        if (!is_current) return false;
-        if (!succeeded) *this = {};
-        return true;
-    }
-};
-
 struct editor_views_t {
     // Captured edits, project scenes and drafts all start fresh on replacement.
     // The whole Tap assistant and chart-import dialog belong to the target project.
@@ -86,7 +63,6 @@ struct editor_views_t {
     editor_navigation_input_controller_t compose_navigation_input{};
     // Its generation survives replacement and advances before resetting views.
     project_chart_runtime_t project_chart_runtime{};
-    pending_close_t pending_close{};
     // Owner policy retains both the playback anchor and follow fraction.
     inline_preview_cursor_t inline_preview_cursor{};
     std::optional<tap_timing_assist_publication_t> published_assist{};

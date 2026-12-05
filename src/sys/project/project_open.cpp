@@ -510,44 +510,29 @@ void project_identity_t::mark_saved_to_native(std::filesystem::path path,
                                               native_project_document_version_t version) {
     scanned_primary_version = version;
     active_project_path = std::move(path);
-    native_project_loaded = true;
     asset_base = active_project_path.parent_path();
     external_player_source_path.clear();
 }
 
-auto project_session_binding_t::from(song_document_t document, project_session_options_t options)
+auto project_session_binding_t::from(song_document_t document, project_identity_t identity, bool saved)
     -> attempt_t<project_session_binding_t> {
-    refresh_project_audio_availability(document, options.asset_base);
-    auto history = document_history_t::from(std::move(document), 128, options.saved);
+    refresh_project_audio_availability(document, identity.asset_base);
+    auto history = document_history_t::from(std::move(document), 128, saved);
     auto binding = workspace_controller_t::from(history);
     if (!binding.value || !binding.diagnostics.empty())
         return {.diagnostics = std::move(binding.diagnostics)};
-    auto version = options.primary_version;
-    if (!version && options.saved && options.native_project)
-        version = native_project_document_version_t{.project_id = history.document.id,
-                                                     .revision = history.document.revision};
+    if (!identity.scanned_primary_version && saved && identity.has_native_path())
+        identity.scanned_primary_version = native_project_document_version_t{.project_id = history.document.id,
+                                                                            .revision = history.document.revision};
     return {.value = project_session_binding_t{
-        .history = std::move(history), .workspace = std::move(*binding.value),
-        .identity = {.session_loaded = options.loaded,
-                     .native_project_loaded = options.native_project,
-                     .active_project_path = std::move(options.native_path),
-                     .asset_base = std::move(options.asset_base),
-                     .scanned_primary_version = version}}};
+        .history = std::move(history), .workspace = std::move(*binding.value), .identity = std::move(identity)}};
 }
 
 void begin_project_session(project_identity_t& current, project_chart_runtime_t& charts,
                            project_identity_t replacement) {
     const auto generation = charts.session_generation + 1;
     charts = project_chart_runtime_t{generation};
-    current.session_loaded = replacement.session_loaded;
-    current.native_project_loaded = replacement.native_project_loaded;
-    current.fresh_blank_project = replacement.fresh_blank_project;
-    current.active_project_path = std::move(replacement.active_project_path);
-    current.asset_base = std::move(replacement.asset_base);
-    current.scanned_primary_version = replacement.scanned_primary_version;
-    current.pending_import.audio_project_path.clear();
-    current.pending_import.bms_encoding_path.clear();
-    current.external_player_source_path.clear();
+    current = std::move(replacement);
 }
 
 void refresh_project_audio_availability(song_document_t& document,
@@ -640,7 +625,6 @@ auto project_open_runtime_t::start(std::filesystem::path path,
     }, identity, work);
     if (started) {
         progress_ = std::move(progress);
-        encoding_retry_ = encoding.has_value() || lane_profile_id.has_value();
     }
     return started;
 }

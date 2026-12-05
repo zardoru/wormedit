@@ -20,47 +20,30 @@ namespace wormedit::sys {
 
 class project_chart_runtime_t;
 
-struct pending_import_t {
-    std::string audio_project_path;
-    std::string chart_project_path;
-    std::string bms_encoding_path;
-    bool bms_profile_required{};
-    text_encoding_t bms_encoding{};
-};
+enum class project_session_kind_t { none, blank, loaded };
 
 struct project_identity_t {
-    bool session_loaded{};
-    bool native_project_loaded{};
-    bool fresh_blank_project{};
-    pending_import_t pending_import;
+    project_session_kind_t kind{};
+    // Only native projects carry an active project path. Imported sources use
+    // external_player_source_path until their first native save.
     std::filesystem::path active_project_path;
     std::filesystem::path asset_base;
+    // Keep the scanned disk version, including a possible revision zero.
     std::optional<native_project_document_version_t> scanned_primary_version;
     std::filesystem::path external_player_source_path;
 
+    [[nodiscard]] auto is_loaded() const -> bool { return kind != project_session_kind_t::none; }
+    [[nodiscard]] auto is_fresh_blank_project() const -> bool { return kind == project_session_kind_t::blank; }
     [[nodiscard]] auto has_native_path() const -> bool {
-        return native_project_loaded && !active_project_path.empty();
+        return is_loaded() && !active_project_path.empty();
     }
 
     void mark_saved_to_native(std::filesystem::path path,
                               native_project_document_version_t version);
 
     [[nodiscard]] auto has_project_folder() const -> bool {
-        return session_loaded && !asset_base.empty();
+        return is_loaded() && !asset_base.empty();
     }
-};
-
-struct project_session_options_t {
-    bool loaded{};
-    bool saved{true};
-    bool native_project{};
-    std::filesystem::path native_path;
-    std::filesystem::path asset_base;
-    // Startup retains the scanned disk version, including revision zero, rather
-    // than the revision initialized by document_history_t.
-    std::optional<native_project_document_version_t> primary_version;
-
-    auto operator==(const project_session_options_t&) const -> bool = default;
 };
 
 // Prepares history, workspace and identity together before publishing a session.
@@ -70,12 +53,11 @@ struct project_session_binding_t {
     workspace_controller_t workspace;
     project_identity_t identity;
 
-    [[nodiscard]] static auto from(song_document_t document, project_session_options_t options)
+    [[nodiscard]] static auto from(song_document_t document, project_identity_t identity, bool saved = true)
         -> attempt_t<project_session_binding_t>;
 };
 
 // Generation changes before any project state, so captured work is stale first.
-// The dropped-chart request retains its existing consume-on-dispatch lifetime.
 void begin_project_session(project_identity_t& current, project_chart_runtime_t& charts,
                            project_identity_t replacement);
 
@@ -143,14 +125,12 @@ public:
     auto wait() -> std::optional<project_open_job_t::completion_t> { return collect(true); }
     [[nodiscard]] auto is_busy() const -> bool { return job_.is_busy(); }
     [[nodiscard]] auto view() const -> ui::file_job_view_t;
-    [[nodiscard]] auto is_encoding_retry() const -> bool { return encoding_retry_; }
     static auto open(const project_open_request_t& request, std::stop_token stop)
         -> project_open_job_t::work_outcome_t;
 private:
     auto collect(bool wait) -> std::optional<project_open_job_t::completion_t>;
     project_open_job_t job_;
     std::shared_ptr<job_progress_t> progress_;
-    bool encoding_retry_{};
 };
 
 } // namespace wormedit::sys

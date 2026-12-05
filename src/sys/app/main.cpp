@@ -30,7 +30,7 @@ int main(int argc, char* argv[]) {
     // The browser owns event delivery and presentation; every frame must yield to it.
     emscripten_set_main_loop_arg([](void* context) {
         auto* browser_app = static_cast<wormedit::sys::application_t*>(context);
-        if (browser_app->running) {
+        if (browser_app->is_running()) {
             browser_app->run_frame();
             static unsigned frames{};
             if (++frames == 1 || frames % 60 == 0)
@@ -43,7 +43,7 @@ int main(int argc, char* argv[]) {
         }
     }, app.release(), 0, true);
 #else
-    while (app->running) app->run_frame();
+    while (app->is_running()) app->run_frame();
     app->shutdown();
 #endif
     return 0;

@@ -4,12 +4,12 @@
 #include "sys/audio/rendered_audio_export.h"
 #include "sys/app/application_edit_inputs.h"
 
-#include "sys/project/project_open.h"
 #include "sys/resources/resource_drop_router.h"
 #include "sys/app/event_loop_wake.h"
 #include "sys/app/frame_demand.h"
 #include "sys/app/frame_pacing.h"
 #include "sys/app/touchpad_fingers.h"
+#include "sys/project/project_file_types.h"
 
 #include "ui/frontend.h"
 #include "wormedit/window.h"
@@ -94,9 +94,9 @@ auto poll_frontend_events(WormWindow& window, frontend_event_batch_t& batch, con
     auto& metadata_drop = environment.metadata_drop;
     auto& workspace = environment.document.workspace;
     auto& history = environment.document.history;
-    auto& asset_base = environment.project.asset_base;
+    auto& asset_base = environment.asset_base;
     auto& notifications = environment.document.notifications;
-    auto& pending_audio_project_path = environment.project.pending_import.audio_project_path;
+    auto& pending_audio_project_path = environment.pending_audio_project_path;
 
     bool running = true;
     SDL_Event event;
@@ -149,26 +149,6 @@ auto compose_frame_delta_seconds(std::uint64_t& last_ticks) -> double {
         now_ticks >= last_ticks ? static_cast<double>(now_ticks - last_ticks) / 1000.0 : 0.0;
     last_ticks = now_ticks;
     return delta_seconds;
-}
-
-void tick_application_autosave(native_project_autosave_loop_t& autosave_loop,
-                               document_history_t& history,
-                               bool loaded_primary,
-                               const std::filesystem::path& requested_primary_path,
-                               const std::filesystem::path& recovery_path,
-                               notification_sink_t& notifications,
-                               const std::filesystem::path& asset_base) {
-    auto target = native_project_autosave_target_t::from(
-        history.document.id, loaded_primary, requested_primary_path, recovery_path);
-    target.asset_base = asset_base;
-    autosave_loop.observe(history, target);
-    if (const auto result = autosave_loop.tick(
-            history.document, is_document_dirty(history),
-            native_project_autosave_loop_t::clock_t::now(), target)) {
-        if (result->value.status == native_project_autosave_status_t::published)
-            notifications.post(notification_severity_t::success, notification_source_t::recovery,
-                "Autosaved revision " + std::to_string(result->value.revision) + ".");
-    }
 }
 
 void rebind_workspace_after_edit(workspace_controller_t& workspace, document_history_t& history,

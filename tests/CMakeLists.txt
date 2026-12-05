@@ -150,6 +150,8 @@ add_executable(wormedit_core_tests
     sys/tap_timing_runtime_tests.cpp
     sys/application_defaults_tests.cpp
     sys/project_open_tests.cpp
+    sys/project_transition_tests.cpp
+    ../src/sys/app/project_transition.cpp
     sys/project_save_paths_tests.cpp
     core/document_tests.cpp
     core/chart_indices_tests.cpp
@@ -899,6 +901,7 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         ui/snap_grid_event_harness_tests.cpp
         ui/lane_keys_event_harness_tests.cpp
         ui/close_confirmation_saving_event_harness_tests.cpp
+        ../src/sys/app/project_transition.cpp
         ../src/sys/preferences/lane_keys_runtime.cpp
         ui/sound_picker_event_harness_tests.cpp
         ui/bookmark_rename_event_harness_tests.cpp

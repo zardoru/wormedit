@@ -1,4 +1,5 @@
 #include "sys/updates/update_service.h"
+#include "sys/updates/update_checker.h"
 
 #include <wormedit/core/first_run.h>
 
@@ -10,10 +11,14 @@ namespace wormedit::sys {
 update_service_t::update_service_t(task_scheduler_t& scheduler, update_service_options_t options)
     : options_(std::move(options)) {
     if (!options_.fetch) return;
-    checker_.emplace(scheduler, update_checker_options_t{
+    checker_ = std::make_unique<update_checker_t>(scheduler, update_checker_options_t{
         .current_version = options_.current_version, .manifest_url = options_.manifest_url,
         .state_path = options_.state_path, .fetch = std::move(options_.fetch), .notifications = options_.notifications});
 }
+
+update_service_t::update_service_t(update_service_t&&) noexcept = default;
+auto update_service_t::operator=(update_service_t&&) noexcept -> update_service_t& = default;
+update_service_t::~update_service_t() = default;
 
 void update_service_t::start_if_enabled(const program_preferences_t& preferences, std::int64_t now_unix_seconds) {
     if (checker_ && preferences.updates.check_on_startup && next_first_run_step(preferences.first_run).empty())

@@ -101,6 +101,7 @@
 #include "ui/frontend.h"
 #include "wormedit/config.h"
 #include "sys/updates/update_service.h"
+#include <wormedit/core/update_check.h>
 
 #include <wormedit/core/audio_offset_editor.h>
 #include <wormedit/core/bms_branch_editor.h>

@@ -1,13 +1,21 @@
 #pragma once
 
 #include "sys/preferences/preferences_runtime.h"
-#include "sys/updates/update_checker.h"
+#include "sys/updates/manifest_fetch.h"
+
+#include <wormedit/core/notifications.h>
 #include "ui/frontend.h"
 
 #include <functional>
-#include <optional>
+#include <memory>
+
+namespace wormedit {
+class task_scheduler_t;
+}
 
 namespace wormedit::sys {
+
+class update_checker_t;
 
 // Where the stable channel is published (written by release-pages.yml next to the browser build).
 inline constexpr std::string_view default_update_manifest_url = "https://zardoru.github.io/wormedit/latest.json";
@@ -26,8 +34,11 @@ struct update_service_options_t {
 class update_service_t {
   public:
     explicit update_service_t(task_scheduler_t& scheduler, update_service_options_t options);
+    update_service_t(update_service_t&&) noexcept;
+    auto operator=(update_service_t&&) noexcept -> update_service_t&;
+    ~update_service_t();
 
-    [[nodiscard]] auto is_available() const -> bool { return checker_.has_value(); }
+    [[nodiscard]] auto is_available() const -> bool { return checker_ != nullptr; }
     // Launch-time check when enabled and no first-run question is pending.
     void start_if_enabled(const program_preferences_t&, std::int64_t now_unix_seconds);
     void poll();
@@ -38,7 +49,7 @@ class update_service_t {
 
   private:
     update_service_options_t options_;
-    std::optional<update_checker_t> checker_;
+    std::unique_ptr<update_checker_t> checker_;
     std::string first_run_step_;
 };
 

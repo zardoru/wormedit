@@ -26,7 +26,9 @@ using wormedit::frame_arena_t;
 
 TEST_CASE("Production debug heap hook counts scalar array aligned and nothrow new",
           "[sys][frame-arena][allocation]") {
-#ifndef NDEBUG
+    // Same condition that compiles the hook in frame_timing.cpp; a configure with no build
+    // type has neither NDEBUG nor the Debug-only hook definition.
+#if defined(WORMEDIT_FRAME_ALLOCATION_HOOK) && !defined(NDEBUG)
     const auto before = frame_heap_allocation_snapshot();
     auto* scalar = ::operator new(17);
     auto* array = ::operator new[](31);

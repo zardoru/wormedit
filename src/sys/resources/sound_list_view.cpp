@@ -637,14 +637,14 @@ auto keysound_list_view_t::from(keysound_list_cache_t& cache,
 }
 
 namespace {
-auto sound_slot_matches(const resource_entry_t* resource, std::size_t number,
+auto sound_slot_matches(const resource_entry_t* resource, bms_slot_t slot,
                         const sound_resource_metadata_t& metadata,
                         resource_use_filter_t filter, std::string_view query) -> bool {
     const auto uses = resource ? metadata.uses(resource->id) : 0;
     if (!matches_resource_use(filter, uses, resource && resource->missing)) return false;
     const auto path = resource ? metadata.path(resource->asset) : std::string_view{};
     const auto name = resource ? resource->name : "(empty)";
-    return ascii_lowercase(bms_slot_t::from(number)->to_text()).find(query) != std::string::npos ||
+    return ascii_lowercase(slot.to_text()).find(query) != std::string::npos ||
         ascii_lowercase(name).find(query) != std::string::npos ||
         ascii_lowercase(path).find(query) != std::string::npos;
 }
@@ -659,26 +659,26 @@ auto sound_slots_view_t::from(const song_document_t& document, const sound_slot_
             if (const auto number = bms_wav_slot_value(identity)) owners[*number] = &resource;
     const auto metadata = sound_resource_metadata(document);
     const auto query = ascii_lowercase(request.search);
-    std::vector<std::size_t> matching;
+    std::vector<bms_slot_t> matching;
     for (std::size_t number = 1; number < owners.size(); ++number) {
-        const auto* resource = owners[number];
-        if (sound_slot_matches(resource, number, metadata, request.use_filter, query))
-            matching.push_back(number);
+        const auto slot = *bms_slot_t::from(number);
+        if (sound_slot_matches(owners[number], slot, metadata, request.use_filter, query))
+            matching.push_back(slot);
     }
     sound_slots_view_t list;
     list.total_matching = matching.size();
-    const auto selected = std::ranges::find(matching, request.selected_slot);
+    const auto selected = std::ranges::find(matching, request.selected_slot, &bms_slot_t::value);
     if (selected != matching.end())
         list.selected_row = static_cast<std::size_t>(selected - matching.begin());
     list.first_row = std::min(request.first_row, matching.size());
     const auto count = std::min({request.row_limit, std::size_t{128},
                                  matching.size() - list.first_row});
     for (std::size_t index = 0; index < count; ++index) {
-        const auto number = matching[list.first_row + index];
-        const auto* resource = owners[number];
+        const auto slot = matching[list.first_row + index];
+        const auto* resource = owners[slot.value()];
         const auto uses = resource ? metadata.uses(resource->id) : 0;
-        list.rows.push_back({.number = static_cast<std::uint16_t>(number),
-            .identifier = bms_slot_t::from(number)->to_text(), .resource = resource ? resource->id : resource_id_t{},
+        list.rows.push_back({.number = static_cast<std::uint16_t>(slot.value()),
+            .identifier = slot.to_text(), .resource = resource ? resource->id : resource_id_t{},
             .name = resource ? resource->name : "(empty)",
             .use_count = uses,
             .missing = resource && resource->missing,

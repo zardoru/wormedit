@@ -1,11 +1,10 @@
 #include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/chrome/catalog_chrome.h"
-#include <wormedit/core/bms36.h>
+#include <wormedit/core/bms_slot.h>
 #include "ui/nuklear/compose/compose_menu_command.h"
 #include "ui/compose_draw_source_labels.h"
 #include "ui/nuklear/chrome/content_layout.h"
-#include "core/text_util.h"
 #include "ui/nuklear/compose/compose_sounds_panel.h"
 #include "ui/nuklear/chrome/catalog_confirmation.h"
 #include "ui/nuklear/chrome/chrome.h"
@@ -41,6 +40,7 @@ using wormedit::ui::chrome::DrawnIconButton;
 using wormedit::ui::chrome::IconButton;
 using wormedit::ui::lucide::Glyph;
 using wormedit::ui::theme::UiColor;
+using wormedit::bms_slot_t;
 namespace icons = wormedit::ui::vector_icons;
 
 constexpr float row_height = 22.0f;
@@ -49,15 +49,6 @@ constexpr float chip_size = 8.0f;
 
 void prepare_pending_group_review(const ComposePanelContext& panel);
 void render_sound_group_context_menu(const ComposePanelContext& panel);
-
-auto bms_slot_label(std::uint16_t number) -> std::string {
-    constexpr std::string_view digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    if (number == 0 || number >= wormedit::bms_slot_count) return "??";
-    std::string result;
-    result.push_back(digits[number / 36]);
-    result.push_back(digits[number % 36]);
-    return result;
-}
 
 // ---- Actions ----
 
@@ -77,21 +68,22 @@ void raise_on_selection(const ComposePanelContext& panel, WormUiComposeActionKin
     panel.action->compose.layer.id.value = layer_id;
 }
 
-void raise_sound_slot_assignment(const ComposePanelContext& panel, std::uint16_t slot,
+void raise_sound_slot_assignment(const ComposePanelContext& panel, bms_slot_t slot,
                                  std::string_view path, bool confirmed) {
     if (!raise(panel, WORM_UI_COMPOSE_ACTION_ASSIGN_SOUND_SLOT)) return;
-    panel.action->compose.resource.sound_slot = slot;
+    panel.action->compose.resource.sound_slot = static_cast<std::uint16_t>(slot.value());
     panel.action->compose.resource.sound_slot_confirmed = confirmed;
     panel.action->compose.resource.import_paths = {std::string{path}};
 }
 
 void process_slot_file(const ComposePanelContext& panel, std::uint64_t project, std::uint64_t chart,
-                       std::uint64_t revision, std::uint16_t slot,
+                       std::uint64_t revision, std::uint16_t number,
                        std::uint64_t occupied_resource, std::string_view path) {
     auto& state = *panel.state;
+    const auto slot = bms_slot_t::from(number);
     if (!state.keysound_filters.keysound_slots_mode || !panel.view->sound_slots_mode ||
         panel.view->project_id.value != project || panel.view->chart_id.value != chart ||
-        panel.view->document_revision != revision || slot == 0 || slot > wormedit::bms_max_slot) {
+        panel.view->document_revision != revision || !slot || slot->is_zero()) {
         state.keysound_slots.keysound_slot_feedback = "The WAV slot target changed; choose the file again.";
         return;
     }
@@ -101,12 +93,12 @@ void process_slot_file(const ComposePanelContext& panel, std::uint64_t project, 
         state.keysound_slots.keysound_slot_confirmation_project = project;
         state.keysound_slots.keysound_slot_confirmation_chart = chart;
         state.keysound_slots.keysound_slot_confirmation_revision = revision;
-        state.keysound_slots.keysound_slot_confirmation_number = slot;
+        state.keysound_slots.keysound_slot_confirmation_number = number;
         state.keysound_slots.keysound_slot_confirmation_resource = occupied_resource;
         state.keysound_slots.keysound_slot_confirmation_path.assign(path);
         return;
     }
-    raise_sound_slot_assignment(panel, slot, path, false);
+    raise_sound_slot_assignment(panel, *slot, path, false);
 }
 
 void process_pending_slot_file(const ComposePanelContext& panel) {
@@ -311,16 +303,6 @@ void collect_shown_and_masks(const ComposePanelContext& panel) {
     }
 }
 
-auto parse_slot_number(std::string_view identifier) -> std::uint16_t {
-    if (identifier.size() != 2) return 0;
-    constexpr std::string_view digits = "0123456789abcdefghijklmnopqrstuvwxyz";
-    const auto high = digits.find(wormedit::text_util::ascii_lowercase(identifier[0]));
-    const auto low = digits.find(wormedit::text_util::ascii_lowercase(identifier[1]));
-    if (high == digits.npos || low == digits.npos) return 0;
-    const auto number = high * 36 + low;
-    return number > wormedit::bms_max_slot ? 0 : static_cast<std::uint16_t>(number);
-}
-
 void refresh_selected_slot_resource(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     const auto& view = *panel.view;
@@ -337,14 +319,15 @@ void sync_selected_slot_to_armed_resource(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     if (!state.keysound_filters.keysound_slots_mode || !state.keysound_catalog.keysound_reveal_primary) return;
     const auto* row = find_row(*panel.view, state.keysound_catalog.keysound_selection.primary);
-    const auto number = row ? parse_slot_number(row->slot) : 0;
-    if (number != 0) {
-        if (number != state.keysound_catalog.keysound_selected_slot)
-            state.keysound_catalog.keysound_selected_slot_explicit = false;
-        state.keysound_catalog.keysound_selected_slot = number;
-        state.keysound_catalog.keysound_selected_slot_resource = row->resource_id.value;
-        state.keysound_catalog.keysound_selected_slot_resource_known = true;
-    }
+    if (!row) return;
+    const auto slot = bms_slot_t::from(row->slot);
+    if (!slot || slot->is_zero()) return;
+    const auto number = static_cast<std::uint16_t>(slot->value());
+    if (number != state.keysound_catalog.keysound_selected_slot)
+        state.keysound_catalog.keysound_selected_slot_explicit = false;
+    state.keysound_catalog.keysound_selected_slot = number;
+    state.keysound_catalog.keysound_selected_slot_resource = row->resource_id.value;
+    state.keysound_catalog.keysound_selected_slot_resource_known = true;
 }
 
 // ---- Toolbar ----
@@ -598,10 +581,12 @@ void render_sound_slot_confirmation(const ComposePanelContext& panel) {
     auto* context = panel.context;
     const auto bounds = nk_rect(0, 60,
         std::min(360.0f, nk_window_get_content_region(context).w), 180);
+    const auto slot = bms_slot_t::from(state.keysound_slots.keysound_slot_confirmation_number);
     if (!panel.view->sound_slots_mode ||
         state.keysound_slots.keysound_slot_confirmation_project != panel.view->project_id.value ||
         state.keysound_slots.keysound_slot_confirmation_chart != panel.view->chart_id.value ||
-        state.keysound_slots.keysound_slot_confirmation_revision != panel.view->document_revision) {
+        state.keysound_slots.keysound_slot_confirmation_revision != panel.view->document_revision ||
+        !slot || slot->is_zero()) {
         state.keysound_slots.keysound_slot_feedback = "The WAV slot changed; choose the file again.";
         close_sound_slot_confirmation(panel);
         wormedit::ui::chrome::dismiss_popup(context, "Replace BMS WAV slot", bounds);
@@ -617,7 +602,7 @@ void render_sound_slot_confirmation(const ComposePanelContext& panel) {
         close_sound_slot_confirmation(panel);
         return;
     }
-    const auto slot_label = bms_slot_label(state.keysound_slots.keysound_slot_confirmation_number);
+    const auto slot_label = slot->to_text();
     char message[128];
     std::snprintf(message, sizeof(message), "Replace occupied WAV slot %s with this file?",
                   slot_label.c_str());
@@ -625,7 +610,7 @@ void render_sound_slot_confirmation(const ComposePanelContext& panel) {
     nk_label_wrap(context, message);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 2);
     if (wormedit::ui::chrome::button_label(context, "Replace")) {
-        raise_sound_slot_assignment(panel, state.keysound_slots.keysound_slot_confirmation_number,
+        raise_sound_slot_assignment(panel, *slot,
                                     state.keysound_slots.keysound_slot_confirmation_path, true);
         close_sound_slot_confirmation(panel);
     }

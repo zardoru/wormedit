@@ -597,6 +597,13 @@ TEST_CASE("BMS slot window clamps limits and filters names without changing assi
     check_sound_projection(song.resources[1].target_identities.front().identifier == identity);
 }
 
+TEST_CASE("WAV slot search excludes reserved slot 00", "[unit][sys][sounds][sound-slots]") {
+    const auto slots = sound_slots_view_t::from(song_document_t{}, {.search = "00", .selected_slot = 0});
+    CHECK(slots.total_matching == 0);
+    CHECK(slots.rows.empty());
+    CHECK(slots.selected_row == SIZE_MAX);
+}
+
 TEST_CASE("BMSON automatic Sounds lists stem rows without making stems slot placeable",
           "[sys][compose][bmson][stem][sound-list]") {
     auto song = catalog();

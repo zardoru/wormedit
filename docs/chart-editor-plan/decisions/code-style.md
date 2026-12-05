@@ -60,6 +60,36 @@ it in new code even before the card lands.
 - Keep each function at cognitive complexity 25 or below by extracting named functions or members,
   not by moving branches into lambdas or `std::function` (see `AGENTS.md`).
 
+## Narrow inputs (owner, 2026-12-05)
+
+Merging identical types into one is right, but it is no reason to pass more. Each function and
+header gets the narrowest input that covers what it reads and writes.
+
+- **Bundle where work is routed, slice at the leaf.** A context belongs to the code that routes
+  work to several components: the frame driver, a panel dispatcher, a command runner. A
+  specialized component (a panel section, a row renderer, a validator, one input handler) takes
+  only the slice it uses, such as `const compose_sounds_view_t&` plus `compose_sounds_state_t&`.
+  It does not take the root `compose_view_t`, the whole Nuklear compose state and the action
+  window together.
+- **Keep reads and writes in separate parameters.** What a function only reads is a `const`
+  parameter of its own. What it mutates, and the action it emits, are other parameters. A helper
+  that only reads takes no mutable state.
+- **Giving a component its slice is not unpacking a context.** The rule under "Functions and
+  parameters" forbids tearing a bundle into loose scalars only to rebuild the same bundle further
+  down. Handing a component its own slice is the intended shape. Use the owner when a function
+  uses several of its parts, and only the part when it uses one. Narrow the input when a function
+  touches under about half of a bundle, or one area of a large view.
+- **Narrow what you compile against, too.** A specialized component's header includes only the
+  headers for its slices, never the root view or root state header. Each slice is its own type in
+  its own header, so editing an unrelated part of the root does not recompile the component. If
+  the slice does not exist yet, make it a grouped member of the owning type (reset with `= {}`)
+  instead of passing the root.
+- **Dependencies point down.** A leaf never includes a layer above it; for example, a Compose panel
+  does not include `ui/nuklear/app/`. Move a query a leaf needs down into a shared layer, and let
+  the upper layer supply its answer.
+- Brief for a program-wide narrowing pass:
+  [state-narrowing-pass.md](../../audits/state-narrowing-pass.md).
+
 ## Naming
 
 | Form | Meaning |
@@ -236,4 +266,4 @@ them before touching `src/ui/` or any frontend view or action type.
 vocabularies translated by hand? 4. A query that should be a member? 5. A local outcome or result
 type, or a failure builder? 6. State with no owner? 7. A fact written in two places, or a list
 position crossing the frontend boundary? 8. A context unpacked and rebuilt? 9. A name breaking the table above?
-10. Hand-rolled code a dependency provides? 11. Background work with its own generation, in-flight or poll/wait plumbing instead of the async shell? 12. A third copy of a skeleton instead of a shared runner? 13. A scaffold without a removal card? 14. A ratchet count raised? 15. A core edit or command surrounded by lifecycle, stamp, transaction or result plumbing that a shared runner should own, or a change to a runner without updating `docs/architecture.md`? 16. A frontend-boundary violation (a `WormUi*` C struct, core types in a view, a per-frame `from` instead of `refill`; see [the frontend rules](code-style-frontend.md))? 17. A migration left half done with no ratchet row holding the old form's count? 18. Snap step or divisibility math outside `snap.h`, or a bare denominator where a `snap_grid_t` belongs?
+10. Hand-rolled code a dependency provides? 11. Background work with its own generation, in-flight or poll/wait plumbing instead of the async shell? 12. A third copy of a skeleton instead of a shared runner? 13. A scaffold without a removal card? 14. A ratchet count raised? 15. A core edit or command surrounded by lifecycle, stamp, transaction or result plumbing that a shared runner should own, or a change to a runner without updating `docs/architecture.md`? 16. A frontend-boundary violation (a `WormUi*` C struct, core types in a view, a per-frame `from` instead of `refill`; see [the frontend rules](code-style-frontend.md))? 17. A migration left half done with no ratchet row holding the old form's count? 18. Snap step or divisibility math outside `snap.h`, or a bare denominator where a `snap_grid_t` belongs? 19. A specialized function or header taking a root view, context or state when it uses one slice, one parameter mixing what it reads with what it writes, or a leaf including a layer above it (see Narrow inputs)?

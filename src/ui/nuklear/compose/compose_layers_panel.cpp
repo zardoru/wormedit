@@ -312,9 +312,7 @@ void render_layer_name_editor(const LayersPanel& panel, const wormedit::ui::comp
     if (!allowed) nk_widget_disable_end(context);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 2);
     const auto valid = state.layer_editor.semantic_layer_name[0] != '\0';
-    if (!allowed || !valid) nk_widget_disable_begin(context);
-    const auto apply = wormedit::ui::chrome::button_label(context, "Apply");
-    if (!allowed || !valid) nk_widget_disable_end(context);
+    const auto apply = wormedit::ui::chrome::Button{.label = "Apply", .enabled = allowed && valid}.render(context);
     const auto cancel = wormedit::ui::chrome::button_label(context, "Cancel");
     if (apply && allowed && valid && raise_captured(panel, WORM_UI_COMPOSE_ACTION_RENAME_SEMANTIC_LAYER)) {
         panel.compose->layer.name = state.layer_editor.semantic_layer_name.data();
@@ -400,10 +398,8 @@ void render_filter_row(const LayersPanel& panel) {
         context, NK_EDIT_FIELD, editor.layers_filter_text.data(),
         static_cast<int>(editor.layers_filter_text.size()), nk_filter_default);
     const bool has_text = editor.layers_filter_text[0] != '\0';
-    if (!has_text) nk_widget_disable_begin(context);
-    if (IconButton{Glyph::x, "Clear the layer filter"}.render(context) && has_text)
+    if (IconButton{Glyph::x, "Clear the layer filter", false, has_text}.render(context))
         editor.layers_filter_text.fill('\0');
-    if (!has_text) nk_widget_disable_end(context);
     if (wormedit::ui::chrome::button_label(context, "Unlink…") && available) open_unlink_dialog(panel);
     if (!available) nk_widget_disable_end(context);
     if (panel.view->scene_available && std::string_view{editor.layers_filter_text.data()} != panel.view->semantic_layer_filter &&
@@ -422,12 +418,11 @@ void render_header(const LayersPanel& panel) {
                   panel.view->semantic_layer_catalog_count);
     else nk_labelf(context, NK_TEXT_LEFT, "Layers  %zu", panel.view->semantic_layer_total_count);
     nk_layout_row_push(context, 0.16f);
-    if (!panel.view->scene_available) nk_widget_disable_begin(context);
-    if (wormedit::ui::chrome::DrawnIconButton{wormedit::ui::vector_icons::plus, "Add layer"}
-            .render(context) && panel.view->scene_available)
+    if (wormedit::ui::chrome::DrawnIconButton{wormedit::ui::vector_icons::plus, "Add layer",
+        false, panel.view->scene_available}
+            .render(context))
         panel.state->layer_editor.layer_creation_request = {
             panel.view->project_id.value, panel.view->chart_id.value, panel.view->document_revision};
-    if (!panel.view->scene_available) nk_widget_disable_end(context);
     nk_layout_row_end(context);
     render_filter_row(panel);
 }
@@ -525,19 +520,17 @@ void render_row(const LayersPanel& panel, const wormedit::ui::compose_semantic_l
     render_row_name(panel, layer, layer.catalog_index);
     const auto row_input_blocked = !panel.view->scene_available || panel.view->input_occluded ||
                                    layer_menu_blocks_row_input(panel);
-    if (row_input_blocked) nk_widget_disable_begin(context);
-    if (!panel.view->semantic_layer_assist_available) nk_widget_disable_begin(context);
+    const auto row_enabled = !row_input_blocked;
     if (IconButton{Glyph::metronome, layer.assist_tick_enabled ? "Disable layer assist ticks"
-                       : "Enable layer assist ticks", layer.assist_tick_enabled}.render(context))
+                       : "Enable layer assist ticks", layer.assist_tick_enabled,
+                   row_enabled && panel.view->semantic_layer_assist_available}.render(context))
         (void)raise(panel, WORM_UI_COMPOSE_ACTION_TOGGLE_LAYER_ASSIST_TICK, layer.layer_id.value);
-    if (!panel.view->semantic_layer_assist_available) nk_widget_disable_end(context);
     if (IconButton{layer.visible ? Glyph::eye : Glyph::eye_off,
-                   layer.visible ? "Hide layer" : "Show layer"}.render(context))
+                   layer.visible ? "Hide layer" : "Show layer", false, row_enabled}.render(context))
         (void)raise(panel, WORM_UI_COMPOSE_ACTION_TOGGLE_SEMANTIC_LAYER_VISIBILITY, layer.layer_id.value);
     if (IconButton{layer.locked ? Glyph::lock : Glyph::lock_open,
-                   layer.locked ? "Unlock layer" : "Lock layer"}.render(context))
+                   layer.locked ? "Unlock layer" : "Lock layer", false, row_enabled}.render(context))
         (void)raise(panel, WORM_UI_COMPOSE_ACTION_TOGGLE_SEMANTIC_LAYER_LOCK, layer.layer_id.value);
-    if (row_input_blocked) nk_widget_disable_end(context);
 }
 
 void render_no_layer_row(const LayersPanel& panel) {

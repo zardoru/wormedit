@@ -110,13 +110,14 @@ void draw_side_by_side(nk_command_buffer* canvas, struct nk_rect bounds, nk_colo
                    2 * frame.scale, frame.stroke(), tint);
     nk_stroke_line(canvas, frame.px(12), frame.py(3), frame.px(12), frame.py(21), frame.stroke(), tint);
 }
-void render_panel_button(nk_context* context, dock_panel_t panel, const char* tip, bool selected) {
+void render_panel_button(nk_context* context, dock_panel_t panel, const char* tip, bool selected,
+                         bool enabled) {
     if (panel == dock_panel_t::images)
-        (void)chrome::DrawnIconButton{vector_icons::image, tip, selected}.render(context);
+        (void)chrome::DrawnIconButton{vector_icons::image, tip, selected, enabled}.render(context);
     else if (panel == dock_panel_t::mixer)
-        (void)chrome::DrawnIconButton{vector_icons::sliders_vertical, tip, selected}.render(context);
+        (void)chrome::DrawnIconButton{vector_icons::sliders_vertical, tip, selected, enabled}.render(context);
     else
-        (void)chrome::IconButton{glyph(panel), tip, selected}.render(context);
+        (void)chrome::IconButton{glyph(panel), tip, selected, enabled}.render(context);
 }
 auto dock_strip_flags(nk_context* context, const dock_geometry_t& geometry) -> nk_flags {
     const auto rows = static_cast<float>(dock_panel_catalog.size() + 1);
@@ -145,11 +146,8 @@ void render_strip(nk_context* context, const dock_geometry_t& geometry,
     // Layers has its own fixed button above the reorderable panels: toggling it needs no menu.
     constexpr auto layers_index = static_cast<std::size_t>(dock_panel_t::layers);
     nk_layout_row_dynamic(context, dock_button_height, 1);
-    if (!available[layers_index]) nk_widget_disable_begin(context);
-    const auto layers_clicked = chrome::IconButton{lucide::Glyph::layers, layers_button_tip,
-                                                   geometry.is_visible(dock_panel_t::layers)}.render(context);
-    if (!available[layers_index]) nk_widget_disable_end(context);
-    if (layers_clicked && available[layers_index])
+    if (chrome::IconButton{lucide::Glyph::layers, layers_button_tip,
+                           geometry.is_visible(dock_panel_t::layers), available[layers_index]}.render(context))
         activate_panel(layout, dock_panel_t::layers, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
     for (const auto panel : layout.order()) {
         if (panel == dock_panel_t::layers) continue;
@@ -157,9 +155,7 @@ void render_strip(nk_context* context, const dock_geometry_t& geometry,
         const auto& tip = tips[index];
         nk_layout_row_dynamic(context, dock_button_height, 1);
         const auto bounds = nk_widget_bounds(context);
-        if (!available[index]) nk_widget_disable_begin(context);
-        render_panel_button(context, panel, tip.c_str(), geometry.is_visible(panel));
-        if (!available[index]) nk_widget_disable_end(context);
+        render_panel_button(context, panel, tip.c_str(), geometry.is_visible(panel), available[index]);
         if (available[index] && nk_input_is_mouse_hovering_rect(&context->input, bounds)) hovered = panel;
     }
     if (hovered && !pointer.is_active() && nk_input_is_mouse_pressed(&context->input, NK_BUTTON_LEFT)) {

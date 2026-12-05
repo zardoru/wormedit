@@ -348,9 +348,6 @@ void sync_selected_slot_to_armed_resource(const ComposePanelContext& panel) {
 
 // ---- Toolbar ----
 
-template <typename Button>
-auto toolbar_button(nk_context* context, bool enabled, const Button& button) -> bool;
-
 auto sound_mode_button(nk_context* context, const char* label, bool active) -> bool {
     const auto styled = active && nk_style_push_style_item(context, &context->style.button.normal,
         nk_style_item_color(color(UiColor::selected)));
@@ -399,7 +396,8 @@ void render_add_sounds_button(const ComposePanelContext& panel) {
     const auto label = state.keysound_filters.keysound_slots_mode && state.keysound_catalog.keysound_selected_slot_explicit
         ? "Choose files for consecutive BMS WAV slots"
         : "Add sounds from files (you can also drop audio files on this list)";
-    if (!toolbar_button(panel.context, !worm_ui_nuklear_sound_import_active(), DrawnIconButton{icons::plus, label})) return;
+    if (!DrawnIconButton{icons::plus, label,
+        false, !worm_ui_nuklear_sound_import_active()}.render(panel.context)) return;
     if (state.keysound_filters.keysound_slots_mode && state.keysound_catalog.keysound_selected_slot_explicit &&
         !state.keysound_catalog.keysound_selected_slot_resource_known) {
         state.keysound_slots.keysound_slot_feedback = "Wait for the selected WAV slot to load, or select a slot.";
@@ -437,19 +435,10 @@ void render_id_sort_controls(const ComposePanelContext& panel) {
     if (IconButton{Glyph::chevrons_left, state.keysound_filters.keysound_sort_by_id
                        ? "Sort by name" : "Sort by BMS ID", state.keysound_filters.keysound_sort_by_id}.render(context))
         state.keysound_filters.keysound_sort_by_id = !state.keysound_filters.keysound_sort_by_id;
-    if (toolbar_button(context, true,
-                       IconButton{Glyph::rotate_ccw, "Renumber BMS IDs by name"})) {
+    if (IconButton{Glyph::rotate_ccw, "Renumber BMS IDs by name"}.render(context)) {
         wormedit::ui::nuklear::open_catalog_confirmation(
             wormedit::ui::nuklear::catalog_confirmation(state, false), *panel.view, state.keysound_catalog.keysound_selection.selected);
     }
-}
-
-template <typename Button>
-auto toolbar_button(nk_context* context, bool enabled, const Button& button) -> bool {
-    if (!enabled) nk_widget_disable_begin(context);
-    const auto clicked = button.render(context);
-    if (!enabled) nk_widget_disable_end(context);
-    return clicked && enabled;
 }
 
 void render_toolbar(const ComposePanelContext& panel) {
@@ -473,8 +462,7 @@ void render_toolbar(const ComposePanelContext& panel) {
                    state.resource_picker.auto_increment_on_place}.render(context)) {
         state.resource_picker.auto_increment_on_place = !state.resource_picker.auto_increment_on_place;
     }
-    if (toolbar_button(context, has_primary,
-            IconButton{Glyph::play, "Play the selected sound (Space on the list)"}) &&
+    if (IconButton{Glyph::play, "Play the selected sound (Space on the list)", false, has_primary}.render(context) &&
         raise(panel, WORM_UI_COMPOSE_ACTION_AUDITION_SOUND))
         panel.action->compose.resource.id.value = state.keysound_catalog.keysound_selection.primary;
     if (IconButton{Glyph::audio_lines, state.dock_layout.sounds_preview_on_click
@@ -483,15 +471,14 @@ void render_toolbar(const ComposePanelContext& panel) {
                    state.dock_layout.sounds_preview_on_click}.render(context))
         state.dock_layout.sounds_preview_on_click = !state.dock_layout.sounds_preview_on_click;
     render_add_sounds_button(panel);
-    if (toolbar_button(context, has_selection,
-            DrawnIconButton{icons::trash,
-                            "Remove the selected sounds from the list (only sounds no note uses)"}))
+    if (DrawnIconButton{icons::trash,
+                            "Remove the selected sounds from the list (only sounds no note uses)",
+                                false, has_selection}.render(context))
         raise_on_selection(panel, WORM_UI_COMPOSE_ACTION_DELETE_SOUNDS);
-    if (toolbar_button(context, !state.keysound_catalog.keysound_shown.empty(),
-            DrawnIconButton{icons::select_all, "Select every sound shown"}))
+    if (DrawnIconButton{icons::select_all, "Select every sound shown",
+        false, !state.keysound_catalog.keysound_shown.empty()}.render(context))
         worm_ui_keysound_select_all(state.keysound_catalog.keysound_selection, state.keysound_catalog.keysound_shown);
-    if (toolbar_button(context, has_selection,
-            IconButton{Glyph::x, "Clear the selection"}))
+    if (IconButton{Glyph::x, "Clear the selection", false, has_selection}.render(context))
         worm_ui_keysound_clear(state.keysound_catalog.keysound_selection);
     render_id_sort_controls(panel);
     if (IconButton{Glyph::layers, "Layers: give the selected sounds a semantic layer, so notes "
@@ -1239,15 +1226,15 @@ void render_row_actions(const ComposePanelContext& panel, const wormedit::ui::co
     auto* context = panel.context;
     const bool available = keysound_row_input_available(panel);
     nk_layout_row_push(context, 22);
-    if (toolbar_button(context, available && !row.missing,
-            IconButton{Glyph::play, available ? "Audition this sound" : nullptr}) &&
+    if (IconButton{Glyph::play, available ? "Audition this sound" : nullptr,
+        false, available && !row.missing}.render(context) &&
         raise(panel, WORM_UI_COMPOSE_ACTION_AUDITION_SOUND))
         panel.action->compose.resource.id.value = row.resource_id.value;
     nk_layout_row_push(context, 22);
     const auto tip = row.use_count == 0 ? std::string{"Delete unused resource; keep its file"}
         : "Cannot delete: " + std::to_string(row.use_count) + " stored references";
-    if (toolbar_button(context, available && row.use_count == 0,
-            DrawnIconButton{icons::trash, available ? tip.c_str() : nullptr}) &&
+    if (DrawnIconButton{icons::trash, available ? tip.c_str() : nullptr,
+        false, available && row.use_count == 0}.render(context) &&
         raise(panel, WORM_UI_COMPOSE_ACTION_DELETE_SOUNDS)) {
         panel.action->compose.resource.sound_resource_ids = {wormedit::resource_id_t{row.resource_id.value}};
     }
@@ -1373,11 +1360,12 @@ void render_group_header(const ComposePanelContext& panel,
     nk_layout_row_template_push_static(context, 22);
     nk_layout_row_template_end(context);
     render_group_title(panel, row, input);
-    if (toolbar_button(context, input, DrawnIconButton{icons::select_all, input ? "Select every sound in this group" : nullptr}))
+    if (DrawnIconButton{icons::select_all, input ? "Select every sound in this group" : nullptr,
+        false, input}.render(context))
         select_group_sounds(panel, row.group_id.value);
-    if (toolbar_button(context, input, IconButton{Glyph::layers, input
+    if (IconButton{Glyph::layers, input
             ? "Select this group's sounds and set their layers, so notes painted from them join the layers"
-            : nullptr})) {
+            : nullptr, false, input}.render(context)) {
         select_group_sounds(panel, row.group_id.value);
         panel.state->dock_layout.sounds_layers_open = true;
     }

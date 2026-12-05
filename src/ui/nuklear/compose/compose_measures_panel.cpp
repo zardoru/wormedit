@@ -97,10 +97,7 @@ struct measure_definition_row_t {
         nk_label(context, "/", NK_TEXT_CENTERED);
         (void)wormedit::ui::chrome::worm_ui_nuklear_text_field(context, NK_EDIT_FIELD,
             denominator.data(), static_cast<int>(denominator.size()), nk_filter_decimal);
-        if (disabled) nk_widget_disable_begin(context);
-        const auto clicked = wormedit::ui::chrome::button_label(context, button);
-        if (disabled) nk_widget_disable_end(context);
-        return clicked && !disabled;
+        return wormedit::ui::chrome::Button{.label = button, .enabled = !disabled}.render(context);
     }
 };
 

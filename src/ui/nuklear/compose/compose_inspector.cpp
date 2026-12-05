@@ -35,12 +35,10 @@ static void render_initial_bpm_control(const ComposeInspectorContext& inspector)
     nk_layout_row_push(context, 1.0f - wormedit::ui::chrome::property_label_ratio);
     const auto can_edit_initial_bpm = timing_view->initial_bpm_editable &&
         action->timing.stage_action == wormedit::ui::timing_stage_action_t::none;
-    if (!can_edit_initial_bpm) nk_widget_disable_begin(context);
-    const auto clicked = wormedit::ui::chrome::Button{"Set BPM", wormedit::ui::chrome::ButtonKind::secondary,
-        nullptr, can_edit_initial_bpm}.render(context);
-    if (!can_edit_initial_bpm) nk_widget_disable_end(context);
+    const auto clicked = wormedit::ui::chrome::Button{.label = "Set BPM",
+        .enabled = can_edit_initial_bpm}.render(context);
     nk_layout_row_end(context);
-    if (clicked && can_edit_initial_bpm) {
+    if (clicked) {
         action->timing.stage_action = wormedit::ui::timing_stage_action_t::begin;
         action->timing.chart_id.value = timing_view->chart_id.value;
         action->timing.document_revision = timing_view->document_revision;
@@ -132,12 +130,10 @@ static void render_lane_layout_editor(const ComposeInspectorContext& inspector) 
                    view->lane_layout_edit_is_update ? "Update" : "Insert",
                    view->lane_layout_edit_measure_number);
     const auto disabled = action->compose.kind != WORM_UI_COMPOSE_ACTION_NONE;
-    if (disabled) nk_widget_disable_begin(context);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_primary, 1);
     const auto clicked = wormedit::ui::chrome::Button{button, wormedit::ui::chrome::ButtonKind::primary,
         nullptr, !disabled}.render(context);
-    if (disabled) nk_widget_disable_end(context);
-    if (clicked && !disabled) {
+    if (clicked) {
         action->compose.kind = WORM_UI_COMPOSE_ACTION_APPLY_LANE_LAYOUT_PROFILE;
         action->stamp.chart_id.value = view->chart_id.value;
         action->stamp.document_revision = view->document_revision;
@@ -214,7 +210,6 @@ void render_compose_label_search(const ComposeInspectorContext& inspector) {
     (void)wormedit::ui::chrome::worm_ui_nuklear_text_field(context, NK_EDIT_FIELD, state.note_label.label_search.data(),
                                          state.note_label.label_search.size(), nk_filter_default);
     const auto disabled = !view->scene_available || state.note_label.label_search[0] == '\0';
-    if (disabled) nk_widget_disable_begin(context);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 3);
     const auto submit = [&](const char* title, WormUiComposeActionKind kind,
                             wormedit::ui::chrome::ButtonKind look = wormedit::ui::chrome::ButtonKind::secondary) {
@@ -229,7 +224,6 @@ void render_compose_label_search(const ComposeInspectorContext& inspector) {
     submit("Select", WORM_UI_COMPOSE_ACTION_SEARCH_NOTE_LABEL, wormedit::ui::chrome::ButtonKind::primary);
     submit("Previous", WORM_UI_COMPOSE_ACTION_SEARCH_PREVIOUS_NOTE_LABEL);
     submit("Next", WORM_UI_COMPOSE_ACTION_SEARCH_NEXT_NOTE_LABEL);
-    if (disabled) nk_widget_disable_end(context);
     wormedit::ui::chrome::section_pop(context);
 }
 
@@ -323,9 +317,8 @@ void render_measure_removal_confirmation(const ComposeInspectorContext& inspecto
     render_measure_removal_summary(inspector);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 2);
     const auto blocked = view->measure_removal_blocked;
-    if (blocked) nk_widget_disable_begin(context);
-    const auto confirmed = wormedit::ui::chrome::button_label(context, "Confirm removal");
-    if (blocked) nk_widget_disable_end(context);
+    const auto confirmed = wormedit::ui::chrome::Button{.label = "Confirm removal",
+        .enabled = !blocked}.render(context);
     if (wormedit::ui::chrome::button_label(context, "Cancel")) confirmation.open = false;
     if (!confirmed || blocked || action->compose.kind != WORM_UI_COMPOSE_ACTION_NONE) return;
     confirmation.open = false;
@@ -382,10 +375,9 @@ void render_compose_transform_section(const ComposeInspectorContext& inspector) 
     auto* action = inspector.action;
     if (!wormedit::ui::chrome::section_push(context, NK_TREE_TAB, "Transform", NK_MINIMIZED, true)) return;
     const auto enabled = view->scene_available && view->selected_note_count != 0;
-    if (!enabled) nk_widget_disable_begin(context);
     const auto entry = [&](const char* title, WormUiComposeActionKind kind) {
         nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
-        if (!wormedit::ui::chrome::button_label(context, title) ||
+        if (!wormedit::ui::chrome::Button{.label = title, .enabled = enabled}.render(context) ||
             action->compose.kind != WORM_UI_COMPOSE_ACTION_NONE)
             return;
         action->compose.kind = kind;
@@ -397,7 +389,6 @@ void render_compose_transform_section(const ComposeInspectorContext& inspector) 
     entry("Rotate lanes right", WORM_UI_COMPOSE_ACTION_TRANSFORM_ROTATE_RIGHT);
     entry("Shift earlier by one snap", WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_EARLIER);
     entry("Shift later by one snap", WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER);
-    if (!enabled) nk_widget_disable_end(context);
     wormedit::ui::chrome::section_pop(context);
 }
 
@@ -868,9 +859,8 @@ void prepare_compose_quantize_input(nk_context* context, const wormedit::ui::com
 void render_quantize_preview_toggle(const ComposeInspectorContext& inspector) {
     auto* context = inspector.context;
     nk_bool preview = inspector.view->quantize_preview_enabled;
-    if (compose_quantize_owns_input()) nk_widget_disable_begin(context);
-    const auto changed = wormedit::ui::chrome::checkbox_label(context, "Preview", &preview);
-    if (compose_quantize_owns_input()) nk_widget_disable_end(context);
+    const auto changed = wormedit::ui::chrome::checkbox_label(context, "Preview", &preview,
+                                                              !compose_quantize_owns_input());
     if (changed && !compose_quantize_owns_input() &&
         inspector.action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         set_quantize_action(inspector, WORM_UI_COMPOSE_ACTION_TOGGLE_QUANTIZE_PREVIEW,
@@ -889,13 +879,9 @@ void render_quantize_action_row(const ComposeInspectorContext& inspector) {
     const auto enabled = view->scene_available && (view->selected_note_count + view->selected_bgm_event_count) != 0 &&
                          view->quantize_preview_blocked == 0 && view->quantize_preview_moved != 0 &&
                          !quantize_grid_editing && !quantize_grid_invalid && !popup_owns_input;
-    if (!enabled)
-        nk_widget_disable_begin(context);
     const auto bounds = nk_widget_bounds(context);
-    const auto clicked = wormedit::ui::chrome::button_label(context, view->quantize_q_bound ? "Quantize (Q)"
-                                                                         : "Quantize");
-    if (!enabled)
-        nk_widget_disable_end(context);
+    const auto clicked = wormedit::ui::chrome::Button{
+        .label = view->quantize_q_bound ? "Quantize (Q)" : "Quantize", .enabled = enabled}.render(context);
     if (!enabled && !popup_owns_input && wormedit::ui::chrome::button_hovered(context, bounds))
         wormedit::ui::nuklear::tooltip::text(
             context, view->quantize_preview_blocked

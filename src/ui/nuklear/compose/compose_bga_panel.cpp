@@ -249,9 +249,8 @@ void row(nk_context* context, const wormedit::ui::compose_view_t& view, worm_ui_
     nk_layout_row_push(context, 22);
     const auto tip = value.use_count == 0 ? std::string{"Delete unused resource; keep its file"}
         : "Cannot delete: " + std::to_string(value.use_count) + " stored references";
-    if (!available || value.use_count != 0) nk_widget_disable_begin(context);
-    const bool deleted = DrawnIconButton{icons::trash, available ? tip.c_str() : nullptr}.render(context);
-    if (!available || value.use_count != 0) nk_widget_disable_end(context);
+    const bool deleted = DrawnIconButton{icons::trash, available ? tip.c_str() : nullptr,
+        false, available && value.use_count == 0}.render(context);
     if (deleted && available && value.use_count == 0 && raise(action, view, WORM_UI_COMPOSE_ACTION_DELETE_SOUNDS)) {
         action.compose.resource.sound_resource_ids = {wormedit::resource_id_t{value.resource_id.value}};
     }

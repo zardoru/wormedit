@@ -12,11 +12,8 @@ void render_inheritance_row(const MetadataPanel& panel,
     metadata_form_row(context, wormedit::ui::metrics::control_default);
     char label[64];
     std::snprintf(label, sizeof(label), "Inherit %s", field.label.c_str());
-    if (!editable) nk_widget_disable_begin(context);
     nk_bool inherit = row.inherit;
-    (void)wormedit::ui::chrome::checkbox_label(context, label, &inherit);
-    if (!editable) nk_widget_disable_end(context);
-    if (editable) row.inherit = inherit != 0;
+    if (wormedit::ui::chrome::checkbox_label(context, label, &inherit, editable)) row.inherit = inherit != 0;
     if (row.inherit) nk_label_colored(context, field.inherited.empty() ? "(empty)" : field.inherited.c_str(),
         NK_TEXT_LEFT, wormedit::ui::theme::ui(wormedit::ui::theme::UiColor::text_muted));
     else {

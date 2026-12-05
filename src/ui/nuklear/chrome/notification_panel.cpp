@@ -29,11 +29,9 @@ void render_row_buttons(nk_context* context, const wormedit::ui::notification_hi
         emit_notification_action(action, WORM_UI_NOTIFICATION_ACTION_COPY_DETAILS, row.id);
     const bool positional = row.target == WORM_UI_NOTIFICATION_TARGET_POSITION;
     const bool missing = row.target == WORM_UI_NOTIFICATION_TARGET_MISSING;
-    if (!positional && !missing) nk_widget_disable_begin(context);
     const char* label = row.target == WORM_UI_NOTIFICATION_TARGET_NONPOSITIONAL
         ? "Sin posición en el chart" : "Go to";
-    const bool go = wormedit::ui::chrome::button_label(context, label) != 0;
-    if (!positional && !missing) nk_widget_disable_end(context);
+    const bool go = wormedit::ui::chrome::Button{.label = label, .enabled = positional || missing}.render(context);
     if (go && (positional || missing))
         emit_notification_action(action, WORM_UI_NOTIFICATION_ACTION_GO_TO, row.id);
     if (wormedit::ui::chrome::button_label(context, "Dismiss"))

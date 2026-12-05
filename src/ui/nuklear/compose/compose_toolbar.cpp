@@ -125,23 +125,20 @@ static void render_navigation_group(const ComposeToolbarContext& toolbar) {
     render_scroll_direction_toggle(toolbar);
 }
 
-static void render_layer_tool(const ComposeToolbarContext& toolbar, bool paint_disabled) {
-    auto* context = toolbar.context;
+static void render_layer_tool(const ComposeToolbarContext& toolbar, bool paint_enabled) {
     const auto* view = toolbar.view;
     auto* action = toolbar.action;
     const bool disabled = view->semantic_layer_target.layer_id.value == 0 ||
         !view->semantic_layer_target.visible || view->semantic_layer_target.locked;
-    if (disabled && !paint_disabled) nk_widget_disable_begin(context);
     if (wormedit::ui::chrome::IconButton{Glyph::layers,
             disabled ? "Pick a layer in the Layers dock" : "Layer (Alt+3): add; Alt+drag removes",
-            view->semantic_layer_paint_mode_active}.render(context) &&
+            view->semantic_layer_paint_mode_active, paint_enabled && !disabled}.render(toolbar.context) &&
         action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         action->compose.kind = WORM_UI_COMPOSE_ACTION_LAYER_TOOL;
-    if (disabled && !paint_disabled) nk_widget_disable_end(context);
 }
 
 // The measure lane toggle, and while the lane shows, its time-propagation toggle.
-static void render_measure_lane_toggles(const ComposeToolbarContext& toolbar) {
+static void render_measure_lane_toggles(const ComposeToolbarContext& toolbar, bool enabled) {
     const auto* view = toolbar.view;
     auto* action = toolbar.action;
     const auto request = [action](WormUiComposeActionKind kind) {
@@ -150,7 +147,7 @@ static void render_measure_lane_toggles(const ComposeToolbarContext& toolbar) {
     if (wormedit::ui::chrome::DrawnIconButton{wormedit::ui::vector_icons::measure_lane,
             view->measure_lane.visible ? "Hide measure lane"
                                        : "Show measure lane: select, place and move bar lines",
-            view->measure_lane.visible}.render(toolbar.context))
+            view->measure_lane.visible, enabled}.render(toolbar.context))
         request(WORM_UI_COMPOSE_ACTION_TOGGLE_MEASURE_LANE);
     if (!view->measure_lane.visible) return;
     const bool propagates = view->measure_lane.bar_line_time == wormedit::bar_line_time_t::propagate;
@@ -158,7 +155,7 @@ static void render_measure_lane_toggles(const ComposeToolbarContext& toolbar) {
             propagates
                 ? "Moved bar lines carry the content after them (click to keep it in place)"
                 : "Moved bar lines keep other objects in place (click to carry later content)",
-            propagates}.render(toolbar.context))
+            propagates, enabled}.render(toolbar.context))
         request(WORM_UI_COMPOSE_ACTION_TOGGLE_BAR_LINE_TIME);
 }
 
@@ -166,60 +163,60 @@ static auto resource_brush_tool_count(const wormedit::ui::compose_view_t& view) 
     return view.timing_focus ? 0 : 1;
 }
 
-static void render_resource_brush_tool(const ComposeToolbarContext& toolbar) {
+static void render_resource_brush_tool(const ComposeToolbarContext& toolbar, bool paint_enabled) {
     if (resource_brush_tool_count(*toolbar.view) == 0) return;
-    auto* context = toolbar.context;
     const auto* view = toolbar.view;
     auto* action = toolbar.action;
-    if (!view->resource_paint_available) nk_widget_disable_begin(context);
-    if (wormedit::ui::chrome::IconButton{Glyph::music_2,
-            "Paint keysounds / osu! hitsounds", view->resource_paint_mode_active}.render(context) &&
+    if (wormedit::ui::chrome::IconButton{Glyph::music_2, "Paint keysounds / osu! hitsounds",
+            view->resource_paint_mode_active,
+            paint_enabled && view->resource_paint_available}.render(toolbar.context) &&
         action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         action->compose.kind = WORM_UI_COMPOSE_ACTION_RESOURCE_PAINT_TOOL;
-    if (!view->resource_paint_available) nk_widget_disable_end(context);
 }
 
 static void render_tool_group(const ComposeToolbarContext& toolbar) {
     auto* context = toolbar.context;
     const auto* view = toolbar.view;
     auto* action = toolbar.action;
-    const bool paint_disabled = !view->scene_available || view->timing_focus;
-    if (paint_disabled) nk_widget_disable_begin(context);
+    const bool paint_enabled = view->scene_available && !view->timing_focus;
     if (wormedit::ui::chrome::DrawnIconButton{wormedit::ui::vector_icons::select_cursor,
-            "Select (Alt+1)", !view->note_paint_mode_active && !view->semantic_layer_paint_mode_active && !view->resource_paint_mode_active}.render(context) &&
+            "Select (Alt+1)",
+            !view->note_paint_mode_active && !view->semantic_layer_paint_mode_active &&
+                !view->resource_paint_mode_active,
+            paint_enabled}.render(context) &&
         (view->note_paint_mode_active || view->semantic_layer_paint_mode_active || view->resource_paint_mode_active) && action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         action->compose.kind = WORM_UI_COMPOSE_ACTION_SELECT_TOOL;
-    if (wormedit::ui::chrome::IconButton{Glyph::paintbrush, paint_disabled ? "Draw unavailable: choose an editable chart outside Timing focus" : "Draw (Alt+2): place current source; right-drag erases",
-            view->note_paint_mode_active}.render(context) &&
+    if (wormedit::ui::chrome::IconButton{Glyph::paintbrush,
+            !paint_enabled ? "Draw unavailable: choose an editable chart outside Timing focus"
+                           : "Draw (Alt+2): place current source; right-drag erases",
+            view->note_paint_mode_active, paint_enabled}.render(context) &&
         action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         action->compose.kind = WORM_UI_COMPOSE_ACTION_DRAW_TOOL;
-    render_layer_tool(toolbar, paint_disabled);
-    render_resource_brush_tool(toolbar);
-    if (paint_disabled) nk_widget_disable_end(context);
-    if (!view->scene_available) nk_widget_disable_begin(context);
+    render_layer_tool(toolbar, paint_enabled);
+    render_resource_brush_tool(toolbar, paint_enabled);
+    const bool scene = view->scene_available;
     if (wormedit::ui::chrome::DrawnIconButton{wormedit::ui::vector_icons::grid,
             view->edit_snap_enabled ? "Snap on: edits land on the grid (click to turn off)"
                                    : "Snap off: edits use the finest row (click to turn on)",
-            view->edit_snap_enabled}.render(context) &&
+            view->edit_snap_enabled, scene}.render(context) &&
         action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         action->compose.kind = WORM_UI_COMPOSE_ACTION_TOGGLE_EDIT_SNAP;
     if (wormedit::ui::chrome::DrawnIconButton{wormedit::ui::vector_icons::y_lock,
             view->y_lock ? "Y-lock on: dragged objects keep their rows (click to turn off)"
                          : "Y-lock off: click to keep dragged objects on their rows, or hold Ctrl while dragging",
-            view->y_lock}.render(context) &&
+            view->y_lock, scene}.render(context) &&
         action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         action->compose.kind = WORM_UI_COMPOSE_ACTION_TOGGLE_Y_LOCK;
     if (wormedit::ui::chrome::DrawnIconButton{wormedit::ui::vector_icons::timer,
-            "Timing focus: edit timing only", view->timing_focus}.render(context) &&
+            "Timing focus: edit timing only", view->timing_focus, scene}.render(context) &&
         action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         action->compose.kind = WORM_UI_COMPOSE_ACTION_TOGGLE_TIMING_FOCUS;
     if (wormedit::ui::chrome::IconButton{Glyph::eye,
             view->bga_lane_visible ? "Hide BGA event lane" : "Show BGA event lane",
-            view->bga_lane_visible}.render(context) &&
+            view->bga_lane_visible, scene}.render(context) &&
         action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         action->compose.kind = WORM_UI_COMPOSE_ACTION_TOGGLE_BGA_LANE_VISIBILITY;
-    render_measure_lane_toggles(toolbar);
-    if (!view->scene_available) nk_widget_disable_end(context);
+    render_measure_lane_toggles(toolbar, scene);
     render_loop_selection_button(toolbar);
 }
 
@@ -252,10 +249,10 @@ static void render_compose_bgm_scroll_controls(const ComposeToolbarContext& tool
     const auto* view = toolbar.view;
     auto* action = toolbar.action;
     const bool scrollable = view->bgm_maximum_horizontal_scroll_pixels > 0.0;
-    if (!scrollable) nk_widget_disable_begin(context);
-    if (wormedit::ui::chrome::IconButton{Glyph::chevron_left,
-                                         "Scroll BGM columns left"}.render(context) && scrollable)
+    if (wormedit::ui::chrome::IconButton{Glyph::chevron_left, "Scroll BGM columns left", false,
+                                         scrollable}.render(context))
         append_bgm_horizontal_scroll(action, view, -80.0);
+    if (!scrollable) nk_widget_disable_begin(context);
     constexpr nk_size scroll_steps = 1000;
     nk_size scroll_position = scrollable
         ? static_cast<nk_size>(view->bgm_horizontal_scroll_pixels /
@@ -267,10 +264,10 @@ static void render_compose_bgm_scroll_controls(const ComposeToolbarContext& tool
         append_bgm_horizontal_scroll(action, view,
                                      target - view->bgm_horizontal_scroll_pixels);
     }
-    if (wormedit::ui::chrome::IconButton{Glyph::chevron_right,
-                                         "Scroll BGM columns right"}.render(context) && scrollable)
-        append_bgm_horizontal_scroll(action, view, 80.0);
     if (!scrollable) nk_widget_disable_end(context);
+    if (wormedit::ui::chrome::IconButton{Glyph::chevron_right, "Scroll BGM columns right", false,
+                                         scrollable}.render(context))
+        append_bgm_horizontal_scroll(action, view, 80.0);
     render_compose_bgm_column_count_controls(toolbar);
 }
 
@@ -423,19 +420,15 @@ static void render_compose_audio_offset(const ComposeToolbarContext& toolbar, bo
     const bool disabled = view.waveform_timing_locked || view.audio_offset_locked || view.waveform_offset_drag_active ||
                           !view.waveform_overview_rows.size() || state.inline_offset.inline_offset_open;
     const auto ten_ms = static_cast<std::int64_t>(std::max(1U, view.waveform_overview_sample_rate / 100U));
-    if (disabled) nk_widget_disable_begin(context);
-    if (wormedit::ui::chrome::IconButton{Glyph::chevrons_left, "Nudge audio offset -10 ms"}.render(context))
-        request_toolbar_offset_nudge(toolbar.action, &view, -ten_ms);
-    if (wormedit::ui::chrome::IconButton{Glyph::chevron_left, "Nudge audio offset -1 frame"}.render(context))
-        request_toolbar_offset_nudge(toolbar.action, &view, -1);
-    if (disabled) nk_widget_disable_end(context);
+    const auto nudge = [&](Glyph glyph, const char* tooltip, std::int64_t frames) {
+        if (wormedit::ui::chrome::IconButton{glyph, tooltip, false, !disabled}.render(context))
+            request_toolbar_offset_nudge(toolbar.action, &view, frames);
+    };
+    nudge(Glyph::chevrons_left, "Nudge audio offset -10 ms", -ten_ms);
+    nudge(Glyph::chevron_left, "Nudge audio offset -1 frame", -1);
     if (show_offset) render_inline_offset(toolbar, in_inspector);
-    if (disabled) nk_widget_disable_begin(context);
-    if (wormedit::ui::chrome::IconButton{Glyph::chevron_right, "Nudge audio offset +1 frame"}.render(context))
-        request_toolbar_offset_nudge(toolbar.action, &view, 1);
-    if (wormedit::ui::chrome::IconButton{Glyph::chevrons_right, "Nudge audio offset +10 ms"}.render(context))
-        request_toolbar_offset_nudge(toolbar.action, &view, ten_ms);
-    if (disabled) nk_widget_disable_end(context);
+    nudge(Glyph::chevron_right, "Nudge audio offset +1 frame", 1);
+    nudge(Glyph::chevrons_right, "Nudge audio offset +10 ms", ten_ms);
 }
 
 static void render_compose_snap_controls(nk_context* context) {

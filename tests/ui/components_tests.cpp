@@ -437,6 +437,26 @@ TEST_CASE("components checkbox toggles from anywhere in its cell", "[components]
     CHECK(chrome::toggled(chrome::CheckState::off) == chrome::CheckState::on);
 }
 
+TEST_CASE("components checkbox label honors its enabled flag", "[components]") {
+    fixture_t fixture;
+    nk_bool active = nk_false;
+    bool label_toggled = true;
+    const auto label_body = [&](bool enabled) {
+        return [&, enabled] {
+            nk_layout_row_dynamic(&fixture.context, metrics::control_default, 1);
+            label_toggled = chrome::checkbox_label(&fixture.context, "Preview", &active, enabled);
+        };
+    };
+    fixture.frame({380, 14, 0, -1, -1}, label_body(false));
+    fixture.frame({380, 14, 1, -1, -1}, label_body(false));
+    CHECK_FALSE(label_toggled);
+    CHECK(active == nk_false);
+    fixture.frame({380, 14, 0, -1, -1}, label_body(true));
+    fixture.frame({380, 14, 1, -1, -1}, label_body(true));
+    CHECK(label_toggled);
+    CHECK(active == nk_true);
+}
+
 TEST_CASE("components segmented hit areas and keyboard", "[components]") {
     const auto bounds = nk_rect(0, 0, 300, 28);
     CHECK(chrome::segment_at(bounds, 3, 10) == 0);
@@ -877,6 +897,25 @@ TEST_CASE("Native icon availability restores parent input and untouched style fa
     probe.frame({100, 18, 0, -1, -1});
     probe.frame({100, 18, 1, -1, -1});
     check_native_icon(probe.clicked);
+}
+
+// Call sites pass `enabled` instead of wrapping one icon in nk_widget_disable_begin/end; both
+// spellings must paint the same cell.
+TEST_CASE("Native icon enabled flag paints like a caller disable scope",
+          "[components][native-icon]") {
+    const bool drawn = GENERATE(false, true);
+    const bool selected = GENERATE(false, true);
+    native_icon_probe_t scoped;
+    native_icon_probe_t flagged;
+    scoped.drawn = flagged.drawn = drawn;
+    for (const auto input : {frame_input_t{-1, -1, 0, -1, -1}, frame_input_t{100, 18, 0, -1, -1}}) {
+        scoped.frame(input, {.selected = selected, .disabled = true});
+        flagged.frame(input, {.selected = selected, .enabled = false});
+        check_native_icon(nk_color_u32(scoped.fill) == nk_color_u32(flagged.fill));
+        check_native_icon(nk_color_u32(scoped.tint) == nk_color_u32(flagged.tint));
+        check_native_icon(nk_color_u32(scoped.tooltip_tint) == nk_color_u32(flagged.tooltip_tint));
+        check_native_icon(scoped.text == flagged.text);
+    }
 }
 
 TEST_CASE("Native icon glyph tint keeps selected and hover precedence",

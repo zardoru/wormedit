@@ -66,17 +66,13 @@ void render_source_choice(const MetadataPanel& panel, timing_category_t category
 void render_link_buttons(const MetadataPanel& panel, const ui::timing_link_category_view_t& row) {
     const bool can_link = state.timing_links.source_for(row.category) &&
         (row.is_local_override || state.timing_links.source_for(row.category) != row.source);
-    if (!can_link) nk_widget_disable_begin(panel.context);
-    const bool link = wormedit::ui::chrome::button_label(panel.context, "Link") && can_link;
-    if (!can_link) nk_widget_disable_end(panel.context);
+    const bool link = wormedit::ui::chrome::Button{.label = "Link", .enabled = can_link}.render(panel.context);
     if (link) state.timing_links.request(*panel.metadata, row, timing_link_operation_t::link, *panel.links);
-    if (!row.source) nk_widget_disable_begin(panel.context);
-    const bool detach = wormedit::ui::chrome::button_label(panel.context, "Detach") && row.source;
-    if (!row.source) nk_widget_disable_end(panel.context);
+    const bool detach = wormedit::ui::chrome::Button{.label = "Detach",
+        .enabled = static_cast<bool>(row.source)}.render(panel.context);
     if (detach) state.timing_links.request(*panel.metadata, row, timing_link_operation_t::detach, *panel.links);
-    if (!row.is_local_override) nk_widget_disable_begin(panel.context);
-    const bool relink = wormedit::ui::chrome::button_label(panel.context, "Relink") && row.is_local_override;
-    if (!row.is_local_override) nk_widget_disable_end(panel.context);
+    const bool relink = wormedit::ui::chrome::Button{.label = "Relink",
+        .enabled = row.is_local_override}.render(panel.context);
     if (relink) state.timing_links.request(*panel.metadata, row, timing_link_operation_t::relink, *panel.links);
 }
 void render_link_row(const MetadataPanel& panel, const ui::timing_link_category_view_t& row) {

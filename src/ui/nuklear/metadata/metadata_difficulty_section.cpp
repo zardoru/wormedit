@@ -145,9 +145,8 @@ static void render_resolution_row(const MetadataPanel& panel, bool editable) {
                                          state.chart_resolution_text.data(),
                                          state.chart_resolution_text.size(), nk_filter_decimal);
     if (!editable) nk_widget_disable_end(context);
-    if (!redivide_enabled) nk_widget_disable_begin(context);
-    const auto redivide = wormedit::ui::chrome::button_label(context, "Redivide") != 0 && redivide_enabled;
-    if (!redivide_enabled) nk_widget_disable_end(context);
+    const auto redivide = wormedit::ui::chrome::Button{.label = "Redivide",
+        .enabled = redivide_enabled}.render(context);
     if ((context->last_widget_state & NK_WIDGET_STATE_HOVER) != 0)
         wormedit::ui::nuklear::tooltip::text(context, "Divisions per standard measure. Redivide moves every position exactly, or changes nothing.");
     if (redivide) set_metadata_redivision_action(panel.edit, &metadata);
@@ -266,14 +265,12 @@ static void render_lane_profile_section(const MetadataPanel& panel) {
     const auto editable = metadata.chart_fields_editable && choice.enabled;
     nk_layout_row_begin(context, NK_DYNAMIC, wormedit::ui::metrics::control_default, 2);
     nk_layout_row_push(context, 0.5f);
-    if (!editable) nk_widget_disable_begin(context);
-    const auto preview = wormedit::ui::chrome::button_label(context, "Preview key count") != 0 && editable;
-    if (!editable) nk_widget_disable_end(context);
+    const auto preview = wormedit::ui::chrome::Button{.label = "Preview key count",
+        .enabled = editable}.render(context);
     nk_layout_row_push(context, 0.5f);
     const auto apply_enabled = editable && metadata.lane_profile_apply_enabled;
-    if (!apply_enabled) nk_widget_disable_begin(context);
-    const auto apply = wormedit::ui::chrome::button_label(context, "Apply key count") != 0 && apply_enabled;
-    if (!apply_enabled) nk_widget_disable_end(context);
+    const auto apply = wormedit::ui::chrome::Button{.label = "Apply key count",
+        .enabled = apply_enabled}.render(context);
     nk_layout_row_end(context);
     render_lane_profile_preview_message(context, metadata);
     if (preview) set_lane_profile_action(panel.edit, metadata, WORM_UI_METADATA_EDIT_PREVIEW_LANE_PROFILE,
@@ -300,14 +297,10 @@ static void render_channel_map_section(const MetadataPanel& panel) {
     }
     nk_layout_row_begin(context, NK_DYNAMIC, wormedit::ui::metrics::control_default, 2);
     nk_layout_row_push(context, 0.5f);
-    if (!editable) nk_widget_disable_begin(context);
-    const auto preview = wormedit::ui::chrome::button_label(context, "Preview") != 0 && editable;
-    if (!editable) nk_widget_disable_end(context);
+    const auto preview = wormedit::ui::chrome::Button{.label = "Preview", .enabled = editable}.render(context);
     nk_layout_row_push(context, 0.5f);
     const auto apply_enabled = editable && metadata.channel_map_apply_enabled;
-    if (!apply_enabled) nk_widget_disable_begin(context);
-    const auto apply = wormedit::ui::chrome::button_label(context, "Apply") != 0 && apply_enabled;
-    if (!apply_enabled) nk_widget_disable_end(context);
+    const auto apply = wormedit::ui::chrome::Button{.label = "Apply", .enabled = apply_enabled}.render(context);
     nk_layout_row_end(context);
     if (metadata.channel_map_preview_present) {
         nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
@@ -386,10 +379,8 @@ static void render_batch_section(const MetadataPanel& panel, bool editable) {
     }
     const auto enabled = editable && !state.batch_selected_charts.empty();
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 2);
-    if (!enabled) nk_widget_disable_begin(context);
-    const auto author = wormedit::ui::chrome::button_label(context, "Apply Mapper") != 0 && enabled;
-    const auto rating = wormedit::ui::chrome::button_label(context, "Apply Rating") != 0 && enabled;
-    if (!enabled) nk_widget_disable_end(context);
+    const auto author = wormedit::ui::chrome::Button{.label = "Apply Mapper", .enabled = enabled}.render(context);
+    const auto rating = wormedit::ui::chrome::Button{.label = "Apply Rating", .enabled = enabled}.render(context);
     if (author) set_batch_chart_action(panel, false);
     if (rating) set_batch_chart_action(panel, true);
     wormedit::ui::chrome::section_pop(context);
@@ -425,9 +416,7 @@ void render_difficulty_section(const MetadataPanel& panel) {
         wormedit::ui::nuklear::tooltip::text(context, "Number or fraction, e.g. 12, 12.5 or 25/2. Stored exactly.");
     bool clear = false;
     if (has_rating) {
-        if (!editable) nk_widget_disable_begin(context);
-        clear = wormedit::ui::chrome::button_label(context, "Clear") != 0 && editable;
-        if (!editable) nk_widget_disable_end(context);
+        clear = wormedit::ui::chrome::Button{.label = "Clear", .enabled = editable}.render(context);
     }
     const auto rating = metadata_chart_rating_value(&metadata);
     if (!rating) {

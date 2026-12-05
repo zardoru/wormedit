@@ -161,14 +161,6 @@ struct header_clicks_t {
     bool remove{};
 };
 
-template <typename Button>
-auto render_header_button(struct nk_context* context, bool enabled, const Button& button) -> bool {
-    if (!enabled) nk_widget_disable_begin(context);
-    const auto clicked = button.render(context);
-    if (!enabled) nk_widget_disable_end(context);
-    return clicked && enabled;
-}
-
 // The title starts at the row-highlight edge and the buttons end flush with the opposite edge, so
 // both sides of the header keep the same margin as the list below.
 auto render_group_header(struct nk_context* context, const header_spec_t& spec) -> header_clicks_t {
@@ -192,14 +184,12 @@ auto render_group_header(struct nk_context* context, const header_spec_t& spec) 
                          wormedit::ui::theme::ui(wormedit::ui::theme::UiColor::text_bright));
     else nk_spacing(context, 1);
     header_clicks_t clicks;
-    clicks.previous = render_header_button(context, spec.navigation_enabled,
-        chrome::IconButton{Glyph::chevron_left, spec.previous_tip});
-    clicks.next = render_header_button(context, spec.navigation_enabled,
-        chrome::IconButton{Glyph::chevron_right, spec.next_tip});
-    clicks.add = render_header_button(context, spec.add_enabled,
-        chrome::DrawnIconButton{icons::plus, spec.add_tip});
-    clicks.remove = render_header_button(context, spec.remove_enabled,
-        chrome::DrawnIconButton{icons::trash, spec.remove_tip});
+    clicks.previous = chrome::IconButton{Glyph::chevron_left, spec.previous_tip,
+        false, spec.navigation_enabled}.render(context);
+    clicks.next = chrome::IconButton{Glyph::chevron_right, spec.next_tip,
+        false, spec.navigation_enabled}.render(context);
+    clicks.add = chrome::DrawnIconButton{icons::plus, spec.add_tip, false, spec.add_enabled}.render(context);
+    clicks.remove = chrome::DrawnIconButton{icons::trash, spec.remove_tip, false, spec.remove_enabled}.render(context);
     return clicks;
 }
 
@@ -352,9 +342,8 @@ void render_bookmarks(struct nk_context* context, const wormedit::ui::compose_vi
     selected = selected_bookmark(view);
     if (!selected) return;
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
-    if (!editable) nk_widget_disable_begin(context);
-    const auto move = wormedit::ui::chrome::button_label(context, "Move selected bookmark to cursor");
-    if (!editable) nk_widget_disable_end(context);
+    const auto move = wormedit::ui::chrome::Button{.label = "Move selected bookmark to cursor",
+        .enabled = editable}.render(context);
     if (move && editable && raise_compose(action, WORM_UI_COMPOSE_ACTION_SET_BEAT_BOOKMARK_POSITION))
         action.compose.marker.bookmark_id.value = selected->bookmark_id.value;
 }
@@ -395,10 +384,10 @@ void render_section_edge_buttons(struct nk_context* context, const wormedit::ui:
                                  const wormedit::ui::compose_section_view_t& selected) {
     const auto editable = view.scene_available && !view.input_occluded;
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 2);
-    if (!editable) nk_widget_disable_begin(context);
-    const auto set_begin = wormedit::ui::chrome::button_label(context, "Set start to cursor");
-    const auto set_end = wormedit::ui::chrome::button_label(context, "Set end to cursor");
-    if (!editable) nk_widget_disable_end(context);
+    const auto set_begin = wormedit::ui::chrome::Button{.label = "Set start to cursor",
+        .enabled = editable}.render(context);
+    const auto set_end = wormedit::ui::chrome::Button{.label = "Set end to cursor",
+        .enabled = editable}.render(context);
     if (!editable || (!set_begin && !set_end)) return;
     const auto kind = set_begin ? WORM_UI_COMPOSE_ACTION_SET_BEAT_SECTION_BEGIN
                                 : WORM_UI_COMPOSE_ACTION_SET_BEAT_SECTION_END;
@@ -508,9 +497,8 @@ void render_audio_bookmarks(struct nk_context* context, const wormedit::ui::comp
     }
     render_audio_form_fields(context, true);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
-    if (!editable || !selected) nk_widget_disable_begin(context);
-    const auto apply = wormedit::ui::chrome::button_label(context, "Apply label and time");
-    if (!editable || !selected) nk_widget_disable_end(context);
+    const auto apply = wormedit::ui::chrome::Button{.label = "Apply label and time",
+        .enabled = editable && selected}.render(context);
     if (action.compose.kind != WORM_UI_COMPOSE_ACTION_NONE) return;
     if (clicks.add && editable) fill_audio_bookmark_action(action, false);
     else if (apply && selected) fill_audio_bookmark_action(action, true);
@@ -550,9 +538,8 @@ void render_audio_sections(struct nk_context* context, const wormedit::ui::compo
     }
     render_audio_form_fields(context, false);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
-    if (!editable || !selected) nk_widget_disable_begin(context);
-    const auto apply = wormedit::ui::chrome::button_label(context, "Apply label and times");
-    if (!editable || !selected) nk_widget_disable_end(context);
+    const auto apply = wormedit::ui::chrome::Button{.label = "Apply label and times",
+        .enabled = editable && selected}.render(context);
     if (action.compose.kind != WORM_UI_COMPOSE_ACTION_NONE) return;
     if (clicks.add && editable) fill_audio_section_action(action, false);
     else if (apply && selected) fill_audio_section_action(action, true);
@@ -566,10 +553,7 @@ void render_song_preview_buttons(struct nk_context* context, const wormedit::ui:
                                  wormedit::ui::compose_ui_window_t& action) {
     const auto& span = view.preview_span;
     const auto button = [&](const char* label, bool enabled) {
-        if (!enabled) nk_widget_disable_begin(context);
-        const auto clicked = wormedit::ui::chrome::button_label(context, label);
-        if (!enabled) nk_widget_disable_end(context);
-        return clicked && enabled;
+        return wormedit::ui::chrome::Button{.label = label, .enabled = enabled}.render(context);
     };
     const auto columns = nk_window_get_content_region(context).w >= 280 ? 2 : 1;
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, columns);

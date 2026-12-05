@@ -893,9 +893,7 @@ auto render_chart_membership(nk_context* context, const wormedit::ui::setup_view
     const auto compatible = chart_supports_output_group(chart, group);
     const auto blocked = !compatible && !included;
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
-    if (blocked) nk_widget_disable_begin(context);
-    const auto changed = wormedit::ui::chrome::checkbox_label(context, group.name.data(), &included);
-    if (blocked) nk_widget_disable_end(context);
+    const auto changed = wormedit::ui::chrome::checkbox_label(context, group.name.data(), &included, !blocked);
     if (!compatible) {
         nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
         nk_label_colored(context, output_incompatibility_reason(chart, group.family), NK_TEXT_LEFT,
@@ -941,10 +939,8 @@ void render_output_group_members(nk_context* context, const wormedit::ui::setup_
         nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
         const auto compatible = family_compatible(view.charts[i], project_state.group_family);
         const auto blocked = !compatible && !project_state.group_charts[i];
-        if (blocked) nk_widget_disable_begin(context);
         wormedit::ui::chrome::checkbox_label(context, !view.charts[i].name.empty() ? view.charts[i].name.data() : "Untitled chart",
-            &project_state.group_charts[i]);
-        if (blocked) nk_widget_disable_end(context);
+            &project_state.group_charts[i], !blocked);
         if (!compatible) {
             nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
             nk_label_colored(context, output_incompatibility_reason(view.charts[i], project_state.group_family),

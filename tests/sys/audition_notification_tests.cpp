@@ -4,6 +4,7 @@
 #include "sys/audio/audio_transport_frame.h"
 #include <SDL3/SDL_timer.h>
 #include <wormedit/audio/audition_resolver.h>
+#include <wormedit/audio/object_audition.h>
 #include <catch2/catch_test_macros.hpp>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_hints.h>

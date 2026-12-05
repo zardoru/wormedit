@@ -6,6 +6,7 @@
 #include "sys/app/project_session.h"
 #include "sys/app/thread_priority.h"
 #include "sys/app/touchpad_fingers.h"
+#include "sys/app/transport_commands.h"
 #include "sys/audio/audio_options_runtime.h"
 #include "sys/audio/audio_source_registration.h"
 #include "sys/audio/audio_transport_frame.h"

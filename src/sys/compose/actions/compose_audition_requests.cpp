@@ -5,6 +5,7 @@
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 #include <wormedit/audio/audition_resolver.h>
+#include <wormedit/audio/object_audition.h>
 #include <vector>
 
 namespace wormedit::sys {

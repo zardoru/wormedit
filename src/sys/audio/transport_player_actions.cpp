@@ -1,6 +1,15 @@
-#include <cmath>
 #include "sys/audio/transport_player_actions.h"
 
+#include "sys/app/application_command_state.h"
+#include "sys/app/transport_commands.h"
+#include "ui/frontend/session_requests.h"
+
+#include <wormedit/audio/playback_rate.h>
+#include <wormedit/core/player_preview.h>
+#include <wormedit/core/preferences.h>
+
+#include <algorithm>
+#include <cmath>
 
 namespace wormedit::sys {
 namespace {
@@ -22,6 +31,58 @@ auto toggle_metronome_status(application_command_state_t& state,
 }
 
 } // namespace
+
+auto set_transport_rate(application_command_state_t& state, std::size_t index) -> bool {
+    if (index >= audio::playback_rates.size() ||
+        !state.transport().set_playback_rate(audio::playback_rates[index]))
+        return false;
+    state.preferences.transport_rate_index = index;
+    return true;
+}
+
+auto set_transport_rate(application_command_state_t& state, audio::playback_rate_id_t id) -> bool {
+    // The core catalog asserts that dense enum ids are its storage keys.
+    return set_transport_rate(state, static_cast<std::size_t>(id));
+}
+
+void initialize_preferred_transport(const program_preferences_t& preferences,
+    application_command_state_t& state, const audio_preferences_t* previous) {
+    if (!previous || previous->playback_rate != preferences.audio.playback_rate) {
+        const auto& rates = audio::playback_rates;
+        const auto found = std::find(rates.begin(), rates.end(), preferences.audio.playback_rate);
+        if (found != rates.end())
+            (void)set_transport_rate(state, static_cast<std::size_t>(found - rates.begin()));
+    }
+    if ((!previous || previous->keep_pitch != preferences.audio.keep_pitch) &&
+        state.transport().set_keep_pitch(preferences.audio.keep_pitch))
+        state.preferences.transport_keep_pitch = preferences.audio.keep_pitch;
+}
+
+auto step_transport_rate(application_command_state_t& state, bool faster) -> bool {
+    if (state.preferences.transport_rate_index >= audio::playback_rates.size() ||
+        (faster && state.preferences.transport_rate_index == audio::playback_rates.size() - 1) ||
+        (!faster && state.preferences.transport_rate_index == 0)) return false;
+    return set_transport_rate(state, faster ? state.preferences.transport_rate_index + 1
+                                           : state.preferences.transport_rate_index - 1);
+}
+
+auto step_transport_rate_status(application_command_state_t& state, bool faster)
+    -> std::optional<const char*> {
+    const bool boundary = (faster && state.preferences.transport_rate_index == audio::playback_rates.size() - 1) ||
+                          (!faster && state.preferences.transport_rate_index == 0);
+    if (!boundary && !step_transport_rate(state, faster)) return std::nullopt;
+    return boundary ? "Playback rate unchanged." : "Playback rate changed.";
+}
+
+auto play_stop_transport(application_command_state_t& state)
+    -> std::optional<std::string> {
+    if (!state.has_transport()) return std::nullopt;
+    if (state.transport().is_preview_playing()) {
+        state.transport().stop();
+        return "Audio preview stopped.";
+    }
+    return state.transport().play_pause();
+}
 
 auto dispatch_transport_player_action(WormUiWorkspaceActionKind kind,
     const wormedit::ui::transport_request_t& transport, const wormedit::player_preview_settings_t& player_preview_settings,

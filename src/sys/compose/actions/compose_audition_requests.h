@@ -12,7 +12,8 @@
 #include "sys/audio/project_audio_sources.h"
 #include "sys/audio/sdl_audition_output.h"
 #include "sys/audio/sdl_preview_output.h"
-#include <wormedit/audio/object_audition.h>
+
+namespace wormedit::audio { class object_audition_controller_t; }
 #endif
 
 namespace wormedit::sys {

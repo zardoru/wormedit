@@ -2,6 +2,8 @@
 
 // Test-only adapters: tests build the whole workspace_action_t, while the transport and
 // menu-command checks take only the requests they read.
+#include "sys/app/application_command_state.h"
+#include "sys/app/transport_commands.h"
 #include "sys/audio/transport_player_actions.h"
 #include "sys/commands/application_command_dispatch.h"
 #include "ui/frontend/actions.h"

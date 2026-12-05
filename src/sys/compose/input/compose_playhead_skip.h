@@ -1,15 +1,21 @@
 #pragma once
 
-#include "sys/bookmarks/bookmark_commands.h"
-#include "sys/compose/views/compose_view.h"
-
-#include <wormedit/core/export_cut_axis.h>
+#include "sys/compose/actions/compose_action_outcome.h"
 
 #include <chrono>
 #include <cstdint>
 #include <optional>
 
-namespace wormedit::sys {
+namespace wormedit {
+struct chart_document_t;
+struct document_history_t;
+struct editor_interaction_state_t;
+class export_cut_axis_t;
+struct measure_index_t;
+struct timing_index_t;
+
+namespace sys {
+struct application_command_state_t;
 
 enum class playhead_skip_unit_t { snap, beat, measure, page, rows };
 
@@ -35,7 +41,7 @@ enum class playhead_skip_unit_t { snap, beat, measure, page, rows };
 // Moves the playing preview to the skip target with a single seek. Playback continues from the
 // new point. A failed seek keeps playing from the prior position and reports the seek message.
 [[nodiscard]] auto skip_playing_playhead(const document_history_t& history,
-                           application_command_state_t& application,
+                                         application_command_state_t& application,
                                          const chart_document_t& chart,
                                          std::uint64_t snap_denominator, playhead_skip_unit_t unit,
                                          double amount, const export_cut_axis_t* cut_axis = nullptr,
@@ -72,4 +78,5 @@ struct playhead_hold_input_t {
     const playhead_hold_input_t& input) -> std::optional<compose_action_outcome_t>;
 
 
-} // namespace wormedit::sys
+} // namespace sys
+} // namespace wormedit

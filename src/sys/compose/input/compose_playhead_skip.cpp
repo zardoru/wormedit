@@ -1,8 +1,13 @@
-#include "sys/compose/input/compose_navigation.h"
 #include "sys/compose/input/compose_playhead_skip.h"
+
+#include "sys/app/application_command_state.h"
+#include "sys/app/transport_commands.h"
 #include "sys/audio/preview_cursor_frame.h"
+#include "sys/bookmarks/bookmark_navigation.h"
+#include "sys/compose/input/compose_navigation.h"
 
 #include <wormedit/core/editor_axis.h>
+#include <wormedit/core/export_cut_axis.h>
 #include <wormedit/core/row_step.h>
 #include <wormedit/core/snap.h>
 
@@ -74,13 +79,14 @@ auto measure_target(const measure_index_t& measures, double playhead, double amo
 
 // The row a skip starts from: the previous skip's target while a same-direction repeat is
 // within the window, else the live playhead.
-auto skip_origin_row(const application_command_state_t& application, chart_id_t chart,
+auto skip_origin_row(const application_command_state_t::project_t::transport_state_t& transport,
+                     const bookmark_navigation_t& bookmarks, chart_id_t chart,
                      bool forward) -> double {
-    const auto& record = application.project.transport.last_playhead_skip;
+    const auto& record = transport.last_playhead_skip;
     if (record && record->chart == chart && record->forward == forward &&
-        application.bookmarks.now() - record->at <= playing_seek_repeat_window)
+        bookmarks.now() - record->at <= playing_seek_repeat_window)
         return static_cast<double>(record->row);
-    return *application.project.transport.preview_playhead_absolute_row;
+    return *transport.preview_playhead_absolute_row;
 }
 
 // A kept row whose own time lies inside an export cut cannot hold the playhead: seeking to it
@@ -163,7 +169,8 @@ auto skip_playing_playhead(const document_history_t& history,
                            std::uint64_t snap_denominator, playhead_skip_unit_t unit, double amount,
                            const export_cut_axis_t* cut_axis, const timing_index_t* timing)
     -> compose_action_outcome_t {
-    if (!application.project.transport.preview_playhead_absolute_row)
+    auto& transport = application.project.transport;
+    if (!transport.preview_playhead_absolute_row)
         return compose_action_outcome_t::from("The playhead row is not available yet.",
                                               notification_severity_t::warning,
                                               notification_source_t::input, false, false);
@@ -176,24 +183,24 @@ auto skip_playing_playhead(const document_history_t& history,
     const auto forward = amount > 0.0;
     if (!timing && indices->timing.value) timing = &*indices->timing.value;
     const auto row = playhead_skip_target_row(measures,
-                                              skip_origin_row(application, chart.id, forward),
+                                              skip_origin_row(transport, application.bookmarks, chart.id, forward),
                                               unit, amount, chart.divisions_per_standard_measure,
                                               snap_denominator, cut_axis, timing);
     const auto position = row ? (measures).position_at(*row) : std::nullopt;
     if (!position) {
-        application.project.transport.last_playhead_skip.reset();
+        transport.last_playhead_skip.reset();
         return compose_action_outcome_t::from("The playhead could not be moved.",
                                               notification_severity_t::warning,
                                               notification_source_t::input, false, false);
     }
     auto outcome = seek_compose_navigation_position(history, chart, application, {.position = *position}, &measures);
     if (!outcome.accepted) {
-        application.project.transport.last_playhead_skip.reset();
+        transport.last_playhead_skip.reset();
         return outcome;
     }
     // Chain several skips of one frame from where this one landed.
-    application.project.transport.preview_playhead_absolute_row = static_cast<double>(*row);
-    application.project.transport.last_playhead_skip = {chart.id, *row, forward, application.bookmarks.now()};
+    transport.preview_playhead_absolute_row = static_cast<double>(*row);
+    transport.last_playhead_skip = {chart.id, *row, forward, application.bookmarks.now()};
     return outcome;
 }
 
@@ -260,8 +267,8 @@ auto move_playing_row(const document_history_t& history, application_command_sta
 // For its lifetime, the next preview start or seek sets this mute while the device is paused.
 class restart_mute_scope_t {
   public:
-    restart_mute_scope_t(application_command_state_t& application, bool muted)
-        : transport_(application.transport()) {
+    restart_mute_scope_t(transport_commands_t& transport, bool muted)
+        : transport_(transport) {
         transport_.mute_at_next_restart(muted);
     }
     ~restart_mute_scope_t() { transport_.mute_at_next_restart(std::nullopt); }
@@ -328,7 +335,7 @@ auto hold_scrolled_playhead(const document_history_t& history,
     // An ended gesture plays on from the held row. A preview that ran out under a live hold
     // starts again there, still silent, and the hold goes on.
     if (!live) transport.last_playhead_scroll.reset();
-    const restart_mute_scope_t mute{application, live};
+    const restart_mute_scope_t mute{application.transport(), live};
     auto outcome = with_playing_timing(history, *chart,
         [&](const chart_indices_t& indices, const timing_index_t& timing) {
             return move_playing_row(history, application, *chart, indices, timing, held.row, !playing);

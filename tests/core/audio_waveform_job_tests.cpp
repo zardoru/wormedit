@@ -2,10 +2,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <span>
 #include <stop_token>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -93,4 +95,37 @@ TEST_CASE("waveform job rejects invalid and zero-capacity requests",
 TEST_CASE("completed waveform worker retains an unavailable analysis payload",
           "[unit][audio][waveform-job][negative]") {
     CHECK(has_failed_analysis_in_completed_job());
+}
+
+namespace {
+
+// Runs one pass with a resident cache holding a marker block over the analysed frames, and
+// returns whether the job's own cache received that block instead of a decoded one.
+auto copies_resident_block_before_analysis() -> bool {
+    using namespace wormedit;
+    using namespace wormedit::audio;
+    decoded_source_registry_t sources;
+    if (!register_fixture(sources, asset_id_t{2}, "keysound-c4.ogg")) return false;
+    const auto binding = sources.binding(asset_id_t{2});
+    if (!binding || binding->output_frame_count == 0) return false;
+    const auto frames = std::min<std::uint64_t>(binding->output_frame_count, maximum_read_frames);
+    const audio_block_key_t key{binding->source, 0};
+    decoded_block_cache_t resident;
+    const std::vector<float> marker(static_cast<std::size_t>(frames) * 2U, 0.25F);
+    if (!resident.store(key, static_cast<std::size_t>(frames), marker)) return false;
+    decoded_block_cache_t blocks;
+    waveform_cache_t waveforms;
+    task_scheduler_t scheduler{1, 1};
+    waveform_job_t job{sources, blocks, waveforms, scheduler, 1, &resident};
+    if (!job.request(asset_id_t{2}, 32, {.begin_frame = 0, .end_frame = frames})) return false;
+    const auto completion = job.wait();
+    const auto copied = blocks.find(key);
+    return completion && *completion && copied && copied->interleaved_stereo == marker;
+}
+
+} // namespace
+
+TEST_CASE("waveform job copies resident blocks into its cache before analysing",
+          "[unit][audio][waveform-job][fixture]") {
+    CHECK(copies_resident_block_before_analysis());
 }

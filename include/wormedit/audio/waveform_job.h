@@ -18,6 +18,9 @@ struct waveform_request_t {
     asset_id_t asset;
     std::uint32_t frames_per_bin{};
     waveform_analysis_options_t options;
+    // Blocks another owner already decoded (live preview playback), copied into `blocks` before
+    // the pass so it does not decode them again; null when the job borrows nothing.
+    decoded_block_cache_t* resident_blocks{};
 };
 
 // Owns a bounded set of scheduler handles while exposing only the newest
@@ -29,7 +32,8 @@ class waveform_job_t
   public:
     waveform_job_t(decoded_source_registry_t& sources, decoded_block_cache_t& blocks,
                    waveform_cache_t& waveforms, task_scheduler_t& scheduler,
-                   std::size_t maximum_in_flight_jobs = 4);
+                   std::size_t maximum_in_flight_jobs = 4,
+                   decoded_block_cache_t* resident_blocks = nullptr);
 
     waveform_job_t(const waveform_job_t&) = delete;
     auto operator=(const waveform_job_t&) -> waveform_job_t& = delete;
@@ -48,6 +52,7 @@ class waveform_job_t
     decoded_source_registry_t& sources_;
     decoded_block_cache_t& blocks_;
     waveform_cache_t& waveforms_;
+    decoded_block_cache_t* resident_blocks_{};
 };
 
 } // namespace wormedit::audio

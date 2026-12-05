@@ -25,9 +25,9 @@
 
 namespace wormedit::sys {
 struct compose_audio_analysis_t;
-struct compose_audio_detail_job_t;
+class compose_audio_detail_job_t;
 struct compose_onset_analysis_t;
-template <class T> struct whole_song_task_t;
+template <class T> class whole_song_task_t;
 }
 
 namespace wormedit::sys::runtime {
@@ -182,10 +182,8 @@ private:
         -> std::optional<audio::aligned_waveform_detail_range_t>;
     [[nodiscard]] auto cached_detail_window(const audio::waveform_key_t& key,
         audio::aligned_waveform_window_t window) -> bool;
-    void cancel_detail_worker() noexcept;
-    [[nodiscard]] auto poll_detail_worker() -> std::optional<audio::waveform_job_completion_outcome_t>;
-    [[nodiscard]] auto request_detail_worker(asset_id_t asset, audio::waveform_key_t key, bool samples) -> bool;
-    void borrow_preview_blocks(const audio::waveform_key_t& key, std::stop_token stop);
+    void cancel_playing_detail() noexcept;
+    [[nodiscard]] auto poll_playing_detail() -> std::optional<audio::waveform_job_completion_outcome_t>;
     bool playing_detail_{};
     audio::aligned_waveform_style_t detail_style_;
     void service_workspace_waveform(const workspace_controller_t& workspace);
@@ -227,6 +225,9 @@ private:
     audio::waveform_job_t waveform_job_;
     audio::waveform_job_t channel_waveform_job_;
     audio::waveform_job_t detail_job_;
+    // The detail pass beside playback: one at a time, borrowing the preview's decoded blocks. A
+    // cancelled pass keeps the job busy until it stops, and its result is dropped.
+    audio::waveform_job_t playing_detail_job_;
     audio::waveform_job_t minimap_detail_job_;
     std::optional<audio::waveform_key_t> minimap_detail_requested_;
     std::shared_ptr<const audio::waveform_analysis_result_t> minimap_detail_analysis_;
@@ -273,11 +274,6 @@ private:
     void retain_stem_analysis(asset_id_t asset,
                              std::shared_ptr<const audio::waveform_analysis_result_t> analysis);
     std::set<asset_id_t> stem_attempted_;
-    task_graph_handle_t detail_worker_;
-    std::optional<task_id_t> detail_task_;
-    std::uint64_t detail_generation_{};
-    std::uint64_t worker_generation_{};
-    std::optional<asset_id_t> worker_asset_;
     std::optional<asset_id_t> detail_asset_;
     std::optional<audio::waveform_key_t> detail_key_;
     std::shared_ptr<const audio::waveform_analysis_result_t> detail_analysis_;

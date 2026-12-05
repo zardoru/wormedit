@@ -3,8 +3,6 @@
 #include "sys/audio/compose_spectrogram.h"
 #include "ui/frontend/compose.h"
 
-#include <wormedit/core/task_graph.h>
-
 #include <atomic>
 #include <array>
 #include <cstdint>
@@ -82,14 +80,5 @@ struct compose_onset_analysis_t;
 // Cut-axis displays get none.
 void populate_compose_onset_view(ui::compose_view_t& view, const audio::display_row_table_t& table,
                                  const audio::waveform_t& waveform, const compose_onset_analysis_t* spectral);
-
-// The detail pass around the viewport: its latest result, the range of the latest pass (kept
-// after a failure, so it is retried only once the view moves on), and the pass running now.
-struct compose_audio_detail_job_t {
-    std::shared_ptr<const compose_audio_analysis_t> result;
-    std::optional<compose_audio_analysis_t::range_t> range;
-    task_graph_handle_t worker;
-    std::optional<task_id_t> task;
-};
 
 } // namespace wormedit::sys

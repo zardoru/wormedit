@@ -86,6 +86,8 @@ auto stage_scoped_column_settings(document_command_transaction_t& transaction,
     chart_id_t difficulty, std::size_t count) -> attempt_t<document_edit_effect_t> {
     return transaction.stage([&](song_document_t& song) -> attempt_t<document_edit_effect_t> {
         const auto* source = song.find_bms_program(difficulty);
+        if (!source) return {.diagnostics = {error(diagnostic_code_t::invalid_id,
+            "No scoped BMS program exists for this difficulty.")}};
         auto prepared = source->prepared();
         if (prepared.bgm_columns.size() == count && prepared.settings.show_empty_bgm_columns)
             return {.value = document_edit_effect_t{}};
@@ -100,15 +102,18 @@ auto stage_scoped_column_settings(document_command_transaction_t& transaction,
         auto replacement = bms_program_document_t::from(difficulty, std::move(prepared), source->evaluation());
         if (!replacement.value || !replacement.ok()) return {.diagnostics = {error(
             diagnostic_code_t::invalid_id, "Scoped BGM column settings are invalid.")}};
-        const auto found = std::ranges::find_if(song.prepared_bms_programs,
-            [&](const auto& owner) { return owner.get() == source; });
-        *found = std::move(*replacement.value);
+        if (!song.replace_bms_program(source, std::move(*replacement.value)))
+            return {.diagnostics = {error(diagnostic_code_t::invalid_id,
+                "No scoped BMS program exists for this difficulty.")}};
         return {.value = document_edit_effect_t{.changed = true, .command_label = "Set BGM column count"}};
     });
 }
 auto stage_scoped_column_count(document_command_transaction_t& transaction,
     chart_id_t difficulty, std::size_t count) -> attempt_t<document_edit_effect_t> {
-    const auto current = transaction.current_document().find_bms_program(difficulty)->prepared().bgm_columns.size();
+    const auto* owner = transaction.current_document().find_bms_program(difficulty);
+    if (!owner) return {.diagnostics = {error(diagnostic_code_t::invalid_id,
+        "No scoped BMS program exists for this difficulty.")}};
+    const auto current = owner->prepared().bgm_columns.size();
     for (auto index = current; index < count; ++index) {
         const auto added = transaction.stage_bms_bgm_column(difficulty);
         if (!added.value || !added.ok()) return {.diagnostics = added.diagnostics};

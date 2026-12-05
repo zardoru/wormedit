@@ -106,6 +106,15 @@ auto song_document_t::find_bms_program(chart_id_t id) const -> const bms_program
     return result;
 }
 
+auto song_document_t::replace_bms_program(const bms_program_document_t* owner,
+    std::shared_ptr<const bms_program_document_t> replacement) -> bool {
+    const auto slot = std::ranges::find_if(prepared_bms_programs,
+        [owner](const auto& value) { return owner && value.get() == owner; });
+    if (slot == prepared_bms_programs.end()) return false;
+    *slot = std::move(replacement);
+    return true;
+}
+
 auto song_document_t::read_chart(chart_id_t id) const -> const chart_document_t* {
     if (const auto* chart = find_chart(id)) return chart;
     const auto* owner = find_bms_program(id);

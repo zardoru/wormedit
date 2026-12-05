@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "sys/compose/actions/compose_audition_requests.h"
 #include "compose_ui_window_overloads.h"
 #include "../sys/compose_window_overloads_sound.h"
@@ -2672,7 +2673,6 @@ auto t422_lane_press(t422_fixture_t& fixture, SDL_Keymod modifiers) -> std::stri
     const auto down = fixture.harness.frame(std::span{&press, 1}, modifiers);
     CAPTURE(down.get().input.compose_inputs.size(), fixture.harness.view().compose.visible,
             fixture.harness.view().compose.scene_available,
-            fixture.harness.view().compose.input_occluded,
             fixture.harness.view().compose.lane_key_bindings.size(),
             fixture.harness.view().compose.selected_note_count,
             fixture.harness.view().active_tab, down.get().input.shortcuts.window_focused,
@@ -3505,7 +3505,7 @@ TEST_CASE("Draw rejects Timing focus and cancels a stroke on focus, tab, or occl
             workspace.metadata.visible = true;
             (void)harness.frame();
         } else {
-            workspace.compose.input_occluded = true;
+            const wormedit::ui::nuklear::frontend::compose_input_occlusion_scope_t occlusion{workspace.compose};
             (void)harness.frame();
         }
         expect_draw(!worm_ui_nuklear_compose_state().pointer_capture.note_paint_pointer_active);

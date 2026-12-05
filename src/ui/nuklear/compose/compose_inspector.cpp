@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/field/rect.h"
 #include "ui/nuklear/compose/compose_menu_command.h"
 #include "ui/nuklear/compose/compose_inspector.h"
@@ -855,7 +856,7 @@ void prepare_compose_quantize_input(nk_context* context, const wormedit::ui::com
     quantize_menu.opened_this_frame = false;
     (void)wormedit::ui::chrome::popup_update_release_pending(context,
                                                              quantize_menu.release_pending);
-    if (!inspector_visible || !window_focused || view.input_occluded) {
+    if (!inspector_visible || !window_focused || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view)) {
         abandon_compose_quantize_popup();
         return;
     }

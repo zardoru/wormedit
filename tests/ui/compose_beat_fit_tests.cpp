@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/compose/compose_state.h"
 #include "ui/compose_timing_geometry.h"
@@ -5,6 +6,8 @@
 #include <array>
 #include <source_location>
 #include <catch2/generators/catch_generators.hpp>
+
+using wormedit::ui::nuklear::frontend::compose_input_occlusion_scope_t;
 
 namespace {
 void verify_fit_event(bool value, std::source_location source = std::source_location::current()) {
@@ -182,9 +185,10 @@ TEST_CASE("Span drags retire before a locked stale or occluded release",
     verify_fit_event(worm_ui_nuklear_compose_state().timing_drag.kiai_drag_active ||
                      worm_ui_nuklear_compose_state().timing_drag.recipe_drag_active);
     (void)f.h.frame(std::array{fit_motion(p.first, p.second + 25)});
+    const compose_input_occlusion_scope_t occlusion{v, interruption == 1};
     switch (interruption) {
+    case 1: break;
     case 0: v.waveform_timing_locked = true; break;
-    case 1: v.input_occluded = true; break;
     case 2: ++v.document_revision; ++f.h.view().document_revision; break;
     case 3: ++v.project_id.value; ++f.h.view().project_id.value; break;
     }
@@ -299,11 +303,11 @@ TEST_CASE("Beat and offset fit share zero movement and source change cancellatio
     v.beat_fit_original_bpm_numerator = v.beat_fit_proposed_bpm_numerator = 120;
     v.beat_fit_target_y_pixels = 120;
     const auto distance = interruption == 0 ? 0.0f : 20.0f;
+    const compose_input_occlusion_scope_t occlusion{v, interruption == 4};
     switch (interruption) {
     case 1: ++v.selected_audio_asset_id.value; break;
     case 2: ++v.waveform_overview_sample_rate; break;
     case 3: v.waveform_timing_locked = true; break;
-    case 4: v.input_occluded = true; break;
     default: break;
     }
     const auto end = h.frame(std::array{fit_motion(x, y + distance),
@@ -338,7 +342,7 @@ TEST_CASE("BGA drag releases under occlusion cannot submit a move",
     verify_fit_event(worm_ui_nuklear_compose_state().bga_interaction.bga_event_move_candidate_active);
     (void)f.h.frame(std::array{fit_motion(x, y + 20)});
     verify_fit_event(worm_ui_nuklear_compose_state().bga_interaction.bga_event_move_active);
-    v.input_occluded = occluded;
+    const compose_input_occlusion_scope_t occlusion{v, occluded};
     const auto end = f.h.frame(std::array{fit_button(x, y + 20, false)});
     verify_fit_event((find_fit_input(end.get(), WORM_UI_COMPOSE_INPUT_BGA_EVENT_MOVE) != nullptr) == !occluded);
     verify_fit_event(!worm_ui_nuklear_compose_state().timing_drag.bga_capture.active);

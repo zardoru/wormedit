@@ -137,7 +137,7 @@ void worm_ui_frontend_bookmark_chooser_request(wormedit::ui::bookmark_chooser_re
 size_t worm_ui_frontend_free_slot_search_start(bool bmp);
 bool worm_ui_frontend_reveal_free_slot(worm_ui_compose_target_t target, bool bmp, size_t slot);
 /* Runs one targeted action when `target` still matches and the action's input gate is open.
-   The target check, gate and handler live in one table in frontend.cpp. */
+   The target check, gate and handler live in one table in frontend_compose_bridge.cpp. */
 bool worm_ui_frontend_run_targeted_action(worm_ui_targeted_action_t action, worm_ui_compose_target_t target);
 /* Width in logical pixels the BMS branch dock took from the left of the Compose field last frame;
    the Compose projection narrows its viewport by it. Zero while the dock is hidden. */

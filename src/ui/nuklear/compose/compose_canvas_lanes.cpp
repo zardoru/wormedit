@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/field/rect.h"
 #include "ui/hitsound_icons.h"
 #include "ui/compose_draw_source_labels.h"
@@ -223,7 +224,7 @@ static void draw_compose_bookmark_label(const ComposePaintContext& paint, const 
 static auto compose_hovered_bookmark_id(const ComposePaintContext& paint) -> std::uint64_t {
     const auto& view = *paint.view;
     const auto& mouse = paint.context->input.mouse.pos;
-    if (!view.visible || view.input_occluded || view.viewport_width_pixels <= 0.0 ||
+    if (!view.visible || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) || view.viewport_width_pixels <= 0.0 ||
         view.viewport_height_pixels <= 0.0 || !nk_input_is_mouse_hovering_rect(
             &paint.context->input, paint.viewport)) return 0;
     const auto [x, y] = wormedit::ui::screen_point_to_view_pixels(paint.viewport, view.viewport_width_pixels,

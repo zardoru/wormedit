@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/chrome/color.h"
 #include "ui/nuklear/chrome/content_layout.h"
@@ -143,7 +144,7 @@ void open_layer_menu(const LayersPanel& panel, const wormedit::ui::compose_seman
                       std::size_t index, struct nk_rect bounds) {
     auto* context = panel.context;
     if (layer.layer_id.value == 0 || layer_menu_blocks_row_input(panel) ||
-        panel.view->input_occluded || !panel.view->scene_available ||
+        wormedit::ui::nuklear::frontend::is_compose_input_occluded(*panel.view) || !panel.view->scene_available ||
         wormedit::ui::chrome::popup_panel(context)) return;
     const bool keyboard_open = layer.layer_id.value == wormedit::ui::chrome::context_menu_focused_object() &&
         wormedit::ui::chrome::context_menu_take_open_request(wormedit::ui::chrome::KeyboardContextTarget::layers);
@@ -473,7 +474,7 @@ void render_row_name(const LayersPanel& panel, const wormedit::ui::compose_seman
     auto* context = panel.context;
     const auto hovered = nk_widget_is_hovered(context);
     const auto clicked = wormedit::ui::chrome::widget_is_clicked(context, NK_BUTTON_LEFT) &&
-                         !panel.view->input_occluded && !layer_menu_blocks_row_input(panel);
+                         !wormedit::ui::nuklear::frontend::is_compose_input_occluded(*panel.view) && !layer_menu_blocks_row_input(panel);
     struct nk_rect bounds{};
     if (nk_widget(&bounds, context) == NK_WIDGET_INVALID) return;
     if (clicked) {
@@ -523,7 +524,7 @@ void render_row(const LayersPanel& panel, const wormedit::ui::compose_semantic_l
     nk_layout_row_template_push_static(context, 24);
     nk_layout_row_template_end(context);
     render_row_name(panel, layer, layer.catalog_index);
-    const auto row_input_blocked = !panel.view->scene_available || panel.view->input_occluded ||
+    const auto row_input_blocked = !panel.view->scene_available || wormedit::ui::nuklear::frontend::is_compose_input_occluded(*panel.view) ||
                                    layer_menu_blocks_row_input(panel);
     if (row_input_blocked) nk_widget_disable_begin(context);
     if (!panel.view->semantic_layer_assist_available) nk_widget_disable_begin(context);

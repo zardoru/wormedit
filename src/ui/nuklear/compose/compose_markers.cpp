@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/chrome/text_fit.h"
 #include "ui/nuklear/compose/compose_menu_command.h"
@@ -332,7 +333,7 @@ void handle_bookmark_list_activation(nk_context* context, const wormedit::ui::co
 void render_bookmarks(struct nk_context* context, const wormedit::ui::compose_view_t& view,
                       wormedit::ui::compose_ui_window_t& action) {
     const auto* selected = selected_bookmark(view);
-    const auto editable = view.scene_available && !view.input_occluded;
+    const auto editable = view.scene_available && !wormedit::ui::nuklear::frontend::is_compose_input_occluded(view);
     const header_spec_t spec{
         "Bookmarks", "Previous marker (bookmark or section edge)",
         "Next marker (bookmark or section edge)",
@@ -342,10 +343,10 @@ void render_bookmarks(struct nk_context* context, const wormedit::ui::compose_vi
         editable && selected != nullptr};
     apply_bookmark_header(view, action, render_group_header(context, spec));
     const auto previous_action = action.compose.kind;
-    if (view.input_occluded) nk_widget_disable_begin(context);
+    if (wormedit::ui::nuklear::frontend::is_compose_input_occluded(view)) nk_widget_disable_begin(context);
     worm_ui_nuklear_render_bookmark_list(context, view.bookmark_chooser, &action.compose, &action.stamp,
         worm_ui_nuklear_compose_state().dock_layout.markers);
-    if (view.input_occluded) nk_widget_disable_end(context);
+    if (wormedit::ui::nuklear::frontend::is_compose_input_occluded(view)) nk_widget_disable_end(context);
     if (previous_action == WORM_UI_COMPOSE_ACTION_NONE &&
         action.compose.kind == WORM_UI_COMPOSE_ACTION_GO_TO_BOOKMARK)
         handle_bookmark_list_activation(context, view, action);
@@ -393,7 +394,7 @@ void apply_section_header(const wormedit::ui::compose_view_t& view, wormedit::ui
 void render_section_edge_buttons(struct nk_context* context, const wormedit::ui::compose_view_t& view,
                                  wormedit::ui::compose_ui_window_t& action,
                                  const wormedit::ui::compose_section_view_t& selected) {
-    const auto editable = view.scene_available && !view.input_occluded;
+    const auto editable = view.scene_available && !wormedit::ui::nuklear::frontend::is_compose_input_occluded(view);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 2);
     if (!editable) nk_widget_disable_begin(context);
     const auto set_begin = wormedit::ui::chrome::button_label(context, "Set start to cursor");
@@ -408,7 +409,7 @@ void render_section_edge_buttons(struct nk_context* context, const wormedit::ui:
 void render_sections(struct nk_context* context, const wormedit::ui::compose_view_t& view,
                      wormedit::ui::compose_ui_window_t& action) {
     const auto* selected = selected_section(view);
-    const auto editable = view.scene_available && !view.input_occluded;
+    const auto editable = view.scene_available && !wormedit::ui::nuklear::frontend::is_compose_input_occluded(view);
     const header_spec_t spec{
         "Sections", "Previous marker (bookmark or section edge)",
         "Next marker (bookmark or section edge)",
@@ -426,7 +427,7 @@ void render_sections(struct nk_context* context, const wormedit::ui::compose_vie
         format_section_range(range, section);
         const auto row = render_list_row(context,
             {key_section | section.section_id.value, section.label.data() && section.label.data()[0] ? section.label.data() : "(unnamed)",
-             range, section.section_id.value == state.section_id, true}, view.input_occluded);
+             range, section.section_id.value == state.section_id, true}, wormedit::ui::nuklear::frontend::is_compose_input_occluded(view));
         handle_section_row(view, section, row);
     }
     if (selected) render_section_edge_buttons(context, view, action, *selected);
@@ -500,7 +501,7 @@ void render_audio_bookmarks(struct nk_context* context, const wormedit::ui::comp
         std::snprintf(time, sizeof(time), "%lld ms", static_cast<long long>(bookmark.audio_milliseconds));
         const auto row = render_list_row(context,
             {key_audio_bookmark | bookmark.bookmark_id.value, bookmark.label.data() && bookmark.label.data()[0] ? bookmark.label.data() : "(unnamed)",
-             time, bookmark.bookmark_id.value == state.audio_bookmark_id, true}, view.input_occluded);
+             time, bookmark.bookmark_id.value == state.audio_bookmark_id, true}, wormedit::ui::nuklear::frontend::is_compose_input_occluded(view));
         if (!row.clicked) continue;
         state.audio_bookmark_id = bookmark.bookmark_id.value;
         copy_label(state.audio_bookmark_label, bookmark.label.data());
@@ -541,7 +542,7 @@ void render_audio_sections(struct nk_context* context, const wormedit::ui::compo
                       static_cast<long long>(section.end_audio_milliseconds));
         const auto row = render_list_row(context,
             {key_audio_bookmark | (1ULL << 61U) | section.section_id.value, section.label.data() && section.label.data()[0] ? section.label.data() : "(unnamed)",
-             range, section.section_id.value == state.audio_section_id, true}, view.input_occluded);
+             range, section.section_id.value == state.audio_section_id, true}, wormedit::ui::nuklear::frontend::is_compose_input_occluded(view));
         if (!row.clicked) continue;
         state.audio_section_id = section.section_id.value;
         copy_label(state.audio_section_label, section.label.data());

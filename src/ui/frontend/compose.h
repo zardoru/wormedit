@@ -1206,7 +1206,6 @@ struct compose_view_t {
     wormedit::ui::kind_catalog_view_t<wormedit::timing_lane_kind_t> timing_lane_captions;
     wormedit::ui::kind_catalog_view_t<wormedit::note_kind_t> note_palette;
     // A modeless program window owns this frame's content input.
-    bool input_occluded{};
     wormedit::note_kind_t armed_note_kind{};
     uint32_t allowed_note_kind_mask{};
     bool note_kind_palette_visible, lane_key_legend_visible;

@@ -622,6 +622,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         src/ui/nuklear/chrome/tooltip.cpp
     )
     wormedit_add_frontend_library(wormedit_ui_nuklear_state
+        src/ui/nuklear/app/frontend_compose_input.cpp
         src/ui/nuklear/audio/audio_state.cpp
         src/ui/nuklear/compose/compose_bookmark_label.cpp
         src/ui/nuklear/compose/compose_state.cpp
@@ -727,12 +728,22 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/chrome/text_field.cpp"
     )
 
-    # These two units depend on consumer-specific icon recording / macOS menus.
-    # Keep them on the executable; common frontend code has no application,
-    # decoder, allocation-hook or test definitions.
+    # The application frontend and chrome use consumer-specific build settings
+    # for icon recording, audio features and native menus.
     set(WORMEDIT_UI_FRONTEND_VARIANT_SOURCES
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/chrome/components.cpp"
-        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend.cpp")
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend_compose_bridge.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend_events.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend_file_jobs.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend_frame_timing.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend_menus.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend_modal_input.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend_notifications.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend_platform.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend_project_dialogs.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend_recovery.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend_transport.cpp")
     wormedit_add_frontend_library(wormedit_ui_frontend_common ${WORMEDIT_UI_FRONTEND_COMMON_SOURCES})
     target_include_directories(wormedit_ui_frontend_common PRIVATE
         "${CMAKE_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/src"

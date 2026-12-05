@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/field/rect.h"
 #include "ui/hitsound_icons.h"
 #include "ui/compose_draw_source_labels.h"
@@ -581,13 +582,13 @@ auto process_compose_tool_chip(nk_context* context, const wormedit::ui::compose_
         : view.note_paint_mode_active ? source_t{view.draw_source} : source_t{view.draw_source.id};
     if (state.pointer_capture.tool_chip_pointer_active) {
         const auto& stamp = state.pointer_capture.tool_chip_stamp;
-        state.pointer_capture.tool_chip_pointer_canceled |= !focused || view.input_occluded ||
+        state.pointer_capture.tool_chip_pointer_canceled |= !focused || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) ||
             stamp.project != view.project_id.value || stamp.chart != view.chart_id.value ||
             stamp.revision != view.document_revision || stamp.source != source;
         if (!button.down) state.pointer_capture.tool_chip_pointer_active = false;
         return true;
     }
-    if (!focused || view.input_occluded) return false;
+    if (!focused || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view)) return false;
     if (chip.bounds.w <= 0 || !button.clicked ||
         !nk_input_has_mouse_click_in_rect(&context->input, NK_BUTTON_LEFT, chip.bounds)) return false;
     state.pointer_capture.tool_chip_pointer_active = button.down != 0;

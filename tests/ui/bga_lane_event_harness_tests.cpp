@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/compose/compose_state.h"
 
@@ -953,12 +954,16 @@ TEST_CASE("stem lane resize cancels on focus loss, hidden Compose, tab switch, a
     release_stem_edge(f, 120);
     check_bga(std::abs(f.width() - expected) < 1e-6);
     const auto anchor = f.width();
+    const auto check_cancelled = [&] {
+        const auto& stems = worm_ui_nuklear_compose_state().stem_lanes;
+        check_bga(!stems.stem_lane_resize);
+        check_bga(!stems.stem_lane_resize_cursor_requested);
+        check_bga(f.width() == anchor);
+    };
     start_resizing(f);
     f.harness.view().compose.visible = false;
     (void)f.harness.frame();
-    check_bga(f.width() == anchor);
-    check_bga(!worm_ui_nuklear_compose_state().stem_lanes.stem_lane_resize);
-    check_bga(!worm_ui_nuklear_compose_state().stem_lanes.stem_lane_resize_cursor_requested);
+    check_cancelled();
     release_inactive_stem_pointer(f);
 
     f.harness.view().compose.visible = true;
@@ -966,30 +971,24 @@ TEST_CASE("stem lane resize cancels on focus loss, hidden Compose, tab switch, a
     start_resizing(f);
     f.harness.view().active_tab = WORM_UI_WORKSPACE_TAB_STORYBOARD;
     (void)f.harness.frame();
-    check_bga(!worm_ui_nuklear_compose_state().stem_lanes.stem_lane_resize);
-    check_bga(f.width() == anchor);
-    check_bga(!worm_ui_nuklear_compose_state().stem_lanes.stem_lane_resize_cursor_requested);
+    check_cancelled();
     release_inactive_stem_pointer(f);
 
     f.harness.view().active_tab = WORM_UI_WORKSPACE_TAB_COMPOSE;
     (void)f.harness.frame();
     start_resizing(f);
-    f.harness.view().compose.input_occluded = true;
-    (void)f.harness.frame();
-    check_bga(!worm_ui_nuklear_compose_state().stem_lanes.stem_lane_resize);
-    check_bga(f.width() == anchor);
-    check_bga(!worm_ui_nuklear_compose_state().stem_lanes.stem_lane_resize_cursor_requested);
-    release_inactive_stem_pointer(f);
-
-    f.harness.view().compose.input_occluded = false;
+    {
+        const wormedit::ui::nuklear::frontend::compose_input_occlusion_scope_t occlusion{f.harness.view().compose};
+        (void)f.harness.frame();
+        check_cancelled();
+        release_inactive_stem_pointer(f);
+    }
     (void)f.harness.frame();
     start_resizing(f);
     f.harness.view().compose.visible = false;
     const auto focus_lost = window_focus_lost_event();
     (void)f.harness.frame(std::span{&focus_lost, 1});
-    check_bga(!worm_ui_nuklear_compose_state().stem_lanes.stem_lane_resize);
-    check_bga(!worm_ui_nuklear_compose_state().stem_lanes.stem_lane_resize_cursor_requested);
-    check_bga(f.width() == anchor);
+    check_cancelled();
 }
 
 TEST_CASE("stem filename retains one full UTF8 tooltip at narrow and wide widths",

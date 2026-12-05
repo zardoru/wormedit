@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/field/rect.h"
 #include "ui/hitsound_icons.h"
 #include "ui/compose_draw_source_labels.h"
@@ -291,7 +292,7 @@ static void draw_compose_stem_filename(const ComposePaintContext& paint,
 
 static auto hovered_compose_stem_header(const ComposePaintContext& paint,
     const wormedit::ui::compose_bgm_lane_view_t& lane, struct nk_rect rect) -> std::string_view {
-    if (!lane.stem || lane.filename.empty() || paint.view->input_occluded || rect.w <= 0) return {};
+    if (!lane.stem || lane.filename.empty() || wormedit::ui::nuklear::frontend::is_compose_input_occluded(*paint.view) || rect.w <= 0) return {};
     if (wormedit::ui::nuklear::tooltip::hovered(paint.context,
             compose_bgm_mix_button_rect(lane, *paint.view, paint.viewport, false)) ||
         wormedit::ui::nuklear::tooltip::hovered(paint.context,

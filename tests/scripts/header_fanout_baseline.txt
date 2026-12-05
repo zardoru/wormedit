@@ -67,7 +67,7 @@ src/ui/nuklear/chrome/catalog_confirmation.h 81
 src/ui/nuklear/compose/compose_bmson_tab.h 81
 src/ui/nuklear/compose/compose_input_internal.h 86
 src/ui/nuklear/compose/compose_input_panel.h 89
-src/ui/nuklear/compose/compose_input_queries.h 91
+src/ui/nuklear/compose/compose_input_queries.h 82
 src/ui/nuklear/compose/compose_keyboard_input.h 85
 src/ui/nuklear/compose/compose_layers_panel.h 81
 src/ui/nuklear/compose/compose_measure_resize_input.h 85

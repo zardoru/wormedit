@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/field/rect.h"
 #include "ui/hitsound_icons.h"
 #include "ui/compose_draw_source_labels.h"
@@ -158,7 +159,7 @@ void draw_compose_timing_lanes(const ComposePaintContext& paint,
 
 void draw_compose_timing_header_tooltip(const ComposePaintContext& paint,
                                                const ComposeTimingLaneLayout& layout) {
-    if (paint.view->input_occluded) return;
+    if (wormedit::ui::nuklear::frontend::is_compose_input_occluded(*paint.view)) return;
     for (size_t index = 0; index < layout.lanes.size(); ++index) {
         const auto& lane = layout.lanes[index];
         if (lane.w <= 0) continue;
@@ -314,7 +315,7 @@ static auto compose_span_feedback_target(const ComposePaintContext& paint)
                 ? compose_span_family_t::speed : compose_span_family_t::kiai,
             .id = state.timing_drag.kiai_drag_head_id, .edge = state.timing_drag.kiai_drag_edge};
     const auto& view = *paint.view;
-    if (view.input_occluded || view.y_lock || view.waveform_timing_locked ||
+    if (wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) || view.y_lock || view.waveform_timing_locked ||
         state.inline_timing.inline_timing_open || view.timing_stage_active ||
         compose_input_queries_t{state}.is_canvas_hover_blocked() ||
         !nk_input_is_mouse_hovering_rect(&paint.context->input, paint.viewport)) return std::nullopt;

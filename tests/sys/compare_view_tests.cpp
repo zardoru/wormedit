@@ -52,8 +52,8 @@ void check_playback_panes(const frontend_workspace_view_t& first, const frontend
 }
 void check_read_only(const frontend_workspace_view_t& first, const frontend_workspace_view_t& second,
     const ui::compare_view_t& view) {
-    CHECK(first.view.compose.input_occluded);
-    CHECK(second.view.compose.input_occluded);
+    CHECK_FALSE(first.view.compose.audio_offset_editable);
+    CHECK_FALSE(second.view.compose.audio_offset_editable);
     REQUIRE(view.charts.size() == 1);
     CHECK(view.charts.front().id == view.second_chart_id);
 }

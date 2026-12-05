@@ -14,9 +14,9 @@ if(NOT preview_source MATCHES "SDL_CreateTexture" OR
     message(FATAL_ERROR "player preview must retain SDL textures through pointer image handles")
 endif()
 
-file(READ "${WORMEDIT_SOURCE_ROOT}/src/ui/nuklear/app/frontend.cpp" frontend_source)
+file(READ "${WORMEDIT_SOURCE_ROOT}/src/ui/nuklear/app/frontend_platform.cpp" frontend_source)
 if(NOT frontend_source MATCHES "set_window_render_coordinates\\("
-   OR NOT frontend_source MATCHES "g_renderer, window_width, window_height")
+   OR NOT frontend_source MATCHES "platform_state.renderer, window_width, window_height")
     message(FATAL_ERROR
         "Nuklear frontend must map logical window coordinates across the full high-DPI backbuffer"
     )

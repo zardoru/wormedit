@@ -137,11 +137,9 @@ void build_pane_view(frontend_workspace_view_t& pane, wormedit::document_history
     auto pane_workspace = workspace;
     pane_workspace.selected_chart = chart;
     pane.view.compose.visible = true;
-    pane.view.compose.input_occluded = true;
     populate_compose_view(pane, history, pane_workspace, scene, width, height, state, app, nullptr,
                           differences);
     pane.view.compose.audio_offset_editable = false;
-    pane.view.compose.input_occluded = true;
 }
 
 } // namespace

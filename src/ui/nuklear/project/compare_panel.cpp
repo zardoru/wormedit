@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/project/compare_panel.h"
 #include "ui/nuklear/chrome/content_layout.h"
 #include "ui/nuklear/compose/compose_canvas.h"
@@ -75,6 +76,8 @@ void worm_ui_nuklear_render_compare_panel(nk_context* context,
     auto* canvas = nk_window_get_canvas(context);
     if (!canvas || first.w <= 1.0f || second.w <= 1.0f) return;
     const wormedit::ui::nuklear::direct_compose_fields_scope_t direct_fields(context);
+    const wormedit::ui::nuklear::frontend::compose_input_occlusion_scope_t first_read_only{*view->first_pane};
+    const wormedit::ui::nuklear::frontend::compose_input_occlusion_scope_t second_read_only{*view->second_pane};
     draw_compose_scene_canvas(context, view->first_pane, canvas, first);
     draw_compose_scene_canvas(context, view->second_pane, canvas, second);
     const auto& scroll = context->input.mouse.scroll_delta;

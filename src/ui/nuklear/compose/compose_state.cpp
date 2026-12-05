@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/field/rect.h"
 
 #include <algorithm>
@@ -133,7 +134,7 @@ auto worm_ui_nuklear_normalize_compose_wheel(double x, double y, double mouse_x,
 auto worm_ui_nuklear_compose_canvas_input_available(const wormedit::ui::compose_view_t* view,
     bool window_focused, bool text_owned, bool ime_owned) -> bool {
     return view && view->visible && view->scene_available && window_focused &&
-        !view->input_occluded && !text_owned && !ime_owned;
+        !wormedit::ui::nuklear::frontend::is_compose_input_occluded(*view) && !text_owned && !ime_owned;
 }
 
 auto worm_ui_nuklear_begin_shift_range(worm_ui_nuklear_compose_state_t& state,
@@ -451,7 +452,7 @@ void worm_ui_nuklear_cancel_stem_lane_resize(worm_ui_nuklear_compose_state_t& st
 }
 void worm_ui_nuklear_cancel_stale_stem_lane_resize(worm_ui_nuklear_compose_state_t& state,
     const wormedit::ui::compose_view_t& view, bool window_focused) {
-    if (!window_focused || view.input_occluded ||
+    if (!window_focused || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) ||
         (state.stem_lanes.stem_lane_resize &&
          (std::get<0>(state.stem_lanes.stem_lane_resize->key) != view.project_id.value ||
           std::get<1>(state.stem_lanes.stem_lane_resize->key) != view.chart_id.value)))
@@ -464,7 +465,7 @@ void worm_ui_nuklear_reset_compose_state() {
 
 auto worm_ui_nuklear_begin_inline_offset(worm_ui_nuklear_compose_state_t& state,
                                          const wormedit::ui::compose_view_t& view) -> bool {
-    if (!view.audio_offset_editable || view.input_occluded || !view.chart_id.value ||
+    if (!view.audio_offset_editable || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) || !view.chart_id.value ||
         !view.waveform_audio_offset_denominator ||
         state.inline_timing.inline_timing_open || state.dialogs.go_to_measure_open) return false;
     state.inline_offset.inline_offset_open = true;
@@ -840,4 +841,20 @@ bool worm_ui_nuklear_compose_context_click(const nk_context* context, const worm
     const auto current_y = tracked ? state.pointer_capture.draw_right_current_screen_y : mouse.pos.y;
     return nk_input_is_mouse_released(&context->input, NK_BUTTON_RIGHT) &&
         !state.pointer_capture.draw_right_dragged && std::hypot(current_x - x, current_y - y) < 3.0;
+}
+
+auto compose_drag_capture_t::begin(const wormedit::ui::compose_view_t& view, double x, double y, bool locked,
+           bool capture_audio) -> bool {
+    cancel();
+    if (!view.scene_available || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) || locked) return false;
+    project = view.project_id.value; chart = view.chart_id.value; revision = view.document_revision;
+    asset = view.selected_audio_asset_id.value; sample_rate = view.waveform_overview_sample_rate;
+    anchor_x = x; anchor_y = y; audio_source = capture_audio; active = true;
+    return true;
+}
+auto compose_drag_capture_t::matches(const wormedit::ui::compose_view_t& view, bool locked) const -> bool {
+    return active && view.scene_available && !wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) && !locked &&
+           project == view.project_id.value && chart == view.chart_id.value && revision == view.document_revision &&
+           (!audio_source || (asset == view.selected_audio_asset_id.value &&
+                               sample_rate == view.waveform_overview_sample_rate));
 }

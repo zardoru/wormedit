@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/compose/compose_menu_command.h"
 #include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/project/bmson_lane_mode_ui.h"
@@ -352,7 +353,7 @@ void prepare_compose_note_menu(const wormedit::ui::compose_view_t* view, bool ac
     if (!active && bmson_lane_mode_confirmation_owns_input()) reset_bmson_lane_mode_confirmation();
     if (!menu.popup.open && menu.popup.close_pending && !menu.bgm) menu.request_close = true;
     if (menu.popup.open &&
-        (!active || !focused || !view || !view->visible || view->input_occluded || !current(*view))) {
+        (!active || !focused || !view || !view->visible || wormedit::ui::nuklear::frontend::is_compose_input_occluded(*view) || !current(*view))) {
         chrome::context_menu_close(menu.popup);
         menu.request_close = !menu.bgm;
         menu.consumed = true;
@@ -369,7 +370,7 @@ void process_compose_note_menu(nk_context* context, const wormedit::ui::compose_
                                wormedit::ui::compose_ui_window_t& action, struct nk_rect viewport,
                                double input_right, bool focused) {
     (void)chrome::context_menu_update(menu.popup, context);
-    if (!view.scene_available || !focused || view.input_occluded) {
+    if (!view.scene_available || !focused || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view)) {
         render_bmson_lane_mode_confirmation(context, action.compose, action.stamp, view.project_id.value, view.chart_id.value,
                                             view.document_revision, false);
         return;

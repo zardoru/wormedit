@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/app/command_menu.h"
 #include "ui/nuklear/compose/compose_state.h"
@@ -8,6 +9,9 @@
 #include <cmath>
 #include <source_location>
 #include <string_view>
+
+using wormedit::ui::nuklear::frontend::compose_input_occlusion_scope_t;
+using wormedit::ui::nuklear::frontend::is_compose_input_occluded;
 
 namespace {
 void expect_menu(bool condition, std::source_location at = std::source_location::current()) {
@@ -119,25 +123,26 @@ TEST_CASE("Closing the command menu preserves the armed sound for the next paint
     }));
 }
 
-TEST_CASE("Command menu occlusion stays transient and preserves producer occlusion",
+TEST_CASE("Command menu occlusion stays transient and preserves an enclosing input scope",
           "[frontend-state][event-harness][command-menu]") {
     fixture_t fixture;
     auto& view = fixture.harness.view().compose;
     fixture.open();
-    expect_menu(!view.input_occluded);
+    expect_menu(!is_compose_input_occluded(view));
     (void)fixture.harness.frame();
-    expect_menu(!view.input_occluded);
+    expect_menu(!is_compose_input_occluded(view));
     (void)fixture.press(SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
     (void)fixture.harness.frame();
-    expect_menu(!view.input_occluded);
-    view.input_occluded = true;
+    expect_menu(!is_compose_input_occluded(view));
+    {
+        const compose_input_occlusion_scope_t occlusion{view};
+        (void)fixture.harness.frame();
+        expect_menu(is_compose_input_occluded(view));
+        (void)fixture.harness.frame();
+        expect_menu(is_compose_input_occluded(view));
+    }
     (void)fixture.harness.frame();
-    expect_menu(view.input_occluded);
-    (void)fixture.harness.frame();
-    expect_menu(view.input_occluded);
-    view.input_occluded = false;
-    (void)fixture.harness.frame();
-    expect_menu(!view.input_occluded);
+    expect_menu(!is_compose_input_occluded(view));
 }
 
 TEST_CASE("Command menu cancels stale contexts and modal ownership",

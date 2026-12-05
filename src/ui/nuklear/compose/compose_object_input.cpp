@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/compose/compose_panel.h"
 #include "ui/nuklear/render/theme.h"
 #include "ui/compose_edge_handle.h"
@@ -62,11 +63,11 @@ static auto pressed_bgm_mix_button(const ComposePointerEventContext& input)
 auto process_bgm_mix_controls(const ComposePointerEventContext& input,
                               bool other_pointer_captured) -> bool {
     if (state.stem_lanes.bgm_mix_pointer_active) {
-        if (!input.left_down || !input.window_focused || input.view->input_occluded)
+        if (!input.left_down || !input.window_focused || wormedit::ui::nuklear::frontend::is_compose_input_occluded(*input.view))
             state.stem_lanes.bgm_mix_pointer_active = false;
         return true;
     }
-    if (other_pointer_captured || !input.window_focused || input.view->input_occluded ||
+    if (other_pointer_captured || !input.window_focused || wormedit::ui::nuklear::frontend::is_compose_input_occluded(*input.view) ||
         !input.view->scene_available || !input.pointer_started_in_view || !input.left_down) return false;
     const auto button = pressed_bgm_mix_button(input);
     if (!button) return false;
@@ -96,7 +97,7 @@ static auto update_stem_lane_resize(const ComposePointerEventContext& input) -> 
     const auto resize = *state.stem_lanes.stem_lane_resize;
     const auto [project, chart, lane] = resize.key;
     const auto& view = *input.view;
-    if (!input.window_focused || view.input_occluded || view.project_id.value != project ||
+    if (!input.window_focused || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) || view.project_id.value != project ||
         view.chart_id.value != chart || compose_action_has_cancel(input.action) ||
         (!input.left_down && !input.left_released)) {
         worm_ui_nuklear_cancel_stem_lane_resize(state);
@@ -135,7 +136,7 @@ auto process_stem_lane_resize(const ComposePointerEventContext& input,
     state.stem_lanes.stem_lane_resize_hover_lane = 0;
     if (update_stem_lane_resize(input)) return true;
     const auto& view = *input.view;
-    if (other_pointer_captured || !input.window_focused || view.input_occluded ||
+    if (other_pointer_captured || !input.window_focused || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) ||
         !view.scene_available || !view.bmson_tools_available) return false;
     if (reset_stem_lane_from_double_click(input, double_clicks, double_click_count)) return true;
     const auto* hovered = stem_lane_resize_edge(input, input.pointer_x, input.pointer_y);
@@ -213,7 +214,7 @@ auto process_timing_region_resize(const ComposePointerEventContext& input,
     }
     if (update_timing_region_resize(input)) return true;
     const auto& view = *input.view;
-    if (other_pointer_captured || !input.window_focused || view.input_occluded || !view.scene_available)
+    if (other_pointer_captured || !input.window_focused || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) || !view.scene_available)
         return false;
     // Double-click returns to the automatic width.
     if (timing_region_double_clicked(input, double_clicks, double_click_count)) {
@@ -749,7 +750,7 @@ bool process_draw_right_pointer(const ComposePointerEventContext& input) {
     auto& mouse = input.context->input.mouse;
     const auto& button = mouse.buttons[NK_BUTTON_RIGHT];
     if (!input.view->note_paint_mode_active || !input.window_focused ||
-        input.view->input_occluded || input.view->timing_focus) {
+        wormedit::ui::nuklear::frontend::is_compose_input_occluded(*input.view) || input.view->timing_focus) {
         if (state.pointer_capture.draw_erase_pointer_active) append_compose_cancel_once(input.action);
         worm_ui_nuklear_reset_draw_right_capture(state);
         return false;
@@ -859,7 +860,7 @@ static void finish_bmson_point_capture(const ComposePointerEventContext& input) 
 static bool bmson_point_capture_current(const ComposePointerEventContext& input) {
     const auto& view = *input.view;
     const auto& capture = *state.bmson_input.bmson_point_capture;
-    return input.window_focused && view.scene_available && !view.input_occluded && !view.timing_focus &&
+    return input.window_focused && view.scene_available && !wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) && !view.timing_focus &&
         view.note_paint_mode_active && capture.project == view.project_id.value &&
         capture.chart == view.chart_id.value && capture.revision == view.document_revision;
 }

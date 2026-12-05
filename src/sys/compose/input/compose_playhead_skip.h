@@ -47,6 +47,5 @@ enum class playhead_skip_unit_t { snap, beat, measure, page, rows };
     application_command_state_t& application, const chart_document_t& chart,
     const editor_interaction_state_t& state, double delta_pixels) -> compose_action_outcome_t;
 
-[[nodiscard]] auto is_preview_playing(const application_command_state_t& application) -> bool;
 
 } // namespace wormedit::sys

@@ -1,4 +1,5 @@
 // BGM mute/solo mixing and registered selection scopes.
+#include "session_window_overloads.h"
 #include "frame_timing_fixtures.h"
 #include "compose_window_overloads_view.h"
 #include "compose_window_overloads_input.h"
@@ -38,7 +39,8 @@ TEST_CASE("BGM mute and additive solo are session-only and refresh cached lane h
           "[frame-timing][bgm-mix]") {
     compose_test_fixture_t fixture{bgm_mix_test_song()};
     std::vector<std::uint64_t> applied;
-    fixture.application.services.transport_set_bgm_mix = [&](auto chart, auto muted) {
+    test_transport_t transport{fixture.application};
+    transport.change_bgm_mix = [&](auto chart, auto muted) {
         expect_compose_test(chart == chart_id_t{1});
         applied.assign(muted.begin(), muted.end());
         return true;
@@ -74,14 +76,15 @@ TEST_CASE("BGM mute and additive solo are session-only and refresh cached lane h
         fixture.application.project.bgm.bgm_lane_mix.at(1)).empty());
     reset_application_project_edit_state(fixture.application);
     expect_compose_test(fixture.application.project.bgm.bgm_lane_mix.empty());
-    expect_compose_test(static_cast<bool>(fixture.application.services.transport_set_bgm_mix));
+    expect_compose_test(fixture.application.has_transport());
 }
 
 TEST_CASE("BGM mixing rejects stale missing and runtime-failed controls atomically",
           "[frame-timing][bgm-mix]") {
     compose_test_fixture_t fixture{bgm_mix_test_song()};
     int calls{};
-    fixture.application.services.transport_set_bgm_mix = [&](auto, auto) { ++calls; return false; };
+    test_transport_t transport{fixture.application};
+    transport.change_bgm_mix = [&](auto, auto) { ++calls; return false; };
     auto action = bgm_mix_test_action(fixture, WORM_UI_COMPOSE_INPUT_BGM_MUTE, 80000);
     ++action.stamp.document_revision;
     (void)dispatch_compose_bgm_mix_inputs(action, fixture.history, *fixture.binding.value, fixture.application);
@@ -93,7 +96,7 @@ TEST_CASE("BGM mixing rejects stale missing and runtime-failed controls atomical
     (void)dispatch_compose_bgm_mix_inputs(action, fixture.history, *fixture.binding.value, fixture.application);
     expect_compose_test(calls == 1);
     expect_compose_test(fixture.application.project.bgm.bgm_lane_mix.empty());
-    fixture.application.services.transport_set_bgm_mix = {};
+    fixture.application.bind_transport(nullptr);
     action = bgm_mix_test_action(fixture, WORM_UI_COMPOSE_INPUT_BGM_SOLO, 80001);
     (void)dispatch_compose_bgm_mix_inputs(action, fixture.history, *fixture.binding.value, fixture.application);
     expect_compose_test(fixture.application.project.bgm.bgm_lane_mix.empty());
@@ -107,7 +110,8 @@ TEST_CASE("BGM-only charts receive canvas width and mix controls without note in
     chart.input_profile = {};
     chart.measures.front().notes.clear();
     compose_test_fixture_t fixture{std::move(song)};
-    fixture.application.services.transport_set_bgm_mix = [](auto, auto) { return true; };
+    test_transport_t transport{fixture.application};
+    transport.change_bgm_mix = [](auto, auto) { return true; };
     auto action = bgm_mix_test_action(fixture, WORM_UI_COMPOSE_INPUT_BGM_MUTE, 80000);
     action.input.compose_input_viewport_width_pixels = 1232;
     action.input.compose_input_editor_right_pixels = 800;

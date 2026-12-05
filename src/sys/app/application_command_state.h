@@ -34,19 +34,45 @@ enum class paint_tool_t { none, note, semantic_layer, resource };
 // A BMSON marker operation may revise or finish its own draft and razor capture.
 enum class compose_gesture_exception_t { none, bmson_markers };
 
+// Command-facing transport. Inert defaults serve builds without audio and let
+// a focused test fake implement only the operations it exercises.
+class transport_commands_t {
+public:
+    virtual ~transport_commands_t() = default;
+    virtual auto is_active() const -> bool = 0;
+    virtual auto is_preview_playing() const -> bool { return false; }
+    virtual auto is_preview_paused() const -> bool { return false; }
+    auto is_inline_active() const -> bool { return is_preview_playing() || is_preview_paused(); }
+    virtual auto preview_end_frame() const -> std::optional<std::uint64_t> { return std::nullopt; }
+    virtual auto preview_frame_from_source(std::uint64_t frame) const -> std::uint64_t {
+        return frame;
+    }
+    virtual auto play_pause() -> std::string { return {}; }
+    virtual auto play_from_start() -> std::string { return {}; }
+    virtual void stop() {}
+    virtual void cancel_restore() {}
+    virtual auto seek(std::uint64_t) -> compose_action_outcome_t {
+        return compose_action_outcome_t::blocked(
+            "Chart preview seek is unavailable.", notification_source_t::input);
+    }
+    virtual auto audio_milliseconds() const -> std::optional<std::int64_t> { return std::nullopt; }
+    virtual auto seek_audio_milliseconds(std::int64_t) -> compose_action_outcome_t {
+        return compose_action_outcome_t::blocked(
+            "Audio-time bookmark seek is unavailable.", notification_source_t::input);
+    }
+    virtual auto has_loop_selection() const -> bool { return false; }
+    virtual auto set_loop_selection(chart_id_t, std::uint64_t, std::uint64_t, std::uint64_t, bool)
+        -> bool { return false; }
+    virtual auto set_playback_rate(rational_t) -> bool { return false; }
+    virtual auto set_keep_pitch(bool) -> bool { return false; }
+    virtual auto set_layer_assist(chart_id_t, std::span<const layer_id_t>) -> bool { return false; }
+    virtual auto set_bgm_mix(chart_id_t, std::span<const std::uint64_t>) -> bool { return false; }
+    virtual auto set_preview_mix(const preview_mix_t&) -> bool { return false; }
+};
+
 // Application-lifetime callbacks are one unit. Replacing a project resets chart state,
 // while this complete bundle stays in place.
 struct application_command_services_t {
-    std::function<bool(wormedit::chart_id_t, std::span<const wormedit::layer_id_t>)>
-        transport_set_layer_assist;
-    std::function<bool(wormedit::rational_t)> transport_set_playback_rate;
-    std::function<bool(bool)> transport_set_keep_pitch;
-    std::function<bool()> transport_active;
-    std::function<bool()> transport_inline_active;
-    std::function<bool()> transport_preview_playing;
-    std::function<bool()> transport_preview_paused;
-    std::function<std::optional<std::uint64_t>()> transport_preview_end_frame;
-    std::function<std::uint64_t(std::uint64_t)> transport_preview_frame_from_source;
     // Free-slot search: the slot the UI searches after (0 = before 01) and the reveal of the result
     // (selects it in the WAV slot list, or remembers it as the BMP search position).
     std::function<std::size_t(bool bmp)> free_slot_search_start;
@@ -55,19 +81,7 @@ struct application_command_services_t {
     std::function<bool(worm_ui_targeted_action_t, worm_ui_compose_target_t)> run_targeted_ui_action;
     std::function<int()> compose_left_dock_pixels;
     std::function<double(std::uint64_t, std::uint64_t, std::uint64_t)> compose_bgm_lane_width;
-    std::function<std::string()> transport_play_pause;
-    std::function<std::string()> transport_play_from_start;
-    std::function<compose_action_outcome_t(std::uint64_t)> transport_seek;
-    std::function<std::optional<std::int64_t>()> transport_audio_milliseconds;
-    std::function<compose_action_outcome_t(std::int64_t)> transport_seek_audio_milliseconds;
-    std::function<void()> transport_stop;
-    std::function<bool(wormedit::chart_id_t, std::uint64_t, std::uint64_t, std::uint64_t, bool)>
-        transport_set_loop_selection;
-    std::function<bool()> transport_loop_selection_active;
-    std::function<bool(wormedit::chart_id_t, std::span<const std::uint64_t>)> transport_set_bgm_mix;
-    std::function<bool(const wormedit::preview_mix_t&)> transport_set_preview_mix;
     std::function<std::string(external_player_action_t)> external_player;
-    std::function<std::string()> transport_cancel_restore;
     // Current system clipboard text, or empty when unavailable.
     std::function<std::string()> system_clipboard_text;
 };
@@ -188,6 +202,27 @@ struct application_command_state_t {
     };
 
     application_command_services_t services;
+
+    void bind_transport(transport_commands_t* transport) { transport_ = transport; }
+    [[nodiscard]] auto has_transport() const -> bool { return transport_ != nullptr; }
+    [[nodiscard]] auto transport() -> transport_commands_t& {
+        return transport_ ? *transport_ : unavailable_transport();
+    }
+    [[nodiscard]] auto transport() const -> const transport_commands_t& {
+        return transport_ ? *transport_ : unavailable_transport();
+    }
+
+private:
+    static auto unavailable_transport() -> transport_commands_t& {
+        struct unavailable_t final : transport_commands_t {
+            auto is_active() const -> bool override { return false; }
+        };
+        static unavailable_t unavailable;
+        return unavailable;
+    }
+    transport_commands_t* transport_{};
+
+public:
     bookmark_navigation_t bookmarks;
     metronome_t* metronome{};
     [[nodiscard]] auto metronome_settings() const -> metronome_settings_t {
@@ -402,8 +437,8 @@ inline void apply_timing_settings_action(application_command_state_t& state,
 
 inline void apply_preview_mix_action(application_command_state_t& state,
                                      const std::optional<wormedit::preview_mix_t>& requested) {
-    if (!requested || *requested == state.preview_mix || !state.services.transport_set_preview_mix) return;
-    if (state.services.transport_set_preview_mix(*requested)) state.preview_mix = *requested;
+    if (!requested || *requested == state.preview_mix) return;
+    if (state.transport().set_preview_mix(*requested)) state.preview_mix = *requested;
 }
 
 } // namespace wormedit::sys

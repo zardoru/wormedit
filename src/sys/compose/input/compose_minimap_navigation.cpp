@@ -105,8 +105,8 @@ void retain_compose_minimap_start(application_command_state_t& application,
     const document_history_t& history, const editor_interaction_state_t& state,
     const compose_minimap_target_t& target, const timing_index_t& timing) {
     application.project.transport.minimap_start_frame.reset();
-    const bool playing = application.services.transport_preview_playing && application.services.transport_preview_playing();
-    const bool paused = application.services.transport_preview_paused && application.services.transport_preview_paused();
+    const bool playing = application.transport().is_preview_playing();
+    const bool paused = application.transport().is_preview_paused();
     const auto end = timing.query_seconds(timing.total_rows);
     if (playing || paused || !end) return;
     if (static_cast<long double>(target.frame) / audio::output_sample_rate <=

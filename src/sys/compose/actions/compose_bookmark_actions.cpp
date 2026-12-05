@@ -349,12 +349,11 @@ auto edit_beat_bookmark_action_t::perform(compose_action_context_t& context) con
 auto navigate_audio_marker_action_t::validate(compose_action_context_t& context)
     -> std::optional<compose_action_outcome_t> {
     auto& app = context.environment.editor.commands;
-    if (!app.services.transport_audio_milliseconds ||
-        !app.services.transport_seek_audio_milliseconds)
+    if (!app.has_transport())
         return compose_action_outcome_t::blocked(
             "Start chart preview once before navigating audio-time markers.",
             notification_source_t::audio);
-    cursor = app.services.transport_audio_milliseconds();
+    cursor = app.transport().audio_milliseconds();
     if (!cursor)
         return compose_action_outcome_t::blocked(
             "Start chart preview once to compile its seekable timeline.",
@@ -388,7 +387,7 @@ auto navigate_audio_marker_action_t::perform(compose_action_context_t& context) 
                          notification_source_t::audio)
                    : compose_action_outcome_t::from(marker.diagnostics.front(),
                                                     notification_source_t::audio);
-    return app.services.transport_seek_audio_milliseconds(*marker.value.item->audio_milliseconds);
+    return app.transport().seek_audio_milliseconds(*marker.value.item->audio_milliseconds);
 }
 
 namespace {

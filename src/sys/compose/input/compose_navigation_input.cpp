@@ -116,7 +116,7 @@ auto dispatch_compose_navigation_actions(const wormedit::editor_navigation_actio
     using namespace wormedit;
     auto status = std::string{};
     for (std::size_t index = 0; index < actions.count; ++index) {
-        if (application && is_preview_playing(*application)) {
+        if (application && application->transport().is_preview_playing()) {
             auto feedback =
                 skip_playhead_for_navigation(actions[index], history, state, *application);
             auto finished = finish_compose_action(

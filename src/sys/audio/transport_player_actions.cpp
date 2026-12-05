@@ -37,27 +37,26 @@ auto dispatch_transport_player_action(WormUiWorkspaceActionKind kind,
         return publish_transport_feedback(notifications, notification_severity_t::warning, "Playback rate unchanged.");
     case WORM_UI_WORKSPACE_ACTION_TRANSPORT_SET_KEEP_PITCH:
         if (!application_state.preferences.transport_keep_pitch_available ||
-            !application_state.services.transport_set_keep_pitch ||
-            !application_state.services.transport_set_keep_pitch(transport.keep_pitch))
+            !application_state.transport().set_keep_pitch(transport.keep_pitch))
             return publish_transport_feedback(notifications, notification_severity_t::warning, "Keep pitch is unavailable.");
         application_state.preferences.transport_keep_pitch = transport.keep_pitch;
         return publish_transport_feedback(notifications, notification_severity_t::success,
             transport.keep_pitch ? "Keep pitch enabled." : "Keep pitch disabled.");
     case WORM_UI_WORKSPACE_ACTION_TRANSPORT_PLAY_PAUSE:
-        if (application_state.services.transport_play_pause) return application_state.services.transport_play_pause();
+        if (application_state.has_transport()) return application_state.transport().play_pause();
         return publish_transport_feedback(notifications, notification_severity_t::warning, "Chart preview is unavailable.");
     case WORM_UI_WORKSPACE_ACTION_TRANSPORT_STOP:
-        if (application_state.services.transport_stop) {
-            application_state.services.transport_stop();
+        if (application_state.has_transport()) {
+            application_state.transport().stop();
             return publish_transport_feedback(notifications, notification_severity_t::hint, "Audio preview stopped.");
         }
         return publish_transport_feedback(notifications, notification_severity_t::warning, "Audio preview is unavailable.");
     case WORM_UI_WORKSPACE_ACTION_TRANSPORT_SEEK:
         application_state.invalidate_playing_seek_records();
-        if (application_state.services.transport_seek) {
+        if (application_state.has_transport()) {
             auto outcome = finish_compose_action(
                 notifications,
-                application_state.services.transport_seek(transport.seek_frame));
+                application_state.transport().seek(transport.seek_frame));
             return std::move(outcome.message);
         }
         return publish_transport_feedback(notifications, notification_severity_t::warning, "Chart preview seek is unavailable.");

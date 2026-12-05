@@ -2488,7 +2488,7 @@ auto toggle_layer_assist_tick_action_t::validate(compose_action_context_t& conte
     if (!chart || !catalog_semantic_layer_by_id(*chart, id))
         return compose_action_outcome_t::blocked(
             "The selected semantic layer is no longer available.", notification_source_t::edit);
-    if (!app.metronome_settings().available || !app.services.transport_set_layer_assist)
+    if (!app.metronome_settings().available || !app.has_transport())
         return compose_action_outcome_t::blocked(
             "Layer assist ticks need an available audio preview.", notification_source_t::edit);
     return std::nullopt;
@@ -2502,7 +2502,7 @@ auto toggle_layer_assist_tick_action_t::perform(compose_action_context_t& contex
     const bool enabled = existing == layers.end();
     if (enabled) layers.push_back(id);
     else layers.erase(existing);
-    if (!app.services.transport_set_layer_assist(chart->id, layers))
+    if (!app.transport().set_layer_assist(chart->id, layers))
         return compose_action_outcome_t::blocked("Layer assist ticks could not be updated.",
                                                  notification_source_t::edit);
     app.project.semantic_layer.layer_assist_chart = chart->id;

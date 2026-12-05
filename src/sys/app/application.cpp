@@ -9,6 +9,7 @@
 #include "core/text_util.h"
 #include "sys/resources/catalog_view.h"
 #include "sys/app/application.h"
+#include "sys/app/application_transport.h"
 #include "sys/app/project_file_job.h"
 #include "sys/app/application_editor_views.h"
 #include "sys/app/project_session.h"
@@ -69,7 +70,6 @@
 #include "sys/preferences/external_player.h"
 #include "sys/preferences/preferences_runtime.h"
 #include "sys/preferences/options_runtime.h"
-#include "sys/audio/audio_options_runtime.h"
 #include "sys/preferences/lane_keys_runtime.h"
 #include "sys/commands/shortcut_rows.h"
 #include "sys/commands/menu_command_view.h"
@@ -93,9 +93,6 @@
 #include "sys/app/crash_backtrace.h"
 #include "sys/audio/inline_preview_cursor.h"
 #include "sys/app/touchpad_fingers.h"
-#include "sys/audio/scrub_controller.h"
-#include "sys/audio/scrub_position.h"
-#include "sys/audio/audio_source_registration.h"
 #include "sys/audio/project_audio_sources.h"
 #include "sys/compose/views/compose_waveform_overlays.h"
 #include "ui/frontend.h"
@@ -153,8 +150,6 @@
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 #include "sys/audio/chart_preview_state.h"
 #include "sys/compose/compose_playhead_cursor.h"
-#include "sys/audio/audio_transport_frame.h"
-#include "sys/audio/preview_cursor_frame.h"
 #include "sys/audio/waveform_analysis_runtime.h"
 #include "sys/audio/sdl_audition_output.h"
 #include "sys/audio/sdl_preview_output.h"
@@ -244,13 +239,6 @@ auto post_callback_feedback(wormedit::notification_sink_t& notifications,
     return message;
 }
 
-auto routine_transport_severity(wormedit::notification_severity_t severity, bool accepted)
-    -> wormedit::notification_severity_t {
-    if (!accepted || severity == wormedit::notification_severity_t::warning ||
-        severity == wormedit::notification_severity_t::error) return severity;
-    return wormedit::notification_severity_t::hint;
-}
-
 void remember_snap_denominator(application_command_state_t& application_state,
                                wormedit::chart_id_t chart, std::uint64_t denominator) {
     if (chart.value != 0 && denominator != 0) {
@@ -285,66 +273,6 @@ auto refresh_timing_grid(const wormedit::chart_document_t& chart,
     }
     return state;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-auto loop_region_for_selection(const wormedit::document_history_t& history,
-                               const wormedit::chart_document_t& chart,
-                               wormedit::position_span_t selection,
-                               std::uint64_t requested_begin_row,
-                               std::uint64_t requested_end_row)
-    -> std::optional<wormedit::audio::preview_loop_region_t> {
-    using namespace wormedit;
-    const auto* indices = history.indices(chart.id);
-    const auto* measures = indices && indices->measures ? &*indices->measures : nullptr;
-    if (!measures) return std::nullopt;
-    const auto begin_row = (*measures).row_of(selection.begin);
-    const auto end_row = (*measures).row_of(selection.end);
-    if (!begin_row || !end_row || *begin_row != requested_begin_row ||
-        *end_row != requested_end_row || *begin_row >= *end_row) return std::nullopt;
-    const auto built_timing = timing_index_t::from(chart, {.allow_bounded_clock = true});
-    if (!built_timing.value) return std::nullopt;
-    const auto begin = sys::preview_cursor_frame(chart, *built_timing.value, selection.begin, 0.0, &indices->measures);
-    const auto end = sys::preview_cursor_frame(chart, *built_timing.value, selection.end, 0.0, &indices->measures);
-    const auto* begin_frame = std::get_if<std::uint64_t>(&begin);
-    const auto* end_frame = std::get_if<std::uint64_t>(&end);
-    if (!begin_frame || !end_frame || *begin_frame >= *end_frame) return std::nullopt;
-    return audio::preview_loop_region_t{*begin_frame, *end_frame};
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-#endif
 
 using wormedit::sys::external_player_runtime_t;
 
@@ -479,7 +407,7 @@ void persist_session_preferences(wormedit::sys::program_preferences_runtime_t& r
                                 state.preferences.minimap_click_moves_paused_playhead;
     candidate.minimap.click_moves_paused_playhead = state.preferences.minimap_click_moves_paused_playhead;
     candidate.editor.scroll_directions = state.preferences.editor_preferences.scroll_directions;
-    if (state.preferences.transport_keep_pitch_available && state.services.transport_set_playback_rate)
+    if (state.preferences.transport_keep_pitch_available && state.has_transport())
         candidate.audio.playback_rate = wormedit::audio::playback_rates[
             std::min(state.preferences.transport_rate_index, wormedit::audio::playback_rates.size() - 1)];
     if (state.preferences.transport_keep_pitch_available) candidate.audio.keep_pitch = state.preferences.transport_keep_pitch;
@@ -868,16 +796,6 @@ auto can_offer_audio_project_drop(bool session_loaded, bool fresh_blank_project,
            !wormedit::is_document_dirty(history);
 }
 
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-void post_audio_inventory_feedback(std::optional<std::size_t> unavailable,
-    const wormedit::notification_sink_t& notifications) {
-    if (unavailable && *unavailable != 0)
-        notifications.post(wormedit::notification_severity_t::warning,
-            wormedit::notification_source_t::audio,
-            std::to_string(*unavailable) + " audio asset(s) are unavailable for preview.");
-}
-
-#endif
 
 
 void install_startup_recovery_scan(
@@ -1586,7 +1504,7 @@ auto create_chart_from_registered_command(wormedit::document_history_t& history,
         return {.diagnostics = {{.severity = wormedit::diagnostic_severity_t::error,
                                  .code = wormedit::diagnostic_code_t::unsupported_feature,
                                  .message = std::move(finished.message)}}};
-    if (application_command_state.services.transport_stop) application_command_state.services.transport_stop();
+    application_command_state.transport().stop();
     const auto error = open_project_chart(history, workspace, compose_interaction_state, *created.payload.chart);
     if (!error.empty()) return wormedit::sys::reject_application_command(notifications, error,
                                                                        severity_t::error, source_t::document);
@@ -1595,14 +1513,6 @@ auto create_chart_from_registered_command(wormedit::document_history_t& history,
     notifications.post(severity_t::success, source_t::document, "New chart created.");
     return wormedit::dispatch_outcome_t{.value = true};
 }
-
-
-
-
-
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-
-#endif
 
 void retain_compose_hover_timing(
     wormedit::sys::compose_scene_cache_t& cache, const wormedit::ui::workspace_view_t& view,
@@ -1725,38 +1635,6 @@ struct application_t::implementation_t {
 #endif
     } jobs{platform.notification_sink};
 
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    struct audio_runtime_t {
-        notification_sink_t& notifications;
-        audio_options_runtime_t options{};
-        metronome_t metronome{};
-        project_audio_sources_t project_sources{.metronome = &metronome};
-        audio::decoded_block_cache_t audition_cache{};
-        audio::transport_t audition_transport{audition_cache};
-        audio::audition_transport_bridge_t audition_bridge{audition_transport};
-        audio::object_audition_controller_t object_audition{audition_bridge};
-        audio::audition_session_t audition_session{project_sources.registry(), audition_transport,
-                                                   audition_bridge};
-        sdl_audition_output_t audition_output{audition_session};
-        audio::decoded_block_cache_t preview_cache{audio::preview_block_cache_limits()};
-        runtime::waveform_analysis_t waveform_runtime{project_sources.registry(), &preview_cache,
-                                                      notifications};
-        audio::transport_t preview_transport{preview_cache};
-        audio::preview_transport_bridge_t preview_bridge{preview_transport};
-        audio::preview_session_t preview_session{project_sources.registry(), preview_transport,
-                                                 preview_bridge};
-        audio::resident_sample_store_t resident_samples{};
-        sdl_preview_output_t preview_output{preview_session};
-        sdl_scrub_output_t scrub_output{project_sources.registry()};
-        scrub_controller_t scrub{scrub_output, preview_output};
-        std::vector<audio::scrub_segment_t> scrub_segments{};
-        std::optional<runtime::chart_preview_t::source_key_t> scrub_segments_key{};
-        runtime::chart_preview_t preview_state{};
-        task_scheduler_t audition_probe_scheduler{2, 4, background_scheduler_options()};
-        resident_sample_loader_t resident_loader{resident_samples, audition_probe_scheduler};
-    } audio_runtime{platform.notification_sink};
-#endif
-
     struct preferences_t {
         program_preferences_runtime_t program_preferences{};
         external_player_runtime_t external_player_runtime{};
@@ -1772,15 +1650,18 @@ struct application_t::implementation_t {
     wormedit::sys::command_shortcut_text_t command_menu_shortcuts{};
 
     editor_views_t views{};
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    application_transport_t transport{session, commands, views, platform.notification_sink};
+#endif
 
     tap_clock_context_t tap_clock_context{
         views.tap_epoch,
         views.tap_epoch_begin_ns,
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         session.history.document,
-        audio_runtime.preview_state,
-        audio_runtime.preview_bridge,
-        audio_runtime.preview_output,
+        transport.preview_state(),
+        transport.preview_bridge(),
+        transport.preview_output(),
 #endif
     };
     std::optional<std::uint64_t>* current_tap_event_{};
@@ -1807,8 +1688,8 @@ struct application_t::implementation_t {
         &jobs.player_video_scheduler,
 #endif
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        &audio_runtime.waveform_runtime.worker_scheduler(),
-        &audio_runtime.audition_probe_scheduler,
+        &transport.waveform().worker_scheduler(),
+        &transport.probe_scheduler(),
 #endif
     };
     application_worker_set_t workers{platform.lifetime, worker_schedulers};
@@ -1988,9 +1869,7 @@ struct application_t::implementation_t {
         session.bind_journal(recovery_storage_path());
         session.autosave_loop().mark_explicit_save(version, session.history.document);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        post_audio_inventory_feedback(
-            audio_runtime.project_sources.reconcile(session.history.document, session.project_identity.asset_base),
-            platform.notification_sink);
+        transport.reconcile_sources();
 #endif
         auto severity = report.copy_errors.empty() ? notification_severity_t::success
                                                    : notification_severity_t::warning;
@@ -2073,21 +1952,6 @@ struct application_t::implementation_t {
         platform.notifications.drain_inbox(now);
     }
 
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    void sync_layer_assist_selection() {
-        if (commands.project.semantic_layer.layer_assist_chart ==
-            session.workspace.selected_chart) {
-            (void)audio_runtime.preview_state.set_layer_assist(
-                session.workspace.selected_chart.value_or(wormedit::chart_id_t{}),
-                commands.project.semantic_layer.layer_assist_layers, audio_runtime.preview_session);
-        } else {
-            (void)audio_runtime.preview_state.set_layer_assist(
-                session.workspace.selected_chart.value_or(wormedit::chart_id_t{}), {},
-                audio_runtime.preview_session);
-        }
-    }
-#endif
-
     void dispatch_dropped_chart_project() {
         const auto path = std::exchange(session.transition.chart_drop_path(), {});
         if (path.empty()) return;
@@ -2103,19 +1967,6 @@ struct application_t::implementation_t {
         }
         request_project_transition(open_project_t{.path = path}, true);
     }
-
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    auto selected_waveform_rate() -> std::optional<std::uint32_t> {
-        if (audio_runtime.waveform_runtime.waveform_analysis() &&
-            audio_runtime.waveform_runtime.waveform_analysis()->waveform &&
-            audio_runtime.waveform_runtime.waveform_asset() &&
-            session.workspace.transport.audio_asset ==
-                audio_runtime.waveform_runtime.waveform_asset()) {
-            return audio_runtime.waveform_runtime.waveform_analysis()->waveform->sample_rate;
-        }
-        return std::nullopt;
-    }
-#endif
 
     auto dispatch_project_transition(const ui::workspace_action_t& action, bool confirm_close) -> bool {
         switch (action.kind) {
@@ -2382,9 +2233,7 @@ struct application_t::implementation_t {
         views.begin_project_session();
         wormedit::sys::reset_application_project_edit_state(commands);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        post_audio_inventory_feedback(
-            audio_runtime.project_sources.reconcile(session.history.document, session.project_identity.asset_base),
-            platform.notification_sink);
+        transport.reconcile_sources();
 #endif
     }
 
@@ -2450,33 +2299,6 @@ struct application_t::implementation_t {
                               "Wait for the current file operation before closing the project.");
         return true;
     }
-
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    void sync_hitsound_monitoring() {
-        const auto enabled = preferences.program_preferences.preferences.editor.audition_on_playback;
-        auto& preview = audio_runtime.preview_session;
-        if (preview.is_hitsounds_enabled() == enabled) return;
-        preview.set_hitsounds_enabled(enabled);
-        if (!audio_runtime.preview_output.playing()) return;
-        const auto refreshed = audio_runtime.preview_output.seek(audio_runtime.preview_output.timeline_frame());
-        if (!refreshed)
-            post_project_feedback(wormedit::notification_severity_t::error,
-                wormedit::notification_source_t::audio,
-                refreshed.message().empty() ? "Could not refresh hitsound playback monitoring."
-                                            : std::string{refreshed.message()});
-    }
-
-    void sync_bgm_mix_selection() {
-        const auto* chart = wormedit::sys::selected_chart(session.history, session.workspace);
-        const auto found = chart ? commands.project.bgm.bgm_lane_mix.find(chart->id.value)
-                                 : commands.project.bgm.bgm_lane_mix.end();
-        const auto muted = chart && found != commands.project.bgm.bgm_lane_mix.end()
-                               ? wormedit::sys::compose_bgm_muted_lanes(*chart, found->second)
-                               : std::vector<std::uint64_t>{};
-        audio_runtime.preview_state.set_bgm_mix(chart ? chart->id : wormedit::chart_id_t{}, muted,
-                                                audio_runtime.preview_session);
-    }
-#endif
 
     auto dispatch_audio_offset_drag_action(const wormedit::ui::workspace_action_t& action, bool timing_locked,
                                            std::optional<std::uint32_t> selected_sample_rate)
@@ -2776,77 +2598,13 @@ struct application_t::implementation_t {
         return true;
     }
 
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    auto apply_loop_selection(wormedit::chart_id_t chart_id, std::uint64_t expected_revision,
-                              std::uint64_t begin_row, std::uint64_t end_row, bool enabled)
-        -> bool {
-        if (!session.workspace.selected_chart || *session.workspace.selected_chart != chart_id ||
-            session.history.document.revision != expected_revision)
-            return false;
-        if (!enabled)
-            return audio_runtime.preview_output.set_loop_region(std::nullopt);
-        const auto* chart = selected_chart(session.history, session.workspace);
-        if (session.workspace.active_tab != wormedit::workspace_tab_t::compose || !chart ||
-            chart->id != chart_id || !views.project.compose_interaction_state ||
-            views.project.compose_interaction_state->chart != chart_id ||
-            !views.project.compose_interaction_state->retained_selection_range)
-            return false;
-        if (audio_runtime.preview_state.compile_if_needed(*chart, session.history.document, audio_runtime.project_sources))
-            return false;
-        auto region = loop_region_for_selection(
-            session.history, *chart, *views.project.compose_interaction_state->retained_selection_range, begin_row, end_row);
-        if (region) {
-            region->begin_frame = audio_runtime.preview_state.collapsed_frame(region->begin_frame);
-            region->end_frame = audio_runtime.preview_state.collapsed_frame(region->end_frame);
-            if (region->begin_frame >= region->end_frame) return false;
-        }
-        if (!region || (audio_runtime.preview_output.playing() &&
-                        !audio_runtime.preview_state.matches_selection(session.history.document,
-                                                                       session.workspace)))
-            return false;
-        if (!audio_runtime.preview_output.set_loop_region(region))
-            return false;
-        if (audio_runtime.preview_output.playing()) {
-            const auto sought = audio_runtime.preview_output.seek(region->begin_frame);
-            if (!sought) {
-                static_cast<void>(audio_runtime.preview_output.set_loop_region(std::nullopt));
-                return false;
-            }
-            audio_runtime.preview_state.resume_frame = region->begin_frame;
-            audio_runtime.preview_state.paused = false;
-        } else {
-            const auto previous_frame = audio_runtime.preview_state.resume_frame;
-            const auto was_paused = audio_runtime.preview_state.paused;
-            audio_runtime.preview_state.resume_frame = region->begin_frame;
-            audio_runtime.preview_state.paused = false;
-            static_cast<void>(audio_runtime.preview_state.play_pause(
-                chart, session.history.document, audio_runtime.project_sources,
-                audio_runtime.audition_output,
-                audio_runtime.preview_session, audio_runtime.preview_output, std::nullopt, false,
-                audio_runtime.preview_state.source_frame(region->begin_frame)));
-            if (!audio_runtime.preview_output.playing()) {
-                audio_runtime.preview_state.resume_frame = previous_frame;
-                audio_runtime.preview_state.paused = was_paused;
-                static_cast<void>(audio_runtime.preview_output.set_loop_region(std::nullopt));
-                return false;
-            }
-        }
-        views.inline_preview_cursor.capture(
-            views.project.compose_interaction_state ? &*views.project.compose_interaction_state : nullptr);
-        views.inline_preview_cursor.capture_follow_anchor(
-            session.history,
-            views.project.compose_interaction_state ? &*views.project.compose_interaction_state : nullptr);
-        return true;
-    }
-#endif
-
     auto audition_inputs() -> compose_audition_inputs_t {
         return {.history = session.history, .notifications = platform.notification_sink,
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-                .preview = {audio_runtime.preview_session, audio_runtime.preview_output,
-                            audio_runtime.preview_state},
-                .audition = {audio_runtime.project_sources, audio_runtime.object_audition,
-                             audio_runtime.audition_output},
+                .preview = {transport.preview_session(), transport.preview_output(),
+                            transport.preview_state()},
+                .audition = {transport.sources(), transport.object_audition(),
+                             transport.audition_output()},
 #endif
         };
     }
@@ -3109,16 +2867,14 @@ struct application_t::implementation_t {
         if (result.applied && !finished.accepted)
             return true;
         if (result.open_chart) {
-            if (application.services.transport_stop)
-                application.services.transport_stop();
+            application.transport().stop();
             const auto error =
                 open_project_chart(history, workspace, interaction, *result.open_chart);
             if (!error.empty())
                 notifications.post(wormedit::notification_severity_t::error,
                                    wormedit::notification_source_t::document, error);
         } else if (previous_chart != workspace.selected_chart) {
-            if (application.services.transport_stop)
-                application.services.transport_stop();
+            application.transport().stop();
             interaction.reset();
         }
         return true;
@@ -3505,7 +3261,7 @@ struct application_t::implementation_t {
     void dispatch_options_frame_action(const wormedit::ui::options_action_t& action) {
         if (!prepare_display_options(action)) return;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        refresh_audio_options_request(action);
+        transport.refresh_options_request(action, preferences.options_runtime);
 #endif
         const auto previous = action.kind == WORM_UI_OPTIONS_APPLY
             ? std::optional{preferences.program_preferences.preferences} : std::nullopt;
@@ -3564,26 +3320,8 @@ struct application_t::implementation_t {
         seed_notification_history_smoke(platform.notifications, session.history.document);
         session.bind_journal(recovery_storage_path());
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        audio_runtime.resident_samples.set_listener(
-            [this](audio::resident_snapshot_ptr_t snapshot) {
-                audio_runtime.audition_transport.set_resident_snapshot(snapshot);
-                audio_runtime.preview_transport.set_resident_snapshot(std::move(snapshot));
-            });
-        audio_runtime.resident_loader.set_head_cache(&audio_runtime.preview_cache);
-        audio_runtime.project_sources.probe_scheduler = &audio_runtime.audition_probe_scheduler;
-        audio_runtime.project_sources.resident_loader = &audio_runtime.resident_loader;
-        audio_runtime.project_sources.notifications = &platform.notification_sink;
-        audio_runtime.project_sources.hitsounds.environment.bundle_directory =
-            std::filesystem::path{SDL_GetBasePath()} / "assets/hitsounds";
-        audio_runtime.project_sources.audition_output = &audio_runtime.audition_output;
-        audio_runtime.project_sources.preview_output = &audio_runtime.preview_output;
-        audio_runtime.project_sources.waveform = &audio_runtime.waveform_runtime;
-        audio_runtime.project_sources.preview = &audio_runtime.preview_state;
-        post_audio_inventory_feedback(
-            audio_runtime.project_sources.reconcile(session.history.document,
-                session.project_identity.asset_base, false), platform.notification_sink);
-        audio_runtime.options.refresh_devices(preferences.options_runtime);
-        service_audio_options();
+        transport.initialize(preferences.program_preferences.preferences.audio,
+                             preferences.options_runtime);
 #endif
         install_startup_recovery_scan(session.recovery_controller, startup);
         session.recovery_scan_feedback.publish(session.recovery_controller.view(),
@@ -3608,10 +3346,8 @@ struct application_t::implementation_t {
             platform.notification_sink.post(notification_severity_t::warning,
                                             notification_source_t::system, display_message);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        audio_runtime.resident_loader.set_budget_bytes(
-            static_cast<std::size_t>(
-                preferences.program_preferences.preferences.audio.keysound_budget_mib) *
-            1024ULL * 1024ULL);
+        transport.set_keysound_budget(static_cast<std::size_t>(
+            preferences.program_preferences.preferences.audio.keysound_budget_mib));
 #endif
         (void)session.autosave_loop().set_interval(std::chrono::minutes{
             preferences.program_preferences.preferences.general.autosave_minutes});
@@ -3619,7 +3355,7 @@ struct application_t::implementation_t {
             return launch_external_player(action);
         };
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        configure_transport_commands();
+        transport.bind_commands();
 #endif
         initialize_preferred_transport(preferences.program_preferences.preferences, commands);
         views.tap_clock = [this]() -> tap_timing_clock_t {
@@ -3676,9 +3412,7 @@ struct application_t::implementation_t {
         jobs.export_runtime.shutdown();
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         // Before SDL shuts down: the destructors run after it and cannot touch the device.
-        audio_runtime.scrub_output.close();
-        audio_runtime.preview_output.close();
-        audio_runtime.audition_output.close();
+        transport.close_outputs();
 #endif
         preferences.external_player_runtime.player.cleanup();
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
@@ -3688,8 +3422,7 @@ struct application_t::implementation_t {
         jobs.player_video_job.cancel();
 #endif
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        audio_runtime.resident_loader.cancel();
-        audio_runtime.waveform_runtime.shutdown();
+        transport.cancel_background_work();
 #endif
         workers.shutdown();
         platform.lifetime.shutdown();
@@ -3697,7 +3430,7 @@ struct application_t::implementation_t {
 
     void publish_tap_assist() {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        publish_tap_assist_grid(views.project.tap_runtime, audio_runtime.preview_session,
+        publish_tap_assist_grid(views.project.tap_runtime, transport.preview_session(),
                                 views.published_assist);
 #endif
     }
@@ -3746,351 +3479,6 @@ struct application_t::implementation_t {
             });
     }
 
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    void refresh_audio_options_request(const wormedit::ui::options_action_t& action) {
-        const auto& options = preferences.options_runtime;
-        if (action.kind == WORM_UI_OPTIONS_REFRESH_AUDIO_DEVICES && options.visible &&
-            action.revision == options.revision && options.category == WORM_UI_OPTIONS_AUDIO)
-            audio_runtime.options.refresh_devices(preferences.options_runtime);
-    }
-
-    void service_audio_options() {
-        const auto message = audio_runtime.options.service(
-            preferences.program_preferences.preferences.audio, preferences.options_runtime,
-            audio_runtime.audition_output, audio_runtime.preview_output, audio_runtime.metronome,
-            audio_runtime.preview_state, audio_runtime.audition_session.is_active(),
-            &audio_runtime.scrub_output);
-        if (!message.empty())
-            platform.notification_sink.post(notification_severity_t::warning, notification_source_t::audio, message);
-    }
-
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    // Where continuous scrolling has dragged the playing playhead, as a playback timeline frame.
-    auto scrub_timeline_frame(const wormedit::chart_document_t& chart)
-        -> std::optional<std::uint64_t> {
-        auto& state = audio_runtime.preview_state;
-        const auto& compiled = state.compiled.value();
-        if (!compiled.timing) return std::nullopt;
-        std::optional<std::uint64_t> source;
-        if (audio_runtime.preview_output.playing()) {
-            const auto& scrolled = commands.project.transport.last_playhead_scroll;
-            const auto row = scrolled && scrolled->chart == chart.id
-                                 ? std::optional{scrolled->row}
-                                 : commands.project.transport.preview_playhead_absolute_row;
-            if (row) source = wormedit::sys::scrub_source_frame_at_row(*compiled.timing, *row);
-        }
-        return source ? std::optional{state.collapsed_frame(*source)} : std::nullopt;
-    }
-
-    // Scrub audio: smooth scrolling plays the song like a needle on a record.
-    void service_scrub_audio() {
-        auto& state = audio_runtime.preview_state;
-        const bool scrolled = std::exchange(commands.project.transport.scrub_scrolled, false);
-        // The needle is only down while the chart plays, and Tab-modified scrolling (the fast
-        // wheel) is navigation, not scrubbing.
-        const bool playing = audio_runtime.preview_output.playing();
-        const bool tab_held = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_TAB];
-        const bool enabled = preferences.program_preferences.preferences.editor.scrub_audio_on_scroll && playing;
-        const auto* chart = selected_chart(session.history, session.workspace);
-        const auto* cursor =
-            session.workspace.active_tab == wormedit::workspace_tab_t::compose && chart &&
-                    views.project.compose_interaction_state &&
-                    views.project.compose_interaction_state->chart == chart->id
-                ? &*views.project.compose_interaction_state
-                : nullptr;
-        // The first scroll of a chart prepares what playback would: the song's place on the timeline.
-        if (scrolled && enabled && chart && cursor &&
-            !state.matches_selection(session.history.document, session.workspace))
-            static_cast<void>(state.compile_if_needed(*chart, session.history.document,
-                                                      audio_runtime.project_sources));
-        const bool ready = chart && cursor && state.compiled.has_value() &&
-                           state.matches_selection(session.history.document, session.workspace);
-        if (ready && audio_runtime.scrub_segments_key != state.compiled.key()) {
-            audio_runtime.scrub_segments = wormedit::sys::scrub_segments_of(state.compiled.value());
-            audio_runtime.scrub_segments_key = state.compiled.key();
-        }
-        const auto& fingers = wormedit::sys::touchpad_fingers();
-        audio_runtime.scrub.update({
-            .now_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(),
-            .enabled = enabled && ready,
-            .scrolled = scrolled && !tab_held,
-            .playing = playing,
-            .timeline_frame = ready ? scrub_timeline_frame(*chart) : std::nullopt,
-            .fingers = fingers.is_reported() ? std::optional{fingers.count()} : std::nullopt,
-            .segments = audio_runtime.scrub_segments,
-        });
-    }
-#endif
-
-    auto on_transport_play_pause() -> std::string {
-        commands.invalidate_playing_seek_records();
-        const auto compose_cursor =
-            session.workspace.active_tab == wormedit::workspace_tab_t::compose &&
-                    views.project.compose_interaction_state && session.workspace.selected_chart &&
-                    views.project.compose_interaction_state->chart == *session.workspace.selected_chart
-                ? &*views.project.compose_interaction_state
-                : nullptr;
-        if (!audio_runtime.preview_output.playing() && !audio_runtime.preview_state.paused &&
-            compose_cursor && compose_cursor->virtual_bms_cursor_row)
-            return post_callback_feedback(
-                platform.notification_sink, wormedit::notification_severity_t::warning,
-                wormedit::notification_source_t::audio,
-                "Materialize the cursor measure before starting chart preview.");
-        const bool starting =
-            !audio_runtime.preview_output.playing() && !audio_runtime.preview_state.paused;
-        const auto exact_start = starting ? wormedit::sys::compose_minimap_start_frame(
-                                                commands, session.history, compose_cursor)
-                                          : std::nullopt;
-        const auto* indices = starting && !exact_start && compose_cursor
-            ? session.history.indices(compose_cursor->chart) : nullptr;
-        const auto* geometry = indices ? &indices->measures : nullptr;
-        const auto result = audio_runtime.preview_state.play_pause(
-            selected_chart(session.history, session.workspace), session.history.document,
-            audio_runtime.project_sources,             audio_runtime.audition_output, audio_runtime.preview_session,
-            audio_runtime.preview_output,
-            compose_cursor ? std::optional{compose_cursor->cursor} : std::nullopt, false,
-            exact_start, compose_cursor ? compose_cursor->cursor_subrow : 0.0, geometry);
-        if (starting && audio_runtime.preview_output.playing()) {
-            commands.project.transport.minimap_start_frame.reset();
-            views.inline_preview_cursor.capture(compose_cursor);
-        }
-        if (audio_runtime.preview_output.playing())
-            views.inline_preview_cursor.capture_follow_anchor(session.history, compose_cursor);
-        return post_callback_feedback(
-            platform.notification_sink,
-            routine_transport_severity(audio_runtime.preview_state.feedback.severity,
-                                       audio_runtime.preview_state.feedback.accepted),
-            wormedit::notification_source_t::audio, result);
-    }
-
-    auto on_transport_seek(std::uint64_t frame) -> compose_action_outcome_t {
-        if (!audio_runtime.preview_output.playing() && !audio_runtime.preview_state.paused &&
-            session.workspace.active_tab == wormedit::workspace_tab_t::compose &&
-            views.project.compose_interaction_state && session.workspace.selected_chart &&
-            views.project.compose_interaction_state->chart == *session.workspace.selected_chart) {
-            if (views.project.compose_interaction_state->is_pending())
-                return compose_action_outcome_t::blocked(
-                    "Finish or cancel the active Compose gesture before seeking.",
-                    wormedit::notification_source_t::input);
-            return wormedit::sys::seek_stopped_compose_transport(session.history,
-                                                                 *views.project.compose_interaction_state,
-                                                                 views.project.compose_scene_cache, audio_runtime.preview_state.source_frame(frame));
-        }
-        const auto result = audio_runtime.preview_state.seek(
-            frame, session.history.document, session.workspace, audio_runtime.audition_output,
-            audio_runtime.preview_session, audio_runtime.preview_output);
-        return compose_action_outcome_t::from(result, audio_runtime.preview_state.feedback.severity,
-                                              wormedit::notification_source_t::audio, false,
-                                              audio_runtime.preview_state.feedback.accepted);
-    }
-
-    auto on_transport_audio_milliseconds() -> std::optional<std::int64_t> {
-        return audio_runtime.preview_state.audio_milliseconds(
-            session.history.document, session.workspace, audio_runtime.preview_session);
-    }
-
-    auto on_transport_seek_audio_milliseconds(std::int64_t milliseconds)
-        -> compose_action_outcome_t {
-        const auto result = audio_runtime.preview_state.seek_audio_milliseconds(
-            milliseconds, session.history.document, session.workspace,
-            audio_runtime.audition_output, audio_runtime.preview_session,
-            audio_runtime.preview_output);
-        return compose_action_outcome_t::from(result, audio_runtime.preview_state.feedback.severity,
-                                              wormedit::notification_source_t::audio, false,
-                                              audio_runtime.preview_state.feedback.accepted);
-    }
-
-    auto on_transport_set_bgm_mix(wormedit::chart_id_t chart, std::span<const std::uint64_t> muted)
-        -> bool {
-        if (session.workspace.selected_chart != chart)
-            return false;
-        audio_runtime.preview_state.set_bgm_mix(chart, muted, audio_runtime.preview_session);
-        return true;
-    }
-
-    auto on_transport_set_preview_mix(const wormedit::preview_mix_t& mix) -> bool {
-        return audio_runtime.preview_session.set_preview_mix(mix);
-    }
-
-    auto on_transport_set_layer_assist(wormedit::chart_id_t chart,
-                                       std::span<const wormedit::layer_id_t> layers) -> bool {
-        return session.workspace.selected_chart == chart &&
-               audio_runtime.preview_state.set_layer_assist(chart, layers,
-                                                            audio_runtime.preview_session);
-    }
-
-    auto on_transport_set_keep_pitch(bool enabled) -> bool {
-        return audio_runtime.preview_output.set_keep_pitch(enabled);
-    }
-
-    auto on_transport_set_playback_rate(wormedit::rational_t rate) -> bool {
-        return audio_runtime.preview_output.set_playback_rate(rate);
-    }
-
-    auto is_transport_active() -> bool {
-        return audio_runtime.audition_session.is_active() || audio_runtime.preview_output.playing() ||
-               audio_runtime.preview_state.paused;
-    }
-
-    auto is_transport_preview_playing() -> bool {
-        return audio_runtime.preview_output.playing();
-    }
-
-    auto is_transport_preview_paused() -> bool {
-        return audio_runtime.preview_state.paused;
-    }
-
-    auto on_transport_preview_end_frame() -> std::optional<std::uint64_t> {
-        return audio_runtime.preview_state.matches_selection(session.history.document,
-                                                             session.workspace)
-                   ? std::optional{audio_runtime.preview_state.compiled.value().end_frame}
-                   : std::nullopt;
-    }
-
-    auto is_transport_inline_active() -> bool {
-        return audio_runtime.preview_output.playing() || audio_runtime.preview_state.paused;
-    }
-
-    auto on_transport_play_from_start() -> std::string {
-        commands.invalidate_playing_seek_records();
-        commands.project.transport.minimap_start_frame.reset();
-        const bool starting =
-            !audio_runtime.preview_output.playing() && !audio_runtime.preview_state.paused;
-        const auto* compose_cursor =
-            session.workspace.active_tab == wormedit::workspace_tab_t::compose &&
-                    views.project.compose_interaction_state && session.workspace.selected_chart &&
-                    views.project.compose_interaction_state->chart == *session.workspace.selected_chart
-                ? &*views.project.compose_interaction_state
-                : nullptr;
-        const auto result = audio_runtime.preview_state.play_pause(
-            selected_chart(session.history, session.workspace), session.history.document,
-            audio_runtime.project_sources,             audio_runtime.audition_output, audio_runtime.preview_session,
-            audio_runtime.preview_output, std::nullopt, true);
-        if (starting && audio_runtime.preview_output.playing())
-            views.inline_preview_cursor.capture(compose_cursor);
-        if (audio_runtime.preview_output.playing())
-            views.inline_preview_cursor.capture_follow_anchor(session.history, compose_cursor);
-        return post_callback_feedback(
-            platform.notification_sink,
-            routine_transport_severity(audio_runtime.preview_state.feedback.severity,
-                                       audio_runtime.preview_state.feedback.accepted),
-            wormedit::notification_source_t::audio, result);
-    }
-
-    auto on_transport_stop() -> void {
-        commands.invalidate_playing_seek_records();
-        commands.project.transport.minimap_start_frame.reset();
-        audio_runtime.preview_state.stop(audio_runtime.audition_output,
-                                         audio_runtime.preview_output);
-        views.inline_preview_cursor.anchor.reset();
-    }
-
-    auto has_transport_loop_selection() -> bool {
-        return audio_runtime.preview_session.has_loop_region();
-    }
-
-    auto on_transport_set_loop_selection(wormedit::chart_id_t chart_id,
-                                         std::uint64_t expected_revision, std::uint64_t begin_row,
-                                         std::uint64_t end_row, bool enabled) -> bool {
-        return apply_loop_selection(chart_id, expected_revision, begin_row, end_row, enabled);
-    }
-
-    auto on_transport_cancel_restore() -> std::string {
-        audio_runtime.preview_state.stop(audio_runtime.audition_output,
-                                         audio_runtime.preview_output);
-        const bool restored = views.inline_preview_cursor.restore(
-            session.history,
-            views.project.compose_interaction_state ? &*views.project.compose_interaction_state : nullptr);
-        return post_callback_feedback(
-            platform.notification_sink, wormedit::notification_severity_t::hint,
-            wormedit::notification_source_t::audio,
-            restored ? "Chart preview stopped; cursor restored." : "Chart preview stopped.");
-    }
-
-    void configure_transport_play_pause() {
-        commands.services.transport_play_pause = [this]() -> std::string {
-            return on_transport_play_pause();
-        };
-    }
-
-    void configure_transport_seek_commands() {
-        commands.services.transport_seek = [this](std::uint64_t frame) -> compose_action_outcome_t {
-            return on_transport_seek(frame);
-        };
-        commands.services.transport_audio_milliseconds = [this]() {
-            return on_transport_audio_milliseconds();
-        };
-        commands.services.transport_seek_audio_milliseconds =
-            [this](std::int64_t milliseconds) -> compose_action_outcome_t {
-            return on_transport_seek_audio_milliseconds(milliseconds);
-        };
-    }
-
-    void configure_bgm_mix_command() {
-        commands.services.transport_set_bgm_mix = [this](wormedit::chart_id_t chart,
-                                                         std::span<const std::uint64_t> muted) {
-            return on_transport_set_bgm_mix(chart, muted);
-        };
-        commands.services.transport_set_preview_mix = [this](const wormedit::preview_mix_t& mix) {
-            return on_transport_set_preview_mix(mix);
-        };
-    }
-
-    void configure_transport_commands() {
-        commands.metronome = &audio_runtime.metronome;
-        audio_runtime.metronome.attach_session(audio_runtime.preview_session,
-                                               audio_runtime.preview_output.available());
-        commands.services.transport_set_layer_assist =
-            [this](wormedit::chart_id_t chart, std::span<const wormedit::layer_id_t> layers) {
-                return on_transport_set_layer_assist(chart, layers);
-            };
-        configure_bgm_mix_command();
-        commands.preferences.transport_keep_pitch_available =
-            audio_runtime.preview_output.available();
-        commands.services.transport_set_keep_pitch = [this](bool enabled) {
-            return on_transport_set_keep_pitch(enabled);
-        };
-        commands.services.transport_set_playback_rate = [this](wormedit::rational_t rate) {
-            return on_transport_set_playback_rate(rate);
-        };
-        commands.services.transport_active = [this] { return is_transport_active(); };
-        commands.services.transport_preview_playing = [this] {
-            return is_transport_preview_playing();
-        };
-        commands.services.transport_preview_paused = [this] {
-            return is_transport_preview_paused();
-        };
-        commands.bookmarks.workspace = &session.workspace;
-        commands.bookmarks.preview_output = &audio_runtime.preview_output;
-        commands.bookmarks.preview = &audio_runtime.preview_state;
-        commands.services.transport_preview_frame_from_source = [this](std::uint64_t frame) {
-            return audio_runtime.preview_state.collapsed_frame(frame);
-        };
-        commands.services.transport_preview_end_frame = [this]() -> std::optional<std::uint64_t> {
-            return on_transport_preview_end_frame();
-        };
-        commands.services.transport_inline_active = [this] { return is_transport_inline_active(); };
-        configure_transport_play_pause();
-        commands.services.transport_play_from_start = [this]() -> std::string {
-            return on_transport_play_from_start();
-        };
-        configure_transport_seek_commands();
-        commands.services.transport_stop = [this] { return on_transport_stop(); };
-        commands.services.transport_loop_selection_active = [this] {
-            return has_transport_loop_selection();
-        };
-        commands.services.transport_set_loop_selection =
-            [this](wormedit::chart_id_t chart_id, std::uint64_t expected_revision,
-                   std::uint64_t begin_row, std::uint64_t end_row, bool enabled) {
-                return on_transport_set_loop_selection(chart_id, expected_revision, begin_row,
-                                                       end_row, enabled);
-            };
-        commands.services.transport_cancel_restore = [this]() -> std::string {
-            return on_transport_cancel_restore();
-        };
-    }
-
-#endif
     struct composed_frame_inputs_t {
         const workspace_view_t& model;
         notification_time_t notification_now;
@@ -4209,52 +3597,6 @@ struct application_t::implementation_t {
         return compose_viewport_delta_seconds;
     }
 
-    void service_frame_audio([[maybe_unused]] std::uint64_t expected_presentation_ns) {
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        wormedit::sys::frame_timing().enter(wormedit::sys::frame_phase_t::audio_service);
-        post_audio_inventory_feedback(
-            audio_runtime.project_sources.reconcile_if_needed(session.history.document),
-            platform.notification_sink);
-        if (const auto failed =
-                wormedit::sys::drain_audition_probe_failures(audio_runtime.project_sources.registry())) {
-            platform.notification_sink.post(*failed);
-        }
-        if (const auto streaming = audio_runtime.resident_loader.drain_report()) {
-            platform.notification_sink.post(*streaming);
-        }
-        if (const auto loading = audio_runtime.resident_loader.drain_progress()) {
-            platform.notification_sink.post(*loading);
-        }
-        sync_layer_assist_selection();
-        sync_bgm_mix_selection();
-        service_audio_options();
-        if (const auto changed = audio_runtime.preview_state.synchronize_timing_focus(
-                commands.project.compose_view.compose_timing_focus,
-                selected_chart(session.history, session.workspace), session.history.document,
-                audio_runtime.project_sources, audio_runtime.audition_output,
-                audio_runtime.preview_session, audio_runtime.preview_output)) {
-            platform.notification_sink.post(audio_runtime.preview_state.feedback.severity,
-                wormedit::notification_source_t::audio, *changed);
-        }
-        wormedit::sys::service_audio_transport_frame(
-            session.history.document, session.workspace, audio_runtime.preview_state,
-            audio_runtime.preview_session, audio_runtime.audition_output,
-            audio_runtime.preview_output, commands.project.transport.preview_playhead_absolute_row,
-            platform.notification_sink, expected_presentation_ns);
-        service_scrub_audio();
-        wormedit::sys::frame_timing().restore(wormedit::sys::frame_phase_t::count);
-        audio_runtime.waveform_runtime.service(
-            session.history.document, session.workspace, views.project.compose_scene_cache,
-            views.project.compose_interaction_state ? &*views.project.compose_interaction_state : nullptr);
-        views.project.compose_scene_cache.timing.fit_waveform =
-            audio_runtime.waveform_runtime.waveform_analysis();
-        views.project.compose_scene_cache.timing.fit_waveform_asset =
-            audio_runtime.waveform_runtime.waveform_asset();
-        views.project.compose_scene_cache.timing.fit_onsets =
-            audio_runtime.waveform_runtime.compose_onsets();
-#endif
-    }
-
     auto configure_frame_field_skin() -> std::vector<wormedit::ui::compose_lane_view_t> {
         wormedit::sys::frame_timing().enter(wormedit::sys::frame_phase_t::workspace);
         return configure_field_skin(active_field_skin_layout(session.history.document,
@@ -4283,13 +3625,13 @@ struct application_t::implementation_t {
             if (session.workspace.active_tab == wormedit::workspace_tab_t::compose &&
                 views.project.compose_interaction_state &&
                 commands.project.transport.preview_playhead_absolute_row &&
-                (audio_runtime.preview_output.playing() || audio_runtime.preview_state.paused)) {
+                commands.transport().is_inline_active()) {
                 wormedit::sys::frame_phase_scope_t follow(
                     wormedit::sys::frame_phase_t::workspace_follow);
                 (void)wormedit::sys::follow_compose_playhead(
                     session.history, *views.project.compose_interaction_state,
                     *commands.project.transport.preview_playhead_absolute_row,
-                    audio_runtime.preview_output.playing(),
+                    transport.preview_output().playing(),
                     retained_compose_geometry(views.project.compose_scene_cache),
                     views.inline_preview_cursor.follow_anchor_fraction.value_or(
                         commands.preferences.editor_preferences.playhead_anchor_percent / 100.0));
@@ -4351,13 +3693,13 @@ struct application_t::implementation_t {
             .player_video_job = jobs.player_video_job,
 #endif
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-            .waveform_runtime = audio_runtime.waveform_runtime,
-            .audition_sources = audio_runtime.project_sources,
-            .audition_source_generation = audio_runtime.project_sources.generation,
-            .audition_session = audio_runtime.audition_session,
-            .preview_session = audio_runtime.preview_session,
-            .preview_state = audio_runtime.preview_state,
-            .preview_output_available = audio_runtime.preview_output.available(),
+            .waveform_runtime = transport.waveform(),
+            .audition_sources = transport.sources(),
+            .audition_source_generation = transport.sources().generation,
+            .audition_session = transport.audition_session(),
+            .preview_session = transport.preview_session(),
+            .preview_state = transport.preview_state(),
+            .preview_output_available = transport.preview_output().available(),
 #endif
         });
         return views.workspace_frame;
@@ -4384,7 +3726,7 @@ struct application_t::implementation_t {
             wormedit::audio::playback_rate_catalog[std::min(commands.preferences.transport_rate_index,
                 wormedit::audio::playback_rate_catalog.size() - 1)].id;
         flattened.view.transport_rate_available =
-            static_cast<bool>(commands.services.transport_set_playback_rate);
+            commands.has_transport();
         flattened.view.transport_keep_pitch = commands.preferences.transport_keep_pitch;
         flattened.view.transport_keep_pitch_available =
             commands.preferences.transport_keep_pitch_available;
@@ -4401,7 +3743,7 @@ struct application_t::implementation_t {
         flattened.view.metronome_volume = commands.metronome_settings().volume;
         flattened.view.compose.preview_mix = commands.preview_mix;
         flattened.view.compose.preview_mix_available =
-            static_cast<bool>(commands.services.transport_set_preview_mix);
+            commands.has_transport();
         flattened.view.metronome_count_in = commands.metronome_settings().count_in;
         flattened.view.chart_import.refill(views.project.chart_import, session.history.document.revision);
         flattened.view.close_confirmation = session.transition.close_view(session.project_identity.has_native_path());
@@ -4487,16 +3829,12 @@ struct application_t::implementation_t {
         dispatch_audio_export_actions(action.audio_export);
         dispatch_audio_slicer(action);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        const auto& skin = preferences.program_preferences.preferences.audio.osu_skin_directory;
-        sync_hitsound_monitoring();
-        if (audio_runtime.project_sources.hitsounds.environment.skin_directory != skin) {
-            audio_runtime.project_sources.hitsounds.environment.skin_directory = skin;
-            audio_runtime.preview_state.invalidate();
-        }
-        audio_runtime.resident_loader.set_budget_bytes(
-            static_cast<std::size_t>(
-                preferences.program_preferences.preferences.audio.keysound_budget_mib) *
-            1024ULL * 1024ULL);
+        const auto& saved_preferences = preferences.program_preferences.preferences;
+        if (auto message = transport.sync_hitsound_monitoring(saved_preferences.editor.audition_on_playback);
+            !message.empty())
+            post_project_feedback(notification_severity_t::error, notification_source_t::audio,
+                                  std::move(message));
+        transport.apply_audio_preferences(saved_preferences.audio);
 #endif
         const auto tap_applied =
             dispatch_tap_panel_action(views.project.tap_runtime, action.tap_timing, session.history,
@@ -4534,7 +3872,7 @@ struct application_t::implementation_t {
                 wormedit::sys::frame_phase_t::workspace_actions);
             std::optional<std::uint32_t> selected_waveform_sample_rate;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-            selected_waveform_sample_rate = selected_waveform_rate();
+            selected_waveform_sample_rate = transport.selected_waveform_rate();
 #endif
 
             active_file_job.cancel(jobs, action.file_jobs);
@@ -4627,10 +3965,10 @@ struct application_t::implementation_t {
         if (SDL_GetMouseState(nullptr, nullptr) != 0) return frame_demand_t::every_frame("pointer button held");
         if (is_keyboard_key_held()) return frame_demand_t::every_frame("key held");
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        if (audio_runtime.preview_output.playing() || audio_runtime.audition_session.is_active())
+        if (transport.needs_playback_frames())
             return frame_demand_t::every_frame("audio playback");
         // The scrub sound only stops, and playback only resumes, from per-frame updates.
-        if (audio_runtime.scrub.busy()) return frame_demand_t::every_frame("scrub audio");
+        if (transport.is_scrubbing()) return frame_demand_t::every_frame("scrub audio");
 #endif
         const auto& viewport = views.compose_viewport_input;
         if (viewport.is_autoscroll_active() || viewport.is_momentum_active() ||
@@ -4729,7 +4067,10 @@ struct application_t::implementation_t {
 #endif
         views.project_chart_runtime.collect_output_preview(session.history.document);
         wormedit::sys::frame_timing().restore(wormedit::sys::frame_phase_t::count);
-        service_frame_audio(wormedit::sys::frame_timing().expected_presentation_ns(frame_start_ns));
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+        transport.service_frame(preferences.program_preferences.preferences, preferences.options_runtime,
+                                wormedit::sys::frame_timing().expected_presentation_ns(frame_start_ns));
+#endif
         const auto field_skin_lanes = configure_frame_field_skin();
         workspace_view_outcome_t model;
         prepare_frame_model(model);

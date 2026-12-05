@@ -1105,12 +1105,11 @@ TEST_CASE("application command selection clear invokes producer-owned cursor res
     TimingInsertFixture fixture;
     int restored{};
     const auto original = wormedit::write_native_project(fixture.fixture.history.document).value;
-    fixture.application_state.services.transport_inline_active = [] { return true; };
-    fixture.application_state.services.transport_cancel_restore = [&] {
+    test_transport_t transport{fixture.application_state, true};
+    transport.restore = [&] {
         ++restored;
         fixture.sink.post(wormedit::notification_severity_t::success, wormedit::notification_source_t::audio,
                           "Chart preview stopped; cursor restored.");
-        return std::string{"Chart preview stopped; cursor restored."};
     };
     REQUIRE(fixture.invoke(application_command_kind_t::selection_clear).value);
     CHECK(restored == 1);
@@ -1536,16 +1535,15 @@ TEST_CASE("Application numbered layer selection resets No layer target",
     check_layer_command(fixture.application_state.project.semantic_layer.semantic_layer_target == layer_id_t{7});
 }
 
-
 TEST_CASE("bookmark dispatcher preserves one typed seek producer warning", "[unit][sys][commands][notification]") {
     using namespace wormedit;
     TimingInsertFixture fixture;
     auto& chart = fixture.fixture.history.document.charts.front();
     chart.bookmarks.push_back({.id = object_id_t{1001}, .label = "Next",
         .anchor = marker_anchor_t::beat, .position = local_position_t{measure_id_t{1}, 900}});
-    fixture.application_state.services.transport_preview_playing = [] { return true; };
+    test_transport_t transport{fixture.application_state, true};
     fixture.application_state.project.transport.preview_playhead_absolute_row = 0.0;
-    fixture.application_state.services.transport_seek = [&](std::uint64_t) {
+    transport.seek_frame = [&](std::uint64_t) {
         return compose_action_outcome_t::from(
             std::string{"Opaque seek failure."}, wormedit::notification_severity_t::warning,
             wormedit::notification_source_t::audio, compose_feedback_delivery_t::notification);
@@ -1767,12 +1765,12 @@ TEST_CASE("Compose area quantization rejects ambiguous identities without edits"
     CHECK(fixture.history.undo.empty());
 }
 
-
 TEST_CASE("Transport rates accept exact preferences and reject boundaries", "[unit][sys][commands]") {
     application_command_state_t state;
     wormedit::rational_t requested{1, 1};
     int calls = 0;
-    state.services.transport_set_playback_rate = [&](wormedit::rational_t rate) {
+    test_transport_t transport{state};
+    transport.change_rate = [&](wormedit::rational_t rate) {
         requested = rate;
         ++calls;
         return true;
@@ -1787,7 +1785,7 @@ TEST_CASE("Transport rates accept exact preferences and reject boundaries", "[un
     CHECK_FALSE(step_transport_rate(state, false));
     CHECK(calls == 8);
     CHECK_FALSE(set_transport_rate(state, 9));
-    state.services.transport_set_playback_rate = [](wormedit::rational_t) { return false; };
+    transport.change_rate = [](wormedit::rational_t) { return false; };
     CHECK_FALSE(step_transport_rate(state, true));
     CHECK(state.preferences.transport_rate_index == 0);
     CHECK_FALSE(state.preferences.transport_keep_pitch_available);
@@ -1844,15 +1842,16 @@ TEST_CASE("Minimap transport gestures preserve playing paused and stopped polici
     bool playing = true, paused = false;
     std::uint64_t resume = 0;
     int seeks = 0, stops = 0;
-    state.services.transport_preview_playing = [&] { return playing; };
-    state.services.transport_preview_paused = [&] { return paused; };
-    state.services.transport_seek = [&](std::uint64_t frame) {
+    test_transport_t transport{state};
+    transport.read_playing = [&] { return playing; };
+    transport.paused = [&] { return paused; };
+    transport.seek_frame = [&](std::uint64_t frame) {
         ++seeks;
         resume = frame;
         return compose_action_outcome_t::from("seek", wormedit::notification_severity_t::hint,
                                               wormedit::notification_source_t::input);
     };
-    state.services.transport_stop = [&] { ++stops; paused = false; resume = 0; };
+    transport.hard_stop = [&] { ++stops; paused = false; resume = 0; };
     CHECK(navigate_compose_minimap_transport(state, 100, false, false) == "seek");
     CHECK(seeks == 1);
     CHECK(resume == 100);
@@ -1876,7 +1875,7 @@ TEST_CASE("Minimap transport gestures preserve playing paused and stopped polici
     CHECK(navigate_compose_minimap_transport(state, 600, false, false).empty());
     CHECK(seeks == before);
     playing = true;
-    state.services.transport_seek = [](std::uint64_t) {
+    transport.seek_frame = [](std::uint64_t) {
         return compose_action_outcome_t::from("seek failed", wormedit::notification_severity_t::hint,
                                               wormedit::notification_source_t::input);
     };
@@ -1934,6 +1933,7 @@ TEST_CASE("Minimap exact starts expire when the fractional cursor changes", "[un
 TEST_CASE("Minimap audio-tail starts are bound to chart revision and cursor", "[unit][sys][commands]") {
     AreaFixture fixture;
     application_command_state_t application;
+    test_transport_t transport{application};
     const auto timing = wormedit::timing_index_t::from(fixture.history.document.charts.front());
     const auto measures = wormedit::measure_index_t::from(fixture.history.document.charts.front());
     REQUIRE(timing.value);
@@ -1943,8 +1943,8 @@ TEST_CASE("Minimap audio-tail starts are bound to chart revision and cursor", "[
     REQUIRE(target->absolute_row == timing.value->total_rows);
     SECTION("stopped and canceled pause retain the exact frame") {
         bool paused = true;
-        application.services.transport_preview_paused = [&] { return paused; };
-        application.services.transport_stop = [&] { paused = false; };
+        transport.paused = [&] { return paused; };
+        transport.hard_stop = [&] { paused = false; };
         (void)navigate_compose_minimap_transport(application, target->frame, false, false);
         REQUIRE_FALSE(paused);
         retain_compose_minimap_start(application, fixture.history, fixture.state, *target, *timing.value);
@@ -1968,11 +1968,11 @@ TEST_CASE("Minimap audio-tail starts are bound to chart revision and cursor", "[
         CHECK_FALSE(compose_minimap_start_frame(application, fixture.history, &fixture.state));
     }
     SECTION("playing and paused exact seeks require no next-start binding") {
-        application.services.transport_preview_playing = [] { return true; };
+        transport.playing = true;
         retain_compose_minimap_start(application, fixture.history, fixture.state, *target, *timing.value);
         CHECK_FALSE(application.project.transport.minimap_start_frame);
-        application.services.transport_preview_playing = [] { return false; };
-        application.services.transport_preview_paused = [] { return true; };
+        transport.playing = false;
+        transport.paused = [] { return true; };
         retain_compose_minimap_start(application, fixture.history, fixture.state, *target, *timing.value);
         CHECK_FALSE(application.project.transport.minimap_start_frame);
     }
@@ -2028,11 +2028,12 @@ TEST_CASE("Keep pitch dispatch accepts backend preferences without changing docu
     expect_keep_pitch(dispatch_transport_player_action(action, state) == "Keep pitch is unavailable.");
     state.preferences.transport_keep_pitch_available = true;
     bool requested{};
-    state.services.transport_set_keep_pitch = [&](bool value) { requested = value; return true; };
+    test_transport_t transport{state};
+    transport.change_keep_pitch = [&](bool value) { requested = value; return true; };
     expect_keep_pitch(dispatch_transport_player_action(action, state) == "Keep pitch enabled.");
     expect_keep_pitch(requested);
     expect_keep_pitch(state.preferences.transport_keep_pitch);
-    state.services.transport_set_keep_pitch = [](bool) { return false; };
+    transport.change_keep_pitch = [](bool) { return false; };
     action.transport.keep_pitch = false;
     expect_keep_pitch(dispatch_transport_player_action(action, state) == "Keep pitch is unavailable.");
     expect_keep_pitch(state.preferences.transport_keep_pitch);
@@ -2059,13 +2060,14 @@ TEST_CASE("Plain Space transport starts or hard stops without pausing", "[unit][
     bool paused{};
     int starts{};
     int stops{};
-    state.services.transport_preview_playing = [&] { return playing; };
-    state.services.transport_play_pause = [&] {
+    test_transport_t transport{state};
+    transport.read_playing = [&] { return playing; };
+    transport.play = [&] {
         if (playing) paused = true;
         else { ++starts; playing = true; paused = false; }
         return std::string{"started"};
     };
-    state.services.transport_stop = [&] { ++stops; playing = false; paused = false; };
+    transport.hard_stop = [&] { ++stops; playing = false; paused = false; };
     expect_play_stop(play_stop_transport(state) == "started");
     expect_play_stop(starts == 1);
     expect_play_stop(play_stop_transport(state) == "Audio preview stopped.");
@@ -2076,7 +2078,7 @@ TEST_CASE("Plain Space transport starts or hard stops without pausing", "[unit][
     expect_play_stop(play_stop_transport(state) == "started");
     expect_play_stop(starts == 2);
     expect_play_stop(!paused);
-    state.services.transport_stop = {};
+    state.bind_transport(nullptr);
     expect_play_stop(!play_stop_transport(state));
     expect_play_stop(playing);
 }
@@ -2102,7 +2104,8 @@ TEST_CASE("transport UI producer posts typed rejection and accepted settings onc
     check_transport_notification(entries[0].severity == notification_severity_t::warning);
     check_transport_notification(entries[0].source == notification_source_t::audio);
     state.preferences.transport_keep_pitch_available = true;
-    state.services.transport_set_keep_pitch = [](bool) { return true; };
+    test_transport_t transport{state};
+    transport.change_keep_pitch = [](bool) { return true; };
     action.transport.keep_pitch = true;
     check_transport_notification(dispatch_transport_player_action(action, state, sink) == "Keep pitch enabled.");
     check_transport_notification(state.preferences.transport_keep_pitch);
@@ -2120,7 +2123,8 @@ TEST_CASE("transport UI playback callback owns notification publication", "[unit
     notification_center_t center;
     notification_sink_t sink{center};
     application_command_state_t state;
-    state.services.transport_play_pause = [&] {
+    test_transport_t transport{state};
+    transport.play = [&] {
         sink.post(notification_severity_t::error, notification_source_t::audio, "device failed");
         return std::string{"device failed"};
     };
@@ -2547,9 +2551,8 @@ TEST_CASE("Space and explicit stop commands keep routine feedback out of history
     TimingInsertFixture fixture;
     auto& state = fixture.application_state;
     int stops{};
-    state.services.transport_preview_playing = [] { return true; };
-    state.services.transport_active = [] { return true; };
-    state.services.transport_stop = [&] { ++stops; };
+    test_transport_t transport{state, true};
+    transport.hard_stop = [&] { ++stops; };
     SECTION("Space hard stop") {
         require_transient_transport(fixture.invoke(application_command_kind_t::transport_play_stop).value);
     }
@@ -2572,7 +2575,8 @@ TEST_CASE("Toolbar stop is transient while genuine audio failure remains durable
     notification_sink_t sink{center};
     application_command_state_t state;
     int stops{};
-    state.services.transport_stop = [&] { ++stops; };
+    test_transport_t transport{state};
+    transport.hard_stop = [&] { ++stops; };
     wormedit::ui::workspace_action_t action{};
     action.kind = WORM_UI_WORKSPACE_ACTION_TRANSPORT_STOP;
     check_transient_transport(dispatch_transport_player_action(action, state, sink) == "Audio preview stopped.");
@@ -2580,7 +2584,7 @@ TEST_CASE("Toolbar stop is transient while genuine audio failure remains durable
     check_transient_transport(stops == 1 && center.size() == 0);
     require_transient_transport(center.current_line() != nullptr);
     check_transient_transport(center.current_line()->message == "Audio preview stopped.");
-    state.services.transport_stop = {};
+    state.bind_transport(nullptr);
     check_transient_transport(dispatch_transport_player_action(action, state, sink) == "Audio preview is unavailable.");
     center.drain_inbox(notification_time_t{0});
     const auto entries = center.snapshot(256);
@@ -2896,7 +2900,8 @@ TEST_CASE("Move to BGM application commands gate formats and retain rejection se
 TEST_CASE("Loop selection command passes committed source rows without editing the chart", "[sys][application_commands][loop-selection]") {
     TimingInsertFixture fixture;
     unsigned calls{};
-    fixture.application_state.services.transport_set_loop_selection = [&](wormedit::chart_id_t chart,
+    test_transport_t transport{fixture.application_state};
+    transport.change_loop = [&](wormedit::chart_id_t chart,
         std::uint64_t revision, std::uint64_t begin, std::uint64_t end, bool enabled) {
         ++calls;
         check_bookmark_callback(chart == wormedit::chart_id_t{7});
@@ -2913,7 +2918,8 @@ TEST_CASE("Loop selection command passes committed source rows without editing t
 TEST_CASE("Loop selection command rejects missing invalid and unavailable areas", "[sys][application_commands][loop-selection]") {
     TimingInsertFixture fixture;
     unsigned calls{};
-    fixture.application_state.services.transport_set_loop_selection = [&](auto, auto, auto, auto, bool) {
+    test_transport_t transport{fixture.application_state};
+    transport.change_loop = [&](auto, auto, auto, auto, bool) {
         ++calls;
         return false;
     };
@@ -2928,7 +2934,7 @@ TEST_CASE("Loop selection command rejects missing invalid and unavailable areas"
     check_bookmark_callback(calls == 1);
     fixture.workspace.active_tab = wormedit::workspace_tab_t::metadata;
     check_bookmark_callback(!fixture.invoke(application_command_kind_t::transport_loop_selection).value);
-    fixture.application_state.services.transport_set_loop_selection = {};
+    fixture.application_state.bind_transport(nullptr);
     check_bookmark_callback(!fixture.invoke(application_command_kind_t::transport_loop_selection).value);
 }
 #endif
@@ -3359,7 +3365,8 @@ TEST_CASE("Registered menu verbs reject paste and pending gestures atomically", 
     TimingInsertFixture f;
     f.fixture.history.document.charts.front().source_family = format_family_t::bms;
     unsigned calls{};
-    f.application_state.services.transport_set_loop_selection = [&](auto, auto, auto, auto, bool) { ++calls; return true; };
+    test_transport_t transport{f.application_state};
+    transport.change_loop = [&](auto, auto, auto, auto, bool) { ++calls; return true; };
     if (owner == 1) f.application_state.project.clipboard.paste_session = application_command_state_t::paste_session_t{};
     else if (owner == 0) f.compose_state->active_gesture.emplace();
     const auto original = write_native_project(f.fixture.history.document).value;
@@ -3386,7 +3393,7 @@ TEST_CASE("Registered Quantize uses panel settings rather than the active snap f
 
 TEST_CASE("Registered bookmark Add snaps the playing cursor and deduplicates", "[sys][gesture-verbs]") {
     TimingInsertFixture f;
-    f.application_state.services.transport_preview_playing = [] { return true; };
+    test_transport_t transport{f.application_state, true};
     f.application_state.project.transport.preview_playhead_absolute_row = 241.0;
     selection_require(invoke_selection_command(f, "markers.add_bookmark").value.is_invoked());
     const auto& bookmarks = f.fixture.history.document.charts.front().bookmarks;
@@ -3402,9 +3409,10 @@ TEST_CASE("Registered bookmark Add snaps the playing cursor and deduplicates", "
 TEST_CASE("Registered loop toggle disables without a retained area and shares rejection guards", "[sys][gesture-verbs]") {
     TimingInsertFixture f;
     f.compose_state->retained_selection_range.reset();
-    f.application_state.services.transport_loop_selection_active = [] { return true; };
+    test_transport_t transport{f.application_state};
+    transport.loop_enabled = true;
     unsigned calls{};
-    f.application_state.services.transport_set_loop_selection = [&](auto chart, auto revision, auto begin, auto end, bool enabled) {
+    transport.change_loop = [&](auto chart, auto revision, auto begin, auto end, bool enabled) {
         ++calls;
         selection_check(chart == f.compose_state->chart && revision == f.fixture.history.document.revision);
         selection_check(!enabled && begin == 0 && end == 0);
@@ -3570,16 +3578,15 @@ TEST_CASE("Project reset preserves display-derived scratch presentation", "[sys]
     check_transient_transport(state.scratch_on_right[1] == false);
 }
 
-TEST_CASE("Project reset retains application services in place", "[sys][ownership]") {
+TEST_CASE("Project reset retains the bound transport owner", "[sys][ownership]") {
     application_command_state_t state;
-    auto* services = &state.services;
     unsigned calls{};
-    state.services.transport_stop = [&calls] { ++calls; };
+    test_transport_t transport{state};
+    transport.hard_stop = [&calls] { ++calls; };
     reset_application_project_edit_state(state);
-    require_transient_transport(static_cast<bool>(state.services.transport_stop));
-    state.services.transport_stop();
+    require_transient_transport(&state.transport() == &transport);
+    state.transport().stop();
     check_transient_transport(calls == 1);
-    check_transient_transport(&state.services == services);
 }
 #endif
 
@@ -3647,7 +3654,8 @@ auto accept_catalog_rate(wormedit::rational_t rate) -> bool {
 }
 void check_catalog_rate_dispatch(const wormedit::audio::playback_rate_descriptor_t& entry) {
     application_command_state_t state;
-    state.services.transport_set_playback_rate = accept_catalog_rate;
+    test_transport_t transport{state};
+    transport.change_rate = accept_catalog_rate;
     catalog_requested_rate = {};
     wormedit::ui::workspace_action_t action{};
     action.kind = WORM_UI_WORKSPACE_ACTION_TRANSPORT_SET_RATE;
@@ -3668,7 +3676,8 @@ TEST_CASE("Transport UI dispatch uses stable playback catalog ids", "[sys][catal
 
 TEST_CASE("Transport UI dispatch rejects unknown playback catalog ids", "[sys][catalog-wiring]") {
     application_command_state_t state;
-    state.services.transport_set_playback_rate = accept_catalog_rate;
+    test_transport_t transport{state};
+    transport.change_rate = accept_catalog_rate;
     catalog_requested_rate = {};
     wormedit::ui::workspace_action_t action{};
     action.kind = WORM_UI_WORKSPACE_ACTION_TRANSPORT_SET_RATE;
@@ -3876,34 +3885,6 @@ TEST_CASE("New project StepMania policy reaches preview conversion and publicati
     check_export_policy(!std::filesystem::exists(root / "rejected"));
     std::filesystem::remove_all(root);
 }
-
-#ifndef WORMEDIT_TEST_APPLICATION_COMMAND_DISPATCH_ONLY
-TEST_CASE("Applying saved transport fields preserves unrelated session playback settings",
-          "[sys][commands][options][transport-preferences]") {
-    using namespace wormedit;
-    application_command_state_t state;
-    auto preferences = program_preferences_t::with_defaults();
-    auto previous = preferences.audio;
-    int rate_calls{}, pitch_calls{};
-    state.services.transport_set_playback_rate = [&](rational_t) { ++rate_calls; return true; };
-    state.services.transport_set_keep_pitch = [&](bool) { ++pitch_calls; return true; };
-    initialize_preferred_transport(preferences, state, &previous);
-    expect_keep_pitch(rate_calls == 0 && pitch_calls == 0);
-    preferences.audio.metronome_volume = 20;
-    initialize_preferred_transport(preferences, state, &previous);
-    expect_keep_pitch(rate_calls == 0 && pitch_calls == 0);
-    preferences.audio.keep_pitch = true;
-    initialize_preferred_transport(preferences, state, &previous);
-    expect_keep_pitch(rate_calls == 0 && pitch_calls == 1);
-    expect_keep_pitch(state.preferences.transport_keep_pitch);
-    previous = preferences.audio;
-    state.preferences.transport_keep_pitch = false;
-    preferences.audio.playback_rate = {1, 2};
-    initialize_preferred_transport(preferences, state, &previous);
-    expect_keep_pitch(rate_calls == 1 && pitch_calls == 1);
-    expect_keep_pitch(!state.preferences.transport_keep_pitch);
-}
-#endif
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 namespace {

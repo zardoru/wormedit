@@ -8082,7 +8082,7 @@ TEST_CASE("Production Page travel settles its owned destination when playback st
     const auto cursor = f.interaction->cursor;
     const auto previous_scroll = f.interaction->viewport_scroll_pixels;
     expect_t422(previous_scroll != destination);
-    f.application.services.transport_preview_playing = [] { return true; };
+    test_transport_t transport{f.application, true};
     f.project();
     (void)f.dispatch(f.harness.frame());
     expect_t422(!f.cache.navigation_travel.target);
@@ -8096,10 +8096,10 @@ TEST_CASE("Production arrow and Alt wheel share stopped paused and playing step 
     const auto mode = GENERATE(0, 1, 2);
     const auto arrow = GENERATE(false, true);
     t422_fixture_t f{t422_song()};
-    f.application.services.transport_preview_playing = [=] { return mode == 2; };
-    f.application.services.transport_preview_paused = [=] { return mode == 1; };
+    test_transport_t transport{f.application, mode == 2};
+    transport.paused = [=] { return mode == 1; };
     int seeks = 0;
-    f.application.services.transport_seek = [&](std::uint64_t) {
+    transport.seek_frame = [&](std::uint64_t) {
         ++seeks;
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);
@@ -8299,14 +8299,15 @@ TEST_CASE("Production Go to measure modal shares playing position navigation",
     const auto mode = GENERATE(0, 1, 2, 3);
     t422_fixture_t f{t422_song()};
     int seeks = 0;
-    f.application.services.transport_preview_playing = [=] { return mode >= 2; };
-    f.application.services.transport_preview_paused = [=] { return mode == 1; };
-    if (mode != 3)
-        f.application.services.transport_seek = [&](std::uint64_t) {
-            ++seeks;
-            return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
-                                                  notification_source_t::input);
-        };
+    test_transport_t transport{f.application, mode >= 2};
+    transport.paused = [=] { return mode == 1; };
+    transport.seek_frame = [&](std::uint64_t) {
+        ++seeks;
+        if (mode == 3)
+            return compose_action_outcome_t::blocked("Seek rejected.", notification_source_t::audio);
+        return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
+                                              notification_source_t::input);
+    };
     f.project(); (void)f.harness.frame();
     const auto previous = f.interaction->cursor;
     const auto go = key_event(SDL_EVENT_KEY_DOWN, SDLK_G, SDL_SCANCODE_G);
@@ -8320,8 +8321,9 @@ TEST_CASE("Production Go to measure modal shares playing position navigation",
     expect_t422(frame.get().compose.measure.number == 2);
     const auto outcome = navigate_compose_measure(f.history, *f.interaction, f.application,
                                                  frame.get().compose.measure.number);
-    expect_t422(outcome.accepted == (mode != 3));
-    expect_t422(seeks == (mode == 2 ? 1 : 0));
+    expect_t422(outcome.accepted);
+    expect_t422((outcome.severity == notification_severity_t::warning) == (mode == 3));
+    expect_t422(seeks == (mode >= 2 ? 1 : 0));
     expect_t422((f.interaction->cursor == previous) == (mode >= 2));
     expect_t422(f.history.undo.empty());
 }
@@ -8358,15 +8360,15 @@ TEST_CASE("Production overview clicks preserve playing paused and stopped prefer
     bool paused = mode == 1 || mode == 2;
     int seeks = 0, stops = 0;
     std::uint64_t sought_frame = 0;
-    f.application.services.transport_preview_playing = [=] { return mode == 3; };
-    f.application.services.transport_preview_paused = [&] { return paused; };
-    f.application.services.transport_seek = [&](std::uint64_t frame) {
+    test_transport_t transport{f.application, mode == 3};
+    transport.paused = [&] { return paused; };
+    transport.seek_frame = [&](std::uint64_t frame) {
         sought_frame = frame;
         ++seeks;
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);
     };
-    f.application.services.transport_stop = [&] { ++stops; paused = false; };
+    transport.hard_stop = [&] { ++stops; paused = false; };
     f.application.preferences.minimap_click_moves_paused_playhead = mode == 2;
     f.project();
     wormedit::ui::compose_waveform_overview_row_view_t row{};
@@ -8467,6 +8469,7 @@ namespace {
 // time is supplied explicitly so these workflow checks need no device or window.
 struct latched_playback_fixture_t {
     t422_fixture_t editor;
+    test_transport_t transport{editor.application};
     inline_preview_cursor_t playback_cursor;
     bool playing{};
     int stops{};
@@ -8477,20 +8480,17 @@ struct latched_playback_fixture_t {
         : editor(make_song(cuts)) {
         editor.application.preferences.editor_preferences.scroll_directions[0] = downscroll ? 2U : 1U;
         editor.application.project.compose_view.requested_snap_denominators[1] = 8;
-        editor.application.services.transport_inline_active = [this] { return playing; };
-        editor.application.services.transport_preview_playing = [this] { return playing; };
-        editor.application.services.transport_active = [this] { return playing; };
-        editor.application.services.transport_play_pause = [this] {
+        transport.read_playing = [this] { return playing; };
+        transport.play = [this] {
             playback_cursor.capture(&*editor.interaction);
             playing = !playing;
             return std::string{};
         };
-        editor.application.services.transport_stop = [this] { playing = false; ++stops; };
-        editor.application.services.transport_cancel_restore = [this] {
+        transport.hard_stop = [this] { playing = false; ++stops; };
+        transport.restore = [this] {
             playing = false;
             ++stops;
             expect_t422(!(playback_cursor.restore(editor.history, &*editor.interaction)));
-            return std::string{};
         };
         const command_dispatch_inputs_t environment{
             .document = {.history = editor.history, .workspace = *editor.binding.value,

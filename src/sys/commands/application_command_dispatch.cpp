@@ -98,7 +98,7 @@ void refresh_transport_rate_commands(command_state_updates_t& updates,
                                      const application_command_state_t& state) {
     updates.set({"transport.toggle_metronome"}, state.metronome_settings().available,
                 state.metronome_settings().enabled);
-    const bool available = static_cast<bool>(state.services.transport_set_playback_rate);
+    const bool available = state.has_transport();
     updates.set({"transport.rate_slower"}, available && state.preferences.transport_rate_index > 0);
     updates.set({"transport.rate_faster"}, available && state.preferences.transport_rate_index <
                 wormedit::audio::playback_rate_catalog.size() - 1);
@@ -141,22 +141,15 @@ void refresh_note_kind_commands(command_state_updates_t& updates,
             compose_ready && paint_active && compose_state->armed_note_kind == entry.kind);
 }
 
-auto play_stop_available(const wormedit::chart_document_t* chart,
-    const application_command_state_t& state) -> bool {
-    return chart && state.services.transport_preview_playing && state.services.transport_play_pause &&
-           state.services.transport_stop;
-}
-
 void refresh_transport_commands(command_state_updates_t& updates,
     const wormedit::chart_document_t* chart, const application_command_state_t& state) {
-    updates.set({"transport.play_stop"}, play_stop_available(chart, state));
-    updates.set({"transport.play_pause"},
-        chart != nullptr && static_cast<bool>(state.services.transport_play_pause));
-    updates.set({"transport.play_from_start"},
-        chart != nullptr && static_cast<bool>(state.services.transport_play_from_start));
+    const bool can_start = chart && state.has_transport();
+    updates.set({"transport.play_stop"}, can_start);
+    updates.set({"transport.play_pause"}, can_start);
+    updates.set({"transport.play_from_start"}, can_start);
     refresh_transport_rate_commands(updates, state);
     updates.set({"transport.stop"},
-        state.services.transport_active && state.services.transport_active());
+        state.transport().is_active());
 }
 
 auto paste_target_available(bool compose_ready, bool pending,
@@ -464,10 +457,8 @@ auto clear_selection_or_cancel_preview(command_context_t& context) -> compose_ac
         outcome.delivery = compose_feedback_delivery_t::notification;
         return outcome;
     }
-    if (application_state.services.transport_inline_active &&
-        application_state.services.transport_inline_active() &&
-        application_state.services.transport_cancel_restore) {
-        static_cast<void>(application_state.services.transport_cancel_restore());
+    if (application_state.transport().is_inline_active()) {
+        application_state.transport().cancel_restore();
         return {.delivery = compose_feedback_delivery_t::none};
     }
     if (!state) {
@@ -591,19 +582,18 @@ auto loop_selection_command(command_context_t& context) -> command_result_t {
     using namespace wormedit;
     const bool toggle = context.command.kind == command_kind_t::transport_toggle_loop_selection;
     const bool disable =
-        toggle && context.environment.editor.commands.services.transport_loop_selection_active &&
-        context.environment.editor.commands.services.transport_loop_selection_active();
+        toggle && context.environment.editor.commands.transport().has_loop_selection();
     const auto* state = context.compose();
     const auto* chart = context.environment.document.history.read_chart(
         state ? state->chart : chart_id_t{});
     if (!state || chart == nullptr || (!disable && !state->retained_selection_range) ||
         context.environment.editor.commands.project.has_active_gesture(state) ||
-        !context.environment.editor.commands.services.transport_set_loop_selection)
+        !context.environment.editor.commands.has_transport())
         return compose_action_outcome_t::from(
             "Select a committed area to loop playback.", notification_severity_t::warning,
             notification_source_t::audio, diagnostic_code_t::unsupported_feature);
     if (disable) {
-        if (!context.environment.editor.commands.services.transport_set_loop_selection(
+        if (!context.environment.editor.commands.transport().set_loop_selection(
                 state->chart, context.environment.document.history.document.revision, 0, 0, false))
             return compose_action_outcome_t::from(
                 "Loop selection is unavailable or expired.", notification_severity_t::warning,
@@ -619,7 +609,7 @@ auto loop_selection_command(command_context_t& context) -> command_result_t {
     const auto end =
         measures ? (*measures).row_of( state->retained_selection_range->end) : std::nullopt;
     if (!begin || !end || *begin >= *end ||
-        !context.environment.editor.commands.services.transport_set_loop_selection(
+        !context.environment.editor.commands.transport().set_loop_selection(
             state->chart, context.environment.document.history.document.revision, *begin, *end,
             true))
         return compose_action_outcome_t::from(
@@ -650,7 +640,7 @@ auto transport_command(command_context_t& context) -> command_result_t {
     }
     if (kind == command_kind_t::transport_play_stop) {
         const bool hard_stop =
-            app.services.transport_preview_playing && app.services.transport_preview_playing();
+            app.transport().is_preview_playing();
         const auto result = play_stop_transport(app);
         if (!result)
             return compose_action_outcome_t::from(
@@ -663,28 +653,27 @@ auto transport_command(command_context_t& context) -> command_result_t {
         return command_result_t{.delivery = compose_feedback_delivery_t::none};
     }
     if (kind == command_kind_t::transport_play_pause) {
-        if (!app.services.transport_play_pause)
+        if (!app.has_transport())
             return compose_action_outcome_t::from(
                 "Chart preview is unavailable.", notification_severity_t::warning,
                 notification_source_t::audio, diagnostic_code_t::unsupported_feature);
-        static_cast<void>(app.services.transport_play_pause());
+        static_cast<void>(app.transport().play_pause());
         return command_result_t{.delivery = compose_feedback_delivery_t::none};
     }
     if (kind == command_kind_t::transport_play_from_start) {
-        if (!app.services.transport_play_from_start)
+        if (!app.has_transport())
             return compose_action_outcome_t::from(
                 "Chart preview is unavailable.", notification_severity_t::warning,
                 notification_source_t::audio, diagnostic_code_t::unsupported_feature);
-        static_cast<void>(app.services.transport_play_from_start());
+        static_cast<void>(app.transport().play_from_start());
         return command_result_t{.delivery = compose_feedback_delivery_t::none};
     }
     if (kind == command_kind_t::transport_stop) {
-        if (!app.services.transport_stop || !app.services.transport_active ||
-            !app.services.transport_active())
+        if (!app.transport().is_active())
             return compose_action_outcome_t::from(
                 "No audio preview is playing.", notification_severity_t::hint,
                 notification_source_t::audio, diagnostic_code_t::unsupported_feature);
-        app.services.transport_stop();
+        app.transport().stop();
         return compose_action_outcome_t::from(
             "Audio preview stopped.", notification_severity_t::hint, notification_source_t::audio,
             compose_message_lifetime_t::borrowed);

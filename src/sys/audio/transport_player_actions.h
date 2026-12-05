@@ -15,8 +15,8 @@ namespace wormedit::sys {
 
 // Update the session preference only after the output accepts the exact rate.
 inline auto set_transport_rate(application_command_state_t& state, std::size_t index) -> bool {
-    if (index >= audio::playback_rates.size() || !state.services.transport_set_playback_rate ||
-        !state.services.transport_set_playback_rate(audio::playback_rates[index]))
+    if (index >= audio::playback_rates.size() ||
+        !state.transport().set_playback_rate(audio::playback_rates[index]))
         return false;
     state.preferences.transport_rate_index = index;
     return true;
@@ -37,7 +37,7 @@ inline void initialize_preferred_transport(const program_preferences_t& preferen
             (void)set_transport_rate(state, static_cast<std::size_t>(found - rates.begin()));
     }
     if ((!previous || previous->keep_pitch != preferences.audio.keep_pitch) &&
-        state.services.transport_set_keep_pitch && state.services.transport_set_keep_pitch(preferences.audio.keep_pitch))
+        state.transport().set_keep_pitch(preferences.audio.keep_pitch))
         state.preferences.transport_keep_pitch = preferences.audio.keep_pitch;
 }
 
@@ -62,14 +62,12 @@ inline auto step_transport_rate_status(application_command_state_t& state, bool 
 // Plain Space uses hard Stop while playing, and starts/resumes only otherwise.
 inline auto play_stop_transport(application_command_state_t& state)
     -> std::optional<std::string> {
-    if (!state.services.transport_preview_playing) return std::nullopt;
-    if (state.services.transport_preview_playing()) {
-        if (!state.services.transport_stop) return std::nullopt;
-        state.services.transport_stop();
+    if (!state.has_transport()) return std::nullopt;
+    if (state.transport().is_preview_playing()) {
+        state.transport().stop();
         return "Audio preview stopped.";
     }
-    if (!state.services.transport_play_pause) return std::nullopt;
-    return state.services.transport_play_pause();
+    return state.transport().play_pause();
 }
 
 // Returns a status when the action belongs to transport/player

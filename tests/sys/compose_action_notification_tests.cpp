@@ -1,3 +1,4 @@
+#include "session_window_overloads.h"
 #include "sys/compose/actions/compose_audition_requests.h"
 #include "compose_window_overloads_view.h"
 #include "compose_window_overloads_sound.h"
@@ -390,8 +391,8 @@ TEST_CASE("Compose bookmark seek feedback is finished once and respects muting",
     action_notification_fixture_t fixture;
     fixture.history.document.charts.front().bookmarks = {{.id = object_id_t{4},
         .anchor = marker_anchor_t::beat, .position = local_position_t{measure_id_t{1}, 480}}};
-    fixture.application.services.transport_preview_playing = [] { return true; };
-    fixture.application.services.transport_seek = [&](std::uint64_t) {
+    test_transport_t transport{fixture.application, true};
+    transport.seek_frame = [&](std::uint64_t) {
         return compose_action_outcome_t::from(
             std::string{"Playback cursor moved."}, notification_severity_t::hint,
             notification_source_t::audio, compose_feedback_delivery_t::notification);
@@ -1833,9 +1834,9 @@ TEST_CASE("Playing Compose navigation uses beats while stopped editing retains i
     f.state.active_snap_denominator = 16;
     f.state.supported_snap_denominators = {4, 16};
     f.application.project.transport.preview_playhead_absolute_row = 240;
-    f.application.services.transport_preview_playing = [] { return true; };
+    test_transport_t transport{f.application, true};
     std::uint64_t sought{};
-    f.application.services.transport_seek = [&](std::uint64_t frame) {
+    transport.seek_frame = [&](std::uint64_t frame) {
         sought = frame;
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);
@@ -1847,7 +1848,7 @@ TEST_CASE("Playing Compose navigation uses beats while stopped editing retains i
     check_action(sought > 0);
     check_action((f.state.cursor == local_position_t{measure_id_t{1}, 0}));
     check_action(f.state.active_snap_denominator == 16);
-    f.application.services.transport_preview_playing = [] { return false; };
+    transport.playing = false;
     f.navigation.cancel();
     (void)f.dispatch_input(action);
     check_action((f.state.cursor == local_position_t{measure_id_t{1}, 60}));
@@ -1862,9 +1863,9 @@ TEST_CASE("Compose navigation during area selection moves the stopped cursor or 
         begin_editor_area_selection_action_t{.x_pixels = 10, .y_pixels = 1,
             .field_width_pixels = 100}).accepted);
     f.application.project.transport.preview_playhead_absolute_row = 240;
-    f.application.services.transport_preview_playing = [=] { return playing; };
+    test_transport_t transport{f.application, playing};
     std::uint64_t sought{};
-    f.application.services.transport_seek = [&](std::uint64_t frame) {
+    transport.seek_frame = [&](std::uint64_t frame) {
         sought = frame;
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);
@@ -1940,8 +1941,8 @@ TEST_CASE("Playback wheel skips one beat in chart direction independently of sna
     f.application.preferences.editor_preferences.invert_scroll_wheel = inverted;
     f.application.preferences.editor_preferences.scroll_directions.fill(downscroll ? 2 : 1);
     f.application.project.transport.preview_playhead_absolute_row = 480;
-    f.application.services.transport_preview_playing = [] { return true; };
-    f.application.services.transport_seek = [](std::uint64_t) {
+    test_transport_t transport{f.application, true};
+    transport.seek_frame = [](std::uint64_t) {
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);
     };
@@ -2015,9 +2016,9 @@ TEST_CASE("Page navigation distance and minimum match while stopped and playing"
         chart.measures[2].definition = {{1, 960}, std::nullopt};
     }
     place_cursor_at(f.state, {measure_id_t{1}, 959});
-    f.application.services.transport_preview_playing = [=] { return playing; };
+    test_transport_t transport{f.application, playing};
     f.application.project.transport.preview_playhead_absolute_row = 959;
-    f.application.services.transport_seek = [](std::uint64_t) {
+    transport.seek_frame = [](std::uint64_t) {
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);
     };
@@ -2377,7 +2378,8 @@ TEST_CASE("Layer assist toggles are chart stamped session changes without docume
     metronome.set_available(true);
     f.application.metronome = &metronome;
     std::vector<layer_id_t> configured;
-    f.application.services.transport_set_layer_assist = [&](chart_id_t chart, std::span<const layer_id_t> layers) {
+    test_transport_t transport{f.application};
+    transport.change_layer_assist = [&](chart_id_t chart, std::span<const layer_id_t> layers) {
         check_action(chart == chart_id_t{1});
         configured.assign(layers.begin(),layers.end());
         return true;
@@ -2405,7 +2407,6 @@ TEST_CASE("Layer assist toggles are chart stamped session changes without docume
     (void)f.dispatch(action);
     check_action(configured.empty());
 }
-
 TEST_CASE("Unavailable and rejected layer assist callbacks leave the current selection untouched",
           "[unit][compose-actions][layer-assist]") {
     action_notification_fixture_t f;
@@ -2416,8 +2417,8 @@ TEST_CASE("Unavailable and rejected layer assist callbacks leave the current sel
     check_action(f.application.project.semantic_layer.layer_assist_layers.empty());
     wormedit::sys::metronome_t metronome;
     metronome.set_available(true);
+    test_transport_t transport{f.application};
     f.application.metronome = &metronome;
-    f.application.services.transport_set_layer_assist=[](chart_id_t,std::span<const layer_id_t>){return false;};
     (void)f.dispatch(action);
     check_action(f.application.project.semantic_layer.layer_assist_layers.empty());
     check_action(f.history.document.revision==1 && f.history.undo.empty());

@@ -1,4 +1,5 @@
 // Compose input batches: note placement, latched range, wheel displacement, paint and layer arming.
+#include "session_window_overloads.h"
 #include "frame_timing_fixtures.h"
 #include "../support/native_bms_fixture.h"
 #include "../support/stale_action_assertions.h"
@@ -202,9 +203,9 @@ void check_wheel_displacement(bool downscroll, double delta,
     state.viewport_scroll_pixels = 1000.0;
     state.active_snap_denominator = 4;
     fixture.application.project.transport.preview_playhead_absolute_row = 960.0;
-    fixture.application.services.transport_preview_playing = [playing] { return playing; };
+    test_transport_t transport{fixture.application, playing};
     std::size_t seeks = 0;
-    fixture.application.services.transport_seek = [&seeks](std::uint64_t) {
+    transport.seek_frame = [&seeks](std::uint64_t) {
         ++seeks;
         return compose_action_outcome_t::from(std::string{"Seeked."}, notification_severity_t::hint,
                                               notification_source_t::input);
@@ -319,10 +320,10 @@ TEST_CASE("Compose latched autoscroll preserves pixel speed during playback",
     state.viewport_scroll_pixels = 1000.0;
     state.pixels_per_standard_measure = zoom;
     fixture.application.project.transport.preview_playhead_absolute_row = 960.0;
-    fixture.application.services.transport_preview_playing = [playing] { return playing; };
+    test_transport_t transport{fixture.application, playing};
     std::size_t seeks = 0;
     std::uint64_t sought_frame{};
-    fixture.application.services.transport_seek = [&seeks, &sought_frame](std::uint64_t frame) {
+    transport.seek_frame = [&seeks, &sought_frame](std::uint64_t frame) {
         ++seeks;
         sought_frame = frame;
         return compose_action_outcome_t::from("Seeked.", notification_severity_t::hint,

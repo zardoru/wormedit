@@ -1,5 +1,5 @@
 #pragma once
-#include "sys/audio/preview_audio_export.h"
+#include "sys/audio/rendered_audio_export.h"
 #include <wormedit/audio/audition_resolver.h>
 #include <wormedit/audio/source_registry.h>
 

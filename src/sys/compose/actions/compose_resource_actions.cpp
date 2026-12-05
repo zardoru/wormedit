@@ -193,8 +193,7 @@ auto copy_compose_resource_action_t::validate(compose_action_context_t& context)
     using namespace wormedit;
     auto& action = context.action;
     auto& history = context.environment.document.history;
-    if (context.environment.resources->jobs.copy.is_busy() ||
-        context.environment.resources->jobs.exporter.is_busy() || context.external_file_job_busy)
+    if (context.external_file_job_busy)
         return compose_action_outcome_t::blocked(
             "Wait for the current resource copy, import, or export to finish.",
             notification_source_t::import_);
@@ -289,8 +288,7 @@ auto export_compose_output_group_action_t::validate(compose_action_context_t& co
         return compose_action_outcome_t::blocked(
             "Save the project before exporting an output group (Ctrl+S).",
             notification_source_t::export_);
-    if (context.environment.resources->jobs.copy.is_busy() ||
-        context.environment.resources->jobs.exporter.is_busy() || context.external_file_job_busy)
+    if (context.external_file_job_busy)
         return compose_action_outcome_t::blocked(
             "Wait for the current resource copy, import, or export to finish.",
             notification_source_t::export_);
@@ -343,7 +341,11 @@ auto export_compose_output_group_action_t::validate(compose_action_context_t& co
 struct confirm_output_export_action_t {
     bool cancel{};
     auto operator==(const confirm_output_export_action_t&) const -> bool = default;
-    auto validate(compose_action_context_t&) -> std::optional<compose_action_outcome_t> {
+    auto validate(compose_action_context_t& context) -> std::optional<compose_action_outcome_t> {
+        if (!cancel && context.external_file_job_busy)
+            return compose_action_outcome_t::blocked(
+                "Wait for the current resource copy, import, or export to finish.",
+                notification_source_t::export_);
         return std::nullopt;
     }
     auto perform(compose_action_context_t& context) const -> compose_action_outcome_t {

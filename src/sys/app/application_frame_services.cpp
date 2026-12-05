@@ -1,7 +1,7 @@
 #include "core/text_util.h"
 #include "common/window_presentation.h"
 #include "sys/app/application_frame_services.h"
-#include "sys/audio/chart_audio_export.h"
+#include "sys/audio/rendered_audio_export.h"
 #include "sys/app/application_edit_inputs.h"
 
 #include "sys/project/project_open.h"
@@ -132,16 +132,14 @@ auto poll_frontend_events(WormWindow& window, frontend_event_batch_t& batch, con
 void poll_application_jobs(runtime::metadata_asset_t& metadata_assets,
                            runtime::resource_copy_t& resource_copy,
                            runtime::output_group_export_t& output_group_export,
-                           runtime::preview_audio_export_t& preview_audio,
-                           runtime::chart_audio_export_t& chart_audio,
+                           runtime::rendered_audio_export_t& rendered_audio,
                            document_history_t& history,
                            workspace_controller_t& workspace,
                            const std::filesystem::path& asset_base) {
     // Metadata runtime consumes and posts each terminal outcome itself.
     static_cast<void>(metadata_assets.poll(history, workspace, asset_base));
     static_cast<void>(resource_copy.poll(history, workspace));
-    static_cast<void>(preview_audio.poll(history, workspace));
-    static_cast<void>(chart_audio.poll(history, workspace));
+    static_cast<void>(rendered_audio.poll(history, workspace));
     static_cast<void>(output_group_export.poll(history));
 }
 

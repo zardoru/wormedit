@@ -1,3 +1,4 @@
+#include "sys/app/project_file_job.h"
 #include "../support/stale_action_assertions.h"
 #include <catch2/generators/catch_generators.hpp>
 #include "sys/metadata/metadata_asset_runtime.h"
@@ -772,4 +773,51 @@ TEST_CASE("output groups opt into active BMS projection only for flattened targe
                                   ? branch_projection_t::preserve_tree : branch_projection_t::active_projection;
         CHECK(output_group_export_plan_t::from(document, group).request.branches == expected);
     }
+}
+
+namespace {
+struct file_job_probe_t {
+    ui::file_job_view_t progress;
+
+    [[nodiscard]] auto is_busy() const -> bool { return progress.active; }
+    [[nodiscard]] auto view() const -> ui::file_job_view_t { return progress; }
+    void cancel() { progress.cancelling = true; }
+};
+
+struct competing_file_jobs_t {
+    file_job_probe_t chart{.progress = {.active = true, .completed = 7, .total = 10,
+                                       .label = "Chart audio"}};
+    file_job_probe_t range{.progress = {.active = true, .completed = 2, .total = 20,
+                                       .label = "Preview audio"}};
+
+    [[nodiscard]] auto active_export() const -> project_file_job_t<competing_file_jobs_t> {
+        using record_t = project_file_job_t<competing_file_jobs_t>;
+        return record_t::from<&competing_file_jobs_t::chart, &competing_file_jobs_t::range>(
+            *this, record_t::slot_t::exporting);
+    }
+};
+} // namespace
+
+TEST_CASE("File job Cancel reaches the export shown in the progress panel", "[sys][file-jobs]") {
+    competing_file_jobs_t jobs;
+    ui::file_jobs_view_t view;
+    const auto active = jobs.active_export();
+    active.refill(view);
+    require_resource_notification(view.exporting.active);
+    check_resource_notification(view.exporting.label == "Chart audio");
+    check_resource_notification(view.exporting.completed == 7);
+
+    active.cancel(jobs, {.cancel_open = true});
+    check_resource_notification(!jobs.chart.progress.cancelling);
+    active.cancel(jobs, {.cancel_export = true});
+    check_resource_notification(jobs.chart.progress.cancelling);
+    check_resource_notification(!jobs.range.progress.cancelling);
+
+    jobs.chart.progress.active = false;
+    const auto next = jobs.active_export();
+    next.refill(view);
+    check_resource_notification(view.exporting.label == "Preview audio");
+    check_resource_notification(view.exporting.completed == 2);
+    next.cancel(jobs, {.cancel_export = true});
+    check_resource_notification(jobs.range.progress.cancelling);
 }

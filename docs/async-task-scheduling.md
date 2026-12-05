@@ -85,13 +85,6 @@ These existing services retain explicit scheduler orchestration and domain polic
 
 - Playing waveform detail (`waveform_analysis_runtime.cpp`) remains busy after
   cancellation until terminal collection, with its existing null-payload failure handling.
-- Published output export (`output_group_export_t`) owns request capture/submission
-  and stays busy after cancellation until terminal polling. It reports files even
-  if the editor document changes after publication. Scheduler cancellation replaces
-  even a successful worker result; the export owner therefore keeps a domain receipt
-  outside that result and reads it only after `graph.outcome` observes terminal state.
-  This also preserves publication evidence when a stop races with directory exchange.
-  Shutdown joins the scheduler before dropping the receipt.
 - Metadata import-copy (`metadata_asset_t`) retains receipts for orphan cleanup
   after the shared copy scheduler joins.
 - Autosave (`native_project_autosave_loop_t`) serializes coordinator progress,
@@ -119,10 +112,29 @@ document stamp and project-session generation before encoding retry or session
 publication. Native/imported identity and recent paths change only after success.
 Parser calls are not preemptible; cancellation during parsing discards the result.
 
+The application projects project file-job progress and routes Cancel from one active
+record. Project save, resource copy, metadata import-copy, rendered audio, slicing
+and output publication use that record for admission. Project replacement may
+supersede an open; an explicit save waits for it. The Setup conversion preview
+keeps its separate cancellation control.
+
+Rendered-audio ranges and whole charts share one single-flight runtime. Their
+workers keep their own rendering and encoder choices. Terminal collection checks
+for cancellation before publishing the verified temporary file against the
+captured project revision and chart selection. The update checker also uses
+single-flight scheduling on the application's resource worker pool. It reads and
+writes the daily automatic-attempt file in its worker, counts failed fetches
+toward that limit, and leaves it untouched on manual checks. The application
+collects the status and posts notifications, and cancels and joins the check before
+shutting down that pool.
+
 Export and conversion preview share cooperative conversion execution controls.
 Their progress counts serialized/reimported artifacts; publication switches to its
 staging artifact counters. Cancellation stays busy until terminal collection, and
 preview discards a successful result collected after Cancel. Export retains its
-publication receipt and reports completed output even after a late stop. Automatic
+publication receipt and reports completed output even after a late stop. The scheduler can replace a successful result on cancellation,
+so output export keeps a domain receipt beside the async result and reads it only
+after terminal collection. Shutdown joins the scheduler before dropping the
+receipt. Automatic
 music mappings are planned before conversion but copied only inside the publisher's
 private staging directory. Individual writers and filesystem calls are not preempted.

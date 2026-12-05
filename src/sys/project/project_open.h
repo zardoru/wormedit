@@ -150,7 +150,6 @@ private:
     auto collect(bool wait) -> std::optional<project_open_job_t::completion_t>;
     project_open_job_t job_;
     std::shared_ptr<job_progress_t> progress_;
-    bool cancelling_{};
     bool encoding_retry_{};
 };
 

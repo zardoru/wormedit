@@ -1,4 +1,5 @@
 #include "sys/audio/chart_audio_export.h"
+#include "sys/audio/preview_audio_export.h"
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 #include "sys/audio/chart_audio_mix.h"
@@ -133,7 +134,7 @@ auto validate_chart_audio_request(const chart_audio_export_request_t& request)
 #endif
 } // namespace
 
-auto make_chart_audio_codecs_view() -> ui::chart_audio_codecs_view_t {
+static auto make_chart_audio_codecs_view() -> ui::chart_audio_codecs_view_t {
     ui::chart_audio_codecs_view_t view;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     for (const auto& entry : export_audio_codecs)
@@ -143,7 +144,7 @@ auto make_chart_audio_codecs_view() -> ui::chart_audio_codecs_view_t {
 }
 
 auto prepare_chart_audio_export(const chart_audio_export_request_t& request, std::stop_token stop)
-    -> chart_audio_export_job_t::work_outcome_t {
+    -> rendered_audio_export_outcome_t {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     const auto destination = validate_chart_audio_request(request);
     if (!destination) return std::unexpected(destination.error());
@@ -171,47 +172,89 @@ auto prepare_chart_audio_export(const chart_audio_export_request_t& request, std
 #endif
 }
 
-runtime::chart_audio_export_t::chart_audio_export_t(task_scheduler_t& scheduler, notification_sink_t notifications)
+
+auto runtime::rendered_audio_export_t::presentation_t::from(const action_t& action)
+    -> const presentation_t& {
+    static constexpr presentation_t range{
+        .noun = "Preview audio",
+        .blocked = "Preview export is busy or its selection is stale.",
+        .started = "Preview audio export started.",
+        .preparing = "Mixing preview audio",
+        .processing = "Encoding preview audio",
+        .verifying = "Verifying preview audio"};
+    static constexpr presentation_t whole_chart{
+        .noun = "Chart audio",
+        .blocked = "Chart audio export is busy or its chart is stale.",
+        .started = "Chart audio export started.",
+        .preparing = "Preparing chart audio",
+        .processing = "Rendering chart audio",
+        .verifying = "Verifying chart audio"};
+    return std::holds_alternative<ui::preview_audio_export_action_t>(action) ? range : whole_chart;
+}
+
+auto runtime::rendered_audio_export_t::presentation_t::label(job_phase_t phase) const -> std::string_view {
+    if (phase == job_phase_t::preparing) return preparing;
+    if (phase == job_phase_t::reading) return processing;
+    return verifying;
+}
+
+runtime::rendered_audio_export_t::rendered_audio_export_t(
+    task_scheduler_t& scheduler, notification_sink_t notifications)
     : notifications_(std::move(notifications)), job_(scheduler, 1,
-        "Chart audio export could not start.", "Chart audio export capacity exceeded.",
-        "Chart audio export returned no result.", async_job_destruction_policy_t::release),
+        "Audio export could not start.", "Audio export capacity exceeded.",
+        "Audio export returned no result.", async_job_destruction_policy_t::release),
       codecs_(make_chart_audio_codecs_view()) {}
 
-auto runtime::chart_audio_export_t::start(const song_document_t& document,
-    const ui::chart_audio_export_action_t& action, const chart_audio_sources_t& sources) -> async_job_start_outcome_t {
-    const document_stamp_t stamp{.project = song_id_t{action.project}, .revision = action.revision};
-    if (is_busy() || !stamp.is_current(document) || !document.read_chart(chart_id_t{action.chart}))
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::conflict, "Chart audio export is busy or its chart is stale."});
+auto runtime::rendered_audio_export_t::prepare(const request_t& request, std::stop_token stop)
+    -> rendered_audio_export_outcome_t {
+    if (const auto* range = std::get_if<preview_audio_export_request_t>(&request))
+        return prepare_preview_audio_export(*range, stop);
+    return prepare_chart_audio_export(std::get<chart_audio_export_request_t>(request), stop);
+}
+
+auto runtime::rendered_audio_export_t::start(const song_document_t& document,
+    const action_t& action, const chart_audio_sources_t& sources) -> async_job_start_outcome_t {
+    const auto& presentation = presentation_t::from(action);
+    const auto identity = std::visit([](const auto& settings) {
+        return audio_export_identity_t{.document = {.project = song_id_t{settings.project},
+                                                     .revision = settings.revision},
+                                       .chart = chart_id_t{settings.chart}};
+    }, action);
+    if (is_busy() || !identity.document.is_current(document) || !document.read_chart(identity.chart))
+        return std::unexpected(error_t<failure_code_t>{failure_code_t::conflict, std::string{presentation.blocked}});
+
     auto progress = std::make_shared<job_progress_t>();
     auto started = job_.request([&] {
-        return chart_audio_export_request_t{.document = document, .settings = action, .sources = sources,
-            .progress = progress};
-    }, {.document = stamp, .chart = chart_id_t{action.chart}}, prepare_chart_audio_export);
-    if (started) { progress_ = std::move(progress); cancelling_ = false; }
+        return std::visit([&]<class Settings>(const Settings& settings) -> request_t {
+            return rendered_audio_request_t<Settings>{.document = document, .settings = settings,
+                .sources = sources, .progress = progress};
+        }, action);
+    }, identity, prepare);
+    if (started) {
+        presentation_ = &presentation;
+        progress_ = std::move(progress);
+        notifications_.post(notification_severity_t::info, notification_source_t::export_, presentation.started);
+    }
     return started;
 }
 
-auto runtime::chart_audio_export_t::poll(const document_history_t& history,
+auto runtime::rendered_audio_export_t::poll(const document_history_t& history,
     const workspace_controller_t& workspace) -> std::optional<std::string> {
+    const auto cancelled = job_.is_cancel_requested();
     auto completed = job_.poll();
     if (!completed) return {};
     progress_.reset();
-    const auto cancelled = std::exchange(cancelling_, false);
-    return publish_audio_export(*completed, cancelled, history, workspace, notifications_, "Chart audio");
+    return publish_audio_export(*completed, cancelled, history, workspace, notifications_, presentation_->noun);
 }
 
-auto runtime::chart_audio_export_t::view() const -> ui::file_job_view_t {
-    const auto* progress = progress_.get();
-    const auto phase = progress ? progress->phase.load() : job_phase_t::preparing;
-    return {.active = job_.is_busy(), .cancelling = cancelling_,
-        .completed = progress ? progress->completed.load() : 0, .total = progress ? progress->total.load() : 0,
-        .label = phase == job_phase_t::preparing ? "Preparing chart audio" :
-            phase == job_phase_t::reading ? "Rendering chart audio" : "Verifying chart audio"};
+auto runtime::rendered_audio_export_t::view() const -> ui::file_job_view_t {
+    if (!progress_) return {};
+    return {.active = job_.is_busy(), .cancelling = job_.is_cancel_requested(),
+        .completed = progress_->completed.load(), .total = progress_->total.load(),
+        .label = presentation_->label(progress_->phase.load())};
 }
 
-void runtime::chart_audio_export_t::cancel() {
-    if (!job_.is_busy()) return;
-    cancelling_ = true;
+void runtime::rendered_audio_export_t::cancel() {
     job_.cancel(async_job_cancel_policy_t::retain_completion);
 }
 } // namespace wormedit::sys

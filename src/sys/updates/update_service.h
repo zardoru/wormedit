@@ -5,7 +5,7 @@
 #include "ui/frontend.h"
 
 #include <functional>
-#include <memory>
+#include <optional>
 
 namespace wormedit::sys {
 
@@ -25,12 +25,12 @@ struct update_service_options_t {
 // answers the shell's requests, and projects its state into the frame view.
 class update_service_t {
   public:
-    explicit update_service_t(update_service_options_t options);
+    explicit update_service_t(task_scheduler_t& scheduler, update_service_options_t options);
 
-    [[nodiscard]] auto is_available() const -> bool { return checker_ != nullptr; }
+    [[nodiscard]] auto is_available() const -> bool { return checker_.has_value(); }
     // Launch-time check when enabled and no first-run question is pending.
     void start_if_enabled(const program_preferences_t&, std::int64_t now_unix_seconds);
-    // Once per frame: copies the checker state so the view can borrow its text.
+    void poll();
     void refresh(const program_preferences_t&);
     void fill_view(ui::updates_view_t&) const;
     // Handles this frame's request. Preference changes go through apply_program_preferences.
@@ -38,8 +38,7 @@ class update_service_t {
 
   private:
     update_service_options_t options_;
-    std::unique_ptr<update_checker_t> checker_;
-    update_status_t status_;
+    std::optional<update_checker_t> checker_;
     std::string first_run_step_;
 };
 

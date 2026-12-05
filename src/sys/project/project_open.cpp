@@ -640,15 +640,15 @@ auto project_open_runtime_t::start(std::filesystem::path path,
     }, identity, work);
     if (started) {
         progress_ = std::move(progress);
-        cancelling_ = false;
         encoding_retry_ = encoding.has_value() || lane_profile_id.has_value();
     }
     return started;
 }
 
 auto project_open_runtime_t::collect(bool wait) -> std::optional<project_open_job_t::completion_t> {
+    const auto cancelled = job_.is_cancel_requested();
     auto completion = wait ? job_.wait() : job_.poll();
-    if (completion && *completion && cancelling_) {
+    if (completion && *completion && cancelled) {
         auto& value = **completion;
         return project_open_job_t::completion_t{std::unexpected(
             async_job_completion_error_t<project_open_identity_t>{
@@ -658,12 +658,10 @@ auto project_open_runtime_t::collect(bool wait) -> std::optional<project_open_jo
     return completion;
 }
 void project_open_runtime_t::cancel() {
-    if (!is_busy()) return;
-    cancelling_ = true;
     job_.cancel(async_job_cancel_policy_t::retain_completion);
 }
 auto project_open_runtime_t::view() const -> ui::file_job_view_t {
-    return {.active = is_busy(), .cancelling = cancelling_,
+    return {.active = is_busy(), .cancelling = job_.is_cancel_requested(),
             .completed = progress_ ? progress_->completed.load() : 0,
             .total = progress_ ? progress_->total.load() : 0,
             .label = progress_ && progress_->phase.load() == job_phase_t::reading

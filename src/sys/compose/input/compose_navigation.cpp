@@ -20,18 +20,16 @@ auto navigation_frame(const chart_document_t& chart,
         frame = bookmark_preview_frame(*timing.value, *measures, target.position, std::nullopt);
     }
     if (!frame) return std::nullopt;
-    if (application.services.transport_preview_frame_from_source)
-        frame = application.services.transport_preview_frame_from_source(*frame);
-    const auto end = application.services.transport_preview_end_frame
-        ? application.services.transport_preview_end_frame() : std::nullopt;
+    frame = application.transport().preview_frame_from_source(*frame);
+    const auto end = application.transport().preview_end_frame();
     return end ? std::optional{std::min(*frame, *end)} : frame;
 }
 }
 
 auto compose_navigation_transport_policy(const application_command_state_t& application,
     bool minimap, bool primary) -> compose_navigation_transport_t {
-    if (is_preview_playing(application)) return compose_navigation_transport_t::seek;
-    const bool paused = application.services.transport_preview_paused && application.services.transport_preview_paused();
+    if (application.transport().is_preview_playing()) return compose_navigation_transport_t::seek;
+    const bool paused = application.transport().is_preview_paused();
     if (!minimap || !paused) return compose_navigation_transport_t::keep;
     return primary != application.preferences.minimap_click_moves_paused_playhead
         ? compose_navigation_transport_t::seek : compose_navigation_transport_t::stop;
@@ -43,26 +41,26 @@ auto apply_compose_navigation_transport(application_command_state_t& application
                                         std::optional<std::int64_t> audio_milliseconds)
     -> compose_action_outcome_t {
     if (policy != compose_navigation_transport_t::seek) {
-        if (policy == compose_navigation_transport_t::stop && application.services.transport_stop)
-            application.services.transport_stop();
+        if (policy == compose_navigation_transport_t::stop)
+            application.transport().stop();
         return compose_action_outcome_t::from({}, notification_severity_t::hint,
                                               notification_source_t::input);
     }
     if (audio_milliseconds) {
-        if (!application.services.transport_seek_audio_milliseconds)
+        if (!application.has_transport())
             return compose_action_outcome_t::blocked("Audio-time bookmark seek is unavailable.",
                                                      notification_source_t::input);
         application.invalidate_playing_seek_records();
-        auto outcome = application.services.transport_seek_audio_milliseconds(*audio_milliseconds);
+        auto outcome = application.transport().seek_audio_milliseconds(*audio_milliseconds);
         // Navigation has always accepted an available seek service, including opaque failures.
         outcome.accepted = true;
         return outcome;
     }
-    if (!frame || !application.services.transport_seek)
+    if (!frame || !application.has_transport())
         return compose_action_outcome_t::blocked("Chart preview seek is unavailable.",
                                                  notification_source_t::input);
     application.invalidate_playing_seek_records();
-    auto outcome = application.services.transport_seek(*frame);
+    auto outcome = application.transport().seek(*frame);
     outcome.accepted = true;
     return outcome;
 }
@@ -142,7 +140,7 @@ auto navigate_compose_position(document_history_t& history, editor_interaction_s
         return compose_action_outcome_t::from("The selected difficulty is no longer available.",
                                               notification_severity_t::warning,
                                               notification_source_t::input, false, false);
-    const auto playing = is_preview_playing(application);
+    const auto playing = application.transport().is_preview_playing();
     const auto policy = compose_navigation_transport_policy(application, target.minimap, target.primary);
     auto candidate = state;
     if (!playing || target.minimap) {
@@ -194,7 +192,7 @@ auto navigate_compose_measure(document_history_t& history, editor_interaction_st
         target.position = {chart->measures[static_cast<std::size_t>(number - 1)].id, 0};
     }
     auto outcome = navigate_compose_position(history, state, application, target, history.document.revision);
-    if (outcome.accepted && !is_preview_playing(application))
+    if (outcome.accepted && !application.transport().is_preview_playing())
         outcome.message = "Compose cursor moved to the requested measure.";
     return outcome;
 }

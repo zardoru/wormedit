@@ -1,3 +1,4 @@
+#include "session_window_overloads.h"
 #include "sys/compose/input/compose_playhead_skip.h"
 #include "sys/audio/preview_cursor_frame.h"
 
@@ -84,7 +85,8 @@ TEST_CASE("repeated playing skips within 300 ms continue from the last target",
     auto now = std::chrono::steady_clock::time_point{} + std::chrono::seconds{5};
     application.bookmarks.fixed_clock = &now;
     std::vector<std::uint64_t> seeks;
-    application.services.transport_seek = [&](std::uint64_t frame) {
+    test_transport_t transport{application};
+    transport.seek_frame = [&](std::uint64_t frame) {
         seeks.push_back(frame);
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);

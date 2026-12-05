@@ -15,10 +15,6 @@
 namespace wormedit::sys {
 namespace {
 
-auto is_playing(const application_command_state_t& application) -> bool {
-    return application.services.transport_preview_playing && application.services.transport_preview_playing();
-}
-
 // The row a bookmark sits on under either anchor.
 auto beat_position_of(const chart_indices_t& indices, const bookmark_t& bookmark) -> std::optional<local_position_t> {
     if (bookmark.anchor == marker_anchor_t::beat) return bookmark.position;
@@ -113,7 +109,7 @@ auto bookmark_navigation_t::navigate_bookmark(document_history_t& history,
         return compose_action_outcome_t::blocked(
             "Bookmark navigation requires the active Compose chart.", notification_source_t::input);
     const auto& indices = *history.indices(state.chart);
-    const bool playing = is_playing(application);
+    const bool playing = application.transport().is_preview_playing();
     if (!playing) application.bookmarks.clear_seek_record();
     const auto origin = playing ? playing_bookmark_origin(indices, state.chart, application, direction)
                                 : std::optional<local_position_t>{state.cursor};
@@ -179,7 +175,7 @@ auto bookmark_navigation_t::navigate_to_bookmark(document_history_t& history,
         target.position = *bookmark->position;
     } else if (bookmark->anchor == marker_anchor_t::audio_time && bookmark->audio_milliseconds) {
         target.audio_milliseconds = bookmark->audio_milliseconds;
-        if (!is_playing(application)) {
+        if (!application.transport().is_preview_playing()) {
             const auto position = beat_position_of(*history.indices(chart_id), *bookmark);
             if (!position)
                 return compose_action_outcome_t::blocked(
@@ -191,7 +187,7 @@ auto bookmark_navigation_t::navigate_to_bookmark(document_history_t& history,
         return compose_action_outcome_t::blocked("Bookmark has no navigable position.",
                                                  notification_source_t::input);
     auto outcome = navigate_compose_position(history, state, application, target, expected_revision);
-    if (outcome.accepted && !is_playing(application))
+    if (outcome.accepted && !application.transport().is_preview_playing())
         outcome.message = "Moved to the selected bookmark.";
     return outcome;
 }
@@ -205,7 +201,7 @@ auto bookmark_navigation_t::add_bookmark_here(document_history_t& history,
         return compose_action_outcome_t::blocked("Choose a chart before editing bookmarks.",
                                                  notification_source_t::edit);
     auto position = state.cursor;
-    if (is_playing(application)) {
+    if (application.transport().is_preview_playing()) {
         const auto& indices = *history.indices(state.chart);
         if (!application.project.transport.preview_playhead_absolute_row ||
             !indices.measures)
@@ -244,7 +240,7 @@ auto bookmark_navigation_t::add_bookmark_here(document_history_t& history,
         return outcome;
     }
     auto outcome = compose_action_outcome_t::from(
-        is_playing(application) ? "Bookmark added at the playhead."
+        application.transport().is_preview_playing() ? "Bookmark added at the playhead."
                                 : "Bookmark added at the Compose cursor.",
         notification_severity_t::success, notification_source_t::edit, true, true);
     outcome.rebind_failure =

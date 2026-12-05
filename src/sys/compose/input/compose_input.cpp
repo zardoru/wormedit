@@ -2190,7 +2190,7 @@ auto dispatch_compose_input_with_travel(const wormedit::ui::compose_input_action
     const auto previous_scroll = context.state.viewport_scroll_pixels;
     const auto measure_step = input.kind == WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP;
     auto dispatched = dispatch_compose_input_event(input, context, result, accepted);
-    if (is_preview_playing(context.environment.commands))
+    if (context.environment.commands.transport().is_preview_playing())
         travel.cancel();
     else if (measure_step && context.state.viewport_scroll_pixels != previous_scroll)
         travel.begin(context.state, context.environment.document.history.document.revision,
@@ -2315,7 +2315,7 @@ void apply_compose_viewport_scroll(const wormedit::viewport_scroll_action_t& scr
         *context.input_chart, context.environment.commands.preferences.editor_preferences);
     // Convert displacement to chart direction before routing it to the viewport or playhead.
     const auto chart_delta = compose_wheel_scroll_delta(scroll.delta_y_pixels, downscroll);
-    if (is_preview_playing(context.environment.commands)) {
+    if (context.environment.commands.transport().is_preview_playing()) {
         // Pixel motion (autoscroll, touchpad, inertia) moves the playhead continuously; wheel
         // notches step by beat below.
         if (scroll.continuous || context.environment.controls.viewport.is_autoscroll_active()) {
@@ -2577,7 +2577,7 @@ auto dispatch_compose_input_action_impl(wormedit::ui::compose_input_window_t& ui
     status = dispatch_compose_viewport_batch(input_context, viewport_delta_seconds,
                                              std::move(status));
     scene_cache.navigation_travel.advance(state, history.document.revision,
-        is_preview_playing(application_state), viewport_delta_seconds);
+        application_state.transport().is_preview_playing(), viewport_delta_seconds);
     reset_compose_autoscroll_if_idle(input_context);
     if (!status.empty()) {
         return status;
@@ -2624,14 +2624,14 @@ auto dispatch_bgm_mix_toggle(const wormedit::ui::compose_input_action_t& input,
     if (std::ranges::find(chart->bgm_source_lanes, wormedit::object_id_t{input.lane_id.value},
         &wormedit::bgm_source_lane_t::id) == chart->bgm_source_lanes.end())
         return "The BGM lane is no longer available.";
-    if (!application.services.transport_set_bgm_mix) return "BGM preview mixing is unavailable.";
+    if (!application.has_transport()) return "BGM preview mixing is unavailable.";
     const auto found = application.project.bgm.bgm_lane_mix.find(chart->id.value);
     auto next = found == application.project.bgm.bgm_lane_mix.end() ? bgm_lane_mix_state_t{} : found->second;
     auto& set = input.kind == WORM_UI_COMPOSE_INPUT_BGM_MUTE ? next.muted : next.solo;
     const auto enabled = !set.erase(input.lane_id.value);
     if (enabled) set.insert(input.lane_id.value);
     const auto muted = compose_bgm_muted_lanes(*chart, next);
-    if (!application.services.transport_set_bgm_mix(chart->id, muted))
+    if (!application.transport().set_bgm_mix(chart->id, muted))
         return "BGM preview mix could not be updated; lane controls were unchanged.";
     application.project.bgm.bgm_lane_mix.insert_or_assign(chart->id.value, std::move(next));
     accepted = true;

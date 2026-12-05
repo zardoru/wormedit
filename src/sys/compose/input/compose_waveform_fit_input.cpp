@@ -433,9 +433,7 @@ auto click_compose_waveform(const wormedit::ui::compose_input_action_t& input, c
         return compose_input_family_result_t::from(
             "Waveform overview seek is unavailable during an active gesture.");
     const auto end =
-        context.environment.commands.services.transport_preview_end_frame
-            ? context.environment.commands.services.transport_preview_end_frame()
-            : std::nullopt;
+        context.environment.commands.transport().preview_end_frame();
     const auto target = compose_minimap_target(
         waveform_source_fraction(cache, input.audio_fraction), cache.waveform.waveform_overview_total_frames,
         cache.waveform.waveform_overview_sample_rate, audio::output_sample_rate, *cache.timing.marker_timing_index,

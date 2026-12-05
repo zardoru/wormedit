@@ -1,3 +1,4 @@
+#include "session_window_overloads.h"
 #include "../support/native_bms_fixture.h"
 #include "../support/workspace_result_assertions.h"
 #include "../sys/application_dispatch_fixture.h"
@@ -288,9 +289,9 @@ auto dispatch_stale(compose_notification_fixture_t& fixture, std::uint64_t revis
 }
 
 void check_legacy_seek(compose_notification_fixture_t& fixture) {
-    fixture.application.services.transport_preview_playing = [] { return true; };
+    test_transport_t transport{fixture.application, true};
     fixture.application.project.transport.preview_playhead_absolute_row = 120.0;
-    fixture.application.services.transport_seek = [](std::uint64_t) {
+    transport.seek_frame = [](std::uint64_t) {
         return compose_action_outcome_t::from(std::string{"Legacy seek performed."},
                                               notification_severity_t::hint,
                                               notification_source_t::input);
@@ -308,7 +309,8 @@ void check_legacy_seek(compose_notification_fixture_t& fixture) {
 }
 
 void check_producer_seek(compose_notification_fixture_t& fixture) {
-    fixture.application.services.transport_seek = [&](std::uint64_t) {
+    test_transport_t transport{fixture.application, true};
+    transport.seek_frame = [&](std::uint64_t) {
         return compose_action_outcome_t::from(
             std::string{"Audio seek was clamped."}, notification_severity_t::warning,
             notification_source_t::audio, compose_feedback_delivery_t::notification);
@@ -410,9 +412,9 @@ TEST_CASE("Playhead navigation preserves legacy and producer-owned seek feedback
 
 TEST_CASE("Viewport wheel seek feedback keeps explicit callback ownership", "[unit][sys][compose-notification]") {
     compose_notification_fixture_t fixture;
-    fixture.application.services.transport_preview_playing = [] { return true; };
+    test_transport_t transport{fixture.application, true};
     fixture.application.project.transport.preview_playhead_absolute_row = 120.0;
-    fixture.application.services.transport_seek = [](std::uint64_t) {
+    transport.seek_frame = [](std::uint64_t) {
         return compose_action_outcome_t::from(std::string{"Legacy wheel seek."},
                                               notification_severity_t::hint,
                                               notification_source_t::input);
@@ -433,7 +435,7 @@ TEST_CASE("Viewport wheel seek feedback keeps explicit callback ownership", "[un
     REQUIRE(fixture.center.current_line() != nullptr);
     expect_entry(*fixture.center.current_line(), notification_severity_t::hint, notification_source_t::input,
         "Legacy wheel seek.");
-    fixture.application.services.transport_seek = [&](std::uint64_t) {
+    transport.seek_frame = [&](std::uint64_t) {
         return compose_action_outcome_t::from(
             std::string{"Producer wheel seek clamped."}, notification_severity_t::warning,
             notification_source_t::audio, compose_feedback_delivery_t::notification);

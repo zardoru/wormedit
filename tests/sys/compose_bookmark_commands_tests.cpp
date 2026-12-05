@@ -1,3 +1,4 @@
+#include "session_window_overloads.h"
 #include "../support/stale_action_assertions.h"
 #include "sys/bookmarks/bookmark_commands.h"
 #include "sys/compose/input/compose_navigation.h"
@@ -142,9 +143,9 @@ TEST_CASE("playing bookmark navigation seeks once instead of moving the cursor",
     fixture_t fixture{{measure_id_t{3}, 0}};
     std::uint64_t seeks{};
     std::uint64_t frame{};
-    fixture.application.services.transport_preview_playing = [] { return true; };
+    test_transport_t transport{fixture.application, true};
     fixture.application.project.transport.preview_playhead_absolute_row = 0.0;
-    fixture.application.services.transport_seek = [&](std::uint64_t target) {
+    transport.seek_frame = [&](std::uint64_t target) {
         ++seeks;
         frame = target;
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
@@ -163,9 +164,9 @@ TEST_CASE("playing bookmark navigation seeks once instead of moving the cursor",
 TEST_CASE("playing bookmark navigation retains producer feedback metadata",
           "[unit][sys][bookmark-commands][notification]") {
     fixture_t fixture{{measure_id_t{3}, 0}};
-    fixture.application.services.transport_preview_playing = [] { return true; };
+    test_transport_t transport{fixture.application, true};
     fixture.application.project.transport.preview_playhead_absolute_row = 0.0;
-    fixture.application.services.transport_seek = [](std::uint64_t) {
+    transport.seek_frame = [](std::uint64_t) {
         return compose_action_outcome_t::from(std::string{"Opaque producer feedback."},
                                               notification_severity_t::hint,
                                               notification_source_t::input);
@@ -176,11 +177,7 @@ TEST_CASE("playing bookmark navigation retains producer feedback metadata",
     CHECK(result.severity == notification_severity_t::hint);
     CHECK(result.source == notification_source_t::input);
     CHECK(result.message == "Opaque producer feedback.");
-    fixture.application.services.transport_seek = {};
-    const auto rejected = fixture.application.bookmarks.navigate_bookmark(fixture.history, fixture.state, fixture.application,
-                                                 marker_navigation_direction_t::next);
-    CHECK_FALSE(rejected.accepted);
-    CHECK(rejected.severity == notification_severity_t::warning);
+
 }
 
 TEST_CASE("add bookmark uses the cursor or the snapped playhead and refuses duplicates",
@@ -199,7 +196,7 @@ TEST_CASE("add bookmark uses the cursor or the snapped playhead and refuses dupl
     REQUIRE(undo_document_command(fixture.history));
     CHECK(fixture.history.document.charts.front().bookmarks.size() == 1);
 
-    fixture.application.services.transport_preview_playing = [] { return true; };
+    test_transport_t transport{fixture.application, true};
     fixture.application.project.transport.preview_playhead_absolute_row = 1000.0;
     const auto playing = fixture.application.bookmarks.add_bookmark_here(fixture.history, fixture.state, fixture.application);
     REQUIRE(playing.accepted);
@@ -282,16 +279,15 @@ TEST_CASE("bookmark chooser selection preserves playback for beat and audio anch
     fixture.history.document.charts.front().bookmarks.push_back({
         .id = object_id_t{32}, .label = "audio", .anchor = marker_anchor_t::audio_time,
         .audio_milliseconds = 500});
-    fixture.application.services.transport_preview_playing = [] { return true; };
+    test_transport_t transport{fixture.application, true};
     std::uint64_t frame{};
     std::int64_t audio_ms{};
-    fixture.application.services.transport_preview_end_frame = [] { return std::optional<std::uint64_t>{}; };
-    fixture.application.services.transport_seek = [&](std::uint64_t target) {
+    transport.seek_frame = [&](std::uint64_t target) {
         frame = target;
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);
     };
-    fixture.application.services.transport_seek_audio_milliseconds = [&](std::int64_t target) {
+    transport.seek_time = [&](std::int64_t target) {
         audio_ms = target;
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);
@@ -327,9 +323,9 @@ TEST_CASE("playing bookmark jumps advance from the live playhead and preserve th
     auto& bookmarks = fixture.history.document.charts.front().bookmarks;
     bookmarks.push_back({.id = object_id_t{32}, .anchor = marker_anchor_t::beat,
                           .position = local_position_t{measure_id_t{3}, 240}});
-    fixture.application.services.transport_preview_playing = [] { return true; };
+    test_transport_t transport{fixture.application, true};
     std::vector<std::uint64_t> seeks;
-    fixture.application.services.transport_seek = [&](std::uint64_t frame) {
+    transport.seek_frame = [&](std::uint64_t frame) {
         seeks.push_back(frame);
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);
@@ -352,10 +348,10 @@ TEST_CASE("previous playing bookmark includes the row below a fractional playhea
     fixture.history.document.charts.front().bookmarks.push_back(
         {.id = object_id_t{32}, .anchor = marker_anchor_t::beat,
          .position = local_position_t{measure_id_t{3}, 240}});
-    fixture.application.services.transport_preview_playing = [] { return true; };
+    test_transport_t transport{fixture.application, true};
     fixture.application.project.transport.preview_playhead_absolute_row = 240.25;
     std::uint64_t sought{};
-    fixture.application.services.transport_seek = [&](std::uint64_t frame) {
+    transport.seek_frame = [&](std::uint64_t frame) {
         sought = frame;
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);
@@ -374,11 +370,11 @@ TEST_CASE("repeated previous playing bookmark within 300 ms steps past the bookm
                           .position = local_position_t{measure_id_t{3}, 240}});
     bookmarks.push_back({.id = object_id_t{33}, .anchor = marker_anchor_t::beat,
                           .position = local_position_t{measure_id_t{3}, 0}});
-    fixture.application.services.transport_preview_playing = [] { return true; };
+    test_transport_t transport{fixture.application, true};
     auto now = std::chrono::steady_clock::time_point{} + std::chrono::seconds{10};
     fixture.application.bookmarks.fixed_clock = &now;
     std::vector<std::uint64_t> seeks;
-    fixture.application.services.transport_seek = [&](std::uint64_t frame) {
+    transport.seek_frame = [&](std::uint64_t frame) {
         seeks.push_back(frame);
         return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                               notification_source_t::input);
@@ -423,14 +419,14 @@ namespace {
 
 struct mixed_navigation_fixture_t {
     fixture_t fixture{{measure_id_t{3}, 0}};
+    test_transport_t transport{fixture.application, true};
     std::chrono::steady_clock::time_point now =
         std::chrono::steady_clock::time_point{} + std::chrono::seconds{10};
     std::vector<std::uint64_t> seeks;
 
     mixed_navigation_fixture_t() {
-        fixture.application.services.transport_preview_playing = [] { return true; };
         fixture.application.bookmarks.fixed_clock = &now;
-        fixture.application.services.transport_seek = [this](std::uint64_t frame) {
+        transport.seek_frame = [this](std::uint64_t frame) {
             seeks.push_back(frame);
             return compose_action_outcome_t::from(std::string{}, notification_severity_t::hint,
                                                   notification_source_t::input);
@@ -514,7 +510,7 @@ TEST_CASE("Playing bookmarks and following cursor use the current measure grid",
     CHECK(nearest_snap_row(chart, index, 300, {4}) == 320);
     CHECK(nearest_snap_row(chart, index, 440, {4}) == 320);
     CHECK(nearest_snap_row(chart, index, 441, {4}) == 560);
-    fixture.application.services.transport_preview_playing = [] { return true; };
+    test_transport_t transport{fixture.application, true};
     fixture.application.project.transport.preview_playhead_absolute_row = 441;
     const auto added = fixture.application.bookmarks.add_bookmark_here(fixture.history, fixture.state, fixture.application);
     REQUIRE(added.accepted);

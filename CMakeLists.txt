@@ -1023,6 +1023,7 @@ if(WORMEDIT_BUILD_APP)
 
     if(WORMEDIT_ENABLE_AUDIO_DECODER)
         target_sources(wormedit PRIVATE
+            src/sys/app/application_transport.cpp
             src/sys/audio/chart_preview_state.cpp
             src/sys/audio/export_cut_preview.cpp
             src/sys/audio/audio_transport_frame.cpp

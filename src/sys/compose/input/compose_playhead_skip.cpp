@@ -139,10 +139,6 @@ auto skip_target_row(const measure_index_t& measures, double playhead_row,
 
 } // namespace
 
-auto is_preview_playing(const application_command_state_t& application) -> bool {
-    return application.services.transport_preview_playing && application.services.transport_preview_playing();
-}
-
 auto playhead_skip_target_row(const measure_index_t& measures, double playhead_row,
                               playhead_skip_unit_t unit, double amount,
                               std::uint64_t divisions_per_measure, std::uint64_t snap_denominator,

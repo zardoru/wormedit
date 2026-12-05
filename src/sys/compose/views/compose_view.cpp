@@ -879,7 +879,7 @@ bool populate_semantic_layer_palette(
         application_state.project.semantic_layer.semantic_layer_range_ids.clear();
     }
     view.semantic_layer_assist_available = application_state.metronome_settings().available &&
-                                           static_cast<bool>(application_state.services.transport_set_layer_assist);
+                                           application_state.has_transport();
     view.semantic_layer_target_none = application_state.project.semantic_layer.semantic_layer_target_none;
     view.semantic_layer_unassigned_note_count = cache.frame.semantic_layer_membership_counts[0];
     view.semantic_layer_unassigned_bgm_count =
@@ -1062,9 +1062,7 @@ const wormedit::measure_index_t* prepare_compose_chart_view(
     view.beat_marker_navigation_available = has_beat_marker_navigation(chart);
     view.audio_marker_navigation_available = has_audio_marker_navigation(chart);
     view.audio_marker_transport_available =
-        static_cast<bool>(application_state.services.transport_audio_milliseconds) &&
-        static_cast<bool>(application_state.services.transport_seek_audio_milliseconds) &&
-        application_state.services.transport_audio_milliseconds().has_value();
+        application_state.transport().audio_milliseconds().has_value();
     if (application_state.project.semantic_layer.semantic_layer_filter_chart != chart.id) {
         application_state.project.semantic_layer.semantic_layer_filter_chart = chart.id;
         application_state.project.semantic_layer.required_semantic_layer_filters.clear();
@@ -2341,7 +2339,7 @@ void populate_compose_bgm_mix(const compose_projection_context_t<wormedit::edito
     muted.clear();
     if (mix) build_compose_bgm_muted_lanes(input.scope.chart_scope.chart, *mix, muted);
     input.frame.view().bgm_mix_available =
-        static_cast<bool>(input.frame.application_state.services.transport_set_bgm_mix);
+        input.frame.application_state.has_transport();
     for (auto& lane : input.frame.flattened.view.compose.bgm_lanes) {
         lane.muted = mix && mix->muted.contains(lane.source_lane_id.value);
         lane.solo = mix && mix->solo.contains(lane.source_lane_id.value);
@@ -2445,10 +2443,9 @@ void populate_bgm_only_compose_projection(
 
 void build_loop_selection_controls_view(wormedit::ui::compose_view_t& view,
                                      const application_command_state_t& application) {
-    view.transport_loop_selection_enabled = application.services.transport_loop_selection_active &&
-                                            application.services.transport_loop_selection_active();
+    view.transport_loop_selection_enabled = application.transport().has_loop_selection();
     view.transport_loop_selection_available =
-        static_cast<bool>(application.services.transport_set_loop_selection) &&
+        application.has_transport() &&
         (view.transport_loop_selection_enabled ||
          (view.scene_available && view.area_range_available && !view.area_range_virtual &&
           view.area_range_begin_row < view.area_range_end_row));
@@ -2493,8 +2490,7 @@ void populate_compose_view(frontend_workspace_view_t& flattened,
         return;
     }
     auto& view = flattened.view.compose;
-    view.inline_playback_active = application_state.services.transport_inline_active &&
-        application_state.services.transport_inline_active();
+    view.inline_playback_active = application_state.transport().is_inline_active();
     view.editor_gesture_active = retained_state && (*retained_state).is_pending();
     view.editor_gesture_current = view.editor_gesture_active &&
         !(*retained_state).is_stale(history.document.revision);

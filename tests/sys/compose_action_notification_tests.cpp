@@ -1680,7 +1680,6 @@ TEST_CASE("BMSON lane_mode dispatcher shares channel and sound targets with atom
 }
 
 
-
 TEST_CASE("Quantize Space is the editing grid's space too",
           "[unit][sys][compose-action][quantize-snap][authored-snap]") {
     action_notification_fixture_t fixture;

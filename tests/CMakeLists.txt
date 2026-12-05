@@ -1197,6 +1197,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             sys/compose_beat_fit_tests.cpp
             sys/compose_onset_snap_tests.cpp
             sys/application_commands_tests.cpp
+            sys/application_project_reset_tests.cpp
             sys/manual_sound_group_command_tests.cpp
             sys/sound_properties_actions_tests.cpp
             sys/audio_waveform_projection_tests.cpp

@@ -369,14 +369,14 @@ auto waveform_analysis_t::selected_channel_asset(
     else if (workspace.active_tab == workspace_tab_t::compose && workspace.selected_chart &&
         compose_interaction_state &&
         compose_interaction_state->chart == *workspace.selected_chart &&
-        compose_interaction_state->selected_objects.size() == 1 &&
-        compose_interaction_state->selected_objects.front().kind ==
+        compose_interaction_state->selected_object_ids().size() == 1 &&
+        compose_interaction_state->selected_object_ids().front().kind ==
             editor_selection_object_kind_t::bgm_event) {
         const auto chart = document.read_chart(*workspace.selected_chart);
         if (chart != nullptr) {
             const auto selection = selected_bmson_waveform_source(
                 compose_scene_cache, *chart, document.revision,
-                compose_interaction_state->selected_objects.front().id);
+                compose_interaction_state->selected_object_ids().front().id);
             if (selection && stem_lane_for_channel(*chart, selection->channel))
                 selected_channel_waveform_asset = selection->asset;
         }

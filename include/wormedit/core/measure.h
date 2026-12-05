@@ -47,10 +47,24 @@ struct measure_definition_t {
     auto operator==(const measure_definition_t&) const -> bool = default;
 };
 
+// A measure fraction placed on a row grid. offset_rows is the exact position
+// minus the chosen row, in rows; it is zero only when the grid is exact.
+struct measure_row_fit_t {
+    std::uint64_t row{};
+    double offset_rows{};
+    bool is_exact{true};
+    auto operator==(const measure_row_fit_t&) const -> bool = default;
+};
+
 struct measure_capacity_t {
     [[nodiscard]] static auto from(std::uint64_t divisions_per_standard_measure,
                                    const measure_definition_t& measure)
         -> result_t<measure_capacity_t, measure_error_t>;
+    // Nearest row for a fraction in [0, 1]; a fraction of 1 is accepted only
+    // when allows_end. Rounding never lands on the end row, so an inexact
+    // fraction stays inside its measure.
+    [[nodiscard]] auto nearest_row(rational_t fraction, bool allows_end) const
+        -> std::optional<measure_row_fit_t>;
     std::uint64_t row_capacity{};
     auto operator==(const measure_capacity_t&) const -> bool = default;
 };

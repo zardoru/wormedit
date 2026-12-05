@@ -34,7 +34,7 @@ auto move_note(document_history_t& history, chart_id_t chart, const note_t& note
     editor_interaction_state_t state{.chart = chart, .active_lane = note.lane,
         .cursor = note.position, .supported_snap_denominators = snaps,
         .active_snap_denominator = 16, .viewport_height_pixels = 900};
-    state.selected_notes = {note.id};
+    state.set_selected_notes({note.id});
     auto destination = note.position;
     const auto* view = history.read_chart(chart);
     const auto step = snap_step(*view, {.denominator = 16}, view->divisions_per_standard_measure);

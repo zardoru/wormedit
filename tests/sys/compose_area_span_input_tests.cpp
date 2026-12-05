@@ -66,7 +66,7 @@ TEST_CASE("Compose inner timing stamps reject stale selection and move requests"
         std::pair{WORM_UI_COMPOSE_INPUT_BOOKMARK_MOVE, std::string_view{"Bookmark move"}});
     compose_test_fixture_t fixture{kiai_test_song()};
     fixture.project();
-    fixture.interaction->selected_objects = {{editor_selection_object_kind_t::bga_event, object_id_t{9001}}};
+    fixture.interaction->set_selected_objects({{editor_selection_object_kind_t::bga_event, object_id_t{9001}}});
     auto action = kiai_input(fixture, request.first, 9001);
     ++action.input.compose_inputs[0].timing_document_revision;
     test::check_stale_action_message(dispatch_paste_action(fixture, action), request.second);

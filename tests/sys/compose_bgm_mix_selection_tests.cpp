@@ -195,25 +195,24 @@ TEST_CASE("Registered selection scopes preserve mixed objects and expose Select 
     f.project();
     const auto revision = f.history.document.revision;
     expect_compose_test(invoke_compose_registered_command(f, "selection.select_all_objects").value.is_invoked());
-    const auto all = f.interaction->selected_objects;
-    const auto notes = f.interaction->selected_notes.size();
+    const auto all = f.interaction->selected_object_ids();
+    const auto notes = f.interaction->selected_note_ids().size();
     for (const auto kind : {editor_selection_object_kind_t::note, editor_selection_object_kind_t::bga_event,
                            editor_selection_object_kind_t::bgm_event, editor_selection_object_kind_t::bookmark,
                            editor_selection_object_kind_t::section, editor_selection_object_kind_t::bpm_event})
         expect_compose_test(std::ranges::any_of(all, [=](auto object) { return object.kind == kind; }));
     expect_compose_test(invoke_compose_registered_command(f, "selection.invert").value.is_invoked());
-    expect_compose_test(f.interaction->selected_notes.empty());
-    expect_compose_test(f.interaction->selected_objects.size() == all.size() - notes);
+    expect_compose_test(f.interaction->selected_note_ids().empty());
+    expect_compose_test(f.interaction->selected_object_ids().size() == all.size() - notes);
     expect_compose_test(invoke_compose_registered_command(f, "selection.select_all").value.is_invoked());
-    expect_compose_test(std::ranges::is_permutation(f.interaction->selected_objects, all));
+    expect_compose_test(std::ranges::is_permutation(f.interaction->selected_object_ids(), all));
     expect_compose_test(f.history.document.revision == revision && f.history.undo.empty());
     // From the cursor onward: the BGM event at row 240 lies before it.
-    f.interaction->selected_objects.clear();
-    f.interaction->selected_notes.clear();
+    f.interaction->clear_object_selection();
     place_cursor_at(*f.interaction, {measure_id_t{1}, 241});
     for (const auto* command : {"selection.select_all_after_cursor", "selection.select_all_objects_after_cursor"}) {
         expect_compose_test(invoke_compose_registered_command(f, command).value.is_invoked());
-        expect_compose_test(std::ranges::none_of(f.interaction->selected_objects, [](auto object) {
+        expect_compose_test(std::ranges::none_of(f.interaction->selected_object_ids(), [](auto object) {
             return object.kind == editor_selection_object_kind_t::bgm_event && object.id == object_id_t{9003};
         }));
     }
@@ -243,7 +242,7 @@ TEST_CASE("Solo toggle and target actions affect the next selection in the same 
             f.interaction->viewport_height_pixels, false);
         expect_compose_test(!status.empty());
         expect_compose_test(invoke_compose_registered_command(f, "selection.select_all").value.is_invoked());
-        expect_compose_test(f.interaction->selected_notes.size() == expected[index]);
+        expect_compose_test(f.interaction->selected_note_ids().size() == expected[index]);
         expect_compose_test(f.interaction->solo_semantic_layer == (index == 2 ? std::nullopt
             : std::optional{layer_id_t{index == 0 ? 101u : 102u}}));
     }
@@ -263,7 +262,7 @@ TEST_CASE("Solo selection commands use current target without requiring projecti
         policy.semantic_layer_target = layer_id_t{target};
         if (project_between) f.project();
         expect_compose_test(invoke_compose_registered_command(f, "selection.select_all").value.is_invoked());
-        const auto& selected = f.interaction->selected_notes;
+        const auto& selected = f.interaction->selected_note_ids();
         expect_compose_test(selected.size() == (target == 999 ? 8 : 4));
         if (target != 999) {
             const auto& notes = f.history.document.charts.front().measures.front().notes;
@@ -278,7 +277,7 @@ TEST_CASE("Solo selection commands use current target without requiring projecti
     policy.semantic_layer_solo_active = false;
     if (project_between) f.project();
     expect_compose_test(invoke_compose_registered_command(f, "selection.select_all").value.is_invoked());
-    expect_compose_test(f.interaction->selected_notes.size() == 8);
+    expect_compose_test(f.interaction->selected_note_ids().size() == 8);
     // Switch to a chart without the old target, with no projection to clear it.
     auto next = f.history.document.charts.front();
     next.id = chart_id_t{2};
@@ -290,7 +289,7 @@ TEST_CASE("Solo selection commands use current target without requiring projecti
     policy.semantic_layer_solo_active = true;
     if (project_between) f.project();
     expect_compose_test(invoke_compose_registered_command(f, "selection.select_all").value.is_invoked());
-    expect_compose_test(f.interaction->selected_notes.size() == 8);
+    expect_compose_test(f.interaction->selected_note_ids().size() == 8);
     expect_compose_test(!f.interaction->solo_semantic_layer);
     expect_compose_test(f.history.document.revision == revision);
     expect_compose_test(f.history.undo.empty());
@@ -318,10 +317,10 @@ TEST_CASE("Registered note selection respects active editable lanes",
     expect_compose_test(static_cast<bool>(setup));
     f.interaction = std::move(setup.state);
     expect_compose_test(invoke_compose_registered_command(f, "selection.select_all").value.is_invoked());
-    expect_compose_test(f.interaction->selected_notes == std::vector<object_id_t>{
+    expect_compose_test(f.interaction->selected_note_ids() == std::vector<object_id_t>{
         object_id_t{3}, object_id_t{4}, object_id_t{5}, object_id_t{6}});
     expect_compose_test(invoke_compose_registered_command(f, "selection.invert").value.is_invoked());
-    expect_compose_test(f.interaction->selected_notes.empty());
+    expect_compose_test(f.interaction->selected_note_ids().empty());
     expect_compose_test(f.history.undo.empty());
 }
 

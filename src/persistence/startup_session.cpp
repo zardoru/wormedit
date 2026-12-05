@@ -1,4 +1,4 @@
-#include <wormedit/core/startup_session.h>
+#include <wormedit/persistence/startup_session.h>
 
 #include <ranges>
 #include <system_error>

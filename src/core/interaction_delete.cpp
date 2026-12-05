@@ -77,10 +77,10 @@ auto bms_branch_source_orders(const chart_document_t& chart)
 }
 
 
-auto collect_delete_object_ids(const std::vector<editor_selection_object_t>& objects)
+auto collect_delete_ids(const editor_interaction_state_t& state)
     -> std::variant<editor_delete_ids_t, diagnostic_list_t> {
     editor_delete_ids_t ids;
-    for (const auto object : objects) {
+    for (const auto object : state.selected_object_ids()) {
         auto* family = ids.family(object.kind);
         if (family == nullptr) {
             return diagnostic_list_t{error(diagnostic_code_t::unsupported_feature,
@@ -94,11 +94,6 @@ auto collect_delete_object_ids(const std::vector<editor_selection_object_t>& obj
         }
     }
     return ids;
-}
-
-auto collect_delete_ids(const editor_interaction_state_t& state)
-    -> std::variant<editor_delete_ids_t, diagnostic_list_t> {
-    return collect_delete_object_ids(editor_selection_targets(state));
 }
 
 auto is_note_under_edit_cursor(const note_t& note, const editor_interaction_state_t& state)

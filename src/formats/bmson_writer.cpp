@@ -431,10 +431,6 @@ auto lane_map_t::from(const chart_document_t& chart) -> lane_map_t {
     return result;
 }
 
-[[maybe_unused]] auto make_lane_map(const chart_document_t& chart) -> lane_map_t {
-    return lane_map_t::from(chart);
-}
-
 struct emitted_note_t {
     std::uint32_t x{};
     std::uint32_t y{};

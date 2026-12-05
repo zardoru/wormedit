@@ -1,6 +1,6 @@
-#include <wormedit/core/command_journal.h>
+#include <wormedit/persistence/command_journal.h>
 #include <wormedit/core/async_job.h>
-#include <wormedit/core/autosave_loop.h>
+#include <wormedit/persistence/autosave_loop.h>
 #include <deque>
 #include <map>
 #include <limits>

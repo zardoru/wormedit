@@ -32,12 +32,10 @@ struct project_audio_sources_t {
     task_scheduler_t* probe_scheduler{};
     resident_sample_loader_t* resident_loader{};
     const notification_sink_t* notifications{};
-#if defined(WORMEDIT_HAS_PROJECT_AUDIO_OUTPUTS)
     sdl_audition_output_t* audition_output{};
     sdl_preview_output_t* preview_output{};
     runtime::waveform_analysis_t* waveform{};
     runtime::chart_preview_t* preview{};
-#endif
 
     [[nodiscard]] auto registry() -> audio::decoded_source_registry_t& { return sources; }
     [[nodiscard]] auto registry() const -> const audio::decoded_source_registry_t& { return sources; }

@@ -288,6 +288,7 @@ target_sources(wormedit_core_tests PRIVATE sys/update_checker_tests.cpp)
 target_link_libraries(wormedit_core_tests
     PRIVATE
         wormedit_updates
+        wormedit::persistence
         wormedit::core
         Catch2::Catch2WithMain
         nlohmann_json::nlohmann_json
@@ -304,7 +305,7 @@ catch_discover_tests(wormedit_core_tests
 # Built by the gate, but deliberately not discovered by CTest. Opt in with [.benchmark].
 add_executable(wormedit_command_journal_benchmarks core/command_journal_benchmarks.cpp)
 target_link_libraries(wormedit_command_journal_benchmarks
-    PRIVATE wormedit::core Catch2::Catch2WithMain nlohmann_json::nlohmann_json)
+    PRIVATE wormedit::persistence wormedit::core Catch2::Catch2WithMain nlohmann_json::nlohmann_json)
 
 
 # Manual filesystem-backed Release benchmark; accepts a disposable imported BMS copy.
@@ -312,7 +313,7 @@ add_executable(wormedit_bms_edit_benchmark EXCLUDE_FROM_ALL
     core/bms_edit_benchmark.cpp
     ../src/sys/project/project_open.cpp)
 target_include_directories(wormedit_bms_edit_benchmark PRIVATE "${CMAKE_SOURCE_DIR}/src")
-target_link_libraries(wormedit_bms_edit_benchmark PRIVATE wormedit::core)
+target_link_libraries(wormedit_bms_edit_benchmark PRIVATE wormedit::persistence wormedit::core)
 
 if(WORMEDIT_ENABLE_AUDIO_DECODER)
     # Intentionally not discovered by CTest: opt in with [.performance] in Release.
@@ -380,6 +381,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
     target_link_libraries(wormedit_audio_tests
         PRIVATE
             wormedit::audio_decoder
+            wormedit::persistence
             Catch2::Catch2WithMain
     )
     if(TARGET wormedit::scripting)
@@ -421,6 +423,8 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
             ../src/sys/audio/audio_transport_frame.cpp
             sys/sdl_audition_output_tests.cpp
             sys/sdl_preview_output_tests.cpp
+            sys/sdl_preview_hold_tests.cpp
+            ../src/sys/audio/scrub_controller.cpp
             sys/audio_options_runtime_tests.cpp
             ../src/sys/audio/audio_options_runtime.cpp
             ../src/sys/audio/sdl_scrub_output.cpp
@@ -722,118 +726,6 @@ if(WORMEDIT_ENABLE_LUA)
     )
 endif()
 
-# Production sys/ sources that the event-harness, frame-timing and frame-projection-arena tests all
-# compile. They compile once, here, instead of once per test executable. Only sources whose
-# preprocessor inputs are identical in those three targets belong here: the
-# WORMEDIT_HAS_AUDIO_DECODER switch (on exactly when the audio decoder is enabled) and nothing else.
-# Sources that read WORMEDIT_HAS_IMAGE_DECODER/VIDEO_DECODER/LUA/GIT_HASH or the frame allocation
-# hook differ between those targets and stay in each executable's own source list.
-# Without the audio decoder the library does not exist and the helper falls back to compiling
-# the sources into each executable, as before.
-if(WORMEDIT_ENABLE_AUDIO_DECODER AND (WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
-    add_library(wormedit_sys_shared STATIC
-        ../src/sys/app/application_command_state.cpp
-        ../src/sys/app/application_defaults.cpp
-        ../src/sys/audio/audio_slicer_runtime.cpp
-        ../src/sys/audio/audio_source_registration.cpp
-        ../src/sys/audio/chart_preview_state.cpp
-        ../src/sys/audio/export_cut_preview.cpp
-        ../src/sys/audio/metronome.cpp
-        ../src/sys/audio/project_audio_sources.cpp
-        ../src/sys/audio/sdl_audition_output.cpp
-        ../src/sys/audio/sdl_preview_output.cpp
-        ../src/sys/audio/transport_player_actions.cpp
-        ../src/sys/bms_program_runtime.cpp
-        ../src/sys/bookmarks/bookmark_chooser_view.cpp
-        ../src/sys/bookmarks/bookmark_commands.cpp
-        ../src/sys/bookmarks/bookmark_navigation.cpp
-        ../src/sys/bookmarks/bookmark_rename_commands.cpp
-        ../src/sys/commands/application_command_dispatch.cpp
-        ../src/sys/commands/application_commands.cpp
-        ../src/sys/commands/document_edit_feedback.cpp
-        ../src/sys/commands/platform_shortcut_profile.cpp
-        ../src/sys/commands/shortcut_rows.cpp
-        ../src/sys/compose/actions/compose_action_outcome.cpp
-        ../src/sys/compose/actions/compose_area_actions.cpp
-        ../src/sys/compose/actions/compose_audition_requests.cpp
-        ../src/sys/compose/actions/compose_measure_commands.cpp
-        ../src/sys/compose/actions/compose_note_to_bgm.cpp
-        ../src/sys/compose/actions/compose_quantize.cpp
-        ../src/sys/compose/actions/compose_quantize_preview.cpp
-        ../src/sys/compose/actions/compose_selection_transform.cpp
-        ../src/sys/compose/actions/compose_sound_actions.cpp
-        ../src/sys/compose/compose_bgm_bar.cpp
-        ../src/sys/compose/compose_clipboard_workflow.cpp
-        ../src/sys/compose/compose_dead_spans.cpp
-        ../src/sys/compose/compose_kiai_spans.cpp
-        ../src/sys/compose/compose_label_search.cpp
-        ../src/sys/compose/compose_speed_spans.cpp
-        ../src/sys/compose/compose_sv_graph.cpp
-        ../src/sys/compose/input/compose_export_cut_input.cpp
-        ../src/sys/compose/input/compose_input.cpp
-        ../src/sys/compose/input/compose_minimap_navigation.cpp
-        ../src/sys/compose/input/compose_navigation.cpp
-        ../src/sys/compose/input/compose_navigation_input.cpp
-        ../src/sys/compose/input/compose_playhead_skip.cpp
-        ../src/sys/compose/input/compose_resource_input.cpp
-        ../src/sys/compose/input/compose_timing_input.cpp
-        ../src/sys/compose/input/compose_waveform_fit_input.cpp
-        ../src/sys/compose/views/compose_cut_axis_view.cpp
-        ../src/sys/compose/views/compose_draw_source_view.cpp
-        ../src/sys/compose/views/compose_export_cut_view.cpp
-        ../src/sys/compose/views/compose_marker_view.cpp
-        ../src/sys/compose/views/compose_recipe_areas.cpp
-        ../src/sys/compose/views/compose_resource_presenter.cpp
-        ../src/sys/compose/views/compose_scene_view.cpp
-        ../src/sys/compose/views/compose_selection_view.cpp
-        ../src/sys/compose/views/compose_view.cpp
-        ../src/sys/compose/views/generator_view.cpp
-        ../src/sys/compose/views/recipe_form.cpp
-        ../src/sys/metadata/metadata_actions.cpp
-        ../src/sys/metadata/metadata_asset_runtime.cpp
-        ../src/sys/metadata/metadata_drop_state.cpp
-        ../src/sys/metadata/metadata_view.cpp
-        ../src/sys/notifications/notification_history_runtime.cpp
-        ../src/sys/preferences/external_player.cpp
-        ../src/sys/preferences/options_runtime.cpp
-        ../src/sys/preferences/preferences_runtime.cpp
-        ../src/sys/project/project_save_paths.cpp
-        ../src/sys/project/project_view.cpp
-        ../src/sys/resources/bms_catalog_bindings.cpp
-        ../src/sys/resources/resource_job_state.cpp
-        ../src/sys/resources/sound_list_view.cpp
-        ../src/sys/resources/sound_picker_view.cpp
-        ../src/sys/resources/sound_usage_view.cpp
-        ../src/sys/timing/timing_view.cpp)
-    target_include_directories(wormedit_sys_shared PRIVATE
-        "${CMAKE_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/src"
-        "${CMAKE_SOURCE_DIR}/src/vendor" "${CMAKE_BINARY_DIR}/generated")
-    target_compile_definitions(wormedit_sys_shared PRIVATE WORMEDIT_HAS_AUDIO_DECODER=1)
-    target_link_libraries(wormedit_sys_shared PRIVATE
-        wormedit::core wormedit::ui_frontend wormedit::audio_decoder SDL3::SDL3
-        nlohmann_json::nlohmann_json)
-    foreach(shared_dep IN ITEMS otoworm::otoworm wormedit::visual_decoder wormedit::video_decoder)
-        if(TARGET ${shared_dep})
-            target_link_libraries(wormedit_sys_shared PRIVATE ${shared_dep})
-        endif()
-    endforeach()
-    # The projection-arena test relies on discarding unreferenced functions at link time.
-    if(MSVC)
-        target_compile_options(wormedit_sys_shared PRIVATE /Gy)
-    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(wormedit_sys_shared PRIVATE -ffunction-sections -fdata-sections)
-    endif()
-endif()
-
-# Link the shared library when it exists, otherwise compile the sources into the target.
-function(wormedit_shared_sys_sources target)
-    if(TARGET wormedit_sys_shared)
-        target_link_libraries(${target} PRIVATE wormedit_sys_shared)
-    else()
-        target_sources(${target} PRIVATE ${ARGN})
-    endif()
-endfunction()
-
 if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
     add_executable(wormedit_frontend_event_harness_tests
         sys/application_lifetime_tests.cpp
@@ -951,71 +843,7 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         ../src/sys/project/workspace_view.cpp
         ${WORMEDIT_UI_FRONTEND_VARIANT_SOURCES}
         "${CMAKE_SOURCE_DIR}/src/sys/app/frame_timing.cpp")
-    wormedit_shared_sys_sources(wormedit_frontend_event_harness_tests
-        ../src/sys/audio/transport_player_actions.cpp
-        ../src/sys/preferences/external_player.cpp
-        ../src/sys/resources/resource_job_state.cpp
-        ../src/sys/audio/audio_slicer_runtime.cpp
-        ../src/sys/project/project_save_paths.cpp
-        ../src/sys/app/application_defaults.cpp
-        ../src/sys/app/application_command_state.cpp
-        ../src/sys/metadata/metadata_actions.cpp
-        ../src/sys/metadata/metadata_asset_runtime.cpp
-        ../src/sys/compose/actions/compose_sound_actions.cpp
-        ../src/sys/metadata/metadata_drop_state.cpp
-        ../src/sys/preferences/preferences_runtime.cpp
-        ../src/sys/commands/platform_shortcut_profile.cpp
-        ../src/sys/commands/shortcut_rows.cpp
-        ../src/sys/bookmarks/bookmark_rename_commands.cpp
-        ../src/sys/commands/application_commands.cpp
-        ../src/sys/commands/application_command_dispatch.cpp
-        ../src/sys/compose/views/generator_view.cpp
-        ../src/sys/compose/actions/compose_measure_commands.cpp
-        ../src/sys/compose/actions/compose_selection_transform.cpp
-        ../src/sys/compose/compose_label_search.cpp
-        ../src/sys/app/application_defaults.cpp
-        ../src/sys/project/project_view.cpp
-        ../src/sys/bookmarks/bookmark_chooser_view.cpp
-        ../src/sys/bookmarks/bookmark_navigation.cpp
-        ../src/sys/compose/actions/compose_area_actions.cpp
-        ../src/sys/compose/actions/compose_quantize.cpp
-        ../src/sys/commands/document_edit_feedback.cpp
-        ../src/sys/compose/actions/compose_action_outcome.cpp
-        ../src/sys/compose/actions/compose_audition_requests.cpp
-        ../src/sys/compose/compose_bgm_bar.cpp
-        ../src/sys/bookmarks/bookmark_commands.cpp
-        ../src/sys/compose/input/compose_navigation.cpp
-        ../src/sys/compose/compose_dead_spans.cpp
-        ../src/sys/compose/input/compose_input.cpp
-        ../src/sys/compose/input/compose_waveform_fit_input.cpp
-        ../src/sys/compose/input/compose_timing_input.cpp
-        ../src/sys/compose/input/compose_export_cut_input.cpp
-        ../src/sys/compose/input/compose_resource_input.cpp
-        ../src/sys/compose/input/compose_navigation_input.cpp
-        ../src/sys/compose/compose_kiai_spans.cpp
-        ../src/sys/compose/input/compose_minimap_navigation.cpp
-        ../src/sys/compose/actions/compose_note_to_bgm.cpp
-        ../src/sys/compose/input/compose_playhead_skip.cpp
-        ../src/sys/compose/actions/compose_quantize_preview.cpp
-        ../src/sys/compose/views/compose_recipe_areas.cpp
-        ../src/sys/compose/views/compose_resource_presenter.cpp
-        ../src/sys/compose/compose_speed_spans.cpp
-        ../src/sys/compose/compose_sv_graph.cpp
-        ../src/sys/compose/views/compose_view.cpp
-        ../src/sys/compose/compose_clipboard_workflow.cpp
-        ../src/sys/compose/views/compose_scene_view.cpp
-        ../src/sys/compose/views/compose_marker_view.cpp
-        ../src/sys/compose/views/compose_export_cut_view.cpp
-        ../src/sys/compose/views/compose_cut_axis_view.cpp
-        ../src/sys/compose/views/compose_selection_view.cpp
-        ../src/sys/compose/views/compose_draw_source_view.cpp
-        ../src/sys/compose/views/recipe_form.cpp
-        ../src/sys/resources/bms_catalog_bindings.cpp
-        ../src/sys/resources/sound_list_view.cpp
-        ../src/sys/resources/sound_picker_view.cpp
-        ../src/sys/resources/sound_usage_view.cpp
-        ../src/sys/bms_program_runtime.cpp
-        ../src/sys/timing/timing_view.cpp)
+    wormedit_shared_sys_sources(wormedit_frontend_event_harness_tests event_harness)
     target_include_directories(wormedit_frontend_event_harness_tests PRIVATE
         "${CMAKE_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/src"
         "${CMAKE_SOURCE_DIR}/src/vendor" "${CMAKE_BINARY_DIR}/generated")
@@ -1023,7 +851,7 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         WORMEDIT_TEST_ICON_WIDGETS=1
         WORMEDIT_SOURCE_ROOT="${WORMEDIT_TEST_PATH_PREFIX}${CMAKE_SOURCE_DIR}")
     target_link_libraries(wormedit_frontend_event_harness_tests PRIVATE
-        wormedit::core wormedit::ui_frontend wormedit_ui_frontend_common SDL3::SDL3 otoworm::otoworm
+        wormedit::core wormedit::persistence wormedit::ui_frontend wormedit_ui_frontend_common SDL3::SDL3 otoworm::otoworm
         nlohmann_json::nlohmann_json Catch2::Catch2WithMain)
     if(WORMEDIT_ENABLE_IMAGE_DECODER)
         target_link_libraries(wormedit_frontend_event_harness_tests PRIVATE
@@ -1038,14 +866,6 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
             WORMEDIT_HAS_VIDEO_DECODER=1)
     endif()
     if(WORMEDIT_ENABLE_AUDIO_DECODER)
-        wormedit_shared_sys_sources(wormedit_frontend_event_harness_tests
-            ../src/sys/audio/audio_source_registration.cpp
-            ../src/sys/audio/project_audio_sources.cpp
-            ../src/sys/audio/metronome.cpp
-            ../src/sys/audio/chart_preview_state.cpp
-            ../src/sys/audio/export_cut_preview.cpp
-            ../src/sys/audio/sdl_audition_output.cpp
-            ../src/sys/audio/sdl_preview_output.cpp)
         target_link_libraries(wormedit_frontend_event_harness_tests PRIVATE
             wormedit::audio_decoder)
         target_compile_definitions(wormedit_frontend_event_harness_tests PRIVATE
@@ -1132,41 +952,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
         ../src/sys/resources/bga_usage_actions.cpp
         ../src/sys/resources/sound_usage_actions.cpp
     )
-    wormedit_shared_sys_sources(wormedit_frame_timing_tests
-        ../src/sys/metadata/metadata_view.cpp
-        ../src/sys/metadata/metadata_actions.cpp
-        ../src/sys/preferences/external_player.cpp
-        ../src/sys/app/application_command_state.cpp
-        ../src/sys/notifications/notification_history_runtime.cpp
-        ../src/sys/compose/actions/compose_area_actions.cpp
-        ../src/sys/compose/actions/compose_quantize.cpp
-        ../src/sys/commands/document_edit_feedback.cpp
-        ../src/sys/compose/actions/compose_action_outcome.cpp
-        ../src/sys/compose/actions/compose_audition_requests.cpp
-        ../src/sys/compose/views/compose_view.cpp
-        ../src/sys/compose/compose_clipboard_workflow.cpp
-        ../src/sys/compose/views/compose_scene_view.cpp
-        ../src/sys/compose/views/compose_marker_view.cpp
-        ../src/sys/compose/views/compose_export_cut_view.cpp
-        ../src/sys/compose/views/compose_cut_axis_view.cpp
-        ../src/sys/compose/views/compose_selection_view.cpp
-        ../src/sys/compose/views/compose_draw_source_view.cpp
-        ../src/sys/compose/compose_dead_spans.cpp
-        ../src/sys/compose/compose_kiai_spans.cpp
-        ../src/sys/compose/compose_sv_graph.cpp
-        ../src/sys/compose/views/compose_recipe_areas.cpp
-        ../src/sys/compose/compose_speed_spans.cpp
-        ../src/sys/compose/actions/compose_quantize_preview.cpp
-        ../src/sys/compose/views/compose_resource_presenter.cpp
-        ../src/sys/timing/timing_view.cpp
-        ../src/sys/compose/views/recipe_form.cpp
-        ../src/sys/bms_program_runtime.cpp
-        ../src/sys/bookmarks/bookmark_chooser_view.cpp
-        ../src/sys/bookmarks/bookmark_navigation.cpp
-        ../src/sys/resources/bms_catalog_bindings.cpp
-        ../src/sys/resources/sound_list_view.cpp
-        ../src/sys/resources/sound_picker_view.cpp
-        ../src/sys/resources/sound_usage_view.cpp)
+    wormedit_shared_sys_sources(wormedit_frame_timing_tests frame_timing)
     target_include_directories(wormedit_frame_timing_tests PRIVATE
         "${CMAKE_SOURCE_DIR}/src" "${CMAKE_BINARY_DIR}/generated")
     target_link_libraries(wormedit_frame_timing_tests PRIVATE
@@ -1212,47 +998,6 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             ../src/sys/audio/waveform_analysis_runtime.cpp
             sys/audio_notification_tests.cpp
             ../src/sys/audio/bmson_waveform_view.cpp)
-        wormedit_shared_sys_sources(wormedit_frame_timing_tests
-            ../src/sys/compose/views/generator_view.cpp
-            ../src/sys/compose/actions/compose_measure_commands.cpp
-            ../src/sys/compose/actions/compose_selection_transform.cpp
-            ../src/sys/compose/compose_label_search.cpp
-            ../src/sys/bookmarks/bookmark_rename_commands.cpp
-            ../src/sys/resources/resource_job_state.cpp
-            ../src/sys/audio/audio_slicer_runtime.cpp
-            ../src/sys/project/project_save_paths.cpp
-            ../src/sys/metadata/metadata_asset_runtime.cpp
-            ../src/sys/metadata/metadata_drop_state.cpp
-            ../src/sys/preferences/options_runtime.cpp
-            ../src/sys/preferences/preferences_runtime.cpp
-            ../src/sys/commands/platform_shortcut_profile.cpp
-            ../src/sys/commands/shortcut_rows.cpp
-            ../src/sys/compose/actions/compose_sound_actions.cpp
-            ../src/sys/commands/application_command_dispatch.cpp
-            ../src/sys/commands/application_commands.cpp
-            ../src/sys/audio/transport_player_actions.cpp
-            ../src/sys/app/application_defaults.cpp
-            ../src/sys/audio/audio_source_registration.cpp
-            ../src/sys/audio/project_audio_sources.cpp
-            ../src/sys/audio/metronome.cpp
-            ../src/sys/compose/input/compose_input.cpp
-            ../src/sys/compose/input/compose_waveform_fit_input.cpp
-            ../src/sys/compose/input/compose_timing_input.cpp
-            ../src/sys/compose/input/compose_export_cut_input.cpp
-            ../src/sys/compose/input/compose_resource_input.cpp
-            ../src/sys/compose/input/compose_navigation_input.cpp
-            ../src/sys/compose/actions/compose_note_to_bgm.cpp
-            ../src/sys/compose/input/compose_minimap_navigation.cpp
-            ../src/sys/bookmarks/bookmark_commands.cpp
-            ../src/sys/compose/input/compose_navigation.cpp
-            ../src/sys/compose/input/compose_playhead_skip.cpp
-            ../src/sys/compose/compose_bgm_bar.cpp)
-
-        wormedit_shared_sys_sources(wormedit_frame_timing_tests
-            ../src/sys/audio/chart_preview_state.cpp
-            ../src/sys/audio/export_cut_preview.cpp
-            ../src/sys/audio/sdl_audition_output.cpp
-            ../src/sys/audio/sdl_preview_output.cpp)
         target_compile_definitions(wormedit_frame_timing_tests PRIVATE WORMEDIT_HAS_AUDIO_DECODER=1
             WORMEDIT_FIXTURE_DIR="${WORMEDIT_TEST_PATH_PREFIX}${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
         target_link_libraries(wormedit_frame_timing_tests PRIVATE wormedit::audio_decoder wormedit::pocketfft)
@@ -1275,31 +1020,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
         ../src/sys/app/frame_timing.cpp
         ../src/sys/project/workspace_view.cpp
         ../src/sys/compose/generator_runtime.cpp)
-    wormedit_shared_sys_sources(wormedit_frame_projection_arena_tests
-        ../src/sys/preferences/external_player.cpp
-        ../src/sys/project/project_view.cpp
-        ../src/sys/preferences/options_runtime.cpp
-        ../src/sys/commands/shortcut_rows.cpp
-        ../src/sys/notifications/notification_history_runtime.cpp
-        ../src/sys/commands/document_edit_feedback.cpp
-        ../src/sys/resources/resource_job_state.cpp
-        ../src/sys/audio/audio_slicer_runtime.cpp
-        ../src/sys/project/project_save_paths.cpp
-        ../src/sys/resources/sound_usage_view.cpp
-        ../src/sys/bms_program_runtime.cpp
-        ../src/sys/bookmarks/bookmark_chooser_view.cpp
-        ../src/sys/bookmarks/bookmark_navigation.cpp
-        ../src/sys/resources/bms_catalog_bindings.cpp
-        ../src/sys/resources/sound_list_view.cpp
-        ../src/sys/resources/sound_picker_view.cpp
-        ../src/sys/timing/timing_view.cpp
-        ../src/sys/compose/views/recipe_form.cpp
-        ../src/sys/compose/views/generator_view.cpp
-        ../src/sys/compose/views/compose_resource_presenter.cpp
-        ../src/sys/metadata/metadata_view.cpp
-        ../src/sys/metadata/metadata_drop_state.cpp
-        ../src/sys/metadata/metadata_asset_runtime.cpp
-        ../src/sys/metadata/metadata_actions.cpp)
+    wormedit_shared_sys_sources(wormedit_frame_projection_arena_tests frame_projection_arena)
     target_include_directories(wormedit_frame_projection_arena_tests PRIVATE
         "${CMAKE_SOURCE_DIR}/src" "${CMAKE_BINARY_DIR}/generated")
     target_compile_definitions(wormedit_frame_projection_arena_tests PRIVATE

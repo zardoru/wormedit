@@ -577,7 +577,7 @@ TEST_CASE("area quantize applies a selected grid and can undo it", "[sys][quanti
     editor_interaction_state_t state;
     state.chart = chart_id_t{1};
     state.active_snap_denominator = 4;
-    state.selected_notes = {object_id_t{10}};
+    state.set_selected_notes({object_id_t{10}});
     auto action = area_quantize_action(history, 6, quantization_space_t::standard_measure,
                                        quantization_tie_t::earlier,
                                        quantization_hold_t::both_endpoints);
@@ -594,7 +594,7 @@ TEST_CASE("area quantize applies the configured tie policy", "[sys][quantize-pre
     editor_interaction_state_t state;
     state.chart = chart_id_t{1};
     state.active_snap_denominator = 4;
-    state.selected_notes = {object_id_t{10}};
+    state.set_selected_notes({object_id_t{10}});
     auto action = area_quantize_action(history, 6, quantization_space_t::standard_measure,
                                        quantization_tie_t::later,
                                        quantization_hold_t::both_endpoints);
@@ -611,7 +611,7 @@ TEST_CASE("area quantize applies the configured hold scope", "[sys][quantize-pre
     editor_interaction_state_t state;
     state.chart = chart_id_t{1};
     state.active_snap_denominator = 4;
-    state.selected_notes = {object_id_t{10}};
+    state.set_selected_notes({object_id_t{10}});
     auto action = area_quantize_action(history, 4, quantization_space_t::standard_measure,
                                        quantization_tie_t::earlier,
                                        quantization_hold_t::start_only);
@@ -628,7 +628,7 @@ TEST_CASE("area quantize can move both hold endpoints", "[sys][quantize-preview]
     editor_interaction_state_t state;
     state.chart = chart_id_t{1};
     state.active_snap_denominator = 4;
-    state.selected_notes = {object_id_t{10}};
+    state.set_selected_notes({object_id_t{10}});
     auto action = area_quantize_action(history, 4, quantization_space_t::standard_measure,
                                        quantization_tie_t::earlier,
                                        quantization_hold_t::both_endpoints);
@@ -646,7 +646,7 @@ TEST_CASE("area quantize collision rejection preserves history", "[sys][quantize
     editor_interaction_state_t state;
     state.chart = chart_id_t{1};
     state.active_snap_denominator = 4;
-    state.selected_notes = {object_id_t{11}};
+    state.set_selected_notes({object_id_t{11}});
     auto action = area_quantize_action(history, 4, quantization_space_t::standard_measure,
                                        quantization_tie_t::earlier,
                                        quantization_hold_t::both_endpoints);
@@ -667,7 +667,7 @@ TEST_CASE("area quantize rejects invalid documents with duplicate timing identit
     editor_interaction_state_t state;
     state.chart = chart_id_t{1};
     state.active_snap_denominator = 4;
-    state.selected_notes = {object_id_t{10}};
+    state.set_selected_notes({object_id_t{10}});
     auto action = area_quantize_action(history, 6, quantization_space_t::standard_measure,
                                        quantization_tie_t::later,
                                        quantization_hold_t::both_endpoints);
@@ -907,8 +907,8 @@ TEST_CASE("Mixed quantize preview and Apply keep note and BGM tails distinct",
     auto history = history_with_chart(chart);
     editor_interaction_state_t state;
     state.chart = chart.id;
-    state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{10}},
-        {editor_selection_object_kind_t::bgm_event, object_id_t{11}}};
+    state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{10}},
+        {editor_selection_object_kind_t::bgm_event, object_id_t{11}}});
     const quantize_request_t request{.divisions = 4, .selection = editor_quantize_selection(state)};
     quantize_preview_cache_t cache;
     const auto& preview = cache.get(chart, 0, {}, request);
@@ -923,7 +923,9 @@ TEST_CASE("Mixed quantize preview and Apply keep note and BGM tails distinct",
     check_expectation(history.document.charts.front().measures.front().bgm_events.front().end->row == 720);
     require_expectation(undo_document_command(history));
     check_expectation(history.document.charts.front().measures.front().bgm_events.front().end->row == 610);
-    state.selected_objects.erase(state.selected_objects.begin());
+    state.erase_selected_objects_if([](const auto& object) {
+        return object.kind == editor_selection_object_kind_t::note;
+    });
     const quantize_request_t bgm_request{.divisions = 4, .selection = editor_quantize_selection(state)};
     const auto& bgm = cache.get(chart, 0, {}, bgm_request);
     check_expectation(bgm.selected == 1 && bgm.moved == 1 && bgm.report_rows.size() == 1);
@@ -940,17 +942,17 @@ TEST_CASE("A BGM collision rejects the whole mixed quantize without changing sel
     auto history = history_with_chart(chart);
     editor_interaction_state_t state;
     state.chart = chart.id;
-    state.selected_notes = {object_id_t{10}};
-    state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{10}},
-        {editor_selection_object_kind_t::bgm_event, object_id_t{11}}};
-    const auto selection = state.selected_objects;
-    const auto preview = preview_quantize_selection(chart, state.selected_notes,
+    state.set_selected_notes({object_id_t{10}});
+    state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{10}},
+        {editor_selection_object_kind_t::bgm_event, object_id_t{11}}});
+    const auto selection = state.selected_object_ids();
+    const auto preview = preview_quantize_selection(chart, state.selected_note_ids(),
         {.divisions = 4, .selection = editor_quantize_selection(state)});
     check_expectation(preview.blocked != 0 && preview.colliding_objects == 2);
     const auto action = area_quantize_action(history, 4, quantization_space_t::standard_measure,
         quantization_tie_t::earlier, quantization_hold_t::both_endpoints);
     require_expectation(dispatch_compose_area_action(action, history, state).has_value());
-    check_expectation(history.undo.empty() && state.selected_objects == selection);
+    check_expectation(history.undo.empty() && state.selected_object_ids() == selection);
     check_expectation(history.document.charts.front().measures.front().notes.front().position.row == 250);
     check_expectation(history.document.charts.front().measures.front().bgm_events.front().position.row == 130);
 }

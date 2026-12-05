@@ -1,10 +1,13 @@
+#include <wormedit/core/bms_program_edit.h>
 #include <wormedit/formats/bms.h>
+#include <wormedit/formats/native_project.h>
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <source_location>
 
 using namespace wormedit;
 namespace {
@@ -113,6 +116,69 @@ TEST_CASE("Scoped BMS source positions remain exact when an outcome is not repre
     REQUIRE(notes.size() == 1);
     CHECK(notes.front()->position.fraction == rational_t{1, 7});
     CHECK(imported.value.prepared->measures.size() == 1);
+}
+namespace {
+void check_projection_cap(bool condition, std::source_location location = std::source_location::current()) {
+    INFO(location.file_name() << ':' << location.line());
+    CHECK(condition);
+}
+void require_projection_cap(bool condition, std::source_location location = std::source_location::current()) {
+    INFO(location.file_name() << ':' << location.line());
+    REQUIRE(condition);
+}
+} // namespace
+
+TEST_CASE("Public BMS import applies and persists a low projection cap", "[bms-program-import][native-project]") {
+    constexpr std::string_view source = "#WAV01 x.wav\n#RANDOM 2\n#IF 1\n"
+        "#00011:00010000000000\n#00012:0001000000000000000000\n"
+        "#ELSE\n#00011:0001000000000000000000\n#ENDIF\n#ENDRANDOM\n";
+    auto options = bms_parse_options_t{};
+    options.max_chart_resolution = 960;
+    options.lane_profile_id = "bme-7k-outside-scratch";
+    options.branch_choices = {{1, 1}};
+    const auto bytes = std::as_bytes(std::span{source.data(), source.size()});
+    auto imported = parse_bms_bytes(bytes, options);
+    require_projection_cap(static_cast<bool>(imported.value.song));
+    require_projection_cap(static_cast<bool>(imported.value.song->prepared_bms_programs.size() == 1));
+    const auto owner = imported.value.song->prepared_bms_programs.front();
+    check_projection_cap(static_cast<bool>(owner->prepared().settings.maximum_projection_resolution == 960));
+    require_projection_cap(static_cast<bool>(owner->read_chart()));
+    check_projection_cap(static_cast<bool>(owner->read_chart()->divisions_per_standard_measure == 960));
+    check_projection_cap(static_cast<bool>(std::ranges::any_of(imported.diagnostics, [](const auto& diagnostic) {
+        return diagnostic.severity == diagnostic_severity_t::warning &&
+            diagnostic.message.find("snap to the nearest of 960 rows") != std::string::npos;
+    })));
+    const auto authored = values<bms_note_content_t>(owner->prepared().program);
+    require_projection_cap(static_cast<bool>(authored.size() == 3));
+    check_projection_cap(static_cast<bool>(authored[0]->position.fraction == rational_t{1, 7}));
+    check_projection_cap(static_cast<bool>(authored[1]->position.fraction == rational_t{1, 11}));
+    check_projection_cap(static_cast<bool>(authored[2]->position.fraction == rational_t{1, 11}));
+    require_projection_cap(static_cast<bool>(owner->prepared().source.original_bytes));
+    check_projection_cap(static_cast<bool>(std::ranges::equal(*owner->prepared().source.original_bytes, bytes)));
+
+    const auto random = nodes_of<bms_random_scope_t>(owner->prepared().program);
+    require_projection_cap(static_cast<bool>(random.size() == 1));
+    const bms_program_evaluation_t alternate{.selections = {{random.front()->id, 2}}};
+    const auto alternate_projection = owner->read_projection(alternate);
+    require_projection_cap(static_cast<bool>(alternate_projection->value));
+    check_projection_cap(static_cast<bool>(alternate_projection->value->song().charts.front().divisions_per_standard_measure == 960));
+    check_projection_cap(static_cast<bool>(owner->prepared().settings.maximum_projection_resolution == 960));
+
+    const auto encoded = write_native_project(*imported.value.song);
+    require_projection_cap(static_cast<bool>(encoded.value));
+    const auto decoded = parse_native_project(*encoded.value);
+    require_projection_cap(static_cast<bool>(decoded.value));
+    const auto* restored = decoded.value->find_bms_program(owner->difficulty());
+    require_projection_cap(static_cast<bool>(restored));
+    check_projection_cap(static_cast<bool>(restored->prepared().settings.maximum_projection_resolution == 960));
+    require_projection_cap(static_cast<bool>(restored->read_chart()));
+    check_projection_cap(static_cast<bool>(restored->read_chart()->divisions_per_standard_measure == 960));
+    const auto restored_authored = values<bms_note_content_t>(restored->prepared().program);
+    require_projection_cap(static_cast<bool>(restored_authored.size() == 3));
+    check_projection_cap(static_cast<bool>(restored_authored[0]->position.fraction == rational_t{1, 7}));
+    check_projection_cap(static_cast<bool>(restored_authored[1]->position.fraction == rational_t{1, 11}));
+    require_projection_cap(static_cast<bool>(restored->prepared().source.original_bytes));
+    check_projection_cap(static_cast<bool>(std::ranges::equal(*restored->prepared().source.original_bytes, bytes)));
 }
 TEST_CASE("Scoped BMS repeated BGM lines retain distinct columns and structural padding", "[bms-program-import]") {
     const auto imported = accepted("#WAV01 x.wav\n#RANDOM 2\n#IF 1\n#00001:0100\n#00001:0001\n#ENDIF\n#ENDRANDOM\n");

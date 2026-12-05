@@ -413,9 +413,15 @@ auto prepare_bms_program(std::span<const std::byte> bytes, bms_parse_options_t o
     bms_program_limits_t limits) -> bms_program_import_outcome_t {
     id_allocator_t ids;
     auto source = parse_bms_source(bytes, options, ids);
+    return prepare_bms_program_from_source(source, bytes, options, limits, ids);
+}
+
+auto prepare_bms_program_from_source(const bms_parse_outcome_t& source, std::span<const std::byte> bytes,
+    const bms_parse_options_t& options, bms_program_limits_t limits, id_allocator_t ids)
+    -> bms_program_import_outcome_t {
     bms_program_import_outcome_t result;
-    result.value.encoding = std::move(source.value.encoding);
-    result.diagnostics = std::move(source.diagnostics);
+    result.value.encoding = source.value.encoding;
+    result.diagnostics = source.diagnostics;
     if (!result.value.encoding.original_bytes && bytes.size() <= options.max_source_bytes)
         result.value.encoding.original_bytes = std::make_shared<const std::vector<std::byte>>(bytes.begin(), bytes.end());
     if (!source.value.song || !result.ok()) return result;
@@ -443,6 +449,9 @@ auto prepare_bms_program(std::span<const std::byte> bytes, bms_parse_options_t o
     result.value.prepared = bms_prepared_program_t{.program = std::move(*program), .measures = std::move(measures),
         .lane_profile = std::move(builder.profile), .bgm_columns = std::move(builder.columns),
         .resources = std::move(builder.resources), .audio_assets = std::move(builder.audio), .visual_assets = std::move(builder.visual)};
+    constexpr auto default_projection_limit = bms_program_projection_limits_t{}.maximum_resolution;
+    if (options.max_chart_resolution < default_projection_limit)
+        result.value.prepared->settings.maximum_projection_resolution = options.max_chart_resolution;
     return result;
 }
 } // namespace wormedit

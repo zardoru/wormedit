@@ -93,11 +93,6 @@ auto canvas_keyboard_hold_previews(const chart_document_t& chart, const measure_
     return previews;
 }
 
-auto next_object_id(const chart_document_t& chart) -> std::optional<object_id_t> {
-    // Temporary: removed by T-642 when interaction callers use the shared allocation query.
-    return next_chart_object_id(chart).id;
-}
-
 auto resolve_row_placement(const chart_document_t& chart, const measure_index_t& index,
                            const editor_interaction_state_t& state, lane_id_t lane,
                            local_position_t position)
@@ -575,7 +570,8 @@ auto place_virtual_bms_tap(editor_edit_context_t& context,
     const local_position_t position{chart->measures[resolved.measure].id,
                                     resolved.row - resolved.measure_begin_row};
     auto prepared = stage_editor_tap_placement(
-        scratch, staged, place_tap_action_t{position, action.sample, action.source_geometry});
+        scratch, staged, place_tap_action_t{.position = position, .sound = action.sample,
+                                         .source_geometry = action.source_geometry, .lane = action.lane});
     if (!prepared.value || !prepared.ok())
         return {.diagnostics = std::move(prepared.diagnostics)};
     if (staged.hold()) {

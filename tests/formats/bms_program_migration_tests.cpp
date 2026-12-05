@@ -3,7 +3,7 @@
 #include "../support/temporary_directory.h"
 #include <wormedit/core/bms_program_edit.h>
 #include <wormedit/core/bpm_editor.h>
-#include <wormedit/core/command_journal.h>
+#include <wormedit/persistence/command_journal.h>
 #include <wormedit/core/chart_editor.h>
 #include <wormedit/core/sv_recipe.h>
 #include <wormedit/formats/native_project.h>

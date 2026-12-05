@@ -2296,7 +2296,12 @@ auto parse_bms_source(std::span<const std::byte> bytes, const bms_parse_options_
 auto parse_bms_legacy_witness(std::span<const std::byte> bytes, bms_parse_options_t options)
     -> bms_parse_outcome_t {
     id_allocator_t ids;
-    auto result = parse_bms_source(bytes, options, ids);
+    auto source = parse_bms_source(bytes, options, ids);
+    return materialize_bms_legacy_witness(std::move(source), options, ids);
+}
+
+auto materialize_bms_legacy_witness(bms_parse_outcome_t result, const bms_parse_options_t& options,
+    id_allocator_t ids) -> bms_parse_outcome_t {
     if (!result.value.song) return result;
     auto song = std::move(*result.value.song);
     result.value.song.reset();

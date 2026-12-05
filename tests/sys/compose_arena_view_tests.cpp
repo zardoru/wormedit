@@ -53,8 +53,8 @@ void check_bgm_arena_family(format_family_t family) {
         REQUIRE(storage);
         for (const double scroll : {0.5,24.0,0.0}) {
             a.reset(); b.reset(); fresh.cache={};
-            reused.interaction->selected_objects={{editor_selection_object_kind_t::bgm_event,object_id_t{70001}}};
-            fresh.interaction->selected_objects=reused.interaction->selected_objects;
+            reused.interaction->set_selected_objects({{editor_selection_object_kind_t::bgm_event,object_id_t{70001}}});
+            fresh.interaction->set_selected_objects(reused.interaction->selected_object_ids());
             reused.interaction->viewport_scroll_pixels=scroll;
             fresh.interaction->viewport_scroll_pixels=scroll;
             project_geometry_arena(reused); project_geometry_arena(fresh);
@@ -300,8 +300,8 @@ TEST_CASE("Compose pinch dispatch preserves anchor and cancels prior viewport mo
             ? after.viewport_height_pixels - *after.fixed_cursor_screen_y_pixels : *after.fixed_cursor_screen_y_pixels;
         expect_compose_test(std::abs(cursor_row * after.pixels_per_standard_measure / 960 -
             after.viewport_scroll_pixels - source_anchor) < 1e-9);
-        expect_compose_test(after.selected_objects == before.selected_objects);
-        expect_compose_test(after.selected_notes == before.selected_notes);
+        expect_compose_test(after.selected_object_ids() == before.selected_object_ids());
+        expect_compose_test(after.selected_note_ids() == before.selected_note_ids());
         expect_compose_test(fixture.history.document.revision == revision && fixture.history.undo.empty());
         expect_compose_test(!viewport.is_momentum_active() && !viewport.is_autoscroll_active());
         expect_compose_test(viewport.advance(0.016).is_empty());
@@ -332,8 +332,8 @@ TEST_CASE("Compose pinch rejects invalid ratios and anchors before motion cancel
             expect_compose_test(fixture.interaction->viewport_scroll_pixels == before.viewport_scroll_pixels);
             expect_compose_test(fixture.interaction->pixels_per_standard_measure == before.pixels_per_standard_measure);
             expect_compose_test(fixture.interaction->cursor == before.cursor);
-            expect_compose_test(fixture.interaction->selected_objects == before.selected_objects);
-            expect_compose_test(fixture.interaction->selected_notes == before.selected_notes);
+            expect_compose_test(fixture.interaction->selected_object_ids() == before.selected_object_ids());
+            expect_compose_test(fixture.interaction->selected_note_ids() == before.selected_note_ids());
             expect_compose_test(fixture.history.document.revision == revision && fixture.history.undo.empty());
             expect_compose_test(viewport.is_autoscroll_active() == autoscroll);
             expect_compose_test(viewport.is_momentum_active() == !autoscroll);

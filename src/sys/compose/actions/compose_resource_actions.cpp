@@ -563,7 +563,7 @@ auto assign_compose_resource_action_t::perform(compose_action_context_t& context
         apply_resource_assignment(context.environment.document.history,
                                   {.chart = context.state.chart,
                                    .resource = context.action.compose.resource.id,
-                                   .objects = context.state.selected_objects});
+                                   .objects = context.state.selected_object_ids()});
     if (!applied.diagnostics.empty())
         return compose_action_outcome_t::from(
             std::move(applied),

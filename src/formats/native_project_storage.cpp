@@ -1,7 +1,7 @@
 #include "../core/text_util.h"
 #include "../core/browser_file_publication.h"
 #include <wormedit/formats/native_project_storage.h>
-#include <wormedit/core/command_journal.h>
+#include <wormedit/persistence/command_journal.h>
 
 #include <nlohmann/json.hpp>
 

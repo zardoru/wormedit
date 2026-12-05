@@ -1,5 +1,6 @@
 #pragma once
 
+#include <wormedit/core/vocabulary.h>
 #include <wormedit/core/interaction_cursor_pose.h>
 
 namespace wormedit::sys {

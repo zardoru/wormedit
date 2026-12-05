@@ -147,7 +147,8 @@ void from_json(const json& value, bms_program_node_t& node) {
 }
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(lane_input_profile_t, layout, input)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(bms_difficulty_settings_t, name, author, rating, overrides,
-    divisions_per_standard_measure, layout_segment, timing_links, show_empty_bgm_columns)
+    divisions_per_standard_measure, layout_segment, timing_links, show_empty_bgm_columns,
+    maximum_projection_resolution)
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(bms_asset_resolution_t, authored, resolved)
 

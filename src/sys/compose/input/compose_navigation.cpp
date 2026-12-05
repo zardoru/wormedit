@@ -38,7 +38,8 @@ auto compose_navigation_transport_policy(const application_command_state_t& appl
 auto apply_compose_navigation_transport(application_command_state_t& application,
                                         compose_navigation_transport_t policy,
                                         std::optional<std::uint64_t> frame,
-                                        std::optional<std::int64_t> audio_milliseconds)
+                                        std::optional<std::int64_t> audio_milliseconds,
+                                        bool keep_seek_rejection)
     -> compose_action_outcome_t {
     if (policy != compose_navigation_transport_t::seek) {
         if (policy == compose_navigation_transport_t::stop)
@@ -53,7 +54,7 @@ auto apply_compose_navigation_transport(application_command_state_t& application
         application.invalidate_playing_seek_records();
         auto outcome = application.transport().seek_audio_milliseconds(*audio_milliseconds);
         // Navigation has always accepted an available seek service, including opaque failures.
-        outcome.accepted = true;
+        outcome.accepted = outcome.accepted || !keep_seek_rejection;
         return outcome;
     }
     if (!frame || !application.has_transport())
@@ -61,7 +62,7 @@ auto apply_compose_navigation_transport(application_command_state_t& application
                                                  notification_source_t::input);
     application.invalidate_playing_seek_records();
     auto outcome = application.transport().seek(*frame);
-    outcome.accepted = true;
+    outcome.accepted = outcome.accepted || !keep_seek_rejection;
     return outcome;
 }
 
@@ -119,7 +120,8 @@ auto seek_compose_navigation_position(const document_history_t& history,
     }
     const auto frame = target.audio_milliseconds ? std::nullopt : navigation_frame(chart, application, target, measures);
     return apply_compose_navigation_transport(application, compose_navigation_transport_t::seek,
-                                               frame, target.audio_milliseconds);
+                                               frame, target.audio_milliseconds,
+                                               target.keep_seek_rejection);
 }
 
 auto navigate_compose_position(document_history_t& history, editor_interaction_state_t& state,

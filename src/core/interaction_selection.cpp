@@ -20,14 +20,13 @@ using interaction_detail::find_active_lane;
 
 auto editor_selection_snapshot_t::from(const editor_interaction_state_t& state)
     -> editor_selection_snapshot_t {
-    return {.chart = state.chart, .notes = state.selected_notes, .objects = state.selected_objects,
+    return {.chart = state.chart, .objects = state.selected_object_ids(),
         .range = state.retained_selection_range, .canvas_range = state.retained_canvas_selection_range,
         .canvas_measure = state.selected_canvas_measure};
 }
 
 void editor_selection_snapshot_t::restore(editor_interaction_state_t& state) const {
-    state.selected_notes = notes;
-    state.selected_objects = objects;
+    state.set_selected_objects(objects);
     state.retained_selection_range = range;
     state.retained_canvas_selection_range = canvas_range;
     state.selected_canvas_measure = canvas_measure;
@@ -89,8 +88,7 @@ auto apply_editor_history(document_history_t& history, editor_interaction_state_
     }
     const auto changed = undo ? undo_document_command(history) : redo_document_command(history);
     if (changed) {
-        state.selected_notes.clear();
-        state.selected_objects.clear();
+        state.clear_object_selection();
         state.retained_selection_range.reset();
         state.retained_canvas_selection_range.reset();
         state.selected_canvas_measure.reset();
@@ -604,7 +602,7 @@ auto combine_editor_area_selection(const editor_interaction_state_t& state,
     if (mode == editor_area_selection_mode_t::replace)
         return hits;
     std::set<editor_selection_object_t> combined;
-    const auto current = editor_selection_targets(state);
+    const auto& current = state.selected_object_ids();
     for (const auto object : current) {
         if (!object.id || !std::ranges::binary_search(hit_index.available_objects, object))
             return diagnostic_list_t{error(diagnostic_code_t::invalid_id,

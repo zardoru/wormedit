@@ -8,12 +8,15 @@ file(GLOB_RECURSE protected_sources
     "${WORMEDIT_SOURCE_ROOT}/include/wormedit/core/*.h"
     "${WORMEDIT_SOURCE_ROOT}/include/wormedit/audio/*.h"
     "${WORMEDIT_SOURCE_ROOT}/include/wormedit/formats/*.h"
+    "${WORMEDIT_SOURCE_ROOT}/include/wormedit/persistence/*.h"
     "${WORMEDIT_SOURCE_ROOT}/src/core/*.cpp"
     "${WORMEDIT_SOURCE_ROOT}/src/core/*.h"
     "${WORMEDIT_SOURCE_ROOT}/src/audio/*.cpp"
     "${WORMEDIT_SOURCE_ROOT}/src/audio/*.h"
     "${WORMEDIT_SOURCE_ROOT}/src/formats/*.cpp"
     "${WORMEDIT_SOURCE_ROOT}/src/formats/*.h"
+    "${WORMEDIT_SOURCE_ROOT}/src/persistence/*.cpp"
+    "${WORMEDIT_SOURCE_ROOT}/src/persistence/*.h"
     "${WORMEDIT_SOURCE_ROOT}/src/application/*.cpp"
     "${WORMEDIT_SOURCE_ROOT}/src/application/*.h"
     "${WORMEDIT_SOURCE_ROOT}/src/editor/*.cpp"
@@ -114,7 +117,10 @@ set(model_header_pattern
 function(is_model_header header out_var)
     set(model FALSE)
     # Matches wormedit/core/..., core/... and relative escapes such as ../../core/....
-    if(header MATCHES "(^|/)core/")
+    # Persistence (journal, autosave, recovery, native storage) is model-side too.
+    if(header MATCHES "(^|/)persistence/")
+        set(model TRUE)
+    elseif(header MATCHES "(^|/)core/")
         get_filename_component(leaf "${header}" NAME)
         if(leaf MATCHES "${model_header_pattern}")
             set(model TRUE)

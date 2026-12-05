@@ -340,7 +340,7 @@ TEST_CASE("typed BGA deletion preserves neighboring objects across undo and redo
         {measure_id_t{1}, 0}, snaps, 4);
     REQUIRE(setup);
     auto state = std::move(*setup.state);
-    state.selected_objects = {{editor_selection_object_kind_t::bga_event, object_id_t{11}}};
+    state.set_selected_objects({{editor_selection_object_kind_t::bga_event, object_id_t{11}}});
     const auto before = history.document.charts.front();
     const auto deleted = before.bga_events.front();
     apply_typed_bga_delete(history, state);

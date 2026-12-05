@@ -4,7 +4,7 @@
 #include "sys/project/project_view.h"
 
 #include <wormedit/core/command.h>
-#include <wormedit/core/startup_session.h>
+#include <wormedit/persistence/startup_session.h>
 #include <wormedit/core/workspace.h>
 
 #include <wormedit/formats/bms.h>
@@ -1453,4 +1453,41 @@ TEST_CASE("BMS resolution provenance preserves authored names until an asset rel
     const auto relinked = wormedit::write_bms(song);
     require_open_audio(relinked.value.has_value());
     check_open_audio(relinked.value->find("#WAV01 new.ogg") != std::string::npos);
+}
+
+TEST_CASE("Project transition retries only its captured project revision and path", "[project-open]") {
+    using namespace wormedit;
+    using namespace wormedit::sys;
+    project_transition_t transition;
+    const project_open_identity_t capture{.document = {.project = song_id_t{12}, .revision = 3}};
+    transition.begin(open_project_t{.path = "chart.bms"}, capture);
+    require_open_audio(transition.decision() != nullptr);
+    const ui::close_request_t save{.decision = WORM_UI_CLOSE_SAVE, .project_id = capture.document.project,
+                                   .revision = capture.document.revision};
+    check_open_audio(transition.respond(save, capture) == project_transition_t::response_t::proceed);
+    check_open_audio(transition.is_choosing_save_path());
+    transition.save_started(capture.document);
+    transition.save_failed(capture.document, "write failed");
+    check_open_audio(transition.close_view(true).status_text == "Save failed: write failed");
+
+    transition.open_started({.path = "chart.bms"}, capture);
+    project_open_result_t needs_options{.source_path = "chart.bms", .needs_encoding_choice = true};
+    require_open_audio(transition.complete_open(capture, capture, &needs_options));
+    check_open_audio(transition.decision() == nullptr);
+    check_open_audio(!transition.is_choosing_save_path());
+    const open_project_t choices{.path = "chart.bms", .encoding = text_encoding_t::cp932,
+                                 .lane_profile_id = "bme-7k"};
+    auto other_project = capture;
+    other_project.document.project = song_id_t{13};
+    auto newer_revision = capture;
+    newer_revision.document.revision = 4;
+    check_open_audio(!transition.retry(choices, other_project));
+    check_open_audio(!transition.retry(choices, newer_revision));
+    check_open_audio(!transition.retry({.path = "another.bms"}, capture));
+    const auto retried = transition.retry(choices, capture);
+    require_open_audio(retried.has_value());
+    const auto* intent = std::get_if<open_project_t>(&retried->intent);
+    require_open_audio(intent != nullptr);
+    check_open_audio(intent->encoding == text_encoding_t::cp932);
+    check_open_audio(intent->lane_profile_id == "bme-7k");
 }

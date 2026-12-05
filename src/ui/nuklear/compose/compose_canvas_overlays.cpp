@@ -475,18 +475,6 @@ static void draw_compose_bga_move_preview(const ComposePaintContext& paint) {
     draw_compose_bga_move_ghost(paint, *event, rect);
 }
 
-static const char* compose_bga_lane_label(wormedit::visual_event_kind_t kind) {
-    switch (kind) {
-    case wormedit::visual_event_kind_t::layer: return "Layer";
-    case wormedit::visual_event_kind_t::layer2: return "Layer 2";
-    case wormedit::visual_event_kind_t::poor: return "Poor (miss)";
-    case wormedit::visual_event_kind_t::background:
-    case wormedit::visual_event_kind_t::video:
-    case wormedit::visual_event_kind_t::storyboard: return "BGA";
-    }
-    return "BGA";
-}
-
 static void draw_compose_bga_lane(const ComposePaintContext& paint,
                                  const wormedit::ui::compose_rect_t& rect,
                                  wormedit::visual_event_kind_t kind) {
@@ -496,8 +484,8 @@ static void draw_compose_bga_lane(const ComposePaintContext& paint,
     field_stroke_rect(paint, bounds, 0.0f, 1.0f, nk_rgb(76, 86, 101), 1);
     const auto title = nk_rect(bounds.x + 1.0f, paint.viewport.y + 2.0f,
                                std::max(1.0f, bounds.w - 2.0f), 14.0f);
-    const auto* label = compose_bga_lane_label(kind);
-    field_text(paint, title, label, static_cast<int>(std::strlen(label)), paint.context->style.font,
+    const auto label = paint.view->bga_lane_label(kind);
+    field_text(paint, title, label.data(), static_cast<int>(label.size()), paint.context->style.font,
                nk_rgba(25, 30, 39, 225), nk_rgb(192, 204, 221), 3);
 }
 

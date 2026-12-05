@@ -8,7 +8,6 @@ struct document_history_t;
 
 struct editor_selection_snapshot_t {
     chart_id_t chart;
-    std::vector<object_id_t> notes;
     std::vector<editor_selection_object_t> objects;
     std::optional<position_span_t> range;
     std::optional<canvas_row_span_t> canvas_range;

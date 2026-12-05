@@ -79,8 +79,10 @@ auto write_migrated_legacy_bms(const song_document_t& song, chart_id_t id, bms_w
 }
 
 auto parse_bms_bytes(std::span<const std::byte> bytes, bms_parse_options_t options) -> bms_parse_outcome_t {
-    auto witness = parse_bms_legacy_witness(bytes, options);
-    auto imported = prepare_bms_program(bytes, options);
+    id_allocator_t ids;
+    auto source = parse_bms_source(bytes, options, ids);
+    auto imported = prepare_bms_program_from_source(source, bytes, options, {}, ids);
+    auto witness = materialize_bms_legacy_witness(std::move(source), options, ids);
     bms_parse_outcome_t result{.value = {.encoding = imported.value.encoding,
         .lane_profile_detection = std::move(witness.value.lane_profile_detection)},
         .diagnostics = std::move(imported.diagnostics)};
@@ -98,10 +100,15 @@ auto parse_bms_bytes(std::span<const std::byte> bytes, bms_parse_options_t optio
         return result;
     }
     const auto* view = (*owner.value)->read_chart();
-    if (!view || view->divisions_per_standard_measure > options.max_chart_resolution) {
+    if (!view) {
         import_error(result, "All scoped outcomes require a grid above the configured BMS import limit.");
         return result;
     }
+    // The opened view may snap positions no exact grid can hold; say so on open.
+    for (const auto& diagnostic : (*owner.value)->read_projection((*owner.value)->evaluation())->diagnostics)
+        if (diagnostic.code == failure_code_t::capacity_exceeded && !diagnostic.is_error())
+            result.diagnostics.push_back({.severity = diagnostic_severity_t::warning,
+                .code = bms_parse_diagnostic_code_t::invalid_measure, .message = diagnostic.message});
     const auto& program = (*owner.value)->prepared();
     const auto common = bms_program_projection_t::for_authoring(program, *program.program.target_chart(program.program.root()));
     song_document_t song{.id = witness.value.song->id,

@@ -55,6 +55,13 @@ public:
         return compose_action_outcome_t::blocked(
             "Chart preview seek is unavailable.", notification_source_t::input);
     }
+    // Starts the stopped chart preview at an exact source frame (a chart position's own time).
+    virtual auto play_at_source_frame(std::uint64_t) -> compose_action_outcome_t {
+        return compose_action_outcome_t::blocked(
+            "Chart preview is unavailable.", notification_source_t::audio);
+    }
+    // The mute the next preview start or seek applies while the device is paused; empty withdraws.
+    virtual void mute_at_next_restart(std::optional<bool>) {}
     virtual auto audio_milliseconds() const -> std::optional<std::int64_t> { return std::nullopt; }
     virtual auto seek_audio_milliseconds(std::int64_t) -> compose_action_outcome_t {
         return compose_action_outcome_t::blocked(
@@ -193,8 +200,8 @@ struct application_command_state_t {
         std::chrono::steady_clock::time_point at;
     };
 
-    // Where the last pixel scroll moved the playing playhead. A seek takes a moment to reach the
-    // audio clock, so a scroll within the repeat window continues from here, not the lagging clock.
+    // Where pixel scrolling holds the playing playhead. While the gesture lasts this row, not the
+    // audio clock, is the playhead; hold_scrolled_playhead resumes playback here and clears it.
     struct playhead_scroll_record_t {
         wormedit::chart_id_t chart{};
         double row{};

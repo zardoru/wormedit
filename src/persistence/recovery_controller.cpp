@@ -1,5 +1,5 @@
-#include "text_util.h"
-#include <wormedit/core/recovery_controller.h>
+#include "../core/text_util.h"
+#include <wormedit/persistence/recovery_controller.h>
 
 #include <algorithm>
 #include <array>

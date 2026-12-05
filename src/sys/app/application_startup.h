@@ -2,7 +2,7 @@
 
 #include "sys/app/platform_recovery.h"
 
-#include <wormedit/core/startup_session.h>
+#include <wormedit/persistence/startup_session.h>
 #include <wormedit/audio.h>
 #include <wormedit/window.h>
 

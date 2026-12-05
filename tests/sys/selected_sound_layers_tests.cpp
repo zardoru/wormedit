@@ -30,17 +30,17 @@ TEST_CASE("Compose selected sound assignment routes note and BGM IDs without cha
     REQUIRE(validate_document(history.document).empty());
     editor_interaction_state_t state;
     state.chart = chart_id_t{2};
-    state.selected_notes = {object_id_t{20}};
-    state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{20}},
-        {editor_selection_object_kind_t::bgm_event, object_id_t{23}}};
+    state.set_selected_notes({object_id_t{20}});
+    state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{20}},
+        {editor_selection_object_kind_t::bgm_event, object_id_t{23}}});
     const auto applied = sys::apply_compose_selected_sound_layer_assignment(history, state, 4, layer_id_t{7});
     REQUIRE(applied);
     const auto& chart = history.document.charts.front();
     check_selected_layer_command(chart.sound_layer_defaults.size() == 1);
     check_selected_layer_command(chart.measures.front().notes.front().semantic_layers == std::vector{layer_id_t{7}});
     check_selected_layer_command(chart.measures.front().bgm_events.front().semantic_layers == std::vector{layer_id_t{7}});
-    check_selected_layer_command(state.selected_notes == std::vector{object_id_t{20}});
-    check_selected_layer_command(state.selected_objects.size() == 2);
+    check_selected_layer_command(state.selected_note_ids() == std::vector{object_id_t{20}});
+    check_selected_layer_command(state.selected_object_ids().size() == 2);
     check_selected_layer_command(history.undo.size() == 1);
     const auto stale = sys::apply_compose_selected_sound_layer_assignment(history, state, 4, layer_id_t{7});
     check_selected_layer_command(!stale && !stale.diagnostics.empty());

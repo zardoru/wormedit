@@ -1,4 +1,4 @@
-#include <wormedit/core/startup_session.h>
+#include <wormedit/persistence/startup_session.h>
 
 #include <catch2/catch_test_macros.hpp>
 

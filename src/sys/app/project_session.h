@@ -3,7 +3,7 @@
 #include "sys/app/project_transition.h"
 #include "sys/project/recovery_notification_feedback.h"
 
-#include <wormedit/core/autosave_loop.h>
+#include <wormedit/persistence/autosave_loop.h>
 
 namespace wormedit {
 struct native_project_startup_result_t;

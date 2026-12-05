@@ -258,7 +258,7 @@ TEST_CASE("Area selection retains chart coordinates when navigation scrolls the 
     REQUIRE(dispatch_editor_action(fixture.history, fixture.state,
         update_editor_area_selection_action_t{.x_pixels = 90, .y_pixels = 1,
             .operation = proposal_operation_t::apply}));
-    CHECK(fixture.state.selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    CHECK(fixture.state.selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
     fixture.check_capture_ended(0);
 }
 
@@ -301,7 +301,7 @@ TEST_CASE("Space commits its captured range preview without a document edit", "[
     const auto objects = context.initial_view->gesture<space_range_selection_preview_t>()->objects;
     REQUIRE(apply_gesture<pending_space_range_selection_t>(context,
         editor_gesture_apply_view_policy_t::captured));
-    CHECK(fixture.state.selected_objects == *objects);
+    CHECK(fixture.state.selected_object_ids() == *objects);
     fixture.check_capture_ended(0);
 }
 

@@ -52,6 +52,7 @@
 #include "sys/project/workspace_frame_view.h"
 #include "sys/audio/transport_player_actions.h"
 #include "sys/compose/input/compose_minimap_navigation.h"
+#include "sys/compose/input/compose_playhead_skip.h"
 #include "sys/timing/timing_view.h"
 #include "sys/timing/timing_edit_runtime.h"
 #include "sys/compose/actions/compose_sound_actions.h"
@@ -119,12 +120,12 @@
 #include <wormedit/core/note_label_editor.h>
 #include <wormedit/core/player_preview.h>
 #include <wormedit/core/rational.h>
-#include <wormedit/core/recovery_controller.h>
+#include <wormedit/persistence/recovery_controller.h>
 #include <wormedit/core/resource_assignment.h>
 #include <wormedit/core/resource_file_copy.h>
 #include <wormedit/core/semantic_layer_editor.h>
 #include <wormedit/core/sound_slice.h>
-#include <wormedit/core/startup_session.h>
+#include <wormedit/persistence/startup_session.h>
 #include <wormedit/core/sv_recipe.h>
 #include <wormedit/core/task_graph.h>
 #include <wormedit/core/timing.h>

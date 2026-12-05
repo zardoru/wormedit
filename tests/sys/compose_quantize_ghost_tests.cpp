@@ -98,7 +98,7 @@ TEST_CASE("Quantize preview publishes selected endpoint geometry on the current 
     compose_test_fixture_t fixture{std::move(song)};
     fixture.project();
     const auto note_id = fixture.history.document.charts.front().measures.front().notes.front().id;
-    fixture.interaction->selected_notes = {note_id};
+    fixture.interaction->set_selected_notes({note_id});
     fixture.interaction->viewport_scroll_pixels = -20.0;
     dispatch_t437_quantize_settings(fixture, quantization_tie_t::earlier,
                                     quantization_hold_t::both_endpoints);
@@ -115,12 +115,12 @@ TEST_CASE("Quantize preview publishes selected endpoint geometry on the current 
     expect_compose_test(fixture.history.undo.empty());
     expect_compose_test(fixture.history.document.charts.front().measures.front().notes.front().position ==
                         source_note.position);
-    expect_compose_test(fixture.interaction->selected_notes == std::vector<object_id_t>{note_id});
-    fixture.interaction->selected_notes.clear();
+    expect_compose_test(fixture.interaction->selected_note_ids() == std::vector<object_id_t>{note_id});
+    fixture.interaction->clear_object_selection();
     fixture.project();
     expect_compose_test(fixture.flattened.view.compose.quantize_ghosts.empty() &&
                         fixture.flattened.view.compose.quantize_ghosts.size() == 0);
-    fixture.interaction->selected_notes = {note_id};
+    fixture.interaction->set_selected_notes({note_id});
     fixture.history.document.charts.front().measures.front().notes.front().position.row = 360;
     ++fixture.history.document.revision;
     fixture.project();
@@ -143,7 +143,7 @@ TEST_CASE("Quantize dispatcher refreshes authored grid geometry without editing 
     compose_test_fixture_t fixture{std::move(song)};
     fixture.project();
     const auto note_id = fixture.history.document.charts.front().measures.front().notes.front().id;
-    fixture.interaction->selected_notes = {note_id};
+    fixture.interaction->set_selected_notes({note_id});
     const auto original_note = fixture.history.document.charts.front().measures.front().notes.front();
     const auto original_revision = fixture.history.document.revision;
     dispatch_t437_quantize_settings(fixture, quantization_tie_t::earlier,
@@ -181,7 +181,7 @@ TEST_CASE("Quantize dispatcher refreshes authored grid geometry without editing 
                         current_note.lane == original_note.lane &&
                         current_note.kind == original_note.kind &&
                         current_note.end == original_note.end);
-    expect_compose_test(fixture.interaction->selected_notes == std::vector<object_id_t>{note_id});
+    expect_compose_test(fixture.interaction->selected_note_ids() == std::vector<object_id_t>{note_id});
 }
 
 TEST_CASE("Quantize ghost geometry projects promoted absolute rows into native layout bands",
@@ -206,7 +206,7 @@ TEST_CASE("Quantize ghost geometry projects promoted absolute rows into native l
     const auto& projected_notes = fixture.history.document.charts.front().measures[1].notes;
     const auto id = projected_notes.front().id;
     const auto hold_id = projected_notes.back().id;
-    fixture.interaction->selected_notes = {id, hold_id};
+    fixture.interaction->set_selected_notes({id, hold_id});
     fixture.interaction->viewport_scroll_pixels = -20.0;
     fixture.application.project.quantize.quantize_editor = application_command_state_t::quantize_editor_t{
         .stamp = chart_stamp_t::from(fixture.history.document, fixture.history.document.charts.front().id),
@@ -259,7 +259,7 @@ TEST_CASE("Quantize ghost lane geometry follows sparse split-stage physical rank
     compose_test_fixture_t fixture{std::move(song)};
     fixture.project();
     const auto id = fixture.history.document.charts.front().measures.front().notes.front().id;
-    fixture.interaction->selected_notes = {id};
+    fixture.interaction->set_selected_notes({id});
     fixture.interaction->viewport_scroll_pixels = -20;
     dispatch_t437_quantize_settings(fixture, quantization_tie_t::earlier,
                                     quantization_hold_t::both_endpoints);
@@ -293,7 +293,7 @@ TEST_CASE("Quantize hold endpoints use their own layout glyph bands and downscro
     fixture.application.preferences.editor_preferences.scroll_directions[0] = 2;
     fixture.project();
     const auto id = fixture.history.document.charts.front().measures.front().notes.front().id;
-    fixture.interaction->selected_notes = {id};
+    fixture.interaction->set_selected_notes({id});
     fixture.interaction->viewport_scroll_pixels = -20.0;
     dispatch_t437_quantize_settings(fixture, quantization_tie_t::later,
                                     quantization_hold_t::start_only);
@@ -322,7 +322,7 @@ TEST_CASE("Quantize ghost tails reflect Leave in place and snapped hold settings
     compose_test_fixture_t fixture{std::move(song)};
     fixture.project();
     const auto note_id = fixture.history.document.charts.front().measures.front().notes.front().id;
-    fixture.interaction->selected_notes = {note_id};
+    fixture.interaction->set_selected_notes({note_id});
     fixture.interaction->viewport_scroll_pixels = -20.0;
     dispatch_t437_quantize_settings(fixture, quantization_tie_t::later,
                                     quantization_hold_t::start_only);
@@ -353,7 +353,7 @@ TEST_CASE("Quantize ghosts retain collision visibility and hide blocked halfway 
     compose_test_fixture_t fixture{std::move(song)};
     fixture.project();
     const auto selected = fixture.history.document.charts.front().measures.front().notes[0].id;
-    fixture.interaction->selected_notes = {selected};
+    fixture.interaction->set_selected_notes({selected});
     fixture.interaction->viewport_scroll_pixels = -20.0;
     fixture.application.project.quantize.quantize_editor = application_command_state_t::quantize_editor_t{
         .stamp = chart_stamp_t::from(fixture.history.document, fixture.history.document.charts.front().id),

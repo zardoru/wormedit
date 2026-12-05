@@ -1,4 +1,4 @@
-#include <wormedit/core/autosave_loop.h>
+#include <wormedit/persistence/autosave_loop.h>
 #include <wormedit/core/command.h>
 
 #include <algorithm>

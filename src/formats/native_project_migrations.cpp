@@ -503,7 +503,20 @@ auto migrate_v27_to_v28(nlohmann::json& document) -> std::string {
     return {};
 }
 
-constexpr std::array<migration_t, 27> released_migrations{{
+auto migrate_v28_to_v29(nlohmann::json& document) -> std::string {
+    if (!document.contains("prepared_bms_programs")) return {};
+    if (!document.at("prepared_bms_programs").is_array()) return "prepared_bms_programs must be an array";
+    for (auto& owner : document.at("prepared_bms_programs")) {
+        if (!owner.is_object() || !owner.contains("settings") || !owner.at("settings").is_object())
+            return "prepared BMS settings must be an object";
+        auto& settings = owner["settings"];
+        if (!settings.contains("maximum_projection_resolution"))
+            settings["maximum_projection_resolution"] = nullptr;
+    }
+    return {};
+}
+
+constexpr std::array<migration_t, 28> released_migrations{{
     {1, &migrate_v1_to_v2},
     {2, &migrate_v2_to_v3},
     {3, &migrate_v3_to_v4},
@@ -531,6 +544,7 @@ constexpr std::array<migration_t, 27> released_migrations{{
     {25, &migrate_v25_to_v26},
     {26, &migrate_v26_to_v27},
     {27, &migrate_v27_to_v28},
+    {28, &migrate_v28_to_v29},
 }};
 
 } // namespace

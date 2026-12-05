@@ -1,6 +1,6 @@
 #include "sys/app/project_session.h"
 
-#include <wormedit/core/startup_session.h>
+#include <wormedit/persistence/startup_session.h>
 
 #include <chrono>
 #include <utility>

@@ -20,7 +20,7 @@
 #include <wormedit/core/grid.h>
 #include <wormedit/core/interaction_state.h>
 #include <wormedit/core/notifications.h>
-#include <wormedit/core/recovery_controller.h>
+#include <wormedit/persistence/recovery_controller.h>
 #include <wormedit/core/workspace.h>
 #include <wormedit/formats/conversion.h>
 

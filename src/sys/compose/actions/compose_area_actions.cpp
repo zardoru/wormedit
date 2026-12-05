@@ -188,8 +188,7 @@ auto select_compose_area_contents(wormedit::document_history_t& history,
     if (!begin || !end || *begin >= *end)
         return std::nullopt;
     auto temporary = state;
-    temporary.selected_notes.clear();
-    temporary.selected_objects.clear();
+    temporary.clear_object_selection();
     place_cursor_at(temporary, span.begin);
     const space_range_selection_action_t selection{editor_area_selection_mode_t::replace,
                                                    {true, true, true, true}};
@@ -208,7 +207,7 @@ auto select_compose_area_contents(wormedit::document_history_t& history,
 
 bool supported_area_contents(const wormedit::editor_interaction_state_t& selected) {
     using kind = wormedit::editor_selection_object_kind_t;
-    return std::ranges::all_of(selected.selected_objects, [](const auto& object) {
+    return std::ranges::all_of(selected.selected_object_ids(), [](const auto& object) {
         return object.kind == kind::note || object.kind == kind::bgm_event;
     });
 }
@@ -244,8 +243,10 @@ auto delete_compose_area_contents_action_t::perform(compose_action_context_t& co
         context.environment.document.history, *selected,
         {.timing_locked = context.environment.editor.commands.project.timing_recipe.timing_locked});
     if (result.accepted) {
-        context.state.selected_notes = std::move(selected->selected_notes);
-        context.state.selected_objects = std::move(selected->selected_objects);
+        const auto canvas_measure = selected->selected_canvas_measure;
+        context.state.set_selected_objects(std::vector<editor_selection_object_t>{
+            selected->selected_object_ids().begin(), selected->selected_object_ids().end()});
+        context.state.selected_canvas_measure = canvas_measure;
     }
     if (!result.accepted)
         return result.diagnostics.empty()

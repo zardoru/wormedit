@@ -172,6 +172,11 @@ projection, without attaching scope aliases to the global resource pool.
 
 Native schema v16 persists complete scoped programs, native difficulty settings, exact
 fractions, retained source provenance, opaque Text bytes and shared catalog references.
+Schema v29 records a narrower import projection limit on the BMS difficulty. Projection
+fits shared measure geometry exactly and may snap content fractions to the nearest row
+under the limit. The prepared program retains the exact fractions. Playback, alternate
+evaluations, authoring and native reload use the same limit. Missing limits use the
+historical default.
 Optional filesystem-resolution evidence preserves an authored token through automatic
 extension/case lookup, but cannot authorize stale-source export after an explicit asset relink.
 Public legacy native load migrates every BMS difficulty atomically. Migration reconciles
@@ -201,6 +206,9 @@ scratch histories. Locked/hidden/conditional notes are skipped, and retained-sou
 reject the entire stroke.
 
 Live history may attach `document_publication_observer_t` through the autosave loop.
+The `wormedit::persistence` target contains journal, autosave, recovery, startup and
+native filesystem storage services. It depends on the core document and codec
+contracts through a one-way link.
 The shared commit and Undo/Redo boundaries capture the accepted post-state with its prior
 revision and command label without waiting for recovery workers. Detached previews constructed through the shared preview
 runner have no observer. Domain edits contain no journal code.
@@ -309,6 +317,11 @@ selection change discards selection Redo but preserves pending document Redo aft
 selection event; a document edit discards both redo branches. Pointer presses reserve capture without
 replacing selection; release commits a click or marquee, and Escape consumes an active capture
 without also invoking Clear Selection.
+
+Typed object membership owns the current selection. Interaction mutators maintain an
+ordered note-only cache for specialized queries. Snapshots and editor commands restore
+membership through the same owner. The retained range and virtual canvas measure remain
+independent selection properties.
 
 Note-paint proposals retain explicit canvas rows for virtual cells, without inventing authored
 measure IDs for their previews. Release materializes the required extent and paints the stroke
@@ -554,6 +567,9 @@ the T-681–T-683 implementation scopes and their bounded verification evidence.
 
 Opening a project reads/parses/normalizes into a detached `project_open_result_t`
 through `open_project_file` (`sys/project/project_open.cpp`). The application submits selected files through `project_open_runtime_t` over `async_job_t`.
+The document session's `project_transition_t` captures the requested destination and the
+project/revision before asking for confirmation. Save completion and import-option retry
+consult that capture. A confirmed replacement submits its typed request directly.
 The worker owns the path, encoding and byte progress; the UI polls its completion. `finish_project_open` owns encoding retry/error feedback and only
 passes successful results to `publish_opened_project`. That UI-thread method owns
 session replacement, imported session identity, recent-file updates and aggregated

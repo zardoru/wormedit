@@ -63,7 +63,7 @@ class compose_bga_lane_list_t {
     }
 
   private:
-    std::array<compose_bga_lane_view_t, editor_bga_lane_count> entries_{};
+    std::array<compose_bga_lane_view_t, editor_bga_lanes.size()> entries_{};
     std::size_t size_{};
 };
 } // namespace wormedit::ui
@@ -1426,6 +1426,11 @@ struct compose_view_t {
         if (lanes.empty() && bga_lane_bounds.contains(x, y))
             return visual_event_kind_t::background;
         return std::nullopt;
+    }
+    std::span<const editor_bga_lane_descriptor_t> bga_lane_options{editor_bga_lanes};
+    [[nodiscard]] auto bga_lane_label(visual_event_kind_t kind) const -> std::string_view {
+        const auto index = editor_bga_lane_index(kind).value_or(0);
+        return index < bga_lane_options.size() ? bga_lane_options[index].label : std::string_view{};
     }
     bool bga_move_preview_valid{};
     wormedit::object_id_t bga_move_preview_event_id{};

@@ -108,3 +108,40 @@ TEST_CASE("suggest_meters normalizes input and rejects degenerate lengths", "[un
     CHECK(suggest_meters({1, 0}).empty());
     CHECK(suggest_meters({std::numeric_limits<std::uint64_t>::max(), 1}).empty());
 }
+
+TEST_CASE("nearest_row is exact on a dividing grid", "[unit][core][measure]")
+{
+    const auto capacity = measure_capacity_t{.row_capacity = 1920};
+    CHECK((capacity.nearest_row({1, 4}, false) == measure_row_fit_t{.row = 480}));
+    CHECK((capacity.nearest_row({2, 8}, false) == measure_row_fit_t{.row = 480}));
+}
+
+TEST_CASE("nearest_row rounds up and reports the earlier exact position", "[unit][core][measure]")
+{
+    // 6/7 * 1920 = 1645 + 5/7: the exact position lies 2/7 row before row 1646.
+    const auto fit = measure_capacity_t{.row_capacity = 1920}.nearest_row({6, 7}, false).value();
+    CHECK(fit.row == 1646);
+    CHECK_FALSE(fit.is_exact);
+    CHECK((fit.offset_rows < 0.0 && fit.offset_rows > -0.5));
+}
+
+TEST_CASE("nearest_row rounds down and reports the later exact position", "[unit][core][measure]")
+{
+    // 1/7 * 1920 = 274 + 2/7.
+    const auto fit = measure_capacity_t{.row_capacity = 1920}.nearest_row({1, 7}, false).value();
+    CHECK(fit.row == 274);
+    CHECK((fit.offset_rows > 0.0 && fit.offset_rows < 0.5));
+}
+
+TEST_CASE("nearest_row keeps rounded fractions inside the measure", "[unit][core][measure][negative]")
+{
+    const auto capacity = measure_capacity_t{.row_capacity = 4};
+    // 999/1000 * 4 rounds to the end row; it must stay on the last interior row.
+    const auto last = capacity.nearest_row({999, 1000}, true).value();
+    CHECK(last.row == 3);
+    CHECK_FALSE(last.is_exact);
+    CHECK((capacity.nearest_row({1, 1}, true) == measure_row_fit_t{.row = 4}));
+    CHECK_FALSE(capacity.nearest_row({1, 1}, false));
+    CHECK_FALSE(capacity.nearest_row({5, 4}, true));
+    CHECK_FALSE(capacity.nearest_row({1, 0}, false));
+}

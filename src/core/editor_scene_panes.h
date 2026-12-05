@@ -258,15 +258,13 @@ auto compose_bga_lane(scene_geometry_context_t& context, Operate&& operate, Cons
     const editor_field_rect_t bounds{request.bga_pane_left_pixels, 0.0,
         request.bga_pane_left_pixels + request.bga_pane_width_pixels, context.view.viewport_height_pixels};
     context.scene.bga_lane = editor_field_bga_lane_geometry_t{.bounds = bounds};
-    constexpr std::array kinds{visual_event_kind_t::background, visual_event_kind_t::layer,
-                               visual_event_kind_t::layer2, visual_event_kind_t::poor};
     const auto width = request.bga_pane_width_pixels / std::popcount(mask);
     std::unordered_set<std::uint64_t> selected;
     selected.reserve(context.view.selected_objects.size());
     for (const auto& object : context.view.selected_objects)
         if (object.kind == editor_selection_object_kind_t::bga_event)
             selected.insert(object.id.value);
-    for (std::size_t index = 0; index < kinds.size(); ++index) {
+    for (std::size_t index = 0; index < editor_bga_lanes.size(); ++index) {
         if (!(mask & (1U << index))) continue;
         if (!operate() || !consume()) {
             context.diagnostics.push_back(error(diagnostic_code_t::invalid_resolution,
@@ -275,7 +273,7 @@ auto compose_bga_lane(scene_geometry_context_t& context, Operate&& operate, Cons
         }
         const auto left = bounds.left + width * context.scene.bga_lanes.size();
         const editor_field_bga_lane_geometry_t lane{
-            .bounds = {left, bounds.top, left + width, bounds.bottom}, .kind = kinds[index]};
+            .bounds = {left, bounds.top, left + width, bounds.bottom}, .kind = editor_bga_lanes[index].kind};
         context.scene.bga_lanes.push_back(lane);
         if (!append_bga_lane_events(context, lane, selected, operate, consume, y_for_row)) return false;
     }

@@ -51,8 +51,7 @@ auto remove_measure(document_history_t& history, editor_interaction_state_t& sta
 // The removed measure took its notes, selected objects and retained spans with it; keeping
 // them would make the next field scene reject the view (selection larger than the chart).
 void clear_selection_after_removal(editor_interaction_state_t& state) {
-    state.selected_notes.clear();
-    state.selected_objects.clear();
+    state.clear_object_selection();
     state.retained_selection_range.reset();
     state.retained_canvas_selection_range.reset();
     state.selected_canvas_measure.reset();

@@ -30,7 +30,7 @@ function(check_boundary_case name source content rejected diagnostic)
     file(REMOVE_RECURSE "${root}")
 endfunction()
 
-foreach(domain IN ITEMS core audio formats)
+foreach(domain IN ITEMS core audio formats persistence)
     check_boundary_case("private-${domain}" "src/${domain}/internal/private.h"
         "#include <nuklear.h>\n" TRUE "UI toolkit types or includes")
 endforeach()
@@ -51,6 +51,8 @@ check_boundary_case(nuklear-interaction src/ui/nuklear/private.h
     "#include <wormedit/core/interaction_state.h>\n" TRUE "reached core model")
 check_boundary_case(nuklear-relative-history src/ui/nuklear/private.h
     "#include \"../../core/selection_history.h\"\n" TRUE "reached core model")
+check_boundary_case(nuklear-persistence src/ui/nuklear/private.h
+    "#include <wormedit/persistence/command_journal.h>\n" TRUE "reached core model")
 check_boundary_case(nuklear-vocabulary src/ui/nuklear/private.h
     "#include <wormedit/core/vocabulary.h>\n#include <wormedit/core/rational.h>\n#include <vector>\n"
     FALSE "")

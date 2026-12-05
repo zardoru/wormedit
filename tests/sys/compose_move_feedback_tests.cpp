@@ -264,7 +264,7 @@ TEST_CASE("Compose direct drag moves an unselected note without moving the previ
     const auto* pending = fixture.compose.interaction->gesture<pending_note_move_gesture_t>();
     expect_compose_test(pending != nullptr);
     expect_compose_test(pending->notes == std::vector<object_id_t>{object_id_t{101}});
-    expect_compose_test(fixture.compose.interaction->selected_notes == selection);
+    expect_compose_test(fixture.compose.interaction->selected_note_ids() == selection);
     (void)fixture.dispatch(WORM_UI_COMPOSE_INPUT_NOTE_MOVE_UPDATE, 120);
     expect_compose_test(fixture.compose.history.undo.empty());
     (void)fixture.dispatch(WORM_UI_COMPOSE_INPUT_NOTE_MOVE_RELEASE, 120);
@@ -272,7 +272,7 @@ TEST_CASE("Compose direct drag moves an unselected note without moving the previ
     expect_compose_test(chart->find_note(object_id_t{101})->position == local_position_t{measure_id_t{1}, 120});
     expect_compose_test(chart->find_note(object_id_t{101})->end == local_position_t{measure_id_t{1}, 240});
     expect_compose_test(chart->find_note(object_id_t{201})->position == local_position_t{measure_id_t{1}, 600});
-    expect_compose_test(fixture.compose.interaction->selected_notes == std::vector<object_id_t>{object_id_t{101}});
+    expect_compose_test(fixture.compose.interaction->selected_note_ids() == std::vector<object_id_t>{object_id_t{101}});
     expect_compose_test(fixture.compose.history.undo.size() == 1);
 }
 
@@ -469,7 +469,7 @@ TEST_CASE("Same sound registered command uses hover selection and dock adds with
     };
     const auto revision = song.revision;
     expect_compose_test(invoke().value);
-    expect_compose_test(fixture.interaction->selected_notes == std::vector<object_id_t>{notes[0].id, notes[1].id});
+    expect_compose_test(fixture.interaction->selected_note_ids() == std::vector<object_id_t>{notes[0].id, notes[1].id});
     // Chart-wide selection ignores visibility; visible input reads the current
     // session target even when no projection follows it.
     auto& policy = application.project.semantic_layer;
@@ -479,29 +479,26 @@ TEST_CASE("Same sound registered command uses hover selection and dock adds with
     notes[1].semantic_layers = {layer_id_t{102}};
     policy.semantic_layer_solo_active = true;
     for (const auto target : {101u, 102u}) {
-        fixture.interaction->selected_notes.clear();
-        fixture.interaction->selected_objects.clear();
+        fixture.interaction->clear_object_selection();
         policy.semantic_layer_target = layer_id_t{target};
         expect_compose_test(invoke().value);
-        CHECK(fixture.interaction->selected_notes == std::vector<object_id_t>{notes[0].id, notes[1].id});
+        CHECK(fixture.interaction->selected_note_ids() == std::vector<object_id_t>{notes[0].id, notes[1].id});
         const auto status = dispatch_chip_input(fixture,
             {.kind = WORM_UI_COMPOSE_INPUT_SELECT_SAME_SOUND_VISIBLE,
              .object_id = notes[0].id, .selection_mode = WORM_UI_COMPOSE_SELECTION_REPLACE});
         expect_compose_test(!status.empty());
-        CHECK(fixture.interaction->selected_notes == std::vector{notes[target - 101].id});
+        CHECK(fixture.interaction->selected_note_ids() == std::vector{notes[target - 101].id});
     }
     policy.semantic_layer_solo_active = false;
     expect_compose_test(invoke().value);
     application.project.sound_selection.sound_selection_hover.reset();
     expect_compose_test(invoke().value); // Selection takes precedence over the dock.
-    expect_compose_test(fixture.interaction->selected_notes.size() == 2);
-    fixture.interaction->selected_notes.clear();
-    fixture.interaction->selected_objects.clear();
+    expect_compose_test(fixture.interaction->selected_note_ids().size() == 2);
+    fixture.interaction->clear_object_selection();
     expect_compose_test(invoke().value);
-    expect_compose_test(fixture.interaction->selected_notes == std::vector<object_id_t>{notes[2].id});
+    expect_compose_test(fixture.interaction->selected_note_ids() == std::vector<object_id_t>{notes[2].id});
     application.project.sound_selection.sound_selection_dock.clear();
-    fixture.interaction->selected_notes.clear();
-    fixture.interaction->selected_objects.clear();
+    fixture.interaction->clear_object_selection();
     expect_compose_test(!invoke().value);
     expect_compose_test(song.revision == revision && fixture.history.undo.empty());
 }
@@ -519,7 +516,7 @@ TEST_CASE("Compose mixed move projects BGM tails and collision ghosts without a 
         .position = {measure_id_t{1}, 240}, .source_lane = object_id_t{400}});
     move_feedback_dispatch_fixture_t fixture{std::move(song)};
     (void)fixture.dispatch(WORM_UI_COMPOSE_INPUT_CANCEL_GESTURE, 240);
-    fixture.compose.interaction->selected_objects.push_back(
+    fixture.compose.interaction->add_selected_object(
         {editor_selection_object_kind_t::bgm_event, object_id_t{401}});
     (void)fixture.dispatch(WORM_UI_COMPOSE_INPUT_NOTE_MOVE_BEGIN, 240);
     (void)fixture.dispatch(WORM_UI_COMPOSE_INPUT_NOTE_MOVE_UPDATE, 360);
@@ -547,16 +544,16 @@ TEST_CASE("Mixed quantize projects BGM hold ghosts and refreshes a BGM-only sele
         .source_lane = object_id_t{100000}, .end = local_position_t{measure_id_t{1}, 610}});
     compose_test_fixture_t fixture{std::move(song)};
     fixture.project();
-    fixture.interaction->selected_notes = {id};
-    fixture.interaction->selected_objects = {{editor_selection_object_kind_t::note, id},
-        {editor_selection_object_kind_t::bgm_event, object_id_t{90002}}};
+    fixture.interaction->set_selected_notes({id});
+    fixture.interaction->set_selected_objects({{editor_selection_object_kind_t::note, id},
+        {editor_selection_object_kind_t::bgm_event, object_id_t{90002}}});
     dispatch_t437_quantize_settings(fixture, quantization_tie_t::earlier,
                                     quantization_hold_t::both_endpoints);
     fixture.project();
     expect_compose_test(fixture.flattened.view.compose.quantize_preview_moved == 2);
     expect_compose_test(fixture.flattened.view.compose.quantize_ghosts.size() == 2);
-    fixture.interaction->selected_notes.clear();
-    fixture.interaction->selected_objects.erase(fixture.interaction->selected_objects.begin());
+    fixture.interaction->set_selected_objects(
+        {{editor_selection_object_kind_t::bgm_event, object_id_t{90002}}});
     fixture.project();
     const auto& view = fixture.flattened.view.compose;
     expect_compose_test(view.selected_bgm_event_count == 1 && view.quantize_preview_moved == 1);

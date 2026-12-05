@@ -2,7 +2,7 @@
 
 #include <wormedit/core/task_graph.h>
 #include <wormedit/core/notifications.h>
-#include <wormedit/core/command_journal.h>
+#include <wormedit/persistence/command_journal.h>
 #include <wormedit/formats/native_project_storage.h>
 
 #include <chrono>

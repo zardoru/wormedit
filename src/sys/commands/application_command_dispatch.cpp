@@ -164,7 +164,7 @@ void refresh_semantic_membership_commands(command_state_updates_t& updates,
     const std::optional<wormedit::editor_interaction_state_t>& state) {
     using namespace wormedit;
     const auto any_target = target_valid || app.project.semantic_layer.semantic_layer_target_none;
-    const auto can_apply = compose_ready && any_target && !state->selected_notes.empty();
+    const auto can_apply = compose_ready && any_target && !state->selected_note_ids().empty();
     updates.set(command_id_t{"semantic_layer.clear_target"}, compose_ready && any_target, !any_target);
     updates.set(command_id_t{"semantic_layer.apply"}, can_apply, std::nullopt);
     updates.set(command_id_t{"semantic_layer.remove"}, can_apply && target_valid, std::nullopt);
@@ -193,7 +193,7 @@ void refresh_quantize_commands(command_state_updates_t& updates, bool ready, boo
     const bool checked = enabled && application.project.quantize.quantize_editor &&
         application.project.quantize.quantize_editor->stamp.is_identity_current(history.document, state->chart) && application.project.quantize.quantize_editor->preview_enabled;
     updates.set({"edit.toggle_quantize_preview"}, enabled, checked);
-    const bool selected = enabled && (!state->selected_notes.empty() || !state->selected_objects.empty());
+    const bool selected = enabled && (!state->selected_note_ids().empty() || !state->selected_object_ids().empty());
     updates.set({"edit.apply_quantize"}, selected, std::nullopt);
 }
 
@@ -466,7 +466,7 @@ auto clear_selection_or_cancel_preview(command_context_t& context) -> compose_ac
             "Clear Selection requires the active Compose chart.", notification_severity_t::warning,
             notification_source_t::edit, diagnostic_code_t::unsupported_feature);
     }
-    if (!state->is_pending() && state->selected_objects.empty() && state->selected_notes.empty() &&
+    if (!state->is_pending() && state->selected_object_ids().empty() && state->selected_note_ids().empty() &&
         !state->retained_selection_range && !state->retained_canvas_selection_range &&
         !state->selected_canvas_measure)
         return {.delivery = compose_feedback_delivery_t::none};
@@ -1411,7 +1411,7 @@ auto semantic_layer_membership_command(command_context_t& context) -> command_re
     if (!state ||
         (!app.project.semantic_layer.semantic_layer_target &&
          !app.project.semantic_layer.semantic_layer_target_none) ||
-        state->selected_notes.empty())
+        state->selected_note_ids().empty())
         return compose_action_outcome_t::from(
             "Choose a semantic layer and select playable notes first.",
             notification_severity_t::warning, notification_source_t::edit,
@@ -1424,19 +1424,19 @@ auto semantic_layer_membership_command(command_context_t& context) -> command_re
             "No layer only assigns", notification_severity_t::warning, notification_source_t::edit,
             diagnostic_code_t::unsupported_feature);
     if (app.project.semantic_layer.semantic_layer_target_none)
-        edit = clear_semantic_layer_membership_action_t{.chart = state->chart, .notes = state->selected_notes};
+        edit = clear_semantic_layer_membership_action_t{.chart = state->chart, .notes = state->selected_note_ids()};
     else if (kind == command_kind_t::semantic_layer_apply)
         edit = replace_notes_semantic_layer_action_t{.chart = state->chart,
-            .layer = *app.project.semantic_layer.semantic_layer_target, .notes = state->selected_notes};
+            .layer = *app.project.semantic_layer.semantic_layer_target, .notes = state->selected_note_ids()};
     else if (kind == command_kind_t::semantic_layer_remove)
         edit = semantic_layer_membership_edit_t{
             .chart = state->chart,
             .layer = *app.project.semantic_layer.semantic_layer_target,
-            .notes = state->selected_notes,
+            .notes = state->selected_note_ids(),
             .operation = wormedit::membership_operation_t::remove};
     else
         edit = replace_notes_semantic_layer_action_t{.chart = state->chart,
-            .layer = *app.project.semantic_layer.semantic_layer_target, .notes = state->selected_notes,
+            .layer = *app.project.semantic_layer.semantic_layer_target, .notes = state->selected_note_ids(),
             .toggle = true};
     return compose_action_outcome_t::from(
         apply_semantic_layer_edit(context.environment.document.history, edit),

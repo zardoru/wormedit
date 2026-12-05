@@ -301,6 +301,9 @@ struct bms_difficulty_settings_t {
     std::optional<object_id_t> layout_segment;
     timing_links_t timing_links;
     bool show_empty_bgm_columns{};
+    // Optional durable cap used when projecting exact source fractions to rows.
+    // Missing values retain the historical projection default.
+    std::optional<std::uint64_t> maximum_projection_resolution;
     auto operator==(const bms_difficulty_settings_t&) const -> bool = default;
 };
 // Read-only evidence for preserving source tokens after automatic filesystem resolution.
@@ -344,6 +347,10 @@ struct bms_program_projection_limits_t {
     std::size_t maximum_active_items{1'000'000};
     std::size_t maximum_diagnostics{256};
     std::uint64_t maximum_resolution{1'000'000'000};
+    // When no exact grid fits maximum_resolution, the grid that did fit is
+    // scaled by a whole factor toward this many divisions and the remaining
+    // positions snap to their nearest row.
+    std::uint64_t snapped_resolution_floor{1'000'000};
     auto operator==(const bms_program_projection_limits_t&) const -> bool = default;
 };
 struct bms_program_owner_t {

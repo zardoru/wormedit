@@ -65,6 +65,15 @@ class sdl_preview_output_t {
     // instead). Takes effect at the next callback.
     void set_muted(bool muted) noexcept { muted_.store(muted, std::memory_order_release); }
     [[nodiscard]] auto muted() const noexcept -> bool { return muted_.load(std::memory_order_acquire); }
+    // Sets the mute inside the next start or seek, while the device is paused, so the first audio
+    // after it is neither silenced by a stale mute nor preceded by audio from the old position.
+    // An empty request withdraws one that no start or seek has used.
+    void mute_at_next_restart(std::optional<bool> muted) noexcept {
+        restart_mute_.store(muted ? (*muted ? 1 : 0) : -1, std::memory_order_release);
+    }
+    // The last playback stopped by playing out its source, not through stop(), a failure, or a
+    // later start or seek. Frame thread only.
+    [[nodiscard]] auto ran_to_end() const noexcept -> bool { return ran_to_end_; }
     // Callback-resolution audible clock; reading never queries or locks SDL.
     [[nodiscard]] auto timeline_frame() const noexcept -> std::uint64_t;
     [[nodiscard]] auto playhead() const noexcept -> audio::playhead_state_t {
@@ -145,6 +154,10 @@ class sdl_preview_output_t {
     std::atomic<bool> active_keep_pitch_{};
     std::atomic<bool> output_playing_{};
     std::atomic<bool> muted_{};
+    // -1: no request; 0 or 1: the mute the next start or seek applies.
+    std::atomic<int> restart_mute_{-1};
+    bool ran_to_end_{};
+    void apply_restart_mute() noexcept;
     std::atomic<std::uint64_t> rendered_source_frame_{};
     std::atomic<std::uint64_t> buffered_source_frames_{};
     std::atomic<std::uint64_t> published_latency_frames_{};

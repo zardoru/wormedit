@@ -39,7 +39,7 @@ void check_click_audition_preference(bool enabled) {
                      .notifications = notifications, .auditions = &fixture.application.project.auditions},
         .commands = fixture.application, .controls = {fixture.cache, viewport, navigation}};
     (void)dispatch_compose_input_action(action, environment, *fixture.interaction, 0.016, false);
-    expect_compose_test(!fixture.interaction->selected_notes.empty());
+    expect_compose_test(!fixture.interaction->selected_note_ids().empty());
     expect_compose_test(fixture.application.project.auditions.has_pending_request() == enabled);
     expect_compose_test(fixture.history.undo.empty());
 }
@@ -285,8 +285,8 @@ TEST_CASE("Lane-key dispatcher does not advance for rejection silent notes delet
         (void)f.dispatch(WORM_UI_COMPOSE_INPUT_LANE_KEY_RELEASE);
         placed_resource_notifications.clear();
         const auto note = f.notes().front();
-        f.compose.interaction->selected_notes = {note.id};
-        f.compose.interaction->selected_objects = {{editor_selection_object_kind_t::note, note.id}};
+        f.compose.interaction->set_selected_notes({note.id});
+        f.compose.interaction->set_selected_objects({{editor_selection_object_kind_t::note, note.id}});
         f.compose.application.project.compose_gesture.clear_paint_tool(wormedit::sys::paint_tool_t::note);
         (void)f.dispatch(WORM_UI_COMPOSE_INPUT_LANE_KEY_PRESS, 2, 8, true);
         (void)f.dispatch(WORM_UI_COMPOSE_INPUT_LANE_KEY_RELEASE, 2, 8);

@@ -7,6 +7,7 @@
 #include "ui/frontend/actions.h"
 
 #include <functional>
+#include <optional>
 
 namespace wormedit::sys {
 
@@ -29,6 +30,8 @@ struct test_transport_t final : transport_commands_t {
     std::function<void()> restore;
     std::function<compose_action_outcome_t(std::uint64_t)> seek_frame;
     std::function<compose_action_outcome_t(std::int64_t)> seek_time;
+    std::function<compose_action_outcome_t(std::uint64_t)> play_at_frame;
+    std::function<void(std::optional<bool>)> mute_next_restart;
     std::function<bool(rational_t)> change_rate;
     std::function<bool(bool)> change_keep_pitch;
     std::function<bool(chart_id_t, std::span<const std::uint64_t>)> change_bgm_mix;
@@ -44,6 +47,12 @@ struct test_transport_t final : transport_commands_t {
     void cancel_restore() override { if (restore) restore(); }
     auto seek(std::uint64_t frame) -> compose_action_outcome_t override {
         return seek_frame ? seek_frame(frame) : transport_commands_t::seek(frame);
+    }
+    auto play_at_source_frame(std::uint64_t frame) -> compose_action_outcome_t override {
+        return play_at_frame ? play_at_frame(frame) : transport_commands_t::play_at_source_frame(frame);
+    }
+    void mute_at_next_restart(std::optional<bool> muted) override {
+        if (mute_next_restart) mute_next_restart(muted);
     }
     auto seek_audio_milliseconds(std::int64_t milliseconds) -> compose_action_outcome_t override {
         return seek_time ? seek_time(milliseconds) : transport_commands_t::seek_audio_milliseconds(milliseconds);

@@ -31,9 +31,6 @@ auto prune_stale_selection(const chart_document_t& chart, std::uint64_t document
                                           const editor_interaction_action_t& action)
     -> editor_interaction_result_t;
 
-// Typed objects are authoritative; legacy note-only callers fall back to their note list.
-[[nodiscard]] auto editor_selection_targets(const editor_interaction_state_t& state)
-    -> std::vector<editor_selection_object_t>;
 [[nodiscard]] auto is_editor_selection_scope_accepted(editor_selection_scope_t scope,
     editor_selection_object_kind_t kind) -> bool;
 

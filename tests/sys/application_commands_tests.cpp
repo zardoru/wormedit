@@ -228,8 +228,8 @@ struct AreaFixture {
         state.retained_selection_range =
             position_span_t{{measure_id_t{1}, 121}, {measure_id_t{1}, 480}};
         state.retained_canvas_selection_range = canvas_row_span_t{121, 480};
-        state.selected_notes = {object_id_t{1}};
-        state.selected_objects = {{editor_selection_object_kind_t::note, object_id_t{1}}};
+        state.set_selected_notes({object_id_t{1}});
+        state.set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{1}}});
         action.stamp.chart_id.value = 7;
         action.stamp.document_revision = history.document.revision;
         action.compose.area.begin_row = 121;
@@ -842,8 +842,7 @@ TEST_CASE("Native projects can enable hitsounds, edit notes and arm new note def
     invoke({.field = hitsound_field_t::clap});
     REQUIRE(history.document.charts.front().find_note(object_id_t{1})->osu_hitsample);
     CHECK(history.document.charts.front().find_note(object_id_t{1})->osu_hitsample->clap);
-    state.selected_notes.clear();
-    state.selected_objects.clear();
+    state.clear_object_selection();
     const auto edited_revision = history.document.revision;
     invoke({.field = hitsound_field_t::whistle});
     CHECK(history.document.revision == edited_revision);
@@ -906,7 +905,7 @@ TEST_CASE("Timing Settings command toggles without changing chart cursor selecti
     const auto revision = fixture.fixture.history.document.revision;
     const auto cursor = fixture.compose_state->cursor;
     const auto tool = fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note);
-    const auto selection = fixture.compose_state->selected_objects;
+    const auto selection = fixture.compose_state->selected_object_ids();
     CHECK(fixture.invoke(application_command_kind_t::timing_open_settings).value);
     CHECK(fixture.application_state.preferences.timing_settings_visible);
     CHECK(fixture.invoke(application_command_kind_t::timing_open_settings).value);
@@ -915,7 +914,7 @@ TEST_CASE("Timing Settings command toggles without changing chart cursor selecti
     CHECK(fixture.fixture.history.undo.empty());
     CHECK(fixture.compose_state->cursor == cursor);
     CHECK(fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note) == tool);
-    CHECK(fixture.compose_state->selected_objects == selection);
+    CHECK(fixture.compose_state->selected_object_ids() == selection);
 }
 
 TEST_CASE("Select shortcut ends note paint without changing the armed kind", "[sys][application_commands]") {
@@ -1079,7 +1078,7 @@ TEST_CASE("semantic command success remains current after a navigation hint",
     chart.semantic_layers = {
         {.id = wormedit::layer_id_t{7}, .name = "First", .color = {32, 64, 128, 255}},
         {.id = wormedit::layer_id_t{8}, .name = "Second", .color = {64, 128, 32, 255}}};
-    fixture.compose_state->selected_notes = {wormedit::object_id_t{1}, wormedit::object_id_t{2}};
+    fixture.compose_state->set_selected_notes({wormedit::object_id_t{1}, wormedit::object_id_t{2}});
     fixture.application_state.project.semantic_layer.semantic_layer_target = wormedit::layer_id_t{8};
     const auto applied = fixture.invoke(application_command_kind_t::semantic_layer_apply);
     REQUIRE(applied.value);
@@ -1124,8 +1123,7 @@ TEST_CASE("application command selection clear invokes producer-owned cursor res
 TEST_CASE("Clearing an empty Compose selection is a silent no-op",
           "[sys][commands][selection-escape]") {
     TimingInsertFixture fixture;
-    fixture.compose_state->selected_notes.clear();
-    fixture.compose_state->selected_objects.clear();
+    fixture.compose_state->clear_object_selection();
     fixture.compose_state->retained_selection_range.reset();
     fixture.compose_state->retained_canvas_selection_range.reset();
     fixture.compose_state->selected_canvas_measure.reset();
@@ -1148,8 +1146,8 @@ TEST_CASE("Clearing Compose selection preserves the active tool and layer solo",
     const auto tool = app.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note);
     const auto brush = app.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::semantic_layer);
     REQUIRE(fixture.invoke(application_command_kind_t::selection_clear).value);
-    CHECK(fixture.compose_state->selected_objects.empty());
-    CHECK(fixture.compose_state->selected_notes.empty());
+    CHECK(fixture.compose_state->selected_object_ids().empty());
+    CHECK(fixture.compose_state->selected_note_ids().empty());
     CHECK(app.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note) == tool);
     CHECK(app.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::semantic_layer) == brush);
     CHECK(app.project.semantic_layer.semantic_layer_solo_active);
@@ -1178,7 +1176,7 @@ TEST_CASE("Selection Undo is routed without changing the document revision",
     auto& history = fixture.fixture.history;
     const auto before = editor_selection_snapshot_t::from(state);
     REQUIRE(fixture.invoke(application_command_kind_t::selection_clear).value);
-    CHECK(state.selected_notes.empty());
+    CHECK(state.selected_note_ids().empty());
     REQUIRE(fixture.invoke(application_command_kind_t::history_undo).value);
     CHECK(editor_selection_snapshot_t::from(state) == before);
     CHECK(history.document.revision == 9);
@@ -1236,7 +1234,7 @@ void seed_layer_commands(TimingInsertFixture& fixture, bool locked = false) {
         {.id = layer_id_t{7}, .name = "First", .color = {32, 64, 128, 255}, .locked = locked},
         {.id = layer_id_t{8}, .name = "Second", .color = {64, 128, 32, 255}}};
     chart.measures.front().notes.front().semantic_layers = {layer_id_t{7}};
-    fixture.compose_state->selected_notes = {object_id_t{1}, object_id_t{2}};
+    fixture.compose_state->set_selected_notes({object_id_t{1}, object_id_t{2}});
 }
 }
 
@@ -1278,7 +1276,7 @@ struct bmson_bgm_command_fixture_t {
         auto setup = editor_interaction_state_t::from(history, chart_id, lane, original.position, snaps, 4, 192);
         REQUIRE(setup);
         route.compose_state = std::move(*setup.state);
-        route.compose_state->selected_notes = {original.id};
+        route.compose_state->set_selected_notes({original.id});
         route.workspace.song = history.document.id;
         route.workspace.selected_chart = chart_id;
     }
@@ -1299,8 +1297,8 @@ struct bmson_bgm_command_fixture_t {
         const auto restored = std::ranges::find(events, original.id, &bgm_event_t::id);
         REQUIRE(restored != events.end());
         check_stem_binding(*restored);
-        CHECK(route.compose_state->selected_notes.empty());
-        CHECK(route.compose_state->selected_objects.empty() == successive);
+        CHECK(route.compose_state->selected_note_ids().empty());
+        CHECK(route.compose_state->selected_object_ids().empty() == successive);
     }
 };
 }
@@ -1432,7 +1430,7 @@ TEST_CASE("Application semantic feedback follows successful binding and accepts 
     const auto mode = GENERATE(0, 1, 2); // applied, failed bind, semantic no-op
     TimingInsertFixture fixture;
     seed_layer_commands(fixture);
-    fixture.compose_state->selected_notes = {object_id_t{1}};
+    fixture.compose_state->set_selected_notes({object_id_t{1}});
     fixture.application_state.project.semantic_layer.semantic_layer_target = layer_id_t{7};
     if (mode != 2)
         fixture.application_state.project.semantic_layer.semantic_layer_target = layer_id_t{8};
@@ -1575,7 +1573,7 @@ namespace {
 void check_area_unchanged(const AreaFixture& fixture, const std::optional<std::string>& original) {
     CHECK(wormedit::write_native_project(fixture.history.document).value == original);
     CHECK(fixture.history.undo.empty());
-    CHECK(fixture.state.selected_notes ==
+    CHECK(fixture.state.selected_note_ids() ==
           std::vector<wormedit::object_id_t>{wormedit::object_id_t{1}});
 }
 void check_original_area(const AreaFixture& fixture) {
@@ -1591,12 +1589,12 @@ TEST_CASE("Compose area resizing snaps only the moving edge and leaves edits and
     AreaFixture fixture;
     const auto original = wormedit::write_native_project(fixture.history.document).value;
     REQUIRE(original);
-    const auto selected = fixture.state.selected_objects;
+    const auto selected = fixture.state.selected_object_ids();
     fixture.action.compose.kind = WORM_UI_COMPOSE_ACTION_AREA_RANGE_SET;
     CHECK(fixture.dispatch() == "Selected area resized.");
     CHECK(fixture.state.retained_canvas_selection_range == canvas_row_span_t{121, 720});
     check_area_unchanged(fixture, original);
-    CHECK(fixture.state.selected_objects == selected);
+    CHECK(fixture.state.selected_object_ids() == selected);
 }
 
 TEST_CASE("Compose area edge crossing normalizes rows and cancellation restores unsnapped bounds",
@@ -1605,7 +1603,7 @@ TEST_CASE("Compose area edge crossing normalizes rows and cancellation restores 
     AreaFixture fixture;
     const auto original = wormedit::write_native_project(fixture.history.document).value;
     REQUIRE(original);
-    const auto selected = fixture.state.selected_objects;
+    const auto selected = fixture.state.selected_object_ids();
     fixture.action.compose.kind = WORM_UI_COMPOSE_ACTION_AREA_RANGE_SET;
     fixture.action.compose.area.begin_edge = true;
     fixture.action.compose.area.begin_row = 900;
@@ -1618,7 +1616,7 @@ TEST_CASE("Compose area edge crossing normalizes rows and cancellation restores 
     CHECK(fixture.dispatch() == "Area resize canceled.");
     check_original_area(fixture);
     CHECK(wormedit::write_native_project(fixture.history.document).value == original);
-    CHECK(fixture.state.selected_objects == selected);
+    CHECK(fixture.state.selected_object_ids() == selected);
 }
 
 TEST_CASE("Compose area actions reject stale sources and extreme rows atomically",
@@ -2196,7 +2194,7 @@ void seed_membership_fixture(AreaFixture& fixture, bool locked = false) {
         {.id = layer_id_t{8}, .name = "Second", .color = {64, 128, 32, 255}}};
     chart.measures.front().notes[0].semantic_layers = {layer_id_t{7}};
     chart.measures.front().notes[1].semantic_layers = {layer_id_t{8}};
-    fixture.state.selected_notes = {object_id_t{1}, object_id_t{2}};
+    fixture.state.set_selected_notes({object_id_t{1}, object_id_t{2}});
 }
 }
 
@@ -2218,7 +2216,7 @@ TEST_CASE("Compose No layer assigns mixed selection in one step and binds target
     check_membership(static_cast<bool>(none));
     check_membership(static_cast<bool>(!(target)));
     check_membership(static_cast<bool>(fixture.history.undo.size() == 1));
-    check_membership(static_cast<bool>(fixture.state.selected_notes.size() == 2));
+    check_membership(static_cast<bool>(fixture.state.selected_note_ids().size() == 2));
     for (const auto& note : fixture.history.document.charts.front().measures.front().notes)
         check_membership(static_cast<bool>(note.semantic_layers.empty()));
     require_membership(static_cast<bool>(undo_document_command(fixture.history)));
@@ -2238,10 +2236,10 @@ TEST_CASE("Compose semantic-layer assignment includes selected BGM events with s
                                           .position = {measure_id_t{1}, 240},
                                           .source_lane = object_id_t{30},
                                           .semantic_layers = {layer_id_t{7}}}};
-    fixture.state.selected_notes = {object_id_t{1}};
-    fixture.state.selected_objects = {
+    fixture.state.set_selected_notes({object_id_t{1}});
+    fixture.state.set_selected_objects({
         {editor_selection_object_kind_t::note, object_id_t{1}},
-        {editor_selection_object_kind_t::bgm_event, object_id_t{20}}};
+        {editor_selection_object_kind_t::bgm_event, object_id_t{20}}});
     bool target_none = false;
     std::optional<layer_id_t> target = layer_id_t{7};
     const auto assigned = apply_compose_layer_assignment(
@@ -2254,8 +2252,8 @@ TEST_CASE("Compose semantic-layer assignment includes selected BGM events with s
     CHECK(assigned_chart.measures.front().bgm_events.front().semantic_layers ==
           std::vector{layer_id_t{8}});
     CHECK(fixture.history.undo.size() == 1);
-    CHECK(fixture.state.selected_notes == std::vector{object_id_t{1}});
-    CHECK(fixture.state.selected_objects.size() == 2);
+    CHECK(fixture.state.selected_note_ids() == std::vector{object_id_t{1}});
+    CHECK(fixture.state.selected_object_ids().size() == 2);
 }
 
 TEST_CASE("Compose rejected clear and replacement preserve target and selection",
@@ -2264,7 +2262,7 @@ TEST_CASE("Compose rejected clear and replacement preserve target and selection"
     AreaFixture fixture;
     seed_membership_fixture(fixture, true);
     const auto original = fixture.history.document;
-    const auto selection = fixture.state.selected_notes;
+    const auto selection = fixture.state.selected_note_ids();
     bool none = false;
     std::optional<layer_id_t> target = layer_id_t{7};
     for (const auto clear : {true, false}) {
@@ -2274,7 +2272,7 @@ TEST_CASE("Compose rejected clear and replacement preserve target and selection"
         check_membership(static_cast<bool>(!(result.diagnostics.empty())));
         check_membership(static_cast<bool>(!(none)));
         check_membership(static_cast<bool>(target == layer_id_t{7}));
-        check_membership(static_cast<bool>(fixture.state.selected_notes == selection));
+        check_membership(static_cast<bool>(fixture.state.selected_note_ids() == selection));
         check_membership(static_cast<bool>(write_native_project(fixture.history.document).value == write_native_project(original).value));
         check_membership(static_cast<bool>(fixture.history.undo.empty()));
     }
@@ -2292,7 +2290,7 @@ TEST_CASE("Compose No layer paint clears mixed memberships once and undo restore
     require_membership(static_cast<bool>(finish_compose_layer_paint(fixture.history, fixture.state, {})));
     check_membership(static_cast<bool>(fixture.history.undo.size() == 1));
     check_membership(static_cast<bool>(!(fixture.state.gesture<wormedit::pending_semantic_layer_paint_gesture_t>())));
-    check_membership(static_cast<bool>(fixture.state.selected_notes.size() == 2));
+    check_membership(static_cast<bool>(fixture.state.selected_note_ids().size() == 2));
     for (const auto& note : fixture.history.document.charts.front().measures.front().notes)
         check_membership(static_cast<bool>(note.semantic_layers.empty()));
     require_membership(static_cast<bool>(undo_document_command(fixture.history)));
@@ -2315,7 +2313,7 @@ TEST_CASE("Compose No layer paint rejects locked membership and exposes status d
     check_membership(static_cast<bool>(!(fixture.state.gesture<wormedit::pending_semantic_layer_paint_gesture_t>())));
     check_membership(static_cast<bool>(write_native_project(fixture.history.document).value == write_native_project(original).value));
     check_membership(static_cast<bool>(fixture.history.undo.empty()));
-    check_membership(static_cast<bool>(fixture.state.selected_notes.size() == 2));
+    check_membership(static_cast<bool>(fixture.state.selected_note_ids().size() == 2));
 }
 
 TEST_CASE("Compose ordinary layer paint replaces other sources while toggling its own target",
@@ -2355,9 +2353,9 @@ TEST_CASE("Note context selects only an unselected hit before assigning one laye
     using namespace wormedit;
     AreaFixture fixture;
     seed_membership_fixture(fixture);
-    fixture.state.selected_notes = {object_id_t{1}};
+    fixture.state.set_selected_notes({object_id_t{1}});
     require_membership(static_cast<bool>(select_compose_note_context(fixture.history, fixture.state, 9, object_id_t{2})));
-    check_membership(fixture.state.selected_notes == std::vector{object_id_t{2}});
+    check_membership(fixture.state.selected_note_ids() == std::vector{object_id_t{2}});
     bool none = false;
     std::optional<layer_id_t> target;
     require_membership(static_cast<bool>(apply_compose_layer_assignment(fixture.history,
@@ -2377,7 +2375,7 @@ TEST_CASE("Note context preserves selected groups and clearing removes mixed lay
     AreaFixture fixture;
     seed_membership_fixture(fixture);
     require_membership(static_cast<bool>(select_compose_note_context(fixture.history, fixture.state, 9, object_id_t{2})));
-    check_membership(fixture.state.selected_notes == std::vector{object_id_t{1}, object_id_t{2}});
+    check_membership(fixture.state.selected_note_ids() == std::vector{object_id_t{1}, object_id_t{2}});
     bool none = false;
     std::optional<layer_id_t> target{layer_id_t{8}};
     require_membership(static_cast<bool>(apply_compose_layer_assignment(fixture.history,
@@ -2393,12 +2391,12 @@ TEST_CASE("Note context rejects stale and unknown hits without replacing selecti
     using namespace wormedit;
     AreaFixture fixture;
     seed_membership_fixture(fixture);
-    const auto selection = fixture.state.selected_notes;
+    const auto selection = fixture.state.selected_note_ids();
     const auto stale = select_compose_note_context(fixture.history, fixture.state, 8, object_id_t{3});
     check_membership(!stale);
     test::check_stale_action_message(stale.diagnostics, "Note context");
     check_membership(!select_compose_note_context(fixture.history, fixture.state, 9, object_id_t{999}));
-    check_membership(fixture.state.selected_notes == selection);
+    check_membership(fixture.state.selected_note_ids() == selection);
     check_membership(fixture.history.undo.empty());
 }
 
@@ -2719,7 +2717,7 @@ TEST_CASE("Drawing and keysound painting arm osu hitsounds without editing selec
     TimingInsertFixture fixture;
     enable_native_hitsounds(fixture);
     const auto original = write_native_project(fixture.fixture.history.document).value;
-    fixture.compose_state->selected_notes = {fixture.fixture.history.document.charts.front().measures.front().notes.front().id};
+    fixture.compose_state->set_selected_notes({fixture.fixture.history.document.charts.front().measures.front().notes.front().id});
     const auto tool = GENERATE(application_command_kind_t::audio_paint_hitsound, application_command_kind_t::edit_tool_draw);
     require_transient_transport(fixture.invoke(tool).value);
     const auto edited = invoke_application_command(
@@ -2879,17 +2877,18 @@ TEST_CASE("Move to BGM application commands gate formats and retain rejection se
     using namespace wormedit;
     TimingInsertFixture fixture;
     auto& chart = fixture.fixture.history.document.charts.front();
-    fixture.compose_state->selected_notes = {object_id_t{3}, object_id_t{1}, object_id_t{2}};
-    const auto original_selection = fixture.compose_state->selected_notes;
+    fixture.compose_state->set_selected_notes({object_id_t{3}, object_id_t{1}, object_id_t{2}});
+    const auto original_selection = fixture.compose_state->selected_note_ids();
     const auto revision = fixture.fixture.history.document.revision;
     check_layer_command(!fixture.invoke(application_command_kind_t::edit_move_to_bgm).value);
     check_layer_command(fixture.fixture.history.document.revision == revision);
-    check_layer_command(fixture.compose_state->selected_notes == original_selection);
+    check_layer_command(fixture.compose_state->selected_note_ids() == original_selection);
     chart.source_family = format_family_t::bms;
     const auto moved = fixture.invoke(application_command_kind_t::edit_move_next_to_bgm);
     require_layer_command(moved.value);
-    check_layer_command(fixture.compose_state->selected_notes == std::vector{object_id_t{3}, object_id_t{2}});
-    check_layer_command(fixture.compose_state->selected_objects.empty());
+    check_layer_command(fixture.compose_state->selected_note_ids() == std::vector{object_id_t{3}, object_id_t{2}});
+    check_layer_command(fixture.compose_state->selected_object_ids() == std::vector<editor_selection_object_t>{
+        {editor_selection_object_kind_t::note, object_id_t{3}}, {editor_selection_object_kind_t::note, object_id_t{2}}});
     check_layer_command(fixture.fixture.history.undo.size() == 1);
     check_layer_command(fixture.fixture.history.document.charts.front().measures.front().bgm_events.front().id == object_id_t{1});
     check_layer_command(undo_document_command(fixture.fixture.history));
@@ -2982,26 +2981,26 @@ TEST_CASE("Edit menu Delete stages stem and ordinary removal atomically",
     chart.bgm_source_lanes = {{.id = object_id_t{22}, .stem_channel = object_id_t{30}}};
     chart.sound_channels = {{.id = object_id_t{30}, .source_clip = {.id = clip_id_t{32}, .source = asset_id_t{5}},
         .events = {{.id = object_id_t{31}, .position = stem.position, .lane = stem.lane}}}};
-    f.compose_state->selected_notes = {object_id_t{1}, object_id_t{2}};
-    f.compose_state->selected_objects = {{editor_selection_object_kind_t::note, object_id_t{1}},
-                                       {editor_selection_object_kind_t::note, object_id_t{2}}};
+    f.compose_state->set_selected_notes({object_id_t{1}, object_id_t{2}});
+    f.compose_state->set_selected_objects({{editor_selection_object_kind_t::note, object_id_t{1}},
+                                       {editor_selection_object_kind_t::note, object_id_t{2}}});
     if (blocked) {
         chart.measures.front().bgm_events.push_back({.id = object_id_t{33},
             .position = {measure_id_t{1}, 720}, .source_lane = object_id_t{22},
             .sound = resource_id_t{6}, .sound_channel_event = object_id_t{34}});
         chart.sound_channels.front().events.push_back({.id = object_id_t{34},
             .position = {measure_id_t{1}, 720}, .continuation = true, .playable = false});
-        f.compose_state->selected_objects.push_back({editor_selection_object_kind_t::bgm_event, object_id_t{33}});
+        f.compose_state->add_selected_object({editor_selection_object_kind_t::bgm_event, object_id_t{33}});
     }
     require_layer_command(validate_document(history.document).empty());
     const auto before = write_native_project(history.document).value;
-    const auto selection = f.compose_state->selected_objects;
+    const auto selection = f.compose_state->selected_object_ids();
     const auto result = f.invoke(application_command_kind_t::edit_delete);
     check_layer_command(result.value != blocked);
     check_layer_command(history.undo.size() == (blocked ? 0 : 1));
     if (blocked) {
         check_layer_command(write_native_project(history.document).value == before);
-        check_layer_command(f.compose_state->selected_objects == selection);
+        check_layer_command(f.compose_state->selected_object_ids() == selection);
     } else {
         check_layer_command(history.document.charts.front().measures.front().notes.empty());
         check_layer_command(history.document.charts.front().measures.front().bgm_events.size() == 1);
@@ -3050,7 +3049,7 @@ TEST_CASE("Quantize registry commands toggle session preview and preserve Apply 
     note.position.row = 130;
     const auto before = note.position;
     const auto note_id = note.id;
-    fixture.compose_state->selected_notes = {note.id};
+    fixture.compose_state->set_selected_notes({note.id});
     const auto revision = history.document.revision;
     require_bookmark_callback(fixture.invoke(application_command_kind_t::edit_toggle_quantize_preview).value);
     check_bookmark_callback(fixture.application_state.project.quantize.quantize_editor->preview_enabled);
@@ -3130,8 +3129,8 @@ TEST_CASE("Quantize command rejects collisions with preview off and rejects timi
     notes[0].position.row = 130;
     notes[1].position.row = 240;
     const auto revision = history.document.revision;
-    fixture.compose_state->selected_notes = {notes[0].id};
-    fixture.compose_state->selected_objects = {{wormedit::editor_selection_object_kind_t::note, notes[0].id}};
+    fixture.compose_state->set_selected_notes({notes[0].id});
+    fixture.compose_state->set_selected_objects({{wormedit::editor_selection_object_kind_t::note, notes[0].id}});
     fixture.application_state.project.quantize.quantize_editor =
         application_command_state_t::quantize_editor_t{
             .stamp = wormedit::chart_stamp_t::from(history.document,
@@ -3208,7 +3207,7 @@ TEST_CASE("Registered Delete removes mixed notes timing Kiai and recipe with one
     TimingInsertFixture f;
     add_selection_spans(f);
     f.application_state.project.timing_recipe.recipe_selected = 300;
-    f.compose_state->selected_objects.push_back({editor_selection_object_kind_t::bpm_event, object_id_t{102}});
+    f.compose_state->add_selected_object({editor_selection_object_kind_t::bpm_event, object_id_t{102}});
     const auto original = write_native_project(f.fixture.history.document).value;
     selection_require(original.has_value());
     selection_require(invoke_selection_command(f, "edit.delete").value.is_invoked());
@@ -3243,10 +3242,10 @@ TEST_CASE("Registered Cut rejects a late stem deletion without publishing timing
         .source_lane = object_id_t{22}, .sound = resource_id_t{6}, .sound_channel_event = object_id_t{31}},
         {.id = object_id_t{35}, .position = {measure_id_t{1}, 720}, .source_lane = object_id_t{22},
          .sound = resource_id_t{6}, .sound_channel_event = object_id_t{34}}};
-    f.compose_state->selected_notes.clear();
-    f.compose_state->selected_objects = {{editor_selection_object_kind_t::bgm_event, object_id_t{33}},
+    f.compose_state->clear_object_selection();
+    f.compose_state->set_selected_objects({{editor_selection_object_kind_t::bgm_event, object_id_t{33}},
         {editor_selection_object_kind_t::bgm_event, object_id_t{35}},
-        {editor_selection_object_kind_t::bpm_event, object_id_t{102}}};
+        {editor_selection_object_kind_t::bpm_event, object_id_t{102}}});
     f.application_state.project.clipboard.chart_clipboard = chart_clipboard_t{.source_song = song_id_t{999}, .source_chart = chart_id_t{999}};
     selection_require(validate_document(history.document).empty());
     auto metadata_edit = history.document;
@@ -3256,7 +3255,7 @@ TEST_CASE("Registered Cut rejects a late stem deletion without publishing timing
     selection_require(history.redo.size() == 1);
     const auto redo_bytes = write_native_project(history.redo.front().after).value;
     const auto original = write_native_project(history.document).value;
-    const auto selected = f.compose_state->selected_objects;
+    const auto selected = f.compose_state->selected_object_ids();
     const auto next_revision = history.next_revision;
     selection_check(!invoke_selection_command(f, "edit.cut").value.is_invoked());
     selection_check(write_native_project(history.document).value == original);
@@ -3264,7 +3263,7 @@ TEST_CASE("Registered Cut rejects a late stem deletion without publishing timing
     selection_check(history.next_revision == next_revision);
     selection_require(history.redo.size() == 1);
     selection_check(write_native_project(history.redo.front().after).value == redo_bytes);
-    selection_check(f.compose_state->selected_objects == selected);
+    selection_check(f.compose_state->selected_object_ids() == selected);
     selection_check(f.application_state.project.timing_recipe.kiai_selected_head == 200);
     selection_require(f.application_state.project.clipboard.chart_clipboard.has_value());
     selection_check(f.application_state.project.clipboard.chart_clipboard->source_song == song_id_t{999});
@@ -3278,7 +3277,7 @@ TEST_CASE("Registered Delete handles a span-only Kiai or recipe selection",
     const bool recipe = GENERATE(false, true);
     TimingInsertFixture f;
     add_selection_spans(f);
-    f.compose_state->selected_notes.clear(); f.compose_state->selected_objects.clear();
+    f.compose_state->clear_object_selection();
     f.application_state.project.timing_recipe.kiai_selected_head = recipe ? 0 : 200;
     f.application_state.project.timing_recipe.recipe_selected = recipe ? 300 : 0;
     const auto original = write_native_project(f.fixture.history.document).value;
@@ -3297,7 +3296,7 @@ TEST_CASE("Registered Cut publishes mixed copied objects with one Undo and Redo"
     using namespace wormedit;
     TimingInsertFixture f;
     add_selection_spans(f);
-    f.compose_state->selected_objects.push_back({editor_selection_object_kind_t::bpm_event, object_id_t{102}});
+    f.compose_state->add_selected_object({editor_selection_object_kind_t::bpm_event, object_id_t{102}});
     const auto original = write_native_project(f.fixture.history.document).value;
     selection_require(invoke_selection_command(f, "edit.cut").value.is_invoked());
     selection_require(f.application_state.project.clipboard.chart_clipboard.has_value());
@@ -3324,13 +3323,13 @@ TEST_CASE("Registered Delete and Cut reject locked mixed selection atomically",
     add_selection_spans(f);
     f.application_state.project.timing_recipe.timing_locked = true;
     f.application_state.project.clipboard.chart_clipboard = chart_clipboard_t{.source_song = song_id_t{999}, .source_chart = chart_id_t{999}};
-    f.compose_state->selected_objects.push_back({editor_selection_object_kind_t::bpm_event, object_id_t{102}});
+    f.compose_state->add_selected_object({editor_selection_object_kind_t::bpm_event, object_id_t{102}});
     const auto original = write_native_project(f.fixture.history.document).value;
-    const auto selection = f.compose_state->selected_objects;
+    const auto selection = f.compose_state->selected_object_ids();
     selection_check(!invoke_selection_command(f, id).value.is_invoked());
     selection_check(write_native_project(f.fixture.history.document).value == original);
     selection_check(f.fixture.history.undo.empty());
-    selection_check(f.compose_state->selected_objects == selection);
+    selection_check(f.compose_state->selected_object_ids() == selection);
     selection_check(f.application_state.project.timing_recipe.kiai_selected_head == 200);
     selection_check(f.application_state.project.clipboard.chart_clipboard->source_song == song_id_t{999});
 }
@@ -3371,10 +3370,10 @@ TEST_CASE("Registered menu verbs reject paste and pending gestures atomically", 
     if (owner == 1) f.application_state.project.clipboard.paste_session = application_command_state_t::paste_session_t{};
     else if (owner == 0) f.compose_state->active_gesture.emplace();
     const auto original = write_native_project(f.fixture.history.document).value;
-    const auto selected = f.compose_state->selected_notes;
+    const auto selected = f.compose_state->selected_note_ids();
     selection_check(!invoke_selection_command(f, id, owner == 2).value.is_invoked());
     selection_check(write_native_project(f.fixture.history.document).value == original);
-    selection_check(f.compose_state->selected_notes == selected);
+    selection_check(f.compose_state->selected_note_ids() == selected);
     selection_check(f.fixture.history.undo.empty());
     selection_check(calls == 0);
 }
@@ -3447,7 +3446,7 @@ TEST_CASE("Registered BGM move consumes chart order and rejects Timing focus", "
     using namespace wormedit;
     TimingInsertFixture f;
     f.fixture.history.document.charts.front().source_family = format_family_t::bms;
-    f.compose_state->selected_notes = {object_id_t{3}, object_id_t{1}, object_id_t{2}};
+    f.compose_state->set_selected_notes({object_id_t{3}, object_id_t{1}, object_id_t{2}});
     f.application_state.project.compose_view.compose_timing_focus = true;
     selection_check(!invoke_selection_command(f, "edit.move_to_bgm").value.is_invoked());
     f.application_state.project.compose_view.compose_timing_focus = false;
@@ -3455,7 +3454,7 @@ TEST_CASE("Registered BGM move consumes chart order and rejects Timing focus", "
         selection_require(invoke_selection_command(f, "edit.move_next_to_bgm").value.is_invoked());
         selection_check(f.fixture.history.document.charts.front().measures.front().bgm_events.back().id == object_id_t{id});
     }
-    selection_check(f.compose_state->selected_notes.empty());
+    selection_check(f.compose_state->selected_note_ids().empty());
     selection_check(f.fixture.history.undo.size() == 3);
 }
 #endif

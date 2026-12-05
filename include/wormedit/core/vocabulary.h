@@ -7,6 +7,7 @@
 #include <wormedit/core/id.h>
 #include <wormedit/core/result.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -128,9 +129,25 @@ enum class editor_selection_object_kind_t {
     bar_line,
 };
 
-// Four editor lanes: background (including video), layer, layer 2, poor.
-inline constexpr std::size_t editor_bga_lane_count = 4;
-inline constexpr std::uint8_t editor_bga_lane_mask_all = (1U << editor_bga_lane_count) - 1;
+struct editor_bga_lane_descriptor_t {
+    visual_event_kind_t kind;
+    std::string_view label;
+    std::string_view visibility_help;
+};
+
+// This order determines the visibility-mask bits. Video shares the background lane.
+inline constexpr std::array editor_bga_lanes{
+    editor_bga_lane_descriptor_t{visual_event_kind_t::background, "BGA",
+        "Show or hide the background image/video lane"},
+    editor_bga_lane_descriptor_t{visual_event_kind_t::layer, "Layer",
+        "Show or hide the first overlay lane"},
+    editor_bga_lane_descriptor_t{visual_event_kind_t::layer2, "Layer 2",
+        "Show or hide the second overlay lane (BMS channel 0A)"},
+    editor_bga_lane_descriptor_t{visual_event_kind_t::poor, "Poor (miss)",
+        "Show or hide the miss/Poor image lane (used on misses during preview)"},
+};
+inline constexpr auto editor_bga_lane_mask_all =
+    static_cast<std::uint8_t>((1U << editor_bga_lanes.size()) - 1U);
 [[nodiscard]] auto editor_bga_lane_index(visual_event_kind_t kind)
     -> std::optional<std::size_t>;
 

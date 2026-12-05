@@ -1,4 +1,4 @@
-#include <wormedit/core/recovery_controller.h>
+#include <wormedit/persistence/recovery_controller.h>
 
 #include <catch2/catch_test_macros.hpp>
 

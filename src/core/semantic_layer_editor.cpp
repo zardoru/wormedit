@@ -1161,28 +1161,26 @@ auto delete_semantic_layer_members(document_history_t& history, editor_interacti
     if (auto blocked = layer_members_blocked(history.document, action, limits, members, *chart))
         return std::move(*blocked);
     auto proposed = state;
-    proposed.selected_notes.clear();
-    proposed.selected_objects.clear();
+    std::vector<editor_selection_object_t> layer_selection;
+    layer_selection.reserve(members.notes.size() + members.bgm_events_without_sound.size());
     for (const auto id : members.notes)
-        proposed.selected_objects.push_back({editor_selection_object_kind_t::note, id});
+        layer_selection.push_back({editor_selection_object_kind_t::note, id});
     for (const auto id : members.bgm_events_without_sound)
-        proposed.selected_objects.push_back({editor_selection_object_kind_t::bgm_event, id});
-    const auto deleted = proposed.selected_objects;
+        layer_selection.push_back({editor_selection_object_kind_t::bgm_event, id});
+    proposed.set_selected_objects(std::move(layer_selection));
+    const auto deleted = proposed.selected_object_ids();
     auto outcome = delete_selection_all(history, proposed, {.label = "Delete notes in semantic layer"});
     if (!outcome.accepted) {
         outcome.view.reset();
         outcome.ensure_view(history, state);
         return outcome;
     }
-    auto kept = state.selected_objects;
+    auto kept = state.selected_object_ids();
     std::erase_if(kept, [&](const editor_selection_object_t& object) {
         return std::ranges::contains(deleted, object);
     });
-    auto kept_notes = state.selected_notes;
-    std::erase_if(kept_notes, [&](object_id_t id) { return std::ranges::contains(members.notes, id); });
     state = std::move(proposed);
-    state.selected_objects = std::move(kept);
-    state.selected_notes = std::move(kept_notes);
+    state.set_selected_objects(std::move(kept));
     auto published = editor_interaction_result_t::from(history, state, outcome.document_changed);
     published.diagnostics = std::move(outcome.diagnostics);
     return published;

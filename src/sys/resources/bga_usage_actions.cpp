@@ -1,6 +1,7 @@
 #include "sys/resources/bga_usage_actions.h"
 #include "sys/resources/bga_usage_view.h"
 #include "sys/project/workspace_navigation.h"
+#include <wormedit/core/editor_bga_visibility.h>
 #include <algorithm>
 
 namespace wormedit::sys {
@@ -24,9 +25,7 @@ auto dispatch_bga_usage_action(const ui::bga_usage_activation_t& use,
         select_editor_objects_action_t{{{editor_selection_object_kind_t::bga_event, use.target.event}},
                                        editor_area_selection_mode_t::replace});
     if (!selected.accepted) return "The BGA event cannot be selected.";
-    if (const auto lane = editor_bga_lane_index(use.target.kind))
-        navigation->interaction.bga_hidden_lane_mask &= static_cast<std::uint8_t>(~(1U << *lane));
-    navigation->interaction.bga_lane_visible = true;
+    editor_bga_visibility_t::reveal_for_navigation(navigation->interaction, use.target.kind);
     std::move(*navigation).apply(workspace, interaction);
     return std::nullopt;
 }

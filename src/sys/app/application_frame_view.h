@@ -11,7 +11,7 @@
 
 #include <wormedit/window.h>
 
-#include <wormedit/core/recovery_controller.h>
+#include <wormedit/persistence/recovery_controller.h>
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 #include <wormedit/audio/decoder.h>

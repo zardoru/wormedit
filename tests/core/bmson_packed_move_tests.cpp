@@ -134,8 +134,8 @@ TEST_CASE("Dragging a packed BMSON event sideways lands it in the hovered packed
         history, chart.id, chart.lane_layouts.front().layout.lanes.front().id, at_row(history, 0), snaps, 4, 192);
     REQUIRE(setup);
     auto state = *setup.state;
-    state.selected_notes.clear();
-    state.selected_objects = {{wormedit::editor_selection_object_kind_t::bgm_event, event}};
+    state.clear_object_selection();
+    state.set_selected_objects({{wormedit::editor_selection_object_kind_t::bgm_event, event}});
     REQUIRE(wormedit::dispatch_editor_action(history, state, wormedit::begin_note_move_gesture_action_t{event}).accepted);
     const auto moved = wormedit::dispatch_editor_action(history, state,
         wormedit::update_note_move_gesture_action_t{.reference_position = at_row(history, 96),
@@ -161,9 +161,9 @@ TEST_CASE("Several selected packed BMSON events slide sideways together into the
         history, chart.id, chart.lane_layouts.front().layout.lanes.front().id, at_row(history, 0), snaps, 4, 192);
     REQUIRE(setup);
     auto state = *setup.state;
-    state.selected_notes.clear();
-    state.selected_objects = {{wormedit::editor_selection_object_kind_t::bgm_event, first},
-                              {wormedit::editor_selection_object_kind_t::bgm_event, second}};
+    state.clear_object_selection();
+    state.set_selected_objects({{wormedit::editor_selection_object_kind_t::bgm_event, first},
+                              {wormedit::editor_selection_object_kind_t::bgm_event, second}});
     REQUIRE(wormedit::dispatch_editor_action(history, state, wormedit::begin_note_move_gesture_action_t{first}).accepted);
     const auto moved = wormedit::dispatch_editor_action(history, state,
         wormedit::update_note_move_gesture_action_t{.reference_position = at_row(history, 0),

@@ -1,4 +1,4 @@
-#include <wormedit/core/autosave_loop.h>
+#include <wormedit/persistence/autosave_loop.h>
 
 #include <catch2/catch_test_macros.hpp>
 

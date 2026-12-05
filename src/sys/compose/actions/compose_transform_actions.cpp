@@ -6,7 +6,7 @@ auto edit_selected_note_labels_action_t::validate(compose_action_context_t& cont
     if (auto blocked = context.require_no_gesture(
             "Finish or cancel the active Compose gesture before editing note labels."))
         return std::move(*blocked);
-    if (context.state.selected_notes.empty())
+    if (context.state.selected_note_ids().empty())
         return compose_action_outcome_t::blocked(
             "Select one or more notes before editing their label.");
     return std::nullopt;
@@ -20,7 +20,7 @@ auto edit_selected_note_labels_action_t::perform(compose_action_context_t& conte
                            : std::nullopt;
     auto applied = apply_note_label_edit(
         context.environment.document.history,
-        {.chart = context.state.chart, .notes = context.state.selected_notes, .label = label});
+        {.chart = context.state.chart, .notes = context.state.selected_note_ids(), .label = label});
     return compose_action_outcome_t::from(std::move(applied), compose_action_description_t{.success = label ? "Note label applied." : "Note labels cleared.", .unchanged = label ? "Selected notes already have that label." : "Selected notes already have no label.", .rebind_failure = "Note label changed, but workspace rebinding failed."});
 }
 

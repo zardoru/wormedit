@@ -1312,9 +1312,10 @@ TEST_CASE("osu sample controls share timing selection moves clipboard and deleti
         timing_lane_event_ref_t{timing_lane_kind_t::sample_set, set_id}};
     REQUIRE(move_timing_lane_event_group(history, chart_id_t{2}, selection, 120, false));
     check_sample_control_pair(history.document.charts.front(), 1, 240);
-    editor_interaction_state_t state{.chart = chart_id_t{2},
-        .selected_objects = {{editor_selection_object_kind_t::volume_event, volume_id},
-                             {editor_selection_object_kind_t::sample_set_event, set_id}}};
+    editor_interaction_state_t state;
+    state.chart = chart_id_t{2};
+    state.set_selected_objects({{editor_selection_object_kind_t::volume_event, volume_id},
+                                {editor_selection_object_kind_t::sample_set_event, set_id}});
     const auto copied = chart_clipboard_t::from(history.document, state, history.document.revision);
     REQUIRE(copied);
     REQUIRE(copied->objects.size() == 2);

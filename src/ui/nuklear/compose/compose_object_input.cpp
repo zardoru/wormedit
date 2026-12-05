@@ -11,6 +11,7 @@
 #include "ui/nuklear/compose/compose_recipe_menu.h"
 #include "ui/nuklear/compose/compose_inspector.h"
 #include "ui/nuklear/compose/compose_panel_internal.h"
+#include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/compose/compose_resources.h"
 #include "ui/nuklear/compose/compose_state.h"
 #include "ui/nuklear/timing/timing_stage_editor.h"
@@ -113,8 +114,10 @@ static auto reset_stem_lane_from_double_click(const ComposePointerEventContext& 
     for (const auto& click : std::span(clicks, count)) {
         if (click.x < input.viewport.x || click.x >= input.viewport.x + input.viewport.w ||
             click.y < input.viewport.y || click.y >= input.viewport.y + input.viewport.h) continue;
-        const auto x = (click.x - input.viewport.x) * input.view->viewport_width_pixels / input.viewport.w;
-        const auto y = (click.y - input.viewport.y) * input.view->viewport_height_pixels / input.viewport.h;
+        const auto x = wormedit::ui::screen_length_to_view(click.x - input.viewport.x,
+            input.view->viewport_width_pixels, input.viewport.w);
+        const auto y = wormedit::ui::screen_length_to_view(click.y - input.viewport.y,
+            input.view->viewport_height_pixels, input.viewport.h);
         if (const auto* lane = stem_lane_resize_edge(input, x, y)) {
             worm_ui_nuklear_cancel_stem_lane_resize(state, false);
             worm_ui_nuklear_set_stem_lane_width(state, input.view->project_id.value,
@@ -191,8 +194,10 @@ static auto timing_region_double_clicked(const ComposePointerEventContext& input
     for (const auto& click : std::span(clicks, count)) {
         if (click.x < input.viewport.x || click.x >= input.viewport.x + input.viewport.w ||
             click.y < input.viewport.y || click.y >= input.viewport.y + input.viewport.h) continue;
-        const auto x = (click.x - input.viewport.x) * input.view->viewport_width_pixels / input.viewport.w;
-        const auto y = (click.y - input.viewport.y) * input.view->viewport_height_pixels / input.viewport.h;
+        const auto x = wormedit::ui::screen_length_to_view(click.x - input.viewport.x,
+            input.view->viewport_width_pixels, input.viewport.w);
+        const auto y = wormedit::ui::screen_length_to_view(click.y - input.viewport.y,
+            input.view->viewport_height_pixels, input.viewport.h);
         if (is_timing_region_resize_edge(input, x, y)) return true;
     }
     return false;
@@ -758,10 +763,10 @@ bool process_draw_right_pointer(const ComposePointerEventContext& input) {
         state.pointer_capture.draw_right_screen_y <= input.viewport.y + input.viewport.h;
     if (state.pointer_capture.draw_right_press_pending && !state.pointer_capture.draw_right_candidate && started_inside) {
         state.pointer_capture.draw_right_candidate = true;
-        state.pointer_capture.draw_right_anchor_x = (state.pointer_capture.draw_right_screen_x - input.viewport.x) *
-            input.view->viewport_width_pixels / input.viewport.w;
-        state.pointer_capture.draw_right_anchor_y = (state.pointer_capture.draw_right_screen_y - input.viewport.y) *
-            input.view->viewport_height_pixels / input.viewport.h;
+        state.pointer_capture.draw_right_anchor_x = wormedit::ui::screen_length_to_view(
+            state.pointer_capture.draw_right_screen_x - input.viewport.x, input.view->viewport_width_pixels, input.viewport.w);
+        state.pointer_capture.draw_right_anchor_y = wormedit::ui::screen_length_to_view(
+            state.pointer_capture.draw_right_screen_y - input.viewport.y, input.view->viewport_height_pixels, input.viewport.h);
     }
     state.pointer_capture.draw_right_press_pending = false;
     if (!state.pointer_capture.draw_right_candidate) { state.pointer_capture.draw_right_release_pending = false; return false; }

@@ -21,6 +21,7 @@
 #include "ui/nuklear/compose/compose_input_panel.h"
 #include "ui/nuklear/compose/compose_input_internal.h"
 #include "ui/nuklear/compose/compose_panel_internal.h"
+#include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/compose/compose_resources.h"
 #include "ui/nuklear/compose/compose_sounds_panel.h"
 #include "ui/nuklear/compose/compose_bga_panel.h"
@@ -1265,8 +1266,8 @@ static void render_compose_editor_canvas(const ComposePanelRenderContext& panel,
         ? viewport.x + viewport.w - inspector_width - 8.0f
         : viewport.x + viewport.w;
     action->input.compose_input_editor_right_pixels =
-        std::max(1.0, static_cast<double>(editor_input_right - viewport.x) *
-                      view->viewport_width_pixels / viewport.w);
+        std::max(1.0, wormedit::ui::screen_length_to_view(static_cast<double>(editor_input_right - viewport.x),
+                      view->viewport_width_pixels, viewport.w));
     // A note double-click selected the note and asked for its label editor; open it over the note.
     if (view->focus_note_label_editor && window_focused && !view->input_occluded &&
         begin_compose_note_label_inline(state.bookmark_ui.bookmark_rename, *view, state.note_label.note_label_anchor_x,
@@ -1319,10 +1320,9 @@ static void render_compose_editor_canvas(const ComposePanelRenderContext& panel,
                                          left_button.clicked_pos.x < editor_input_right &&
                                          left_button.clicked_pos.y >= viewport.y &&
                                          left_button.clicked_pos.y <= viewport.y + viewport.h;
-    const auto pointer_started_x = (static_cast<double>(left_button.clicked_pos.x) - viewport.x) *
-                                   view->viewport_width_pixels / viewport.w;
-    const auto pointer_started_y = (static_cast<double>(left_button.clicked_pos.y) - viewport.y) *
-                                   view->viewport_height_pixels / viewport.h;
+    const auto [pointer_started_x, pointer_started_y] = wormedit::ui::screen_point_to_view_pixels(
+        viewport, view->viewport_width_pixels, view->viewport_height_pixels,
+        left_button.clicked_pos.x, left_button.clicked_pos.y);
     const auto pointer_started_in_note_field =
         pointer_started_in_view && pointer_started_x >= note_field_left &&
         pointer_started_x < note_field_right;
@@ -1335,12 +1335,8 @@ static void render_compose_editor_canvas(const ComposePanelRenderContext& panel,
     const auto clamp_paint_y = [&](double value) {
         return std::clamp(value, 0.0, view->viewport_height_pixels);
     };
-    const auto paint_anchor_x =
-        clamp_paint_x((static_cast<double>(left_button.clicked_pos.x) - viewport.x) *
-                      view->viewport_width_pixels / viewport.w);
-    const auto paint_anchor_y =
-        clamp_paint_y((static_cast<double>(left_button.clicked_pos.y) - viewport.y) *
-                      view->viewport_height_pixels / viewport.h);
+    const auto paint_anchor_x = clamp_paint_x(pointer_started_x);
+    const auto paint_anchor_y = clamp_paint_y(pointer_started_y);
     const auto paint_pointer_x = clamp_paint_x(pointer_x);
     const auto paint_pointer_y = clamp_paint_y(pointer_y);
     const ComposeBeatFitInput beat_fit_input{

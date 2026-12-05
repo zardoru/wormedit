@@ -51,11 +51,6 @@ auto valid_utf8(std::string_view text) -> std::optional<std::size_t> {
     return text_util::invalid_utf8_offset(text);
 }
 
-struct json_policy_error_t {
-    std::string message;
-    std::size_t offset{};
-};
-
 auto wrap_json(const nlohmann::ordered_json& source_value, std::string_view source)
     -> json_value_t {
     json_value_t value;
@@ -89,59 +84,6 @@ auto wrap_json(const nlohmann::ordered_json& source_value, std::string_view sour
         value.text = std::string(source.substr(value.begin, value.end - value.begin));
     }
     return value;
-}
-
-auto after_json_string(std::string_view source, std::size_t position) -> std::size_t {
-    ++position;
-    while (position < source.size()) {
-        if (source[position] == '\\') {
-            position += std::min<std::size_t>(2, source.size() - position);
-        } else if (source[position++] == '"') {
-            break;
-        }
-    }
-    return position;
-}
-
-auto first_duplicate_key_offset(std::string_view source) -> std::optional<std::size_t> {
-    struct scope_t {
-        bool object{};
-        std::set<std::string> keys;
-    };
-    std::vector<scope_t> scopes;
-    std::size_t position{};
-    while (position < source.size()) {
-        const auto current = source[position];
-        if (current == '{' || current == '[') {
-            scopes.push_back({.object = current == '{'});
-            ++position;
-            continue;
-        }
-        if (current == '}' || current == ']') {
-            if (!scopes.empty()) scopes.pop_back();
-            ++position;
-            continue;
-        }
-        if (current != '"') {
-            ++position;
-            continue;
-        }
-        const auto begin = position;
-        position = after_json_string(source, position);
-        const auto end = position;
-        while (position < source.size() &&
-               (source[position] == ' ' || source[position] == '\t' ||
-                source[position] == '\r' || source[position] == '\n')) {
-            ++position;
-        }
-        if (position < source.size() && source[position] == ':' && !scopes.empty() &&
-            scopes.back().object) {
-            const auto parsed_key = nlohmann::ordered_json::parse(source.substr(begin, end - begin));
-            const auto key = parsed_key.get<std::string>();
-            if (!scopes.back().keys.insert(key).second) return begin;
-        }
-    }
-    return std::nullopt;
 }
 
 auto member(const json_value_t& value, std::string_view key) -> const json_value_t* {
@@ -371,10 +313,15 @@ auto add_parse_error(bmson_parse_outcome_t& result, bmson_parse_diagnostic_code_
                                   {std::move(path), offset}});
 }
 
+// Rejects what the bounded DOM parse must not accept. Key events carry no position, so the state
+// keeps the offset before which every string token has already been reported: value events end
+// there, and an emptied container's events start after its opening bracket. A repeated key always
+// follows its sibling's complete value, so its opening quote is the next quote in the source.
 struct json_policy_state_t {
     std::string_view source;
     const bmson_parse_options_t& options;
     std::size_t value_count{};
+    std::size_t reported_through{};
     std::unordered_map<int, std::set<std::string>> object_keys;
 
     json_policy_state_t(std::string_view source_value, const bmson_parse_options_t& parse_options)
@@ -386,15 +333,17 @@ struct json_policy_state_t {
             event == nlohmann::json::parse_event_t::array_start ||
             event == nlohmann::json::parse_event_t::value) {
             if (depth < 0 || static_cast<std::size_t>(depth) > options.max_nesting_depth) {
-                const auto offset = parsed.start_pos();
-                throw json_policy_error_t{"JSON nesting limit exceeded",
-                    offset == std::string::npos ? 0 : offset};
+                reject("JSON nesting limit exceeded", parsed.start_pos());
             }
             if (++value_count > options.max_json_values) {
-                const auto offset = parsed.start_pos();
-                throw json_policy_error_t{"JSON value-count limit exceeded",
-                    offset == std::string::npos ? 0 : offset};
+                reject("JSON value-count limit exceeded", parsed.start_pos());
             }
+        }
+        if (event == nlohmann::json::parse_event_t::value) {
+            reported_through = std::max(reported_through, parsed.end_pos());
+        } else if (event == nlohmann::json::parse_event_t::object_end ||
+                   event == nlohmann::json::parse_event_t::array_end) {
+            reported_through = std::max(reported_through, parsed.start_pos() + 1);
         }
         if (event == nlohmann::json::parse_event_t::object_start) {
             object_keys[depth].clear();
@@ -402,13 +351,17 @@ struct json_policy_state_t {
             const auto key = parsed.get<std::string>();
             const auto object_depth = depth - 1;
             if (!object_keys[object_depth].insert(key).second) {
-                const auto offset = first_duplicate_key_offset(source).value_or(0);
-                throw json_policy_error_t{"duplicate JSON object key", offset};
+                reject("duplicate JSON object key", source.find('"', reported_through));
             }
         } else if (event == nlohmann::json::parse_event_t::object_end) {
             object_keys.erase(depth);
         }
         return true;
+    }
+
+    [[noreturn]] static void reject(std::string message, std::size_t offset) {
+        fail(bmson_parse_diagnostic_code_t::invalid_json, std::move(message), "$",
+             offset == std::string::npos ? 0 : offset);
     }
 };
 
@@ -422,9 +375,8 @@ auto parse_json_root(std::string_view source, const bmson_parse_options_t& optio
         };
         const auto parsed = nlohmann::ordered_json::parse(source, callback, true, false);
         return wrap_json(parsed, source);
-    } catch (const json_policy_error_t& error) {
-        add_parse_error(result, bmson_parse_diagnostic_code_t::invalid_json, error.message,
-                        "$", error.offset);
+    } catch (const parse_failure_t& failure) {
+        result.diagnostics.push_back(failure.diagnostic);
     } catch (const nlohmann::json::parse_error& error) {
         const auto offset = error.byte == 0 ? 0 : std::min(error.byte - 1, source.size());
         add_parse_error(result, bmson_parse_diagnostic_code_t::invalid_json, error.what(),

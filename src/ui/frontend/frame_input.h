@@ -3,6 +3,7 @@
 #include "request_stamp.h"
 #include <wormedit/core/vocabulary.h>
 #include <cstdint>
+#include <variant>
 #include <vector>
 
 // What the frontend sampled this frame (keyboard, pointer, hover). Read-only for sys; not a request.
@@ -136,6 +137,18 @@ typedef enum WormUiComposeNavigationAction {
 } WormUiComposeNavigationAction;
 
 namespace wormedit::ui {
+struct bga_lane_miss_t {
+    auto operator==(const bga_lane_miss_t&) const -> bool = default;
+};
+
+// A default selector preserves the caller's existing lane. A hit test can also miss.
+using bga_lane_target_t = std::variant<std::monostate, visual_event_kind_t, bga_lane_miss_t>;
+[[nodiscard]] inline auto make_bga_lane_target(std::optional<visual_event_kind_t> hit)
+    -> bga_lane_target_t {
+    if (hit) return *hit;
+    return bga_lane_miss_t{};
+}
+
 struct compose_input_action_t {
     WormUiComposeInputKind kind;
     note_kind_t note_kind;
@@ -169,8 +182,14 @@ struct compose_input_action_t {
     double span_anchor_y_pixels;
     /* NOTE_PAINT_BEGIN: sample resource written into every note of the stroke; 0 paints silent notes. */
     wormedit::resource_id_t resource_id;
-    visual_event_kind_t bga_lane_kind;
-    bool bga_lane_kind_valid;
+    bga_lane_target_t bga_lane;
+    [[nodiscard]] auto bga_lane_kind() const -> std::optional<visual_event_kind_t> {
+        if (const auto* kind = std::get_if<visual_event_kind_t>(&bga_lane)) return *kind;
+        return std::nullopt;
+    }
+    [[nodiscard]] auto has_missed_bga_lane() const -> bool {
+        return std::holds_alternative<bga_lane_miss_t>(bga_lane);
+    }
     /* Raw Compose transport selector. Admission preserves note-paint 0 as the legacy toggle,
        while semantic paint accepts only 1 add and 2 remove. */
     uint8_t paint_intent;

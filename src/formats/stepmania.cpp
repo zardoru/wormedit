@@ -2158,29 +2158,8 @@ auto note_map_text(const chart_document_t& chart,
 
 auto stepmania_write_options_t::from(stepmania_export_policy_t policy)
     -> stepmania_export_policy_outcome_t {
-    error_t<failure_code_t> result{};
-    if (policy.timing_syntax == stepmania_timing_syntax_t::unspecified) {
-        result.code = failure_code_t::invalid_request;
-        result.message = "Select a StepMania timing syntax explicitly";
-        return std::unexpected(std::move(result));
-    }
-    if (policy.implementation_profile !=
-            stepmania_implementation_profile_t::unspecified &&
-        policy.file_profile != stepmania_profile_t::ssc) {
-        result.code =
-            failure_code_t::unsupported;
-        result.message = "Named StepMania implementation targets currently require SSC output";
-        return std::unexpected(std::move(result));
-    }
-    if (policy.implementation_profile !=
-            stepmania_implementation_profile_t::unspecified &&
-        policy.timing_syntax != stepmania_timing_syntax_t::native_warps) {
-        result.code =
-            failure_code_t::conflict;
-        result.message =
-            "The selected implementation target is audited only with native WARPS";
-        return std::unexpected(std::move(result));
-    }
+    if (auto validation = policy.validate(); !validation)
+        return std::unexpected(std::move(validation.error()));
 
     stepmania_write_options_t options;
     options.profile = policy.file_profile;

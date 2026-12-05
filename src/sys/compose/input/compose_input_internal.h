@@ -1485,6 +1485,7 @@ struct resource_pointer_spec_t {
     wormedit::resource_placement_kind_t kind;
     wormedit::resource_role_t required_role;
     bool replacing;
+    std::optional<visual_event_kind_t> bga_kind;
 };
 
 auto resource_pointer_spec(const wormedit::ui::compose_input_action_t& input, compose_input_context_t& context)
@@ -1496,10 +1497,6 @@ struct resource_pointer_target_t {
     std::optional<wormedit::object_id_t> note;
     bool handled_virtual{};
 };
-
-auto resource_pointer_bga_kind(const wormedit::ui::compose_input_action_t& input,
-                               wormedit::resource_placement_kind_t kind)
-    -> std::optional<wormedit::visual_event_kind_t>;
 
 void advance_dock_after_placement(const wormedit::song_document_t& document,
                                   wormedit::resource_id_t placed,

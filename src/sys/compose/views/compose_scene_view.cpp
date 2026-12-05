@@ -514,18 +514,11 @@ void build_compose_bga_view(const compose_scene_projection_context_t& projection
         return;
     }
     view.bga_lane_visible = scene.bga_lane.has_value();
-    view.bga_lane_count = std::min<std::size_t>(scene.bga_lanes.size(), 4);
-    for (std::size_t index = 0; index < view.bga_lane_count; ++index) {
-        const auto& lane = scene.bga_lanes[index];
-        view.bga_lane_rects[index] = {lane.bounds.left, lane.bounds.top, lane.bounds.right,
-                                      lane.bounds.bottom};
-        view.bga_lane_kinds[index] = static_cast<std::uint8_t>(lane.kind);
-    }
-    view.bga_lane_bounds =
-        scene.bga_lane
-            ? wormedit::ui::compose_rect_t{scene.bga_lane->bounds.left, scene.bga_lane->bounds.top,
-                                scene.bga_lane->bounds.right, scene.bga_lane->bounds.bottom}
-            : wormedit::ui::compose_rect_t{};
+    view.bga_lanes.clear();
+    for (const auto& lane : scene.bga_lanes)
+        view.bga_lanes.push_back({.bounds = ui::compose_rect_t::from(lane.bounds), .kind = lane.kind});
+    view.bga_lane_bounds = scene.bga_lane ? ui::compose_rect_t::from(scene.bga_lane->bounds)
+                                          : ui::compose_rect_t{};
     const bms_catalog_bindings_t bindings(projection.history().document, &projection.inputs.scope.chart_scope.chart);
     for (std::size_t index = 0; index < count; ++index) {
         const auto& event = scene.bga_events[index];

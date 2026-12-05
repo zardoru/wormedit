@@ -1,30 +1,6 @@
 #include "ui/nuklear/project/setup_state.h"
 #include <algorithm>
 
-namespace {
-bool project_rows_valid(const wormedit::ui::setup_view_t& view) {
-    return std::ranges::all_of(view.charts, [](const auto& row) { return row.chart_id.value != 0; });
-}
-
-bool output_group_rows_valid(const wormedit::ui::setup_view_t& view) {
-    for (const auto& group : view.output_groups) {
-        if (group.family == wormedit::format_family_t::stepmania && !group.stepmania) return false;
-        if (group.stepmania &&
-            (group.stepmania->file_profile > wormedit::stepmania_profile_t::ssc ||
-             group.stepmania->timing_syntax < wormedit::stepmania_timing_syntax_t::native_warps ||
-             group.stepmania->timing_syntax > wormedit::stepmania_timing_syntax_t::legacy_negative_stop ||
-             group.stepmania->implementation_profile > wormedit::stepmania_implementation_profile_t::etterna_0_75_1))
-            return false;
-    }
-    return true;
-}
-}
-
-bool worm_ui_nuklear_setup_view_valid(const wormedit::ui::setup_view_t* view) {
-    return view &&
-           (!view->visible || (project_rows_valid(*view) && output_group_rows_valid(*view)));
-}
-
 bool worm_ui_nuklear_project_chart_selected(const project_chart_selection_t& state, std::uint64_t id) {
     return std::ranges::find(state.ids, id) != state.ids.end();
 }

@@ -5,6 +5,7 @@
 // indices and editor state stay out, so the frontend and C++ view types can include this alone.
 
 #include <wormedit/core/id.h>
+#include <wormedit/core/result.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -105,7 +106,8 @@ enum class editor_selection_object_kind_t {
 };
 
 // Four editor lanes: background (including video), layer, layer 2, poor.
-inline constexpr std::uint8_t editor_bga_lane_mask_all = 15;
+inline constexpr std::size_t editor_bga_lane_count = 4;
+inline constexpr std::uint8_t editor_bga_lane_mask_all = (1U << editor_bga_lane_count) - 1;
 [[nodiscard]] auto editor_bga_lane_index(visual_event_kind_t kind)
     -> std::optional<std::size_t>;
 
@@ -237,6 +239,8 @@ struct stepmania_export_policy_t {
     stepmania_timing_syntax_t timing_syntax{stepmania_timing_syntax_t::native_warps};
     stepmania_implementation_profile_t implementation_profile{
         stepmania_implementation_profile_t::unspecified};
+    [[nodiscard]] auto has_known_settings() const -> bool;
+    [[nodiscard]] auto validate() const -> result_t<void, error_t<failure_code_t>>;
     auto operator==(const stepmania_export_policy_t&) const -> bool = default;
 };
 

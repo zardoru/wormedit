@@ -16,6 +16,7 @@
 #include "ui/nuklear/render/waveform_rows.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -24,6 +25,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -300,6 +302,18 @@ auto waveform_height(nk_context* context, bool embedded) -> float {
         {.minimum = 80.0f, .reserved = 226.0f});
 }
 
+template <std::size_t Capacity>
+auto edit_slicer_field(nk_context* context, std::string_view value, nk_plugin_filter filter)
+    -> std::optional<std::string> {
+    std::array<char, Capacity> buffer{};
+    const auto shown = value.substr(0, Capacity - 1);
+    std::ranges::copy(shown, buffer.begin());
+    nk_edit_string_zero_terminated(context, NK_EDIT_FIELD, buffer.data(), static_cast<int>(buffer.size()), filter);
+    const std::string_view edited{buffer.data()};
+    if (edited == shown) return std::nullopt;
+    return std::string{edited};
+}
+
 void render_slicer_controls(nk_context* context, const wormedit::ui::audio_slices_view_t& view,
                              wormedit::ui::audio_ui_window_t& action, bool embedded) {
     if (embedded) return;
@@ -308,18 +322,25 @@ void render_slicer_controls(nk_context* context, const wormedit::ui::audio_slice
     nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 3);
     for (const auto* label : {"BPM", "Division per beat", "Offset (seconds)"}) nk_label(context, label, NK_TEXT_LEFT);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 3);
-    nk_edit_string_zero_terminated(context, NK_EDIT_FIELD, audio.slicer_bpm, sizeof(audio.slicer_bpm), nk_filter_float);
-    nk_edit_string_zero_terminated(context, NK_EDIT_FIELD, audio.slicer_division, sizeof(audio.slicer_division), nk_filter_decimal);
-    nk_edit_string_zero_terminated(context, NK_EDIT_FIELD, audio.slicer_offset, sizeof(audio.slicer_offset), nk_filter_float);
+    auto& pending = audio.slicer_pending_draft;
+    if (pending == view.slicer.draft) pending.reset();
+    const auto& draft = pending ? *pending : view.slicer.draft;
+    auto bpm = edit_slicer_field<32>(context, draft.bpm, nk_filter_float);
+    auto division = edit_slicer_field<16>(context, draft.division, nk_filter_decimal);
+    auto offset = edit_slicer_field<32>(context, draft.offset, nk_filter_float);
+    const bool edited = bpm || division || offset;
+    if (edited) pending = wormedit::ui::audio_slicer_settings_t{
+        .bpm = std::move(bpm).value_or(draft.bpm),
+        .division = std::move(division).value_or(draft.division),
+        .offset = std::move(offset).value_or(draft.offset)};
+    if (pending == view.slicer.draft) pending.reset();
+    if (pending) action.audio_slicer = *pending;
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
     nk_label_wrap(context, view.slicer.message.c_str());
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 1);
-    const bool enabled = view.slicer.can_slice && view.selected_resource_id.value != 0;
-    const auto clicked = wormedit::ui::chrome::button_label(context, "Slice", wormedit::ui::chrome::ButtonKind::secondary, enabled);
-    if (clicked) action.audio_slicer = wormedit::ui::audio_slicer_action_t{
-        .project = view.usage_song_id, .chart = view.chart_id, .resource = view.selected_resource_id,
-        .asset = view.selected_asset_id, .revision = view.document_revision,
-        .settings = worm_ui_frontend_audio_slicer_settings()};
+    const bool enabled = !pending && view.slicer.can_slice && view.slicer.plan_key;
+    if (wormedit::ui::chrome::button_label(context, "Slice", wormedit::ui::chrome::ButtonKind::secondary, enabled))
+        action.audio_slicer = *view.slicer.plan_key;
 }
 
 void render_slicer_cuts(nk_command_buffer* canvas, struct nk_rect bounds,

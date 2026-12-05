@@ -101,19 +101,19 @@ auto thumbnail(const wormedit::ui::compose_view_t& view, const wormedit::ui::com
     entry.project = view.project_id.value;
     return entry.value;
 }
-void set_bga_lane_visibility(wormedit::ui::compose_ui_window_t& action, std::uint8_t kind,
+void set_bga_lane_visibility(wormedit::ui::compose_ui_window_t& action, wormedit::visual_event_kind_t kind,
                              bool visible) {
     const auto previous_count = action.input.compose_inputs.size();
     append_compose_input(&action, visible ? WORM_UI_COMPOSE_INPUT_BGA_LANE_REVEAL
                                          : WORM_UI_COMPOSE_INPUT_BGA_LANE_HIDE);
     if (action.input.compose_inputs.size() == previous_count) return;
     auto& output = action.input.compose_inputs[action.input.compose_inputs.size() - 1];
-    output.bga_lane_kind = static_cast<wormedit::visual_event_kind_t>(kind);
-    output.bga_lane_kind_valid = true;
+    output.bga_lane = kind;
 }
 
 void reveal_empty_base_lane(wormedit::ui::compose_ui_window_t& action, const wormedit::ui::compose_view_t& view, bool was_active) {
-    if (!was_active && view.bga_lane_count == 0) set_bga_lane_visibility(action, 0, true);
+    if (!was_active && view.bga_lanes.entries().empty())
+        set_bga_lane_visibility(action, wormedit::visual_event_kind_t::background, true);
 }
 
 void bga_lane_picker(nk_context* context, const wormedit::ui::compose_view_t& view,
@@ -130,11 +130,10 @@ void bga_lane_picker(nk_context* context, const wormedit::ui::compose_view_t& vi
         "Show or hide the second overlay lane (BMS channel 0A)",
         "Show or hide the miss/Poor image lane (used on misses during preview)"};
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 2);
-    const auto visible_kinds = std::span(view.bga_lane_kinds,
-                                        std::min<std::size_t>(view.bga_lane_count, 4));
+    const auto lanes = view.bga_lanes.entries();
     for (std::size_t index = 0; index < labels.size(); ++index) {
-        const auto kind = static_cast<std::uint8_t>(kinds[index]);
-        nk_bool visible = std::ranges::find(visible_kinds, kind) != visible_kinds.end();
+        const auto kind = kinds[index];
+        nk_bool visible = std::ranges::find(lanes, kind, &wormedit::ui::compose_bga_lane_view_t::kind) != lanes.end();
         if (nk_selectable_label(context, labels[index], NK_TEXT_CENTERED, &visible))
             set_bga_lane_visibility(action, kind, visible);
         if (!blocked && nk_widget_is_hovered(context))

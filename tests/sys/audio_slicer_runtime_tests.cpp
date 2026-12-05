@@ -1,4 +1,5 @@
 #include "sys/audio/audio_slicer_runtime.h"
+#include "ui/frontend/metadata_audio.h"
 #include "../support/temporary_directory.h"
 #include <wormedit/audio/decoder.h>
 #include <wormedit/formats/osu_mania.h>
@@ -32,16 +33,23 @@ void check_cancellation_pending(const ui::file_job_view_t& view) {
     CHECK(view.active);
     CHECK(view.cancelling);
 }
-void check_preview(const ui::audio_slicer_settings_t& settings) {
+void check_plan_ranges(const ui::audio_slicer_settings_t& settings) {
     auto plan = sys::build_audio_slicer_plan(settings, 48'000, 48'000);
     REQUIRE(plan);
     REQUIRE(plan->ranges.size() == 9);
     CHECK(plan->ranges.front().end_frame == 3'000);
-    ui::audio_slicer_view_t view;
-    sys::refill_audio_slicer_view(view, settings, 48'000, 48'000, true);
-    CHECK(view.can_slice);
-    REQUIRE(view.cut_frames.size() == 8);
-    CHECK(view.cut_frames.front() == 3'000);
+}
+void check_preview(const ui::audio_slicer_settings_t& settings) {
+    task_scheduler_t scheduler{1, 1};
+    sys::runtime::audio_slicer_t runtime{scheduler};
+    runtime.revise_draft(settings);
+    ui::audio_slices_view_t view{.selected_resource_id = {1}, .selected_asset_id = {1},
+                                  .total_frames = 48'000, .sample_rate = 48'000};
+    runtime.populate(view, true);
+    CHECK(view.slicer.can_slice);
+    CHECK(view.slicer.draft == settings);
+    REQUIRE(view.slicer.cut_frames.size() == 8);
+    CHECK(view.slicer.cut_frames.front() == 3'000);
 }
 void check_slice(const bulk_sound_import_entry_t& entry) {
     CHECK(entry.kind == sound_kind_t::keysound);
@@ -77,6 +85,7 @@ void check_imported(document_history_t& history, std::size_t before) {
 }
 TEST_CASE("Slicer controls validate exact parameters and preview the native-rate cut grid", "[unit][audio][slicer-ui]") {
     ui::audio_slicer_settings_t settings{.bpm = "120", .division = "4", .offset = "-0.0625"};
+    check_plan_ranges(settings);
     check_preview(settings);
     SECTION("zero tempo") { settings.bpm = "0"; }
     SECTION("nonfinite tempo") { settings.bpm = "nan"; }
@@ -101,6 +110,40 @@ TEST_CASE("Slicer background rendering cleans unpublished WAVs and preserves its
     CHECK_FALSE(sys::prepare_audio_slices(request, stop.get_token()));
     CHECK(std::filesystem::is_empty(directory->path() / "audio"));
 }
+namespace {
+auto slicer_source_view(const song_document_t& document) -> ui::audio_slices_view_t {
+    const auto& resource = document.resources.front();
+    audio::decoder_t decoder;
+    REQUIRE(decoder.open(slicer_source()));
+    return {.selected_resource_id = resource.id, .usage_song_id = document.id,
+        .selected_asset_id = resource.asset, .total_frames = decoder.info()->output_frame_count,
+        .sample_rate = audio::output_sample_rate, .chart_id = document.charts.front().id,
+        .document_revision = document.revision};
+}
+void check_stale_plan(sys::runtime::audio_slicer_t& runtime, const song_document_t& document,
+                      ui::audio_slicer_plan_key_t key, const std::filesystem::path& base) {
+    const auto rejected = runtime.start(document, key, document.charts.front().id, base);
+    REQUIRE_FALSE(rejected);
+    CHECK(rejected.error().code == failure_code_t::stale_generation);
+    CHECK_FALSE(runtime.is_busy());
+}
+auto start_reviewed_slice(sys::runtime::audio_slicer_t& runtime, const song_document_t& document,
+                          const std::filesystem::path& base) -> ui::audio_slicer_view_t {
+    auto view = slicer_source_view(document);
+    runtime.populate(view, true);
+    REQUIRE(view.slicer.plan_key);
+    const auto original = *view.slicer.plan_key;
+    runtime.revise_draft({.bpm = "600"});
+    check_stale_plan(runtime, document, original, base);
+    runtime.populate(view, true);
+    REQUIRE(view.slicer.can_slice);
+    REQUIRE(view.slicer.plan_key);
+    CHECK(*view.slicer.plan_key != original);
+    REQUIRE(runtime.start(document, *view.slicer.plan_key, view.chart_id, base));
+    return std::move(view.slicer);
+}
+} // namespace
+
 TEST_CASE("Slicer imports one batch with Undo and discards stale or cancelled work", "[unit][audio][slicer-ui]") {
     auto directory = test::temporary_directory_t::from();
     REQUIRE(directory);
@@ -110,13 +153,9 @@ TEST_CASE("Slicer imports one batch with Undo and discards stale or cancelled wo
     auto bound = workspace_controller_t::from(history);
     REQUIRE(bound.value);
     auto workspace = std::move(*bound.value);
-    const auto& resource = history.document.resources.front();
-    ui::audio_slicer_action_t action{.project = history.document.id, .chart = history.document.charts.front().id,
-        .resource = resource.id, .asset = resource.asset, .revision = history.document.revision,
-        .settings = {.bpm = "600"}};
     task_scheduler_t scheduler{1, 1};
     sys::runtime::audio_slicer_t runtime{scheduler};
-    REQUIRE(runtime.start(history.document, action, directory->path()));
+    const auto reviewed = start_reviewed_slice(runtime, history.document, directory->path());
     bool discard{};
     SECTION("accepted") {}
     SECTION("stale revision") { ++history.document.revision; discard = true; }
@@ -127,7 +166,10 @@ TEST_CASE("Slicer imports one batch with Undo and discards stale or cancelled wo
         discard = true;
     }
     finish_slicing(runtime, history, workspace);
-    if (discard) check_discarded(history, before, directory->path());
-    else check_imported(history, before);
-
+    if (discard) {
+        check_discarded(history, before, directory->path());
+    } else {
+        CHECK(history.document.resources.size() == before + reviewed.cut_frames.size() + 1);
+        check_imported(history, before);
+    }
 }

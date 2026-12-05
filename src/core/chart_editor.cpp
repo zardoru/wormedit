@@ -7,8 +7,6 @@
 #include "chart_id_visitor.h"
 #include "chart_memberships.h"
 
-#include <wormedit/formats/stepmania.h>
-
 #include <algorithm>
 #include <limits>
 #include <map>
@@ -332,7 +330,7 @@ auto output_policy_error(const output_group_t& group) -> std::string {
     if (group.family == format_family_t::stepmania) {
         if (!group.stepmania)
             return "StepMania export policy is required.";
-        if (const auto policy = stepmania_write_options_t::from(*group.stepmania); !policy)
+        if (const auto policy = group.stepmania->validate(); !policy)
             return policy.error().message;
     }
     return {};

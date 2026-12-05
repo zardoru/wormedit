@@ -390,7 +390,7 @@ TEST_CASE("BGA lane click selects an event and drag emits one move on release",
     cancel_bga_move_after_drag(harness, updated_center.first, updated_center.second, 81);
 }
 
-TEST_CASE("horizontal BGA drag emits the Layer 2 destination kind once", "[event-harness][bga-lane][bga]") {
+TEST_CASE("Horizontal BGA drag emits one typed destination or an explicit miss", "[event-harness][bga-lane][bga]") {
     nuklear_event_harness_t harness{1280, 800};
     REQUIRE(harness.ready());
     hide_compose_docks();
@@ -404,13 +404,10 @@ TEST_CASE("horizontal BGA drag emits the Layer 2 destination kind once", "[event
     view.playable_field_right_pixels = 620;
     view.bga_lane_visible = true;
     view.bga_lane_bounds = {42, 0, 186, 600};
-    view.bga_lane_count = 3;
-    view.bga_lane_kinds[0] = 0;
-    view.bga_lane_kinds[1] = 2;
-    view.bga_lane_kinds[2] = 5;
-    view.bga_lane_rects[0] = {42, 0, 90, 600};
-    view.bga_lane_rects[1] = {90, 0, 138, 600};
-    view.bga_lane_rects[2] = {138, 0, 186, 600};
+    const auto missed = GENERATE(false, true);
+    view.bga_lanes.push_back({{42, 0, 90, 600}, wormedit::visual_event_kind_t::background});
+    view.bga_lanes.push_back({{90, 0, 138, 600}, wormedit::visual_event_kind_t::layer});
+    view.bga_lanes.push_back({{138, 0, missed ? 158.0 : 186.0, 600}, wormedit::visual_event_kind_t::layer2});
     wormedit::ui::compose_bga_event_view_t event{.event_id = wormedit::object_id_t{81}, .resource_id = wormedit::resource_id_t{91}, .kind = wormedit::visual_event_kind_t::layer,
         .name = "Layer", .selected = true, .bounds = {90, 100, 138, 120}};
     view.bga_events = {event};
@@ -427,8 +424,10 @@ TEST_CASE("horizontal BGA drag emits the Layer 2 destination kind once", "[event
     const auto& action = output.get();
     check_bga(action.input.compose_inputs.size() == 1);
     check_bga(action.input.compose_inputs[0].kind == WORM_UI_COMPOSE_INPUT_BGA_EVENT_MOVE);
-    check_bga(action.input.compose_inputs[0].bga_lane_kind_valid);
-    check_bga(action.input.compose_inputs[0].bga_lane_kind == wormedit::visual_event_kind_t::layer2);
+    const auto& target = action.input.compose_inputs[0];
+    check_bga(target.has_missed_bga_lane() == missed);
+    check_bga(target.bga_lane_kind() == (missed ? std::nullopt :
+        std::optional{wormedit::visual_event_kind_t::layer2}));
     check_bga(action.input.compose_inputs[0].object_id.value == 81);
 }
 
@@ -451,11 +450,8 @@ TEST_CASE("armed BGA resource cannot place from playable or BGM lane clicks",
                                      .source_lane_id = wormedit::object_id_t{44}};
     view.playable_field_left_pixels = 138;
     view.bga_lane_bounds.right = 138;
-    view.bga_lane_count = 2;
-    view.bga_lane_kinds[0] = 0;
-    view.bga_lane_kinds[1] = 5;
-    view.bga_lane_rects[0] = {42, 0, 90, 600};
-    view.bga_lane_rects[1] = {90, 0, 138, 600};
+    view.bga_lanes.push_back({{42, 0, 90, 600}, wormedit::visual_event_kind_t::background});
+    view.bga_lanes.push_back({{90, 0, 138, 600}, wormedit::visual_event_kind_t::layer2});
     view.bgm_lanes = {bgm_lane};
 
     (void)harness.frame();
@@ -469,7 +465,7 @@ TEST_CASE("armed BGA resource cannot place from playable or BGM lane clicks",
     const auto field_click = click(harness, field.first, field.second);
     const auto bgm_center = rect_center(harness, bgm_lane.bounds);
     const auto bgm_click = click(harness, bgm_center.first, bgm_center.second);
-    const auto bga_center = rect_center(harness, view.bga_lane_rects[1]);
+    const auto bga_center = rect_center(harness, view.bga_lanes.entries()[1].bounds);
     const auto bga_click = click(harness, bga_center.first, bga_center.second);
     CHECK_FALSE(has_resource_place(field_click));
     CHECK_FALSE(has_resource_place(bgm_click));
@@ -477,8 +473,7 @@ TEST_CASE("armed BGA resource cannot place from playable or BGM lane clicks",
     for (const auto& output : bga_click)
         for (const auto& input : std::span(output.get().input.compose_inputs))
             if (input.kind == WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_PLACE) {
-                check_bga(input.bga_lane_kind_valid);
-                check_bga(input.bga_lane_kind == wormedit::visual_event_kind_t::layer2);
+                check_bga(input.bga_lane_kind() == wormedit::visual_event_kind_t::layer2);
             }
 }
 
@@ -763,14 +758,15 @@ TEST_CASE("BGA lane controls reveal every kind without a hidden dropdown", "[eve
     REQUIRE(harness.ready());
     hide_compose_docks();
     auto& view = harness.view().compose;
-    view.bga_lane_count = 0;
+    view.bga_lanes.clear();
     view.bga_ids_available = true;
     (void)harness.frame();
     worm_ui_nuklear_compose_state().dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)harness.frame();
     REQUIRE(harness.drawn_text_center("Show BGA lanes"));
     constexpr std::array labels{"BGA", "Layer", "Layer 2", "Poor (miss)"};
-    constexpr std::array<std::uint8_t, 4> kinds{0, 2, 5, 1};
+    using enum wormedit::visual_event_kind_t;
+    constexpr std::array kinds{background, layer, layer2, poor};
     for (std::size_t index = 0; index < labels.size(); ++index) {
         const auto control = harness.drawn_text_center(labels[index]);
         REQUIRE(control);
@@ -780,7 +776,7 @@ TEST_CASE("BGA lane controls reveal every kind without a hidden dropdown", "[eve
             return std::ranges::any_of(std::span(action.input.compose_inputs),
                 [&](const auto& input) {
                     return input.kind == WORM_UI_COMPOSE_INPUT_BGA_LANE_REVEAL &&
-                        input.bga_lane_kind_valid && input.bga_lane_kind == static_cast<wormedit::visual_event_kind_t>(kinds[index]);
+                        input.bga_lane_kind() == kinds[index];
                 });
         });
         check_bga(revealed);
@@ -1057,17 +1053,14 @@ TEST_CASE("Draw BGA source emits one stroke with the destination kind and no res
     view.playable_field_right_pixels = 600;
     view.bga_lane_visible = true;
     view.bga_lane_bounds = {42, 0, 138, 600};
-    view.bga_lane_count = 2;
-    view.bga_lane_kinds[0] = 0;
-    view.bga_lane_kinds[1] = 5;
-    view.bga_lane_rects[0] = {42, 0, 90, 600};
-    view.bga_lane_rects[1] = {90, 0, 138, 600};
+    view.bga_lanes.push_back({{42, 0, 90, 600}, wormedit::visual_event_kind_t::background});
+    view.bga_lanes.push_back({{90, 0, 138, 600}, wormedit::visual_event_kind_t::layer2});
     view.note_paint_mode_active = true;
     auto& state = worm_ui_nuklear_compose_state();
     (void)harness.frame();
     state.pointer_capture.draw_source = {wormedit::ui::draw_source_kind_t::bga, {91}};
     (void)harness.frame();
-    const auto center = rect_center(harness, view.bga_lane_rects[1]);
+    const auto center = rect_center(harness, view.bga_lanes.entries()[1].bounds);
     const auto frames = click(harness, center.first, center.second);
     size_t begins{}, releases{};
     for (const auto& frame : frames) {
@@ -1077,7 +1070,7 @@ TEST_CASE("Draw BGA source emits one stroke with the destination kind and no res
                 ++begins;
                 check_bga(input.resource_id.value == 91 && input.paint_intent == 1);
                 check_bga(input.resource_role == wormedit::resource_role_t::bga);
-                check_bga(input.bga_lane_kind == wormedit::visual_event_kind_t::layer2 && input.bga_lane_kind_valid);
+                check_bga(input.bga_lane_kind() == wormedit::visual_event_kind_t::layer2);
             }
             releases += input.kind == WORM_UI_COMPOSE_INPUT_NOTE_PAINT_RELEASE;
             check_bga(input.kind != WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_PLACE);
@@ -1510,7 +1503,7 @@ TEST_CASE("Toolbar BGA visibility is actionable while no lane is projected",
     nuklear_event_harness_t harness{1280, 900};
     REQUIRE(harness.ready());
     harness.view().compose.bga_lane_visible = false;
-    harness.view().compose.bga_lane_count = 0;
+    harness.view().compose.bga_lanes.clear();
     (void)harness.frame();
     const auto actions = harness.click_widget("Show BGA event lane");
     check_bga(actions.front().get().compose.kind == WORM_UI_COMPOSE_ACTION_TOGGLE_BGA_LANE_VISIBILITY);

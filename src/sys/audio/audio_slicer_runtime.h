@@ -8,11 +8,11 @@
 #include <wormedit/core/sound_import.h>
 #include <wormedit/core/workspace.h>
 
+namespace wormedit::ui { struct audio_slices_view_t; }
+
 namespace wormedit::sys {
 [[nodiscard]] auto build_audio_slicer_plan(const ui::audio_slicer_settings_t&, std::uint32_t rate,
     std::uint64_t frames) -> result_t<audio_slice_plan_t, std::string>;
-void refill_audio_slicer_view(ui::audio_slicer_view_t&, const ui::audio_slicer_settings_t&,
-    std::uint32_t rate, std::uint64_t frames, bool can_slice);
 struct audio_slicer_request_t {
     ui::audio_slicer_settings_t settings;
     std::filesystem::path source, project_directory, relative_directory;
@@ -35,20 +35,35 @@ class audio_slicer_t {
 public:
     explicit audio_slicer_t(task_scheduler_t&, notification_sink_t = notification_sink_t::muted());
     [[nodiscard]] auto is_busy() const -> bool { return job_.is_busy(); }
-    [[nodiscard]] auto start(const song_document_t&, const ui::audio_slicer_action_t&,
-        const std::filesystem::path&) -> async_job_start_outcome_t;
+    void revise_draft(const ui::audio_slicer_settings_t&);
+    [[nodiscard]] auto start(const song_document_t&, ui::audio_slicer_plan_key_t,
+        chart_id_t selected_chart, const std::filesystem::path&) -> async_job_start_outcome_t;
     void poll(document_history_t&, workspace_controller_t&);
     void cancel();
-    void populate(ui::audio_slicer_view_t&, const ui::audio_slicer_settings_t&,
-        std::uint32_t rate, std::uint64_t frames, bool available);
+    void populate(ui::audio_slices_view_t&, bool available);
     [[nodiscard]] auto view() const -> ui::file_job_view_t;
 private:
     notification_sink_t notifications_;
     audio_slicer_job_t job_;
     std::shared_ptr<job_progress_t> progress_;
-    ui::audio_slicer_settings_t settings_;
-    std::optional<std::pair<std::uint32_t, std::uint64_t>> geometry_;
-    ui::audio_slicer_view_t cached_view_;
+    struct source_t {
+        [[nodiscard]] static auto from(const ui::audio_slices_view_t&) -> source_t;
+        chart_stamp_t chart;
+        resource_id_t resource;
+        asset_id_t asset;
+        std::uint32_t rate{};
+        std::uint64_t frames{};
+        auto operator==(const source_t&) const -> bool = default;
+    };
+    void rebuild_plan(const source_t&);
+
+    ui::audio_slicer_settings_t draft_;
+    source_t source_;
+    std::uint64_t generation_{};
+    std::optional<ui::audio_slicer_plan_key_t> plan_key_;
+    std::vector<std::uint64_t> cut_frames_;
+    std::string plan_message_;
+    bool plan_valid_{};
     bool available_{};
 };
 }

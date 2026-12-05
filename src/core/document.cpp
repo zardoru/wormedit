@@ -25,6 +25,29 @@
 
 namespace wormedit {
 
+auto stepmania_export_policy_t::has_known_settings() const -> bool {
+    return file_profile >= stepmania_profile_t::sm && file_profile <= stepmania_profile_t::ssc &&
+           timing_syntax >= stepmania_timing_syntax_t::unspecified &&
+           timing_syntax <= stepmania_timing_syntax_t::legacy_negative_stop &&
+           implementation_profile >= stepmania_implementation_profile_t::unspecified &&
+           implementation_profile <= stepmania_implementation_profile_t::etterna_0_75_1;
+}
+
+auto stepmania_export_policy_t::validate() const -> result_t<void, error_t<failure_code_t>> {
+    if (timing_syntax == stepmania_timing_syntax_t::unspecified)
+        return std::unexpected(error_t<failure_code_t>{
+            failure_code_t::invalid_request, "Select a StepMania timing syntax explicitly"});
+    if (implementation_profile == stepmania_implementation_profile_t::unspecified)
+        return {};
+    if (file_profile != stepmania_profile_t::ssc)
+        return std::unexpected(error_t<failure_code_t>{
+            failure_code_t::unsupported, "Named StepMania implementation targets currently require SSC output"});
+    if (timing_syntax != stepmania_timing_syntax_t::native_warps)
+        return std::unexpected(error_t<failure_code_t>{
+            failure_code_t::conflict, "The selected implementation target is audited only with native WARPS"});
+    return {};
+}
+
 auto target_identity_query_t::validate(diagnostic_list_t& diagnostics,
                                         const target_query_messages_t& messages) const -> bool {
     auto message = std::string_view{};

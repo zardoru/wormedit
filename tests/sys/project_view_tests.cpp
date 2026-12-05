@@ -15,6 +15,11 @@ using namespace wormedit::sys;
 namespace {
 void expect_project(bool value) { CHECK(value); }
 void require_project(bool value) { REQUIRE(value); }
+void refill_setup(project_chart_runtime_t& runtime, const song_document_t& document, ui::setup_view_t& view) {
+    runtime.collect_output_preview(document);
+    runtime.prepare_setup(document);
+    view.refill(runtime, document);
+}
 auto project_song() -> song_document_t {
     song_document_t song{.id = song_id_t{1}, .revision = 4};
     auto history = document_history_t::from(std::move(song));
@@ -49,7 +54,7 @@ TEST_CASE("Project view projects family compatibility reasons and layout suggest
     song.charts.back().input_profile = profile.input;
     project_chart_runtime_t runtime;
     wormedit::ui::setup_view_t view{.visible = true, .selected_chart_id = song.charts.back().id};
-    view.refill(runtime, song);
+    refill_setup(runtime, song, view);
     REQUIRE(view.charts.size() == 2);
     const auto& row = view.charts[1];
     CHECK(row.compatible_output_families &
@@ -90,12 +95,35 @@ TEST_CASE("Project output action reports incompatible membership without changin
     CHECK(history.undo.empty());
 }
 
+TEST_CASE("Setup projects invalid export choices on their own row", "[unit][project-view][output-groups]") {
+    auto song = project_song();
+    auto& group = song.output_groups.front();
+    group.family = format_family_t::stepmania;
+    group.stepmania = stepmania_export_policy_t{};
+    project_chart_runtime_t runtime;
+    wormedit::ui::setup_view_t view{.visible = true};
+    refill_setup(runtime, song, view);
+    REQUIRE(view.output_groups.size() == 1);
+    CHECK(view.output_groups.front().policy_problem.empty());
+
+    group.stepmania->file_profile = static_cast<stepmania_profile_t>(99);
+    refill_setup(runtime, song, view);
+    CHECK_FALSE(view.output_groups.front().policy_problem.empty());
+    CHECK_FALSE(view.output_groups.front().stepmania);
+    group.stepmania.reset();
+    refill_setup(runtime, song, view);
+    CHECK_FALSE(view.output_groups.front().policy_problem.empty());
+    CHECK(view.charts.front().chart_id == song.charts.front().id);
+}
+
 TEST_CASE("Project chart projection retains every row without limiting the document", "[unit][project-view]") {
     auto song = project_song();
     song.charts.resize(257, song.charts[0]);
     const auto table = project_chart_table_view_t::from(song);
     expect_project(table.rows.size() == 257 && table.total_charts == 257);
     expect_project(song.charts.size() == 257);
+    song.charts.back().id = {};
+    CHECK(project_chart_table_view_t::from(song).rows.size() == 256);
     song.charts[0].metadata.name = std::string(5000, 'N');
     const auto bounded = project_chart_table_view_t::from(song);
     expect_project(bounded.rows[0].name.size() == 4096);
@@ -175,17 +203,17 @@ TEST_CASE("Project chart scalar projection exposes row rejection and refreshes a
     auto history = document_history_t::from(project_song());
     project_chart_runtime_t runtime;
     wormedit::ui::setup_view_t view{.visible = true};
-    view.refill(runtime, history.document);
+    refill_setup(runtime, history.document, view);
     expect_project(view.charts.size() == 1 && view.document_revision == history.document.revision);
     expect_project(view.song_id == history.document.id && view.session_generation == 1);
     runtime.row_errors[history.document.charts[0].id.value] = "Cannot delete the last chart";
-    view.refill(runtime, history.document);
+    refill_setup(runtime, history.document, view);
     expect_project(std::string_view{view.charts[0].diagnostic} == "Cannot delete the last chart");
     const auto result = apply_project_chart_ui_action(runtime, history,
         {.kind = WORM_UI_PROJECT_CHART_DUPLICATE, .document_revision = history.document.revision,
          .session_generation = 1, .chart_id = history.document.charts[0].id});
     require_project(result.applied);
-    view.refill(runtime, history.document);
+    refill_setup(runtime, history.document, view);
     expect_project(view.charts.size() == 2 && std::string_view{view.charts[0].diagnostic}.empty());
 }
 
@@ -342,7 +370,7 @@ TEST_CASE("Project output group actions project complete editable membership and
     project_chart_runtime_t runtime;
     task_scheduler_t scheduler{1, 1};
     wormedit::ui::setup_view_t view{.visible = true};
-    view.refill(runtime, history.document);
+    refill_setup(runtime, history.document, view);
     require_project(view.output_groups.size() == 1);
     expect_project(view.output_groups[0].chart_ids[0] == history.document.charts[0].id);
     expect_project(view.output_groups[0].existing_files == existing_files_policy_t::ask);
@@ -363,7 +391,7 @@ TEST_CASE("Project output group actions project complete editable membership and
     expect_project(wrong_session.status == stale_action_message("Output group action"));
     --action.session_generation;
     require_project(apply_project_output_group_ui_action(runtime, history, action, scheduler).applied);
-    view.refill(runtime, history.document);
+    refill_setup(runtime, history.document, view);
     require_project(view.output_groups.size() == 2);
     expect_project(std::string_view{view.output_groups[1].path} == "exports/chart.bmson");
     expect_project(view.output_groups[1].family == format_family_t::bmson);
@@ -427,7 +455,7 @@ TEST_CASE("Project StepMania targets keep independent policies and undo policy e
     REQUIRE(apply_project_output_group_ui_action(runtime, history, action, scheduler).applied);
 
     wormedit::ui::setup_view_t view{.visible = true};
-    view.refill(runtime, history.document);
+    refill_setup(runtime, history.document, view);
     check_independent_stepmania_views(view);
 
     action.kind = WORM_UI_PROJECT_OUTPUT_GROUP_UPDATE;
@@ -448,17 +476,21 @@ TEST_CASE("Project conversion preview runs through the worker service and retire
     project_chart_runtime_t runtime;
     task_scheduler_t scheduler{1, 1};
     wormedit::ui::setup_view_t view{.visible = true};
-    view.refill(runtime, history.document);
+    refill_setup(runtime, history.document, view);
     wormedit::ui::project_output_group_action_t action{.kind = WORM_UI_PROJECT_OUTPUT_GROUP_PREVIEW,
         .project_id = history.document.id, .document_revision = history.document.revision,
         .session_generation = runtime.session_generation};
     const auto before = history.document.revision;
     (void)apply_project_output_group_ui_action(runtime, history, action, scheduler, std::filesystem::temp_directory_path());
-    require_project(runtime.preview_job() && runtime.preview_job()->is_busy());
-    for (int attempt = 0; attempt < 1000 && runtime.preview_job()->is_busy(); ++attempt) {
-        view.refill(runtime, history.document);
+    require_project(runtime.preview_view().active);
+    view.visible = false;
+    for (int attempt = 0; attempt < 1000 && runtime.preview_view().active; ++attempt) {
+        runtime.collect_output_preview(history.document);
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
     }
+    CHECK_FALSE(runtime.preview_view().active);
+    view.visible = true;
+    runtime.prepare_setup(history.document);
     view.refill(runtime, history.document);
     expect_project(std::string_view{view.output_groups[0].preview_status}.starts_with("Preview: 1 file"));
     require_project(view.output_groups[0].plan_rows.size() == 1);
@@ -470,8 +502,10 @@ TEST_CASE("Project conversion preview runs through the worker service and retire
     expect_project(history.undo.empty());
     (void)apply_project_output_group_ui_action(runtime, history, action, scheduler, std::filesystem::temp_directory_path());
     ++history.document.revision;
+    runtime.collect_output_preview(history.document);
+    runtime.prepare_setup(history.document);
     view.refill(runtime, history.document);
-    expect_project(!runtime.preview_job());
+    expect_project(!runtime.preview_view().active);
     expect_project(std::string_view{view.output_groups[0].preview_status} == "Preview not run");
 }
 
@@ -525,20 +559,26 @@ TEST_CASE("Conversion preview Cancel retains busy state and discards its result"
     project_chart_runtime_t runtime;
     task_scheduler_t scheduler{1, 1};
     wormedit::ui::setup_view_t view{.visible = true};
-    view.refill(runtime, history.document);
+    refill_setup(runtime, history.document, view);
     const wormedit::ui::project_output_group_action_t action{.kind = WORM_UI_PROJECT_OUTPUT_GROUP_PREVIEW,
         .project_id = history.document.id, .document_revision = history.document.revision,
         .session_generation = runtime.session_generation};
-    REQUIRE(apply_project_output_group_ui_action(runtime, history, action, scheduler, std::filesystem::temp_directory_path()).status ==
+    require_project(apply_project_output_group_ui_action(runtime, history, action, scheduler, std::filesystem::temp_directory_path()).status ==
             "Conversion preview started.");
     runtime.request_cancel_preview();
-    REQUIRE(runtime.preview_view().active);
-    REQUIRE(runtime.preview_view().cancelling);
+    require_project(runtime.preview_view().active);
+    require_project(runtime.preview_view().cancelling);
     scheduler.shutdown();
     view.refill(runtime, history.document);
-    REQUIRE_FALSE(runtime.preview_view().active);
-    REQUIRE(std::string_view(view.output_groups[0].preview_status) == "Conversion preview cancelled.");
-    REQUIRE(history.undo.empty());
+    expect_project(runtime.preview_view().active);
+    expect_project(std::string_view(view.output_groups[0].preview_status) == "Preview running…");
+    runtime.collect_output_preview(history.document);
+    runtime.prepare_setup(history.document);
+    view.refill(runtime, history.document);
+    require_project(!runtime.preview_view().active);
+    expect_project(!runtime.preview_view().cancelling);
+    require_project(std::string_view(view.output_groups[0].preview_status) == "Conversion preview cancelled.");
+    require_project(history.undo.empty());
 }
 
 TEST_CASE("Selection-bar chart actions route the complete selected IDs atomically", "[project-view][project-selection]") {
@@ -576,7 +616,7 @@ TEST_CASE("Project chart creation projects the exhaustive timing category choice
     auto song = project_song();
     project_chart_runtime_t runtime{17};
     ui::setup_view_t view{.visible = true};
-    view.refill(runtime, song);
+    refill_setup(runtime, song, view);
     require_project(view.timing_categories.size() == timing_category_count);
     expect_project(view.timing_categories.front().category == timing_category_t::bpm);
     expect_project(view.timing_categories.back().category == timing_category_t::measures);

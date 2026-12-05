@@ -1370,13 +1370,7 @@ auto is_valid_enum_domains(const song_document_t& song, std::size_t maximum_dept
             song.visual_assets,
             [](const auto& asset) { return is_enum_at_most(asset.kind, asset_kind_t::midi); }) ||
         !std::ranges::all_of(song.output_groups, [](const auto& group) {
-            const bool valid_policy =
-                !group.stepmania ||
-                (is_enum_at_most(group.stepmania->file_profile, stepmania_profile_t::ssc) &&
-                 is_enum_at_most(group.stepmania->timing_syntax,
-                                 stepmania_timing_syntax_t::legacy_negative_stop) &&
-                 is_enum_at_most(group.stepmania->implementation_profile,
-                                 stepmania_implementation_profile_t::etterna_0_75_1));
+            const bool valid_policy = !group.stepmania || group.stepmania->has_known_settings();
             return static_cast<std::size_t>(group.family) < format_family_count &&
                    is_enum_at_most(group.destination_kind, output_destination_kind_t::file) &&
                    is_enum_at_most(group.existing_files, existing_files_policy_t::keep) &&

@@ -1346,6 +1346,7 @@ void metadata_view_t::reset() {
 void audio_slices_view_t::reset() {
     sys::reset_workspace_storage(*this,
         sound_rows, usage_rows, asset_ids, slicer.cut_frames, slicer.message,
+        slicer.draft.bpm, slicer.draft.division, slicer.draft.offset,
         waveform_rows, sound_kinds.entries);
     asset_ids.clear();
     waveform_rows.clear();

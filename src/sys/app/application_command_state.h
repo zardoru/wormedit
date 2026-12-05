@@ -146,7 +146,7 @@ struct application_command_state_t {
         uint64_t last_row{};
         wormedit::measure_index_t geometry;
         std::vector<wormedit::bga_stroke_target_t> targets;
-        std::set<std::pair<uint64_t, uint8_t>> visited;
+        std::set<std::pair<uint64_t, visual_event_kind_t>> visited;
 
         [[nodiscard]] static auto propose(const wormedit::ui::compose_input_action_t& input,
             const compose_input_detail::compose_input_context_t& context,

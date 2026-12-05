@@ -325,7 +325,7 @@ TEST_CASE("BGA drag releases under occlusion cannot submit a move",
     auto& v = f.h.view().compose;
     wormedit::ui::compose_bga_event_view_t bga{};
     v.bga_lane_visible = true; v.bga_lane_bounds = {450, 0, 500, 600};
-    v.bga_lane_count = 1; v.bga_lane_rects[0] = v.bga_lane_bounds;
+    v.bga_lanes.push_back({.bounds = v.bga_lane_bounds});
     bga.bounds = {450, 195, 500, 205}; bga.event_id.value = 22; bga.selected = true;
     bga.name = "BGA"; bga.bmp_id = "01";
     v.bga_events = {bga}; v.bga_events.resize(1);

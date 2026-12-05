@@ -276,6 +276,7 @@ struct project_output_group_view_t {
     wormedit::output_destination_kind_t destination_kind{};
     std::vector<wormedit::chart_id_t> chart_ids;
     std::string_view preview_status;
+    std::string policy_problem;
     wormedit::existing_files_policy_t existing_files{};
     std::optional<wormedit::stepmania_export_policy_t> stepmania;
     bool flatten_bms_branches{};
@@ -372,7 +373,7 @@ struct setup_view_t {
         charts.clear();
         output_suggestions.clear();
     }
-    void refill(wormedit::sys::project_chart_runtime_t&, const wormedit::song_document_t&);
+    void refill(const wormedit::sys::project_chart_runtime_t&, const wormedit::song_document_t&);
 
 };
 } // namespace wormedit::ui

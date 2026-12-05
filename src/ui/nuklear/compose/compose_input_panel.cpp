@@ -515,18 +515,6 @@ uint64_t compose_bga_event_at(const wormedit::ui::compose_view_t* view, double x
     return 0;
 }
 
-auto compose_bga_lane_kind_at(const wormedit::ui::compose_view_t& view, double x, double y)
-    -> std::optional<std::uint8_t> {
-    if (!view.bga_lane_visible || !std::isfinite(x) || !std::isfinite(y)) return std::nullopt;
-    for (size_t index = 0; index < std::min<size_t>(view.bga_lane_count, 4); ++index) {
-        const auto& rect = view.bga_lane_rects[index];
-        if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom)
-            return view.bga_lane_kinds[index];
-    }
-    if (view.bga_lane_count == 0 && x >= view.bga_lane_bounds.left && x < view.bga_lane_bounds.right &&
-        y >= view.bga_lane_bounds.top && y < view.bga_lane_bounds.bottom) return 0;
-    return std::nullopt;
-}
 
 bool compose_point_hits_selected_note(const wormedit::ui::compose_view_t* view, double x, double y) {
     if (!view || !std::isfinite(x) || !std::isfinite(y)) {
@@ -1352,9 +1340,8 @@ static auto update_bga_event_move_capture(const ComposePointerEventContext& inpu
                 state.bga_interaction.bga_event_move_anchor_row);
             if (input.action->input.compose_inputs.size() != 0) {
                 auto& output = input.action->input.compose_inputs[input.action->input.compose_inputs.size() - 1];
-                output.bga_lane_kind = static_cast<wormedit::visual_event_kind_t>(compose_bga_lane_kind_at(*input.view,
-                    input.pointer_x, input.pointer_y).value_or(255));
-                output.bga_lane_kind_valid = true;
+                output.bga_lane = wormedit::ui::make_bga_lane_target(
+                    input.view->bga_lane_at(input.pointer_x, input.pointer_y));
             }
         }
         reset_bga_event_move_capture();

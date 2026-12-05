@@ -1,6 +1,5 @@
 #include "bms_writer_internal.h"
-#include <wormedit/core/bms36.h>
-#include <wormedit/formats/bms_base36.h>
+#include <wormedit/core/bms_slot.h>
 #include "bms_program_import_internal.h"
 #include "bms_timing_directive.h"
 #include "bms_channel.h"
@@ -19,7 +18,6 @@ namespace wormedit {
 namespace {
 using bms_writer_detail::fail;
 using bms_writer_detail::write_failure_t;
-using bms_writer_detail::base36_id;
 using bms_writer_detail::maximum_bms_channel_slots;
 using bms_writer_detail::maximum_bms_line_bytes;
 using bms_writer_detail::has_line_break_or_nul;
@@ -136,7 +134,8 @@ struct program_emission_t {
 };
 
 auto identifier(std::string_view value, bool zero = false) -> std::string {
-    if (value.size() != 2 || !is_bms36_digit_uppercase(value[0]) || !is_bms36_digit_uppercase(value[1]) || (!zero && value == "00"))
+    const auto slot = bms_slot_t::from(value, bms36_case_policy_t::uppercase_only);
+    if (!slot || (!zero && slot->is_zero()))
         fail(bms_write_diagnostic_code_t::unresolved_resource, "BMS objects require a canonical two-digit identifier.", "$.program");
     return std::string(value);
 }
@@ -160,7 +159,7 @@ template<class Value> void program_emission_t::reserve_identifiers(const Value& 
 
 auto program_emission_t::allocate_identifier(std::set<std::string>& used) -> std::string {
     for (std::size_t index = 1; index < bms_slot_count; ++index) {
-        auto name = base36_id(index);
+        auto name = bms_slot_t::from(index)->to_text();
         if (used.insert(name).second) return name;
     }
     fail(bms_write_diagnostic_code_t::resource_limit, "No free BMS identifier remains for native content.", "$.program");
@@ -602,9 +601,10 @@ void program_emission_t::emit(const bms_note_content_t& value) {
     if (value.kind == note_kind_t::hold) fail(bms_write_diagnostic_code_t::invalid_document, "Holds require separate authored endpoints.", "$.program.notes");
     std::string object;
     if (value.kind == note_kind_t::mine) {
-        if (value.wav || !value.mine_value || !*value.mine_value || *value.mine_value >= 36 * 36)
+        const auto mine = value.mine_value ? bms_slot_t::from(*value.mine_value) : std::nullopt;
+        if (value.wav || !mine || mine->is_zero())
             fail(bms_write_diagnostic_code_t::unrepresentable_number, "Mine value is not a nonzero base-36 pair.", "$.program.notes");
-        object = base36_id(*value.mine_value);
+        object = mine->to_text();
     } else {
         if (!value.wav || value.mine_value) fail(bms_write_diagnostic_code_t::unresolved_resource, "A note requires its authored WAV identifier.", "$.program.notes");
         object = identifier(*value.wav);

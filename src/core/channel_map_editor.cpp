@@ -1,6 +1,5 @@
 #include "text_util.h"
-#include <wormedit/core/bms36.h>
-#include <wormedit/formats/bms_base36.h>
+#include <wormedit/core/bms_source_slot.h>
 #include <wormedit/core/channel_map_editor.h>
 
 #include <wormedit/core/command.h>
@@ -45,9 +44,9 @@ auto is_channel_in_family(std::string_view channel, std::size_t slot) -> bool {
 
 auto normalize_channel(std::optional<std::string>& channel, std::size_t slot) -> bool {
     if (!channel) return true;
-    if (channel->size() != 2 || !is_bms36_digit_any_case((*channel)[0]) || !is_bms36_digit_any_case((*channel)[1]))
-        return false;
-    for (auto& character : *channel) character = text_util::ascii_upper(character);
+    const auto identity = bms_slot_t::from(*channel);
+    if (!identity) return false;
+    *channel = identity->to_text();
     return is_channel_in_family(*channel, slot);
 }
 
@@ -91,25 +90,17 @@ auto note_channel_slot(note_kind_t kind) -> std::optional<std::size_t> {
     return std::nullopt;
 }
 
-auto source_channel(std::string_view field) -> std::optional<std::string_view> {
-    constexpr std::string_view long_note_prefix{"long-note start "};
-    if (field.starts_with(long_note_prefix)) {
-        field.remove_prefix(long_note_prefix.size());
-    } else if (field.size() < 8 || field[2] != ' ' || !field.substr(3).starts_with("slot ")) {
-        return std::nullopt;
-    }
-    if (field.size() < 2) return std::nullopt;
-    return field.substr(0, 2);
-}
-
 auto source_note_channel_slot(const note_t& note, const lane_definition_t& lane)
     -> std::optional<std::size_t> {
-    if (const auto channel = source_channel(note.provenance.source_field)) {
-        const std::array channels{&lane.bms_channels.visible, &lane.bms_channels.invisible,
-                                  &lane.bms_channels.long_note, &lane.bms_channels.mine};
-        for (std::size_t index = 0; index < channels.size(); ++index)
-            if (*channels[index] && text_util::ascii_upper(**channels[index]) == text_util::ascii_upper(std::string{*channel}))
+    if (const auto channel = bms_source_slot_t::channel_text_from(note.provenance.source_field)) {
+        const auto identity = bms_slot_t::from(*channel);
+        const auto channels = map_slots(lane.bms_channels);
+        for (std::size_t index = 0; index < channels.size(); ++index) {
+            if (!*channels[index]) continue;
+            const auto& mapped = **channels[index];
+            if (identity ? bms_slot_t::from(mapped) == identity : text_util::ascii_iequal(mapped, *channel))
                 return index;
+        }
         return std::nullopt;
     }
     return note_channel_slot(note.kind);
@@ -199,7 +190,8 @@ auto is_branch_channel_changed(const chart_document_t& chart,
             const auto found = replacements.find(note.lane.value);
             const auto lane = segment.layout.find(note.lane);
             if (found == replacements.end() || lane == nullptr) continue;
-            const auto has_source_identity = source_channel(note.provenance.source_field).has_value();
+            const auto has_source_identity =
+                bms_source_slot_t::channel_text_from(note.provenance.source_field).has_value();
             const auto slot = source_note_channel_slot(note, *lane);
             if (has_source_identity && !slot &&
                 !channel_map_equal(lane->bms_channels, *found->second)) return true;

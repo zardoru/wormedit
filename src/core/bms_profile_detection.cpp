@@ -1,5 +1,5 @@
 #include "../core/text_util.h"
-#include <wormedit/core/bms36.h>
+#include <wormedit/core/bms_slot.h>
 #include <wormedit/core/bms_profile_detection.h>
 
 #include <algorithm>
@@ -10,12 +10,6 @@
 
 namespace wormedit {
 namespace {
-
-auto is_base36(char byte) -> bool {
-    return bms36_value(static_cast<unsigned char>(byte), bms36_case_policy_t::uppercase_only) >= 0;
-}
-
-
 
 auto normalize_extension(std::string extension) -> std::string {
     extension = text_util::ascii_upper(std::move(extension));
@@ -30,14 +24,9 @@ auto observe_channel(std::size_t order, const std::string& raw) -> bms_raw_chann
         .source_order = order,
         .raw_spelling = raw,
     };
-    if (raw.size() != 2) {
-        return result;
-    }
-
-    const auto canonical = text_util::ascii_upper(raw);
-    if (!is_base36(canonical[0]) || !is_base36(canonical[1])) {
-        return result;
-    }
+    const auto slot = bms_slot_t::from(raw);
+    if (!slot) return result;
+    const auto canonical = slot->to_text();
     result.canonical_spelling = canonical;
     switch (canonical[0]) {
     case '1':

@@ -4,7 +4,7 @@
 
 namespace wormedit {
 [[nodiscard]] auto bms_occupied(const song_document_t& document, std::string_view name_space,
-    std::size_t base, std::span<const resource_id_t> ignored = {}) -> std::vector<bool>;
+    std::span<const resource_id_t> ignored = {}) -> std::vector<bool>;
 [[nodiscard]] auto stage_resource_asset_import(document_command_transaction_t& transaction,
     const import_resource_asset_action_t& action, std::optional<bms_program_target_key_t> selection)
     -> attempt_t<document_edit_effect_t>;

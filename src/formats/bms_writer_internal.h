@@ -44,7 +44,6 @@ struct channel_line_t {
 [[noreturn]] auto fail(bms_write_diagnostic_code_t code, std::string message, std::string path) -> void;
 auto warn(std::vector<bms_write_diagnostic_t>& diagnostics, bms_write_diagnostic_code_t code,
     std::string message, std::string path) -> void;
-auto base36_id(std::size_t value) -> std::string;
 auto has_line_break_or_nul(std::string_view value) -> bool;
 auto has_edge_whitespace(std::string_view value) -> bool;
 auto generated_or_channel_token(std::string_view token) -> bool;

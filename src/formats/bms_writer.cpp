@@ -1,10 +1,9 @@
 #include <wormedit/core/metadata_inheritance.h>
 #include "bms_timing_directive.h"
 #include "bms_writer_internal.h"
-#include <wormedit/formats/bms_base36.h>
 #include <wormedit/core/catalogs.h>
 #include "text_codec_result.h"
-#include <wormedit/core/bms36.h>
+#include <wormedit/core/bms_source_slot.h>
 #include "../core/checked_math.h"
 #include "../core/text_util.h"
 #include <wormedit/formats/bms_writer.h>
@@ -140,14 +139,6 @@ auto encode_normalized_bms(std::string_view utf8_with_bom, text_encoding_t encod
 #endif
 }
 
-auto base36_id(std::size_t value) -> std::string {
-    constexpr auto digits = bms36_digits;
-    std::string result(2, '0');
-    result[0] = digits[(value / 36U) % 36U];
-    result[1] = digits[value % 36U];
-    return result;
-}
-
 auto has_line_break_or_nul(std::string_view value) -> bool {
     return std::ranges::any_of(value, [](char character) {
         return character == '\r' || character == '\n' || character == '\0';
@@ -169,16 +160,10 @@ auto generated_or_channel_token(std::string_view token) -> bool {
         return true;
     }
     if (bms_timing_directive_t::from(upper)) return true;
-    const auto is_base36 = [](char value) { return is_bms36_digit_uppercase(value); };
-    if ((upper.size() == 5 && upper.starts_with("WAV") && is_base36(upper[3]) &&
-         is_base36(upper[4])) ||
-        (upper.size() == 5 && upper.starts_with("BMP") && is_base36(upper[3]) &&
-         is_base36(upper[4]))) {
-        return true;
-    }
-    return upper.size() == 5 && upper[0] >= '0' && upper[0] <= '9' && upper[1] >= '0' &&
-           upper[1] <= '9' && upper[2] >= '0' && upper[2] <= '9' && is_base36(upper[3]) &&
-           is_base36(upper[4]);
+    if (upper.size() != 5 || !bms_slot_t::from(std::string_view(upper).substr(3))) return false;
+    return upper.starts_with("WAV") || upper.starts_with("BMP") ||
+           std::ranges::all_of(std::string_view(upper).substr(0, 3),
+                              [](char digit) { return digit >= '0' && digit <= '9'; });
 }
 
 auto encode_bms_text(std::string_view utf8, text_encoding_t encoding) -> std::string {
@@ -342,7 +327,6 @@ namespace {
 using bms_writer_detail::write_failure_t;
 using bms_writer_detail::fail;
 using bms_writer_detail::warn;
-using bms_writer_detail::base36_id;
 using bms_writer_detail::has_line_break_or_nul;
 using bms_writer_detail::has_edge_whitespace;
 using bms_writer_detail::generated_or_channel_token;
@@ -357,20 +341,16 @@ using bms_writer_detail::channel_line_t;
 using bms_writer_detail::encode_bms_channel_line;
 
 auto bms_identity(const resource_entry_t& resource, std::string_view name_space)
-    -> std::optional<std::string> {
+    -> std::optional<bms_slot_t> {
     const auto identity =
         std::ranges::find_if(resource.target_identities, [&](const auto& candidate) {
             return candidate.family == format_family_t::bms &&
                    candidate.namespace_name == name_space;
         });
-    if (identity == resource.target_identities.end() || identity->identifier.size() != 2) {
-        return std::nullopt;
-    }
-    auto result = text_util::ascii_upper(identity->identifier);
-    if (!is_bms36_digit_uppercase(result[0]) || !is_bms36_digit_uppercase(result[1]) || result == "00") {
-        return std::nullopt;
-    }
-    return result;
+    if (identity == resource.target_identities.end()) return std::nullopt;
+    const auto slot = bms_slot_t::from(identity->identifier);
+    if (!slot || slot->is_zero()) return std::nullopt;
+    return slot;
 }
 
 auto is_safe_metadata_token(std::string_view token) -> bool {
@@ -512,19 +492,9 @@ struct retained_timing_declaration_t {
     bms_line_ending_t line_ending{bms_line_ending_t::none};
 };
 
-struct channel_slot_field_t {
-    std::string channel;
-    std::size_t slot{};
-    std::string object_id;
-};
-
 struct long_note_source_field_t {
-    std::string start_channel;
-    std::size_t start_slot{};
-    std::string start_object_id;
-    std::string end_channel;
-    std::size_t end_slot{};
-    std::string end_object_id;
+    bms_source_slot_t start;
+    bms_source_slot_t end;
     std::size_t end_source_order{};
 };
 
@@ -545,108 +515,19 @@ auto parse_long_note_source_field(std::string_view field)
         label != "with" || !(stream >> end_channel >> label >> end_slot >> label >> end_object) ||
         label != "object" || !(stream >> label) || label != "on" || !(stream >> label) ||
         label != "source" || !(stream >> label) || label != "line" || !(stream >> end_line) ||
-        end_line == 0 || start_channel.size() != 2 || end_channel.size() != 2 ||
-        start_object.size() != 2 || end_object.size() != 2 ||
-        !std::ranges::all_of(start_channel, is_bms36_digit_uppercase) ||
-        !std::ranges::all_of(end_channel, is_bms36_digit_uppercase) ||
-        !std::ranges::all_of(start_object, is_bms36_digit_uppercase) ||
-        !std::ranges::all_of(end_object, is_bms36_digit_uppercase)) {
+        end_line == 0) {
         return std::nullopt;
     }
+    const auto policy = bms36_case_policy_t::uppercase_only;
+    const auto start_id = bms_slot_t::from(start_object, policy);
+    const auto end_id = bms_slot_t::from(end_object, policy);
     std::string trailing;
-    if (stream >> trailing) {
+    if (!start_id || !end_id || !bms_slot_t::from(start_channel, policy) ||
+        !bms_slot_t::from(end_channel, policy) || (stream >> trailing)) {
         return std::nullopt;
     }
-    return long_note_source_field_t{ascii_upper(std::move(start_channel)),
-                                    start_slot,
-                                    ascii_upper(std::move(start_object)),
-                                    ascii_upper(std::move(end_channel)),
-                                    end_slot,
-                                    ascii_upper(std::move(end_object)),
-                                    end_line - 1};
-}
-
-auto parse_channel_slot_field(std::string_view field) -> std::optional<channel_slot_field_t> {
-    // Materialized BMS channel events use a deliberately small, canonical
-    // source-field grammar. Reject anything that would make the source identity
-    // ambiguous instead of trying to infer an edit target from prose.
-    const auto slot_marker = field.find(" slot ");
-    const auto object_marker =
-        field.find(" object ", slot_marker == std::string_view::npos ? 0 : slot_marker + 6);
-    if (slot_marker != 2 || object_marker == std::string_view::npos ||
-        field.size() != object_marker + 10) {
-        return std::nullopt;
-    }
-    std::size_t slot{};
-    const auto slot_text = field.substr(slot_marker + 6, object_marker - slot_marker - 6);
-    const auto parsed_slot =
-        std::from_chars(slot_text.data(), slot_text.data() + slot_text.size(), slot);
-    const auto object_id = field.substr(object_marker + 8);
-    if (parsed_slot.ec != std::errc{} || parsed_slot.ptr != slot_text.data() + slot_text.size() ||
-        object_id.size() != 2 || !is_bms36_digit_uppercase(object_id[0]) || !is_bms36_digit_uppercase(object_id[1])) {
-        return std::nullopt;
-    }
-    return channel_slot_field_t{std::string(field.substr(0, 2)), slot,
-                                ascii_upper(std::string(object_id))};
-}
-
-auto branch_channel_slot_field(std::string_view field) -> std::optional<channel_slot_field_t> {
-    auto parsed = parse_channel_slot_field(field);
-    if (parsed.has_value()) {
-        return parsed;
-    }
-    if (field.starts_with("03 slot ")) {
-        const auto value_marker = field.find(" value ", 8);
-        if (value_marker == std::string_view::npos || field.size() != value_marker + 9) {
-            return std::nullopt;
-        }
-        std::size_t slot{};
-        const auto slot_text = field.substr(8, value_marker - 8);
-        const auto parsed_slot =
-            std::from_chars(slot_text.data(), slot_text.data() + slot_text.size(), slot);
-        const auto object_id = field.substr(value_marker + 7);
-        if (parsed_slot.ec != std::errc{} ||
-            parsed_slot.ptr != slot_text.data() + slot_text.size() || object_id.size() != 2 ||
-            !is_bms36_digit_uppercase(object_id[0]) || !is_bms36_digit_uppercase(object_id[1])) {
-            return std::nullopt;
-        }
-        return channel_slot_field_t{"03", slot, ascii_upper(std::string(object_id))};
-    }
-    if (field.starts_with("08 slot ")) {
-        const auto bpm_marker = field.find(" BPM", 8);
-        if (bpm_marker == std::string_view::npos || field.size() != bpm_marker + 6) {
-            return std::nullopt;
-        }
-        std::size_t slot{};
-        const auto slot_text = field.substr(8, bpm_marker - 8);
-        const auto parsed_slot =
-            std::from_chars(slot_text.data(), slot_text.data() + slot_text.size(), slot);
-        const auto object_id = field.substr(bpm_marker + 4);
-        if (parsed_slot.ec != std::errc{} ||
-            parsed_slot.ptr != slot_text.data() + slot_text.size() || object_id.size() != 2 ||
-            !is_bms36_digit_uppercase(object_id[0]) || !is_bms36_digit_uppercase(object_id[1])) {
-            return std::nullopt;
-        }
-        return channel_slot_field_t{"08", slot, ascii_upper(std::string(object_id))};
-    }
-    if (field.starts_with("09 slot ")) {
-        const auto stop_marker = field.find(" STOP", 8);
-        if (stop_marker == std::string_view::npos || field.size() != stop_marker + 7) {
-            return std::nullopt;
-        }
-        std::size_t slot{};
-        const auto slot_text = field.substr(8, stop_marker - 8);
-        const auto parsed_slot =
-            std::from_chars(slot_text.data(), slot_text.data() + slot_text.size(), slot);
-        const auto object_id = field.substr(stop_marker + 5);
-        if (parsed_slot.ec != std::errc{} ||
-            parsed_slot.ptr != slot_text.data() + slot_text.size() || object_id.size() != 2 ||
-            !is_bms36_digit_uppercase(object_id[0]) || !is_bms36_digit_uppercase(object_id[1])) {
-            return std::nullopt;
-        }
-        return channel_slot_field_t{"09", slot, ascii_upper(std::string(object_id))};
-    }
-    return std::nullopt;
+    return long_note_source_field_t{{std::move(start_channel), start_slot, *start_id},
+                                    {std::move(end_channel), end_slot, *end_id}, end_line - 1};
 }
 
 auto is_retained_line_current(std::string_view text, bms_source_span_t source_span,
@@ -669,7 +550,7 @@ struct branch_tree_analysis_t {
     std::set<std::size_t> root_source_orders;
     std::set<std::size_t> retained_timing_source_orders;
     std::set<std::size_t> branch_measure_indices;
-    std::set<std::pair<std::string, std::string>> branch_resource_ids;
+    std::set<std::pair<std::string, bms_slot_t>> branch_resource_ids;
     std::map<std::size_t, std::pair<std::string, std::string>> metadata_fields;
     std::map<std::size_t, std::pair<std::string, std::string>> branch_metadata_fields;
     std::map<std::size_t, std::pair<std::string, std::string>> branch_resource_fields;
@@ -761,7 +642,7 @@ auto branch_channel_line(const bms_control_node_t& node, std::string_view token)
     -> std::optional<retained_channel_line_t> {
     if (is_measure_length_command(token) || token.size() != 5 || token[0] < '0' || token[0] > '9' ||
         token[1] < '0' || token[1] > '9' || token[2] < '0' || token[2] > '9' ||
-        !is_bms36_digit_uppercase(token[3]) || !is_bms36_digit_uppercase(token[4]) || node.original_text.size() < 7 ||
+        !bms_slot_t::from(token.substr(3), bms36_case_policy_t::uppercase_only) || node.original_text.size() < 7 ||
         node.original_text[6] != ':') {
         return std::nullopt;
     }
@@ -796,10 +677,10 @@ void analyze_branch_raw_statement(const bms_control_node_t& node, std::string_vi
             result.branch_direct_bpm_lines.emplace(node.source_order, source_line_for_node(node));
         }
     }
-    if ((token.starts_with("WAV") || token.starts_with("BMP")) && token.size() == 5 &&
-        is_bms36_digit_uppercase(token[3]) && is_bms36_digit_uppercase(token[4])) {
-        result.branch_resource_ids.emplace(std::string(token.substr(0, 3)),
-                                           std::string(token.substr(3, 2)));
+    const auto resource_slot = token.size() == 5 && (token.starts_with("WAV") || token.starts_with("BMP"))
+        ? bms_slot_t::from(token.substr(3), bms36_case_policy_t::uppercase_only) : std::nullopt;
+    if (resource_slot) {
+        result.branch_resource_ids.emplace(std::string(token.substr(0, 3)), *resource_slot);
         result.branch_resource_fields.emplace(
             node.source_order, std::pair{std::string(token), node.raw_value});
         result.branch_resource_source_lines.emplace(node.source_order, node.original_text);
@@ -1173,7 +1054,7 @@ auto branch_bpm_edit(const bpm_event_t& bpm, const chart_document_t& chart,
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "source-backed BMS BPM timing was edited structurally or lacks its import baseline",
              "$.charts[].bpms");
-    const auto channel = branch_channel_slot_field(bpm.provenance.source_field);
+    const auto channel = bms_source_slot_t::from(bpm.provenance.source_field, bms_source_slot_syntax_t::include_timing);
     if (is_branch_source(tree, bpm.provenance) && channel &&
         (channel->channel == "03" || channel->channel == "08")) return std::nullopt;
     if (projection->imported_position != bpm.position)
@@ -1213,7 +1094,7 @@ void validate_retained_pause(const pause_event_t& pause, const chart_document_t&
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "source-backed BMS pause timing was edited or lacks its import baseline; direct branch timing editing requires a retained channel event",
              "$.charts[].pauses");
-    const auto channel = branch_channel_slot_field(pause.provenance.source_field);
+    const auto channel = bms_source_slot_t::from(pause.provenance.source_field, bms_source_slot_syntax_t::include_timing);
     if (is_branch_source(tree, pause.provenance) && channel && channel->channel == "09") return;
     if (projection->imported_position != pause.position ||
         projection->imported_kind != pause.kind ||
@@ -1289,8 +1170,9 @@ struct export_lane_channels_t {
 
 auto normalize_lane_channel(std::string channel, bool long_note,
                             std::set<std::string>& used) -> std::string {
-    channel = text_util::ascii_upper(std::move(channel));
-    if (channel.size() != 2 || !is_bms36_digit_uppercase(channel[0]) || !is_bms36_digit_uppercase(channel[1]) ||
+    const auto slot = bms_slot_t::from(channel);
+    if (slot) channel = slot->to_text();
+    if (!slot ||
         (long_note && channel[0] != '5' && channel[0] != '6') || !used.insert(channel).second)
         fail(bms_write_diagnostic_code_t::invalid_document,
              long_note ? "lane profile has an invalid or duplicate long-note BMS channel"
@@ -1319,9 +1201,11 @@ struct resource_declaration_t {
     bool branch_scoped{};
 };
 
+using resource_slots_t = std::map<std::uint64_t, bms_slot_t>;
+
 struct resource_export_state_t {
-    std::map<std::uint64_t, std::string> audio_ids;
-    std::map<std::uint64_t, std::string> visual_ids;
+    resource_slots_t audio_ids;
+    resource_slots_t visual_ids;
     std::set<std::uint64_t> branch_resource_ids;
     std::map<std::size_t, std::string> branch_resource_edits;
     std::vector<resource_declaration_t> declarations;
@@ -1345,13 +1229,13 @@ auto resource_namespace(const song_document_t& song, const resource_entry_t& res
 }
 
 void retain_branch_resource(const resource_entry_t& resource, std::string_view name_space,
-                            const std::optional<std::string>& identifier,
+                            const std::optional<bms_slot_t>& identifier,
                             const branch_tree_analysis_t& tree,
-                            std::map<std::string, std::set<std::string>>& assigned_ids,
+                            std::map<std::string, std::set<bms_slot_t>>& assigned_ids,
                             std::map<std::size_t, std::string>& edits) {
     const auto retained = tree.branch_resource_fields.find(resource.provenance.source_order);
     const auto line = tree.branch_resource_source_lines.find(resource.provenance.source_order);
-    const auto token = identifier ? std::string(name_space) + *identifier : std::string{};
+    const auto token = identifier ? std::string(name_space) + identifier->to_text() : std::string{};
     if (!identifier || retained == tree.branch_resource_fields.end() ||
         line == tree.branch_resource_source_lines.end() || retained->second.first != token ||
         ascii_upper(resource.provenance.source_field) != token ||
@@ -1369,10 +1253,10 @@ void retain_branch_resource(const resource_entry_t& resource, std::string_view n
 // resources carry from their source (kept free for them), and the next free slot to try.
 struct resource_id_allocator_t {
     std::map<std::string, std::size_t> next_ids{{"WAV", 1}, {"BMP", 1}};
-    std::map<std::string, std::set<std::string>> assigned_ids;
-    std::map<std::string, std::set<std::string>> reserved_ids;
+    std::map<std::string, std::set<bms_slot_t>> assigned_ids;
+    std::map<std::string, std::set<bms_slot_t>> reserved_ids;
 
-    [[nodiscard]] auto is_free(const std::string& name_space, const std::string& identifier,
+    [[nodiscard]] auto is_free(const std::string& name_space, bms_slot_t identifier,
                                const branch_tree_analysis_t& tree) const -> bool {
         const auto taken = [&](const auto& ids) {
             const auto found = ids.find(name_space);
@@ -1387,7 +1271,7 @@ auto allocate_resource_identifier(const resource_entry_t& resource, std::string_
                                   const branch_tree_analysis_t& tree,
                                   resource_id_allocator_t& allocator,
                                   std::vector<bms_write_diagnostic_t>& diagnostics)
-    -> std::string {
+    -> bms_slot_t {
     const std::string space(name_space);
     auto identifier = bms_identity(resource, name_space);
     if (identifier && !allocator.assigned_ids[space].contains(*identifier) &&
@@ -1395,11 +1279,11 @@ auto allocate_resource_identifier(const resource_entry_t& resource, std::string_
         return *identifier;
     const bool had_identifier = identifier.has_value();
     auto& next = allocator.next_ids[space];
-    while (next < bms_slot_count && !allocator.is_free(space, base36_id(next), tree)) ++next;
+    while (next < bms_slot_count && !allocator.is_free(space, *bms_slot_t::from(next), tree)) ++next;
     if (next >= bms_slot_count)
         fail(bms_write_diagnostic_code_t::resource_limit,
              "BMS resource namespace exceeds 1295 nonzero two-digit identifiers", "$.resources");
-    auto allocated = base36_id(next++);
+    const auto allocated = *bms_slot_t::from(next++);
     if (had_identifier)
         warn(diagnostics, bms_write_diagnostic_code_t::lossy_transform,
              "colliding BMS resource identifier was reassigned deterministically",
@@ -1432,8 +1316,8 @@ auto is_declared_resource(const resource_entry_t& resource,
 auto reserve_source_identifiers(const song_document_t& song,
                                 const std::optional<resource_reference_counts_t>& used,
                                 const branch_tree_analysis_t& tree)
-    -> std::map<std::string, std::set<std::string>> {
-    std::map<std::string, std::set<std::string>> reserved;
+    -> std::map<std::string, std::set<bms_slot_t>> {
+    std::map<std::string, std::set<bms_slot_t>> reserved;
     for (const auto& resource : song.resources) {
         if (!is_declared_resource(resource, used, tree)) continue;
         const auto [name_space, is_audio] = resource_namespace(song, resource);
@@ -1476,7 +1360,7 @@ struct branch_channel_edit_t {
     std::size_t payload_begin{};
     std::string payload;
     std::set<std::size_t> cleared_slots;
-    std::map<std::size_t, std::string> written_slots;
+    std::map<std::size_t, bms_slot_t> written_slots;
     std::map<std::size_t, std::size_t> written_slot_origins;
 };
 
@@ -1494,7 +1378,7 @@ struct branch_event_edit_state_t {
 
 auto claim_retained_channel_slot(branch_event_edit_state_t& state,
                                const source_provenance_t& provenance,
-                               const channel_slot_field_t& field, std::string_view path)
+                               const bms_source_slot_t& field, std::string_view path)
     -> const retained_channel_line_t* {
     const auto source = state.tree.branch_channel_lines.find(provenance.source_order);
     if (source == state.tree.branch_channel_lines.end() ||
@@ -1514,7 +1398,7 @@ auto claim_retained_channel_slot(branch_event_edit_state_t& state,
         ascii_upper(source->second.text.substr(4, 2)) != source->second.channel ||
         source->second.text.substr(7) != source->second.raw_value ||
         field.slot >= payload.size() / 2 || payload.size() % 2 != 0 ||
-        ascii_upper(std::string(payload.substr(field.slot * 2, 2))) != field.object_id)
+        bms_slot_t::from(payload.substr(field.slot * 2, 2)) != field.object_id)
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "branch channel event slot does not match its retained source payload",
              std::string(path));
@@ -1528,7 +1412,7 @@ auto claim_retained_channel_slot(branch_event_edit_state_t& state,
 
 void apply_branch_channel_slot_edit(branch_event_edit_state_t& state, std::size_t source_order,
                               const retained_channel_line_t& source, std::size_t old_slot,
-                              std::size_t new_slot, std::string_view object_id,
+                              std::size_t new_slot, bms_slot_t object_id,
                               std::string_view path) {
     if (!state.source_bytes || !is_retained_line_current(source.text, source.source_span,
                                                              source.line_ending, *state.source_bytes))
@@ -1539,8 +1423,7 @@ void apply_branch_channel_slot_edit(branch_event_edit_state_t& state, std::size_
     if (inserted) {
         const auto colon = source.text.find(':');
         const auto payload = trim_ascii_whitespace(source.raw_value);
-        if (colon != 6 || source.text.substr(7) != source.raw_value || payload.empty() ||
-            payload.size() % 2 != 0 || !std::ranges::all_of(payload, is_bms36_digit_uppercase))
+        if (colon != 6 || source.text.substr(7) != source.raw_value || !bms_slot_t::is_payload(payload, bms36_case_policy_t::uppercase_only))
             fail(bms_write_diagnostic_code_t::branch_provenance,
                  "edited branch channel payload is not a valid retained BMS slot line",
                  std::string(path));
@@ -1554,15 +1437,13 @@ void apply_branch_channel_slot_edit(branch_event_edit_state_t& state, std::size_
     }
     auto& patch = edit->second;
     const auto slots = patch.payload.size() / 2;
-    if (old_slot >= slots || new_slot >= slots || object_id.size() != 2 ||
-        !std::ranges::all_of(object_id, is_bms36_digit_uppercase))
+    if (old_slot >= slots || new_slot >= slots)
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "edited branch event position or identifier does not fit its retained source line",
              std::string(path));
     if (old_slot != new_slot) patch.cleared_slots.insert(old_slot);
-    const auto normalized_id = ascii_upper(std::string(object_id));
-    const auto [written, write_inserted] = patch.written_slots.emplace(new_slot, normalized_id);
-    if (!write_inserted && written->second != normalized_id)
+    const auto [written, write_inserted] = patch.written_slots.emplace(new_slot, object_id);
+    if (!write_inserted && written->second != object_id)
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "edited branch events collide in one retained channel slot", std::string(path));
     const auto [origin, origin_inserted] = patch.written_slot_origins.emplace(new_slot, old_slot);
@@ -1593,7 +1474,7 @@ void validate_branch_timing_declaration_edit(
     const branch_tree_analysis_t& tree,
     const std::optional<std::set<std::size_t>>& active_orders,
     const std::shared_ptr<const std::vector<std::byte>>& source_bytes,
-    const retained_timing_declaration_t& declaration, std::string_view identifier,
+    const retained_timing_declaration_t& declaration, bms_slot_t identifier,
     std::string_view channel, std::string_view path) {
     if (!source_bytes || !is_retained_line_current(declaration.text, declaration.source_span,
                                                       declaration.line_ending, *source_bytes))
@@ -1606,13 +1487,14 @@ void validate_branch_timing_declaration_edit(
                  "timing declaration is not inside the selected active branch", std::string(path));
         return;
     }
+    const auto identifier_text = identifier.to_text();
     for (const auto& [order, line] : tree.branch_channel_lines) {
         if ((active_orders && active_orders->contains(order)) || line.channel != channel ||
             order <= declaration.source_order)
             continue;
         const auto payload = trim_ascii_whitespace(line.raw_value);
         for (std::size_t slot = 0; slot + 1 < payload.size(); slot += 2)
-            if (payload.substr(slot, 2) == identifier)
+            if (payload.substr(slot, 2) == identifier_text)
                 fail(bms_write_diagnostic_code_t::branch_provenance,
                      "root timing declaration is also used by an inactive sibling branch, so editing it would change that sibling",
                      std::string(path));
@@ -1622,10 +1504,10 @@ void validate_branch_timing_declaration_edit(
 void validate_bpm_declaration_references(
     const chart_document_t& chart, const branch_tree_analysis_t& tree,
     const std::optional<std::set<std::size_t>>& active_orders,
-    const retained_timing_declaration_t& target, std::string_view identifier,
+    const retained_timing_declaration_t& target, bms_slot_t identifier,
     signed_rational_t replacement, std::string_view path) {
     for (const auto& bpm : chart.bpms) {
-        const auto field = branch_channel_slot_field(bpm.provenance.source_field);
+        const auto field = bms_source_slot_t::from(bpm.provenance.source_field, bms_source_slot_syntax_t::include_timing);
         if (!field || field->channel != "08" || field->object_id != identifier) continue;
         const auto projection = std::ranges::find(chart.bms_bpm_projections, bpm.id,
                                                    &bms_bpm_projection_t::event);
@@ -1633,7 +1515,7 @@ void validate_bpm_declaration_references(
             fail(bms_write_diagnostic_code_t::branch_provenance,
                  "extended BPM event has no unique import baseline", std::string(path));
         const auto* declaration = effective_timing_declaration(
-            tree, active_orders, "BPM" + std::string(identifier), bpm.provenance.source_order,
+            tree, active_orders, "BPM" + identifier.to_text(), bpm.provenance.source_order,
             projection->imported_beats_per_minute);
         if (declaration && declaration->source_order == target.source_order &&
             bpm.beats_per_minute != replacement)
@@ -1646,10 +1528,10 @@ void validate_bpm_declaration_references(
 void validate_pause_declaration_references(
     const chart_document_t& chart, const branch_tree_analysis_t& tree,
     const std::optional<std::set<std::size_t>>& active_orders,
-    const retained_timing_declaration_t& target, std::string_view identifier,
+    const retained_timing_declaration_t& target, bms_slot_t identifier,
     signed_rational_t replacement, std::string_view path) {
     for (const auto& pause : chart.pauses) {
-        const auto field = branch_channel_slot_field(pause.provenance.source_field);
+        const auto field = bms_source_slot_t::from(pause.provenance.source_field, bms_source_slot_syntax_t::include_timing);
         if (!field || field->channel != "09" || field->object_id != identifier) continue;
         const auto projection = std::ranges::find(chart.bms_pause_projections, pause.id,
                                                    &bms_pause_projection_t::event);
@@ -1657,7 +1539,7 @@ void validate_pause_declaration_references(
             fail(bms_write_diagnostic_code_t::branch_provenance,
                  "STOP event has no unique import baseline", std::string(path));
         const auto* declaration = effective_timing_declaration(
-            tree, active_orders, "STOP" + std::string(identifier), pause.provenance.source_order,
+            tree, active_orders, "STOP" + identifier.to_text(), pause.provenance.source_order,
             projection->imported_duration);
         if (declaration && declaration->source_order == target.source_order &&
             pause.duration != replacement)
@@ -1706,7 +1588,7 @@ auto map_position_to_branch_slot(const branch_event_edit_state_t& state,
 }
 
 struct branch_channel_event_edit_t {
-    channel_slot_field_t field;
+    bms_source_slot_t field;
     const retained_channel_line_t* source{};
     local_position_t imported_position;
     std::size_t target_slot{};
@@ -1719,7 +1601,7 @@ auto describe_branch_bpm_edit(const bpm_event_t& bpm, branch_event_edit_state_t&
         return std::nullopt;
     const auto projection = std::ranges::find(state.chart.bms_bpm_projections, bpm.id,
                                                &bms_bpm_projection_t::event);
-    const auto field = branch_channel_slot_field(bpm.provenance.source_field);
+    const auto field = bms_source_slot_t::from(bpm.provenance.source_field, bms_source_slot_syntax_t::include_timing);
     if (projection == state.chart.bms_bpm_projections.end() ||
         projection->source_order != bpm.provenance.source_order || !field ||
         (field->channel != "03" && field->channel != "08"))
@@ -1758,12 +1640,12 @@ void apply_branch_bpm_edit(const bpm_event_t& bpm, branch_event_edit_state_t& st
         const auto value = static_cast<unsigned>(bpm.beats_per_minute.numerator);
         const std::string object_id{hex[value >> 4U], hex[value & 0x0fU]};
         apply_branch_channel_slot_edit(state, bpm.provenance.source_order, *edit->source,
-                                       edit->field.slot, edit->target_slot, object_id,
+                                       edit->field.slot, edit->target_slot, *bms_slot_t::from(object_id),
                                        "$.charts[].bpms");
         return;
     }
     if (value_changed) {
-        const auto* declaration = find_declaration("BPM" + edit->field.object_id,
+        const auto* declaration = find_declaration("BPM" + edit->field.object_id.to_text(),
                                                     bpm.provenance.source_order,
                                                     projection->imported_beats_per_minute);
         if (!declaration)
@@ -1811,14 +1693,14 @@ void apply_branch_bpm_edits(const chart_document_t& chart,
                                              imported);
     };
     const auto validate_declaration = [&](const retained_timing_declaration_t& declaration,
-                                          std::string_view identifier,
+                                          bms_slot_t identifier,
                                           std::string_view channel, std::string_view path) {
         validate_branch_timing_declaration_edit(state.tree, state.active_orders,
                                                 state.source_bytes, declaration, identifier,
                                                 channel, path);
     };
     const auto validate_references = [&](const retained_timing_declaration_t& target,
-                                         std::string_view identifier,
+                                         bms_slot_t identifier,
                                          signed_rational_t replacement, std::string_view path) {
         validate_bpm_declaration_references(chart, state.tree, state.active_orders, target,
                                             identifier, replacement, path);
@@ -1834,7 +1716,7 @@ void apply_branch_pause_edits(const chart_document_t& chart,
         if (!is_branch_source(state.tree, pause.provenance)) continue;
         const auto projection = std::ranges::find(chart.bms_pause_projections, pause.id,
                                                   &bms_pause_projection_t::event);
-        const auto field = branch_channel_slot_field(pause.provenance.source_field);
+        const auto field = bms_source_slot_t::from(pause.provenance.source_field, bms_source_slot_syntax_t::include_timing);
         if (projection == chart.bms_pause_projections.end() ||
             projection->source_order != pause.provenance.source_order || !field.has_value() ||
             field->channel != "09" || pause.kind != pause_kind_t::stop ||
@@ -1863,7 +1745,7 @@ void apply_branch_pause_edits(const chart_document_t& chart,
         if (!position_changed && !duration_changed) continue;
         if (duration_changed) {
             const auto* declaration = effective_timing_declaration(
-                state.tree, state.active_orders, "STOP" + field->object_id,
+                state.tree, state.active_orders, "STOP" + field->object_id.to_text(),
                 pause.provenance.source_order, projection->imported_duration);
             if (!declaration)
                 fail(bms_write_diagnostic_code_t::branch_provenance,
@@ -1910,7 +1792,7 @@ auto timing_identifier(timing_identifier_registry_t& registry, signed_rational_t
     if (registry.next >= bms_slot_count)
         fail(bms_write_diagnostic_code_t::resource_limit,
              "BMS timing exceeds 1295 " + registry.path, registry.path);
-    const auto id = base36_id(registry.next++);
+    const auto id = bms_slot_t::from(registry.next++)->to_text();
     declarations.push_back("#" + registry.directive + id + " " +
                            exact_signed_decimal(value, registry.path));
     registry.identifiers.emplace_back(value, id);
@@ -2025,14 +1907,14 @@ struct note_export_context_t {
     branch_event_edit_state_t& branch_edits;
     const std::map<std::uint64_t, std::string>& lane_channels;
     const std::map<std::uint64_t, std::string>& long_note_channels;
-    const std::map<std::uint64_t, std::string>& audio_ids;
+    const resource_slots_t& audio_ids;
     const std::set<std::uint64_t>& branch_resource_ids;
     std::map<std::pair<std::size_t, std::string>, channel_line_t>& channel_lines;
     std::map<std::uint64_t, std::vector<hold_endpoint_t>>& hold_endpoints;
 };
 
 auto exported_audio_id(const note_export_context_t& context, resource_id_t resource,
-                       std::string_view path) -> std::string {
+                       std::string_view path) -> bms_slot_t {
     const auto wav = context.audio_ids.find(resource.value);
     if (wav == context.audio_ids.end())
         fail(bms_write_diagnostic_code_t::unresolved_resource,
@@ -2117,14 +1999,14 @@ void export_root_note(const note_t& note, note_export_context_t& context,
              "tap refers to a resource that is not exported as WAV", std::string(path) + ".sound");
     const auto [numerator, denominator] = fraction_at(context.index, note.position,
                                                        std::string(path) + ".position");
-    append_note_slot(context, measure, channel, numerator, denominator, wav->second,
+    append_note_slot(context, measure, channel, numerator, denominator, wav->second.to_text(),
                      std::string(path));
     const auto absolute_start = context.index.row_of(note.position);
     if (!absolute_start)
         fail(bms_write_diagnostic_code_t::invalid_geometry,
              "hold endpoint is outside the chart's measure geometry", std::string(path));
     if (note.kind == note_kind_t::hold)
-        append_root_hold_tail(note, context, channel, wav->second, *absolute_start, path);
+        append_root_hold_tail(note, context, channel, wav->second.to_text(), *absolute_start, path);
 }
 
 void export_branch_hold_note(const note_t& note, note_export_context_t& context,
@@ -2139,57 +2021,53 @@ void export_branch_hold_note(const note_t& note, note_export_context_t& context,
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "branch hold does not identify its retained start and end channel lines",
              std::string(path));
-    const channel_slot_field_t start_field{source_field.start_channel, source_field.start_slot,
-                                           source_field.start_object_id};
-    const channel_slot_field_t end_field{source_field.end_channel, source_field.end_slot,
-                                         source_field.end_object_id};
     auto start_provenance = note.provenance;
     start_provenance.source_spelling = start->second.text;
-    (void)claim_retained_channel_slot(context.branch_edits, start_provenance, start_field, path);
+    (void)claim_retained_channel_slot(context.branch_edits, start_provenance, source_field.start, path);
     auto end_provenance = note.provenance;
     end_provenance.source_order = source_field.end_source_order;
     end_provenance.source_spelling = end->second.text;
-    (void)claim_retained_channel_slot(context.branch_edits, end_provenance, end_field,
+    (void)claim_retained_channel_slot(context.branch_edits, end_provenance, source_field.end,
                                       std::string(path) + ".end");
     const auto start_position = expected_retained_branch_slot_position(
-        context.branch_edits, start->second, source_field.start_slot);
+        context.branch_edits, start->second, source_field.start.slot);
     const auto end_position = expected_retained_branch_slot_position(
-        context.branch_edits, end->second, source_field.end_slot);
+        context.branch_edits, end->second, source_field.end.slot);
     if (!start_position || !end_position)
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "branch hold endpoints do not map to valid retained source slots", std::string(path));
     const auto lane = context.layout.find(note.lane);
     if (lane == nullptr || !lane->bms_channels.long_note ||
-        ascii_upper(*lane->bms_channels.long_note) != source_field.start_channel ||
-        source_field.end_channel != source_field.start_channel)
+        ascii_upper(*lane->bms_channels.long_note) != source_field.start.channel ||
+        source_field.end.channel != source_field.start.channel)
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "branch hold lane no longer matches its retained BMS channel", std::string(path));
-    auto object_id = source_field.start_object_id;
+    auto object_id = source_field.start.object_id;
     if (note.sound) object_id = exported_audio_id(context, *note.sound,
                                                   std::string(path) + ".sound");
     const auto target_start = *start_position == note.position
-                                  ? source_field.start_slot
+                                  ? source_field.start.slot
                                   : map_position_to_branch_slot(context.branch_edits, start->second,
                                                                 note.position,
                                                                 std::string(path) + ".position");
     const auto target_end = *end_position == *note.end
-                                ? source_field.end_slot
+                                ? source_field.end.slot
                                 : map_position_to_branch_slot(context.branch_edits, end->second,
                                                               *note.end,
                                                               std::string(path) + ".end");
-    if (target_start != source_field.start_slot || object_id != source_field.start_object_id)
+    if (target_start != source_field.start.slot || object_id != source_field.start.object_id)
         apply_branch_channel_slot_edit(context.branch_edits, note.provenance.source_order,
-                                       start->second, source_field.start_slot, target_start,
+                                       start->second, source_field.start.slot, target_start,
                                        object_id, path);
-    if (target_end != source_field.end_slot)
+    if (target_end != source_field.end.slot)
         apply_branch_channel_slot_edit(context.branch_edits, source_field.end_source_order,
-                                       end->second, source_field.end_slot, target_end,
-                                       source_field.end_object_id, std::string(path) + ".end");
+                                       end->second, source_field.end.slot, target_end,
+                                       source_field.end.object_id, std::string(path) + ".end");
 }
 
 void export_branch_plain_note(const note_t& note, note_export_context_t& context,
                               std::string_view path) {
-    const auto field = parse_channel_slot_field(note.provenance.source_field);
+    const auto field = bms_source_slot_t::from(note.provenance.source_field);
     if (!field)
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "branch note does not identify one retained channel slot", std::string(path));
@@ -2219,7 +2097,7 @@ void export_branch_plain_note(const note_t& note, note_export_context_t& context
         const auto source_object_resolves = std::ranges::any_of(
             context.song.resources, [&](const auto& resource) {
                 return bms_identity(resource, "WAV") ==
-                       std::optional<std::string>{field->object_id};
+                       field->object_id;
             });
         if (source_object_resolves || note.position != *original_position)
             fail(bms_write_diagnostic_code_t::branch_provenance,
@@ -2248,21 +2126,21 @@ struct bgm_export_context_t {
     const branch_tree_analysis_t& tree;
     const measure_index_t& index;
     branch_event_edit_state_t& branch_edits;
-    const std::map<std::uint64_t, std::string>& audio_ids;
+    const resource_slots_t& audio_ids;
     const std::set<std::uint64_t>& branch_resource_ids;
     std::map<std::pair<std::size_t, std::uint64_t>, channel_line_t>& lines;
     const bms_write_options_t& options;
 };
 
 auto exported_bgm_audio_id(const bgm_export_context_t& context, resource_id_t resource,
-                           std::string_view path) -> std::string;
+                           std::string_view path) -> bms_slot_t;
 
 void clear_converted_branch_slot(const source_provenance_t& provenance,
-                                 const channel_slot_field_t& field,
+                                 const bms_source_slot_t& field,
                                  bgm_export_context_t& context, std::string_view path) {
     const auto* source = claim_retained_channel_slot(context.branch_edits, provenance, field, path);
     apply_branch_channel_slot_edit(context.branch_edits, provenance.source_order, *source,
-                                   field.slot, field.slot, "00", path);
+                                   field.slot, field.slot, *bms_slot_t::from(0), path);
 }
 
 void export_converted_branch_bgm(const bgm_event_t& event, bgm_export_context_t& context,
@@ -2275,15 +2153,15 @@ void export_converted_branch_bgm(const bgm_event_t& event, bgm_export_context_t&
         auto start = event.provenance;
         start.source_spelling = event.provenance.source_spelling.substr(0, separator);
         clear_converted_branch_slot(start,
-            {hold->start_channel, hold->start_slot, hold->start_object_id}, context, path);
+            hold->start, context, path);
         auto end = event.provenance;
         end.source_order = hold->end_source_order;
         end.source_spelling = event.provenance.source_spelling.substr(separator + 1);
         clear_converted_branch_slot(end,
-            {hold->end_channel, hold->end_slot, hold->end_object_id}, context,
+            hold->end, context,
             std::string(path) + ".end");
     } else {
-        const auto field = parse_channel_slot_field(event.provenance.source_field);
+        const auto field = bms_source_slot_t::from(event.provenance.source_field);
         if (!field || field->channel == "01" || field->channel.size() != 2 ||
             (field->channel.front() != '1' && field->channel.front() != '2'))
             fail(bms_write_diagnostic_code_t::branch_provenance,
@@ -2296,7 +2174,7 @@ void export_converted_branch_bgm(const bgm_event_t& event, bgm_export_context_t&
         fail(bms_write_diagnostic_code_t::invalid_geometry,
              "converted branch BGM has an unknown measure", std::string(path));
     const auto [numerator, denominator] = fraction_at(context.index, event.position, std::string(path));
-    const auto id = event.sound ? exported_bgm_audio_id(context, *event.sound, path) : "00";
+    const auto id = event.sound ? exported_bgm_audio_id(context, *event.sound, path).to_text() : "00";
     channel_line_t line{.measure = static_cast<std::size_t>(measure - context.index.entries.begin()),
                         .channel = "01", .notes = {}};
     line.notes.push_back({numerator, denominator, id, std::string(path)});
@@ -2306,7 +2184,7 @@ void export_converted_branch_bgm(const bgm_event_t& event, bgm_export_context_t&
 
 void export_branch_bgm_event(const bgm_event_t& event, bgm_export_context_t& context,
                              std::string_view path) {
-    const auto field = parse_channel_slot_field(event.provenance.source_field);
+    const auto field = bms_source_slot_t::from(event.provenance.source_field);
     if (!field || field->channel != "01") {
         export_converted_branch_bgm(event, context, path);
         return;
@@ -2331,7 +2209,7 @@ void export_branch_bgm_event(const bgm_event_t& event, bgm_export_context_t& con
              "branch BGM slot does not map to a valid retained source position", std::string(path));
     auto object_id = event.sound ? exported_bgm_audio_id(context, *event.sound,
                                                          std::string(path) + ".sound")
-                                 : std::string("00");
+                                 : *bms_slot_t::from(0);
     const auto target = event.position == *original
                             ? field->slot
                             : map_position_to_branch_slot(context.branch_edits, *source,
@@ -2343,7 +2221,7 @@ void export_branch_bgm_event(const bgm_event_t& event, bgm_export_context_t& con
 }
 
 auto exported_bgm_audio_id(const bgm_export_context_t& context, resource_id_t resource,
-                           std::string_view path) -> std::string {
+                           std::string_view path) -> bms_slot_t {
     const auto wav = context.audio_ids.find(resource.value);
     if (wav == context.audio_ids.end())
         fail(bms_write_diagnostic_code_t::unresolved_resource,
@@ -2378,7 +2256,7 @@ void export_root_bgm_event(const bgm_event_t& event, std::size_t measure,
             fail(bms_write_diagnostic_code_t::branch_provenance,
                  "a root BGM event refers to a resource declared only inside a branch",
                  std::string(path) + ".sound");
-        object_id = exported_bgm_audio_id(context, *event.sound, std::string(path) + ".sound");
+        object_id = exported_bgm_audio_id(context, *event.sound, std::string(path) + ".sound").to_text();
     }
     const auto [numerator, denominator] = fraction_at(context.index, event.position,
                                                        std::string(path) + ".position");
@@ -2440,7 +2318,7 @@ struct bga_export_context_t {
     const branch_tree_analysis_t& tree;
     const measure_index_t& index;
     branch_event_edit_state_t& branch_edits;
-    const std::map<std::uint64_t, std::string>& visual_ids;
+    const resource_slots_t& visual_ids;
     const std::set<std::uint64_t>& branch_resource_ids;
     std::map<std::pair<std::size_t, std::string>, channel_line_t>& lines;
     std::map<std::pair<std::size_t, std::string>, std::size_t>& line_orders;
@@ -2449,7 +2327,7 @@ struct bga_export_context_t {
 };
 
 void export_branch_bga_event(const bga_event_t& event, bga_export_context_t& context) {
-    const auto field = parse_channel_slot_field(event.provenance.source_field);
+    const auto field = bms_source_slot_t::from(event.provenance.source_field);
     if (!field || (field->channel != "04" && field->channel != "06" &&
                    field->channel != "07" && field->channel != "0A"))
         fail(bms_write_diagnostic_code_t::branch_provenance,
@@ -2571,7 +2449,7 @@ void export_root_bga_event(const bga_event_t& event, bga_export_context_t& conte
     auto [line, inserted] = context.lines.try_emplace(
         key, channel_line_t{.measure = measure_index, .channel = channel});
     (void)inserted;
-    line->second.notes.push_back({numerator, denominator, bmp->second, path});
+    line->second.notes.push_back({numerator, denominator, bmp->second.to_text(), path});
     auto [order, order_inserted] = context.line_orders.try_emplace(key, event.provenance.source_order);
     if (!order_inserted) order->second = std::min(order->second, event.provenance.source_order);
 }
@@ -2918,15 +2796,15 @@ void append_bms_bpm_header(const chart_document_t& chart, bool can_project_timin
 }
 
 void append_resource_declarations(const std::vector<resource_declaration_t>& declarations,
-                                  const std::map<std::uint64_t, std::string>& audio_ids,
-                                  const std::map<std::uint64_t, std::string>& visual_ids,
+                                  const resource_slots_t& audio_ids,
+                                  const resource_slots_t& visual_ids,
                                   std::vector<std::string>& output) {
     for (const auto& declaration : declarations) {
         if (declaration.branch_scoped) continue;
         const auto& ids = declaration.name_space == "WAV" ? audio_ids : visual_ids;
         const auto identity = ids.find(declaration.resource->id.value);
         if (identity != ids.end())
-            output.emplace_back("#" + declaration.name_space + identity->second + " " +
+            output.emplace_back("#" + declaration.name_space + identity->second.to_text() + " " +
                                 declaration.resource->name);
     }
 }
@@ -3059,7 +2937,7 @@ void append_branch_channel_patch(std::size_t order, std::string_view line,
             fail(bms_write_diagnostic_code_t::branch_provenance,
                  "edited branch channel event would overwrite another retained source slot",
                  "$.charts[].bms_control_tree");
-        payload.replace(slot * 2, 2, object_id);
+        payload.replace(slot * 2, 2, object_id.to_text());
     }
     patch.text.replace(patch.payload_begin, patch.payload.size(), payload);
     context.output.push_back(std::move(patch.text));

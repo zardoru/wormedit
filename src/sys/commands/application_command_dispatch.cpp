@@ -135,14 +135,10 @@ void refresh_note_kind_commands(command_state_updates_t& updates,
         compose_ready && gesture.is_paint_tool(paint_tool_t::none));
     updates.set(command_id_t{"edit.tool_draw"}, tools_ready, tools_ready && paint_active);
     updates.set(command_id_t{"edit.tool_layer"}, layer_ready, layer_ready && layer_active);
-    constexpr std::pair<std::string_view, note_kind_t> note_kinds[]{
-        {"tap", note_kind_t::tap}, {"hold", note_kind_t::hold}, {"mine", note_kind_t::mine},
-        {"invisible", note_kind_t::invisible}, {"lift", note_kind_t::lift},
-        {"fake", note_kind_t::fake}, {"roll", note_kind_t::roll}};
-    for (const auto& [name, kind] : note_kinds)
-        updates.set(command_id_t{"edit.note_kind_" + std::string(name)},
-            compose_ready && is_note_kind_allowed(*chart, kind) && !pending,
-            compose_ready && paint_active && compose_state->armed_note_kind == kind);
+    for (const auto& entry : note_kinds)
+        updates.set(command_id_t{"edit.note_kind_" + std::string(entry.command_id_suffix)},
+            compose_ready && is_note_kind_allowed(*chart, entry.kind) && !pending,
+            compose_ready && paint_active && compose_state->armed_note_kind == entry.kind);
 }
 
 auto play_stop_available(const wormedit::chart_document_t* chart,
@@ -1375,7 +1371,7 @@ auto note_kind_command(command_context_t& context) -> command_result_t {
             notification_source_t::edit, diagnostic_code_t::unsupported_feature);
     const auto result =
         wormedit::arm_note_kind(context.environment.document.history, *state,
-                                static_cast<wormedit::note_kind_t>(*context.command.note_kind));
+                                *context.command.note_kind);
     if (result.accepted) {
         context.environment.editor.commands.project.compose_gesture.set_paint_tool(paint_tool_t::note);
     }

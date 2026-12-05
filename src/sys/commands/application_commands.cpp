@@ -1,4 +1,5 @@
 #include "sys/commands/application_commands.h"
+#include <wormedit/core/catalogs.h>
 #include <wormedit/core/hitsound_editor.h>
 
 #include <charconv>
@@ -121,15 +122,12 @@ auto parse_application_command(std::string_view id) noexcept
         if (entry.id == id)
             return application_command_t{.kind = application_command_kind_t::hitsound_edit,
                                           .hitsound = entry.change};
-    constexpr std::pair<std::string_view, unsigned> note_kinds[]{
-        {"tap", 0}, {"hold", 1}, {"mine", 4}, {"invisible", 3},
-        {"lift", 5}, {"fake", 6}, {"roll", 2}};
     constexpr std::string_view note_kind_prefix = "edit.note_kind_";
     if (id.starts_with(note_kind_prefix)) {
-        for (const auto& [name, kind] : note_kinds)
-            if (id.substr(note_kind_prefix.size()) == name)
+        for (const auto& entry : wormedit::note_kinds)
+            if (id.substr(note_kind_prefix.size()) == entry.command_id_suffix)
                 return application_command_t{.kind = application_command_kind_t::edit_note_kind,
-                    .note_kind = kind};
+                    .note_kind = entry.kind};
         return std::nullopt;
     }
     for (const auto& command : command_names) {

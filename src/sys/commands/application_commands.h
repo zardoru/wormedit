@@ -1,5 +1,6 @@
 #pragma once
 #include <wormedit/core/osu_hitsample.h>
+#include <wormedit/core/vocabulary.h>
 
 #include <cstddef>
 #include <optional>
@@ -105,7 +106,7 @@ struct application_command_t {
     // Set only for semantic_layer_select_slot. Slots in the external ID format
     // are one-based and must be positive.
     std::optional<std::size_t> semantic_layer_slot;
-    std::optional<unsigned> note_kind;
+    std::optional<wormedit::note_kind_t> note_kind;
     std::optional<wormedit::hitsound_change_t> hitsound;
 
     auto operator==(const application_command_t&) const -> bool = default;

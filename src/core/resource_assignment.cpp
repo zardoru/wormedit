@@ -2115,7 +2115,9 @@ auto stage_asset_relink(document_command_transaction_t& transaction,
                "resource asset relink path is empty, malformed, or too long");
         return false;
     }
-    if (!path.is_absolute() && !is_safe_relative_path(path)) {
+    // Relink accepts any readable relative name; only a ".." component is refused here.
+    if (!path.is_absolute() &&
+        std::ranges::any_of(path, [](const auto& component) { return component == ".."; })) {
         reject(result, diagnostic_code_t::invalid_id,
                "relative resource paths cannot escape the project directory");
         return false;

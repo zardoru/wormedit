@@ -3383,7 +3383,90 @@ struct application_t::implementation_t {
             break;
         case application_command_kind_t::document_close: action = WORM_UI_WORKSPACE_ACTION_CLOSE_PROJECT; break;
         case application_command_kind_t::app_quit: action = WORM_UI_WORKSPACE_ACTION_QUIT; break;
-        default: return std::nullopt;
+        // Every other kind is routed by the registry or by its own handler; listing them keeps
+        // -Wswitch reporting a new kind here.
+        case application_command_kind_t::document_new_project:
+        case application_command_kind_t::document_new_chart:
+        case application_command_kind_t::history_undo:
+        case application_command_kind_t::history_redo:
+        case application_command_kind_t::transport_play_stop:
+        case application_command_kind_t::transport_play_pause:
+        case application_command_kind_t::transport_play_from_start:
+        case application_command_kind_t::transport_loop_selection:
+        case application_command_kind_t::transport_toggle_loop_selection:
+        case application_command_kind_t::measures_insert_before:
+        case application_command_kind_t::measures_insert_after:
+        case application_command_kind_t::measures_remove_empty:
+        case application_command_kind_t::measures_split_at_cursor:
+        case application_command_kind_t::transport_stop:
+        case application_command_kind_t::transport_toggle_metronome:
+        case application_command_kind_t::transport_external_play_start:
+        case application_command_kind_t::transport_external_play_here:
+        case application_command_kind_t::transport_external_stop:
+        case application_command_kind_t::transport_rate_slower:
+        case application_command_kind_t::transport_rate_faster:
+        case application_command_kind_t::edit_delete:
+        case application_command_kind_t::edit_copy:
+        case application_command_kind_t::edit_cut:
+        case application_command_kind_t::edit_paste:
+        case application_command_kind_t::edit_move_to_bgm:
+        case application_command_kind_t::edit_move_next_to_bgm:
+        case application_command_kind_t::edit_note_kind:
+        case application_command_kind_t::edit_tool_select:
+        case application_command_kind_t::edit_tool_draw:
+        case application_command_kind_t::edit_tool_layer:
+        case application_command_kind_t::selection_clear:
+        case application_command_kind_t::selection_select_all:
+        case application_command_kind_t::selection_select_all_objects:
+        case application_command_kind_t::selection_select_same_sound_chart:
+        case application_command_kind_t::selection_invert:
+        case application_command_kind_t::selection_select_all_after_cursor:
+        case application_command_kind_t::selection_select_all_objects_after_cursor:
+        case application_command_kind_t::navigation_previous_snap:
+        case application_command_kind_t::navigation_next_snap:
+        case application_command_kind_t::navigation_previous_marker:
+        case application_command_kind_t::navigation_next_marker:
+        case application_command_kind_t::navigation_previous_bookmark:
+        case application_command_kind_t::navigation_next_bookmark:
+        case application_command_kind_t::navigation_go_to_bookmark:
+        case application_command_kind_t::navigation_go_to_sound:
+        case application_command_kind_t::navigation_next_free_wav_slot:
+        case application_command_kind_t::navigation_next_free_bmp_slot:
+        case application_command_kind_t::view_open_layers:
+        case application_command_kind_t::semantic_layer_create:
+        case application_command_kind_t::document_export_output_group:
+        case application_command_kind_t::view_toggle_sounds:
+        case application_command_kind_t::edit_toggle_quantize_preview:
+        case application_command_kind_t::edit_apply_quantize:
+        case application_command_kind_t::markers_add_bookmark:
+        case application_command_kind_t::view_notifications:
+        case application_command_kind_t::workspace_options:
+        case application_command_kind_t::workspace_lane_keys:
+        case application_command_kind_t::workspace_open_setup:
+        case application_command_kind_t::workspace_open_metadata:
+        case application_command_kind_t::workspace_open_timing:
+        case application_command_kind_t::workspace_open_compose:
+        case application_command_kind_t::workspace_open_storyboard:
+        case application_command_kind_t::workspace_open_audio_slices:
+        case application_command_kind_t::workspace_open_compare_validate:
+        case application_command_kind_t::timing_tap_assistant:
+        case application_command_kind_t::timing_tap:
+        case application_command_kind_t::timing_toggle_lock:
+        case application_command_kind_t::timing_insert_bpm:
+        case application_command_kind_t::timing_insert_sv:
+        case application_command_kind_t::timing_open_settings:
+        case application_command_kind_t::semantic_layer_select_slot:
+        case application_command_kind_t::semantic_layer_clear_target:
+        case application_command_kind_t::semantic_layer_apply:
+        case application_command_kind_t::semantic_layer_remove:
+        case application_command_kind_t::semantic_layer_toggle:
+        case application_command_kind_t::audio_paint_hitsound:
+        case application_command_kind_t::audio_toggle_click_audition:
+        case application_command_kind_t::audio_toggle_playback_audition:
+        case application_command_kind_t::workspace_command_menu:
+        case application_command_kind_t::hitsound_edit:
+        case application_command_kind_t::hitsound_toggle_palette:
+            return std::nullopt;
         }
         if (!worm_ui_frontend_request_file_action(action, session.history.document.id.value, save_as))
             return wormedit::sys::reject_application_command(platform.notification_sink,

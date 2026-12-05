@@ -887,14 +887,14 @@ TEST_CASE("Compose paint ghost cell equals placement with snap and either scroll
 TEST_CASE("Note kind shortcut activates paint and keeps it active when repeated", "[sys][application_commands][palette-repro]") {
     TimingInsertFixture fixture;
     const auto result = invoke_application_command(
-        {.kind = application_command_kind_t::edit_note_kind, .note_kind = 1},
+        {.kind = application_command_kind_t::edit_note_kind, .note_kind = wormedit::note_kind_t::hold},
         fixture.fixture.history, fixture.workspace, fixture.compose_state, fixture.preview,
         fixture.application_state, fixture.sink);
     REQUIRE(result.value);
     CHECK(fixture.compose_state->armed_note_kind == wormedit::note_kind_t::hold);
     CHECK(fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note));
     CHECK(invoke_application_command(
-        {.kind = application_command_kind_t::edit_note_kind, .note_kind = 1},
+        {.kind = application_command_kind_t::edit_note_kind, .note_kind = wormedit::note_kind_t::hold},
         fixture.fixture.history, fixture.workspace, fixture.compose_state, fixture.preview,
         fixture.application_state, fixture.sink).value);
     CHECK(fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note));
@@ -932,7 +932,7 @@ TEST_CASE("Disallowed note kind leaves Select and the armed kind unchanged", "[s
     TimingInsertFixture fixture;
     fixture.fixture.history.document.charts.front().source_family = wormedit::format_family_t::bms;
     const auto result = invoke_application_command(
-        {.kind = application_command_kind_t::edit_note_kind, .note_kind = 2},
+        {.kind = application_command_kind_t::edit_note_kind, .note_kind = wormedit::note_kind_t::roll},
         fixture.fixture.history, fixture.workspace, fixture.compose_state, fixture.preview,
         fixture.application_state, fixture.sink);
     CHECK_FALSE(result.value);
@@ -1799,7 +1799,7 @@ TEST_CASE("Transport rates accept exact preferences and reject boundaries", "[un
 }
 
 namespace {
-void check_note_kind_command_parser(std::string_view name, unsigned kind) {
+void check_note_kind_command_parser(std::string_view name, wormedit::note_kind_t kind) {
     const auto id = "edit.note_kind_" + std::string(name);
     const auto command = parse_application_command(id);
     REQUIRE(command);
@@ -1830,7 +1830,7 @@ TEST_CASE("Note kind commands preserve lane and layer shortcut chords", "[unit][
     const auto registry = command_registry_t::from(
         [](const command_invocation_context_t&) { return dispatch_outcome_t{}; });
     const std::array names{"tap", "hold", "mine", "invisible", "lift", "fake", "roll"};
-    const std::array kinds{0U, 1U, 4U, 3U, 5U, 6U, 2U};
+    const std::array kinds{note_kind_t::tap, note_kind_t::hold, note_kind_t::mine, note_kind_t::invisible, note_kind_t::lift, note_kind_t::fake, note_kind_t::roll};
     for (std::size_t index = 0; index < names.size(); ++index) {
         check_note_kind_command_parser(names[index], kinds[index]);
         check_note_kind_command_shortcut(registry, names[index], index);

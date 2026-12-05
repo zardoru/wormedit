@@ -21,6 +21,8 @@
 #include "sys/preferences/external_player.h"
 #include "sys/audio/transport_player_actions.h"
 #include "ui/frontend.h"
+#include <wormedit/core/bms_native_content.h>
+#include <wormedit/core/bms_slot.h>
 #include <wormedit/core/chart_clipboard.h>
 
 #include <wormedit/core/command.h>
@@ -1019,9 +1021,8 @@ auto open_sound_picker_command(command_context_t& context) -> command_result_t {
 }
 
 auto next_free_slot_command(command_context_t& context) -> command_result_t {
-    constexpr std::string_view slot_digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     const auto bmp = context.command.kind == command_kind_t::navigation_next_free_bmp_slot;
-    const char* const name_space = bmp ? "BMP" : "WAV";
+    const auto name_space = bmp ? bms_resource_namespace_t::bmp : bms_resource_namespace_t::wav;
     auto* interaction = context.compose();
     const auto& services = context.environment.editor.commands.services;
     const auto& document = context.environment.document.history.document;
@@ -1033,23 +1034,25 @@ auto next_free_slot_command(command_context_t& context) -> command_result_t {
         return compose_action_outcome_t::from(
             "Finish or cancel the active Compose gesture first.", notification_severity_t::warning,
             notification_source_t::input, diagnostic_code_t::unsupported_feature);
-    const auto slot = find_next_free_bms_slot(document, name_space, services.free_slot_search_start(bmp));
+    const auto start = bms_slot_t::from(services.free_slot_search_start(bmp));
+    const auto slot = find_next_free_bms_slot(document, name_space, start);
     if (!slot) {
-        const auto capacity = bms_identifier_capacity(document, name_space);
+        const auto label = bmp ? "BMP" : "WAV";
+        const auto capacity = bms_identifier_capacity(document, label);
         return compose_action_outcome_t::from(
-            std::format("No free {} slots left ({} / {} used).", name_space, capacity.used, capacity.total),
+            std::format("No free {} slots left ({} / {} used).", label, capacity.used, capacity.total),
             notification_severity_t::warning, notification_source_t::input,
             compose_message_lifetime_t::owned);
     }
     if (!services.reveal_free_slot(
-            {document.id.value, interaction->chart.value, document.revision}, bmp, *slot))
+            {document.id.value, interaction->chart.value, document.revision}, bmp, slot->value()))
         return compose_action_outcome_t::from(
             "Free slot lookup is unavailable while another editor owns input.",
             notification_severity_t::warning, notification_source_t::input,
             diagnostic_code_t::unsupported_feature);
     if (bmp)
         return compose_action_outcome_t::from(
-            std::format("Next free BMP slot: {}{}", slot_digits[*slot / 36], slot_digits[*slot % 36]),
+            std::format("Next free BMP slot: {}", slot->to_text()),
             notification_severity_t::info, notification_source_t::input,
             compose_message_lifetime_t::owned);
     return command_result_t{.delivery = compose_feedback_delivery_t::none};

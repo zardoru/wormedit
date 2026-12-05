@@ -1,5 +1,7 @@
 #include <wormedit/core/chart_editor.h>
+#include <wormedit/core/bms_native_content.h>
 #include <wormedit/core/bms_program_edit.h>
+#include <wormedit/core/bms_slot.h>
 #include <wormedit/core/resource_assignment.h>
 #include <wormedit/core/natural_order.h>
 #include <wormedit/formats/bms_writer.h>
@@ -305,28 +307,25 @@ TEST_CASE("BMS identifier runs skip undersized holes and capacity counts free ra
 
 TEST_CASE("next free BMS slot searches forward, wraps past ZZ and reports a full namespace",
           "[unit][core][resources][bms-identifiers]") {
+    using ns_t = bms_resource_namespace_t;
+    const auto name_space = GENERATE(ns_t::wav, ns_t::bmp);
+    const auto* label = name_space == ns_t::wav ? "WAV" : "BMP";
+    const auto* other = name_space == ns_t::wav ? "BMP" : "WAV";
+    CAPTURE(label);
     auto song = assignment_song();
-    song.resources.front().target_identities = {{format_family_t::bms, "01", "WAV"},
-                                                {format_family_t::bms, "02", "WAV"},
-                                                {format_family_t::bms, "04", "WAV"},
-                                                {format_family_t::bms, "ZZ", "WAV"},
-                                                {format_family_t::bms, "03", "BMP"}};
-    // Wraps from the last slot (and from the occupied ZZ) back to the first gap; out-of-range
-    // starts behave like "before 01"; the namespaces are independent.
-    struct slot_case_t { const char* channel; std::size_t start; std::optional<std::size_t> expected; };
-    for (const auto& [channel, start, expected] : std::array<slot_case_t, 9>{{{"WAV", 0, 3}, {"WAV", 1, 3},
-             {"WAV", 3, 5}, {"WAV", 1'295, 3}, {"WAV", 1'294, 3}, {"WAV", 99'999, 3}, {"BMP", 0, 1},
-             {"BMP", 2, 4}, {"OTHER", 0, std::nullopt}}}) {
-        INFO(channel << " from " << start);
-        CHECK(find_next_free_bms_slot(song, channel, start) == expected);
-    }
-    // Only 00 is never offered; a fully used namespace has nothing to find.
-    for (std::size_t value = 1; value <= 1'295; ++value) {
-        const auto digits = std::string_view{"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"};
-        song.resources.front().target_identities.push_back(
-            {format_family_t::bms, std::string{digits[value / 36], digits[value % 36]}, "WAV"});
-    }
-    CHECK(!find_next_free_bms_slot(song, "WAV", 7));
+    CHECK(find_next_free_bms_slot(song, name_space, std::nullopt) == bms_slot_t::from("01"));
+    auto& identities = song.resources.front().target_identities;
+    identities = {{format_family_t::bms, "03", other}};
+    for (const auto* code : {"01", "02", "04", "ZZ"})
+        identities.push_back({format_family_t::bms, code, label});
+    constexpr std::pair<std::string_view, std::string_view> cases[]{
+        {"00", "03"}, {"01", "03"}, {"03", "05"}, {"ZY", "03"}, {"ZZ", "03"}};
+    for (const auto& [start, expected] : cases)
+        CHECK(find_next_free_bms_slot(song, name_space, bms_slot_t::from(start)) == bms_slot_t::from(expected));
+    CHECK(find_next_free_bms_slot(song, name_space, bms_slot_t::from(99'999)) == bms_slot_t::from("03"));
+    for (std::size_t value = 1; value <= bms_max_slot; ++value)
+        identities.push_back({format_family_t::bms, bms_slot_t::from(value)->to_text(), label});
+    CHECK_FALSE(find_next_free_bms_slot(song, name_space, bms_slot_t::from("07")));
 }
 
 TEST_CASE("lowercase BMS base-36 aliases occupy their uppercase namespace ID",

@@ -24,6 +24,7 @@
 #include <wormedit/core/measure_editor.h>
 #include <wormedit/core/note_label_editor.h>
 #include <wormedit/core/resource_assignment.h>
+#include <wormedit/core/result.h>
 #include <wormedit/core/semantic_layer_editor.h>
 #include <wormedit/core/snap.h>
 #include <wormedit/core/span_manipulation.h>
@@ -1481,55 +1482,20 @@ auto select_compose_bms_measure(const wormedit::ui::compose_input_action_t& inpu
                                 std::string_view& accepted) -> std::optional<std::string>;
 
 struct resource_pointer_spec_t {
-    wormedit::resource_id_t resource;
     wormedit::resource_placement_kind_t kind;
     wormedit::resource_role_t required_role;
-    bool replacing;
     std::optional<visual_event_kind_t> bga_kind;
-};
 
-auto resource_pointer_spec(const wormedit::ui::compose_input_action_t& input, compose_input_context_t& context)
-    -> std::variant<resource_pointer_spec_t, std::string>;
+    auto operator==(const resource_pointer_spec_t&) const -> bool = default;
 
-struct resource_pointer_target_t {
-    std::optional<wormedit::local_position_t> position;
-    wormedit::lane_id_t lane{};
-    std::optional<wormedit::object_id_t> note;
-    bool handled_virtual{};
+    [[nodiscard]] static auto from(std::optional<resource_role_t> role,
+                                   const ui::bga_lane_target_t& bga_lane)
+        -> result_t<resource_pointer_spec_t, std::string>;
 };
 
 void advance_dock_after_placement(const wormedit::song_document_t& document,
                                   wormedit::resource_id_t placed,
                                   wormedit::resource_role_t required_role);
-
-auto place_virtual_sample_resource(const wormedit::ui::compose_input_action_t& input,
-                                   compose_input_context_t& context,
-                                   const wormedit::chart_document_t& chart,
-                                   const wormedit::editor_interaction_view_model_t& view,
-                                   const resource_pointer_spec_t& spec,
-                                   wormedit::editor_interaction_result_t& result,
-                                   std::string_view& accepted) -> bool;
-
-auto place_virtual_source_resource(const wormedit::ui::compose_input_action_t& input,
-                                   compose_input_context_t& context,
-                                   const wormedit::chart_document_t& chart,
-                                   const wormedit::editor_interaction_view_model_t& view,
-                                   const resource_pointer_spec_t& spec,
-                                   wormedit::editor_interaction_result_t& result,
-                                   std::string_view& accepted) -> bool;
-
-auto resolve_resource_pointer_target(
-    const wormedit::ui::compose_input_action_t& input, compose_input_context_t& context,
-    const wormedit::chart_document_t& chart, const wormedit::editor_interaction_view_model_t& view,
-    const resource_pointer_spec_t& spec, wormedit::editor_interaction_result_t& result,
-    std::string_view& accepted) -> std::variant<resource_pointer_target_t, std::string>;
-
-auto replacement_target_for_resource(const wormedit::ui::compose_input_action_t& input,
-                                     const wormedit::chart_document_t& chart,
-                                     const resource_pointer_spec_t& spec,
-                                     wormedit::local_position_t position,
-                                     const resource_pointer_target_t& pointer)
-    -> std::variant<wormedit::editor_selection_object_t, std::string>;
 
 auto dispatch_resource_pointer(const wormedit::ui::compose_input_action_t& input,
                                compose_input_context_t& context,

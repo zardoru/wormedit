@@ -2,6 +2,7 @@
 #include "session_window_overloads.h"
 #include "frame_timing_fixtures.h"
 #include "sys/compose/compose_scroll_geometry.h"
+#include "sys/compose/input/compose_input_internal.h"
 #include "ui/compose_screen_axis.h"
 #include "../support/native_bms_fixture.h"
 #include "../support/stale_action_assertions.h"
@@ -22,6 +23,49 @@
 
 using namespace wormedit;
 using namespace wormedit::sys;
+
+TEST_CASE("Resource pointer specs resolve typed destinations without an editor",
+          "[sys][compose][resource-pointer]") {
+    const auto sample = resource_pointer_spec_t::from(resource_role_t::sample, ui::bga_lane_miss_t{});
+    REQUIRE(sample.has_value());
+    CHECK(*sample == resource_pointer_spec_t{.kind = resource_placement_kind_t::sample_note,
+                                            .required_role = resource_role_t::sample,
+                                            .bga_kind = std::nullopt});
+
+    const auto bgm = resource_pointer_spec_t::from(resource_role_t::bgm, {});
+    REQUIRE(bgm.has_value());
+    CHECK(*bgm == resource_pointer_spec_t{.kind = resource_placement_kind_t::bgm_event,
+                                         .required_role = resource_role_t::bgm,
+                                         .bga_kind = std::nullopt});
+
+    const auto [hit, destination] = GENERATE(
+        (std::pair{ui::bga_lane_target_t{}, visual_event_kind_t::background}),
+        (std::pair{ui::bga_lane_target_t{visual_event_kind_t::layer2}, visual_event_kind_t::layer2}));
+    const auto bga = resource_pointer_spec_t::from(resource_role_t::bga, hit);
+    REQUIRE(bga.has_value());
+    CHECK(*bga == resource_pointer_spec_t{.kind = resource_placement_kind_t::bga_background,
+                                         .required_role = resource_role_t::bga,
+                                         .bga_kind = destination});
+}
+
+TEST_CASE("Resource pointer specs reject absent and unsupported roles",
+          "[sys][compose][resource-pointer]") {
+    const auto role = GENERATE(std::optional<resource_role_t>{}, std::optional{resource_role_t::music},
+                               std::optional{resource_role_t::preview});
+    const auto unsupported = resource_pointer_spec_t::from(role, {});
+    REQUIRE_FALSE(unsupported.has_value());
+    CHECK(unsupported.error() == "Resource pointer placement used an unknown role.");
+}
+
+TEST_CASE("Resource pointer specs reject missed and unsupported BGA lanes",
+          "[sys][compose][resource-pointer]") {
+    const auto hit = GENERATE(ui::bga_lane_target_t{ui::bga_lane_miss_t{}},
+                              ui::bga_lane_target_t{visual_event_kind_t::video},
+                              ui::bga_lane_target_t{visual_event_kind_t::storyboard});
+    const auto unavailable = resource_pointer_spec_t::from(resource_role_t::bga, hit);
+    REQUIRE_FALSE(unavailable.has_value());
+    CHECK(unavailable.error() == "Unsupported BGA destination lane.");
+}
 
 TEST_CASE("Imported five-key BMS materializes a Compose field that responds to the wheel",
           "[sys][compose][bms-detection][regression]") {

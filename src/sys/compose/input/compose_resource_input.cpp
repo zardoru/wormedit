@@ -1,40 +1,35 @@
 #include "sys/compose/input/compose_input_internal.h"
 #include "ui/frontend/runtime.h"
+
 namespace wormedit::sys::compose_input_detail {
-auto resource_pointer_spec(const wormedit::ui::compose_input_action_t& input, compose_input_context_t& context)
-    -> std::variant<resource_pointer_spec_t, std::string> {
-    using namespace wormedit;
-    if (context.environment.commands.project.has_active_gesture(&context.state))
-        return "Finish or cancel the active Compose gesture before editing a resource.";
-    if (!context.chart() ||
-        !compose_view_for_state(context.environment.document.history, context.state) ||
-        input.object_id.value == 0)
-        return "The selected chart or armed resource is no longer available.";
-    const auto kind = input.resource_role == wormedit::resource_role_t::sample
-                          ? resource_placement_kind_t::sample_note
-                      : input.resource_role == wormedit::resource_role_t::bgm
-                          ? resource_placement_kind_t::bgm_event
-                      : input.resource_role == wormedit::resource_role_t::bga
-                          ? resource_placement_kind_t::bga_background
-                          : static_cast<resource_placement_kind_t>(255);
-    if (kind == static_cast<resource_placement_kind_t>(255))
-        return "Resource pointer placement used an unknown role.";
-    const auto bga_kind = kind == resource_placement_kind_t::bga_background &&
-                                  !input.has_missed_bga_lane()
-        ? std::optional{input.bga_lane_kind().value_or(visual_event_kind_t::background)}
-        : std::nullopt;
-    if (kind == resource_placement_kind_t::bga_background &&
-        (!bga_kind || !editor_bga_lane_index(*bga_kind) || *bga_kind == visual_event_kind_t::video))
-        return "Unsupported BGA destination lane.";
-    const auto required = kind == resource_placement_kind_t::sample_note ? resource_role_t::sample
-                          : kind == resource_placement_kind_t::bgm_event ? resource_role_t::bgm
-                                                                         : resource_role_t::bga;
-    document_command_result_t validation{};
-    if (!validate_resource_role(context.environment.document.history.document,
-                                resource_id_t{input.object_id.value}, required, validation))
-        return validation.diagnostics.front().message;
-    return resource_pointer_spec_t{resource_id_t{input.object_id.value}, kind, required,
-                                   input.kind == WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_REPLACE, bga_kind};
+
+auto resource_pointer_spec_t::from(std::optional<resource_role_t> role,
+                                   const ui::bga_lane_target_t& bga_lane)
+    -> result_t<resource_pointer_spec_t, std::string> {
+    if (role) {
+        switch (*role) {
+        case resource_role_t::sample:
+            return resource_pointer_spec_t{.kind = resource_placement_kind_t::sample_note,
+                                           .required_role = *role, .bga_kind = std::nullopt};
+        case resource_role_t::bgm:
+            return resource_pointer_spec_t{.kind = resource_placement_kind_t::bgm_event,
+                                           .required_role = *role, .bga_kind = std::nullopt};
+        case resource_role_t::bga: {
+            if (std::holds_alternative<ui::bga_lane_miss_t>(bga_lane))
+                return std::unexpected("Unsupported BGA destination lane.");
+            const auto* hit_kind = std::get_if<visual_event_kind_t>(&bga_lane);
+            const auto kind = hit_kind ? *hit_kind : visual_event_kind_t::background;
+            if (!editor_bga_lane_index(kind) || kind == visual_event_kind_t::video)
+                return std::unexpected("Unsupported BGA destination lane.");
+            return resource_pointer_spec_t{.kind = resource_placement_kind_t::bga_background,
+                                           .required_role = *role, .bga_kind = kind};
+        }
+        case resource_role_t::music:
+        case resource_role_t::preview:
+            break;
+        }
+    }
+    return std::unexpected("Resource pointer placement used an unknown role.");
 }
 
 void advance_dock_after_placement(const wormedit::song_document_t& document,
@@ -44,31 +39,26 @@ void advance_dock_after_placement(const wormedit::song_document_t& document,
     worm_ui_frontend_resource_placed(placed.value, next.value_or(wormedit::resource_id_t{}).value);
 }
 
-auto place_virtual_sample_resource(const wormedit::ui::compose_input_action_t& input,
-                                   compose_input_context_t& context,
-                                   const wormedit::chart_document_t& chart,
-                                   const wormedit::editor_interaction_view_model_t& view,
-                                   const resource_pointer_spec_t& spec,
-                                   wormedit::editor_interaction_result_t& result,
-                                   std::string_view& accepted) -> bool {
-    if (spec.replacing || spec.kind != wormedit::resource_placement_kind_t::sample_note)
-        return false;
-    const auto virtual_hit =
-        context.virtual_bms_hit_at(chart, view, input.x_pixels, input.y_pixels);
-    if (!virtual_hit)
-        return false;
-    result = wormedit::dispatch_editor_action(
-        context.environment.document.history, context.state,
-        wormedit::place_virtual_bms_tap_action_t{.canvas_row = virtual_hit->first,
-                                                 .lane = virtual_hit->second, .sample = spec.resource});
-    audition_created_note(
-        context.environment.commands.preferences.editor_preferences.audition_on_click,
-        context.environment.document.history, context.state, result);
+namespace {
+
+struct resource_pointer_target_t {
+    std::optional<local_position_t> position;
+    lane_id_t lane{};
+    std::optional<object_id_t> note;
+    bool handled_virtual{};
+};
+
+auto place_virtual_sample_resource(document_history_t& history, editor_interaction_state_t& state,
+                                   const std::pair<std::uint64_t, lane_id_t>& hit,
+                                   resource_id_t sample, bool audition_on_click)
+    -> editor_interaction_result_t {
+    const auto& [row, lane] = hit;
+    auto result = dispatch_editor_action(
+        history, state, place_virtual_bms_tap_action_t{.canvas_row = row, .lane = lane, .sample = sample});
+    audition_created_note(audition_on_click, history, state, result);
     if (result.document_changed)
-        advance_dock_after_placement(context.environment.document.history.document, spec.resource,
-                                     spec.required_role);
-    accepted = "Sample placed in BMS measure.";
-    return true;
+        advance_dock_after_placement(history.document, sample, resource_role_t::sample);
+    return result;
 }
 
 auto place_virtual_source_resource(const wormedit::ui::compose_input_action_t& input,
@@ -79,18 +69,18 @@ auto place_virtual_source_resource(const wormedit::ui::compose_input_action_t& i
                                    wormedit::editor_interaction_result_t& result,
                                    std::string_view& accepted) -> bool {
     using namespace wormedit;
-    if (spec.replacing || spec.kind == resource_placement_kind_t::sample_note ||
-        context.position_at_compose_y(chart, view, input.y_pixels))
+    if (input.kind == WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_REPLACE)
         return false;
     const auto row = context.virtual_bms_row_at(chart, view, input.y_pixels);
     if (!row)
         return false;
     // Authoring the destination can author the measure under a virtual cursor too.
     const auto kept = kept_editor_cursor_t::from(context.environment.document.history, context.state);
+    const auto resource = resource_id_t{input.object_id.value};
     const auto applied = apply_virtual_bms_resource_placement(
         context.environment.document.history,
         {.chart = context.state.chart,
-         .resource = spec.resource,
+         .resource = resource,
          .canvas_row = *row,
          .source_lane = spec.kind == resource_placement_kind_t::bgm_event
                             ? object_id_t{input.lane_id.value}
@@ -104,7 +94,7 @@ auto place_virtual_source_resource(const wormedit::ui::compose_input_action_t& i
     result.diagnostics = applied.diagnostics;
     if (applied.applied) {
         settle_kept_editor_cursor(context.environment.document.history, context.state, kept);
-        advance_dock_after_placement(context.environment.document.history.document, spec.resource,
+        advance_dock_after_placement(context.environment.document.history.document, resource,
                                      spec.required_role);
     }
     accepted = spec.kind == resource_placement_kind_t::bgm_event ? "BGM placed in BMS measure."
@@ -121,17 +111,20 @@ auto resolve_resource_pointer_target(
     resource_pointer_target_t target{};
     if (spec.kind == resource_placement_kind_t::sample_note) {
         const auto hit = context.hit_target_at(chart, view, input.x_pixels, input.y_pixels);
-        if (!hit) {
-            if (place_virtual_sample_resource(input, context, chart, view, spec, result, accepted))
+        if (hit)
+            return resource_pointer_target_t{.position = hit->position, .lane = hit->lane, .note = hit->note};
+        if (input.kind != WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_REPLACE) {
+            if (const auto virtual_hit = context.virtual_bms_hit_at(chart, view, input.x_pixels, input.y_pixels)) {
+                result = place_virtual_sample_resource(
+                    context.environment.document.history, context.state, *virtual_hit,
+                    resource_id_t{input.object_id.value},
+                    context.environment.commands.preferences.editor_preferences.audition_on_click);
+                accepted = "Sample placed in BMS measure.";
                 target.handled_virtual = true;
-            if (target.handled_virtual)
                 return target;
-            return "Click inside an editable playable lane to place a Sample.";
+            }
         }
-        target.position = hit->position;
-        target.lane = hit->lane;
-        target.note = hit->note;
-        return target;
+        return "Click inside an editable playable lane to place a Sample.";
     }
     target.position = context.position_at_compose_y(chart, view, input.y_pixels);
     if (!target.position &&
@@ -180,77 +173,88 @@ auto replacement_target_for_resource(const wormedit::ui::compose_input_action_t&
     return *target;
 }
 
+} // namespace
+
 auto dispatch_resource_pointer(const wormedit::ui::compose_input_action_t& input,
                                compose_input_context_t& context,
                                wormedit::editor_interaction_result_t& result,
                                std::string_view& accepted) -> compose_input_family_result_t {
     using namespace wormedit;
-    const auto spec_result = resource_pointer_spec(input, context);
-    if (const auto* error = std::get_if<std::string>(&spec_result))
-        return compose_input_family_result_t::from(*error);
-    const auto& spec = std::get<resource_pointer_spec_t>(spec_result);
+    auto& history = context.environment.document.history;
+    auto& state = context.state;
+    if (context.environment.commands.project.has_active_gesture(&state))
+        return compose_input_family_result_t::from(
+            "Finish or cancel the active Compose gesture before editing a resource.");
     const auto* chart = context.chart();
-    const auto view = compose_view_for_state(context.environment.document.history, context.state);
-    if (!chart || !view)
+    const auto view = chart ? compose_view_for_state(history, state) : std::nullopt;
+    const auto resource = resource_id_t{input.object_id.value};
+    if (!view || !resource)
         return compose_input_family_result_t::from(
             "The selected chart or armed resource is no longer available.");
+    const auto spec_result = resource_pointer_spec_t::from(input.resource_role, input.bga_lane);
+    if (!spec_result)
+        return compose_input_family_result_t::from(spec_result.error());
+    const auto& spec = *spec_result;
+    document_command_result_t validation{};
+    if (!validate_resource_role(history.document, resource, spec.required_role, validation))
+        return compose_input_family_result_t::from(validation.diagnostics.front().message);
+
     const auto target_result =
         resolve_resource_pointer_target(input, context, *chart, *view, spec, result, accepted);
     if (const auto* error = std::get_if<std::string>(&target_result))
         return compose_input_family_result_t::from(*error);
     const auto& pointer = std::get<resource_pointer_target_t>(target_result);
-    if (!pointer.position) {
-        return pointer.handled_virtual
-                   ? compose_input_family_result_t::continue_with_result()
-                   : compose_input_family_result_t::from(
-                         "Pointer placement could not snap to a valid chart row.");
-    }
+    if (pointer.handled_virtual)
+        return compose_input_family_result_t::continue_with_result();
+    if (!pointer.position)
+        return compose_input_family_result_t::from(
+            "Pointer placement could not snap to a valid chart row.");
     const auto position = resolve_resource_placement_position(
-        *chart, *pointer.position, edit_snap_grid(*chart, context.state));
+        *chart, *pointer.position, edit_snap_grid(*chart, state));
     if (!position)
         return compose_input_family_result_t::from(
             "Pointer placement could not snap to a valid chart row.");
     document_command_result_t applied;
-    if (spec.replacing) {
+    const auto replacing = input.kind == WORM_UI_COMPOSE_INPUT_RESOURCE_POINTER_REPLACE;
+    if (replacing) {
         const auto replacement =
             replacement_target_for_resource(input, *chart, spec, *position, pointer);
         if (const auto* error = std::get_if<std::string>(&replacement))
             return compose_input_family_result_t::from(*error);
         applied = apply_resource_assignment(
-            context.environment.document.history,
-            {.chart = context.state.chart,
-             .resource = spec.resource,
+            history,
+            {.chart = state.chart,
+             .resource = resource,
              .objects = {std::get<editor_selection_object_t>(replacement)}});
     } else {
         applied = apply_resource_placement(
-            context.environment.document.history,
-            {.chart = context.state.chart,
-             .resource = spec.resource,
+            history,
+            {.chart = state.chart,
+             .resource = resource,
              .position = *position,
              .lane = pointer.lane,
              .source_lane = spec.kind == resource_placement_kind_t::bgm_event
                                 ? object_id_t{input.lane_id.value}
                                 : object_id_t{},
              .kind = spec.kind,
-             .semantic_layers = context.state.armed_note_layers,
+             .semantic_layers = state.armed_note_layers,
              .bga_kind = spec.bga_kind});
         if (applied.applied)
-            advance_dock_after_placement(context.environment.document.history.document, spec.resource,
-                                         spec.required_role);
+            advance_dock_after_placement(history.document, resource, spec.required_role);
     }
-    const auto unchanged = spec.replacing && !applied.applied && applied.diagnostics.empty();
+    const auto unchanged = replacing && !applied.applied && applied.diagnostics.empty();
     result.accepted = applied.applied || unchanged;
     result.document_changed = applied.applied;
     result.diagnostics = applied.diagnostics;
     // The cursor stays put; the clicked lane becomes active where it exists at the cursor.
     if (result.accepted && pointer.lane) {
-        auto kept = kept_editor_cursor_t::from(context.environment.document.history, context.state);
+        auto kept = kept_editor_cursor_t::from(history, state);
         kept.lane = pointer.lane;
-        settle_kept_editor_cursor(context.environment.document.history, context.state, kept);
+        settle_kept_editor_cursor(history, state, kept);
     }
-    accepted = unchanged        ? "Object already uses the armed resource."
-               : spec.replacing ? "Object resource replaced at the pointer."
-                                : "Resource placed at the pointer.";
+    accepted = unchanged   ? "Object already uses the armed resource."
+               : replacing ? "Object resource replaced at the pointer."
+                           : "Resource placed at the pointer.";
     return compose_input_family_result_t::continue_with_result();
 }
 } // namespace wormedit::sys::compose_input_detail

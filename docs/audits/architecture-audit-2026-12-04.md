@@ -148,3 +148,19 @@ follow an ownership change from Phases 2-4.
 B-7's per-group record.
 
 **Dependencies:** B-5 → B-1 → B-2. D5 → D6. B-7 → D1. A3 ↔ the application split. A4 closes B1.
+
+## 4. Status (integration branch `refactor/audit-2026-12-04`)
+
+**Rounds 1–2 (landed, gate 5,794/5,794 at `e413b7aa`):** Phase 0 bugs B1, B2, B4, B5, B6, B8 and B9
+fixed with regressions; B3 render lock bounded. Phase 1 quick wins. Phase 2: A1, A2, A4, A5, A6, A7,
+A8, C1. Phase 3: B-1, B-2, B-3, B-5, B-6, B-7, C2. Phase 4: D3, D5, D6, D7, C4, C7, E1, E2, E3, E7,
+part of D8 and E5. Phase 5: the project-session and file-job cuts of `application.cpp` (with A3),
+the `compose_canvas.cpp` layer split, E8.
+
+**Round 3 (running):** `frontend.cpp` split with B7 and D9; C8 transport interface and the transport
+cut of `application.cpp`; D2 typed BMS slots; the remaining Nuklear boundary headers and icon-button
+wrappers (E4); D8, E5, E6, the bmson scanner and the `osu_mania.cpp` split; C5, C6, the `sv_recipe`
+thread-locals, B-4 waveform jobs and the `editor_scene.cpp` split.
+
+**Not scheduled:** D1 output-group IDs (changes the saved project format; needs the owner's
+go-ahead), `sdl_backend.cpp` app parts, `compose_view_t` groups, the workspace refill owners.

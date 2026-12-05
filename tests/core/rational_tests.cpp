@@ -307,6 +307,33 @@ TEST_CASE("Exact rational text writes short decimals or fractions that read back
     }
 }
 
+TEST_CASE("Terminating decimals are exact, unrounded and bounded only by their digit cap",
+          "[unit][core][rational][numeric-text]") {
+    CHECK(format_terminating_decimal({-1, 4}) == "-0.25");
+    CHECK(format_terminating_decimal({300, 2}) == "150");
+    CHECK(format_terminating_decimal({0, 7}) == "0");
+    CHECK(format_terminating_decimal({1, 1ULL << 63}) ==
+          "0.000000000000000000108420217248550443400745280086994171142578125");
+    CHECK(format_terminating_decimal({INT64_MAX, 2}) == "4611686018427387903.5");
+    CHECK(format_terminating_decimal({1, 1024}, 10) == "0.0009765625");
+    CHECK_FALSE(format_terminating_decimal({1, 1024}, 9));
+    CHECK_FALSE(format_terminating_decimal({1, 3}));
+    CHECK_FALSE(format_terminating_decimal({1, 0}));
+}
+
+TEST_CASE("Numeric text parses whole finite doubles and integers in a chosen base",
+          "[unit][core][numeric-text]") {
+    CHECK(parse_finite_double("-1.5e2") == -150.0);
+    for (const auto text : {"", " 1", "1 ", "inf", "nan", "1e999", "0x10", "1,5"}) {
+        INFO(text);
+        CHECK_FALSE(parse_finite_double(text));
+    }
+    std::uint64_t value{};
+    CHECK(parse_integer("ff", value, 16));
+    CHECK(value == 255);
+    CHECK_FALSE(parse_integer("fg", value, 16));
+}
+
 TEST_CASE("Exact steps add whole multiples of a step without leaving the exact domain",
           "[unit][core][rational]") {
     CHECK((offset_by_steps({1, 1}, {1, 10}, 3) == signed_rational_t{13, 10}));

@@ -1407,13 +1407,9 @@ auto rational_decimal(signed_rational_t value, bool allow_rounding = false) -> s
     const auto magnitude = value.numerator < 0
                                ? static_cast<std::uint64_t>(-(value.numerator + 1)) + 1
                                : static_cast<std::uint64_t>(value.numerator);
-    std::uint64_t scale{1};
-    for (std::uint32_t digits = 0; digits <= 18; ++digits) {
-        if (const auto scaled = checked_math::multiply_divide_exact(magnitude, scale, value.denominator))
-            return signed_decimal(*scaled, value.numerator < 0, scale, digits);
-        if (digits < 18 && scale <= std::numeric_limits<std::uint64_t>::max() / 10)
-            scale *= 10;
-    }
+    constexpr std::size_t maximum_fraction_digits = 18;
+    if (auto exact = format_terminating_decimal(value, maximum_fraction_digits))
+        return exact;
     if (!allow_rounding) return std::nullopt;
     constexpr std::uint64_t decimal_scale = 1'000'000;
     const auto rounded = timing_arithmetic::rounded_factor_ratio(

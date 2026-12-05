@@ -1,11 +1,11 @@
 #include <wormedit/formats/conversion_publication.h>
+#include <wormedit/core/numeric_text.h>
 #include <wormedit/core/relative_path.h>
 #include "../core/browser_file_publication.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <fstream>
@@ -137,14 +137,9 @@ auto read_ownership(const fs::path& directory, output_ownership_t& owners, std::
             std::string_view{bytes}.substr(second_tab + 1, third_tab - second_tab - 1);
         const auto hash_text = std::string_view{bytes}.substr(third_tab + 1, end - third_tab - 1);
         file_identity_t identity;
-        const auto size_parse =
-            std::from_chars(size_text.data(), size_text.data() + size_text.size(), identity.bytes);
-        const auto hash_parse = std::from_chars(
-            hash_text.data(), hash_text.data() + hash_text.size(), identity.hash, 16);
-        if (!is_safe_field(group) || !is_safe_name(filename) || size_parse.ec != std::errc{} ||
-            size_parse.ptr != size_text.data() + size_text.size() || hash_text.size() != 16 ||
-            hash_parse.ec != std::errc{} || hash_parse.ptr != hash_text.data() + hash_text.size() ||
-            hex_hash(identity.hash) != hash_text ||
+        if (!is_safe_field(group) || !is_safe_name(filename) ||
+            !parse_integer(size_text, identity.bytes) || hash_text.size() != 16 ||
+            !parse_integer(hash_text, identity.hash, 16) || hex_hash(identity.hash) != hash_text ||
             !owners[group].emplace(filename, identity).second ||
             !globally_owned.insert(filename).second) {
             failure = "Output ownership manifest contains an unsafe or duplicate path.";

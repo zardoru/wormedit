@@ -717,16 +717,10 @@ template <class Integer> auto parse_integer(std::string_view text, Integer& valu
 }
 
 auto parse_number(std::string_view text, long double& value) -> bool {
-    text = trim(text);
-    if (text.empty())
+    const auto parsed = parse_finite_double(trim(text));
+    if (!parsed)
         return false;
-    double parsed_value{};
-    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), parsed_value,
-                                        std::chars_format::general);
-    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() ||
-        !std::isfinite(parsed_value))
-        return false;
-    value = static_cast<long double>(parsed_value);
+    value = static_cast<long double>(*parsed);
     return true;
 }
 

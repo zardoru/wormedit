@@ -20,6 +20,38 @@ constexpr auto two_to_64 = 18446744073709551616.0L;
 static_assert(std::numeric_limits<double>::is_iec559);
 static_assert(sizeof(double) == sizeof(std::uint64_t));
 
+// A reduced fraction terminates in decimal exactly when its denominator has no prime factor
+// other than 2 and 5.
+auto has_terminating_decimal(std::uint64_t denominator) -> bool {
+    if (denominator == 0)
+        return false;
+    while (denominator % 2U == 0U)
+        denominator /= 2U;
+    while (denominator % 5U == 0U)
+        denominator /= 5U;
+    return denominator == 1U;
+}
+
+struct decimal_digit_t {
+    unsigned digit{};
+    std::uint64_t remainder{};
+};
+
+// The quotient and remainder of `(remainder * 10) / denominator` for `remainder < denominator`,
+// in ten bounded modular additions so no product can overflow.
+auto next_decimal_digit(std::uint64_t remainder, std::uint64_t denominator) -> decimal_digit_t {
+    decimal_digit_t next{};
+    for (unsigned step = 0; step < 10; ++step) {
+        if (next.remainder >= denominator - remainder) {
+            next.remainder -= denominator - remainder;
+            ++next.digit;
+        } else {
+            next.remainder += remainder;
+        }
+    }
+    return next;
+}
+
 auto decimal_exponent(std::string_view text) -> std::optional<int> {
     if (!text.empty() && text.front() == '+') {
         text.remove_prefix(1);
@@ -339,23 +371,47 @@ auto parse_exact_rational(std::string_view text) -> std::optional<signed_rationa
     return timing_arithmetic::try_normalize({numerator, denominator});
 }
 
+auto parse_finite_double(std::string_view text) -> std::optional<double> {
+    if (text.empty())
+        return std::nullopt;
+    double value{};
+    const auto parsed =
+        std::from_chars(text.data(), text.data() + text.size(), value, std::chars_format::general);
+    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() ||
+        !std::isfinite(value))
+        return std::nullopt;
+    return value;
+}
+
+auto format_terminating_decimal(signed_rational_t value, std::size_t maximum_fraction_digits)
+    -> std::optional<std::string> {
+    const auto reduced = timing_arithmetic::try_normalize(value);
+    if (!reduced || !has_terminating_decimal(reduced->denominator))
+        return std::nullopt;
+    const auto denominator = reduced->denominator;
+    const auto magnitude = checked_math::magnitude(reduced->numerator);
+    std::string text = reduced->numerator < 0 ? "-" : "";
+    text += std::to_string(magnitude / denominator);
+    auto remainder = magnitude % denominator;
+    if (remainder == 0) return text;
+    text.push_back('.');
+    for (std::size_t digits = 0; remainder != 0; ++digits) {
+        if (digits == maximum_fraction_digits)
+            return std::nullopt;
+        const auto [digit, next_remainder] = next_decimal_digit(remainder, denominator);
+        text.push_back(static_cast<char>('0' + digit));
+        remainder = next_remainder;
+    }
+    return text;
+}
+
 auto format_exact_rational(signed_rational_t value, std::size_t maximum_fraction_digits)
     -> std::string {
     const auto reduced = timing_arithmetic::try_normalize(value);
-    if (!reduced) return {};
-    const auto magnitude = checked_math::magnitude(reduced->numerator);
-    std::string text = reduced->numerator < 0 ? "-" : "";
-    text += std::to_string(magnitude / reduced->denominator);
-    auto remainder = magnitude % reduced->denominator;
-    if (remainder == 0) return text;
-    std::string digits;
-    for (std::size_t digit = 0; digit < maximum_fraction_digits && remainder != 0 &&
-         remainder <= maximum_u64 / 10; ++digit) {
-        remainder *= 10;
-        digits.push_back(static_cast<char>('0' + remainder / reduced->denominator));
-        remainder %= reduced->denominator;
-    }
-    if (remainder == 0) return text + "." + digits;
+    if (!reduced)
+        return {};
+    if (auto decimal = format_terminating_decimal(*reduced, maximum_fraction_digits))
+        return *std::move(decimal);
     return std::to_string(reduced->numerator) + "/" + std::to_string(reduced->denominator);
 }
 

@@ -1,5 +1,6 @@
 #include <wormedit/core/bms_program_edit.h>
 #include <wormedit/core/metadata_inheritance.h>
+#include <wormedit/core/numeric_text.h>
 #include <wormedit/core/rational.h>
 #include "../core/checked_math.h"
 #include "../core/text_util.h"
@@ -12,7 +13,6 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-#include <charconv>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -136,67 +136,17 @@ auto visual_asset_path(const song_document_t& song, asset_id_t id, std::string p
     return name;
 }
 
-auto reduced(std::uint64_t numerator, std::uint64_t denominator)
-    -> std::pair<std::uint64_t, std::uint64_t> {
-    if (denominator == 0) return {numerator, denominator};
-    const auto value = reduce_fraction({numerator, denominator});
-    return {value.numerator, value.denominator};
-}
-
 auto decimal_number(signed_rational_t value, std::string path) -> std::string {
     if (value.numerator <= 0 || value.denominator == 0) {
         fail(bmson_write_diagnostic_code_t::unrepresentable_number,
              "BMSON BPM values must be positive exact decimals", std::move(path));
     }
-    auto [numerator, denominator] = reduced(static_cast<std::uint64_t>(value.numerator),
-                                             value.denominator);
-    unsigned twos{};
-    unsigned fives{};
-    while (denominator % 2U == 0U) {
-        denominator /= 2U;
-        ++twos;
-    }
-    while (denominator % 5U == 0U) {
-        denominator /= 5U;
-        ++fives;
-    }
-    if (denominator != 1U) {
+    auto text = format_terminating_decimal(value);
+    if (!text) {
         fail(bmson_write_diagnostic_code_t::unrepresentable_number,
              "BMSON JSON decimal cannot exactly represent this rational BPM", std::move(path));
     }
-    const auto scale = std::max(twos, fives);
-    std::uint64_t factor = 1;
-    for (unsigned index = twos; index < scale; ++index) {
-        if (!checked_multiply(factor, 2, factor)) {
-            fail(bmson_write_diagnostic_code_t::unrepresentable_number,
-                 "exact BPM decimal exceeds the supported numeric range", std::move(path));
-        }
-    }
-    for (unsigned index = fives; index < scale; ++index) {
-        if (!checked_multiply(factor, 5, factor)) {
-            fail(bmson_write_diagnostic_code_t::unrepresentable_number,
-                 "exact BPM decimal exceeds the supported numeric range", std::move(path));
-        }
-    }
-    std::uint64_t scaled{};
-    if (!checked_multiply(numerator, factor, scaled)) {
-        fail(bmson_write_diagnostic_code_t::unrepresentable_number,
-             "exact BPM decimal exceeds the supported numeric range", std::move(path));
-    }
-    std::uint64_t decimal_scale = 1;
-    for (unsigned index = 0; index < scale; ++index) {
-        if (!checked_multiply(decimal_scale, 10, decimal_scale)) {
-            fail(bmson_write_diagnostic_code_t::unrepresentable_number,
-                 "exact BPM decimal exceeds the supported numeric range", std::move(path));
-        }
-    }
-    const auto whole = scaled / decimal_scale;
-    if (scale == 0) return std::to_string(whole);
-    auto fraction = std::to_string(scaled % decimal_scale);
-    if (fraction.size() < scale) fraction.insert(0, scale - fraction.size(), '0');
-    while (!fraction.empty() && fraction.back() == '0') fraction.pop_back();
-    if (fraction.empty()) return std::to_string(whole);
-    return std::to_string(whole) + "." + fraction;
+    return *std::move(text);
 }
 
 auto exact_nonnegative_scaled(signed_rational_t value, std::uint64_t scale,
@@ -352,11 +302,8 @@ auto optional_u32_identity(const resource_entry_t& resource, std::string_view sp
         });
     if (identity == resource.target_identities.end()) return std::nullopt;
     std::uint32_t value{};
-    const auto parsed = std::from_chars(identity->identifier.data(),
-                                        identity->identifier.data() + identity->identifier.size(), value);
-    if (parsed.ec != std::errc{} || parsed.ptr != identity->identifier.data() + identity->identifier.size()) {
+    if (!parse_integer(identity->identifier, value))
         return std::nullopt;
-    }
     return value;
 }
 
@@ -514,10 +461,9 @@ auto sound_channel_source_index(const sound_channel_t& channel)
         const auto close = field.find(']', prefix.size());
         if (close == std::string::npos) continue;
         std::size_t index{};
-        const auto* begin = field.data() + prefix.size();
-        const auto* end = field.data() + close;
-        const auto parsed = std::from_chars(begin, end, index);
-        if (parsed.ec != std::errc{} || parsed.ptr != end) continue;
+        if (!parse_integer(std::string_view{field}.substr(prefix.size(), close - prefix.size()),
+                           index))
+            continue;
         if (result && *result != index) {
             fail(bmson_write_diagnostic_code_t::invalid_document,
                  "one sound channel contains events retained from multiple BMSON source channels",

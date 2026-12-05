@@ -1,4 +1,5 @@
 #include <wormedit/core/resource_file_copy.h>
+#include <wormedit/core/asset_copy_name.h>
 #include "browser_file_publication.h"
 
 #include <algorithm>
@@ -131,8 +132,7 @@ auto discard_unlinked_copy(const project_asset_copy_request_t& request,
         request.source_path.filename().empty())
         return false;
     const auto basename = request.source_path.filename();
-    const auto fallback = std::filesystem::path{
-        std::to_string(request.asset.value) + "-" + basename.string()};
+    const auto fallback = make_asset_copy_fallback_filename(request.asset, basename);
     const auto relative = copy.relative_path;
     if (relative.parent_path() != relative_directory ||
         (relative.filename() != basename && relative.filename() != fallback) ||
@@ -392,8 +392,7 @@ auto select_copy_candidate(const project_asset_copy_request_t& request,
                     request.planned_filename.string() + "."});
         return request.planned_filename;
     }
-    const auto fallback = std::filesystem::path{
-        std::to_string(request.asset.value) + "-" + basename.string()};
+    const auto fallback = make_asset_copy_fallback_filename(request.asset, basename);
     auto preferred = can_select_copy_candidate(request, relative_directory, basename, reserved,
                                                 stop);
     if (!preferred)

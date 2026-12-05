@@ -1,4 +1,5 @@
 #include <wormedit/core/resource_file_copy.h>
+#include <wormedit/core/asset_copy_name.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -247,7 +248,10 @@ auto verify_planned_same_name_batch(const std::filesystem::path& root) -> bool {
     const auto planned = wormedit::plan_project_asset_copies(requests, "assets");
     if (!planned || planned->size() != 2 ||
         (*planned)[0].destination_filename() != "kick.wav" ||
-        (*planned)[1].destination_filename() != "12-kick.wav")
+        (*planned)[1].destination_filename() != "12-kick.wav" ||
+        (*planned)[1].destination_filename() !=
+            wormedit::make_asset_copy_fallback_filename(wormedit::asset_id_t{12},
+                                                        "second/kick.wav"))
         return false;
     const auto first = wormedit::create_project_asset_copy((*planned)[0]);
     const auto second = wormedit::create_project_asset_copy((*planned)[1]);

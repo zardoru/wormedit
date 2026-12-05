@@ -29,75 +29,56 @@ three forms across the program:
 
 ## Prompt
 
-> You are running a whole-program domain narrowing pass on WormEdit. Read `AGENTS.md`,
-> `docs/architecture.md`, `docs/chart-editor-plan/decisions/code-style.md` (especially
-> "Narrowest domain", "Types" and "Functions and parameters") and `code-style-frontend.md`.
+> Hi! This is a refactoring pass on WormEdit, a rhythm-game chart editor in C++. The owner and I
+> have been working through an architecture audit, and this pass comes out of a pattern we noticed
+> along the way.
 >
-> **Goal:** every function works over the narrowest domain that still expresses its job:
-> - the most specific type (an ID, an element span, or a parsed domain type, not a container or
->   raw text);
-> - the smallest slice of state (a `const` slice to read, a separate slice to write);
-> - the lowest layer whose vocabulary it needs.
+> Merging duplicate types into one was the right call, but some specialized code now receives far
+> more than it needs. The clearest case is the Compose sounds panel. It takes the whole Compose
+> view (300+ members), the whole Nuklear compose state and the action window, yet it uses about
+> 35 sound fields and its own sub-state. That makes it hard to see what the panel depends on. It
+> also means almost any Compose edit recompiles it, and it can't be tested without a large fixture.
+> The owner's view: each function should work over the narrowest domain that still expresses its
+> job. That means the most specific type, the smallest slice of state, and the lowest layer whose
+> vocabulary it needs. A component's domain is itself; the sounds panel should hold sounds-panel
+> state. The rule is "Narrowest domain" in
+> `docs/chart-editor-plan/decisions/code-style.md`, and the rest of this file gives the
+> background, a worked target and the starting points we already know about.
 >
-> Bundles stay where work is routed: the frame driver, panel dispatchers and command runners.
-> Legitimate cross-cutting concerns (activating or focusing a component from elsewhere, modal
-> input occlusion, the edit stamp, notifications) stay, but each one crosses as a named narrow type
-> or interface, never as the whole enclosing state. Behaviour and saved formats do not change.
+> Please read `AGENTS.md`, `docs/architecture.md` and the code-style docs first. They hold the
+> house conventions (naming, contexts, the frontend boundary) and the build, gate and ratchet
+> mechanics. Read them as the reasoning behind how this codebase is shaped, not as a checklist.
 >
-> **Step 1, inventory (read-only, then STOP for review).** Survey `src/core/`, `src/formats/`,
-> `src/sys/` and `src/ui/` for:
-> - **Wide types.** Functions that take a document, chart, history or view but read one value or
->   one object. Raw `int`, `std::size_t`, `std::string` or bool pairs where a domain type exists or
->   should exist. Display text that is parsed again further in.
-> - **Wide state.** Functions that take a bundle or root type and use a small part of it:
->   - `*Context` and `*_context_t` bundles;
->   - `compose_view_t`, `worm_ui_nuklear_compose_state_t` and `application_command_state_t`;
->   - the `implementation_t` members;
->   - deep `context.environment.x.y` chains.
+> **What I'd like from you first** is a survey across `src/`: where do functions or headers take a
+> wider domain than they use? The forms we know about are:
+> - **Types:** a container or display text where an ID, a span or a parsed type would do.
+> - **State:** a root view or bundle where a slice would do.
+> - **Placement:** domain logic sitting in a UI or sys layer above its concept.
+> - **Compile scope:** headers that pull in a root type for one slice, and includes that point
+>   upward.
 >
->   Record which fields each one reads and which it writes.
-> - **Misplaced logic.** Pure computations over domain concepts that live in a Nuklear panel, a
->   sys handler or `application.cpp` instead of beside their concept in core.
-> - **Wide compile domains.** Headers of specialized components that include a root view, state
->   or model header for one slice (`tests/scripts/check_header_fanout.py --top 40`). Count each
->   root header's fan-in from the `*.o.d` files under `build/`, and rank it by fan-in times how
->   often the header changes (`git log --since=3.months --format= --name-only | sort | uniq -c`).
-> - **Upward includes.** Compose or chrome code including `ui/nuklear/app/`, core including sys,
->   and so on.
+> You will likely find forms we haven't named. Use your judgment about what is worth changing. The
+> point is clearer ownership and smaller rebuilds, not uniformity. Some things legitimately cross
+> components: activating or focusing a component from elsewhere, modal input occlusion, the edit
+> stamp, notifications. Those should stay as named narrow seams rather than be narrowed away.
+> Fan-in numbers help with ranking: count the `*.o.d` files under `build/` that list a header, and
+> look at how often it changes in git.
 >
-> Deliver a ranked table with these columns:
-> - the site and its form (type, state, placement or compile);
-> - what it takes now and what it actually uses;
-> - the proposed narrow type or slice, and the layer and header it would live in;
-> - the expected gain (fan-in drop, a test it lets you write without a fixture, or copies removed);
-> - size (S/M/L).
+> Please bring back a ranked inventory and a proposed split into lanes that don't share files.
+> Then check in with the coordinator before changing code, because the owner will want to weigh
+> in on the larger items.
 >
-> Then propose lanes whose file ownership doesn't overlap, and stop there until the coordinator
-> approves.
+> **When lanes start**, the usual constraints apply:
+> - Behaviour and saved formats stay as they are.
+> - The complexity, header-fan-out and test-file-size ratchets stay green. Lower baselines when
+>   numbers drop; never raise them.
+> - `scripts/gate.sh` decides when a lane is done.
 >
-> **Step 2, per lane.**
-> - **Types.** Change signatures to take the ID, element span or domain type, and have callers
->   resolve or parse once at the edge (`T::from`). Add the domain type where it is missing,
->   following the naming table.
-> - **State.**
->   - Create slice types as grouped members of the owning view or state, reset with `= {}`, each
->     in its own header. Take the audit's "`compose_view_t` grouped sub-structs" item here.
->   - Leaves take a `const` read slice plus a write slice or action output.
->   - Dispatchers build the slices once and pass them down. Don't unpack them into loose scalars.
->   - Keep `ComposePanelContext`-style bundles only where code really routes work, and move them
->     into a panel-internal header.
-> - **Placement.**
->   - Move pure domain logic down beside its concept, with a unit test that needs no app or UI
->     fixture.
->   - Move queries that leaves need down a layer, so every include points down.
+> Moving logic down to its concept is a good moment to give it a small unit test that needs no app
+> fixture. Report the before and after fan-in of whatever you narrowed. If something resists
+> narrowing for a good reason, say so; that is a useful finding too.
 >
-> **Rules:**
-> - Pure refactor: no behaviour change. Add tests where logic moves down or a seam changes.
-> - Keep the complexity, header-fan-out and test-file-size ratchets green. Lower the fan-out
->   baseline with `--update` after each drop; never raise a number.
-> - Finish with `scripts/gate.sh`, using the job count from `AGENTS.md`.
-> - Report the fan-in of the root headers you narrowed before and after, and list the logic you
->   moved down along with its new tests.
+> Thanks, and enjoy it. There's a lot of clarity to gain here.
 
 ## Worked target: the sounds panel
 

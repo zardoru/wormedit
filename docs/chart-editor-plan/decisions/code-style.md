@@ -96,6 +96,12 @@ identical types into one is right, but it is no reason to widen what anything re
   fills in. It should not be able to tell that it is rendered inside Compose. When it needs
   something shared, such as the edit stamp, pointer capture or the dock layout, it gets that as its
   own small type, never through the enclosing Compose view or state.
+- **Except for real cross-cutting concerns.** Apply the rule where it fits. Some concerns
+  legitimately cross components: another part of the app activating or focusing a component, a
+  modal taking over input, the shared edit stamp, notifications. Those may reach in, but each one
+  crosses as a named, narrow type or interface (for example `activate_sounds_panel(slot)` or an
+  `input_available` flag). A cross-cutting concern is never a reason to pass the whole enclosing
+  state.
 
 **Placement: the lowest layer whose vocabulary the logic needs.**
 - Pure logic about a domain concept lives with that concept, not where it was first needed. A

@@ -40,7 +40,9 @@ three forms across the program:
 > - the lowest layer whose vocabulary it needs.
 >
 > Bundles stay where work is routed: the frame driver, panel dispatchers and command runners.
-> Behaviour and saved formats do not change.
+> Legitimate cross-cutting concerns (activating or focusing a component from elsewhere, modal
+> input occlusion, the edit stamp, notifications) stay, but each one crosses as a named narrow type
+> or interface, never as the whole enclosing state. Behaviour and saved formats do not change.
 >
 > **Step 1, inventory (read-only, then STOP for review).** Survey `src/core/`, `src/formats/`,
 > `src/sys/` and `src/ui/` for:
@@ -119,6 +121,10 @@ Target:
 - **Rules moved down.** Slot-numbering and filter rules that don't need Nuklear move beside
   `bms_slot_t` or into the sounds view's own queries.
 - **Header.** `compose_sounds_panel.h` includes only those types.
+
+Legitimate cross-cutting concerns stay, as named narrow seams: something elsewhere activating or
+focusing the panel (for example revealing a slot after a free-slot search), a modal occluding
+input, the edit stamp. List each one in the inventory. Don't narrow them away.
 
 Done for this panel when editing an unrelated `compose_view_t` member no longer recompiles it.
 

@@ -1,6 +1,7 @@
 #include <wormedit/core/compiler.h>
 #include <wormedit/core/numeric_text.h>
 #include "../core/text_util.h"
+#include "format_failure.h"
 #include "id_source.h"
 #include <wormedit/core/bgm_packing.h>
 #include <wormedit/core/lane_profiles.h>
@@ -167,16 +168,12 @@ auto unsigned_integer(const json_value_t& value) -> std::optional<std::uint64_t>
     return result;
 }
 
-struct diagnostic_failure_t {
-    bmson_parse_diagnostic_code_t code;
-    std::string message;
-    std::string path;
-    std::optional<std::size_t> offset;
-};
+using parse_failure_t = format_detail::format_failure_t<bmson_parse_diagnostic_t>;
 
 [[noreturn]] auto fail(bmson_parse_diagnostic_code_t code, std::string message,
                        std::string path, std::optional<std::size_t> offset = {}) -> void {
-    throw diagnostic_failure_t{code, std::move(message), std::move(path), offset};
+    format_detail::throw_format_failure(bmson_parse_diagnostic_t{
+        .code = code, .message = std::move(message), .location = {std::move(path), offset}});
 }
 
 WORMEDIT_NO_DANGLING auto required_member(const json_value_t& value, std::string_view key, std::string path)
@@ -1290,8 +1287,8 @@ auto parse_bmson_bytes(std::span<const std::byte> bytes, bmson_parse_options_t o
         }
         result.value = std::move(song);
         return result;
-    } catch (const diagnostic_failure_t& failure) {
-        add_parse_error(result, failure.code, failure.message, failure.path, failure.offset);
+    } catch (const parse_failure_t& failure) {
+        result.diagnostics.push_back(failure.diagnostic);
         return result;
     }
 }

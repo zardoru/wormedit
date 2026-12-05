@@ -4,6 +4,7 @@
 #include "../core/timing_arithmetic.h"
 #include "../core/checked_math.h"
 #include "../core/text_util.h"
+#include "format_failure.h"
 #include "id_source.h"
 #include <wormedit/core/relative_path.h>
 #include <wormedit/formats/stepmania.h>
@@ -44,18 +45,14 @@ struct chart_source_t {
     std::vector<field_t> fields;
 };
 
-struct failure_t {
-    stepmania_parse_diagnostic_code_t code;
-    std::string message;
-    std::size_t order{};
-    std::optional<std::size_t> offset;
-};
+using failure_t = format_detail::format_failure_t<stepmania_parse_diagnostic_t>;
 
 using format_detail::id_source_t;
 
 [[noreturn]] auto fail(stepmania_parse_diagnostic_code_t code, std::string message,
                        std::size_t order, std::optional<std::size_t> offset = {}) -> void {
-    throw failure_t{code, std::move(message), order, offset};
+    format_detail::throw_format_failure(stepmania_parse_diagnostic_t{
+        .code = code, .message = std::move(message), .location = {order, offset}});
 }
 
 auto trim(std::string_view text) -> std::string_view {
@@ -1349,9 +1346,7 @@ auto parse_stepmania_bytes(std::span<const std::byte> bytes, stepmania_parse_opt
         auto song = parse_stepmania_document(bytes, *source, options, result.diagnostics);
         if (result.ok()) result.value = std::move(song);
     } catch (const failure_t& failure) {
-        result.diagnostics.push_back({.severity=diagnostic_severity_t::error,
-            .code=failure.code, .message=failure.message,
-            .location={failure.order, failure.offset}});
+        result.diagnostics.push_back(failure.diagnostic);
     } catch (const std::bad_alloc&) {
         result.diagnostics.push_back({.severity=diagnostic_severity_t::error,
             .code=stepmania_parse_diagnostic_code_t::source_limit,

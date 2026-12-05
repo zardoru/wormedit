@@ -46,7 +46,6 @@ constexpr std::uint64_t journal_recovery_format_version = 2;
 constexpr auto is_recovery_schema_readable(std::uint64_t schema) -> bool {
     return schema >= 1 && schema <= current_document_schema_version;
 }
-constexpr std::size_t maximum_diagnostics = 8;
 constexpr std::size_t maximum_diagnostic_message_bytes = 240;
 constexpr std::size_t maximum_recovery_path_bytes = 4096;
 constexpr std::size_t recovery_envelope_overhead_limit = 2 * maximum_recovery_path_bytes + 8192;
@@ -76,17 +75,14 @@ auto bounded_message(std::string message) -> std::string {
     return message;
 }
 
-void add_diagnostic(std::vector<native_project_storage_diagnostic_t>& diagnostics,
-                    native_project_storage_diagnostic_code_t code, std::string message,
-                    const std::filesystem::path& path = {},
-                    diagnostic_severity_t severity = diagnostic_severity_t::error) {
-    if (diagnostics.size() == maximum_diagnostics) {
-        return;
-    }
-    diagnostics.push_back({.severity = severity,
-                           .code = code,
-                           .message = bounded_message(std::move(message)),
-                           .path = path});
+auto make_storage_diagnostic(native_project_storage_diagnostic_code_t code, std::string message,
+                             const std::filesystem::path& path = {},
+                             diagnostic_severity_t severity = diagnostic_severity_t::error)
+    -> native_project_storage_diagnostic_t {
+    return {.severity = severity,
+            .code = code,
+            .message = bounded_message(std::move(message)),
+            .path = path};
 }
 
 auto is_stage_allowed(const native_project_storage_options_t& options,
@@ -130,7 +126,7 @@ auto stage_failure(native_project_storage_stage_t stage) -> std::string {
     return "injected native-project storage failure";
 }
 
-auto as_error(const native_project_diagnostic_t& diagnostic)
+auto as_error(const native_project_diagnostic_t& diagnostic, const std::filesystem::path& path = {})
     -> native_project_storage_diagnostic_t {
     auto code = native_project_storage_diagnostic_code_t::validation_failure;
     if (diagnostic.code == native_project_diagnostic_code_t::resource_limit) {
@@ -141,16 +137,16 @@ auto as_error(const native_project_diagnostic_t& diagnostic)
     return {.severity = diagnostic.severity,
             .code = code,
             .message = bounded_message(diagnostic.message),
-            .path = {}};
+            .path = path};
 }
 
 void copy_codec_diagnostics(std::vector<native_project_storage_diagnostic_t>& destination,
-                            const std::vector<native_project_diagnostic_t>& source) {
+                            const std::vector<native_project_diagnostic_t>& source,
+                            const std::filesystem::path& path = {},
+                            std::size_t maximum_count = maximum_reported_diagnostics) {
     for (const auto& diagnostic : source) {
-        if (destination.size() == maximum_diagnostics) {
+        if (!push_diagnostic(destination, as_error(diagnostic, path), maximum_count))
             return;
-        }
-        destination.push_back(as_error(diagnostic));
     }
 }
 
@@ -301,16 +297,19 @@ auto recovery_envelope(const song_document_t& song, std::string_view payload,
                        std::vector<native_project_storage_diagnostic_t>& diagnostics)
     -> std::optional<std::string> {
     if (!is_stage_allowed(options, native_project_storage_stage_t::checksum, {})) {
-        add_diagnostic(diagnostics, native_project_storage_diagnostic_code_t::checksum_failure,
-                       stage_failure(native_project_storage_stage_t::checksum));
+        push_diagnostic(diagnostics, make_storage_diagnostic(
+                                         native_project_storage_diagnostic_code_t::checksum_failure,
+                                         stage_failure(native_project_storage_stage_t::checksum)));
         return std::nullopt;
     }
     const auto original_path = path_to_utf8(metadata.original_source_path);
     const auto intended_path = path_to_utf8(metadata.intended_project_path);
     if (original_path.size() > maximum_recovery_path_bytes ||
         intended_path.size() > maximum_recovery_path_bytes) {
-        add_diagnostic(diagnostics, native_project_storage_diagnostic_code_t::resource_limit,
-                       "recovery path metadata exceeds its configured byte limit");
+        push_diagnostic(
+            diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::resource_limit,
+                                    "recovery path metadata exceeds its configured byte limit"));
         return std::nullopt;
     }
     try {
@@ -338,14 +337,19 @@ auto recovery_envelope(const song_document_t& song, std::string_view payload,
         const auto maximum_bytes =
             maximum_recovery_envelope_bytes(options.codec_limits.maximum_source_bytes);
         if (bytes.size() > maximum_bytes) {
-            add_diagnostic(diagnostics, native_project_storage_diagnostic_code_t::resource_limit,
-                           "recovery envelope exceeds its configured byte limit");
+            push_diagnostic(
+                diagnostics,
+                make_storage_diagnostic(native_project_storage_diagnostic_code_t::resource_limit,
+                                        "recovery envelope exceeds its configured byte limit"));
             return std::nullopt;
         }
         return bytes;
     } catch (const std::exception& exception) {
-        add_diagnostic(diagnostics, native_project_storage_diagnostic_code_t::serialization_failure,
-                       std::string("recovery envelope serialization failed: ") + exception.what());
+        push_diagnostic(
+            diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::serialization_failure,
+                                    std::string("recovery envelope serialization failed: ") +
+                                        exception.what()));
         return std::nullopt;
     }
 }
@@ -356,25 +360,23 @@ auto validate_native_payload(std::string_view bytes, expected_document_t expecte
                              const std::filesystem::path& path = {}) -> bool {
     const auto parsed = parse_native_project(bytes, limits);
     if (!parsed.value.has_value() || !parsed.ok()) {
-        for (const auto& diagnostic : parsed.diagnostics) {
-            if (diagnostics.size() == maximum_diagnostics) {
-                break;
-            }
-            auto converted = as_error(diagnostic);
-            converted.path = path;
-            diagnostics.push_back(std::move(converted));
-        }
+        copy_codec_diagnostics(diagnostics, parsed.diagnostics, path);
         if (parsed.diagnostics.empty()) {
-            add_diagnostic(diagnostics,
-                           native_project_storage_diagnostic_code_t::validation_failure,
-                           "native-project payload did not produce a validated document", path);
+            push_diagnostic(diagnostics,
+                            make_storage_diagnostic(
+                                native_project_storage_diagnostic_code_t::validation_failure,
+                                "native-project payload did not produce a validated document",
+                                path));
         }
         return false;
     }
     if (!is_document_current(*parsed.value, expected)) {
-        add_diagnostic(
-            diagnostics, native_project_storage_diagnostic_code_t::identity_mismatch,
-            "validated native project ID or revision differs from the requested snapshot", path);
+        push_diagnostic(
+            diagnostics,
+            make_storage_diagnostic(
+                native_project_storage_diagnostic_code_t::identity_mismatch,
+                "validated native project ID or revision differs from the requested snapshot",
+                path));
         return false;
     }
     return true;
@@ -551,27 +553,32 @@ auto parse_recovery_impl(std::string_view bytes, native_project_limits_t limits,
     if (command_journal_read_t::has_header(bytes)) return parse_journal_recovery(bytes, limits, diagnostics, path);
     const auto maximum_bytes = maximum_recovery_envelope_bytes(limits.maximum_source_bytes);
     if (bytes.size() > maximum_bytes) {
-        add_diagnostic(diagnostics, native_project_storage_diagnostic_code_t::resource_limit,
-                       "recovery envelope exceeds its configured byte limit", path);
+        push_diagnostic(
+            diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::resource_limit,
+                                    "recovery envelope exceeds its configured byte limit", path));
         return std::nullopt;
     }
     recovery_envelope_sax_t sax{limits.maximum_source_bytes};
     if (!json::sax_parse(bytes.begin(), bytes.end(), &sax)) {
-        add_diagnostic(
-            diagnostics,
-            sax.is_limit_exceeded() ? native_project_storage_diagnostic_code_t::resource_limit
-                                 : native_project_storage_diagnostic_code_t::validation_failure,
-            sax.is_limit_exceeded() ? "recovery envelope exceeds its node, depth, or string limit"
-                                 : "recovery envelope JSON is malformed",
-            path);
+        push_diagnostic(diagnostics,
+                        make_storage_diagnostic(
+                            sax.is_limit_exceeded()
+                                ? native_project_storage_diagnostic_code_t::resource_limit
+                                : native_project_storage_diagnostic_code_t::validation_failure,
+                            sax.is_limit_exceeded()
+                                ? "recovery envelope exceeds its node, depth, or string limit"
+                                : "recovery envelope JSON is malformed",
+                            path));
         return std::nullopt;
     }
     try {
         const auto root = json::parse(bytes);
         if (!is_supported_recovery_envelope(root)) {
-            add_diagnostic(diagnostics,
-                           native_project_storage_diagnostic_code_t::validation_failure,
-                           "recovery envelope schema is unsupported or malformed", path);
+            push_diagnostic(diagnostics,
+                            make_storage_diagnostic(
+                                native_project_storage_diagnostic_code_t::validation_failure,
+                                "recovery envelope schema is unsupported or malformed", path));
             return std::nullopt;
         }
         const auto project_id = strict_unsigned(root.at("project_id"));
@@ -584,40 +591,43 @@ auto parse_recovery_impl(std::string_view bytes, native_project_limits_t limits,
         if (project_id == 0 || payload_length != payload.size() ||
             source_path.size() > maximum_recovery_path_bytes ||
             intended_path.size() > maximum_recovery_path_bytes || checksum.size() != 64) {
-            add_diagnostic(diagnostics,
-                           native_project_storage_diagnostic_code_t::validation_failure,
-                           "recovery envelope identity, length, or metadata is invalid", path);
+            push_diagnostic(diagnostics,
+                            make_storage_diagnostic(
+                                native_project_storage_diagnostic_code_t::validation_failure,
+                                "recovery envelope identity, length, or metadata is invalid",
+                                path));
             return std::nullopt;
         }
         if (sha256(payload) != checksum) {
-            add_diagnostic(diagnostics, native_project_storage_diagnostic_code_t::checksum_mismatch,
-                           "recovery payload checksum does not match", path);
+            push_diagnostic(
+                diagnostics,
+                make_storage_diagnostic(native_project_storage_diagnostic_code_t::checksum_mismatch,
+                                        "recovery payload checksum does not match", path));
             return std::nullopt;
         }
         auto parsed_song = parse_native_project(payload, limits);
         if (!parsed_song.value.has_value() || !parsed_song.ok()) {
-            for (const auto& diagnostic : parsed_song.diagnostics) {
-                if (diagnostics.size() == maximum_diagnostics) {
-                    break;
-                }
-                auto converted = as_error(diagnostic);
-                converted.path = path;
-                diagnostics.push_back(std::move(converted));
-            }
+            copy_codec_diagnostics(diagnostics, parsed_song.diagnostics, path);
             return std::nullopt;
         }
         const expected_document_t expected{.id = song_id_t{project_id}, .revision = revision};
         if (!is_document_current(*parsed_song.value, expected)) {
-            add_diagnostic(
-                diagnostics, native_project_storage_diagnostic_code_t::identity_mismatch,
-                "recovery envelope ID or revision differs from its native-project payload", path);
+            push_diagnostic(
+                diagnostics,
+                make_storage_diagnostic(
+                    native_project_storage_diagnostic_code_t::identity_mismatch,
+                    "recovery envelope ID or revision differs from its native-project payload",
+                    path));
             return std::nullopt;
         }
         return parsed_recovery_t{
             .snapshot = {.song = std::move(*parsed_song.value), .metadata = read_recovery_metadata(root, revision)}};
     } catch (const std::exception& exception) {
-        add_diagnostic(diagnostics, native_project_storage_diagnostic_code_t::validation_failure,
-                       std::string("recovery envelope is malformed: ") + exception.what(), path);
+        push_diagnostic(diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::validation_failure,
+                            std::string("recovery envelope is malformed: ") + exception.what(),
+                            path));
         return std::nullopt;
     }
 }
@@ -627,20 +637,6 @@ constexpr std::size_t absolute_maximum_scan_directory_entries = 1024;
 constexpr std::size_t absolute_maximum_scan_file_bytes = 256U * 1024U * 1024U;
 constexpr std::size_t absolute_maximum_scan_total_bytes = 512U * 1024U * 1024U;
 constexpr std::size_t absolute_maximum_scan_diagnostics = 64;
-
-void add_scan_diagnostic(std::vector<native_project_storage_diagnostic_t>& diagnostics,
-                         std::size_t maximum_diagnostics,
-                         native_project_storage_diagnostic_code_t code, std::string message,
-                         const std::filesystem::path& path = {},
-                         diagnostic_severity_t severity = diagnostic_severity_t::warning) {
-    if (diagnostics.size() >= maximum_diagnostics) {
-        return;
-    }
-    diagnostics.push_back({.severity = severity,
-                           .code = code,
-                           .message = bounded_message(std::move(message)),
-                           .path = path});
-}
 
 auto is_recovery_kind(native_project_recovery_candidate_kind_t kind) -> bool {
     return kind != native_project_recovery_candidate_kind_t::primary;
@@ -1051,10 +1047,11 @@ auto reserve_temporary_file(const std::filesystem::path& destination,
         temporary.path = make_temporary_path(destination, sequence);
         if (!is_stage_allowed(options, native_project_storage_stage_t::create_temporary,
                            temporary.path)) {
-            add_diagnostic(diagnostics,
-                           native_project_storage_diagnostic_code_t::temporary_file_failure,
-                           stage_failure(native_project_storage_stage_t::create_temporary),
-                           destination);
+            push_diagnostic(diagnostics,
+                            make_storage_diagnostic(
+                                native_project_storage_diagnostic_code_t::temporary_file_failure,
+                                stage_failure(native_project_storage_stage_t::create_temporary),
+                                destination));
             return false;
         }
         int error{};
@@ -1067,23 +1064,26 @@ auto reserve_temporary_file(const std::filesystem::path& destination,
         const auto collision = error == EEXIST;
 #endif
         if (!collision) {
-            add_diagnostic(diagnostics,
-                           native_project_storage_diagnostic_code_t::temporary_file_failure,
-                           "could not create same-directory temporary file: " +
-                               std::error_code(error,
+            push_diagnostic(diagnostics,
+                            make_storage_diagnostic(
+                                native_project_storage_diagnostic_code_t::temporary_file_failure,
+                                "could not create same-directory temporary file: " +
+                                    std::error_code(error,
 #ifdef _WIN32
-                                               std::system_category()
+                                                    std::system_category()
 #else
-                                               std::generic_category()
+                                                    std::generic_category()
 #endif
-                                                   )
-                                   .message(),
-                           destination);
+                                                        )
+                                        .message(),
+                                destination));
             return false;
         }
     }
-    add_diagnostic(diagnostics, native_project_storage_diagnostic_code_t::temporary_file_failure,
-                   "could not reserve a unique same-directory temporary file", destination);
+    push_diagnostic(diagnostics,
+                    make_storage_diagnostic(
+                        native_project_storage_diagnostic_code_t::temporary_file_failure,
+                        "could not reserve a unique same-directory temporary file", destination));
     return false;
 }
 
@@ -1094,9 +1094,10 @@ auto publish_prevalidated_bytes(const std::filesystem::path& destination, std::s
     -> native_project_storage_outcome_t {
     native_project_storage_outcome_t result{};
     if (destination.empty() || destination.filename().empty()) {
-        add_diagnostic(result.diagnostics,
-                       native_project_storage_diagnostic_code_t::invalid_destination,
-                       "destination must name a file", destination);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::invalid_destination,
+                                    "destination must name a file", destination));
         return result;
     }
 
@@ -1106,88 +1107,108 @@ auto publish_prevalidated_bytes(const std::filesystem::path& destination, std::s
     }
 
     if (!is_stage_allowed(options, native_project_storage_stage_t::write_temporary, temporary.path)) {
-        add_diagnostic(result.diagnostics, native_project_storage_diagnostic_code_t::write_failure,
-                       stage_failure(native_project_storage_stage_t::write_temporary),
-                       temporary.path);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::write_failure,
+                                    stage_failure(native_project_storage_stage_t::write_temporary),
+                                    temporary.path));
         return result;
     }
     int file_error{};
     if (!write_all(temporary.handle, bytes, file_error)) {
-        add_diagnostic(result.diagnostics, native_project_storage_diagnostic_code_t::write_failure,
-                       "could not write complete temporary file: " +
-                           std::error_code(file_error,
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::write_failure,
+                                    "could not write complete temporary file: " +
+                                        std::error_code(file_error,
 #ifdef _WIN32
-                                           std::system_category()
+                                                        std::system_category()
 #else
-                                           std::generic_category()
+                                                        std::generic_category()
 #endif
-                                               )
-                               .message(),
-                       temporary.path);
+                                                            )
+                                            .message(),
+                                    temporary.path));
         return result;
     }
 
     if (!is_stage_allowed(options, native_project_storage_stage_t::flush_temporary, temporary.path)) {
-        add_diagnostic(result.diagnostics, native_project_storage_diagnostic_code_t::flush_failure,
-                       stage_failure(native_project_storage_stage_t::flush_temporary),
-                       temporary.path);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::flush_failure,
+                                    stage_failure(native_project_storage_stage_t::flush_temporary),
+                                    temporary.path));
         return result;
     }
     file_error = 0;
     if (!flush_file(temporary.handle, file_error)) {
-        add_diagnostic(result.diagnostics, native_project_storage_diagnostic_code_t::flush_failure,
-                       "could not flush temporary file: " + std::error_code(file_error,
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::flush_failure,
+                                    "could not flush temporary file: " +
+                                        std::error_code(file_error,
 #ifdef _WIN32
-                                                                            std::system_category()
+                                                        std::system_category()
 #else
-                                                                            std::generic_category()
+                                                        std::generic_category()
 #endif
-                                                                                )
-                                                                .message(),
-                       temporary.path);
+                                                            )
+                                            .message(),
+                                    temporary.path));
         return result;
     }
 
     if (!is_stage_allowed(options, native_project_storage_stage_t::close_temporary, temporary.path)) {
-        add_diagnostic(result.diagnostics, native_project_storage_diagnostic_code_t::write_failure,
-                       stage_failure(native_project_storage_stage_t::close_temporary),
-                       temporary.path);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::write_failure,
+                                    stage_failure(native_project_storage_stage_t::close_temporary),
+                                    temporary.path));
         return result;
     }
     file_error = 0;
     if (!close_file(temporary.handle, file_error)) {
-        add_diagnostic(result.diagnostics, native_project_storage_diagnostic_code_t::write_failure,
-                       "could not close temporary file: " + std::error_code(file_error,
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::write_failure,
+                                    "could not close temporary file: " +
+                                        std::error_code(file_error,
 #ifdef _WIN32
-                                                                            std::system_category()
+                                                        std::system_category()
 #else
-                                                                            std::generic_category()
+                                                        std::generic_category()
 #endif
-                                                                                )
-                                                                .message(),
-                       temporary.path);
+                                                            )
+                                            .message(),
+                                    temporary.path));
         return result;
     }
 
     if (!is_stage_allowed(options, native_project_storage_stage_t::reopen_temporary, temporary.path)) {
-        add_diagnostic(result.diagnostics, native_project_storage_diagnostic_code_t::read_failure,
-                       stage_failure(native_project_storage_stage_t::reopen_temporary),
-                       temporary.path);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::read_failure,
+                                    stage_failure(native_project_storage_stage_t::reopen_temporary),
+                                    temporary.path));
         return result;
     }
     std::string reopened_bytes;
     std::string read_failure;
     if (!read_file_exact(temporary.path, bytes.size(), reopened_bytes, read_failure)) {
-        add_diagnostic(result.diagnostics, native_project_storage_diagnostic_code_t::read_failure,
-                       std::move(read_failure), temporary.path);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::read_failure,
+                                    std::move(read_failure), temporary.path));
         return result;
     }
 
     if (!is_stage_allowed(options, native_project_storage_stage_t::validate_reopened,
                        temporary.path)) {
-        add_diagnostic(
-            result.diagnostics, native_project_storage_diagnostic_code_t::validation_failure,
-            stage_failure(native_project_storage_stage_t::validate_reopened), temporary.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::validation_failure,
+                            stage_failure(native_project_storage_stage_t::validate_reopened),
+                            temporary.path));
         return result;
     }
     if (!validate_reopened(reopened_bytes, result.diagnostics, temporary.path)) {
@@ -1195,16 +1216,19 @@ auto publish_prevalidated_bytes(const std::filesystem::path& destination, std::s
     }
 
     if (!is_stage_allowed(options, native_project_storage_stage_t::replace_destination, destination)) {
-        add_diagnostic(
-            result.diagnostics, native_project_storage_diagnostic_code_t::replacement_failure,
-            stage_failure(native_project_storage_stage_t::replace_destination), destination);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::replacement_failure,
+                            stage_failure(native_project_storage_stage_t::replace_destination),
+                            destination));
         return result;
     }
     std::string replace_failure;
     if (!replace_destination(temporary.path, destination, replace_existing, replace_failure)) {
-        add_diagnostic(result.diagnostics,
-                       native_project_storage_diagnostic_code_t::replacement_failure,
-                       std::move(replace_failure), destination);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::replacement_failure,
+                                    std::move(replace_failure), destination));
         return result;
     }
     temporary.keep = replace_existing;
@@ -1215,10 +1239,12 @@ auto publish_prevalidated_bytes(const std::filesystem::path& destination, std::s
         if (!cleanup_error) {
             temporary.path.clear();
         } else {
-            add_diagnostic(result.diagnostics,
-                           native_project_storage_diagnostic_code_t::write_failure,
-                           "destination was published, but its temporary link could not be removed",
-                           temporary.path, diagnostic_severity_t::warning);
+            push_diagnostic(
+                result.diagnostics,
+                make_storage_diagnostic(
+                    native_project_storage_diagnostic_code_t::write_failure,
+                    "destination was published, but its temporary link could not be removed",
+                    temporary.path, diagnostic_severity_t::warning));
         }
     }
 
@@ -1230,11 +1256,13 @@ auto publish_prevalidated_bytes(const std::filesystem::path& destination, std::s
             directory_failure =
                 stage_failure(native_project_storage_stage_t::sync_destination_directory);
         }
-        add_diagnostic(result.diagnostics, native_project_storage_diagnostic_code_t::write_failure,
-                       std::string(replace_existing ? "destination was replaced, but "
-                                                    : "destination was published, but ") +
-                           directory_failure,
-                       destination, diagnostic_severity_t::warning);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::write_failure,
+                            std::string(replace_existing ? "destination was replaced, but "
+                                                         : "destination was published, but ") +
+                                directory_failure,
+                            destination, diagnostic_severity_t::warning));
     }
     return result;
 }
@@ -1316,9 +1344,12 @@ auto add_recovery_spec(recovery_collection_state_t& state, const std::filesystem
         return true;
     if (state.specs.size() >= state.maximum_candidates) {
         if (!state.candidate_limit_reported) {
-            add_scan_diagnostic(state.diagnostics, state.maximum_diagnostics,
-                                native_project_storage_diagnostic_code_t::resource_limit,
-                                "recovery scan stopped at its candidate limit", path);
+            push_diagnostic(
+                state.diagnostics,
+                make_storage_diagnostic(native_project_storage_diagnostic_code_t::resource_limit,
+                                        "recovery scan stopped at its candidate limit", path,
+                                        diagnostic_severity_t::warning),
+                state.maximum_diagnostics);
             state.candidate_limit_reported = true;
         }
         return false;
@@ -1333,10 +1364,12 @@ auto inspect_caller_recovery_directory(const std::filesystem::path& directory,
     std::error_code error;
     std::filesystem::directory_iterator iterator{directory, error};
     if (error) {
-        add_scan_diagnostic(state.diagnostics, state.maximum_diagnostics,
+        push_diagnostic(state.diagnostics,
+                        make_storage_diagnostic(
                             native_project_storage_diagnostic_code_t::read_failure,
                             "could not inspect caller recovery directory: " + error.message(),
-                            directory);
+                            directory, diagnostic_severity_t::warning),
+                        state.maximum_diagnostics);
         return {};
     }
     std::vector<discovered_recovery_entry_t> discovered;
@@ -1345,11 +1378,13 @@ auto inspect_caller_recovery_directory(const std::filesystem::path& directory,
     for (const std::filesystem::directory_iterator end; iterator != end;
          iterator.increment(error)) {
         if (error) {
-            add_scan_diagnostic(state.diagnostics, state.maximum_diagnostics,
-                                native_project_storage_diagnostic_code_t::read_failure,
-                                "could not continue caller recovery directory scan: " +
-                                    error.message(),
-                                directory);
+            push_diagnostic(
+                state.diagnostics,
+                make_storage_diagnostic(native_project_storage_diagnostic_code_t::read_failure,
+                                        "could not continue caller recovery directory scan: " +
+                                            error.message(),
+                                        directory, diagnostic_severity_t::warning),
+                state.maximum_diagnostics);
             break;
         }
         // Mixed project directories can contain arbitrarily many unrelated assets.
@@ -1361,11 +1396,14 @@ auto inspect_caller_recovery_directory(const std::filesystem::path& directory,
         if (++examined > state.maximum_directory_entries) {
             state.inputs_within_limit = false;
             discovered.clear();
-            add_scan_diagnostic(state.diagnostics, state.maximum_diagnostics,
-                                native_project_storage_diagnostic_code_t::resource_limit,
-                                "caller recovery directory exceeds its matching entry limit; no partial "
-                                "candidate set was retained",
-                                directory);
+            push_diagnostic(
+                state.diagnostics,
+                make_storage_diagnostic(
+                    native_project_storage_diagnostic_code_t::resource_limit,
+                    "caller recovery directory exceeds its matching entry limit; no partial "
+                    "candidate set was retained",
+                    directory, diagnostic_severity_t::warning),
+                state.maximum_diagnostics);
             break;
         }
         std::error_code type_error;
@@ -1398,9 +1436,12 @@ void collect_caller_recovery_entries(const native_project_recovery_scan_request_
     const auto count = std::min(request.caller_supplied_entries.size(), state.maximum_candidates);
     if (request.caller_supplied_entries.size() > count) {
         state.inputs_within_limit = false;
-        add_scan_diagnostic(state.diagnostics, state.maximum_diagnostics,
-                            native_project_storage_diagnostic_code_t::resource_limit,
-                            "recovery scan stopped at its caller-entry limit");
+        push_diagnostic(
+            state.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::resource_limit,
+                                    "recovery scan stopped at its caller-entry limit", {},
+                                    diagnostic_severity_t::warning),
+            state.maximum_diagnostics);
     }
     for (std::size_t index = 0; index < count; ++index) {
         const auto& path = request.caller_supplied_entries[index];
@@ -1419,9 +1460,12 @@ void collect_caller_recovery_directories(const native_project_recovery_scan_requ
         std::min(request.caller_supplied_directories.size(), state.maximum_candidates);
     if (request.caller_supplied_directories.size() > count) {
         state.inputs_within_limit = false;
-        add_scan_diagnostic(state.diagnostics, state.maximum_diagnostics,
-                            native_project_storage_diagnostic_code_t::resource_limit,
-                            "recovery scan stopped at its caller-directory limit");
+        push_diagnostic(
+            state.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::resource_limit,
+                                    "recovery scan stopped at its caller-directory limit", {},
+                                    diagnostic_severity_t::warning),
+            state.maximum_diagnostics);
     }
     for (std::size_t index = 0; index < count; ++index) {
         const auto& directory = request.caller_supplied_directories[index];
@@ -1448,9 +1492,12 @@ void discover_recovery_temporaries(const std::filesystem::path& destination,
     std::error_code error;
     std::filesystem::directory_iterator iterator{directory, error};
     if (error) {
-        add_scan_diagnostic(state.diagnostics, state.maximum_diagnostics,
-                            native_project_storage_diagnostic_code_t::read_failure,
-                            "could not inspect recovery directory: " + error.message(), directory);
+        push_diagnostic(
+            state.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::read_failure,
+                                    "could not inspect recovery directory: " + error.message(),
+                                    directory, diagnostic_severity_t::warning),
+            state.maximum_diagnostics);
         return;
     }
     const auto prefix = temporary_prefix(destination);
@@ -1458,17 +1505,22 @@ void discover_recovery_temporaries(const std::filesystem::path& destination,
     for (const std::filesystem::directory_iterator end; iterator != end;
          iterator.increment(error)) {
         if (error) {
-            add_scan_diagnostic(state.diagnostics, state.maximum_diagnostics,
+            push_diagnostic(state.diagnostics,
+                            make_storage_diagnostic(
                                 native_project_storage_diagnostic_code_t::read_failure,
                                 "could not continue recovery directory scan: " + error.message(),
-                                directory);
+                                directory, diagnostic_severity_t::warning),
+                            state.maximum_diagnostics);
             break;
         }
         if (!path_to_utf8(iterator->path().filename()).starts_with(prefix)) continue;
         if (++examined > state.maximum_directory_entries) {
-            add_scan_diagnostic(state.diagnostics, state.maximum_diagnostics,
-                                native_project_storage_diagnostic_code_t::resource_limit,
-                                "recovery directory scan reached its matching entry limit", directory);
+            push_diagnostic(
+                state.diagnostics,
+                make_storage_diagnostic(native_project_storage_diagnostic_code_t::resource_limit,
+                                        "recovery directory scan reached its matching entry limit",
+                                        directory, diagnostic_severity_t::warning),
+                state.maximum_diagnostics);
             break;
         }
         std::error_code type_error;
@@ -1487,10 +1539,12 @@ void collect_stale_recovery_temporaries(const native_project_recovery_scan_reque
         state);
     const auto backup_path = native_project_adjacent_backup_path(request.primary_path);
     if (state.specs.size() >= state.maximum_candidates) {
-        add_scan_diagnostic(state.diagnostics, state.maximum_diagnostics,
+        push_diagnostic(state.diagnostics,
+                        make_storage_diagnostic(
                             native_project_storage_diagnostic_code_t::resource_limit,
                             "recovery scan skipped temporary discovery at its candidate limit",
-                            backup_path);
+                            backup_path, diagnostic_severity_t::warning),
+                        state.maximum_diagnostics);
     } else {
         discover_recovery_temporaries(
             backup_path, native_project_recovery_candidate_kind_t::stale_recovery_temporary,
@@ -1536,10 +1590,12 @@ auto read_recovery_candidate(const recovery_candidate_spec_t& spec,
     const auto exists = std::filesystem::exists(spec.path, error);
     if (error) {
         candidate.status = native_project_recovery_candidate_status_t::unreadable;
-        add_scan_diagnostic(diagnostics, maximum_diagnostics,
-                            native_project_storage_diagnostic_code_t::read_failure,
-                            "could not inspect recovery candidate: " + error.message(), spec.path,
-                            diagnostic_severity_t::error);
+        push_diagnostic(
+            diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::read_failure,
+                                    "could not inspect recovery candidate: " + error.message(),
+                                    spec.path, diagnostic_severity_t::error),
+            maximum_diagnostics);
         return std::nullopt;
     }
     if (!exists) {
@@ -1549,38 +1605,46 @@ auto read_recovery_candidate(const recovery_candidate_spec_t& spec,
     const auto file_size = std::filesystem::file_size(spec.path, error);
     if (error) {
         candidate.status = native_project_recovery_candidate_status_t::unreadable;
-        add_scan_diagnostic(diagnostics, maximum_diagnostics,
+        push_diagnostic(diagnostics,
+                        make_storage_diagnostic(
                             native_project_storage_diagnostic_code_t::read_failure,
                             "could not determine recovery candidate size: " + error.message(),
-                            spec.path, diagnostic_severity_t::error);
+                            spec.path, diagnostic_severity_t::error),
+                        maximum_diagnostics);
         return std::nullopt;
     }
     if (file_size > maximum_file_bytes || file_size > maximum_total_bytes - total_bytes_read) {
         candidate.status = native_project_recovery_candidate_status_t::resource_limited;
-        add_scan_diagnostic(diagnostics, maximum_diagnostics,
-                            native_project_storage_diagnostic_code_t::resource_limit,
-                            "recovery candidate exceeds the scan byte budget", spec.path,
-                            diagnostic_severity_t::error);
+        push_diagnostic(
+            diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::resource_limit,
+                                    "recovery candidate exceeds the scan byte budget", spec.path,
+                                    diagnostic_severity_t::error),
+            maximum_diagnostics);
         return std::nullopt;
     }
     const auto byte_count = static_cast<std::size_t>(file_size);
     std::ifstream stream(spec.path, std::ios::binary);
     if (!stream) {
         candidate.status = native_project_recovery_candidate_status_t::unreadable;
-        add_scan_diagnostic(diagnostics, maximum_diagnostics,
-                            native_project_storage_diagnostic_code_t::read_failure,
-                            "could not open recovery candidate", spec.path,
-                            diagnostic_severity_t::error);
+        push_diagnostic(
+            diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::read_failure,
+                                    "could not open recovery candidate", spec.path,
+                                    diagnostic_severity_t::error),
+            maximum_diagnostics);
         return std::nullopt;
     }
     std::string bytes(byte_count, '\0');
     if (byte_count != 0) stream.read(bytes.data(), static_cast<std::streamsize>(byte_count));
     if (!stream || static_cast<std::size_t>(stream.gcount()) != byte_count) {
         candidate.status = native_project_recovery_candidate_status_t::unreadable;
-        add_scan_diagnostic(diagnostics, maximum_diagnostics,
-                            native_project_storage_diagnostic_code_t::read_failure,
-                            "could not read the complete recovery candidate", spec.path,
-                            diagnostic_severity_t::error);
+        push_diagnostic(
+            diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::read_failure,
+                                    "could not read the complete recovery candidate", spec.path,
+                                    diagnostic_severity_t::error),
+            maximum_diagnostics);
         return std::nullopt;
     }
     total_bytes_read += byte_count;
@@ -1612,12 +1676,8 @@ void parse_recovery_candidate(native_project_recovery_candidate_t& candidate,
             });
             candidate.status = limited ? native_project_recovery_candidate_status_t::resource_limited
                                        : native_project_recovery_candidate_status_t::invalid;
-            for (const auto& item : parsed.diagnostics) {
-                if (parse_diagnostics.size() >= maximum_diagnostics) break;
-                auto converted = as_error(item);
-                converted.path = spec.path;
-                parse_diagnostics.push_back(std::move(converted));
-            }
+            copy_codec_diagnostics(parse_diagnostics, parsed.diagnostics, spec.path,
+                                   maximum_diagnostics);
         }
     } else {
         const auto parsed = parse_recovery_impl(bytes, limits, parse_diagnostics, spec.path);
@@ -1637,8 +1697,10 @@ void parse_recovery_candidate(native_project_recovery_candidate_t& candidate,
         }
     }
     for (auto& item : parse_diagnostics)
-        add_scan_diagnostic(diagnostics, maximum_diagnostics, item.code,
-                            std::move(item.message), spec.path, item.severity);
+        push_diagnostic(
+            diagnostics,
+            make_storage_diagnostic(item.code, std::move(item.message), spec.path, item.severity),
+            maximum_diagnostics);
 }
 
 void scan_recovery_candidate(const recovery_candidate_spec_t& spec,
@@ -1836,18 +1898,21 @@ auto publish_native_project_create_only(const std::filesystem::path& destination
     -> native_project_storage_outcome_t {
     native_project_storage_outcome_t result{};
     if (destination.empty() || destination.filename().empty()) {
-        add_diagnostic(result.diagnostics,
-                       native_project_storage_diagnostic_code_t::invalid_destination,
-                       "destination must name a file", destination);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::invalid_destination,
+                                    "destination must name a file", destination));
         return result;
     }
     auto serialized = write_native_project(song, limits);
     if (!serialized.value.has_value() || !serialized.ok()) {
         copy_codec_diagnostics(result.diagnostics, serialized.diagnostics);
         if (result.diagnostics.empty()) {
-            add_diagnostic(result.diagnostics,
-                           native_project_storage_diagnostic_code_t::serialization_failure,
-                           "native-project serialization did not produce output", destination);
+            push_diagnostic(result.diagnostics,
+                            make_storage_diagnostic(
+                                native_project_storage_diagnostic_code_t::serialization_failure,
+                                "native-project serialization did not produce output",
+                                destination));
         }
         return result;
     }
@@ -1878,49 +1943,50 @@ auto is_recovery_action_stage_allowed(const native_project_recovery_action_optio
     }
 }
 
-void add_action_error(native_project_recovery_action_outcome_t& result,
-                      native_project_storage_diagnostic_code_t code, std::string message,
-                      const std::filesystem::path& path = {},
-                      diagnostic_severity_t severity = diagnostic_severity_t::error) {
-    add_diagnostic(result.diagnostics, code, std::move(message), path, severity);
-}
-
 auto read_scanned_artifact(const native_project_recovery_candidate_t& candidate,
                            std::size_t maximum_file_bytes,
                            native_project_recovery_action_outcome_t& result)
     -> std::optional<std::string> {
     if (!candidate.scanned_size_bytes.has_value() || candidate.scanned_sha256.size() != 64) {
-        add_action_error(result,
-                         native_project_storage_diagnostic_code_t::recovery_action_unavailable,
-                         "candidate has no complete scanner identity", candidate.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_action_unavailable,
+                            "candidate has no complete scanner identity", candidate.path));
         return std::nullopt;
     }
     if (*candidate.scanned_size_bytes > maximum_file_bytes ||
         *candidate.scanned_size_bytes > absolute_maximum_scan_file_bytes) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::resource_limit,
-                         "recovery candidate exceeds the action byte limit", candidate.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::resource_limit,
+                            "recovery candidate exceeds the action byte limit", candidate.path));
         return std::nullopt;
     }
     std::error_code error;
     const auto status = std::filesystem::symlink_status(candidate.path, error);
     if (error || !std::filesystem::is_regular_file(status)) {
-        add_action_error(
-            result, native_project_storage_diagnostic_code_t::recovery_candidate_changed,
-            "scanned recovery artifact is missing or is no longer a regular file", candidate.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_candidate_changed,
+                            "scanned recovery artifact is missing or is no longer a regular file",
+                            candidate.path));
         return std::nullopt;
     }
     const auto current_size = std::filesystem::file_size(candidate.path, error);
     if (error || current_size != *candidate.scanned_size_bytes) {
-        add_action_error(result,
-                         native_project_storage_diagnostic_code_t::recovery_candidate_changed,
-                         "scanned recovery artifact size changed", candidate.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_candidate_changed,
+                            "scanned recovery artifact size changed", candidate.path));
         return std::nullopt;
     }
     const auto byte_count = static_cast<std::size_t>(current_size);
     std::ifstream stream(candidate.path, std::ios::binary);
     if (!stream) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::read_failure,
-                         "could not reopen scanned recovery artifact", candidate.path);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::read_failure,
+                                    "could not reopen scanned recovery artifact", candidate.path));
         return std::nullopt;
     }
     std::string bytes(byte_count, '\0');
@@ -1928,16 +1994,20 @@ auto read_scanned_artifact(const native_project_recovery_candidate_t& candidate,
         stream.read(bytes.data(), static_cast<std::streamsize>(byte_count));
     }
     if (!stream || static_cast<std::size_t>(stream.gcount()) != byte_count) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::read_failure,
-                         "could not read the complete scanned recovery artifact", candidate.path);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::read_failure,
+                                    "could not read the complete scanned recovery artifact",
+                                    candidate.path));
         return std::nullopt;
     }
     error.clear();
     const auto final_size = std::filesystem::file_size(candidate.path, error);
     if (error || final_size != current_size || sha256(bytes) != candidate.scanned_sha256) {
-        add_action_error(result,
-                         native_project_storage_diagnostic_code_t::recovery_candidate_changed,
-                         "scanned recovery artifact was replaced or modified", candidate.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_candidate_changed,
+                            "scanned recovery artifact was replaced or modified", candidate.path));
         return std::nullopt;
     }
     return bytes;
@@ -1955,8 +2025,10 @@ auto parse_scanned_artifact(const native_project_recovery_candidate_t& candidate
         if (parsed.value.has_value() && parsed.ok()) {
             return parsed.value;
         }
-        add_action_error(result, native_project_storage_diagnostic_code_t::validation_failure,
-                         "scanned native project no longer validates", candidate.path);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::validation_failure,
+                                    "scanned native project no longer validates", candidate.path));
         return std::nullopt;
     }
     std::vector<native_project_storage_diagnostic_t> diagnostics;
@@ -1965,14 +2037,14 @@ auto parse_scanned_artifact(const native_project_recovery_candidate_t& candidate
         return parsed->snapshot.song;
     }
     if (diagnostics.empty()) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::validation_failure,
-                         "scanned recovery envelope no longer validates", candidate.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::validation_failure,
+                            "scanned recovery envelope no longer validates", candidate.path));
     } else {
         for (auto& diagnostic : diagnostics) {
-            if (result.diagnostics.size() == maximum_diagnostics) {
+            if (!push_diagnostic(result.diagnostics, std::move(diagnostic)))
                 break;
-            }
-            result.diagnostics.push_back(std::move(diagnostic));
         }
     }
     return std::nullopt;
@@ -2019,9 +2091,11 @@ auto validated_scanned_document(const native_project_recovery_candidate_t& candi
     const native_project_document_version_t version{.project_id = document->id,
                                                     .revision = document->revision};
     if (!candidate.version || *candidate.version != version) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::recovery_identity_mismatch,
-                         "candidate project identity or revision differs from its scan result",
-                         candidate.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_identity_mismatch,
+                            "candidate project identity or revision differs from its scan result",
+                            candidate.path));
         return std::nullopt;
     }
     return document;
@@ -2045,8 +2119,10 @@ auto verify_primary_baseline(const native_project_recovery_candidate_t& primary,
             !std::filesystem::exists(status)) {
             return true;
         }
-        add_action_error(result, native_project_storage_diagnostic_code_t::recovery_candidate_changed,
-                         "primary appeared after the recovery scan", primary.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_candidate_changed,
+                            "primary appeared after the recovery scan", primary.path));
         return false;
     }
     const auto primary_bytes =
@@ -2064,10 +2140,11 @@ auto verify_primary_baseline(const native_project_recovery_candidate_t& primary,
                                 .project_id = primary_document->id,
                                 .revision = primary_document->revision}) {
         if (result.ok()) {
-            add_action_error(result,
-                             native_project_storage_diagnostic_code_t::recovery_identity_mismatch,
-                             "primary identity or revision differs from its scan result",
-                             primary.path);
+            push_diagnostic(
+                result.diagnostics,
+                make_storage_diagnostic(
+                    native_project_storage_diagnostic_code_t::recovery_identity_mismatch,
+                    "primary identity or revision differs from its scan result", primary.path));
         }
         return false;
     }
@@ -2080,40 +2157,53 @@ void save_recovery_as_new_project(std::span<const native_project_recovery_candid
                                   native_project_recovery_action_outcome_t& result) {
     const auto& destination = options.save_as_destination;
     if (destination.empty() || destination.filename().empty()) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::invalid_destination,
-                         "save-as destination must name a file", destination);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::invalid_destination,
+                                    "save-as destination must name a file", destination));
         return;
     }
     for (const auto& entry : scan) {
         if (entry.kind == native_project_recovery_candidate_kind_t::primary &&
             is_same_path_for_action(destination, entry.path)) {
-            add_action_error(result, native_project_storage_diagnostic_code_t::invalid_destination,
-                             "save-as cannot target the primary project", destination);
+            push_diagnostic(result.diagnostics,
+                            make_storage_diagnostic(
+                                native_project_storage_diagnostic_code_t::invalid_destination,
+                                "save-as cannot target the primary project", destination));
             return;
         }
     }
     if (is_same_path_for_action(destination, candidate.path)) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::invalid_destination,
-                         "save-as cannot target the scanned recovery artifact", destination);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::invalid_destination,
+                            "save-as cannot target the scanned recovery artifact", destination));
         return;
     }
     std::error_code error;
     const auto destination_status = std::filesystem::symlink_status(destination, error);
     if (error && error != std::errc::no_such_file_or_directory) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::invalid_destination,
-                         "could not inspect save-as destination: " + error.message(), destination);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::invalid_destination,
+                                    "could not inspect save-as destination: " + error.message(),
+                                    destination));
         return;
     }
     if (!error && std::filesystem::exists(destination_status)) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::recovery_target_exists,
-                         "save-as destination already exists", destination);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_target_exists,
+                            "save-as destination already exists", destination));
         return;
     }
     if (!is_recovery_action_stage_allowed(options,
                                        native_project_recovery_action_stage_t::before_save_as_publish,
                                        destination)) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::write_failure,
-                         "injected save-as publication failure", destination);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::write_failure,
+                                    "injected save-as publication failure", destination));
         return;
     }
     const auto candidate_bytes =
@@ -2151,9 +2241,10 @@ void quarantine_scanned_recovery(std::span<const native_project_recovery_candida
     if (!is_recovery_action_stage_allowed(options,
                                        native_project_recovery_action_stage_t::before_mutation,
                                        candidate.path)) {
-        add_action_error(result,
-                         native_project_storage_diagnostic_code_t::recovery_quarantine_failure,
-                         "injected recovery quarantine failure", candidate.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_quarantine_failure,
+                            "injected recovery quarantine failure", candidate.path));
         return;
     }
     const auto candidate_bytes =
@@ -2168,17 +2259,19 @@ void quarantine_scanned_recovery(std::span<const native_project_recovery_candida
     const auto destination = create_quarantine_path(candidate.path);
     std::string move_failure;
     if (!move_no_replace(candidate.path, destination, move_failure)) {
-        add_action_error(result,
-                         native_project_storage_diagnostic_code_t::recovery_quarantine_failure,
-                         std::move(move_failure), candidate.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_quarantine_failure,
+                            std::move(move_failure), candidate.path));
         return;
     }
     result.value.quarantined_path = destination;
     if (!is_recovery_action_stage_allowed(
             options, native_project_recovery_action_stage_t::after_quarantine_move, destination)) {
-        add_action_error(result,
-                         native_project_storage_diagnostic_code_t::recovery_quarantine_failure,
-                         "injected post-move quarantine verification failure", destination);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_quarantine_failure,
+                            "injected post-move quarantine verification failure", destination));
     } else {
         auto moved_candidate = candidate;
         moved_candidate.path = destination;
@@ -2193,19 +2286,23 @@ void quarantine_scanned_recovery(std::span<const native_project_recovery_candida
         if (move_no_replace(destination, candidate.path, restore_failure)) {
             result.value.quarantined_path.reset();
         } else {
-            add_action_error(result,
-                             native_project_storage_diagnostic_code_t::recovery_quarantine_failure,
-                             "could not restore the changed artifact after quarantine verification: " +
-                                 restore_failure,
-                             destination);
+            push_diagnostic(
+                result.diagnostics,
+                make_storage_diagnostic(
+                    native_project_storage_diagnostic_code_t::recovery_quarantine_failure,
+                    "could not restore the changed artifact after quarantine verification: " +
+                        restore_failure,
+                    destination));
         }
         return;
     }
     std::string directory_failure;
     if (!sync_directory(destination, directory_failure)) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::write_failure,
-                         "recovery artifact was moved, but " + directory_failure, destination,
-                         diagnostic_severity_t::warning);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::write_failure,
+                                    "recovery artifact was moved, but " + directory_failure,
+                                    destination, diagnostic_severity_t::warning));
     }
 }
 
@@ -2216,9 +2313,12 @@ void recover_scanned_document(std::span<const native_project_recovery_candidate_
                               native_project_recovery_action_outcome_t& result) {
     const auto* primary = scanned_primary(scan);
     if (primary == nullptr && options.expected_session.version) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::recovery_identity_mismatch,
-                         "a nonempty session cannot recover from a scan with no primary baseline",
-                         candidate.path);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(
+                native_project_storage_diagnostic_code_t::recovery_identity_mismatch,
+                "a nonempty session cannot recover from a scan with no primary baseline",
+                candidate.path));
         return;
     }
     if (primary != nullptr && !verify_primary_baseline(*primary, options, result)) {
@@ -2229,18 +2329,23 @@ void recover_scanned_document(std::span<const native_project_recovery_candidate_
             ? primary->version
             : std::optional<native_project_document_version_t>{};
     if (options.expected_session.version != primary_version) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::recovery_identity_mismatch,
-                         "current session no longer matches the scanned primary revision",
-                         primary != nullptr ? primary->path : candidate.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_identity_mismatch,
+                            "current session no longer matches the scanned primary revision",
+                            primary != nullptr ? primary->path : candidate.path));
         return;
     }
     if (options.expected_session.version &&
         (candidate.version->project_id != options.expected_session.version->project_id ||
          (candidate.version->revision < options.expected_session.version->revision &&
           candidate.comparison != native_project_recovery_comparison_t::journaled_changes))) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::recovery_identity_mismatch,
-                         "recovery candidate belongs to another project or is older than the session",
-                         candidate.path);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(
+                native_project_storage_diagnostic_code_t::recovery_identity_mismatch,
+                "recovery candidate belongs to another project or is older than the session",
+                candidate.path));
         return;
     }
     result.value.document = std::move(document);
@@ -2256,25 +2361,30 @@ auto create_native_project_file(const std::filesystem::path& destination,
     -> native_project_storage_outcome_t {
     native_project_storage_outcome_t result{};
     if (!is_stage_allowed(options, native_project_storage_stage_t::serialize, destination)) {
-        add_diagnostic(result.diagnostics,
-                       native_project_storage_diagnostic_code_t::serialization_failure,
-                       stage_failure(native_project_storage_stage_t::serialize), destination);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::serialization_failure,
+                            stage_failure(native_project_storage_stage_t::serialize), destination));
         return result;
     }
     auto serialized = write_native_project(song, options.codec_limits);
     if (!serialized.value.has_value() || !serialized.ok()) {
         copy_codec_diagnostics(result.diagnostics, serialized.diagnostics);
         if (result.diagnostics.empty()) {
-            add_diagnostic(result.diagnostics,
-                           native_project_storage_diagnostic_code_t::serialization_failure,
-                           "native-project serialization did not produce output", destination);
+            push_diagnostic(result.diagnostics,
+                            make_storage_diagnostic(
+                                native_project_storage_diagnostic_code_t::serialization_failure,
+                                "native-project serialization did not produce output",
+                                destination));
         }
         return result;
     }
     if (!is_stage_allowed(options, native_project_storage_stage_t::preflight_validate, destination)) {
-        add_diagnostic(
-            result.diagnostics, native_project_storage_diagnostic_code_t::validation_failure,
-            stage_failure(native_project_storage_stage_t::preflight_validate), destination);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::validation_failure,
+                            stage_failure(native_project_storage_stage_t::preflight_validate),
+                            destination));
         return result;
     }
     if (!validate_native_payload(*serialized.value, {.id = song.id, .revision = song.revision},
@@ -2313,8 +2423,10 @@ auto create_native_bytes_file(const std::filesystem::path& destination, std::str
         destination, bytes, options,
         [expected](std::string_view reopened, std::vector<native_project_storage_diagnostic_t>& diagnostics, const std::filesystem::path& path) {
             if (reopened == expected) return true;
-            add_diagnostic(diagnostics, native_project_storage_diagnostic_code_t::validation_failure,
-                           "reopened bytes do not match the bytes that were written", path);
+            push_diagnostic(diagnostics,
+                            make_storage_diagnostic(
+                                native_project_storage_diagnostic_code_t::validation_failure,
+                                "reopened bytes do not match the bytes that were written", path));
             return false;
         });
 }
@@ -2328,31 +2440,39 @@ auto create_native_project_recovery_file(const std::filesystem::path& destinatio
     if (metadata.last_explicit_save_revision.has_value() &&
         *metadata.last_explicit_save_revision > song.revision &&
         (!metadata.journal_position || !metadata.journal_position->sequence)) {
-        add_diagnostic(
-            result.diagnostics, native_project_storage_diagnostic_code_t::validation_failure,
-            "last explicit-save revision cannot be newer than the recovery snapshot", destination);
+        push_diagnostic(
+            result.diagnostics,
+            make_storage_diagnostic(
+                native_project_storage_diagnostic_code_t::validation_failure,
+                "last explicit-save revision cannot be newer than the recovery snapshot",
+                destination));
         return result;
     }
     if (!is_stage_allowed(options, native_project_storage_stage_t::serialize, destination)) {
-        add_diagnostic(result.diagnostics,
-                       native_project_storage_diagnostic_code_t::serialization_failure,
-                       stage_failure(native_project_storage_stage_t::serialize), destination);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::serialization_failure,
+                            stage_failure(native_project_storage_stage_t::serialize), destination));
         return result;
     }
     auto serialized = write_native_project(song, options.codec_limits);
     if (!serialized.value.has_value() || !serialized.ok()) {
         copy_codec_diagnostics(result.diagnostics, serialized.diagnostics);
         if (result.diagnostics.empty()) {
-            add_diagnostic(result.diagnostics,
-                           native_project_storage_diagnostic_code_t::serialization_failure,
-                           "native-project serialization did not produce output", destination);
+            push_diagnostic(result.diagnostics,
+                            make_storage_diagnostic(
+                                native_project_storage_diagnostic_code_t::serialization_failure,
+                                "native-project serialization did not produce output",
+                                destination));
         }
         return result;
     }
     if (!is_stage_allowed(options, native_project_storage_stage_t::preflight_validate, destination)) {
-        add_diagnostic(
-            result.diagnostics, native_project_storage_diagnostic_code_t::validation_failure,
-            stage_failure(native_project_storage_stage_t::preflight_validate), destination);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::validation_failure,
+                            stage_failure(native_project_storage_stage_t::preflight_validate),
+                            destination));
         return result;
     }
     const expected_document_t expected{.id = song.id, .revision = song.revision};
@@ -2386,41 +2506,49 @@ auto perform_native_project_recovery_action(std::span<const native_project_recov
     -> native_project_recovery_action_outcome_t {
     native_project_recovery_action_outcome_t result{};
     if (candidate_index >= scan.size()) {
-        add_action_error(result,
-                         native_project_storage_diagnostic_code_t::recovery_action_unavailable,
-                         "recovery candidate index is outside the completed scan");
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_action_unavailable,
+                            "recovery candidate index is outside the completed scan"));
         return result;
     }
     const auto& candidate = scan[candidate_index];
     if (std::ranges::find(candidate.available_actions, action) ==
         candidate.available_actions.end()) {
-        add_action_error(
-            result, native_project_storage_diagnostic_code_t::recovery_action_unavailable,
-            "requested recovery action is not available for this candidate", candidate.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_action_unavailable,
+                            "requested recovery action is not available for this candidate",
+                            candidate.path));
         return result;
     }
     if (candidate.status == native_project_recovery_candidate_status_t::missing ||
         candidate.status == native_project_recovery_candidate_status_t::unreadable ||
         candidate.status == native_project_recovery_candidate_status_t::resource_limited) {
-        add_action_error(
-            result, native_project_storage_diagnostic_code_t::recovery_action_unavailable,
-            "candidate was not completely scanned and cannot be acted on", candidate.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_action_unavailable,
+                            "candidate was not completely scanned and cannot be acted on",
+                            candidate.path));
         return result;
     }
     if (action == native_project_recovery_action_t::recover_into_session &&
         !options.expected_session.is_set) {
-        add_action_error(result,
-                         native_project_storage_diagnostic_code_t::recovery_identity_mismatch,
-                         "recovering into a session requires its expected identity and revision",
-                         candidate.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::recovery_identity_mismatch,
+                            "recovering into a session requires its expected identity and revision",
+                            candidate.path));
         return result;
     }
 
     const auto allowed = is_recovery_action_stage_allowed(
         options, native_project_recovery_action_stage_t::before_revalidate, candidate.path);
     if (!allowed) {
-        add_action_error(result, native_project_storage_diagnostic_code_t::read_failure,
-                         "injected recovery-candidate revalidation failure", candidate.path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::read_failure,
+                            "injected recovery-candidate revalidation failure", candidate.path));
         return result;
     }
     auto candidate_bytes =
@@ -2459,8 +2587,10 @@ auto perform_native_project_recovery_action(std::span<const native_project_recov
         return result;
     }
 
-    add_action_error(result, native_project_storage_diagnostic_code_t::recovery_action_unavailable,
-                     "unsupported recovery action", candidate.path);
+    push_diagnostic(result.diagnostics,
+                    make_storage_diagnostic(
+                        native_project_storage_diagnostic_code_t::recovery_action_unavailable,
+                        "unsupported recovery action", candidate.path));
     return result;
 }
 
@@ -2503,9 +2633,10 @@ auto native_project_autosave_coordinator_t::create_autosave(
         .session_sequence = session_sequence_}, .diagnostics = {}};
     if (!interval_valid_) {
         result.value.status = native_project_autosave_status_t::failed;
-        add_diagnostic(result.diagnostics,
-                       native_project_storage_diagnostic_code_t::invalid_interval,
-                       "autosave interval must be positive", caller_supplied_backup_path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::invalid_interval,
+                            "autosave interval must be positive", caller_supplied_backup_path));
         return result;
     }
     const auto version = to_version(song);
@@ -2514,8 +2645,10 @@ auto native_project_autosave_coordinator_t::create_autosave(
     }
     if (session_sequence_ == std::numeric_limits<std::uint64_t>::max()) {
         result.value.status = native_project_autosave_status_t::failed;
-        add_diagnostic(result.diagnostics, native_project_storage_diagnostic_code_t::resource_limit,
-                       "autosave session sequence is exhausted", caller_supplied_backup_path);
+        push_diagnostic(result.diagnostics,
+                        make_storage_diagnostic(
+                            native_project_storage_diagnostic_code_t::resource_limit,
+                            "autosave session sequence is exhausted", caller_supplied_backup_path));
         return result;
     }
     const auto sequence = std::max(session_sequence_ + 1, journal_position ? journal_position->sequence : 0);

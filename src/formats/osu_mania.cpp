@@ -3,6 +3,7 @@
 #include <wormedit/core/metadata_inheritance.h>
 #include "../core/osu_line_fields.h"
 #include "../core/text_util.h"
+#include "format_failure.h"
 #include <wormedit/core/relative_path.h>
 #include <wormedit/formats/osu_mania.h>
 
@@ -128,8 +129,6 @@ struct editable_measure_plan_t {
     std::vector<measure_chunk_t> measures;
     std::vector<measure_geometry_t> geometries;
 };
-
-struct parse_abort_t {};
 
 struct source_scan_result_t {
     std::vector<source_line_t> lines;
@@ -1672,9 +1671,8 @@ auto parse_osu_mania_bytes(std::span<const std::byte> bytes, osu_mania_parse_opt
     const auto fail = [&](osu_mania_parse_diagnostic_code_t code, std::string message,
                           std::size_t order = 0,
                           std::optional<std::size_t> offset = std::nullopt) -> void {
-        result.diagnostics.push_back(
-            {diagnostic_severity_t::error, code, std::move(message), {order, offset}});
-        throw parse_abort_t{};
+        format_detail::throw_format_failure(osu_mania_parse_diagnostic_t{
+            .code = code, .message = std::move(message), .location = {order, offset}});
     };
     try {
         std::string source;
@@ -1826,8 +1824,9 @@ auto parse_osu_mania_bytes(std::span<const std::byte> bytes, osu_mania_parse_opt
                 "osu! timing was quantized to the 960-division editor grid; editable BPMs "
                 "retain bounded source-time alignment and original timestamps are preserved",
                 {0, std::nullopt}});
-    } catch (const parse_abort_t&) {
+    } catch (const format_detail::format_failure_t<osu_mania_parse_diagnostic_t>& failure) {
         result.value.reset();
+        result.diagnostics.push_back(failure.diagnostic);
     } catch (const std::exception& error) {
         result.value.reset();
         result.diagnostics.push_back({diagnostic_severity_t::error,
@@ -1844,8 +1843,6 @@ auto parse_osu_mania_bytes(std::span<const std::byte> bytes, osu_mania_parse_opt
 }
 
 namespace {
-
-struct osu_write_abort_t {};
 
 struct positioned_bpm_write_t {
     std::uint64_t row{};
@@ -3479,11 +3476,8 @@ auto write_osu_mania(const song_document_t& song, osu_mania_write_options_t opti
     osu_mania_write_outcome_t result{};
     const auto fail = [&](osu_mania_write_diagnostic_code_t code, std::string message,
                           std::string field = {}) -> void {
-        result.diagnostics.push_back({.severity = diagnostic_severity_t::error,
-                                      .code = code,
-                                      .message = std::move(message),
-                                      .location = std::move(field)});
-        throw osu_write_abort_t{};
+        format_detail::throw_format_failure(osu_mania_write_diagnostic_t{
+            .code = code, .message = std::move(message), .location = std::move(field)});
     };
     const auto warn = [&](osu_mania_write_diagnostic_code_t code, std::string message,
                           std::string field = {}) {
@@ -3598,7 +3592,7 @@ auto write_osu_mania(const song_document_t& song, osu_mania_write_options_t opti
         project_osu_specialstyle_field(*chart, extra_fields);
         project_osu_preview_field(song, *chart, extra_fields, result.diagnostics);
         if (!result.ok())
-            throw osu_write_abort_t{};
+            return result;
         std::size_t metadata_field_count{};
         std::size_t metadata_bytes{};
         const auto account_metadata = [&](std::string_view line) {
@@ -3617,8 +3611,9 @@ auto write_osu_mania(const song_document_t& song, osu_mania_write_options_t opti
                                           bookmark_times, tags, keys, extra_fields, event_output,
                                           timing_output, hit_output, storyboard_output,
                                           account_event, fail);
-    } catch (const osu_write_abort_t&) {
+    } catch (const format_detail::format_failure_t<osu_mania_write_diagnostic_t>& failure) {
         result.value.reset();
+        result.diagnostics.push_back(failure.diagnostic);
     } catch (const std::exception& error) {
         result.value.reset();
         result.diagnostics.push_back(

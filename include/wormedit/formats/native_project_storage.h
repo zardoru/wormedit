@@ -168,7 +168,7 @@ struct native_project_recovery_scan_options_t {
     std::size_t maximum_candidates{32};
     std::size_t maximum_candidate_file_bytes{224U * 1024U * 1024U};
     std::size_t maximum_total_bytes{256U * 1024U * 1024U};
-    std::size_t maximum_diagnostics{32};
+    std::size_t maximum_diagnostics{maximum_reported_diagnostics};
 };
 
 struct native_project_recovery_scan_payload_t {

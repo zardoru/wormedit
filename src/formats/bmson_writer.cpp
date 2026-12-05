@@ -3,6 +3,7 @@
 #include <wormedit/core/rational.h>
 #include "../core/checked_math.h"
 #include "../core/text_util.h"
+#include "format_failure.h"
 #include <wormedit/core/relative_path.h>
 #include <wormedit/formats/bmson.h>
 
@@ -29,15 +30,12 @@ namespace {
 
 using json_t = nlohmann::ordered_json;
 
-struct write_failure_t {
-    bmson_write_diagnostic_code_t code;
-    std::string message;
-    std::string path;
-};
+using write_failure_t = format_detail::format_failure_t<bmson_write_diagnostic_t>;
 
 [[noreturn]] auto fail(bmson_write_diagnostic_code_t code, std::string message,
                        std::string path) -> void {
-    throw write_failure_t{code, std::move(message), std::move(path)};
+    format_detail::throw_format_failure(bmson_write_diagnostic_t{
+        .code = code, .message = std::move(message), .location = std::move(path)});
 }
 
 using checked_math::checked_multiply;
@@ -1320,8 +1318,7 @@ auto write_bmson(const song_document_t& song, bmson_write_options_t options)
     try {
         result.value = write_impl(song, std::move(options), result.diagnostics);
     } catch (const write_failure_t& failure) {
-        result.diagnostics.push_back({diagnostic_severity_t::error, failure.code,
-                                      failure.message, failure.path});
+        result.diagnostics.push_back(failure.diagnostic);
     } catch (const nlohmann::json::exception& error) {
         result.diagnostics.push_back({diagnostic_severity_t::error,
                                       bmson_write_diagnostic_code_t::invalid_document,

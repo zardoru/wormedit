@@ -23,6 +23,11 @@ using text_codec_result_t = result_t<std::string, text_codec_error_t>;
 [[nodiscard]] auto decode_bms_text(std::string_view input, text_encoding_t encoding)
     -> text_codec_result_t;
 
+// Normalized BMS output is UTF-8 with a leading BOM; this re-encodes it for the selected output
+// encoding, keeping the BOM only for UTF-8 output.
+[[nodiscard]] auto encode_normalized_bms(std::string_view utf8_with_bom, text_encoding_t encoding)
+    -> text_codec_result_t;
+
 [[nodiscard]] inline auto has_unsupported_codec_error(const text_codec_result_t& result) -> bool {
     return !result && result.error().unsupported;
 }

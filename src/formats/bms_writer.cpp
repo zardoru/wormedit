@@ -32,12 +32,6 @@
 #include <tuple>
 #include <utility>
 
-#if defined(WORMEDIT_HAS_ICONV)
-#include <iconv.h>
-#elif defined(_WIN32)
-#include "win32_codepage.h"
-#endif
-
 namespace wormedit {
 namespace bms_writer_detail {
 using text_util::ascii_upper;
@@ -51,93 +45,6 @@ auto warn(std::vector<bms_write_diagnostic_t>& diagnostics, bms_write_diagnostic
           std::string message, std::string path) -> void {
     diagnostics.push_back(
         {diagnostic_severity_t::warning, code, std::move(message), std::move(path)});
-}
-
-auto encode_normalized_bms(std::string_view utf8_with_bom, text_encoding_t encoding)
-    -> text_codec_result_t {
-    constexpr std::string_view utf8_bom = "\xef\xbb\xbf";
-    if (!utf8_with_bom.starts_with(utf8_bom)) {
-        return std::unexpected(text_codec_error_t{.error_offset = 0});
-    }
-    if (encoding == text_encoding_t::utf8) {
-        return std::string(utf8_with_bom);
-    }
-    const auto utf8 = utf8_with_bom.substr(utf8_bom.size());
-    if (encoding == text_encoding_t::ascii) {
-        for (std::size_t index = 0; index < utf8.size(); ++index) {
-            if (static_cast<unsigned char>(utf8[index]) > 0x7fU) {
-                return std::unexpected(text_codec_error_t{.error_offset = index});
-            }
-        }
-        return std::string(utf8);
-    }
-
-    const auto destination_name = text_encoding_iconv_name(encoding);
-    if (!destination_name.has_value()) {
-        return std::unexpected(text_codec_error_t{.unsupported = true});
-    }
-#if defined(WORMEDIT_HAS_ICONV)
-    const auto converter = iconv_open(std::string(*destination_name).c_str(), "UTF-8");
-    if (converter == reinterpret_cast<iconv_t>(-1)) {
-        return std::unexpected(text_codec_error_t{.unsupported = true});
-    }
-    const auto initial_capacity = utf8.size() > (std::numeric_limits<std::size_t>::max() - 32U) / 2U
-                                      ? std::numeric_limits<std::size_t>::max()
-                                      : std::max<std::size_t>(utf8.size() * 2U + 32U, 32U);
-    if (initial_capacity == std::numeric_limits<std::size_t>::max()) {
-        iconv_close(converter);
-        return std::unexpected(text_codec_error_t{.error_offset = utf8.size()});
-    }
-    std::string output(initial_capacity, '\0');
-    auto* source = const_cast<char*>(utf8.data());
-    auto source_remaining = utf8.size();
-    std::size_t written{};
-    while (true) {
-        auto* destination = output.data() + written;
-        auto destination_remaining = output.size() - written;
-        errno = 0;
-        const auto status =
-            iconv(converter, &source, &source_remaining, &destination, &destination_remaining);
-        written = output.size() - destination_remaining;
-        if (status != static_cast<std::size_t>(-1)) {
-            break;
-        }
-        if (errno != E2BIG || output.size() > std::numeric_limits<std::size_t>::max() / 2U) {
-            const auto error_offset = utf8.size() - source_remaining;
-            iconv_close(converter);
-            return std::unexpected(text_codec_error_t{.error_offset = error_offset});
-        }
-        output.resize(output.size() * 2U);
-    }
-    while (true) {
-        auto* destination = output.data() + written;
-        auto destination_remaining = output.size() - written;
-        errno = 0;
-        const auto status =
-            iconv(converter, nullptr, nullptr, &destination, &destination_remaining);
-        written = output.size() - destination_remaining;
-        if (status != static_cast<std::size_t>(-1)) {
-            break;
-        }
-        if (errno != E2BIG || output.size() > std::numeric_limits<std::size_t>::max() / 2U) {
-            iconv_close(converter);
-            return std::unexpected(text_codec_error_t{.error_offset = utf8.size()});
-        }
-        output.resize(output.size() * 2U);
-    }
-    iconv_close(converter);
-    output.resize(written);
-    return output;
-#elif defined(_WIN32)
-    const auto code_page = win32_codepage::code_page_for(encoding);
-    if (!code_page.has_value()) {
-        return std::unexpected(text_codec_error_t{.unsupported = true});
-    }
-    auto converted = win32_codepage::from_utf8(*code_page, utf8);
-    return converted;
-#else
-    return std::unexpected(text_codec_error_t{.unsupported = true});
-#endif
 }
 
 auto base36_id(std::size_t value) -> std::string {

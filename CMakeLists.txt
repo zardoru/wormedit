@@ -259,6 +259,7 @@ add_library(wormedit_core
     src/formats/bms_clipboard.cpp
     src/formats/bms_writer.cpp
     src/formats/bms_program_writer.cpp
+    src/formats/bms_text_codec.cpp
     src/formats/bmson.cpp
     src/formats/bmson_writer.cpp
     src/formats/conversion.cpp
@@ -348,7 +349,7 @@ if(Iconv_FOUND)
         if(NOT Iconv_IS_BUILT_IN)
             message(FATAL_ERROR "The browser lane requires target-libc iconv, not a host iconv library")
         endif()
-        set_property(SOURCE src/formats/bms.cpp src/formats/bms_writer.cpp APPEND PROPERTY
+        set_property(SOURCE src/formats/bms_text_codec.cpp APPEND PROPERTY
             COMPILE_DEFINITIONS WORMEDIT_HAS_ICONV=1)
     else()
         target_compile_definitions(wormedit_core PRIVATE WORMEDIT_HAS_ICONV=1)

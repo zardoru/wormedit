@@ -1,5 +1,6 @@
 #include "sys/audio/compose_audio_analysis.h"
 #include "sys/audio/compose_onset_analysis.h"
+#include "sys/audio/whole_song_task.h"
 
 #include "ui/frontend/compose.h"
 #include <wormedit/audio/aligned_waveform.h>
@@ -15,10 +16,13 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <filesystem>
 #include <cmath>
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <thread>
 #include <utility>
 
 namespace {
@@ -373,4 +377,51 @@ TEST_CASE("Compose onset marks keep a frame before a row boundary on the row bef
     CHECK(seam_onset_marks(201, .201001, 8'864) == std::vector<double>{10.5});
     CHECK(seam_onset_marks(201, .2010000015, 8'864) == std::vector<double>{10.5});
     CHECK(seam_onset_marks(201, .20102, 8'864) == std::vector<double>{10.5});
+}
+
+namespace {
+using whole_song_analysis_t = wormedit::sys::whole_song_task_t<compose_audio_analysis_t>;
+
+// Services the pass the way the frame loop does until it is collected (a short fixture
+// finishes well within the bound).
+auto collect_whole_song(whole_song_analysis_t& task, wormedit::asset_id_t asset,
+                        const wormedit::audio::waveform_t& waveform) -> bool {
+    using namespace std::chrono_literals;
+    for (int attempt = 0; attempt < 500 && task.is_pending(); ++attempt) {
+        std::this_thread::sleep_for(10ms);
+        task.service(asset, &waveform, true);
+    }
+    return !task.is_pending() && task.result() != nullptr;
+}
+
+
+// Requests the pass, collects it, checks that a collected binding is not analysed again and
+// that losing the song drops the binding and result.
+auto runs_whole_song_once_per_binding() -> bool {
+    decoded_source_registry_t sources;
+    const wormedit::asset_id_t asset{3};
+    if (!sources.create_source({.asset = asset,
+            .path = std::filesystem::path(WORMEDIT_FIXTURE_DIR) / "audio" / "keysound-c4.ogg",
+            .source = {"fixture:keysound-c4.ogg", "whole-song:v1"}}))
+        return false;
+    const auto binding = sources.binding(asset);
+    if (!binding) return false;
+    wormedit::task_scheduler_t scheduler{1, 1};
+    whole_song_analysis_t task{sources, scheduler};
+    const wormedit::audio::waveform_t waveform{.key = {.source = binding->source}};
+    task.service(asset, &waveform, false);
+    if (task.binding()) return false;
+    task.service(asset, &waveform, true);
+    if (!task.is_pending() || task.binding() != binding) return false;
+    if (!collect_whole_song(task, asset, waveform) || task.percent() != 100) return false;
+    task.service(asset, &waveform, true);
+    if (task.is_pending()) return false;
+    task.service(std::nullopt, nullptr, true);
+    return !task.binding() && !task.result();
+}
+} // namespace
+
+TEST_CASE("Whole-song analysis runs once per song binding on the shared job shell",
+          "[sys][compose-audio-analysis][fixture]") {
+    CHECK(runs_whole_song_once_per_binding());
 }

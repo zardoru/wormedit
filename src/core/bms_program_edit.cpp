@@ -996,11 +996,8 @@ namespace {
 auto replace_bms_program_owner(song_document_t& document, const bms_program_document_t* owner,
     std::shared_ptr<const bms_program_document_t> replacement, attempt_t<document_edit_effect_t> success)
     -> attempt_t<document_edit_effect_t> {
-    const auto slot = std::ranges::find_if(document.prepared_bms_programs,
-        [&](const auto& value) { return value.get() == owner; });
-    if (slot == document.prepared_bms_programs.end())
+    if (!document.replace_bms_program(owner, std::move(replacement)))
         return {.diagnostics = {error(diagnostic_code_t::invalid_id, "Scoped BMS owner is no longer in the document.")}};
-    *slot = std::move(replacement);
     return success;
 }
 

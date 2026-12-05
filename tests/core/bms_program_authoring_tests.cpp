@@ -178,6 +178,38 @@ TEST_CASE("Stale structural captures cannot publish and Redo IDs are reserved", 
     CHECK(second.value > first.value + 1);
     CHECK(history.redo.empty());
 }
+auto ambiguous_history() -> document_history_t {
+    auto first = bms_program_document_t::from(difficulty, prepared(""));
+    auto second = bms_program_document_t::from(difficulty, prepared(""));
+    REQUIRE(first.value);
+    REQUIRE(second.value);
+    return document_history_t::from(song_document_t{.id = song_id_t{9001},
+        .prepared_bms_programs = {*first.value, *second.value}});
+}
+TEST_CASE("An ambiguous difficulty refuses structural edits instead of editing either program", "[bms-program-authoring]") {
+    auto history = ambiguous_history();
+    CHECK(history.document.find_bms_program(difficulty) == nullptr);
+    const auto before = history.document.prepared_bms_programs;
+    const auto root = before.front()->prepared().program.root();
+    const auto result = apply_bms_program_insert_command(history, {.stamp = chart_stamp_t::from(history, difficulty),
+        .parent = root, .value = bms_text_t{.bytes = "; hidden\n", .encoding = text_encoding_t::ascii}});
+    CHECK_FALSE(result.applied);
+    CHECK((!result.diagnostics.empty() && result.diagnostics.front().code == diagnostic_code_t::invalid_id));
+    CHECK(history.document.prepared_bms_programs == before);
+    CHECK(history.undo.empty());
+}
+TEST_CASE("Program replacement matches the owner by identity and refuses a missing owner", "[bms-program-authoring]") {
+    auto history = history_from();
+    auto document = history.document;
+    const auto* owner = document.find_bms_program(difficulty);
+    const auto replacement = bms_program_document_t::from(difficulty, prepared(""));
+    REQUIRE(replacement.value);
+    CHECK_FALSE(document.replace_bms_program(nullptr, *replacement.value));
+    CHECK(document.find_bms_program(difficulty) == owner);
+    REQUIRE(document.replace_bms_program(owner, *replacement.value));
+    CHECK(document.find_bms_program(difficulty) == replacement.value->get());
+    CHECK_FALSE(document.replace_bms_program(owner, *replacement.value));
+}
 TEST_CASE("Text edits and typed SKIP reject wrong owners and foreign anchors", "[bms-program-authoring]") {
     auto history = history_from();
     const auto root = program(history).root();

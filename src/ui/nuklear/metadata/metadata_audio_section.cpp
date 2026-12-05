@@ -7,6 +7,8 @@
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/render/theme.h"
 
+#include <wormedit/core/asset_copy_name.h>
+
 #include <cstring>
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_error.h>
@@ -257,8 +259,8 @@ static void render_external_copy_destination(const MetadataPanel& panel,
     const auto directory = export_group
         ? std::filesystem::path{export_group->relative_asset_directory}
         : std::filesystem::path{"assets"};
-    const auto relative = directory / (std::to_string(metadata.next_import_asset_id.value) + "-" +
-                                       source.filename().string());
+    const auto relative =
+        directory / wormedit::make_asset_copy_fallback_filename(metadata.next_import_asset_id, source);
     metadata_read_only_path(panel.context,
         export_group ? "Import-copy export destination" : "Import-copy project reference",
         relative.generic_string());
@@ -489,8 +491,8 @@ static void render_dropped_selected_music_copy(
         ? std::filesystem::path{"assets"}
         : std::filesystem::path{group->relative_asset_directory};
     const auto selected_source = std::filesystem::path{metadata.selected_music_source.c_str()};
-    const auto filename = std::to_string(metadata.selected_music_asset_id.value) + "-" +
-                         selected_source.filename().string();
+    const auto filename =
+        wormedit::make_asset_copy_fallback_filename(metadata.selected_music_asset_id, selected_source);
     metadata_read_only_path(panel.context, "Normalized project-relative destination",
                             (relative_directory / filename).generic_string());
     metadata_copy_inspection_button(panel.context, &metadata, panel.action,
@@ -696,8 +698,8 @@ static auto render_project_copy_info(const MetadataPanel& panel) -> std::optiona
                         "Asset references: %zu catalog resources, %zu sound channels.",
                         metadata.selected_music_resource_count, metadata.selected_music_channel_count);
     muted_label(context, references);
-    info.destination_name = std::to_string(metadata.selected_music_asset_id.value) + "-" +
-                            source.filename().string();
+    info.destination_name =
+        wormedit::make_asset_copy_fallback_filename(metadata.selected_music_asset_id, source).string();
     metadata_read_only_path(context, "Project copy destination",
                             (info.project / "assets" / info.destination_name).generic_string());
     metadata_copy_inspection_button(context, &metadata, panel.action, false, 0);

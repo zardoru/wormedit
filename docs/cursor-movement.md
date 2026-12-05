@@ -49,7 +49,7 @@ fractional row beneath the cursor line.
 | Seek / audio follow | `follow_editor_playhead` updates logical row, scroll and fractional offset through the shared helpers. Inline playback captures the fixed source-order anchor and restores the complete pose on Escape. |
 | Resize / scroll-direction preference | Compose projection calls `configure_cursor_viewport`, then synchronizes idle state against the new geometry. |
 | Undo / document replacement | `recover_editor_interaction` recovers a valid authored position and retains viewport and screen anchor through the same setters. |
-| Retained scene / fresh scene | `editor_scene.cpp` selects the visible lane beneath the screen anchor and draws with `editor_cursor_screen_y_pixels`; off-screen logical edit positions cannot hide or relocate the line. |
+| Retained scene / fresh scene | The field-scene cursor layer (`editor_scene_layers.h`) selects the visible lane beneath the screen anchor and draws with `editor_cursor_screen_y_pixels`; off-screen logical edit positions cannot hide or relocate the line. |
 
 The source guard in `tests/core/cursor_write_guard_tests.cpp` scans all production
 source, including core. Raw writes to cursor position, virtual row, offset,

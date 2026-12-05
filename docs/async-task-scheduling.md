@@ -81,10 +81,18 @@ heap allocation for the shell or its handle list. Moves transfer outstanding
 handles and generations. Referenced resources must still outlive the receiving
 job.
 
+Waveform analysis runs on this shell. `waveform_job_t` serves the transport, selected-channel,
+stem, minimap and detail analyses. The detail pass beside playback is a single-flight
+`waveform_job_t` that first copies the live preview's decoded blocks into its cache. It
+cancels with the retained-completion policy: a cancelled pass keeps the job busy until it
+stops, and its result is dropped. The Compose filter-bank passes (`whole_song_task_t` for
+the whole-song analysis and onsets, `compose_audio_detail_job_t` for the viewport detail)
+are single-flight jobs whose requests own their inputs, so they release handles without
+waiting. A failed pass keeps its binding or range and is retried only after the song or
+view changes.
+
 These existing services retain explicit scheduler orchestration and domain policy:
 
-- Playing waveform detail (`waveform_analysis_runtime.cpp`) remains busy after
-  cancellation until terminal collection, with its existing null-payload failure handling.
 - Metadata import-copy (`metadata_asset_t`) retains receipts for orphan cleanup
   after the shared copy scheduler joins.
 - Autosave (`native_project_autosave_loop_t`) serializes coordinator progress,

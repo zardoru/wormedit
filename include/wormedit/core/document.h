@@ -1149,7 +1149,13 @@ struct song_document_t {
     std::vector<quantization_preset_t> quantization_presets;
     std::vector<export_cut_t> export_cuts;
     chart_read_slot_t chart_read_slot;
+    // The one program for a BMS difficulty; null when the difficulty has no program or
+    // several, so an ambiguous difficulty never resolves to an arbitrary program.
     [[nodiscard]] auto find_bms_program(chart_id_t id) const -> const bms_program_document_t*;
+    // Publishes `replacement` in the slot holding `owner` (matched by identity, as returned by
+    // find_bms_program). Returns false and changes nothing when `owner` is no longer present.
+    [[nodiscard]] auto replace_bms_program(const bms_program_document_t* owner,
+        std::shared_ptr<const bms_program_document_t> replacement) -> bool;
     // Read-only prepared projections are available to domain planning; mutable
     // find_chart deliberately continues to resolve authored legacy charts only.
     [[nodiscard]] auto read_chart(chart_id_t id) const -> const chart_document_t*;

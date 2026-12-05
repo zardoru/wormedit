@@ -112,9 +112,8 @@ auto stage_program(document_command_transaction_t& transaction, chart_id_t diffi
                 updated.diagnostics.front().message;
             return {.diagnostics = {error(diagnostic_code_t::invalid_id, message)}};
         }
-        const auto found = std::ranges::find_if(song.prepared_bms_programs,
-            [&](const auto& item) { return item->difficulty() == difficulty; });
-        *found = std::move(*updated.value);
+        if (!song.replace_bms_program(owner, std::move(*updated.value)))
+            return {.diagnostics = {error(diagnostic_code_t::invalid_id, "No scoped BMS program exists for this difficulty.")}};
         return {.value = document_edit_effect_t{.changed = true, .command_label = std::move(label)}};
     });
 }

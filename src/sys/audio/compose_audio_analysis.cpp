@@ -2,6 +2,7 @@
 #include "sys/audio/waveform_analysis_runtime.h"
 #include "sys/audio/compose_spectrogram.h"
 #include "sys/audio/compose_onset_analysis.h"
+#include "sys/audio/compose_audio_detail_job.h"
 #include "sys/audio/whole_song_task.h"
 
 #include "sys/compose/compose_onset_snap.h"
@@ -447,7 +448,7 @@ void populate_compose_onset_view(ui::compose_view_t& view, const audio::display_
 }
 
 auto runtime::waveform_analysis_t::compose_audio_analysis() const noexcept -> const compose_audio_analysis_t* {
-    return compose_audio_analysis_->result.get();
+    return compose_audio_analysis_->result().get();
 }
 
 auto runtime::waveform_analysis_t::compose_audio_analysis_percent() const noexcept -> unsigned {
@@ -455,12 +456,12 @@ auto runtime::waveform_analysis_t::compose_audio_analysis_percent() const noexce
 }
 
 auto runtime::waveform_analysis_t::is_compose_audio_analysis_pending() const noexcept -> bool {
-    return compose_audio_analysis_->task.has_value();
+    return compose_audio_analysis_->is_pending();
 }
 
 auto runtime::waveform_analysis_t::compose_onsets() const noexcept
     -> const std::shared_ptr<const compose_onset_analysis_t>& {
-    return compose_onsets_->result;
+    return compose_onsets_->result();
 }
 
 void runtime::waveform_analysis_t::reset_compose_audio_analysis() {
@@ -471,14 +472,14 @@ void runtime::waveform_analysis_t::reset_compose_audio_analysis() {
 void runtime::waveform_analysis_t::service_compose_audio_analysis(std::optional<asset_id_t> asset,
                                                          const audio::waveform_t* waveform,
                                                          bool requested) {
-    const auto previous = compose_audio_analysis_->binding;
-    compose_audio_analysis_->service(sources_, compose_audio_analysis_scheduler_, asset, waveform, requested);
-    if (previous && compose_audio_analysis_->binding != previous) reset_compose_audio_detail();
+    const auto previous = compose_audio_analysis_->binding();
+    compose_audio_analysis_->service(asset, waveform, requested);
+    if (previous && compose_audio_analysis_->binding() != previous) reset_compose_audio_detail();
 }
 
 void runtime::waveform_analysis_t::service_compose_onsets(std::optional<asset_id_t> asset,
                                                          const audio::waveform_t* waveform, bool requested) {
-    compose_onsets_->service(sources_, compose_onsets_scheduler_, asset, waveform, requested);
+    compose_onsets_->service(asset, waveform, requested);
 }
 
 namespace {
@@ -517,49 +518,29 @@ auto is_detail_current(const compose_audio_analysis_t::range_t& range,
 } // namespace
 
 auto runtime::waveform_analysis_t::compose_audio_detail() const noexcept -> const compose_audio_analysis_t* {
-    return compose_audio_detail_->result.get();
+    return compose_audio_detail_->result();
 }
 
 void runtime::waveform_analysis_t::reset_compose_audio_detail() {
-    auto& job = *compose_audio_detail_;
-    if (job.worker) job.worker.cancel();
-    job = {};
+    compose_audio_detail_->reset();
 }
 
 void runtime::waveform_analysis_t::collect_compose_audio_detail() {
-    auto& job = *compose_audio_detail_;
-    if (!job.task) return;
-    const auto result = job.worker.outcome(*job.task);
-    if (!result) return;
-    if (auto detail = task_value_cast<compose_audio_analysis_t>(*result)) job.result = std::move(detail);
-    job.worker = {};
-    job.task.reset();
+    compose_audio_detail_->collect();
 }
 
 void runtime::waveform_analysis_t::service_compose_audio_detail(
     std::optional<audio::aligned_waveform_window_t> window, bool requested) {
     collect_compose_audio_detail();
     auto& job = *compose_audio_detail_;
-    // One pass at a time: a pass that falls behind scrolling finishes, then the next one starts
-    // from where the view is by then.
     const auto& song = *compose_audio_analysis_;
-    if (!requested || !window || !song.result || !song.binding || job.task)
+    if (!requested || !window || !song.result() || !song.binding() || job.is_busy())
         return;
-    const auto& binding = *song.binding;
-    const auto wanted = detail_range(*window, binding.output_frame_count, song.result->frames_per_bin);
-    if (!wanted || (job.range && is_detail_current(*job.range, *wanted, *window, binding.output_frame_count)))
+    const auto& binding = *song.binding();
+    const auto wanted = detail_range(*window, binding.output_frame_count, song.result()->frames_per_bin);
+    if (!wanted || (job.range() && is_detail_current(*job.range(), *wanted, *window, binding.output_frame_count)))
         return;
-    task_graph_t graph{1};
-    const auto task = graph.create_task({}, [&sources = sources_, binding, range = *wanted](
-        std::span<const task_outcome_t>, std::stop_token stop) {
-        return task_value_t::from(compose_audio_analysis_t::from(sources, binding, range, stop));
-    });
-    if (!task) return;
-    auto submitted = compose_audio_detail_scheduler_.begin(std::move(graph));
-    if (!submitted) return;
-    job.worker = std::move(submitted.value());
-    job.task = *task;
-    job.range = wanted;
+    job.request(binding, *wanted);
 }
 
 } // namespace wormedit::sys

@@ -1,5 +1,6 @@
 #include "sys/audio/waveform_analysis_runtime.h"
 #include "sys/audio/compose_audio_analysis.h"
+#include "sys/audio/compose_audio_detail_job.h"
 #include "sys/audio/compose_onset_analysis.h"
 #include "sys/audio/whole_song_task.h"
 
@@ -57,11 +58,13 @@ waveform_analysis_t::waveform_analysis_t(audio::decoded_source_registry_t& sourc
       waveform_job_(sources_, coarse_blocks_, waveform_cache_, scheduler_),
       channel_waveform_job_(sources_, coarse_blocks_, waveform_cache_, scheduler_),
       detail_job_(sources_, decoded_blocks_, waveform_cache_, scheduler_),
+      playing_detail_job_(sources_, decoded_blocks_, waveform_cache_, scheduler_, 1, preview_blocks_),
       minimap_detail_job_(sources_, coarse_blocks_, waveform_cache_, scheduler_),
       stem_budget_bytes_(stem_budget_bytes) {
-    compose_audio_detail_ = std::make_unique<compose_audio_detail_job_t>();
-    compose_audio_analysis_ = std::make_unique<whole_song_task_t<compose_audio_analysis_t>>();
-    compose_onsets_ = std::make_unique<whole_song_task_t<compose_onset_analysis_t>>();
+    compose_audio_detail_ = std::make_unique<compose_audio_detail_job_t>(sources_, compose_audio_detail_scheduler_);
+    compose_audio_analysis_ = std::make_unique<whole_song_task_t<compose_audio_analysis_t>>(
+        sources_, compose_audio_analysis_scheduler_);
+    compose_onsets_ = std::make_unique<whole_song_task_t<compose_onset_analysis_t>>(sources_, compose_onsets_scheduler_);
     for (std::size_t slot = 0; slot < stem_slot_count; ++slot)
         stem_slots_.push_back(std::make_unique<stem_slot_t>(sources_, coarse_blocks_, waveform_cache_, scheduler_));
     for (std::size_t slot = 0; slot < stem_detail_slot_count; ++slot)
@@ -80,7 +83,7 @@ void waveform_analysis_t::shutdown() noexcept {
     compose_audio_analysis_scheduler_.shutdown();
     compose_onsets_scheduler_.shutdown();
     compose_audio_detail_scheduler_.shutdown();
-    cancel_detail_worker();
+    playing_detail_job_.cancel();
     waveform_job_.cancel();
     channel_waveform_job_.cancel();
     detail_job_.cancel();
@@ -88,68 +91,23 @@ void waveform_analysis_t::shutdown() noexcept {
     for (auto& slot : stem_slots_) slot->job.cancel();
     for (auto& slot : stem_detail_slots_) slot->job.cancel();
     scheduler_.shutdown();
-    if (detail_worker_) static_cast<void>(detail_worker_.wait());
 }
 
-void waveform_analysis_t::cancel_detail_worker() noexcept {
-    if (detail_worker_) detail_worker_.cancel();
-    ++detail_generation_;
+void waveform_analysis_t::cancel_playing_detail() noexcept {
+    playing_detail_job_.cancel(async_job_cancel_policy_t::retain_completion);
 }
 
-void waveform_analysis_t::borrow_preview_blocks(const audio::waveform_key_t& key,
-                                               std::stop_token stop) {
-    if (!preview_blocks_ || key.begin_frame >= key.end_frame) return;
-    const auto first = key.begin_frame / audio::maximum_read_frames;
-    const auto last = (key.end_frame - 1U) / audio::maximum_read_frames;
-    for (auto index = first; index <= last && !stop.stop_requested(); ++index) {
-        const audio::audio_block_key_t block_key{key.source, index};
-        if (decoded_blocks_.has_block(block_key)) continue;
-        if (const auto resident = preview_blocks_->find(block_key))
-            static_cast<void>(decoded_blocks_.store(block_key, resident->frame_count,
-                                                   resident->interleaved_stereo));
-    }
-}
-
-auto waveform_analysis_t::request_detail_worker(asset_id_t asset, audio::waveform_key_t key,
-                                               bool samples) -> bool {
-    if (detail_task_) return false;
-    task_graph_t graph{1};
-    const auto generation = detail_generation_;
-    const auto task = graph.create_task({}, [this, asset, key, samples](
-        std::span<const task_outcome_t>, std::stop_token stop) {
-        borrow_preview_blocks(key, stop);
-        auto analysis = sources_.analyze_waveform(asset, decoded_blocks_, waveform_cache_, 32,
-            {.begin_frame = key.begin_frame, .end_frame = key.end_frame, .require_cached_pcm = samples}, stop);
-        return task_value_t::from(
-            std::make_shared<const audio::waveform_analysis_result_t>(
-                audio::waveform_analysis_result_t::from(std::move(analysis))));
-    });
-    if (!task) return false;
-    auto submitted = scheduler_.begin(std::move(graph));
-    if (!submitted) return false;
-    detail_worker_ = std::move(submitted.value());
-    detail_task_ = *task;
-    worker_asset_ = asset;
-    // Generation travels in the completion field, and cancelled results are never installed.
-    worker_generation_ = generation;
-    return true;
-}
-
-auto waveform_analysis_t::poll_detail_worker() -> std::optional<audio::waveform_job_completion_outcome_t> {
-    if (!detail_task_) return std::nullopt;
-    const auto completed = detail_worker_.outcome(*detail_task_);
-    if (!completed) return std::nullopt;
-    detail_task_.reset();
-    detail_worker_ = {};
-    if (worker_generation_ != detail_generation_) return std::nullopt;
-    return audio::waveform_job_completion_outcome_t{
-        async_job_completion_value_t<asset_id_t, audio::waveform_analysis_result_t>{
-            .generation = worker_generation_, .identity = *worker_asset_,
-            .payload = task_value_cast<audio::waveform_analysis_result_t>(*completed)}};
+auto waveform_analysis_t::poll_playing_detail()
+    -> std::optional<audio::waveform_job_completion_outcome_t> {
+    // Checked before polling: collecting the cancelled pass clears the request.
+    const bool cancelled = playing_detail_job_.is_cancel_requested();
+    auto completed = playing_detail_job_.poll();
+    if (cancelled) return std::nullopt;
+    return completed;
 }
 
 void waveform_analysis_t::reset_sources() {
-    cancel_detail_worker();
+    cancel_playing_detail();
     waveform_job_.cancel();
     waveform_job_asset_.reset();
     waveform_analysis_.reset();
@@ -300,11 +258,11 @@ void waveform_analysis_t::service_compose_detail(std::optional<asset_id_t> asset
     std::optional<audio::aligned_waveform_window_t> window, bool playing, double playback_rate) {
     if (playing_detail_ != playing) {
         detail_job_.cancel();
-        cancel_detail_worker();
+        cancel_playing_detail();
         detail_key_.reset();
     }
     playing_detail_ = playing;
-    const auto completed = poll_detail_worker();
+    const auto completed = poll_playing_detail();
     if (!playing) {
         service_idle_detail(asset, window);
         return;
@@ -312,7 +270,7 @@ void waveform_analysis_t::service_compose_detail(std::optional<asset_id_t> asset
     const auto binding = asset ? sources_.binding(*asset) : std::nullopt;
     if (!binding || !window) return;
     if (detail_asset_ != asset || (detail_key_ && detail_key_->source != binding->source)) {
-        cancel_detail_worker();
+        cancel_playing_detail();
         detail_key_.reset();
         detail_analysis_.reset();
         detail_asset_ = asset;
@@ -325,7 +283,7 @@ void waveform_analysis_t::service_compose_detail(std::optional<asset_id_t> asset
             detail_analysis_ = completed->value().payload;
     }
     audio::update_aligned_waveform_style(detail_style_, window->frames_per_pixel);
-    if (!detail_style_.detail_level || detail_task_) return;
+    if (!detail_style_.detail_level || playing_detail_job_.is_busy()) return;
     const int direction = playback_rate < 0 ? -1 : 1;
     const auto retained = retained_detail_range();
     auto range = audio::padded_aligned_waveform_range(*window, direction);
@@ -337,7 +295,10 @@ void waveform_analysis_t::service_compose_detail(std::optional<asset_id_t> asset
     if (!range) return;
     if (retained == range && retained->is_covering_window(*window) && pcm_ready) return;
     const audio::waveform_key_t requested{binding->source, 32, range->begin_frame, range->end_frame};
-    if (request_detail_worker(*asset, requested, wants_pcm)) detail_key_ = requested;
+    if (playing_detail_job_.request(*asset, requested.frames_per_bin,
+            {.begin_frame = requested.begin_frame, .end_frame = requested.end_frame,
+             .require_cached_pcm = wants_pcm}))
+        detail_key_ = requested;
 }
 
 void waveform_analysis_t::service_idle_detail(

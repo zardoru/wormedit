@@ -846,3 +846,41 @@ TEST_CASE("Production Compose captures preserve hover and paint participation",
     CHECK(claims.is_canvas_hover_blocked() == hover);
     CHECK(claims.is_paint_blocked() == paint);
 }
+
+TEST_CASE("Audio export dialogs reserve project and keyboard input without joining the popup gate",
+          "[frontend-state][event-harness][compose-input-queries]") {
+    using namespace wormedit::ui::nuklear::frontend;
+    const bool chart_audio = GENERATE(false, true);
+    nuklear_event_harness_t harness{1280, 900};
+    (void)harness.frame();
+    auto& compose = worm_ui_nuklear_compose_state();
+    compose.preview_audio.open = !chart_audio;
+    compose.chart_audio.open = chart_audio;
+
+    const auto routes = compose_modal_routes(compose);
+    const compose_input_queries_t claims{compose};
+    CHECK(routes.has(compose_modal_route_t::project));
+    CHECK(routes.has(compose_modal_route_t::keys_forward));
+    CHECK_FALSE(claims.has_popup_input());
+    CHECK_FALSE(claims.is_editor_modal_blocked());
+    CHECK_FALSE(claims.is_context_invocation_blocked());
+    CHECK_FALSE(claims.is_canvas_input_blocked());
+}
+
+TEST_CASE("Export confirmation claims the project during projection and keys while the dialog is open",
+          "[frontend-state][event-harness][compose-input-queries]") {
+    using namespace wormedit::ui::nuklear::frontend;
+    nuklear_event_harness_t harness{1280, 900};
+    (void)harness.frame();
+    auto& compose = worm_ui_nuklear_compose_state();
+    const auto projected = compose_modal_routes(compose, true);
+    CHECK(projected.has(compose_modal_route_t::project));
+    CHECK_FALSE(projected.has(compose_modal_route_t::popup));
+    CHECK_FALSE(projected.has(compose_modal_route_t::keys_forward));
+
+    compose.dialogs.export_confirmation_dialog.open = true;
+    const auto opened = compose_modal_routes(compose);
+    CHECK_FALSE(opened.has(compose_modal_route_t::project));
+    CHECK(opened.has(compose_modal_route_t::popup));
+    CHECK(opened.has(compose_modal_route_t::keys_forward));
+}

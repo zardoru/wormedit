@@ -1,10 +1,7 @@
 #pragma once
 
 #include "ui/nuklear/compose/compose_state.h"
-#include "ui/nuklear/compose/compose_area_menu.h"
-#include "ui/nuklear/compose/compose_recipe_menu.h"
-#include "ui/nuklear/compose/compose_note_menu.h"
-#include "ui/nuklear/compose/compose_inspector.h"
+#include "ui/nuklear/app/frontend_compose_modal_routes.h"
 
 #include <algorithm>
 #include <array>
@@ -14,62 +11,36 @@ struct compose_input_queries_t {
     const worm_ui_nuklear_compose_state_t& state;
 
     auto is_canvas_input_blocked() const -> bool {
-        return is_canvas_popup_blocked() || has_bookmark_rename() || state.dock_layout.pointer.is_active();
+        return modal_routes().has(route::canvas) || state.dock_layout.pointer.is_active();
     }
 
     auto is_canvas_hover_blocked() const -> bool {
-        return has_canvas_editor_input() || has_gesture_input(canvas_consumer_t::hover);
+        return modal_routes().has(route::canvas_editor) || has_gesture_input(canvas_consumer_t::hover);
     }
 
     auto is_paint_blocked() const -> bool {
-        return has_canvas_editor_input() || has_gesture_input(canvas_consumer_t::paint);
+        return modal_routes().has(route::canvas_editor) || has_gesture_input(canvas_consumer_t::paint);
     }
 
     auto has_popup_input() const -> bool {
-        return is_canvas_popup_blocked() || compose_area_menu_open() ||
-               compose_area_menu_consumed() || compose_recipe_menu_open() ||
-               compose_recipe_menu_consumed() || compose_note_menu_open() ||
-               state.dialogs.export_dialog_open || state.dialogs.export_confirmation_dialog.open ||
-               state.dialogs.compose_dialog_release_pending ||
-               state.layer_editor.layer_creation_context.has_value() ||
-               state.keysound_slots.keysound_slot_confirmation_open ||
-               state.keysound_slots.keysound_slot_batch.open ||
-               state.keysound_filters.is_popup_open() ||
-               state.keysound_filters.keysound_filter_release_pending;
+        return modal_routes().has(route::popup);
     }
 
     auto is_editor_modal_blocked() const -> bool {
-        return has_popup_input() || has_inline_editor_input() || has_bookmark_rename();
+        const auto routes = modal_routes();
+        return routes.has(route::popup) || routes.has(route::editor);
     }
 
     auto is_context_invocation_blocked() const -> bool {
-        return has_popup_input() || has_inline_editor_input();
+        const auto routes = modal_routes();
+        return routes.has(route::popup) || routes.has(route::context_menu);
     }
 
 private:
-    auto is_canvas_popup_blocked() const -> bool {
-        return compose_quantize_owns_input() || state.keysound_catalog.keysound_group_review.open ||
-            wormedit::ui::chrome::context_menu_owns_input(state.keysound_catalog.keysound_group_menu) ||
-            wormedit::ui::chrome::context_menu_owns_input(state.layer_editor.layers_menu) ||
-            state.has_palette_context_menu() ||
-            state.bga_interaction.bga_stack_open || state.bga_interaction.bga_stack_release_pending ||
-            state.bga_catalog.bga_renumber_confirmation_open || state.bga_catalog.bga_renumber_release_pending ||
-            compose_note_menu_consumed() ||
-            worm_ui_nuklear_bookmark_chooser_owns_input(state.bookmark_ui.bookmark_chooser) ||
-            compose_sound_picker_owns_input(state.sound_picker_ui.sound_picker);
-    }
+    using route = wormedit::ui::nuklear::frontend::compose_modal_route_t;
 
-    auto has_inline_editor_input() const -> bool {
-        return state.inline_timing.inline_timing_open || state.inline_offset.inline_offset_open ||
-            state.dialogs.go_to_measure_open;
-    }
-
-    auto has_bookmark_rename() const -> bool {
-        return state.bookmark_ui.bookmark_rename.active || state.bookmark_ui.bookmark_rename.release_pending;
-    }
-
-    auto has_canvas_editor_input() const -> bool {
-        return state.inline_timing.inline_timing_open || has_bookmark_rename();
+    auto modal_routes() const -> wormedit::ui::nuklear::frontend::compose_modal_routes_t {
+        return wormedit::ui::nuklear::frontend::compose_modal_routes(state);
     }
 
     enum class canvas_consumer_t { hover, paint };

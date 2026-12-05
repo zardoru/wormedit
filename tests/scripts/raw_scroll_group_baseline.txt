@@ -1,5 +1,7 @@
 # file raw-scrolling-group-call-count; may only go down (see check_raw_scroll_groups.py)
-src/ui/nuklear/app/frontend.cpp 3
+src/ui/nuklear/app/frontend.cpp 1
+src/ui/nuklear/app/frontend_project_dialogs.cpp 1
+src/ui/nuklear/app/frontend_recovery.cpp 1
 src/ui/nuklear/app/menu_bar.cpp 1
 src/ui/nuklear/audio/audio_panel.cpp 1
 src/ui/nuklear/compose/compose_panel.cpp 1

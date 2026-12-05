@@ -2,7 +2,7 @@
 """Ratchet: a (project, chart, revision) triple must travel as worm_ui_compose_target_t.
 
 UI actions that need a document target go through worm_ui_frontend_run_targeted_action, whose table in
-frontend.cpp owns the target check and the input gate. This test fails when a new std::function service
+frontend_compose_bridge.cpp owns the target check and the input gate. This test fails when a new std::function service
 or frontend entry point takes the three loose integers again (a swapped argument compiles silently).
 Fix by adding a worm_ui_targeted_action_t value instead. ALLOWED lists the remaining legacy sites; it
 may only shrink.
@@ -18,7 +18,7 @@ ALLOWED = {
     # operations with their own revision checks and still take three integers.
     "src/sys/app/application_command_state.h": 1,
     "src/ui/frontend/runtime.h": 5,
-    "src/ui/nuklear/app/frontend.cpp": 4,
+    "src/ui/nuklear/app/frontend_compose_bridge.cpp": 4,
 }
 SERVICE = re.compile(r"std::function<[^;>]*\(\s*(?:std::)?uint64_t\s*,\s*(?:std::)?uint64_t\s*,\s*(?:std::)?uint64_t")
 ENTRY2 = re.compile(r"\bworm_ui_frontend_\w+\s*\([^)]*\buint64_t\s+project\w*\s*,\s*uint64_t\s+chart\w*\s*,\s*uint64_t\s+\w+")

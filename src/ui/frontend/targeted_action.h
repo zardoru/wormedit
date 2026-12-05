@@ -9,7 +9,7 @@ struct worm_ui_compose_target_t {
     [[nodiscard]] explicit operator bool() const { return project && chart; }
 };
 
-// Every UI action that needs a target. Add new ones here and to the table in frontend.cpp; the target
+// Every UI action that needs a target. Add new ones here and to the table in frontend_compose_bridge.cpp; the target
 // check and the input gate then come from the table, not from the handler.
 enum class worm_ui_targeted_action_t {
     bookmark_chooser,

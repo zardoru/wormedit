@@ -9,6 +9,17 @@ src/ui/frontend/sound_requests.h
 src/ui/nuklear/app/command_menu.cpp
 src/ui/nuklear/app/command_menu.h
 src/ui/nuklear/app/frontend.cpp
+src/ui/nuklear/app/frontend_compose_bridge.cpp
+src/ui/nuklear/app/frontend_compose_bridge.h
+src/ui/nuklear/app/frontend_events.cpp
+src/ui/nuklear/app/frontend_events.h
+src/ui/nuklear/app/frontend_frame.h
+src/ui/nuklear/app/frontend_menus.cpp
+src/ui/nuklear/app/frontend_menus.h
+src/ui/nuklear/app/frontend_project_dialogs.cpp
+src/ui/nuklear/app/frontend_project_dialogs.h
+src/ui/nuklear/app/frontend_transport.cpp
+src/ui/nuklear/app/frontend_transport.h
 src/ui/nuklear/audio/audio_ui_window.h
 src/ui/nuklear/audio/audio_ui_window_of.h
 src/ui/nuklear/compose/compose_ui_window.h

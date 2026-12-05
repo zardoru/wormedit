@@ -10,7 +10,7 @@
 
 #include <wormedit/core/vocabulary.h>
 #include <wormedit/core/sound_group_proposal.h>
-#include <wormedit/core/sound_import.h>
+#include <wormedit/core/bms36.h>
 
 // Pending "Import as…" list for the Sounds tab. Pure state: it never touches
 // the filesystem, so the same rules serve drag-and-drop and the file picker.

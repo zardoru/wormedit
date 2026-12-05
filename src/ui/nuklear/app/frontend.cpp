@@ -74,8 +74,6 @@
 #include "ui/nuklear/render/font_atlas.h"
 #include "ui/nuklear/render/vector_icons.h"
 
-#include <wormedit/formats/bms.h>
-
 #include <SDL3/SDL.h>
 #include "ui/frontend/transport_status.h"
 #include "ui/nuklear/render/sdl_region_scope.h"

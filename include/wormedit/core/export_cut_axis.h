@@ -1,12 +1,13 @@
 #pragma once
 
 #include <wormedit/core/export_cut.h>
-#include <wormedit/core/timing.h>
 
 #include <span>
 #include <vector>
 
 namespace wormedit {
+
+struct timing_index_t;
 
 struct export_cut_row_interval_t {
     long double begin{};

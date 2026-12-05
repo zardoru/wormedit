@@ -11,8 +11,6 @@
 
 namespace wormedit {
 
-inline constexpr std::size_t maximum_bulk_sound_import = bms_max_slot;
-
 struct bulk_sound_import_entry_t {
     // role is forced to sample; the catalog role set is derived from `kind`.
     import_resource_asset_action_t asset;

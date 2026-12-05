@@ -1,6 +1,6 @@
 #pragma once
 
-#include <wormedit/core/document.h>
+#include <wormedit/core/vocabulary.h>
 
 #include <array>
 #include <cstddef>

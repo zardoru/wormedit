@@ -585,12 +585,6 @@ struct target_resource_identity_t {
 inline constexpr std::size_t maximum_sound_tags = 32;
 inline constexpr std::size_t maximum_sound_tag_bytes = 64;
 
-struct sound_group_t {
-    sound_group_id_t id;
-    std::string name;
-    auto operator==(const sound_group_t&) const -> bool = default;
-};
-
 struct resource_entry_t {
     [[nodiscard]] auto has_role(resource_role_t role) const -> bool;
     resource_id_t id;
@@ -729,13 +723,6 @@ inline auto is_branch_scope(bms_control_kind_t kind) -> bool {
            kind == bms_control_kind_t::switch_block || kind == bms_control_kind_t::case_branch ||
            kind == bms_control_kind_t::default_branch;
 }
-
-enum class bms_line_ending_t {
-    none,
-    lf,
-    crlf,
-    cr,
-};
 
 struct bms_source_span_t {
     // Half-open offsets into the original encoded byte stream, including the line ending.

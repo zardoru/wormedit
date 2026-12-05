@@ -1,5 +1,6 @@
 #include <wormedit/core/rational.h>
 #include "sys/compose/input/compose_input_internal.h"
+#include "ui/compose_screen_axis.h"
 #include "sys/audio/compose_onset_analysis.h"
 namespace wormedit::sys::compose_input_detail {
 namespace {
@@ -99,7 +100,7 @@ auto dispatch_compose_beat_fit_input(
     case WORM_UI_COMPOSE_INPUT_BEAT_FIT_RELEASE: {
         auto source_input = input;
         source_input.y_pixels =
-            compose_source_y(input.y_pixels, state.viewport_height_pixels,
+            ui::compose_source_y(input.y_pixels, state.viewport_height_pixels,
                              input_chart && compose_field_downscroll(
                                  *input_chart, application_state.preferences.editor_preferences));
         return revise_compose_beat_fit(source_input, history, workspace, state, application_state,

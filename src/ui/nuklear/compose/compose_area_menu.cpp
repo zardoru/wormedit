@@ -1,6 +1,6 @@
 #include "ui/nuklear/compose/compose_menu_command.h"
 #include "ui/nuklear/compose/compose_screen_point.h"
-#include "sys/compose/compose_scroll_geometry.h"
+#include "ui/compose_screen_axis.h"
 #include "ui/nuklear/compose/compose_area_menu.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/compose/compose_note_menu.h"
@@ -9,7 +9,7 @@
 #include "ui/nuklear/compose/compose_state.h"
 #include "ui/nuklear/chrome/scroll_group.h"
 #include <cstdio>
-#include <wormedit/core/bpm_editor.h>
+#include <wormedit/core/timing_edit_policy.h>
 
 namespace {
 namespace chrome = wormedit::ui::chrome;
@@ -297,7 +297,7 @@ void update_capture(nk_context* context, const wormedit::ui::compose_view_t& vie
     }
     const auto y = wormedit::ui::screen_point_to_view_pixels(viewport, view.viewport_width_pixels,
         view.viewport_height_pixels, mouse.pos.x, mouse.pos.y).y;
-    const auto source_y = wormedit::sys::compose_source_y(y, view.viewport_height_pixels, view.downscroll);
+    const auto source_y = wormedit::ui::compose_source_y(y, view.viewport_height_pixels, view.downscroll);
     const wormedit::editor_axis_projection_t axis{.cut_axis = view.cut_axis.get(),
         .pixels_per_row = view.pixels_per_standard_measure / static_cast<double>(view.area_rows_per_measure),
         .viewport_scroll_pixels = view.area_scroll_pixels};

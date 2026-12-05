@@ -1130,23 +1130,6 @@ auto field_skin_layout_key(const lane_layout_t& layout) -> std::string {
     return profile.empty() ? "custom" : profile;
 }
 
-auto field_skin_key_class(lane_key_color_t color) -> std::string_view {
-    switch (color) {
-    case lane_key_color_t::white:
-    case lane_key_color_t::pms_white: return "white";
-    case lane_key_color_t::black:
-    case lane_key_color_t::pms_blue: return "blue";
-    case lane_key_color_t::pms_green: return "green";
-    case lane_key_color_t::pms_yellow: return "yellow";
-    case lane_key_color_t::scratch:
-    case lane_key_color_t::pms_red: return "red";
-    case lane_key_color_t::foot_pedal: return "foot-pedal";
-    case lane_key_color_t::free_zone: return "free-zone";
-    case lane_key_color_t::generic: return "generic";
-    }
-    return "generic";
-}
-
 namespace {
 constexpr std::array step_types{
     stepmania_step_type_descriptor_t{"dance-threepanel", 3, true},

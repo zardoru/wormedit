@@ -1,5 +1,6 @@
 #include <wormedit/core/export_cut_axis.h>
 #include <wormedit/core/export_cut_frames.h>
+#include <wormedit/core/timing.h>
 #include <wormedit/core/document.h>
 #include <wormedit/core/interaction_dispatch.h>
 #include <wormedit/core/editor_scene.h>

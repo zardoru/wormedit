@@ -94,9 +94,6 @@ void assign_lane_key_colors(lane_layout_t& layout);
 // lane IDs, source channels and the chart's file format do not affect known SP/DP keys.
 // Unrecognized profile IDs remain distinct; an empty ID uses "custom".
 [[nodiscard]] auto field_skin_layout_key(const lane_layout_t& layout) -> std::string;
-// Common skin class names, independent of the original instrument's enum spelling.
-// A playable special/red column keeps its authored role; only its visual class is red.
-[[nodiscard]] auto field_skin_key_class(lane_key_color_t color) -> std::string_view;
 
 
 [[nodiscard]] auto make_bms_10k_scratchless_profile() -> lane_input_profile_t;

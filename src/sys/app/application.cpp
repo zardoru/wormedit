@@ -225,7 +225,6 @@ using wormedit::sys::compose_field_downscroll;
 using wormedit::sys::compose_horizontal_layout;
 using wormedit::sys::compose_physical_scancode;
 using wormedit::sys::compose_project_y;
-using wormedit::sys::compose_source_y;
 using wormedit::sys::compose_surface_height;
 using wormedit::sys::maximum_layout_lane_count;
 using wormedit::sys::populate_compose_view;

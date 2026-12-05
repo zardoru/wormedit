@@ -1,4 +1,5 @@
 #include "sys/compose/actions/compose_audition_requests.h"
+#include "ui/compose_screen_axis.h"
 #include "compose_window_overloads_view.h"
 #include "compose_window_overloads_sound.h"
 #include "compose_window_overloads_input.h"
@@ -160,7 +161,7 @@ struct bga_input_fixture_t : action_notification_fixture_t {
         value.input.compose_inputs[0] = {.kind = kind, .object_id = {41},
             .timing_chart_id = {1}, .timing_document_revision = history.document.revision,
             .resource_role = wormedit::resource_role_t::bga, .x_pixels = 150,
-            .y_pixels = compose_source_y(state.pixels_per_standard_measure / 4 - state.viewport_scroll_pixels,
+            .y_pixels = ui::compose_source_y(state.pixels_per_standard_measure / 4 - state.viewport_scroll_pixels,
                 state.viewport_height_pixels, compose_field_downscroll(history.document.charts.front(), application.preferences.editor_preferences)),
             .bga_lane = lane};
         return value;
@@ -907,7 +908,7 @@ auto draw_bga_input(bga_input_fixture_t& fixture, WormUiComposeInputKind kind,
     auto value = fixture.input(kind, visual_event_kind_t::layer2);
     value.input.compose_inputs[0].resource_id.value = erase ? 0 : 31;
     value.input.compose_inputs[0].paint_intent = erase ? 2 : 1;
-    value.input.compose_inputs[0].y_pixels = compose_source_y(
+    value.input.compose_inputs[0].y_pixels = ui::compose_source_y(
         row * fixture.state.pixels_per_standard_measure / 960.0 - fixture.state.viewport_scroll_pixels,
         fixture.state.viewport_height_pixels,
         compose_field_downscroll(fixture.history.document.charts.front(), fixture.application.preferences.editor_preferences));
@@ -3002,7 +3003,7 @@ struct measure_lane_input_fixture_t : action_notification_fixture_t {
                        state.viewport_scroll_pixels;
         value.input.compose_inputs.resize(std::max(value.input.compose_inputs.size(), std::size_t{1}));
         value.input.compose_inputs[0] = {.kind = kind, .object_id = {measure}, .x_pixels = 20,
-            .y_pixels = compose_source_y(y, state.viewport_height_pixels,
+            .y_pixels = ui::compose_source_y(y, state.viewport_height_pixels,
                 compose_field_downscroll(history.document.charts.front(), application.preferences.editor_preferences))};
         return value;
     }

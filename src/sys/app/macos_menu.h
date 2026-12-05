@@ -1,7 +1,10 @@
 #pragma once
 
 #include "ui/workspace_menu.h"
-#include <wormedit/core/command_registry.h>
+
+namespace wormedit {
+struct command_registry_t;
+}
 
 namespace wormedit::sys {
 

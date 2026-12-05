@@ -1,8 +1,9 @@
 #pragma once
 
-#include <wormedit/core/document.h>
+#include <wormedit/core/vocabulary.h>
 
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,6 @@ struct sound_group_proposals_t {
 // are not modified; returned members and groups use natural name order.
 [[nodiscard]] auto propose_sound_groups(
     const std::vector<std::string>& names,
-    const std::vector<sound_group_t>& existing_groups) -> sound_group_proposals_t;
+    std::span<const sound_group_t> existing_groups) -> sound_group_proposals_t;
 
 } // namespace wormedit

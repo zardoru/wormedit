@@ -1,4 +1,5 @@
 #include "sys/project/workspace_view.h"
+#include "ui/compose_screen_axis.h"
 #include "sys/audio/bmson_waveform_view.h"
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
@@ -157,7 +158,7 @@ auto populate_channel_ring(const channel_ring_context_t& context, bool downscrol
         const auto& stored = ring.value().rows[channel_ring_slot(first + static_cast<std::int64_t>(row), count)];
         if (!stored.present) continue;
         auto value = stored.value;
-        value.y_pixels = compose_source_y(value.y_pixels - std::floor(context.scroll), context.height, downscroll);
+        value.y_pixels = ui::compose_source_y(value.y_pixels - std::floor(context.scroll), context.height, downscroll);
         if (value.y_pixels < 0 || value.y_pixels > context.height) continue;
         rows.push_back(value);
     }
@@ -273,7 +274,7 @@ void split_stem_by_lane(const stem_split_context_t& context) {
         const auto row = context.cut_axis ? context.cut_axis->collapsed_row(slice.absolute_row) : slice.absolute_row;
         const auto world = static_cast<double>(row) * context.zoom /
                            static_cast<double>(context.chart.divisions_per_standard_measure);
-        const auto y = compose_source_y(world - base, context.height, context.downscroll);
+        const auto y = ui::compose_source_y(world - base, context.height, context.downscroll);
         if (y >= 0.0 && y <= context.height)
             entry.projection.view.value().cuts.push_back({.y_pixels = y, .bgm_lane_id = object_id_t{entry.source_lane}, .restart = slice.restart,
                                   .object_is_note = ref->playable, .object_id = object_id_t{ref->object}});
@@ -593,8 +594,8 @@ auto packed_pending_band(const packed_waveform_piece_t& piece,
         low = std::min(low, y); high = std::max(high, y + 1);
     }
     if (low >= high) return {0, 0};
-    const auto begin = compose_source_y(std::clamp(low, 0.0, table.height()), table.height(), downscroll);
-    const auto end = compose_source_y(std::clamp(high, 0.0, table.height()), table.height(), downscroll);
+    const auto begin = ui::compose_source_y(std::clamp(low, 0.0, table.height()), table.height(), downscroll);
+    const auto end = ui::compose_source_y(std::clamp(high, 0.0, table.height()), table.height(), downscroll);
     return {std::min(begin, end), std::max(begin, end)};
 }
 void populate_packed_waveforms(const bmson_waveform_projection_context_t& context) {

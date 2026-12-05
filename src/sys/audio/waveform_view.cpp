@@ -1,4 +1,5 @@
 #include "sys/project/workspace_view.h"
+#include "ui/compose_screen_axis.h"
 #include <wormedit/core/dead_span_rules.h>
 #include <wormedit/core/rational.h>
 #include "sys/audio/waveform_view.h"
@@ -339,7 +340,7 @@ auto envelope_style(const audio::aligned_waveform_style_t* playback,
 void orient_compose_waveform_rows(std::vector<wormedit::ui::waveform_row_view_t>& rows,
                                   const wormedit::ui::compose_view_t& view) {
     for (auto& row : rows)
-        row.y_pixels = compose_source_y(row.y_pixels, view.viewport_height_pixels, view.downscroll);
+        row.y_pixels = ui::compose_source_y(row.y_pixels, view.viewport_height_pixels, view.downscroll);
 }
 // Rows are cached per (source, window): projecting the whole song is the costly case.
 auto build_bgm_bar_rows(const audio::waveform_t& waveform, bgm_bar_range_t range,

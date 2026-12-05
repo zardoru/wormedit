@@ -1,4 +1,5 @@
 #include "sys/compose/views/compose_projection_context.h"
+#include "ui/compose_screen_axis.h"
 #include <wormedit/core/rational.h>
 #include "sys/compose/views/compose_waveform_overlays.h"
 #include <wormedit/core/editor_axis.h>
@@ -85,7 +86,7 @@ struct proposed_grid_context_t {
             original, proposed, {row, {}}, interaction.viewport_scroll_pixels,
             view().pixels_per_standard_measure);
         if (!projected) return std::nullopt;
-        return compose_source_y(*projected, view().viewport_height_pixels, scope.downscroll);
+        return ui::compose_source_y(*projected, view().viewport_height_pixels, scope.downscroll);
     }
     auto old_y(std::uint64_t row) const -> double {
         return compose_project_y(row, scope.pixels_per_row, interaction.viewport_scroll_pixels,
@@ -94,12 +95,12 @@ struct proposed_grid_context_t {
     // The proposed scene is composed with its own scroll and height (just the rows the proposal
     // reaches); this places one of its screen y values in the visible viewport.
     auto visible_y(double scene_y) const -> double {
-        const auto source = compose_source_y(scene_y, scope.interaction_view.viewport_height_pixels, scope.downscroll);
-        return compose_source_y(source + scope.interaction_view.viewport_scroll_pixels - interaction.viewport_scroll_pixels,
+        const auto source = ui::compose_source_y(scene_y, scope.interaction_view.viewport_height_pixels, scope.downscroll);
+        return ui::compose_source_y(source + scope.interaction_view.viewport_scroll_pixels - interaction.viewport_scroll_pixels,
                                 view().viewport_height_pixels, scope.downscroll);
     }
     auto projected_geometry_y(double old_screen_y) const -> std::optional<double> {
-        const auto source_y = compose_source_y(
+        const auto source_y = ui::compose_source_y(
             old_screen_y, scope.interaction_view.viewport_height_pixels, scope.downscroll);
         const auto row =
             wormedit::editor_axis_projection_t::from(scope.interaction_view, original.divisions_per_standard_measure)
@@ -118,7 +119,7 @@ struct proposed_grid_context_t {
             original, proposed, {whole, {fractional, fractional_scale}},
             interaction.viewport_scroll_pixels, view().pixels_per_standard_measure);
         if (!projected) return std::nullopt;
-        return compose_source_y(*projected, view().viewport_height_pixels, scope.downscroll);
+        return ui::compose_source_y(*projected, view().viewport_height_pixels, scope.downscroll);
     }
 };
 
@@ -131,7 +132,7 @@ void append_proposed_grid_lines(proposed_grid_context_t& projection) {
             projection.interaction.viewport_scroll_pixels,
             projection.view().pixels_per_standard_measure);
         if (!projected) continue;
-        const auto y = compose_source_y(*projected, projection.view().viewport_height_pixels,
+        const auto y = ui::compose_source_y(*projected, projection.view().viewport_height_pixels,
                                         projection.scope.downscroll);
         if (y < 0.0 || y > projection.view().viewport_height_pixels) continue;
         std::uint32_t measure_number{};

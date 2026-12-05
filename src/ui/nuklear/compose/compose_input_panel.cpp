@@ -6,7 +6,7 @@
 #include "ui/compose_timing_geometry.h"
 #include <wormedit/core/editor_axis.h>
 #include "ui/nuklear/render/theme.h"
-#include "sys/compose/compose_scroll_geometry.h"
+#include "ui/compose_screen_axis.h"
 #include "ui/nuklear/project/bms_branch_panel.h"
 #include "ui/nuklear/compose/compose_markers.h"
 #include "ui/nuklear/compose/compose_canvas.h"
@@ -696,7 +696,7 @@ auto compose_timing_target(const wormedit::ui::compose_view_t& view, double scre
         const wormedit::editor_axis_projection_t axis{.cut_axis = view.cut_axis.get(),
             .pixels_per_row = view.pixels_per_standard_measure / static_cast<double>(view.area_rows_per_measure),
             .viewport_scroll_pixels = view.area_scroll_pixels};
-        const auto source_y = wormedit::sys::compose_source_y(screen_y, view.viewport_height_pixels, view.downscroll);
+        const auto source_y = wormedit::ui::compose_source_y(screen_y, view.viewport_height_pixels, view.downscroll);
         target.source_document_fraction = static_cast<double>(axis.row_at_y(source_y) / view.timing_document_rows);
     }
     return target;

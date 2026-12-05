@@ -10,9 +10,32 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <string_view>
 
 namespace wormedit {
 enum class bookmark_sort_t { custom, position, name };
+
+// Step direction along the chart's source order, independent of the scroll direction.
+enum class interaction_direction_t {
+    backward,
+    forward,
+};
+
+// A named sound group; the song's catalog owns the list.
+struct sound_group_t {
+    sound_group_id_t id;
+    std::string name;
+    auto operator==(const sound_group_t&) const -> bool = default;
+};
+
+// Line terminator a BMS source used (or an export writes).
+enum class bms_line_ending_t {
+    none,
+    lf,
+    crlf,
+    cr,
+};
 struct bookmark_reorder_t {
     object_id_t bookmark;
     object_id_t target;
@@ -175,6 +198,25 @@ enum class lane_role_t {
 [[nodiscard]] constexpr auto resolved_lane_key_color(lane_key_color_t key_color, lane_role_t role) noexcept
     -> lane_key_color_t {
     return key_color != lane_key_color_t::generic ? key_color : lane_role_key_color(role);
+}
+
+// Common skin class names, independent of the original instrument's enum spelling.
+// A playable special/red column keeps its authored role; only its visual class is red.
+[[nodiscard]] constexpr auto field_skin_key_class(lane_key_color_t color) noexcept -> std::string_view {
+    switch (color) {
+    case lane_key_color_t::white:
+    case lane_key_color_t::pms_white: return "white";
+    case lane_key_color_t::black:
+    case lane_key_color_t::pms_blue: return "blue";
+    case lane_key_color_t::pms_green: return "green";
+    case lane_key_color_t::pms_yellow: return "yellow";
+    case lane_key_color_t::scratch:
+    case lane_key_color_t::pms_red: return "red";
+    case lane_key_color_t::foot_pedal: return "foot-pedal";
+    case lane_key_color_t::free_zone: return "free-zone";
+    case lane_key_color_t::generic: return "generic";
+    }
+    return "generic";
 }
 
 enum class lane_glyph_t {

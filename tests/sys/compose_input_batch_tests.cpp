@@ -1,5 +1,7 @@
 // Compose input batches: note placement, latched range, wheel displacement, paint and layer arming.
 #include "frame_timing_fixtures.h"
+#include "sys/compose/compose_scroll_geometry.h"
+#include "ui/compose_screen_axis.h"
 #include "../support/native_bms_fixture.h"
 #include "../support/stale_action_assertions.h"
 #include "sys/app/application_defaults.h"
@@ -80,7 +82,7 @@ void place_pointer_test_note(compose_test_fixture_t& fixture, int mode) {
         .object_id = {fixture.history.document.resources.front().id.value},
         .resource_role = wormedit::resource_role_t::sample,
         .x_pixels = fixture.flattened.view.compose.playable_field_left_pixels + 20,
-        .y_pixels = compose_source_y(*y, state.viewport_height_pixels,
+        .y_pixels = ui::compose_source_y(*y, state.viewport_height_pixels,
             compose_field_downscroll(chart, fixture.application.preferences.editor_preferences))};
     if (mode == 2) {
         action.input.compose_inputs[0].kind = WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN;
@@ -258,7 +260,7 @@ TEST_CASE("Compose batches reject later object or viewport input after an earlie
         .object_id = {fixture.history.document.resources.front().id.value},
         .resource_role = wormedit::resource_role_t::sample,
         .x_pixels = fixture.flattened.view.compose.playable_field_left_pixels + 20,
-        .y_pixels = compose_source_y(*y, state.viewport_height_pixels,
+        .y_pixels = ui::compose_source_y(*y, state.viewport_height_pixels,
             compose_field_downscroll(chart, fixture.application.preferences.editor_preferences))};
     if (viewport_later) {
         action.input.compose_viewport_inputs.resize(1);
@@ -385,7 +387,7 @@ void dispatch_virtual_paint(compose_test_fixture_t& fixture, WormUiComposeInputK
         fixture.history.read_chart(state.chart)->divisions_per_standard_measure - state.viewport_scroll_pixels;
     action.input.compose_inputs = {{.kind = kind,
         .x_pixels = view.playable_field_left_pixels + 20,
-        .y_pixels = compose_source_y(source_y, state.viewport_height_pixels, view.downscroll)}};
+        .y_pixels = ui::compose_source_y(source_y, state.viewport_height_pixels, view.downscroll)}};
     viewport_input_controller_t viewport;
     editor_navigation_input_controller_t navigation;
     (void)dispatch_compose_input_action(action, fixture.history, *fixture.binding.value,
@@ -589,7 +591,7 @@ auto bga_stroke_event(compose_test_fixture_t& fixture, WormUiComposeInputKind ki
         .kind = kind,
         .resource_role = resource_role_t::bga,
         .x_pixels = 150,
-        .y_pixels = compose_source_y(
+        .y_pixels = ui::compose_source_y(
             row * state.pixels_per_standard_measure / chart.divisions_per_standard_measure -
                 state.viewport_scroll_pixels,
             state.viewport_height_pixels, compose_field_downscroll(

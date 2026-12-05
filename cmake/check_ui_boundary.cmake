@@ -104,30 +104,90 @@ if(violations)
     message(FATAL_ERROR "Non-vocabulary imports crossed the frontend boundary:\n  ${formatted}")
 endif()
 
-# The Nuklear renderer consumes the frontend contract and may not import the model,
-# command, history or interaction headers directly. Other core value headers stay
-# importable. Headers that include those model headers transitively are not checked here.
-file(GLOB_RECURSE nuklear_sources
-    "${WORMEDIT_SOURCE_ROOT}/src/ui/nuklear/*.cpp"
-    "${WORMEDIT_SOURCE_ROOT}/src/ui/nuklear/*.h")
+# The Nuklear renderer and the frontend contract consume view/action types and shared vocabulary.
+# They may not reach the model, command, history or interaction headers, either directly or
+# through any first-party header they include (a core value header or a sys helper that pulls
+# document.h in counts the same as including document.h).
 set(model_header_pattern
     "^(document|document_[a-z_]+|command|command_[a-z_]+|interaction|interaction_[a-z_]+|history|history_[a-z_]+|selection_history)\\.h$")
-set(violations "")
-foreach(source IN LISTS nuklear_sources)
+
+function(is_model_header header out_var)
+    set(model FALSE)
+    # Matches wormedit/core/..., core/... and relative escapes such as ../../core/....
+    if(header MATCHES "(^|/)core/")
+        get_filename_component(leaf "${header}" NAME)
+        if(leaf MATCHES "${model_header_pattern}")
+            set(model TRUE)
+        endif()
+    endif()
+    set(${out_var} ${model} PARENT_SCOPE)
+endfunction()
+
+# Sets out_var to the include chain from `source` to the first model header it reaches, or to
+# "" when it reaches none. Results are memoized per file; a file met again while its own
+# includes are being walked (an include cycle) counts as clean for that walk.
+function(find_model_include source out_var)
+    get_property(known GLOBAL PROPERTY "wormedit_model_path:${source}" SET)
+    if(known)
+        get_property(found GLOBAL PROPERTY "wormedit_model_path:${source}")
+        set(${out_var} "${found}" PARENT_SCOPE)
+        return()
+    endif()
+    set_property(GLOBAL PROPERTY "wormedit_model_path:${source}" "")
+    get_filename_component(source_dir "${source}" DIRECTORY)
     file(STRINGS "${source}" includes REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"]")
+    set(found "")
     foreach(line IN LISTS includes)
         string(REGEX MATCH "include[ \t]*[<\"]([^>\"]+)[>\"]" matched "${line}")
         set(header "${CMAKE_MATCH_1}")
-        # Matches wormedit/core/..., core/... and relative escapes such as ../../core/....
-        if(header MATCHES "(^|/)core/")
-            get_filename_component(leaf "${header}" NAME)
-            if(leaf MATCHES "${model_header_pattern}")
-                list(APPEND violations "${source}: ${header}")
+        is_model_header("${header}" model)
+        if(model)
+            set(found "${header}")
+            break()
+        endif()
+        foreach(candidate IN ITEMS "${source_dir}/${header}"
+                "${WORMEDIT_SOURCE_ROOT}/src/${header}"
+                "${WORMEDIT_SOURCE_ROOT}/include/${header}")
+            if(EXISTS "${candidate}" AND NOT IS_DIRECTORY "${candidate}")
+                file(REAL_PATH "${candidate}" resolved)
+                file(RELATIVE_PATH local "${WORMEDIT_SOURCE_ROOT}" "${resolved}")
+                # A quoted sibling include inside core ("history.h") is judged by where it lands.
+                is_model_header("${local}" model)
+                if(model)
+                    set(found "${local}")
+                else()
+                    find_model_include("${resolved}" nested)
+                    if(nested)
+                        set(found "${nested} <- ${local}")
+                    endif()
+                endif()
+                break()
             endif()
+        endforeach()
+        if(found)
+            break()
         endif()
     endforeach()
+    set_property(GLOBAL PROPERTY "wormedit_model_path:${source}" "${found}")
+    set(${out_var} "${found}" PARENT_SCOPE)
+endfunction()
+
+file(GLOB_RECURSE presentation_sources
+    "${WORMEDIT_SOURCE_ROOT}/src/ui/nuklear/*.cpp"
+    "${WORMEDIT_SOURCE_ROOT}/src/ui/nuklear/*.h"
+    "${WORMEDIT_SOURCE_ROOT}/src/ui/frontend/*.cpp"
+    "${WORMEDIT_SOURCE_ROOT}/src/ui/frontend/*.h")
+set(violations "")
+foreach(source IN LISTS presentation_sources)
+    file(REAL_PATH "${source}" resolved)
+    find_model_include("${resolved}" chain)
+    if(chain)
+        file(RELATIVE_PATH local "${WORMEDIT_SOURCE_ROOT}" "${resolved}")
+        list(APPEND violations "${local}: ${chain}")
+    endif()
 endforeach()
 if(violations)
     list(JOIN violations "\n  " formatted)
-    message(FATAL_ERROR "Nuklear imported core model, command, history or interaction headers:\n  ${formatted}")
+    message(FATAL_ERROR
+        "Nuklear or the frontend contract reached core model, command, history or interaction headers:\n  ${formatted}")
 endif()

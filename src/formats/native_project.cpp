@@ -5,6 +5,7 @@
 
 #include <wormedit/core/lane_profiles.h>
 #include <wormedit/core/bms_program_edit.h>
+#include <wormedit/core/storyboard_types.h>
 #include <wormedit/core/timing_links.h>
 #include "../core/bms_native_content_internal.h"
 

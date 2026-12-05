@@ -7,7 +7,7 @@
 #include <wormedit/core/diagnostic.h>
 #include <wormedit/core/result.h>
 #include <wormedit/core/measure.h>
-#include <wormedit/core/storyboard.h>
+#include <wormedit/core/storyboard_types.h>
 #include <wormedit/core/vocabulary.h>
 #include <wormedit/core/osu_hitsample.h>
 #include <wormedit/core/song_preview.h>

@@ -1,4 +1,5 @@
 #include "osu_mania_internal.h"
+#include <wormedit/core/storyboard.h>
 
 namespace wormedit {
 

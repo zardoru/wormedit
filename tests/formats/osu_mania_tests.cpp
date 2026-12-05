@@ -4,7 +4,7 @@
 #include <wormedit/formats/native_project.h>
 #include <wormedit/core/timing.h>
 #include <wormedit/core/lane_profile_switch.h>
-
+#include <wormedit/core/storyboard.h>
 #include <catch2/catch_test_macros.hpp>
 #include "../support/temporary_directory.h"
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <wormedit/core/storyboard.h>
+#include <wormedit/core/storyboard_draw_instance.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -40,26 +41,6 @@ struct storyboard_preview_index_t {
 };
 
 using storyboard_preview_index_outcome_t = diagnosed_t<std::optional<storyboard_preview_index_t>, std::vector<storyboard_diagnostic_t>>;
-
-struct storyboard_draw_instance_t {
-    std::uint64_t stable_id{};
-    std::uint64_t source_order{};
-    std::uint8_t layer_order{};
-    std::string_view layer;
-    std::string_view origin;
-    std::string_view path;
-    double x{};
-    double y{};
-    double scale_x{1.0};
-    double scale_y{1.0};
-    double rotation_radians{};
-    double opacity{1.0};
-    double red{255.0};
-    double green{255.0};
-    double blue{255.0};
-
-    auto operator==(const storyboard_draw_instance_t&) const -> bool = default;
-};
 
 // Fail and Pass sprites show only while the player's gauge is failing or passing.
 [[nodiscard]] constexpr auto is_storyboard_state_layer(std::string_view layer) noexcept -> bool {

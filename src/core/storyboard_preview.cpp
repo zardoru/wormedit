@@ -1,4 +1,5 @@
 #include <wormedit/core/storyboard_preview.h>
+#include <wormedit/core/storyboard.h>
 
 #include <algorithm>
 #include <array>

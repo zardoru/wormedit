@@ -5,6 +5,7 @@
 #include "chart_collections.h"
 #include "interaction_geometry.h"
 #include <wormedit/core/document.h>
+#include <wormedit/core/storyboard.h>
 #include <wormedit/core/bms_program_edit.h>
 #include <wormedit/core/metadata_inheritance.h>
 #include <wormedit/core/sv_recipe.h>

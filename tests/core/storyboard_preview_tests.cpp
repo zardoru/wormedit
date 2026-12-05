@@ -1,3 +1,4 @@
+#include <wormedit/core/storyboard.h>
 #include <wormedit/core/storyboard_preview.h>
 
 #include <catch2/catch_test_macros.hpp>

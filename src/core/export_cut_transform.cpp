@@ -9,6 +9,7 @@
 #include <wormedit/core/metadata_inheritance.h>
 #include <wormedit/core/export_cut_frames.h>
 #include <wormedit/core/storyboard_preview.h>
+#include <wormedit/core/storyboard_types.h>
 #include "text_util.h"
 #include "filename_reservations.h"
 #include <algorithm>

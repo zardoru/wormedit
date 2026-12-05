@@ -1,4 +1,5 @@
 #include "osu_mania_timing.h"
+#include <wormedit/core/storyboard.h>
 
 namespace wormedit {
 namespace osu_mania_detail {

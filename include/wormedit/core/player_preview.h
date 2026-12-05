@@ -5,7 +5,7 @@
 
 #include <wormedit/core/bga_preview.h>
 #include <wormedit/core/editor_scene.h>
-#include <wormedit/core/storyboard_preview.h>
+#include <wormedit/core/storyboard_draw_instance.h>
 #include <wormedit/core/snap.h>
 #include <wormedit/core/timing.h>
 #include <wormedit/core/video_preview.h>
@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace wormedit {

@@ -3,6 +3,7 @@
 #include <wormedit/core/bga_preview.h>
 #include <wormedit/core/command.h>
 #include <wormedit/core/keyed_cache.h>
+#include <wormedit/core/storyboard.h>
 #include <wormedit/core/storyboard_preview.h>
 
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)

@@ -131,3 +131,7 @@ Done for this panel when editing an unrelated `compose_view_t` member no longer 
   inventory says why it can't.
 - The fan-in of `compose.h` and the other ranked root headers has dropped, measured the same way.
 - No leaf includes a layer above it, and the checklist item 19 review finds nothing new.
+
+## Survey
+
+The 2026-12-05 survey inventory, lanes and owner questions: [domain-narrowing-inventory.md](domain-narrowing-inventory.md).

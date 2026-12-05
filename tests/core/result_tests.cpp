@@ -7,6 +7,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 using namespace wormedit;
 
@@ -109,14 +110,16 @@ TEST_CASE("typed diagnosed results retain metadata and legacy warning rejection"
 
 TEST_CASE("capped diagnostic lists share one push and one cap", "[unit][core][result]") {
     diagnostic_list_t diagnostics;
-    for (std::size_t index = 0; index < maximum_reported_diagnostics; ++index)
-        CHECK(push_diagnostic(diagnostics, diagnostic_t{.message = std::to_string(index)}));
-    CHECK_FALSE(push_diagnostic(diagnostics, diagnostic_t{.message = "dropped"}));
-    CHECK(diagnostics.size() == maximum_reported_diagnostics);
+    std::vector<bool> kept;
+    for (std::size_t index = 0; index <= maximum_reported_diagnostics; ++index)
+        kept.push_back(push_diagnostic(diagnostics, diagnostic_t{.message = std::to_string(index)}));
+    std::vector<bool> expected(maximum_reported_diagnostics, true);
+    expected.push_back(false);
+    CHECK(kept == expected);
     CHECK(diagnostics.back().message == std::to_string(maximum_reported_diagnostics - 1));
 
     diagnostic_list_t narrow;
-    CHECK(push_diagnostic(narrow, diagnostic_t{}, 1));
-    CHECK_FALSE(push_diagnostic(narrow, diagnostic_t{}, 1));
-    CHECK(narrow.size() == 1);
+    const std::vector<bool> narrow_kept{push_diagnostic(narrow, diagnostic_t{}, 1),
+                                        push_diagnostic(narrow, diagnostic_t{}, 1)};
+    CHECK(narrow_kept == std::vector<bool>{true, false});
 }

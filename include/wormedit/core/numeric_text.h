@@ -1,8 +1,9 @@
 #pragma once
 
-#include <wormedit/core/document.h>
+#include <wormedit/core/vocabulary.h>
 
 #include <charconv>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>

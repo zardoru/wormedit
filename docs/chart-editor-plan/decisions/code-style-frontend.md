@@ -18,6 +18,9 @@
   editor state may not. Today's frontend follows this in what it uses, but four Nuklear files
   included all of `document.h` or the old `interaction.h` for a few enums until T-670 gave the vocabulary a
   light header, `core/vocabulary.h`.
+  The guard follows includes transitively: a value header or `sys` helper that pulls `document.h`,
+  a command, history or `interaction_*` header in counts as including it, so move the shared piece
+  into vocabulary (or a `src/ui/` header) instead of including the model-side header.
 - **Editable views carry identity.** A frontend view of an object the user can select or edit
   carries that object's stable ID. Display numbers and vector positions are presentation, never
   identity; retain the ID through projection and use it in actions and selections.

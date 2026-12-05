@@ -6,7 +6,7 @@
 #include "sys/compose/input/compose_navigation_input.h"
 #include "sys/compose/actions/compose_note_to_bgm.h"
 #include "sys/compose/input/compose_playhead_skip.h"
-#include "sys/compose/compose_scroll_geometry.h"
+#include "ui/compose_screen_axis.h"
 #include "sys/compose/compose_semantic_layer_commands.h"
 #include "sys/compose/compose_sound_selection.h"
 #include <wormedit/core/chart_clipboard.h>
@@ -847,7 +847,7 @@ void update_compose_pointer_hover(const wormedit::ui::frame_input_t& frame, bool
             scene_cache.frame.hover = hover_editor_object(
                 *chart, *index, *interaction_view,
                 {.x_pixels = frame.compose_pointer_hover_x_pixels,
-                 .y_pixels = compose_source_y(frame.compose_pointer_hover_y_pixels,
+                 .y_pixels = ui::compose_source_y(frame.compose_pointer_hover_y_pixels,
                                               interaction_view->viewport_height_pixels,
                                               compose_field_downscroll(*chart, preferences)),
                  .field_left_pixels = field_left_pixels,
@@ -1337,7 +1337,7 @@ auto select_compose_bms_measure(const wormedit::ui::compose_input_action_t& inpu
         return "The BMS measure canvas is unavailable.";
     const auto exact_row =
         (static_cast<long double>(view->viewport_scroll_pixels) +
-         compose_source_y(
+         ui::compose_source_y(
              input.y_pixels, view->viewport_height_pixels,
              compose_field_downscroll(
                  *chart, context.environment.commands.preferences.editor_preferences))) *
@@ -2314,7 +2314,7 @@ void apply_compose_viewport_scroll(const wormedit::viewport_scroll_action_t& scr
     const auto downscroll = compose_field_downscroll(
         *context.input_chart, context.environment.commands.preferences.editor_preferences);
     // Convert displacement to chart direction before routing it to the viewport or playhead.
-    const auto chart_delta = compose_wheel_scroll_delta(scroll.delta_y_pixels, downscroll);
+    const auto chart_delta = ui::compose_wheel_scroll_delta(scroll.delta_y_pixels, downscroll);
     if (context.environment.commands.transport().is_preview_playing()) {
         // Pixel motion (autoscroll, touchpad, inertia) moves the playhead continuously; wheel
         // notches step by beat below.

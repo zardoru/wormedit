@@ -69,11 +69,6 @@ using bpm_edit_action_t = chart_edit_t<bpm_edit_value_t>;
                                   const bpm_edit_action_t& action, bpm_edit_limits_t limits = {}, timing_anchoring_t anchoring = {})
     -> document_command_result_t;
 
-// Factors available to both sides of the exact range-warp ratio: 2^0..2^3,
-// with optional factors of 3 and 5.
-inline constexpr std::array<std::uint64_t, 16> bpm_range_warp_factors{
-    1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 24, 30, 40, 60, 120};
-
 [[nodiscard]] auto apply_bpm_range_warp(document_history_t& history, chart_id_t chart,
     position_span_t range, rational_t multiplier, bool resize_span = true) -> document_command_result_t;
 

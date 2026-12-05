@@ -27,7 +27,6 @@
 #include "sys/compose/recipe_evaluation_runtime.h"
 #include "sys/compose/compose_sv_graph.h"
 #include "sys/compose/actions/compose_quantize_preview.h"
-#include "sys/compose/compose_scroll_geometry.h"
 #include "sys/audio/stem_waveform_window.h"
 #include "ui/compose_mode.h"
 #include "ui/compose_timing_geometry.h"

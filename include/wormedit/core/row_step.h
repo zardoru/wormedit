@@ -1,5 +1,6 @@
 #pragma once
 
+#include <wormedit/core/document.h>
 #include <wormedit/core/export_cut_axis.h>
 #include <wormedit/core/snap.h>
 

@@ -215,13 +215,10 @@ static void metadata_copy_inspection_button(struct nk_context* context,
                                             wormedit::ui::audio_ui_window_t* action, bool export_copy,
                                             size_t group_index) {
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
-    if (metadata->copy_preview_pending)
-        nk_widget_disable_begin(context);
-    const auto inspect = wormedit::ui::chrome::button_label(context, export_copy ? "Inspect export destination"
-                                                              : "Inspect project destination");
-    if (metadata->copy_preview_pending)
-        nk_widget_disable_end(context);
-    if (inspect && !metadata->copy_preview_pending && !action->metadata.inspect_copy &&
+    const auto inspect = wormedit::ui::chrome::Button{
+        .label = export_copy ? "Inspect export destination" : "Inspect project destination",
+        .enabled = !metadata->copy_preview_pending}.render(context);
+    if (inspect && !action->metadata.inspect_copy &&
         action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE) {
         action->metadata.inspect_copy = true;
         action->metadata.inspect_export = export_copy;
@@ -273,10 +270,9 @@ static void request_external_copy_inspection(const MetadataPanel& panel,
     auto* action = panel.action;
     nk_layout_row_dynamic(panel.context, wormedit::ui::metrics::control_compact, 1);
     const auto disabled = !can_copy || metadata.copy_preview_pending;
-    if (disabled) nk_widget_disable_begin(panel.context);
-    const auto inspect = wormedit::ui::chrome::button_label(panel.context,
-        export_copy ? "Inspect external export copy" : "Inspect external project copy");
-    if (disabled) nk_widget_disable_end(panel.context);
+    const auto inspect = wormedit::ui::chrome::Button{
+        .label = export_copy ? "Inspect external export copy" : "Inspect external project copy",
+        .enabled = !disabled}.render(panel.context);
     if (!inspect || disabled || action->metadata.inspect_copy ||
         action->compose.kind != WORM_UI_COMPOSE_ACTION_NONE) return;
     action->compose.resource.import_path = source_path;
@@ -316,11 +312,9 @@ static void request_external_copy(const MetadataPanel& panel, const char* source
     const auto export_copy = export_group != nullptr;
     const auto group_index = export_copy ? export_group->document_index : 0;
     nk_layout_row_dynamic(panel.context, wormedit::ui::metrics::control_compact, 1);
-    if (!can_copy) nk_widget_disable_begin(panel.context);
     const auto* label = metadata.import_copy_pending ? "Copying and validating audio"
         : export_copy ? "Copy and link audio into export" : "Copy and link audio into project";
-    const auto copy = wormedit::ui::chrome::button_label(panel.context, label);
-    if (!can_copy) nk_widget_disable_end(panel.context);
+    const auto copy = wormedit::ui::chrome::Button{.label = label, .enabled = can_copy}.render(panel.context);
     if (!copy || !can_copy || action->metadata.import_copy_project ||
         action->metadata.import_copy_export || action->metadata.inspect_copy ||
         action->compose.kind != WORM_UI_COMPOSE_ACTION_NONE) return;
@@ -425,9 +419,8 @@ static void render_metadata_audio_picker(const MetadataPanel& panel) {
         nk_label_colored(context, "None", NK_TEXT_LEFT,
                          wormedit::ui::theme::ui(wormedit::ui::theme::UiColor::text_muted));
     const auto disabled = dialog_open || panel.metadata->import_copy_pending;
-    if (disabled) nk_widget_disable_begin(context);
-    const auto browse = wormedit::ui::chrome::button_label(context, dialog_open ? "Choosing..." : "Choose...");
-    if (disabled) nk_widget_disable_end(context);
+    const auto browse = wormedit::ui::chrome::Button{.label = dialog_open ? "Choosing..." : "Choose...",
+        .enabled = !disabled}.render(context);
     if (browse && !disabled) open_metadata_file_dialog();
     if (state.external_music_error[0]) {
         nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
@@ -524,9 +517,8 @@ static void render_dropped_music_link(const MetadataPanel& panel,
     const auto can_link = metadata.has_chart && !metadata.import_copy_pending &&
         std::strlen(metadata.dropped_music_path.c_str()) <= WORM_UI_COMPOSE_IMPORT_PATH_BYTES;
     nk_layout_row_dynamic(panel.context, wormedit::ui::metrics::control_compact, 1);
-    if (!can_link) nk_widget_disable_begin(panel.context);
-    const auto link = wormedit::ui::chrome::button_label(panel.context, "Use as song audio");
-    if (!can_link) nk_widget_disable_end(panel.context);
+    const auto link = wormedit::ui::chrome::Button{.label = "Use as song audio",
+        .enabled = can_link}.render(panel.context);
     if (link && can_link)
         (void)set_metadata_music_import_action(panel.action, &metadata,
                                                metadata.dropped_music_path.c_str());
@@ -655,9 +647,8 @@ static void render_dropped_output_path(const MetadataPanel& panel) {
         ? "Apply this path to the output group under the drop target."
         : "The dropped output group is no longer available.");
     nk_layout_row_dynamic(panel.context, wormedit::ui::metrics::control_compact, 1);
-    if (!group) nk_widget_disable_begin(panel.context);
-    const auto apply = wormedit::ui::chrome::button_label(panel.context, "Apply dropped output path");
-    if (!group) nk_widget_disable_end(panel.context);
+    const auto apply = wormedit::ui::chrome::Button{.label = "Apply dropped output path",
+        .enabled = group != nullptr}.render(panel.context);
     if (!apply || !group || panel.action->metadata.kind != WORM_UI_METADATA_EDIT_NONE) return;
     panel.action->metadata.kind = WORM_UI_METADATA_EDIT_OUTPUT_PATH;
     panel.action->metadata.document_revision = metadata.document_revision;

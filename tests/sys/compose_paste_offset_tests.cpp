@@ -1,5 +1,6 @@
 // Paste preview and pointer paste, plus offset-lock capture handling.
 #include "frame_timing_fixtures.h"
+#include "ui/compose_screen_axis.h"
 #include "../support/stale_action_assertions.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -95,10 +96,10 @@ auto paste_pointer_action(compose_test_fixture_t& fixture, bool commit, std::uin
     // Use an interior point in the first snap cell, avoiding a chart-boundary
     // cancellation error when the downscroll screen transform is reversed.
     const bool downscroll = compose_field_downscroll(chart, fixture.application.preferences.editor_preferences);
-    const auto screen_y = compose_source_y(*y + (row == 0 ? 0.5 : 0.0),
+    const auto screen_y = ui::compose_source_y(*y + (row == 0 ? 0.5 : 0.0),
                                            view->viewport_height_pixels, downscroll);
     const auto raw = editor_position_at_y_pixels(chart, *view,
-        compose_source_y(screen_y, view->viewport_height_pixels, downscroll));
+        ui::compose_source_y(screen_y, view->viewport_height_pixels, downscroll));
     const auto snapped = raw ? resolve_resource_placement_position(chart, *raw,
         active_snap_grid(*fixture.interaction)) : std::nullopt;
     expect_compose_test(snapped.has_value());

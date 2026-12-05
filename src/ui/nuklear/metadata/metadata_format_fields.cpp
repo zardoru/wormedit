@@ -323,14 +323,11 @@ static void render_bms_field_buttons(const MetadataPanel& panel,
         action->kind == WORM_UI_METADATA_EDIT_NONE &&
         (exists ? changed : buffer[0] != '\0' && room);
     nk_layout_row_push(context, 0.17f);
-    if (!can_apply) nk_widget_disable_begin(context);
-    const auto apply = wormedit::ui::chrome::button_label(context, exists ? "Apply" : "Add");
-    if (!can_apply) nk_widget_disable_end(context);
+    const auto apply = wormedit::ui::chrome::Button{.label = exists ? "Apply" : "Add",
+        .enabled = can_apply}.render(context);
     nk_layout_row_push(context, 0.15f);
     const auto can_clear = exists && action->kind == WORM_UI_METADATA_EDIT_NONE;
-    if (!can_clear) nk_widget_disable_begin(context);
-    const auto clear = wormedit::ui::chrome::button_label(context, "Clear");
-    if (!can_clear) nk_widget_disable_end(context);
+    const auto clear = wormedit::ui::chrome::Button{.label = "Clear", .enabled = can_clear}.render(context);
     nk_layout_row_end(context);
     if ((apply && can_apply) || (clear && can_clear))
         apply_typed_format_action(panel, bms_format_family, field_index, target.field_count,
@@ -435,13 +432,10 @@ static void render_bmson_field_actions(const MetadataPanel& panel, size_t typed,
     const auto can_clear = exists && action->kind == WORM_UI_METADATA_EDIT_NONE;
     nk_layout_row_begin(context, NK_DYNAMIC, 24, 2);
     nk_layout_row_push(context, 0.5f);
-    if (!can_apply) nk_widget_disable_begin(context);
-    const auto apply = wormedit::ui::chrome::button_label(context, exists ? "Apply" : "Add");
-    if (!can_apply) nk_widget_disable_end(context);
+    const auto apply = wormedit::ui::chrome::Button{.label = exists ? "Apply" : "Add",
+        .enabled = can_apply}.render(context);
     nk_layout_row_push(context, 0.5f);
-    if (!can_clear) nk_widget_disable_begin(context);
-    const auto clear = wormedit::ui::chrome::button_label(context, "Clear");
-    if (!can_clear) nk_widget_disable_end(context);
+    const auto clear = wormedit::ui::chrome::Button{.label = "Clear", .enabled = can_clear}.render(context);
     nk_layout_row_end(context);
     if ((apply && can_apply) || (clear && can_clear)) {
         state.bmson_action_json_value = encoded.value_or(std::string{});
@@ -603,14 +597,11 @@ static void render_typed_field_buttons(const MetadataPanel& panel, std::size_t s
     const auto can_apply = editable && valid && idle &&
         (exists ? changed : buffer[0] != '\0' && room);
     nk_layout_row_push(context, 0.17f);
-    if (!can_apply) nk_widget_disable_begin(context);
-    const auto apply = wormedit::ui::chrome::button_label(context, exists ? "Apply" : "Add");
-    if (!can_apply) nk_widget_disable_end(context);
+    const auto apply = wormedit::ui::chrome::Button{.label = exists ? "Apply" : "Add",
+        .enabled = can_apply}.render(context);
     nk_layout_row_push(context, 0.15f);
     const auto can_clear = exists && idle;
-    if (!can_clear) nk_widget_disable_begin(context);
-    const auto clear = wormedit::ui::chrome::button_label(context, "Clear");
-    if (!can_clear) nk_widget_disable_end(context);
+    const auto clear = wormedit::ui::chrome::Button{.label = "Clear", .enabled = can_clear}.render(context);
     nk_layout_row_end(context);
     if ((apply && can_apply) || (clear && can_clear))
         apply_typed_format_action(panel, family, index, target.field_count, schema.name.data(),
@@ -680,8 +671,7 @@ void render_format_field_rows(const MetadataPanel& panel) {
                   field->name.c_str() ? field->name.c_str() : "(empty)", field->group_field_count);
         nk_layout_row_push(context, 0.22f);
         const auto editable = static_cast<std::uint8_t>(field->family) <= 6 && (!field->chart_scoped || metadata->has_chart);
-        if (!editable) nk_widget_disable_begin(context);
-        if (wormedit::ui::chrome::button_label(context, label) && editable) {
+        if (wormedit::ui::chrome::Button{.label = label, .enabled = editable}.render(context)) {
             state.selected_format_field = index;
             state.format_target_valid = true;
             state.format_target_chart_scoped = field->chart_scoped;
@@ -690,7 +680,6 @@ void render_format_field_rows(const MetadataPanel& panel) {
             state.format_target_field_count = field->group_field_count;
             initialize_format_buffers(field, 0);
         }
-        if (!editable) nk_widget_disable_end(context);
         nk_layout_row_end(context);
     }
     if (rows == 0) muted_label(context, "No format-specific fields.");
@@ -735,9 +724,7 @@ void render_format_target_selector(const MetadataPanel& panel) {
             static_cast<std::uint8_t>(item.family) == state.format_add_family) { target = &item; break; }
     }
     const auto can_add = target && target->field_count < wormedit::default_metadata_edit_limits.maximum_fields_per_group;
-    if (!can_add) nk_widget_disable_begin(context);
-    const auto add = wormedit::ui::chrome::button_label(context, "Add field");
-    if (!can_add) nk_widget_disable_end(context);
+    const auto add = wormedit::ui::chrome::Button{.label = "Add field", .enabled = can_add}.render(context);
     nk_layout_row_end(context);
     if (add && can_add) initialize_format_target_buffers(&metadata, target);
 }

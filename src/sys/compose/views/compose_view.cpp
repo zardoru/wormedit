@@ -1,5 +1,7 @@
 #include <wormedit/core/bgm_columns.h>
 #include "sys/request_stamp_check.h"
+#include "sys/compose/compose_scroll_geometry.h"
+#include "ui/compose_screen_axis.h"
 #include <wormedit/core/timing_lane_catalog.h>
 #include <wormedit/core/timing_event_access.h>
 #include "sys/compose/views/compose_view.h"
@@ -2062,8 +2064,8 @@ bool compose_project_scene(const compose_projection_context_t<wormedit::editor_i
 void append_area_object_geometry(wormedit::editor_area_geometry_snapshot_t& snapshot,
     wormedit::editor_selection_object_t object, wormedit::ui::compose_rect_t bounds,
     const wormedit::ui::compose_view_t& view, bool downscroll) {
-    const auto first = compose_source_y(bounds.top, view.viewport_height_pixels, downscroll);
-    const auto last = compose_source_y(bounds.bottom, view.viewport_height_pixels, downscroll);
+    const auto first = ui::compose_source_y(bounds.top, view.viewport_height_pixels, downscroll);
+    const auto last = ui::compose_source_y(bounds.bottom, view.viewport_height_pixels, downscroll);
     snapshot.objects.push_back({object, bounds.left, std::min(first, last), bounds.right,
                                 std::max(first, last)});
 }

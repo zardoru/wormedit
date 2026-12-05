@@ -1,4 +1,5 @@
 #include "sys/app/macos_menu.h"
+#include <wormedit/core/command_registry.h>
 
 #import <AppKit/AppKit.h>
 #include <SDL3/SDL_keycode.h>

@@ -8,7 +8,6 @@
 #include "sys/compose/input/compose_navigation.h"
 #include "sys/compose/actions/compose_note_to_bgm.h"
 #include "sys/compose/input/compose_playhead_skip.h"
-#include "sys/compose/compose_scroll_geometry.h"
 #include "sys/compose/compose_semantic_layer_commands.h"
 #include "sys/compose/compose_sound_selection.h"
 #include <wormedit/core/chart_clipboard.h>

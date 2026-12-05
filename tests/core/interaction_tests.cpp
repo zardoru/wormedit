@@ -1,4 +1,5 @@
 #include "../support/stale_action_assertions.h"
+#include "ui/compose_screen_axis.h"
 #include "interaction_test_fixture.h"
 #include <wormedit/core/timing_lane_catalog.h>
 #include <wormedit/core/interaction_cursor_pose.h>
@@ -3218,12 +3219,12 @@ TEST_CASE("pointer zoom anchors chart rows and viewport scrolling clamps to cont
 TEST_CASE("Compose wheel direction and first-measure anchor follow field orientation",
           "[unit][core][interaction][viewport][first-measure]") {
     using wormedit::sys::compose_cursor_screen_anchor;
-    using wormedit::sys::compose_wheel_scroll_delta;
+    using wormedit::ui::compose_wheel_scroll_delta;
     CHECK(compose_wheel_scroll_delta(48.0, false) == 48.0);
     CHECK(compose_wheel_scroll_delta(48.0, true) == -48.0);
     CHECK(compose_cursor_screen_anchor(400.0, false) == Catch::Approx(80.0));
     CHECK(compose_cursor_screen_anchor(400.0, true) == Catch::Approx(320.0));
-    using wormedit::sys::compose_visual_navigation_direction;
+    using wormedit::ui::compose_visual_navigation_direction;
     CHECK(compose_visual_navigation_direction(false, true) == interaction_direction_t::backward);
     CHECK(compose_visual_navigation_direction(false, false) == interaction_direction_t::forward);
     CHECK(compose_visual_navigation_direction(true, true) == interaction_direction_t::forward);

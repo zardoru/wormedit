@@ -717,12 +717,9 @@ void render_sound_source_copy_button(struct nk_context* context, const wormedit:
                                      const wormedit::ui::sound_row_view_t& sound,
                                      wormedit::ui::audio_ui_window_t& action) {
     const auto can_copy = sound_source_copy_available(view, sound);
-    if (!can_copy)
-        nk_widget_disable_begin(context);
-    const auto clicked = wormedit::ui::chrome::button_label(context, "Copy source into project");
-    if (!can_copy)
-        nk_widget_disable_end(context);
-    if (!clicked || !can_copy || action.compose.kind != WORM_UI_COMPOSE_ACTION_NONE)
+    const auto clicked = wormedit::ui::chrome::Button{.label = "Copy source into project",
+                                                      .enabled = can_copy}.render(context);
+    if (!clicked || action.compose.kind != WORM_UI_COMPOSE_ACTION_NONE)
         return;
     action.compose.resource.asset_id.value = sound.asset_id.value;
     action.stamp.chart_id.value = view.chart_id.value;

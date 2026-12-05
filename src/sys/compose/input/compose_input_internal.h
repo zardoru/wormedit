@@ -7,7 +7,7 @@
 #include "sys/compose/input/compose_navigation_input.h"
 #include "sys/compose/actions/compose_note_to_bgm.h"
 #include "sys/compose/input/compose_playhead_skip.h"
-#include "sys/compose/compose_scroll_geometry.h"
+#include "ui/compose_screen_axis.h"
 #include "sys/compose/compose_semantic_layer_commands.h"
 #include "sys/compose/compose_sound_selection.h"
 #include <wormedit/core/chart_clipboard.h>
@@ -641,7 +641,7 @@ struct compose_input_context_t {
         return std::nullopt;
     }
     auto input_source_y(double y) const -> double {
-        return compose_source_y(
+        return ui::compose_source_y(
             y, state.viewport_height_pixels,
             input_chart &&
                 compose_field_downscroll(
@@ -696,7 +696,7 @@ struct compose_input_context_t {
         return wormedit::hit_test_editor(
             chart, *index, view,
             {.x_pixels = x_pixels,
-             .y_pixels = compose_source_y(
+             .y_pixels = ui::compose_source_y(
                  y_pixels, view.viewport_height_pixels,
                  compose_field_downscroll(
                      chart, environment.commands.preferences.editor_preferences)),
@@ -718,7 +718,7 @@ struct compose_input_context_t {
         -> std::optional<wormedit::local_position_t> {
         return wormedit::editor_position_at_y_pixels(
             chart, view,
-            compose_source_y(
+            ui::compose_source_y(
                 y_pixels, view.viewport_height_pixels,
                 compose_field_downscroll(
                     chart, environment.commands.preferences.editor_preferences)));

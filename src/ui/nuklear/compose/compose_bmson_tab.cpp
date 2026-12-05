@@ -25,10 +25,10 @@ void render_bmson_object_actions(const BmsonTab& panel, bool can_move) {
     const auto& view = *panel.view;
     auto* action = panel.action;
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 2);
-    if (!can_move) nk_widget_disable_begin(context);
-    const auto move_clicked = wormedit::ui::chrome::button_label(context, "Move BMSON BGM to cursor");
-    const auto delete_clicked = wormedit::ui::chrome::button_label(context, "Delete BMSON BGM");
-    if (!can_move) nk_widget_disable_end(context);
+    const auto move_clicked = wormedit::ui::chrome::Button{.label = "Move BMSON BGM to cursor",
+        .enabled = can_move}.render(context);
+    const auto delete_clicked = wormedit::ui::chrome::Button{.label = "Delete BMSON BGM",
+        .enabled = can_move}.render(context);
     if (action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE) {
         if (move_clicked && can_move) {
             action->compose.bmson.bgm_event_id.value = view.selected_bmson_bgm_event_id.value;
@@ -40,13 +40,11 @@ void render_bmson_object_actions(const BmsonTab& panel, bool can_move) {
     }
 
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 2);
-    if (!can_move) nk_widget_disable_begin(context);
-    const auto assign_key_clicked = wormedit::ui::chrome::button_label(context, "BGM to active key lane");
-    if (!can_move) nk_widget_disable_end(context);
+    const auto assign_key_clicked = wormedit::ui::chrome::Button{.label = "BGM to active key lane",
+        .enabled = can_move}.render(context);
     const auto can_assign_to_bgm = view.selected_bmson_note_event_id.value != 0;
-    if (!can_assign_to_bgm) nk_widget_disable_begin(context);
-    const auto assign_bgm_clicked = wormedit::ui::chrome::button_label(context, "Selected tap to BGM");
-    if (!can_assign_to_bgm) nk_widget_disable_end(context);
+    const auto assign_bgm_clicked = wormedit::ui::chrome::Button{.label = "Selected tap to BGM",
+        .enabled = can_assign_to_bgm}.render(context);
     if (action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE) {
         if (assign_key_clicked && can_move) {
             action->compose.bmson.bgm_event_id.value = view.selected_bmson_bgm_event_id.value;
@@ -66,10 +64,10 @@ void render_bmson_marker_actions(const BmsonTab& panel, bool can_move) {
     nk_rule_horizontal(context, wormedit::ui::theme::ui(
                                     wormedit::ui::theme::UiColor::border), false);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 2);
-    if (!can_move) nk_widget_disable_begin(context);
-    const auto insert_continue = wormedit::ui::chrome::button_label(context, "Insert continue at cursor");
-    const auto insert_restart = wormedit::ui::chrome::button_label(context, "Insert restart at cursor");
-    if (!can_move) nk_widget_disable_end(context);
+    const auto insert_continue = wormedit::ui::chrome::Button{.label = "Insert continue at cursor",
+        .enabled = can_move}.render(context);
+    const auto insert_restart = wormedit::ui::chrome::Button{.label = "Insert restart at cursor",
+        .enabled = can_move}.render(context);
     if ((insert_continue || insert_restart) && can_move &&
         action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE) {
         action->compose.bmson.bgm_event_id.value = view.selected_bmson_bgm_event_id.value;
@@ -81,10 +79,10 @@ void render_bmson_marker_actions(const BmsonTab& panel, bool can_move) {
     nk_labelf(context, NK_TEXT_LEFT, "Staged BMSON markers: %zu",
               view.staged_bmson_marker_restarts.size());
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 2);
-    if (!can_move) nk_widget_disable_begin(context);
-    const auto stage_continue = wormedit::ui::chrome::button_label(context, "Stage continue");
-    const auto stage_restart = wormedit::ui::chrome::button_label(context, "Stage restart");
-    if (!can_move) nk_widget_disable_end(context);
+    const auto stage_continue = wormedit::ui::chrome::Button{.label = "Stage continue",
+        .enabled = can_move}.render(context);
+    const auto stage_restart = wormedit::ui::chrome::Button{.label = "Stage restart",
+        .enabled = can_move}.render(context);
     if ((stage_continue || stage_restart) && can_move &&
         action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE) {
         action->compose.bmson.bgm_event_id.value = view.selected_bmson_bgm_event_id.value;
@@ -133,10 +131,10 @@ void render_staged_bmson_actions(const BmsonTab& panel) {
     auto* action = panel.action;
     const auto has_staged = view.staged_bmson_marker_restarts.size() != 0;
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 2);
-    if (!has_staged) nk_widget_disable_begin(context);
-    const auto commit_clicked = wormedit::ui::chrome::button_label(context, "Commit staged");
-    const auto cancel_clicked = wormedit::ui::chrome::button_label(context, "Cancel staged");
-    if (!has_staged) nk_widget_disable_end(context);
+    const auto commit_clicked = wormedit::ui::chrome::Button{.label = "Commit staged",
+        .enabled = has_staged}.render(context);
+    const auto cancel_clicked = wormedit::ui::chrome::Button{.label = "Cancel staged",
+        .enabled = has_staged}.render(context);
     if (has_staged && action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE) {
         if (commit_clicked) action->compose.kind = WORM_UI_COMPOSE_ACTION_COMMIT_STAGED_BMSON_BGM;
         else if (cancel_clicked) action->compose.kind = WORM_UI_COMPOSE_ACTION_CANCEL_STAGED_BMSON_BGM;
@@ -161,10 +159,8 @@ void render_selected_bmson_slice_controls(const BmsonTab& inspector) {
     nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
     nk_label(context, "BMSON slice", NK_TEXT_LEFT);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 2);
-    if (!enabled) nk_widget_disable_begin(context);
-    const auto restart_clicked = wormedit::ui::chrome::button_label(context, "Restart");
-    const auto continue_clicked = wormedit::ui::chrome::button_label(context, "Continue");
-    if (!enabled) nk_widget_disable_end(context);
+    const auto restart_clicked = wormedit::ui::chrome::Button{.label = "Restart", .enabled = enabled}.render(context);
+    const auto continue_clicked = wormedit::ui::chrome::Button{.label = "Continue", .enabled = enabled}.render(context);
     if (!enabled || action->compose.kind != WORM_UI_COMPOSE_ACTION_NONE ||
         (!restart_clicked && !continue_clicked)) return;
     action->compose.kind = restart_clicked ? WORM_UI_COMPOSE_ACTION_SET_BMSON_BGM_RESTART

@@ -55,7 +55,7 @@ auto filename_stem(std::string_view name) -> stem_t {
     return {.value = std::string(stem.substr(0, prefix_end)), .numbered = true};
 }
 
-auto existing_group_by_name(const std::vector<sound_group_t>& groups)
+auto existing_group_by_name(std::span<const sound_group_t> groups)
     -> std::map<std::string, sound_group_id_t> {
     auto result = std::map<std::string, sound_group_id_t>{};
     for (const auto& group : groups) result.emplace(ascii_lowercase(group.name), group.id);
@@ -65,7 +65,7 @@ auto existing_group_by_name(const std::vector<sound_group_t>& groups)
 } // namespace
 
 auto propose_sound_groups(const std::vector<std::string>& names,
-                          const std::vector<sound_group_t>& existing_groups)
+                          std::span<const sound_group_t> existing_groups)
     -> sound_group_proposals_t {
     auto result = sound_group_proposals_t{};
     auto group_ids = existing_group_by_name(existing_groups);

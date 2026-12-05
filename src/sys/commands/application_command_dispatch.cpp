@@ -15,7 +15,7 @@
 
 #include "sys/bookmarks/bookmark_commands.h"
 #include "sys/compose/input/compose_input.h"
-#include "sys/compose/compose_scroll_geometry.h"
+#include "ui/compose_screen_axis.h"
 #include "sys/compose/compose_sound_selection.h"
 #include "sys/compose/views/compose_view.h"
 #include "sys/preferences/external_player.h"
@@ -1129,7 +1129,7 @@ auto run_bookmark_command(application_command_context_t& context, editor_interac
     const auto downscroll = compose_field_downscroll(
         chart, context.environment.editor.commands.preferences.editor_preferences);
     // Commands are bound to screen directions; a flipped field reverses the jump.
-    const auto direction = compose_visual_navigation_direction(downscroll, previous);
+    const auto direction = ui::compose_visual_navigation_direction(downscroll, previous);
     return context.environment.editor.commands.bookmarks.navigate_bookmark(
         context.environment.document.history, state, context.environment.editor.commands,
         direction == interaction_direction_t::backward ? marker_navigation_direction_t::previous

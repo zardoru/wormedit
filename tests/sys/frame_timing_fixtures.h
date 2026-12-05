@@ -1,6 +1,7 @@
 #pragma once
 
 #include "frame_timing_support.h"
+#include "ui/compose_screen_axis.h"
 #include "compose_scene_cache_fixture.h"
 #include "../support/workspace_result_assertions.h"
 #include "../sys/application_dispatch_fixture.h"
@@ -390,7 +391,7 @@ inline auto kiai_screen_y(compose_test_fixture_t& fixture, std::uint64_t row) ->
     const auto y = editor_position_y_pixels(chart, *view, {chart.measures.front().id, row});
     expect_compose_test(y.has_value());
     const bool downscroll = compose_field_downscroll(chart, fixture.application.preferences.editor_preferences);
-    return compose_source_y(*y, view->viewport_height_pixels, downscroll);
+    return ui::compose_source_y(*y, view->viewport_height_pixels, downscroll);
 }
 
 inline auto invoke_compose_registered_command(compose_test_fixture_t& fixture,
@@ -540,7 +541,7 @@ inline auto paint_stroke_inputs(compose_test_fixture_t& fixture, std::uint64_t s
     action.input.compose_inputs.resize(std::max(action.input.compose_inputs.size(), std::size_t{1}));
     action.input.compose_inputs[0] = {.kind = WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN,
         .x_pixels = fixture.flattened.view.compose.playable_field_left_pixels + 20,
-        .y_pixels = compose_source_y(*y, state.viewport_height_pixels,
+        .y_pixels = ui::compose_source_y(*y, state.viewport_height_pixels,
             compose_field_downscroll(chart, fixture.application.preferences.editor_preferences)),
         .resource_id = {sound}};
     action.input.compose_inputs.resize(std::max(action.input.compose_inputs.size(), std::size_t{2}));

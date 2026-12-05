@@ -135,9 +135,7 @@ void worm_ui_keysound_group_review_suggest(
     std::vector<std::string> names;
     names.reserve(candidates.size());
     for (const auto& candidate : candidates) names.push_back(candidate.name);
-    const auto groups = std::vector<wormedit::sound_group_t>{existing_groups.begin(),
-                                                              existing_groups.end()};
-    const auto proposals = wormedit::propose_sound_groups(names, groups);
+    const auto proposals = wormedit::propose_sound_groups(names, existing_groups);
     std::unordered_set<std::uint64_t> used;
     for (const auto& proposal : proposals.groups) {
         worm_ui_keysound_group_proposal_t group{.name = proposal.name,

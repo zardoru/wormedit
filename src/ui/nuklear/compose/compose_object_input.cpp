@@ -4,7 +4,6 @@
 #include "ui/compose_edge_handle.h"
 #include "ui/nuklear/chrome/resize_cursor.h"
 #include "ui/nuklear/chrome/tooltip.h"
-#include "sys/compose/compose_scroll_geometry.h"
 #include "ui/nuklear/project/bms_branch_panel.h"
 #include "ui/nuklear/compose/compose_markers.h"
 #include "ui/nuklear/compose/compose_canvas.h"

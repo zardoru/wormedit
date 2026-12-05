@@ -249,8 +249,9 @@ struct Checkbox {
 
 // Drop-in for nk_checkbox_label: the same rounded box as Checkbox, `active` updated in place,
 // true when the user toggled it. Honors nk_widget_disable_begin like the stock widget.
-inline auto checkbox_label(nk_context* context, const char* label, nk_bool* active) -> bool {
-    const Checkbox box{label, *active ? CheckState::on : CheckState::off};
+inline auto checkbox_label(nk_context* context, const char* label, nk_bool* active,
+                           bool enabled = true) -> bool {
+    const Checkbox box{label, *active ? CheckState::on : CheckState::off, nullptr, enabled};
     if (!box.render(context)) return false;
     *active = !*active;
     return true;

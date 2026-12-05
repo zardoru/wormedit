@@ -27,9 +27,7 @@ static void render_timing_lane_visibility(nk_context* context, const wormedit::u
             (void)snprintf(label, sizeof(label), "%s: %s", descriptor.label.data(), visible ? "On" : "Off");
             nk_layout_row_push(context, wormedit::ui::chrome::property_label_ratio);
             const auto disabled = !view->scene_available || (editing_lane && visible);
-            if (disabled) nk_widget_disable_begin(context);
-            const auto clicked = wormedit::ui::chrome::button_label(context, label);
-            if (disabled) nk_widget_disable_end(context);
+            const auto clicked = wormedit::ui::chrome::Button{.label = label, .enabled = !disabled}.render(context);
             if (clicked && compose.kind == WORM_UI_COMPOSE_ACTION_NONE) {
                 compose.recipe.timing_lane = descriptor.id;
                 compose.kind = WORM_UI_COMPOSE_ACTION_TOGGLE_TIMING_LANE_VISIBILITY;

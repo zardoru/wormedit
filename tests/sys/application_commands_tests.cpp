@@ -1,4 +1,5 @@
 #include "sys/compose/actions/compose_audition_requests.h"
+#include "ui/compose_screen_axis.h"
 #include "sys/app/application_defaults.h"
 #include "../support/workspace_result_assertions.h"
 #include "../support/stale_action_assertions.h"
@@ -2808,7 +2809,7 @@ void check_placement_audition(bool enabled) {
     action.input.compose_inputs.resize(1);
     action.input.compose_inputs[0] = {.kind = WORM_UI_COMPOSE_INPUT_POINTER_CLICK,
         .x_pixels = compose.playable_field_left_pixels + 20,
-        .y_pixels = compose_source_y(*y, interaction->viewport_height_pixels,
+        .y_pixels = wormedit::ui::compose_source_y(*y, interaction->viewport_height_pixels,
             compose_field_downscroll(chart, application.preferences.editor_preferences))};
     viewport_input_controller_t viewport;
     editor_navigation_input_controller_t navigation;
@@ -3835,7 +3836,6 @@ TEST_CASE("Native chart action bindings borrow labels and keep one-step marker h
 }
 
 #endif
-
 
 namespace {
 void check_export_policy(bool value) { REQUIRE(value); }

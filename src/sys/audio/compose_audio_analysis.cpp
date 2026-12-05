@@ -6,7 +6,7 @@
 #include "sys/audio/whole_song_task.h"
 
 #include "sys/compose/compose_onset_snap.h"
-#include "sys/compose/compose_scroll_geometry.h"
+#include "ui/compose_screen_axis.h"
 #include "ui/frontend/compose.h"
 #include <wormedit/audio/source_registry.h>
 #include <wormedit/audio/aligned_waveform.h>
@@ -346,7 +346,7 @@ void compose_audio_analysis_t::populate_view(ui::compose_view_t& view,
         if (!row.valid || y < 0 || y >= view.viewport_height_pixels) continue;
         const auto bin = project_bin(*this, detail, row, table);
         if (!bin) continue;
-        const auto oriented = compose_source_y(y, view.viewport_height_pixels, view.downscroll);
+        const auto oriented = ui::compose_source_y(y, view.viewport_height_pixels, view.downscroll);
         if (mode == mode_t::spectrum) {
             view.spectrum_reference = spectrum_reference;
             view.spectrum_rows.push_back({oriented, bin->spectrum});
@@ -396,7 +396,7 @@ auto visible_rows(const ui::compose_view_t& view, const audio::display_row_table
     for (const auto& row : table.viewport.value().rows) {
         const auto y = static_cast<double>(row.world_pixel) + .5 - std::floor(table.scroll());
         if (!row.valid || y < 0 || y >= view.viewport_height_pixels) continue;
-        const auto oriented = compose_source_y(y, view.viewport_height_pixels, view.downscroll);
+        const auto oriented = ui::compose_source_y(y, view.viewport_height_pixels, view.downscroll);
         auto begin = row_boundary_frame(table, row.begin_row, row.begin_seconds, sample_rate);
         const auto end = row_boundary_frame(table, row.end_row, row.end_seconds, sample_rate);
         if (!frames) {

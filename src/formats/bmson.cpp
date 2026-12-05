@@ -4,7 +4,7 @@
 #include "id_source.h"
 #include <wormedit/core/bgm_packing.h>
 #include <wormedit/core/lane_profiles.h>
-#include <wormedit/formats/relative_path.h>
+#include <wormedit/core/relative_path.h>
 #include <wormedit/formats/bmson.h>
 
 #include <nlohmann/json.hpp>

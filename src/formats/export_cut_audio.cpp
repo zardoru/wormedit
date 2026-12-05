@@ -1,5 +1,5 @@
 #include <wormedit/formats/export_cut_audio.h>
-#include <wormedit/formats/relative_path.h>
+#include <wormedit/core/relative_path.h>
 #include <wormedit/audio/slice_render.h>
 #include <wormedit/audio/stream_encoder.h>
 #include <wormedit/core/atomic_file_storage.h>

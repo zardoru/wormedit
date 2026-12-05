@@ -3,7 +3,7 @@
 #include <wormedit/core/catalogs.h>
 #include "../core/text_util.h"
 #include <wormedit/core/rational.h>
-#include <wormedit/formats/relative_path.h>
+#include <wormedit/core/relative_path.h>
 #include "conversion_target_diagnostics.h"
 #include <wormedit/formats/conversion.h>
 #include <wormedit/formats/slice_spans.h>

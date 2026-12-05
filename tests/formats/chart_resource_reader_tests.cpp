@@ -1,5 +1,5 @@
 #include <wormedit/formats/osu_mania.h>
-#include <wormedit/formats/relative_path.h>
+#include <wormedit/core/relative_path.h>
 #include <wormedit/formats/stepmania.h>
 
 #include <catch2/catch_test_macros.hpp>

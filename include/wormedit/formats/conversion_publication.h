@@ -117,9 +117,28 @@ struct conversion_publication_options_t {
     bool destination_is_directory{};
 };
 
+enum class conversion_publication_code_t {
+    plan_rejected,
+    invalid_request,
+    cancelled,
+    staging_failed,
+    staged_output_incomplete,
+    publish_failed,
+    old_files_not_removed,
+    parent_sync_failed,
+};
+
+// One publication failure or warning. Callers and tests assert the code; the message is the text
+// shown to users.
+struct conversion_publication_diagnostic_t {
+    conversion_publication_code_t code{conversion_publication_code_t::staging_failed};
+    std::string message;
+    auto operator==(const conversion_publication_diagnostic_t&) const -> bool = default;
+};
+
 struct conversion_publication_diagnostics_t {
-    std::vector<std::string> errors;
-    std::vector<std::string> warnings;
+    std::vector<conversion_publication_diagnostic_t> errors;
+    std::vector<conversion_publication_diagnostic_t> warnings;
     [[nodiscard]] auto has_errors() const -> bool { return !errors.empty(); }
     auto operator==(const conversion_publication_diagnostics_t&) const -> bool = default;
 };
@@ -133,8 +152,8 @@ struct conversion_publication_result_t {
     [[nodiscard]] static auto from(conversion_publication_outcome_t&& outcome) -> conversion_publication_result_t;
     bool published{};
     std::size_t pruned_files{};
-    std::vector<std::string> errors;
-    std::vector<std::string> warnings;
+    std::vector<conversion_publication_diagnostic_t> errors;
+    std::vector<conversion_publication_diagnostic_t> warnings;
 };
 
 [[nodiscard]] auto create_conversion_group(const std::filesystem::path& project_directory,

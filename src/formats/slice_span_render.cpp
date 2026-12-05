@@ -1,4 +1,4 @@
-#include <wormedit/formats/relative_path.h>
+#include <wormedit/core/relative_path.h>
 #include <wormedit/formats/slice_spans.h>
 #include <wormedit/formats/conversion.h>
 #include <wormedit/formats/export_cut_audio.h>

@@ -7,6 +7,7 @@
 #include "text_util.h"
 #include <wormedit/core/measure_editor.h>
 #include <wormedit/core/natural_order.h>
+#include <wormedit/core/relative_path.h>
 #include <wormedit/core/resource_assignment.h>
 #include <wormedit/core/semantic_layer_editor.h>
 #include <wormedit/core/snap.h>
@@ -1588,10 +1589,8 @@ auto validate_import_source_paths(const import_resource_asset_action_t& action,
     if (action.copied_project_relative_path) {
         const auto candidate = action.copied_project_relative_path->lexically_normal();
         const auto copied_text = candidate.generic_string();
-        if (candidate.empty() || candidate.is_absolute() || candidate.has_root_name() ||
-            candidate.has_root_directory() ||
-            candidate.filename().empty() || !text_util::is_valid_bounded_text(copied_text, 4096) ||
-            std::ranges::any_of(candidate, [](const auto& part) { return part == ".."; }) ||
+        if (!is_safe_relative_path(candidate) || candidate.filename().empty() ||
+            !text_util::is_valid_bounded_text(copied_text, 4096) ||
             candidate.parent_path() != "assets" ||
             !candidate.filename().string().starts_with(
                 std::to_string(action.expected_new_asset_id->value) + "-")) {
@@ -2077,10 +2076,7 @@ auto stage_asset_relink(document_command_transaction_t& transaction,
                "resource asset relink path is empty, malformed, or too long");
         return false;
     }
-    if (!path.is_absolute() &&
-        std::ranges::any_of(path, [](const auto& component) {
-            return component == "..";
-        })) {
+    if (!path.is_absolute() && !is_safe_relative_path(path)) {
         reject(result, diagnostic_code_t::invalid_id,
                "relative resource paths cannot escape the project directory");
         return false;

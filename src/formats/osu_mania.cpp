@@ -3,7 +3,7 @@
 #include <wormedit/core/metadata_inheritance.h>
 #include "../core/osu_line_fields.h"
 #include "../core/text_util.h"
-#include <wormedit/formats/relative_path.h>
+#include <wormedit/core/relative_path.h>
 #include <wormedit/formats/osu_mania.h>
 
 #include <wormedit/core/rational.h>

@@ -1,5 +1,5 @@
 #include <wormedit/formats/conversion_publication.h>
-#include <wormedit/formats/relative_path.h>
+#include <wormedit/core/relative_path.h>
 #include "../core/browser_file_publication.h"
 
 #include <algorithm>
@@ -632,9 +632,20 @@ struct publication_commit_t {
     conversion_publication_outcome_t& result;
 };
 
+// A stage either explains its failure or was stopped by the caller's stage callback, which leaves
+// the failure text empty.
+auto stage_diagnostic(std::string failure, conversion_publication_code_t code,
+                      std::string interrupted_message) -> conversion_publication_diagnostic_t {
+    if (failure.empty())
+        return {.code = conversion_publication_code_t::cancelled,
+                .message = std::move(interrupted_message)};
+    return {.code = code, .message = std::move(failure)};
+}
+
 void install_staged_conversion(publication_commit_t context) {
     if (!is_allowed(context.options, conversion_publication_stage_t::validate_staging)) {
-        context.result.diagnostics.errors.emplace_back("Staging validation was interrupted.");
+        context.result.diagnostics.errors.push_back(
+            {conversion_publication_code_t::cancelled, "Staging validation was interrupted."});
         return;
     }
     std::error_code error;
@@ -642,33 +653,39 @@ void install_staged_conversion(publication_commit_t context) {
         const auto relative =
             asset.project_relative_path.lexically_relative(context.relative_directory);
         if (!fs::is_regular_file(context.staging.path / relative, error) || error) {
-            context.result.diagnostics.errors.emplace_back(
-                "A staged asset was absent from the complete output set.");
+            context.result.diagnostics.errors.push_back(
+                {conversion_publication_code_t::staged_output_incomplete,
+                 "A staged asset was absent from the complete output set."});
             return;
         }
     }
     std::string failure;
     if (!is_allowed(context.options, conversion_publication_stage_t::update_manifest) ||
         !write_ownership(context.staging.path, context.ownership, failure)) {
-        context.result.diagnostics.errors.push_back(failure.empty() ? "Output ownership update was interrupted."
-                                                        : failure);
+        context.result.diagnostics.errors.push_back(stage_diagnostic(
+            std::move(failure), conversion_publication_code_t::staging_failed,
+            "Output ownership update was interrupted."));
         return;
     }
     if (!sync_tree_directories(context.staging.path) ||
         !is_allowed(context.options, conversion_publication_stage_t::exchange_directory)) {
-        context.result.diagnostics.errors.emplace_back(
-            "Output directory could not be flushed or publication was interrupted.");
+        context.result.diagnostics.errors.push_back(
+            {conversion_publication_code_t::publish_failed,
+             "Output directory could not be flushed or publication was interrupted."});
         return;
     }
     if (context.destination_exists) {
         if (!exchange_directories(context.staging.path, context.destination)) {
-            context.result.diagnostics.errors.emplace_back(
-                "Atomic replacement of the output directory is unavailable.");
+            context.result.diagnostics.errors.push_back(
+                {conversion_publication_code_t::publish_failed,
+                 "Atomic replacement of the output directory is unavailable."});
             return;
         }
     } else {
         if (!install_new_directory(context.staging.path, context.destination)) {
-            context.result.diagnostics.errors.emplace_back("Atomic creation of the output directory failed.");
+            context.result.diagnostics.errors.push_back(
+                {conversion_publication_code_t::publish_failed,
+                 "Atomic creation of the output directory failed."});
             return;
         }
         context.staging.path.clear();
@@ -677,15 +694,17 @@ void install_staged_conversion(publication_commit_t context) {
     if (context.destination_exists) {
         fs::remove_all(context.staging.path, error);
         if (error) {
-            context.result.diagnostics.warnings.emplace_back(
-                "Output was published, but old files could not be removed.");
+            context.result.diagnostics.warnings.push_back(
+                {conversion_publication_code_t::old_files_not_removed,
+                 "Output was published, but old files could not be removed."});
         } else {
             context.staging.path.clear();
         }
     }
     if (!sync_directory(context.parent)) {
-        context.result.diagnostics.warnings.emplace_back(
-            "Output was published, but parent directory sync failed.");
+        context.result.diagnostics.warnings.push_back(
+            {conversion_publication_code_t::parent_sync_failed,
+             "Output was published, but parent directory sync failed."});
     }
 }
 
@@ -703,7 +722,8 @@ auto create_conversion_group(const fs::path& project_directory, const output_gro
     auto planned = conversion_publication_plan_payload_t::from(
         project_directory, effective_group, request, converted, options.pending_assets);
     if (!planned) {
-        result.diagnostics.errors.push_back(std::move(planned.error().message));
+        result.diagnostics.errors.push_back(
+            {conversion_publication_code_t::plan_rejected, std::move(planned.error().message)});
         return result;
     }
     const auto& plan = *planned;
@@ -713,7 +733,8 @@ auto create_conversion_group(const fs::path& project_directory, const output_gro
         options.progress->total.store(plan.files.size() + plan.generated_files.size() + options.pending_assets.size());
     }
     if (!plan.generated_files.empty() && !options.stage_generated_files) {
-        result.diagnostics.errors.emplace_back("Generated audio staging callback is required.");
+        result.diagnostics.errors.push_back(
+            {conversion_publication_code_t::invalid_request, "Generated audio staging callback is required."});
         return result;
     }
     const auto relative_directory = effective_group.destination_kind == output_destination_kind_t::file
@@ -721,61 +742,65 @@ auto create_conversion_group(const fs::path& project_directory, const output_gro
                                         : group.relative_output_path;
     if (relative_directory.empty() || options.maximum_existing_bytes == 0 ||
         options.maximum_existing_entries == 0) {
-        result.diagnostics.errors.emplace_back(
-            "Output group needs a non-root directory and valid copy limits.");
+        result.diagnostics.errors.push_back(
+            {conversion_publication_code_t::invalid_request,
+             "Output group needs a non-root directory and valid copy limits."});
         return result;
     }
     const auto destination = project_directory / relative_directory;
     const auto parent = destination.parent_path();
     if (auto parent_failure = ensure_publication_parent(project_directory, parent)) {
-        result.diagnostics.errors.push_back(std::move(*parent_failure));
+        result.diagnostics.errors.push_back(
+            {conversion_publication_code_t::staging_failed, std::move(*parent_failure)});
         return result;
     }
     temporary_directory_t staging;
     bool destination_exists{};
     if (auto staging_failure =
             reserve_publication_staging(parent, destination, staging, destination_exists)) {
-        result.diagnostics.errors.push_back(std::move(*staging_failure));
+        result.diagnostics.errors.push_back(
+            {conversion_publication_code_t::staging_failed, std::move(*staging_failure)});
         return result;
     }
     std::error_code error;
     std::string failure;
     if (destination_exists && (!is_allowed(options, conversion_publication_stage_t::copy_existing) ||
                                !copy_existing(destination, staging.path, options, failure))) {
-        result.diagnostics.errors.push_back(failure.empty() ? "Existing-output copy was interrupted."
-                                                : failure);
+        result.diagnostics.errors.push_back(stage_diagnostic(
+            std::move(failure), conversion_publication_code_t::staging_failed,
+            "Existing-output copy was interrupted."));
         return result;
     }
     output_ownership_t ownership;
     if (!read_ownership(staging.path, ownership, failure)) {
-        result.diagnostics.errors.push_back(std::move(failure));
+        result.diagnostics.errors.push_back({conversion_publication_code_t::staging_failed, std::move(failure)});
         return result;
     }
     const auto group_key = group.relative_output_path.generic_string();
     std::set<std::string> current_files;
     if (auto failure = collect_owned_chart_names(plan, relative_directory, group_key, ownership,
                                                  current_files)) {
-        result.diagnostics.errors.push_back(std::move(*failure));
+        result.diagnostics.errors.push_back({conversion_publication_code_t::staging_failed, std::move(*failure)});
         return result;
     }
     std::size_t pruned_files{};
     if (auto failure = prune_stale_chart_files(staging.path, ownership, group_key, current_files,
                                               pruned_files)) {
-        result.diagnostics.errors.push_back(std::move(*failure));
+        result.diagnostics.errors.push_back({conversion_publication_code_t::staging_failed, std::move(*failure)});
         return result;
     }
     if (auto failure = stage_pending_assets(options, staging.path)) {
-        result.diagnostics.errors.push_back(std::move(*failure));
+        result.diagnostics.errors.push_back({conversion_publication_code_t::staging_failed, std::move(*failure)});
         return result;
     }
     if (auto write_failure = write_generated_charts(
             {plan, converted, options, relative_directory, staging.path, ownership, group_key})) {
-        result.diagnostics.errors.push_back(std::move(*write_failure));
+        result.diagnostics.errors.push_back({conversion_publication_code_t::staging_failed, std::move(*write_failure)});
         return result;
     }
     if (auto failure = write_generated_audio(
             {plan, converted, options, relative_directory, staging.path, ownership, group_key})) {
-        result.diagnostics.errors.push_back(std::move(*failure));
+        result.diagnostics.errors.push_back({conversion_publication_code_t::staging_failed, std::move(*failure)});
         return result;
     }
     install_staged_conversion({plan, options, staging, relative_directory, destination, parent,

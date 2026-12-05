@@ -3,7 +3,7 @@
 
 #include <wormedit/core/resource_file_copy.h>
 #include <wormedit/formats/osu_mania.h>
-#include <wormedit/formats/relative_path.h>
+#include <wormedit/core/relative_path.h>
 
 #include <algorithm>
 #include <set>

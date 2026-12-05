@@ -2,7 +2,7 @@
 tests/core/bmson_sound_channel_editor_tests.cpp 1904
 tests/core/editor_scene_tests.cpp 2372
 tests/core/interaction_tests.cpp 8196
-tests/core/resource_assignment_tests.cpp 2447
+tests/core/resource_assignment_tests.cpp 2391
 tests/core/sv_recipe_tests.cpp 1696
 tests/core/timing_tests.cpp 1943
 tests/formats/bms_writer_tests.cpp 2297

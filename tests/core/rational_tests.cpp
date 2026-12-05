@@ -240,6 +240,17 @@ TEST_CASE("wide arithmetic and row fractions reduce without intermediate overflo
     CHECK_FALSE(checked_math::checked_multiply(wide_math::u128_t{maximum, maximum}, 2));
 }
 
+TEST_CASE("multiply-divide is exact only when the quotient is integral and fits",
+          "[unit][core][helpers]") {
+    const auto maximum = UINT64_MAX;
+    CHECK(checked_math::multiply_divide_exact(6, 2, 3) == std::optional<std::uint64_t>{4});
+    CHECK(checked_math::multiply_divide_exact(0, 5, 3) == std::optional<std::uint64_t>{0});
+    CHECK(checked_math::multiply_divide_exact(7, 0, 1) == std::optional<std::uint64_t>{0});
+    CHECK_FALSE(checked_math::multiply_divide_exact(5, 1, 2));
+    CHECK_FALSE(checked_math::multiply_divide_exact(1, 1, 0));
+    CHECK_FALSE(checked_math::multiply_divide_exact(maximum, 2, 1));
+}
+
 TEST_CASE("rationalization rejection retains preview error bounds and iterations",
           "[unit][core][rational][result]") {
     const auto rejected = rationalized_value_t::from(0.1,

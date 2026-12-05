@@ -326,7 +326,7 @@ TEST_CASE("conversion publication installs a new complete output directory",
     const wormedit::conversion_request_t request{.target = wormedit::format_family_t::bmson};
     const auto result =
         wormedit::publish_conversion_group_atomic(temporary.path, group, request, converted());
-    INFO((result.errors.empty() ? "" : result.errors.front()));
+    INFO((result.errors.empty() ? "" : result.errors.front().message));
     REQUIRE(result.published);
     CHECK(read(temporary.path / "exports/song.bmson") == "{}");
 }
@@ -352,7 +352,7 @@ TEST_CASE("conversion publication replaces a set and retains staged assets and u
                                .reimport_validated = true});
     const auto result =
         wormedit::publish_conversion_group_atomic(temporary.path, group, request, outputs);
-    INFO((result.errors.empty() ? "" : result.errors.front()));
+    INFO((result.errors.empty() ? "" : result.errors.front().message));
     REQUIRE(result.published);
     CHECK(read(temporary.path / "exports/song.bmson") == "{}");
     CHECK(read(temporary.path / "exports/second.bmson") == "second");
@@ -458,7 +458,7 @@ TEST_CASE("conversion publication prunes only earlier charts owned by its group"
     CHECK(read(temporary.path / "exports/.wormedit-output-set") == previous_manifest);
     const auto second = wormedit::publish_conversion_group_atomic(
         temporary.path, group, first_request, converted("new.bmson"));
-    INFO((second.errors.empty() ? "" : second.errors.front()));
+    INFO((second.errors.empty() ? "" : second.errors.front().message));
     REQUIRE(second.published);
     CHECK(second.pruned_files == 1);
     CHECK_FALSE(std::filesystem::exists(temporary.path / "exports/old.bmson"));
@@ -523,7 +523,7 @@ TEST_CASE(
     CHECK(read(temporary.path / "exports/old.bmson") == "hand edited");
     const auto renamed = wormedit::publish_conversion_group_atomic(temporary.path, group, replace,
                                                                    converted("new.bmson"));
-    INFO((renamed.errors.empty() ? "" : renamed.errors.front()));
+    INFO((renamed.errors.empty() ? "" : renamed.errors.front().message));
     REQUIRE(renamed.published);
     CHECK(renamed.pruned_files == 0);
     CHECK(read(temporary.path / "exports/old.bmson") == "hand edited");
@@ -751,25 +751,28 @@ TEST_CASE("staged primary discovery accepts a quiet unsupported output family", 
 
 TEST_CASE("conversion publication diagnostics retain flags counts and warnings", "[unit][publication][results]") {
     wormedit::conversion_publication_outcome_t outcome{.value = {.published = true, .pruned_files = 3}};
-    outcome.diagnostics.warnings.push_back("sync");
+    outcome.diagnostics.warnings.push_back(
+        {wormedit::conversion_publication_code_t::parent_sync_failed, "sync"});
     check_publication(outcome.ok());
     const auto legacy = wormedit::conversion_publication_result_t::from(std::move(outcome));
     check_publication(legacy.published && legacy.pruned_files == 3);
     check_publication(legacy.errors.empty());
     require_publication(legacy.warnings.size() == 1);
-    check_publication(legacy.warnings.front() == "sync");
+    check_publication(legacy.warnings.front().code == wormedit::conversion_publication_code_t::parent_sync_failed);
+    check_publication(legacy.warnings.front().message == "sync");
 }
 
 TEST_CASE("conversion publication failed report retains warning metadata", "[unit][publication][results]") {
     wormedit::conversion_publication_outcome_t outcome{};
     outcome.diagnostics.errors.emplace_back();
-    outcome.diagnostics.warnings.push_back("warning");
+    outcome.diagnostics.warnings.push_back(
+        {wormedit::conversion_publication_code_t::old_files_not_removed, "warning"});
     check_publication(!outcome.ok());
     const auto legacy = wormedit::conversion_publication_result_t::from(std::move(outcome));
     check_publication(!legacy.published && legacy.pruned_files == 0);
     require_publication(legacy.errors.size() == 1);
-    check_publication(legacy.errors.front().empty());
-    check_publication(legacy.warnings.front() == "warning");
+    check_publication(legacy.errors.front().message.empty());
+    check_publication(legacy.warnings.front().message == "warning");
 }
 
 TEST_CASE("conversion primary publication installs real output bytes", "[unit][publication][results]") {
@@ -780,6 +783,27 @@ TEST_CASE("conversion primary publication installs real output bytes", "[unit][p
     require_publication(outcome.ok());
     check_publication(outcome.value.published && outcome.value.pruned_files == 0);
     check_publication(read(temporary.path / "exports/song.bmson") == "{}");
+}
+
+TEST_CASE("publication refused at the validation stage reports a cancelled code",
+          "[unit][format][publication][results]") {
+    temporary_directory_t temporary;
+    std::filesystem::create_directory(temporary.path / "exports");
+    const wormedit::output_group_t group{.family = wormedit::format_family_t::bmson,
+                                         .charts = {wormedit::chart_id_t{1}},
+                                         .relative_output_path = "exports"};
+    const wormedit::conversion_request_t request{.target = wormedit::format_family_t::bmson};
+    wormedit::conversion_publication_options_t options;
+    options.allow_stage = [](auto stage) {
+        return stage != wormedit::conversion_publication_stage_t::validate_staging;
+    };
+    const auto published = wormedit::publish_conversion_group_atomic(
+        temporary.path, group, request, converted("song.bmson"), std::move(options));
+    require_publication(!published.published);
+    require_publication(published.errors.size() == 1);
+    check_publication(published.errors.front().code == wormedit::conversion_publication_code_t::cancelled);
+    check_publication(published.errors.front().message == "Staging validation was interrupted.");
+    check_publication(!std::filesystem::exists(temporary.path / "exports/song.bmson"));
 }
 
 TEST_CASE("Cancelling atomic publication between artifacts preserves the destination",

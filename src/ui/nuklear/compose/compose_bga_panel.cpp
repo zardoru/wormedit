@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "common/file_dialog.h"
 #include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/chrome/catalog_chrome.h"
@@ -229,7 +230,7 @@ void row(nk_context* context, const wormedit::ui::compose_view_t& view, worm_ui_
     const auto width = nk_window_get_content_region(context).w;
     nk_layout_row_begin(context, NK_STATIC, bga_row_height, 2);
     nk_layout_row_push(context, std::max(32.0f, width - 22 - context->style.window.spacing.x));
-    const bool available = !view.input_occluded && !state.bga_catalog.bga_renumber_confirmation_open &&
+    const bool available = !wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) && !state.bga_catalog.bga_renumber_confirmation_open &&
                            !state.bga_catalog.bga_renumber_release_pending;
     const auto hovered = nk_widget_is_hovered(context);
     const auto clicked = wormedit::ui::chrome::widget_is_clicked(context, NK_BUTTON_LEFT) && available;
@@ -366,7 +367,7 @@ void render_bga_usage(nk_context* context, const wormedit::ui::compose_view_t& v
                       wormedit::ui::compose_ui_window_t& action, worm_ui_nuklear_compose_state_t& state,
                       bool blocked) {
     const auto available = (state.bga_catalog.bga_selection.primary != 0 || state.bga_catalog.find_uses_open) &&
-                           !blocked && !view.input_occluded;
+                           !blocked && !wormedit::ui::nuklear::frontend::is_compose_input_occluded(view);
     if (!available) nk_widget_disable_begin(context);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 1);
     if (wormedit::ui::chrome::button_label(context, state.bga_catalog.find_uses_open ? "Hide uses" : "Find uses") && available)
@@ -396,7 +397,7 @@ void worm_ui_nuklear_render_compose_bga(nk_context* context, const wormedit::ui:
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
     (void)wormedit::ui::chrome::worm_ui_nuklear_text_field(context, NK_EDIT_FIELD, state->bga_catalog.bga_search.data(),
         static_cast<int>(state->bga_catalog.bga_search.size()), nk_filter_default);
-    bga_use_filter(context, *state, view->input_occluded || state->bga_catalog.bga_renumber_confirmation_open ||
+    bga_use_filter(context, *state, wormedit::ui::nuklear::frontend::is_compose_input_occluded(*view) || state->bga_catalog.bga_renumber_confirmation_open ||
                    state->bga_catalog.bga_renumber_release_pending);
     wormedit::ui::nuklear::render_catalog_header(context,
         wormedit::ui::nuklear::catalog_layout_t::bga);

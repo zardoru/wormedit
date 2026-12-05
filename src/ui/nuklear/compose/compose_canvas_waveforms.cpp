@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/field/rect.h"
 #include "ui/hitsound_icons.h"
 #include "ui/compose_draw_source_labels.h"
@@ -311,7 +312,7 @@ static void draw_compose_stem_cuts(const ComposePaintContext& paint) {
         const auto rect = compose_stem_lane_rect(paint, cut.bgm_lane_id);
         if (!rect) continue;
         const auto tile = compose_stem_point_tile(paint, cut.object_id, cut.object_is_note);
-        const auto hovered = tile && !view.input_occluded && wormedit::ui::is_point_in_rect(
+        const auto hovered = tile && !wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) && wormedit::ui::is_point_in_rect(
             {tile->first.x, tile->first.y, tile->first.w, tile->first.h}, mouse.x, mouse.y);
         const auto lit = hovered || (tile && tile->second);
         auto color = cut.restart ? nk_rgb(255, 164, 64) : nk_rgb(96, 214, 120);
@@ -515,7 +516,7 @@ void draw_compose_beat_fit_overlay(const ComposePaintContext& paint) {
 // area; the one under the pointer is stronger and named.
 void draw_compose_measure_resize_affordance(const ComposePaintContext& paint) {
     const auto& view = *paint.view;
-    if (state.measure_resize.measure_resize_active || view.input_occluded || view.measure_rows.size() == 0 ||
+    if (state.measure_resize.measure_resize_active || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) || view.measure_rows.size() == 0 ||
         view.viewport_height_pixels <= 0.0 || (SDL_GetModState() & SDL_KMOD_ALT) == 0) return;
     const auto band = 6.0f;
     const auto inside = nk_input_is_mouse_hovering_rect(&paint.context->input, paint.viewport);

@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include <wormedit/core/export_cut_frames.h>
 #include "ui/nuklear/compose/compose_input_queries.h"
 #include "ui/nuklear/compose/compose_gesture_registry.h"
@@ -1269,7 +1270,7 @@ static void render_compose_editor_canvas(const ComposePanelRenderContext& panel,
         std::max(1.0, wormedit::ui::screen_length_to_view(static_cast<double>(editor_input_right - viewport.x),
                       view->viewport_width_pixels, viewport.w));
     // A note double-click selected the note and asked for its label editor; open it over the note.
-    if (view->focus_note_label_editor && window_focused && !view->input_occluded &&
+    if (view->focus_note_label_editor && window_focused && !wormedit::ui::nuklear::frontend::is_compose_input_occluded(*view) &&
         begin_compose_note_label_inline(state.bookmark_ui.bookmark_rename, *view, state.note_label.note_label_anchor_x,
                                         state.note_label.note_label_anchor_y))
         action->compose.marker.note_label_focus_consumed = true;
@@ -1277,7 +1278,7 @@ static void render_compose_editor_canvas(const ComposePanelRenderContext& panel,
         process_compose_note_menu(context, *view, *action, viewport, editor_input_right, window_focused);
     const bool owned_popup = !compose_note_menu_consumed() &&
         process_compose_owned_popups(panel, viewport, editor_input_right);
-    if (view->input_occluded || owned_popup || compose_input_queries_t{state}.is_canvas_input_blocked()) {
+    if (wormedit::ui::nuklear::frontend::is_compose_input_occluded(*view) || owned_popup || compose_input_queries_t{state}.is_canvas_input_blocked()) {
         discard_occluded_compose_input(panel);
         draw_compose_editor_scene(panel, canvas, viewport, editor_input_right);
         render_compose_bookmark_rename(context, *view, action->compose, action->stamp, state.bookmark_ui.bookmark_rename, viewport, window_focused);
@@ -1619,7 +1620,7 @@ static void render_compose_side_docks(const ComposePanelRenderContext& panel,
             renderer->group, renderer->flags, [&] { renderer->render(panel); });
     }
     wormedit::ui::render_dock_controls(panel.context, layout.right, state.dock_layout.layout,
-        state.dock_layout.pointer, layout.available, panel.window_focused && !panel.view->input_occluded &&
+        state.dock_layout.pointer, layout.available, panel.window_focused && !wormedit::ui::nuklear::frontend::is_compose_input_occluded(*panel.view) &&
         !compose_input_queries_t{state}.has_popup_input());
 }
 

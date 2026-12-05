@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/compose/compose_bookmark_rename.h"
 #include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/compose/compose_note_label_inline.h"
@@ -186,7 +187,7 @@ auto compose_bookmark_rename_owns_input(const inline_label_editor_t& editor,
                                         const wormedit::ui::compose_view_t& view,
                                         bool window_focused) -> bool {
     return editor.active && window_focused && view.visible && view.scene_available &&
-           !view.input_occluded && view.project_id.value == editor.project_id &&
+           !wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) && view.project_id.value == editor.project_id &&
            view.chart_id.value == editor.chart_id &&
            view.document_revision == editor.document_revision;
 }

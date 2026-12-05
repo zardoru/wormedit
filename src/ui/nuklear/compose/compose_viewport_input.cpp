@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/compose/compose_gesture_registry.h"
 #include "ui/nuklear/compose/compose_panel.h"
 #include "ui/nuklear/render/theme.h"
@@ -189,7 +190,7 @@ static auto make_compose_wheel_input(const ComposeViewportInputContext& input,
 
 static void append_compose_wheel_inputs(const ComposeViewportInputContext& input) {
     const auto& view = *input.view;
-    if (!state.input_queue.action_overflowed && view.scene_available && !view.input_occluded &&
+    if (!state.input_queue.action_overflowed && view.scene_available && !wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) &&
         input.window_focused) {
         for (size_t index = 0; index < state.input_queue.wheel_event_count; ++index) {
             const auto& wheel = state.input_queue.wheel_events[index];
@@ -232,7 +233,7 @@ void append_compose_preview_wheel_inputs(const wormedit::ui::compose_view_t& vie
 static void append_compose_pinch_inputs(const ComposeViewportInputContext& input,
                                         bool competing_capture) {
     const auto& view = *input.view;
-    if (competing_capture || !input.context || !view.scene_available || view.input_occluded ||
+    if (competing_capture || !input.context || !view.scene_available || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) ||
         !input.window_focused || compose_text_owned(input.context) || state.inline_timing.inline_timing_open ||
         state.dialogs.go_to_measure_open || state.pinch.pinch.project_id != view.project_id.value ||
         state.pinch.pinch.chart_id != view.chart_id.value || !(input.viewport.w > 0) || !(input.viewport.h > 0)) {

@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/compose/compose_gesture_registry.h"
 #include "ui/nuklear/compose/compose_action_stamp.h"
 #include "ui/nuklear/compose/compose_export_cuts.h"
@@ -582,13 +583,13 @@ static void cancel_disabled_compose_paint_modes(const wormedit::ui::compose_view
                                                 wormedit::ui::compose_ui_window_t* action) {
     if ((state.pointer_capture.note_paint_pointer_active || state.pointer_capture.draw_erase_pointer_active) &&
         (!window_focused || !view->scene_available || !view->note_paint_mode_active ||
-         view->input_occluded || view->timing_focus)) {
+         wormedit::ui::nuklear::frontend::is_compose_input_occluded(*view) || view->timing_focus)) {
         append_compose_cancel_once(action);
         clear_note_paint_capture();
         reset_draw_right_capture();
     }
     if (state.pointer_capture.resource_paint_pointer_active &&
-        (!window_focused || !view->scene_available || !view->resource_paint_mode_active || view->input_occluded)) {
+        (!window_focused || !view->scene_available || !view->resource_paint_mode_active || wormedit::ui::nuklear::frontend::is_compose_input_occluded(*view))) {
         append_compose_cancel_once(action);
         state.pointer_capture.resource_paint_pointer_active = false;
     }
@@ -647,7 +648,7 @@ void worm_ui_nuklear_prepare_compose_panel(const wormedit::ui::compose_view_t* v
     if (!compose_tab_active || !view || !view->visible) reset_compose_area_menu();
     if (view && compose_tab_active && view->visible) {
         state.input_queue.action_overflowed = false;
-        if (!view->scene_available || view->input_occluded || !window_focused) {
+        if (!view->scene_available || wormedit::ui::nuklear::frontend::is_compose_input_occluded(*view) || !window_focused) {
             cancel_compose_gestures(action);
         }
         if (state.input_queue.cancel_pending) cancel_pending_compose_panel_actions(action);
@@ -762,7 +763,7 @@ static bool begin_timing_stage_from_rail_click(const ComposeDoubleClickContext& 
 static bool begin_bookmark_rename_from_double_click(const ComposeDoubleClickContext& input,
                                                     double click_x, double click_y) {
     const auto& view = *input.view;
-    if (!view.visible || view.input_occluded || state.input_queue.action_overflowed ||
+    if (!view.visible || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) || state.input_queue.action_overflowed ||
         compose_point_hits_note(input.view, click_x, click_y)) return false;
     return begin_compose_bookmark_rename_at_double_click(state.bookmark_ui.bookmark_rename, view, click_x,
                                                          click_y);
@@ -954,7 +955,7 @@ static auto begin_compose_timing_marker_drag(const ComposePointerEventContext& i
 static bool compose_pointer_start_hits_element(const ComposePointerEventContext& input);
 
 static auto bookmark_move_capture_matches(const ComposePointerEventContext& input) -> bool {
-    return input.window_focused && input.view->scene_available && !input.view->input_occluded &&
+    return input.window_focused && input.view->scene_available && !wormedit::ui::nuklear::frontend::is_compose_input_occluded(*input.view) &&
            input.view->chart_id.value == state.bookmark_ui.bookmark_move_chart_id &&
            input.view->document_revision == state.bookmark_ui.bookmark_move_revision &&
            !state.input_queue.action_overflowed;
@@ -1008,7 +1009,7 @@ static auto is_marker_line_press_blocked(const ComposePointerEventContext& input
                                          bool explicit_handle = false) -> bool {
     const auto& view = *input.view;
     return state.input_queue.action_overflowed || paint_pointer_consumed || !view.scene_available ||
-        !view.visible || view.input_occluded || !input.pointer_started_in_view ||
+        !view.visible || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) || !input.pointer_started_in_view ||
         !input.left_down || !input.window_focused || view.y_lock ||
         (input.pointer_modifiers & input.any_pointer_modifier) != 0 ||
         input.compose_note_double_click_in_view || state.bookmark_ui.bookmark_move_candidate_active ||
@@ -1075,7 +1076,7 @@ static auto compose_export_cut_handle_at(const wormedit::ui::compose_view_t& vie
 }
 
 static auto audio_span_drag_capture_matches(const ComposePointerEventContext& input) -> bool {
-    return input.window_focused && input.view->scene_available && !input.view->input_occluded &&
+    return input.window_focused && input.view->scene_available && !wormedit::ui::nuklear::frontend::is_compose_input_occluded(*input.view) &&
            input.view->chart_id.value == state.audio_span_drag.chart_id &&
            input.view->document_revision == state.audio_span_drag.revision &&
            (!state.audio_span_drag.export_cut_id.value ||

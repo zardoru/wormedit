@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/compose/compose_panel.h"
 #include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/render/theme.h"
@@ -103,7 +104,7 @@ void update_timing_stage_drag(const ComposePointerEventContext& input) {
 static auto kiai_gesture_blocked(const ComposePointerEventContext& input) -> bool {
     // Y-lock: Kiai and speed spans only move vertically.
     return !input.window_focused || !input.view->scene_available || input.shortcut_event_count != 0 ||
-           input.view->y_lock || input.view->waveform_timing_locked || input.view->input_occluded ||
+           input.view->y_lock || input.view->waveform_timing_locked || wormedit::ui::nuklear::frontend::is_compose_input_occluded(*input.view) ||
            (input.pointer_modifiers & input.any_pointer_modifier) != 0 ||
            input.timing_view->stage_active || state.timing_drag.timing_stage_drag_active ||
            state.inline_timing.inline_timing_open || state.timing_marker.timing_marker_candidate_active ||
@@ -326,7 +327,7 @@ static void begin_speed_drag(const ComposePointerEventContext& input) {
 static void begin_speed_stretch(const ComposePointerEventContext& input) {
     constexpr auto other_modifiers = SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI;
     if (state.timing_drag.kiai_drag_active || !input.window_focused || !input.view->scene_available ||
-        input.view->y_lock || input.view->waveform_timing_locked || input.view->input_occluded ||
+        input.view->y_lock || input.view->waveform_timing_locked || wormedit::ui::nuklear::frontend::is_compose_input_occluded(*input.view) ||
         input.shortcut_event_count != 0 || (input.pointer_modifiers & SDL_KMOD_SHIFT) == 0 ||
         (input.pointer_modifiers & other_modifiers) != 0 || input.timing_view->stage_active ||
         state.timing_drag.timing_stage_drag_active || state.inline_timing.inline_timing_open || compose_area_pointer_consumed())

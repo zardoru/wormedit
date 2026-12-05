@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/compose/compose_state.h"
 #include "ui/nuklear/compose/compose_resources.h"
@@ -7,6 +8,8 @@
 #include <source_location>
 
 using namespace wormedit;
+using wormedit::ui::nuklear::frontend::compose_input_occlusion_scope_t;
+
 namespace {
 void check_dock(bool value, std::source_location at = std::source_location::current()) { INFO("caller " << at.line()); CHECK(value); }
 void require_dock(bool value, std::source_location at = std::source_location::current()) { INFO("caller " << at.line()); REQUIRE(value); }
@@ -119,7 +122,7 @@ TEST_CASE("Queued layer creation is discarded on stale contexts focus loss and m
         if (cause == 2) ++harness.view().compose.project_id.value;
         if (cause == 3) harness.view().active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
         if (cause == 4) harness.view().close_confirmation.visible = true;
-        if (cause == 5) harness.view().compose.input_occluded = true;
+        const compose_input_occlusion_scope_t occlusion{harness.view().compose, cause == 5};
         if (cause == 6) {
             SDL_Event lost{};
             lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
@@ -295,7 +298,7 @@ TEST_CASE("Open compose dialogs cancel on context changes and external modals",
             // Enter exercises close confirmation without opening an OS Save As dialog.
             harness.view().close_confirmation.has_native_path = true;
         }
-        if (cause == 5) harness.view().compose.input_occluded = true;
+        const compose_input_occlusion_scope_t occlusion{harness.view().compose, cause == 5};
         if (cause == 6) harness.view().options.visible = true;
         const auto enter = dialog_key(SDLK_RETURN, SDL_SCANCODE_RETURN);
         check_dock(harness.frame({&enter, 1}).get().compose.kind != WORM_UI_COMPOSE_ACTION_ADD_SEMANTIC_LAYER);

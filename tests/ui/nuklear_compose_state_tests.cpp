@@ -1,4 +1,5 @@
 #define NK_IMPLEMENTATION
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/compose/compose_state.h"
 #include "ui/nuklear/compose/compose_ui_window_of.h"
 #include "compose_ui_window_overloads.h"
@@ -15,6 +16,9 @@
 #include <limits>
 #include <source_location>
 #include <vector>
+
+using wormedit::ui::nuklear::frontend::compose_input_occlusion_scope_t;
+using wormedit::ui::nuklear::frontend::is_compose_input_occluded;
 
 namespace {
 
@@ -763,11 +767,14 @@ TEST_CASE("Compose canvas ownership ignores historical inspector focus but defer
     expect_inline(worm_ui_nuklear_compose_canvas_input_available(&view, true, false, false));
     SECTION("text entry") { expect_inline(!worm_ui_nuklear_compose_canvas_input_available(&view, true, true, false)); }
     SECTION("IME") { expect_inline(!worm_ui_nuklear_compose_canvas_input_available(&view, true, false, true)); }
-    SECTION("modal or covered input") { view.input_occluded = true; }
+    SECTION("modal or covered input") {
+        const compose_input_occlusion_scope_t occlusion{view};
+        expect_inline(!worm_ui_nuklear_compose_canvas_input_available(&view, true, false, false));
+    }
     SECTION("hidden Compose") { view.visible = false; }
     SECTION("unavailable scene") { view.scene_available = false; }
     SECTION("native focus lost") { expect_inline(!worm_ui_nuklear_compose_canvas_input_available(&view, false, false, false)); }
-    if (view.input_occluded || !view.visible || !view.scene_available)
+    if (!view.visible || !view.scene_available)
         expect_inline(!worm_ui_nuklear_compose_canvas_input_available(&view, true, false, false));
 }
 
@@ -952,11 +959,12 @@ TEST_CASE("inline audio offset cancels on chart revision lock and explicit Escap
 TEST_CASE("occluded offset readout cannot steal another panel's input", "[frontend][offset]") {
     worm_ui_nuklear_compose_state_t state;
     auto view = inline_offset_view();
-    view.input_occluded = true;
-    expect_inline(!worm_ui_nuklear_begin_inline_offset(state, view));
-    expect_inline(!state.inline_offset.inline_offset_open && !state.inline_offset.inline_offset_focus_pending);
-    expect_inline(!state.inline_offset.inline_offset_input_consumed);
-    view.input_occluded = false;
+    {
+        const compose_input_occlusion_scope_t occlusion{view};
+        expect_inline(!worm_ui_nuklear_begin_inline_offset(state, view));
+        expect_inline(!state.inline_offset.inline_offset_open && !state.inline_offset.inline_offset_focus_pending);
+        expect_inline(!state.inline_offset.inline_offset_input_consumed);
+    }
     expect_inline(worm_ui_nuklear_begin_inline_offset(state, view));
 }
 
@@ -1355,7 +1363,7 @@ auto resize_capture_stays_or_cancels_for_view(const wormedit::ui::compose_view_t
     worm_ui_nuklear_set_stem_lane_width(state, 1, 2, 3, 220);
     worm_ui_nuklear_cancel_stale_stem_lane_resize(state, view, focused);
     const bool same_key = view.project_id.value == 1 && view.chart_id.value == 2 && focused &&
-                          !view.input_occluded;
+                          !is_compose_input_occluded(view);
     return state.stem_lanes.stem_lane_resize.has_value() == same_key &&
         state.stem_lanes.stem_lane_resize_cursor_requested == same_key &&
         worm_ui_nuklear_stem_lane_width(state, 1, 2, 3) == (same_key ? 220 : 120);
@@ -1372,9 +1380,10 @@ auto stem_lane_resize_stales_on_view_changes() -> bool {
     view.project_id.value = 5;
     if (!resize_capture_stays_or_cancels_for_view(view, true)) return false;
     view.project_id.value = 1;
-    view.input_occluded = true;
-    if (!resize_capture_stays_or_cancels_for_view(view, true)) return false;
-    view.input_occluded = false;
+    {
+        const compose_input_occlusion_scope_t occlusion{view};
+        if (!resize_capture_stays_or_cancels_for_view(view, true)) return false;
+    }
     return resize_capture_stays_or_cancels_for_view(view, false);
 }
 } // namespace

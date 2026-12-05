@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/chrome/catalog_chrome.h"
 #include <wormedit/core/bms36.h>
@@ -653,7 +654,7 @@ void render_sound_slot_row(const ComposePanelContext& panel, std::size_t index) 
     nk_layout_row_dynamic(context, 27, 1);
     const auto hovered = nk_widget_is_hovered(context);
     const auto clicked = wormedit::ui::chrome::widget_is_clicked(context, NK_BUTTON_LEFT) &&
-                         !view.input_occluded && !state.keysound_slots.keysound_slot_confirmation_open &&
+                         !wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) && !state.keysound_slots.keysound_slot_confirmation_open &&
                          !state.keysound_slots.keysound_slot_release_pending;
     struct nk_rect bounds{};
     if (nk_widget(&bounds, context) == NK_WIDGET_INVALID ||
@@ -957,7 +958,7 @@ void render_use_filter(const ComposePanelContext& panel) {
     auto& state = *panel.state;
     const bool blocked = state.keysound_filters.is_popup_open() || state.keysound_filters.keysound_filter_release_pending ||
         state.keysound_slots.keysound_renumber_confirmation_open || state.keysound_slots.keysound_renumber_release_pending ||
-        state.keysound_slots.keysound_slot_confirmation_open || state.keysound_slots.keysound_slot_release_pending || panel.view->input_occluded;
+        state.keysound_slots.keysound_slot_confirmation_open || state.keysound_slots.keysound_slot_release_pending || wormedit::ui::nuklear::frontend::is_compose_input_occluded(*panel.view);
     const auto chosen = wormedit::ui::nuklear::render_catalog_use_filter(context,
         state.keysound_filters.keysound_filters.use_filter, blocked);
     if (chosen) {
@@ -1227,7 +1228,7 @@ void click_row(const ComposePanelContext& panel, std::size_t shown_index, std::u
 }
 
 bool keysound_row_input_available(const ComposePanelContext& panel) {
-    return !panel.view->input_occluded &&
+    return !wormedit::ui::nuklear::frontend::is_compose_input_occluded(*panel.view) &&
         !wormedit::ui::chrome::context_menu_owns_input(panel.state->keysound_catalog.keysound_group_menu) &&
         !panel.state->keysound_filters.is_popup_open() && !panel.state->keysound_filters.keysound_filter_release_pending &&
         !panel.state->keysound_slots.keysound_renumber_confirmation_open && !panel.state->keysound_slots.keysound_renumber_release_pending &&
@@ -1288,7 +1289,7 @@ void render_row(const ComposePanelContext& panel, std::size_t shown_index) {
     const bool pointer_open = nk_input_is_mouse_pressed(&context->input, NK_BUTTON_RIGHT) &&
         nk_input_has_mouse_click_in_rect(&context->input, NK_BUTTON_RIGHT, bounds);
     if (!wormedit::ui::chrome::context_menu_owns_input(panel.state->keysound_catalog.keysound_group_menu) &&
-        !panel.view->input_occluded && (keyboard_open || pointer_open)) {
+        !wormedit::ui::nuklear::frontend::is_compose_input_occluded(*panel.view) && (keyboard_open || pointer_open)) {
         auto& state = *panel.state;
         if (!worm_ui_keysound_is_selected(state.keysound_catalog.keysound_selection, id)) {
             worm_ui_keysound_clear(state.keysound_catalog.keysound_selection);

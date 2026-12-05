@@ -620,6 +620,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         src/ui/nuklear/chrome/tooltip.cpp
     )
     wormedit_add_frontend_library(wormedit_ui_nuklear_state
+        src/ui/nuklear/app/frontend_compose_input.cpp
         src/ui/nuklear/audio/audio_state.cpp
         src/ui/nuklear/compose/compose_bookmark_label.cpp
         src/ui/nuklear/compose/compose_state.cpp

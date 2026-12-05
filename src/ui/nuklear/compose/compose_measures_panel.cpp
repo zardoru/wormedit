@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/compose/compose_measures_panel.h"
 #include "ui/nuklear/chrome/content_layout.h"
@@ -54,7 +55,7 @@ void row(nk_context* context, const wormedit::ui::compose_view_t& view, wormedit
          wormedit::ui::request_stamp_t& stamp, worm_ui_nuklear_compose_state_t& state, std::size_t index) {
     nk_layout_row_dynamic(context, row_height, 1);
     const auto hovered = nk_widget_is_hovered(context);
-    const auto clicked = wormedit::ui::chrome::widget_is_clicked(context, NK_BUTTON_LEFT) && !view.input_occluded;
+    const auto clicked = wormedit::ui::chrome::widget_is_clicked(context, NK_BUTTON_LEFT) && !wormedit::ui::nuklear::frontend::is_compose_input_occluded(view);
     struct nk_rect bounds{};
     if (nk_widget(&bounds, context) == NK_WIDGET_INVALID || index >= view.measure_rows.size()) return;
     const auto& value = view.measure_rows[index];

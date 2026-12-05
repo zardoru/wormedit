@@ -1,3 +1,4 @@
+#include "ui/nuklear/app/frontend_compose_input.h"
 #include "common/file_dialog.h"
 #include "common/browser_wheel.h"
 #ifdef __EMSCRIPTEN__
@@ -112,6 +113,8 @@ class RenderSubphaseScope {
 #include <vector>
 
 using wormedit::ui::lucide::Glyph;
+using wormedit::ui::nuklear::frontend::compose_input_occlusion_scope_t;
+using wormedit::ui::nuklear::frontend::is_compose_input_occluded;
 enum class HelpDialog { none, about, shortcuts, browser_workspace };
 static HelpDialog g_help_dialog{};
 #ifdef __EMSCRIPTEN__
@@ -202,7 +205,7 @@ static void shutdown_stem_resize_cursor() {
 }
 
 static void clear_inactive_compose_controls(const wormedit::ui::workspace_view_t& view, bool focused) {
-    if (!g_compose_area_shortcuts_active || !focused || view.compose.input_occluded) {
+    if (!g_compose_area_shortcuts_active || !focused || is_compose_input_occluded(view.compose)) {
         apply_stem_resize_cursor(false);
         worm_ui_nuklear_compose_state().dock_layout.pointer = {};
     }
@@ -1405,7 +1408,7 @@ static void consume_layer_creation_request(const wormedit::ui::workspace_view_t&
     if (!request || !compose_dock_input_available() || !view.project_loaded || view.options.visible ||
         view.compose.timing_focus || view.active_tab != WORM_UI_WORKSPACE_TAB_COMPOSE ||
         !view.compose.visible || !view.compose.scene_available || external_project_modal_active(view) ||
-        view.compose.input_occluded || *request != worm_ui_compose_target_t{view.compose.project_id.value, view.compose.chart_id.value,
+        is_compose_input_occluded(view.compose) || *request != worm_ui_compose_target_t{view.compose.project_id.value, view.compose.chart_id.value,
                                               view.compose.document_revision} ||
         action.kind != WORM_UI_WORKSPACE_ACTION_NONE || action.input.compose_inputs.size() != 0 ||
         (action.compose.kind != WORM_UI_COMPOSE_ACTION_NONE &&
@@ -2545,7 +2548,7 @@ static bool snap_badge_available(const wormedit::ui::workspace_view_t& view) {
     const auto own = wormedit::ui::chrome::context_menu_owns_input(
         worm_ui_nuklear_compose_state().snap_grid.snap_grid_menu);
     return g_window_focused && view.active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE &&
-        view.compose.scene_available && !view.compose.input_occluded && !view.options.visible &&
+        view.compose.scene_available && !is_compose_input_occluded(view.compose) && !view.options.visible &&
         !project_modal_active(view) && !g_notification_modal && !project_dialog_active() &&
         !nuklear_text_entry_active() && !g_ime_composition_active &&
         !notification_document_gesture_active() && !view.compose.paste_active &&
@@ -2995,20 +2998,6 @@ static bool is_compose_input_occluded_this_frame(const wormedit::ui::workspace_v
     const bool preview_owns_press = update_player_preview_press_ownership(g_context->input.mouse);
     return is_compose_content_input_occluded(view) || preview_owns_press;
 }
-
-class compose_input_occlusion_scope_t {
-  public:
-    compose_input_occlusion_scope_t(wormedit::ui::compose_view_t& view, bool frontend_occluded)
-        : view_(view), was_occluded_(view.input_occluded) {
-        view_.input_occluded = was_occluded_ || frontend_occluded;
-    }
-    ~compose_input_occlusion_scope_t() { view_.input_occluded = was_occluded_; }
-    compose_input_occlusion_scope_t(const compose_input_occlusion_scope_t&) = delete;
-    auto operator=(const compose_input_occlusion_scope_t&) -> compose_input_occlusion_scope_t& = delete;
-  private:
-    wormedit::ui::compose_view_t& view_;
-    bool was_occluded_;
-};
 
 static bool audio_content_interactive(const wormedit::ui::workspace_view_t& view) {
     return g_window_focused && !view.options.visible && !options_owns_content_input(view) &&
@@ -4134,7 +4123,7 @@ static void remember_context_menu_scope(const wormedit::ui::workspace_view_t* vi
     const auto tab = view ? view->active_tab : WORM_UI_WORKSPACE_TAB_METADATA;
     const bool changed = project != g_context_project || chart != g_context_chart || tab != g_context_tab;
     const bool content = view && ((tab == WORM_UI_WORKSPACE_TAB_SETUP && view->setup.visible) ||
-        (tab == WORM_UI_WORKSPACE_TAB_COMPOSE && view->compose.visible && !view->compose.input_occluded));
+        (tab == WORM_UI_WORKSPACE_TAB_COMPOSE && view->compose.visible && !is_compose_input_occluded(view->compose)));
     g_context_invocation_allowed = content && view->project_loaded && g_window_focused &&
         !view->options.visible && !project_modal_active(*view) &&
         !g_menu_popup.owns_input();
@@ -4210,7 +4199,7 @@ static void retire_unavailable_layer_actions(const wormedit::ui::workspace_view_
     if (!g_window_focused || !view.project_loaded || view.options.visible || external_project_modal_active(view))
         worm_ui_nuklear_compose_state().chart_audio.open = false;
     if (view.active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE && g_window_focused &&
-        view.project_loaded && view.compose.visible && !view.compose.input_occluded &&
+        view.project_loaded && view.compose.visible && !is_compose_input_occluded(view.compose) &&
         !view.options.visible && !external_project_modal_active(view)) return;
     auto& state = worm_ui_nuklear_compose_state();
     state.layer_editor.layer_creation_request.reset();

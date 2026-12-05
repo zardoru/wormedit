@@ -165,4 +165,4 @@ thread-locals, B-4 waveform jobs and the `editor_scene.cpp` split.
 **Not scheduled:** D1 output-group IDs (changes the saved project format; needs the owner's
 go-ahead), `sdl_backend.cpp` app parts, `compose_view_t` groups, the workspace refill owners.
 The `compose_view_t` groups belong to the program-wide
-[state narrowing pass](state-narrowing-pass.md).
+[domain narrowing pass](domain-narrowing-pass.md).

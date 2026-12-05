@@ -60,35 +60,59 @@ it in new code even before the card lands.
 - Keep each function at cognitive complexity 25 or below by extracting named functions or members,
   not by moving branches into lambdas or `std::function` (see `AGENTS.md`).
 
-## Narrow inputs (owner, 2026-12-05)
+## Narrowest domain (owner, 2026-12-05)
 
-Merging identical types into one is right, but it is no reason to pass more. Each function and
-header gets the narrowest input that covers what it reads and writes.
+Every function works over the narrowest domain that still expresses its job: the most specific
+type, the smallest slice of state, and the lowest layer whose vocabulary it needs. Merging
+identical types into one is right, but it is no reason to widen what anything receives.
 
-- **Bundle where work is routed, slice at the leaf.** A context belongs to the code that routes
-  work to several components: the frame driver, a panel dispatcher, a command runner. A
-  specialized component (a panel section, a row renderer, a validator, one input handler) takes
-  only the slice it uses, such as `const compose_sounds_view_t&` plus `compose_sounds_state_t&`.
-  It does not take the root `compose_view_t`, the whole Nuklear compose state and the action
-  window together.
-- **Keep reads and writes in separate parameters.** What a function only reads is a `const`
-  parameter of its own. What it mutates, and the action it emits, are other parameters. A helper
-  that only reads takes no mutable state.
-- **Giving a component its slice is not unpacking a context.** The rule under "Functions and
+**Types: take the value, not where it lives.**
+- If a function needs an ID, it takes the ID. If it needs one resolved object, the caller
+  resolves the object and passes it. If it needs a list, it takes a `std::span` of the elements.
+  It does not take the document, chart or view that holds them.
+- Use a parameter type whose values are all meaningful: an `enum class`, a strong ID, `rational_t`,
+  `snap_grid_t`, `bms_slot_t` or an optional. Avoid raw integers, strings or bool pairs that
+  callers must keep valid by convention. Parse once at the edge (`T::from`) and pass the parsed
+  type inward. Never pass display text inward and parse it again.
+- Return the narrow fact the function computes (a value or an outcome type), rather than writing
+  into a bundle the caller hands it.
+
+**State: bundle where work is routed, slice at the leaf.**
+- A context belongs to the code that routes work to several components: the frame driver, a
+  panel dispatcher, a command runner. A specialized component (a panel section, a row renderer, a
+  validator, one input handler) takes only the slice it uses, such as
+  `const compose_sounds_view_t&` plus `compose_sounds_state_t&`. It does not take the root
+  `compose_view_t`, the whole Nuklear compose state and the action window together.
+- Keep reads and writes in separate parameters. What a function only reads is a `const`
+  parameter of its own; what it mutates, and the action it emits, are other parameters.
+- Giving a component its slice is not unpacking a context. The rule under "Functions and
   parameters" forbids tearing a bundle into loose scalars only to rebuild the same bundle further
-  down. Handing a component its own slice is the intended shape. Use the owner when a function
-  uses several of its parts, and only the part when it uses one. Narrow the input when a function
-  touches under about half of a bundle, or one area of a large view.
-- **Narrow what you compile against, too.** A specialized component's header includes only the
-  headers for its slices, never the root view or root state header. Each slice is its own type in
-  its own header, so editing an unrelated part of the root does not recompile the component. If
-  the slice does not exist yet, make it a grouped member of the owning type (reset with `= {}`)
+  down. Use the owner when a function uses several of its parts, and only the part when it uses
+  one. Narrow the input when a function touches under about half of a bundle.
+
+- **A component's domain is itself.** The sounds panel's inputs are sounds-panel types: a
+  `compose_sounds_view_t` holding the sound rows, slots, groups and filters it shows; a
+  `compose_sounds_state_t` holding its catalog, filter, slot and dock state; and a sounds action it
+  fills in. It should not be able to tell that it is rendered inside Compose. When it needs
+  something shared, such as the edit stamp, pointer capture or the dock layout, it gets that as its
+  own small type, never through the enclosing Compose view or state.
+
+**Placement: the lowest layer whose vocabulary the logic needs.**
+- Pure logic about a domain concept lives with that concept, not where it was first needed. A
+  rule about sound slots belongs beside `bms_slot_t` in core, and the Nuklear panel calls it. A
+  query a Compose panel needs moves down out of `ui/nuklear/app/`, and the upper layer supplies
+  its answer.
+- Dependencies point down. A leaf never includes a layer above it.
+- Compile against the narrow domain as well. A component's header includes only the headers for
+  its types and slices, never the root view, root state or model header. Each slice is its own
+  type in its own header, so an unrelated edit to the root doesn't recompile the component. If a
+  slice doesn't exist yet, make it a grouped member of the owning type (reset with `= {}`)
   instead of passing the root.
-- **Dependencies point down.** A leaf never includes a layer above it; for example, a Compose panel
-  does not include `ui/nuklear/app/`. Move a query a leaf needs down into a shared layer, and let
-  the upper layer supply its answer.
-- Brief for a program-wide narrowing pass:
-  [state-narrowing-pass.md](../../audits/state-narrowing-pass.md).
+
+**Test:** if you can't unit-test a function without building a document, the application state or
+a frontend fixture it barely uses, its domain is too wide.
+
+Brief for a program-wide pass: [domain-narrowing-pass.md](../../audits/domain-narrowing-pass.md).
 
 ## Naming
 
@@ -266,4 +290,4 @@ them before touching `src/ui/` or any frontend view or action type.
 vocabularies translated by hand? 4. A query that should be a member? 5. A local outcome or result
 type, or a failure builder? 6. State with no owner? 7. A fact written in two places, or a list
 position crossing the frontend boundary? 8. A context unpacked and rebuilt? 9. A name breaking the table above?
-10. Hand-rolled code a dependency provides? 11. Background work with its own generation, in-flight or poll/wait plumbing instead of the async shell? 12. A third copy of a skeleton instead of a shared runner? 13. A scaffold without a removal card? 14. A ratchet count raised? 15. A core edit or command surrounded by lifecycle, stamp, transaction or result plumbing that a shared runner should own, or a change to a runner without updating `docs/architecture.md`? 16. A frontend-boundary violation (a `WormUi*` C struct, core types in a view, a per-frame `from` instead of `refill`; see [the frontend rules](code-style-frontend.md))? 17. A migration left half done with no ratchet row holding the old form's count? 18. Snap step or divisibility math outside `snap.h`, or a bare denominator where a `snap_grid_t` belongs? 19. A specialized function or header taking a root view, context or state when it uses one slice, one parameter mixing what it reads with what it writes, or a leaf including a layer above it (see Narrow inputs)?
+10. Hand-rolled code a dependency provides? 11. Background work with its own generation, in-flight or poll/wait plumbing instead of the async shell? 12. A third copy of a skeleton instead of a shared runner? 13. A scaffold without a removal card? 14. A ratchet count raised? 15. A core edit or command surrounded by lifecycle, stamp, transaction or result plumbing that a shared runner should own, or a change to a runner without updating `docs/architecture.md`? 16. A frontend-boundary violation (a `WormUi*` C struct, core types in a view, a per-frame `from` instead of `refill`; see [the frontend rules](code-style-frontend.md))? 17. A migration left half done with no ratchet row holding the old form's count? 18. Snap step or divisibility math outside `snap.h`, or a bare denominator where a `snap_grid_t` belongs? 19. A function wider than its domain (see Narrowest domain): taking a container when it needs one value, a raw primitive where a domain type exists, a root view, context or state when it uses one slice, reads and writes mixed in one parameter, logic sitting above the layer whose vocabulary it uses, or a leaf including a layer above it?

@@ -14,7 +14,7 @@ struct dock_fixture_t {
     nuklear_event_harness_t harness{1280, 1000};
     dock_fixture_t() {
         REQUIRE(harness.ready());
-        harness.view().compose.keysounds_available = true;
+        harness.view().compose.sounds.keysounds_available = true;
         worm_ui_nuklear_compose_state().dock_layout.layout.activate(dock_panel_t::inspector, false);
         (void)harness.frame();
     }
@@ -124,7 +124,7 @@ TEST_CASE("Minimum width Sounds dock keeps its final toolbar control reachable",
     dock_fixture_t f;
     f.layout().activate(dock_panel_t::sounds, false);
     f.layout().set_width(dock_minimum_width);
-    f.harness.view().compose.keysound_ids_available = true;
+    f.harness.view().compose.sounds.keysound_ids_available = true;
     (void)f.harness.frame();
     constexpr auto layers_tip = "Layers: give the selected sounds a semantic layer, so notes painted from them join it";
     const auto last = f.harness.widget_center(layers_tip);

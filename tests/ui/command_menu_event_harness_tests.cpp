@@ -103,9 +103,9 @@ TEST_CASE("Closing the command menu preserves the armed sound for the next paint
           "[frontend-state][event-harness][command-menu]") {
     fixture_t fixture;
     auto& view = fixture.harness.view().compose;
-    view.keysounds = {{.resource_id = wormedit::resource_id_t{40}, .slot = "0A", .name = "kick.wav"}};
-    view.keysound_total_count = 1;
-    view.keysounds_available = true;
+    view.sounds.keysounds = {{.resource_id = wormedit::resource_id_t{40}, .slot = "0A", .name = "kick.wav"}};
+    view.sounds.keysound_total_count = 1;
+    view.sounds.keysounds_available = true;
     view.note_paint_mode_active = true;
     auto& state = worm_ui_nuklear_compose_state();
     state.resource_picker.armed_resource_id = 40;

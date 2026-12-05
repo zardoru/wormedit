@@ -15,7 +15,7 @@ void check_dock(bool value, std::source_location at = std::source_location::curr
 void require_dock(bool value, std::source_location at = std::source_location::current()) { INFO("caller " << at.line()); REQUIRE(value); }
 void prepare(nuklear_event_harness_t& harness) {
     require_dock(harness.ready());
-    harness.view().compose.keysounds_available = true;
+    harness.view().compose.sounds.keysounds_available = true;
     static_cast<void>(harness.frame());
 }
 auto registry_for_docks() -> command_registry_t {

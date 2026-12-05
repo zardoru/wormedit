@@ -628,6 +628,7 @@ bool initialize_compose_view_state(
     view.move_to_bgm_available = false;
     view.bms_measure_labels = false;
     view.bmson_tools_available = false;
+    view.sounds.show_bmson_tools = false;
     view.compose_measure_count = 0;
     view.selected_bms_measure_number_plus_one = 0;
     view.timing_document_begin_fraction = 0.0;
@@ -643,6 +644,7 @@ bool initialize_compose_view_state(
     view.resource_paint_mode_active = notes_editable &&
         application_state.project.compose_gesture.is_paint_tool(paint_tool_t::resource);
     view.draw_source = application_state.project.compose_gesture.draw_source;
+    view.sounds.draw_sound_resource = view.draw_source.is_sound() ? std::optional{view.draw_source.id} : std::nullopt;
     view.draw_source_label = ui::no_draw_sound_resource_label;
     view.draw_source_missing = false;
     view.semantic_layer_target_row = 0;
@@ -657,6 +659,7 @@ bool initialize_compose_view_state(
     view.timing_stage_y_pixels = 0.0;
     view.timing_lane_visibility_mask = effective_compose_timing_lane_mask(application_state);
     view.timing_focus = application_state.project.compose_view.compose_timing_focus;
+    view.sounds.can_drag_stems = view.note_paint_mode_active && !view.timing_focus;
     view.selected_note_count = 0;
     view.keyboard_context_note_id.value = 0;
     view.move_conflict_count = 0;

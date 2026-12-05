@@ -65,17 +65,17 @@ TEST_CASE("Tool chip projects the actual off-page filtered sound with a retained
     project_chip_request(fixture, request);
     t475_check(std::string_view(fixture.flattened.view.compose.draw_source_label) == "0A 音楽.wav");
     t475_check(!fixture.flattened.view.compose.draw_source_missing);
-    t475_check(!fixture.flattened.view.compose.keysound_projected_filters_unrestricted);
+    t475_check(!fixture.flattened.view.compose.sounds.keysound_projected_filters_unrestricted);
     const auto builds = fixture.cache.stems.draw_stem_sources.build_count();
     request.automatic_search = {};
     request.primary_resource_id = wormedit::resource_id_t{179};
     request.automatic_row_limit = 8;
     project_chip_request(fixture, request);
     const auto& view = fixture.flattened.view.compose;
-    t475_check(view.keysound_projected_primary_resource_id.value == 179);
-    t475_check(view.keysound_projected_filters_unrestricted && view.keysound_primary_display_index_valid);
-    t475_check(view.keysound_primary_display_index == 80);
-    t475_check(view.keysound_display_total_count == 81);
+    t475_check(view.sounds.keysound_projected_primary_resource_id.value == 179);
+    t475_check(view.sounds.keysound_projected_filters_unrestricted && view.sounds.keysound_primary_display_index_valid);
+    t475_check(view.sounds.keysound_primary_display_index == 80);
+    t475_check(view.sounds.keysound_display_total_count == 81);
     t475_check(fixture.cache.stems.draw_stem_sources.build_count() == builds);
 }
 

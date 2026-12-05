@@ -9,6 +9,8 @@
 #include "ui/nuklear/app/frontend_platform.h"
 #include "ui/nuklear/app/frontend_project_dialogs.h"
 #include "ui/frontend.h"
+#include "ui/frontend/request_stamp.h"
+#include "ui/frontend/targeted_action.h"
 #include "ui/frontend/workspace.h"
 #include "ui/field/rect.h"
 #include "ui/nuklear/chrome/context_menu.h"
@@ -30,6 +32,12 @@
 
 namespace frontend = wormedit::ui::nuklear::frontend;
 using namespace frontend;
+
+auto wormedit::ui::request_stamp_t::from(const worm_ui_compose_target_t& target) -> request_stamp_t {
+    return {.chart_id = chart_id_t{target.chart},
+            .project_id = song_id_t{target.project},
+            .document_revision = target.revision};
+}
 
 wormedit::ui::metadata_drop_target_t worm_ui_frontend_metadata_drop_target(uint32_t window_id, float x, float y) {
     if (!ui_context() ||

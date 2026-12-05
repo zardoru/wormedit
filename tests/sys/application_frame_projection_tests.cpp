@@ -390,10 +390,10 @@ namespace {
 void t275_check_retained_content(const ui::workspace_view_t& cached, const ui::workspace_view_t& cold) {
     expect_compose_test(cached.summary_lines == cold.summary_lines);
     expect_compose_test(cached.compose.resources == cold.compose.resources);
-    expect_compose_test(cached.compose.keysounds == cold.compose.keysounds);
-    expect_compose_test(cached.compose.keysound_selected_rows == cold.compose.keysound_selected_rows);
-    expect_compose_test(cached.compose.keysound_selection_rows == cold.compose.keysound_selection_rows);
-    expect_compose_test(cached.compose.keysound_display_rows == cold.compose.keysound_display_rows);
+    expect_compose_test(cached.compose.sounds.keysounds == cold.compose.sounds.keysounds);
+    expect_compose_test(cached.compose.sounds.keysound_selected_rows == cold.compose.sounds.keysound_selected_rows);
+    expect_compose_test(cached.compose.sounds.keysound_selection_rows == cold.compose.sounds.keysound_selection_rows);
+    expect_compose_test(cached.compose.sounds.keysound_display_rows == cold.compose.sounds.keysound_display_rows);
     expect_compose_test(cached.compose.recipe_form == cold.compose.recipe_form);
     expect_compose_test(cached.metadata.search_tags == cold.metadata.search_tags);
     expect_compose_test(cached.metadata.format_fields == cold.metadata.format_fields);

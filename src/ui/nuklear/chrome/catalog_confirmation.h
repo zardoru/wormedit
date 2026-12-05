@@ -42,7 +42,7 @@ inline auto render_catalog_confirmation(nk_context* context, const wormedit::ui:
     const auto bounds = nk_rect(0, 60, std::min(360.0f, nk_window_get_content_region(context).w),
                                 204 + 2 * chrome::menu_padding);
     const auto* title = bga ? "Renumber BMP IDs" : "Renumber WAV IDs";
-    const bool available = bga ? view.bga_ids_available : view.keysound_ids_available;
+    const bool available = bga ? view.bga_ids_available : view.sounds.keysound_ids_available;
     if (!available || !chrome::popup_context_matches(
             {state.project, state.chart, state.revision}, wormedit::ui::chrome::PopupContextStamp::from(view))) {
         close_catalog_confirmation(state);

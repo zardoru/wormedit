@@ -1502,7 +1502,7 @@ static auto compose_dock_layout(nk_context* context, const wormedit::ui::compose
     const auto notes = wormedit::ui::compose_notes_editable(compose_mode_of(*view));
     const std::array available{
         wormedit::ui::compose_inspector_available(compose_mode_of(*view)),
-        notes && view->keysounds_available, view->scene_available, notes, notes, view->scene_available,
+        notes && view->sounds.keysounds_available, view->scene_available, notes, notes, view->scene_available,
         view->preview_mix_available, notes && view->scene_available};
     auto branch = state.dock_layout.branch_panel_visible &&
         worm_ui_nuklear_bms_branch_panel_visible(view) &&

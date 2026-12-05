@@ -1075,6 +1075,7 @@ const wormedit::measure_index_t* prepare_compose_chart_view(
     view.project_id.value = history.document.id.value;
     view.chart_id.value = chart.id.value;
     view.document_revision = history.document.revision;
+    view.sounds.stamp = ui::request_stamp_t::of(view);
     populate_note_layer_menu(flattened, chart, history.document.revision, application_state);
     if (!populate_semantic_layer_palette(flattened, chart, cache, history, application_state)) {
         return nullptr;
@@ -1914,6 +1915,7 @@ bool compose_project_scene(const compose_projection_context_t<wormedit::editor_i
     view.move_to_bgm_available = compose_move_to_bgm_available(chart, *retained_state, application_state);
     view.bms_measure_labels = chart.source_family == wormedit::format_family_t::bms;
     view.bmson_tools_available = chart.source_family == wormedit::format_family_t::bmson;
+    view.sounds.show_bmson_tools = view.bmson_tools_available;
     populate_lane_profile_choices(view, chart, interaction_view.cursor);
     populate_lane_layout_editor(
         view, chart, input.scope.chart_scope.measures, interaction_view.cursor,
@@ -2437,6 +2439,7 @@ void populate_bgm_only_compose_projection(
     view.paste_ghosts.clear();
     view.allowed_note_kind_mask = 0;
     view.note_paint_mode_active = false;
+    view.sounds.can_drag_stems = false;
     view.resource_paint_mode_active = false;
     view.resource_paint_available = false;
     view.resource_paint_has_sample = false;

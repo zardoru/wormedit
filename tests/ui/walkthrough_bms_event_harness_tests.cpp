@@ -201,14 +201,14 @@ void check_imported_slots(walkthrough_t& flow, resource_id_t sound) {
     auto& ui = worm_ui_nuklear_compose_state();
     ui.dock_layout.layout.activate(wormedit::dock_panel_t::sounds, false);
     (void)flow.harness.frame();
-    check_step(flow.harness.view().compose.keysound_ids_available);
+    check_step(flow.harness.view().compose.sounds.keysound_ids_available);
     (void)click_text(flow.harness, "BMS slots");
     flow.project();
     (void)flow.harness.frame();
     const auto& view = flow.harness.view().compose;
-    check_step(view.sound_slots_mode);
-    require_step(view.sound_slots.size() > 0);
-    check_step(view.sound_slots[0].resource_id.value == sound.value);
+    check_step(view.sounds.sound_slots_projected);
+    require_step(view.sounds.sound_slots.size() > 0);
+    check_step(view.sounds.sound_slots[0].resource_id.value == sound.value);
     (void)click_text(flow.harness, "Automatic IDs");
     flow.project();
     (void)flow.harness.frame();
@@ -319,13 +319,13 @@ TEST_CASE("BMS walkthrough authors imported sounds with slots BGM and iBMSC past
     flow.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     flow.project();
     auto& view = flow.harness.view().compose;
-    require_step(view.keysounds.size() == 1);
-    check_step(std::string_view{view.keysounds[0].slot.c_str()} == "01");
+    require_step(view.sounds.keysounds.size() == 1);
+    check_step(std::string_view{view.sounds.keysounds[0].slot.c_str()} == "01");
     auto& ui = worm_ui_nuklear_compose_state();
     ui.dock_layout.layout.activate(wormedit::dock_panel_t::sounds, false);
     (void)flow.harness.frame();
     // The dock clips long names; the slot cell is part of the same sound row.
-    const auto armed = click_text(flow.harness, view.keysounds[0].slot.c_str(), true);
+    const auto armed = click_text(flow.harness, view.sounds.keysounds[0].slot.c_str(), true);
     for (const auto& snapshot : armed) (void)flow.dispatch(snapshot);
     check_step(ui.resource_picker.armed_resource_id == sound.value);
     const auto motion = test::mouse_motion(400, 400);

@@ -79,8 +79,8 @@ struct sound_fixture_t {
     sound_fixture_t() {
         require_resource_table(harness.ready());
         auto& view = harness.view().compose;
-        view.keysounds.assign(std::begin(rows), std::end(rows)); view.keysounds.resize(view.keysound_total_count = rows.size());
-        view.keysounds_available = view.keysound_ids_available = true;
+        view.sounds.keysounds.assign(std::begin(rows), std::end(rows)); view.sounds.keysounds.resize(view.sounds.keysound_total_count = rows.size());
+        view.sounds.keysounds_available = view.sounds.keysound_ids_available = true;
         show_dock(harness, false);
     }
 };

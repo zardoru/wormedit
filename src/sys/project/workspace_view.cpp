@@ -511,7 +511,7 @@ auto select_compose_keysounds(const workspace_projection_context_t& projection,
 }
 
 void populate_compose_sound_groups(const workspace_projection_context_t& projection) {
-    auto& groups = projection.result.view.compose.compose_sound_groups;
+    auto& groups = projection.result.view.compose.sounds.compose_sound_groups;
     (void)projection.result.compose.sound_groups.get_or_build(
         std::tuple{&projection.document, document_stamp_t::from(projection.document),
                    projection.result.query_session_generation},
@@ -525,7 +525,7 @@ void populate_compose_sound_groups(const workspace_projection_context_t& project
         });
 }
 
-auto refill_compose_slot_rows(ui::compose_view_t& view, const sound_slots_view_t& list) -> bool {
+auto refill_compose_slot_rows(ui::compose_sounds_view_t& view, const sound_slots_view_t& list) -> bool {
     view.sound_slots.resize(list.rows.size());
     for (std::size_t index = 0; index < list.rows.size(); ++index) {
         const auto& source = list.rows[index];
@@ -544,10 +544,10 @@ auto refill_compose_slot_rows(ui::compose_view_t& view, const sound_slots_view_t
 
 void populate_compose_sound_slots(const workspace_projection_context_t& projection,
                                   const chart_document_t* chart) {
-    auto& view = projection.result.view.compose;
+    auto& view = projection.result.view.compose.sounds;
     const auto& request = projection.keysound_request;
-    view.sound_slots_mode = view.keysound_ids_available && request.slots_mode;
-    if (!view.sound_slots_mode) {
+    view.sound_slots_projected = view.keysound_ids_available && request.slots_mode;
+    if (!view.sound_slots_projected) {
         view.sound_slots.clear();
         projection.result.compose.slot_rows.invalidate();
         return;
@@ -612,7 +612,7 @@ void refill_keysound_layers(std::vector<ui::compose_keysound_layer_view_t>& rows
     }
 }
 
-void refill_keysound_metadata(wormedit::ui::compose_view_t& view, const keysound_list_view_t& list) {
+void refill_keysound_metadata(wormedit::ui::compose_sounds_view_t& view, const keysound_list_view_t& list) {
     view.keysound_selection_rows.resize(list.selection_rows.size());
     for (std::size_t index = 0; index < list.selection_rows.size(); ++index) {
         const auto& source = list.selection_rows[index];
@@ -638,7 +638,7 @@ void refill_keysound_metadata(wormedit::ui::compose_view_t& view, const keysound
     }
 }
 
-void refill_keysound_indices(wormedit::ui::compose_view_t& view, const keysound_list_view_t& list) {
+void refill_keysound_indices(wormedit::ui::compose_sounds_view_t& view, const keysound_list_view_t& list) {
     view.keysound_advance_rows.clear();
     for (const auto& row : list.advance_rows)
         view.keysound_advance_rows.push_back({.resource_id = row.resource, .missing = row.missing,
@@ -712,7 +712,7 @@ void populate_sound_picker(const workspace_projection_context_t& projection,
 
 auto refill_compose_keysound_rows(frontend_workspace_view_t& result,
                                   const keysound_list_view_t& list) -> bool {
-    auto& view = result.view.compose;
+    auto& view = result.view.compose.sounds;
     ++result.compose.keysound_rows_refills;
     refill_keysound_rows(view.keysounds, list.rows);
     refill_keysound_rows(view.keysound_selected_rows, list.selected_rows);
@@ -726,7 +726,8 @@ auto refill_compose_keysound_rows(frontend_workspace_view_t& result,
 void populate_compose_keysounds(const workspace_projection_context_t& projection,
                                 wormedit::chart_id_t chart_id) {
     auto& result = projection.result;
-    auto& view = result.view.compose;
+    auto& compose = result.view.compose;
+    auto& view = compose.sounds;
     const auto* tab = std::get_if<workspace_compose_view_t>(&projection.source.tab_view);
     const auto* owner = projection.document.find_bms_program(chart_id);
     const auto* chart = owner && tab && tab->authoring_chart
@@ -748,8 +749,8 @@ void populate_compose_keysounds(const workspace_projection_context_t& projection
         view.keysound_layers.clear();
         view.keysound_filter_layers.clear();
         view.sound_slots.clear();
-        view.sound_picker.rows.clear();
-        view.sound_picker.ready = false;
+        compose.sound_picker.rows.clear();
+        compose.sound_picker.ready = false;
         return;
     }
     populate_sound_picker(projection, *chart);
@@ -760,7 +761,6 @@ void populate_compose_keysounds(const workspace_projection_context_t& projection
     view.keysounds_truncated = list.truncated;
     view.keysound_display_total_count = list.display_total;
     view.keysound_display_first_row = list.display_first_row;
-    view.keysound_display_rows_truncated = list.display_truncated;
     view.keysound_primary_display_index_valid = list.primary_display_index.has_value();
     view.keysound_primary_display_index = list.primary_display_index.value_or(0);
     const auto& request = projection.keysound_request;
@@ -1279,18 +1279,19 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
         view.compose.branch_diagnostics.clear();
 
         view.compose.resources.clear();
-        view.compose.keysounds.clear();
-        view.compose.keysound_selected_rows.clear();
-        view.compose.keysound_selection_rows.clear();
-        view.compose.keysound_display_rows.clear();
-        view.compose.keysound_advance_rows.clear();
-        view.compose.keysound_listed_resource_ids.clear();
-        view.compose.keysound_all_resource_ids.clear();
-        view.compose.keysound_layers.clear();
-        view.compose.keysound_filter_layers.clear();
-        view.compose.compose_sound_groups.clear();
-        view.compose.sound_slots.clear();
-        view.compose.keysound_fallbacks.clear();
+        auto& sounds = view.compose.sounds;
+        sounds.keysounds.clear();
+        sounds.keysound_selected_rows.clear();
+        sounds.keysound_selection_rows.clear();
+        sounds.keysound_display_rows.clear();
+        sounds.keysound_advance_rows.clear();
+        sounds.keysound_listed_resource_ids.clear();
+        sounds.keysound_all_resource_ids.clear();
+        sounds.keysound_layers.clear();
+        sounds.keysound_filter_layers.clear();
+        sounds.compose_sound_groups.clear();
+        sounds.sound_slots.clear();
+        sounds.keysound_fallbacks.clear();
         view.compose.bga_events.clear();
         view.compose.bga_rows.clear();
         view.compose.bga_matching_ids.clear();
@@ -1310,6 +1311,7 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
     result.view.compose.project_id.value = document.id.value;
     result.view.compose.chart_id.value = selected.value;
     result.view.compose.document_revision = document.revision;
+    result.view.compose.sounds.stamp = ui::request_stamp_t::of(result.view.compose);
     populate_compose_output_groups(projection, selected);
     result.view.audio_slices.sound_kinds.refill(sound_kind_view);
     view.summary_lines.resize(summary_size);
@@ -1353,6 +1355,24 @@ void audio_slices_view_t::reset() {
 }
 
 } // namespace wormedit::ui
+
+void wormedit::ui::compose_sounds_view_t::reset() {
+    wormedit::sys::reset_workspace_storage(*this,
+        keysounds,
+        keysound_selected_rows,
+        keysound_fallbacks,
+        keysound_selection_rows,
+        keysound_display_rows,
+        keysound_advance_rows,
+        compose_sound_groups,
+        keysound_layers,
+        keysound_filter_layers,
+        sound_slots,
+        keysound_listed_resource_ids,
+        keysound_all_resource_ids,
+        keysound_filter_selected_layer_name);
+    keysound_filter_selected_layer_name.clear();
+}
 
 void wormedit::ui::compose_view_t::reset() {
     wormedit::sys::reset_workspace_storage(*this,
@@ -1403,23 +1423,11 @@ void wormedit::ui::compose_view_t::reset() {
         bga_events,
         bga_rows,
         resources,
-        keysounds,
-        keysound_selected_rows,
-        keysound_fallbacks,
-        keysound_selection_rows,
-        keysound_display_rows,
-        keysound_advance_rows,
-        compose_sound_groups,
-        keysound_layers,
-        keysound_filter_layers,
-        sound_slots,
+        sounds,
         bga_all_resource_ids,
         bga_advance_ids,
-        keysound_listed_resource_ids,
-        keysound_all_resource_ids,
         bga_matching_ids,
         sound_picker,
-        keysound_filter_selected_layer_name,
         bga_search,
         quantize_presets,
         measure_rows,
@@ -1499,7 +1507,7 @@ void wormedit::ui::compose_view_t::reset() {
     bgm_bar_bookmarks.clear();
     bmson_marker_drafts.clear();
     bga_events.clear();
-    keysound_filter_selected_layer_name.clear();
+    sounds.reset();
     bga_search.clear();
     bookmark_chooser.total_count = 0;
     bookmark_chooser.first_row = 0;

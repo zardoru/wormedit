@@ -612,7 +612,7 @@ namespace {
 void t463_check_projected_rows(const compose_test_fixture_t& fixture) {
     const auto& view = fixture.flattened.view.compose;
     for (uint64_t index = 0; index < 3; ++index) {
-        const auto rows = std::span(view.keysounds);
+        const auto rows = std::span(view.sounds.keysounds);
         const auto row = std::ranges::find(rows, wormedit::resource_id_t{100 + index}, &wormedit::ui::compose_keysound_row_view_t::resource_id);
         t475_require(row != rows.end());
         t475_check(row->stem_source_lane_id.value == (index < 2 ? 600 + index : 0));
@@ -665,7 +665,7 @@ TEST_CASE("BMSON Draw source names remain frame owned after document edits and f
     proposed.charts.front().bgm_source_lanes[1].name = std::string(256, 'v');
     t475_require(commit_document_command(fixture.history, std::move(proposed), "Rename stem"));
     t475_check(std::string(retained.view.compose.draw_source_stem_lane_name) == original);
-    const auto rows = std::span(retained.view.compose.keysounds);
+    const auto rows = std::span(retained.view.compose.sounds.keysounds);
     const auto row = std::ranges::find(rows, wormedit::resource_id_t{uint64_t{101}}, &wormedit::ui::compose_keysound_row_view_t::resource_id);
     t475_require(row != rows.end());
     t475_check(std::string(row->stem_lane_name.c_str()) == original);

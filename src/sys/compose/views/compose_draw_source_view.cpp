@@ -126,6 +126,7 @@ void populate_draw_source_label(frontend_workspace_view_t& flattened, compose_sc
                              : label.is_missing ? "missing source"
                              : label.text;
     view.draw_source_missing = label.is_missing;
+    if (label.is_missing) view.sounds.draw_sound_resource.reset();
 }
 
 // Draw on a BGM lane needs a resource, independently of armed note hitsounds.
@@ -171,7 +172,7 @@ void populate_draw_stem_sources(frontend_workspace_view_t& flattened, compose_sc
     view.draw_source_is_stem = false;
     view.draw_source_stem_lane_id.value = 0;
     view.draw_source_stem_lane_name = "";
-    for (auto& row : view.keysounds) {
+    for (auto& row : view.sounds.keysounds) {
         row.stem_source_lane_id = {};
         row.stem_lane_name.clear();
         const auto found = cache.stems.draw_stem_sources.value().resource_lanes.find(row.resource_id.value);
@@ -208,7 +209,7 @@ void populate_draw_stem_sources(frontend_workspace_view_t& flattened, compose_sc
 void populate_compose_keysound_fallbacks(frontend_workspace_view_t& flattened,
                                          const wormedit::document_history_t& history,
                                          const std::filesystem::path& asset_base) {
-    auto& view = flattened.view.compose;
+    auto& view = flattened.view.compose.sounds;
     if (asset_base.empty()) { view.keysound_fallbacks.clear(); return; }
     const auto found = build_keysound_fallbacks_view(history.document, asset_base,
                                                   std::numeric_limits<std::size_t>::max(),

@@ -136,9 +136,9 @@ TEST_CASE("Inspector delegates sample listing and placement to the Sounds dock",
         {.resource_id = wormedit::resource_id_t{40}, .asset_id = wormedit::asset_id_t{400}, .roles = WORM_UI_COMPOSE_RESOURCE_ROLE_SAMPLE,
          .audio_asset = true, .target_index = "0A", .name = "kick.wav",
          .source_name = "kick.wav"}}};
-    view.keysounds.assign(std::begin(sounds), std::end(sounds));
-    view.keysounds.resize(view.keysound_total_count = sounds.size());
-    view.keysounds_available = true;
+    view.sounds.keysounds.assign(std::begin(sounds), std::end(sounds));
+    view.sounds.keysounds.resize(view.sounds.keysound_total_count = sounds.size());
+    view.sounds.keysounds_available = true;
     view.note_paint_mode_active = true;
     set_resource_fixture(view, resources.data(), resources.size());
     worm_ui_nuklear_compose_state().dock_layout.layout.show(wormedit::dock_panel_t::sounds, true);
@@ -155,9 +155,9 @@ TEST_CASE("Compact and wide Compose layouts keep the chosen Sounds and Layers pa
         nuklear_event_harness_t compact{700, 800};
         REQUIRE(compact.ready());
         auto& view = compact.view().compose;
-        view.keysounds.assign(std::begin(sounds), std::end(sounds));
-        view.keysounds.resize(view.keysound_total_count = sounds.size());
-        view.keysounds_available = true;
+        view.sounds.keysounds.assign(std::begin(sounds), std::end(sounds));
+        view.sounds.keysounds.resize(view.sounds.keysound_total_count = sounds.size());
+        view.sounds.keysounds_available = true;
         auto& state = worm_ui_nuklear_compose_state();
         state.dock_layout.layout.activate(wormedit::dock_panel_t::sounds, false);
         state.dock_layout.layout.show(wormedit::dock_panel_t::layers, true);
@@ -172,9 +172,9 @@ TEST_CASE("Compact and wide Compose layouts keep the chosen Sounds and Layers pa
         nuklear_event_harness_t wide{1600, 900};
         REQUIRE(wide.ready());
         auto& view = wide.view().compose;
-        view.keysounds.assign(std::begin(sounds), std::end(sounds));
-        view.keysounds.resize(view.keysound_total_count = sounds.size());
-        view.keysounds_available = true;
+        view.sounds.keysounds.assign(std::begin(sounds), std::end(sounds));
+        view.sounds.keysounds.resize(view.sounds.keysound_total_count = sounds.size());
+        view.sounds.keysounds_available = true;
         worm_ui_nuklear_compose_state().dock_layout.layout.activate(wormedit::dock_panel_t::sounds, false);
         worm_ui_nuklear_compose_state().dock_layout.layout.show(wormedit::dock_panel_t::layers, true);
         (void)wide.frame();

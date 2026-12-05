@@ -496,7 +496,7 @@ TEST_CASE("BGA event hit testing maps through the visible inspector and Sounds d
     view.viewport_height_pixels = 600;
     view.playable_field_left_pixels = 90;
     view.playable_field_right_pixels = 900;
-    view.keysounds_available = true;
+    view.sounds.keysounds_available = true;
     view.bga_lane_visible = true;
     view.bga_lane_bounds = {42, 0, 90, 600};
     wormedit::ui::compose_bga_event_view_t event{.event_id = wormedit::object_id_t{81}, .resource_id = wormedit::resource_id_t{91}, .kind = wormedit::visual_event_kind_t::background,
@@ -1133,8 +1133,8 @@ struct dock_stem_fixture_t {
         state.dock_layout.layout.activate(wormedit::dock_panel_t::sounds, false);
         auto& view = harness.view().compose;
         view.scene_available = true;
-        view.bmson_tools_available = true;
-        view.note_paint_mode_active = true;
+        view.sounds.show_bmson_tools = view.bmson_tools_available = true;
+        view.sounds.can_drag_stems = view.note_paint_mode_active = true;
         view.project_id.value = 3;
         view.chart_id.value = 7;
         view.document_revision = 11;
@@ -1146,10 +1146,10 @@ struct dock_stem_fixture_t {
 
         view.bgm_events = {marker};
 
-        view.keysounds_available = true;
-        view.keysounds = {source};
-        view.keysounds.resize(1);
-        view.keysound_total_count = 1;
+        view.sounds.keysounds_available = true;
+        view.sounds.keysounds = {source};
+        view.sounds.keysounds.resize(1);
+        view.sounds.keysound_total_count = 1;
         (void)harness.frame();
     }
 

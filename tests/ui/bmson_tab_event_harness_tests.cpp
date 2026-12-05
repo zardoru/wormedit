@@ -60,8 +60,8 @@ void seed_bmson_selection(wormedit::ui::compose_view_t& view, bool bmson) {
     view.viewport_height_pixels = 600;
     view.playable_field_left_pixels = 90;
     view.playable_field_right_pixels = 620;
-    view.keysounds_available = true;
-    view.bmson_tools_available = bmson;
+    view.sounds.keysounds_available = true;
+    view.sounds.show_bmson_tools = view.bmson_tools_available = bmson;
     view.selected_object_count = 1;
     view.selected_bmson_bgm_event_id.value = 5;
     view.selected_bmson_source_lane_id.value = 3;

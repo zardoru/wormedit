@@ -219,7 +219,7 @@ struct lifecycle_fixture_t {
     void configure_auxiliary() {
         auto& v = harness.view().compose;
         if (family == lifecycle_family::chip) {
-            v.note_paint_mode_active = v.keysounds_available = true;
+            v.note_paint_mode_active = v.sounds.keysounds_available = true;
             v.draw_source = {wormedit::ui::draw_source_kind_t::sound, {77}}; v.draw_source_label = "Lifecycle source";
         }
         if (family == lifecycle_family::mix) v.bgm_mix_available = true;

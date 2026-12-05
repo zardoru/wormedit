@@ -77,13 +77,13 @@ TEST_CASE("Manual sound group review confirms once on release with stable resour
           "[frontend-state][event-harness][sound-groups]") {
     nuklear_event_harness_t harness{1280, 900};
     auto& view = harness.view().compose;
-    view.keysounds_available = true;
+    view.sounds.keysounds_available = true;
     const std::array rows{
         wormedit::ui::compose_keysound_row_view_t{.resource_id = wormedit::resource_id_t{41}, .slot = "01", .name = "Kick 1"},
         wormedit::ui::compose_keysound_row_view_t{.resource_id = wormedit::resource_id_t{7}, .slot = "02", .name = "Kick 2"}};
-    view.keysounds.assign(std::begin(rows), std::end(rows));
-    view.keysounds.resize(rows.size());
-    view.keysound_total_count = rows.size();
+    view.sounds.keysounds.assign(std::begin(rows), std::end(rows));
+    view.sounds.keysounds.resize(rows.size());
+    view.sounds.keysound_total_count = rows.size();
     (void)harness.frame();
     auto& review = worm_ui_nuklear_compose_state().keysound_catalog.keysound_group_review;
     worm_ui_nuklear_compose_state().keysound_catalog.keysound_selection.selected = {7, 41};
@@ -127,7 +127,7 @@ TEST_CASE("Rejecting every sound group suggestion closes without an edit",
           "[frontend-state][event-harness][sound-groups]") {
     nuklear_event_harness_t harness{1280, 900};
     auto& view = harness.view().compose;
-    view.keysounds_available = true;
+    view.sounds.keysounds_available = true;
     (void)harness.frame();
     auto& review = worm_ui_nuklear_compose_state().keysound_catalog.keysound_group_review;
     review.open = true;
@@ -157,12 +157,12 @@ TEST_CASE("Sounds right-click menu opens Group review without editing on the pre
           "[frontend-state][event-harness][sound-groups]") {
     nuklear_event_harness_t harness{1280, 900};
     auto& view = harness.view().compose;
-    view.keysounds_available = true;
+    view.sounds.keysounds_available = true;
     const std::array rows{
         wormedit::ui::compose_keysound_row_view_t{.resource_id = wormedit::resource_id_t{41}, .slot = "01", .name = "Kick 1"}};
-    view.keysounds.assign(std::begin(rows), std::end(rows));
-    view.keysounds.resize(rows.size());
-    view.keysound_total_count = rows.size();
+    view.sounds.keysounds.assign(std::begin(rows), std::end(rows));
+    view.sounds.keysounds.resize(rows.size());
+    view.sounds.keysound_total_count = rows.size();
     (void)harness.frame();
     const auto row = harness.drawn_text_center("Kick 1");
     require_event(row.has_value());
@@ -190,7 +190,7 @@ TEST_CASE("Group selected sounds dialog has Cancel, Confirm with Enter, and no t
           "[frontend-state][event-harness][sound-groups][dialog]") {
     const auto open_manual = [](nuklear_event_harness_t& harness) -> auto& {
         auto& view = harness.view().compose;
-        view.keysounds_available = true;
+        view.sounds.keysounds_available = true;
         (void)harness.frame();
         auto& review = worm_ui_nuklear_compose_state().keysound_catalog.keysound_group_review;
         review.open = true;

@@ -8,7 +8,7 @@ namespace {
 void enable_slots(nuklear_event_harness_t& harness) {
     (void)harness.frame();
     worm_ui_nuklear_compose_state().keysound_filters.keysound_slots_mode = true;
-    harness.view().compose.sound_slots_mode = true;
+    harness.view().compose.sounds.sound_slots_projected = true;
     (void)harness.frame();
 }
 void stage_batch(nuklear_event_harness_t& harness, const char* reason = "") {

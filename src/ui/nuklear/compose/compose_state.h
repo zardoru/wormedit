@@ -6,6 +6,7 @@
 #include "ui/frontend/common.h"
 #include "ui/frontend/compose.h"
 #include "ui/frontend/project.h"
+#include "ui/frontend/targeted_action.h"
 #include "ui/frontend/timing_preview.h"
 #include "ui/nuklear/compose/compose_drag_capture.h"
 #include "ui/nuklear/resources/keysound_list_state.h"

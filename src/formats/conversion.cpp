@@ -160,14 +160,6 @@ void append_target_diagnostics(conversion_outcome_t& result,
     append_routed_diagnostics(result, diagnostics, serialize_route, target, chart, loss_policy);
 }
 
-template <typename Diagnostic>
-void append_reimport_diagnostics(conversion_outcome_t& result,
-                                 const std::vector<Diagnostic>& diagnostics,
-                                 format_family_t target, std::optional<chart_id_t> chart,
-                                 loss_policy_t loss_policy) {
-    append_routed_diagnostics(result, diagnostics, reimport_route, target, chart, loss_policy);
-}
-
 auto selected_chart(const song_document_t& song, chart_id_t id) -> const chart_document_t* {
     const auto found = song.read_chart(id);
     return found == nullptr ? nullptr : &*found;
@@ -658,65 +650,70 @@ auto make_bms_reimport_options(const conversion_request_t& request, const conver
     return options;
 }
 
-auto validate_reimport(conversion_context_t& context, const conversion_output_t& output,
-                       const stepmania_export_policy_outcome_t* stepmania_options,
-                       const song_document_t& prepared) -> bool {
+// The reimported song of an outcome; BMS reports it beside its encoding provenance.
+template <class Diagnostics>
+auto reimported_song(const attempt_t<song_document_t, Diagnostics>& parsed)
+    -> const song_document_t* {
+    return parsed.value ? &*parsed.value : nullptr;
+}
+auto reimported_song(const bms_parse_outcome_t& parsed) -> const song_document_t* {
+    return parsed.value.song ? &*parsed.value.song : nullptr;
+}
+
+// One success test for every target: the bytes read back into a song without error
+// diagnostics. Otherwise the reader's diagnostics are routed to the reimport stage.
+template <class Outcome>
+auto passes_reimport(conversion_context_t& context, const conversion_output_t& output,
+                     const Outcome& parsed) -> bool {
+    if (reimported_song(parsed) != nullptr && parsed.ok())
+        return true;
+    append_routed_diagnostics(context.result, parsed.diagnostics, reimport_route, output.target,
+                              output.chart, loss_policy_t::warn);
+    return false;
+}
+
+auto reimports_output(conversion_context_t& context, const conversion_output_t& output,
+                      const stepmania_export_policy_outcome_t* stepmania_options,
+                      const song_document_t& prepared) -> bool {
     switch (output.target) {
-    case format_family_t::native_project: {
-        const auto parsed = parse_native_project(output.bytes);
-        if (parsed.value && parsed.ok())
-            return true;
-        append_reimport_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
-                                  loss_policy_t::warn);
-        break;
-    }
+    case format_family_t::native_project:
+        return passes_reimport(context, output, parse_native_project(output.bytes));
     case format_family_t::bms: {
         auto options = make_bms_reimport_options(context.request, output);
         const auto* chart = output.chart ? prepared.read_chart(*output.chart) : nullptr;
         if (!options.lane_profile_id && chart && !chart->lane_layouts.empty())
             options.authored_lane_profile = lane_input_profile_t{chart->lane_layouts.front().layout, chart->input_profile};
-        const auto parsed = parse_bms_bytes(byte_span(output.bytes), std::move(options));
-        if (parsed.value.song && parsed.ok())
-            return true;
-        append_reimport_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
-                                  loss_policy_t::warn);
-        break;
+        return passes_reimport(context, output,
+                               parse_bms_bytes(byte_span(output.bytes), std::move(options)));
     }
     case format_family_t::stepmania: {
         if (!stepmania_options || !(*stepmania_options))
-            break;
+            return false;
         const auto& write = **stepmania_options;
-        const auto parsed = parse_stepmania_bytes(
-            byte_span(output.bytes),
-            {.profile = write.profile,
-             .source_timing_syntax = write.target_timing_syntax,
-             .source_implementation_profile = write.target_implementation_profile});
-        if (parsed.value && parsed.ok())
-            return true;
-        append_reimport_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
-                                  loss_policy_t::warn);
-        break;
+        return passes_reimport(
+            context, output,
+            parse_stepmania_bytes(
+                byte_span(output.bytes),
+                {.profile = write.profile,
+                 .source_timing_syntax = write.target_timing_syntax,
+                 .source_implementation_profile = write.target_implementation_profile}));
     }
-    case format_family_t::osu_mania: {
-        const auto parsed = parse_osu_mania_bytes(byte_span(output.bytes));
-        if (parsed.value && parsed.ok())
-            return true;
-        append_reimport_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
-                                  loss_policy_t::warn);
-        break;
-    }
-    case format_family_t::bmson: {
-        const auto parsed = parse_bmson_bytes(byte_span(output.bytes));
-        if (parsed.value && parsed.ok())
-            return true;
-        append_reimport_diagnostics(context.result, parsed.diagnostics, output.target, output.chart,
-                                  loss_policy_t::warn);
-        break;
-    }
+    case format_family_t::osu_mania:
+        return passes_reimport(context, output, parse_osu_mania_bytes(byte_span(output.bytes)));
+    case format_family_t::bmson:
+        return passes_reimport(context, output, parse_bmson_bytes(byte_span(output.bytes)));
     case format_family_t::midi:
     case format_family_t::quaver:
-        break;
+        return false;
     }
+    return false;
+}
+
+auto validate_reimport(conversion_context_t& context, const conversion_output_t& output,
+                       const stepmania_export_policy_outcome_t* stepmania_options,
+                       const song_document_t& prepared) -> bool {
+    if (reimports_output(context, output, stepmania_options, prepared))
+        return true;
     add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                    conversion_diagnostic_code_t::reimport_failed, conversion_stage_t::reimport,
                    output.target, output.chart,

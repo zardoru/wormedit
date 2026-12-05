@@ -261,6 +261,7 @@ add_library(wormedit_core
     src/formats/bms_clipboard.cpp
     src/formats/bms_writer.cpp
     src/formats/bms_program_writer.cpp
+    src/formats/bms_text_codec.cpp
     src/formats/bmson.cpp
     src/formats/bmson_writer.cpp
     src/formats/conversion.cpp
@@ -271,7 +272,8 @@ add_library(wormedit_core
     src/formats/native_project_delta.cpp
     src/formats/native_project_migrations.cpp
     src/formats/native_project_storage.cpp
-    src/formats/osu_mania.cpp
+    src/formats/osu_mania_reader.cpp
+    src/formats/osu_mania_writer.cpp
     src/formats/stepmania.cpp
 )
 add_library(wormedit::core ALIAS wormedit_core)
@@ -350,7 +352,7 @@ if(Iconv_FOUND)
         if(NOT Iconv_IS_BUILT_IN)
             message(FATAL_ERROR "The browser lane requires target-libc iconv, not a host iconv library")
         endif()
-        set_property(SOURCE src/formats/bms.cpp src/formats/bms_writer.cpp APPEND PROPERTY
+        set_property(SOURCE src/formats/bms_text_codec.cpp APPEND PROPERTY
             COMPILE_DEFINITIONS WORMEDIT_HAS_ICONV=1)
     else()
         target_compile_definitions(wormedit_core PRIVATE WORMEDIT_HAS_ICONV=1)

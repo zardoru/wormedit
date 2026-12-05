@@ -70,7 +70,7 @@ struct native_project_recovery_banner_row_t {
 struct native_project_recovery_controller_options_t {
     std::size_t maximum_candidates{maximum_native_project_recovery_view_rows};
     std::size_t maximum_rows{maximum_native_project_recovery_view_rows};
-    std::size_t maximum_diagnostics{32};
+    std::size_t maximum_diagnostics{maximum_reported_diagnostics};
     std::size_t maximum_path_label_bytes{512};
 };
 

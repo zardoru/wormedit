@@ -4,8 +4,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <memory>
+#include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 using namespace wormedit;
 
@@ -104,4 +106,20 @@ auto typed_diagnostics_keep_codes_and_strict_compatibility() -> bool {
 TEST_CASE("typed diagnosed results retain metadata and legacy warning rejection",
           "[unit][core][result][sound-slice]") {
     CHECK(typed_diagnostics_keep_codes_and_strict_compatibility());
+}
+
+TEST_CASE("capped diagnostic lists share one push and one cap", "[unit][core][result]") {
+    diagnostic_list_t diagnostics;
+    std::vector<bool> kept;
+    for (std::size_t index = 0; index <= maximum_reported_diagnostics; ++index)
+        kept.push_back(push_diagnostic(diagnostics, diagnostic_t{.message = std::to_string(index)}));
+    std::vector<bool> expected(maximum_reported_diagnostics, true);
+    expected.push_back(false);
+    CHECK(kept == expected);
+    CHECK(diagnostics.back().message == std::to_string(maximum_reported_diagnostics - 1));
+
+    diagnostic_list_t narrow;
+    const std::vector<bool> narrow_kept{push_diagnostic(narrow, diagnostic_t{}, 1),
+                                        push_diagnostic(narrow, diagnostic_t{}, 1)};
+    CHECK(narrow_kept == std::vector<bool>{true, false});
 }

@@ -125,16 +125,6 @@ struct decode_context_t {
     return value;
 }
 
-[[nodiscard]] auto parse_finite_double(std::string_view text) -> std::optional<double> {
-    if (text.empty()) return std::nullopt;
-    double value{};
-    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value,
-                                        std::chars_format::general);
-    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() ||
-        !std::isfinite(value)) return std::nullopt;
-    return value;
-}
-
 [[nodiscard]] auto normalized_signed(std::int64_t numerator, std::uint64_t denominator)
     -> std::optional<signed_rational_t> {
     return timing_arithmetic::try_normalize({numerator, denominator});

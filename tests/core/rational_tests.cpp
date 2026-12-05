@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 using namespace wormedit;
 
@@ -305,6 +306,44 @@ TEST_CASE("Exact rational text writes short decimals or fractions that read back
         CHECK(format_exact_rational(value) == text);
         CHECK(parse_exact_rational(text) == reduced);
     }
+}
+
+TEST_CASE("Terminating decimals are exact, unrounded and bounded only by their digit cap",
+          "[unit][core][rational][numeric-text]") {
+    struct case_t {
+        signed_rational_t value;
+        std::size_t maximum_fraction_digits{std::numeric_limits<std::size_t>::max()};
+        std::optional<std::string_view> text;
+    };
+    const case_t cases[] = {
+        {.value = {-1, 4}, .text = "-0.25"},
+        {.value = {300, 2}, .text = "150"},
+        {.value = {0, 7}, .text = "0"},
+        {.value = {1, 1ULL << 63},
+         .text = "0.000000000000000000108420217248550443400745280086994171142578125"},
+        {.value = {INT64_MAX, 2}, .text = "4611686018427387903.5"},
+        {.value = {1, 1024}, .maximum_fraction_digits = 10, .text = "0.0009765625"},
+        {.value = {1, 1024}, .maximum_fraction_digits = 9},
+        {.value = {1, 3}},
+        {.value = {1, 0}},
+    };
+    for (const auto& [value, maximum_fraction_digits, text] : cases) {
+        INFO(value.numerator << "/" << value.denominator);
+        CHECK(format_terminating_decimal(value, maximum_fraction_digits) == text);
+    }
+}
+
+TEST_CASE("Numeric text parses whole finite doubles and integers in a chosen base",
+          "[unit][core][numeric-text]") {
+    CHECK(parse_finite_double("-1.5e2") == -150.0);
+    for (const auto text : {"", " 1", "1 ", "inf", "nan", "1e999", "0x10", "1,5"}) {
+        INFO(text);
+        CHECK_FALSE(parse_finite_double(text));
+    }
+    std::uint64_t value{};
+    CHECK(parse_integer("ff", value, 16));
+    CHECK(value == 255);
+    CHECK_FALSE(parse_integer("fg", value, 16));
 }
 
 TEST_CASE("Exact steps add whole multiples of a step without leaving the exact domain",

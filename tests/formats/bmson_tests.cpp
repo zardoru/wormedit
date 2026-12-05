@@ -637,6 +637,21 @@ TEST_CASE("BMSON JSON parser retains exact spans and enforces structural limits"
     CHECK(has_error_code(invalid_encoding, wormedit::bmson_parse_diagnostic_code_t::invalid_json));
 }
 
+TEST_CASE("BMSON reports a repeated key at its own quote", "[unit][format][bmson]") {
+    // The offset is the repeated key's quote even after nested containers, escaped quotes and
+    // an empty sibling value, none of which report a key position of their own.
+    for (const std::string source :
+         {std::string{
+              R"({"version":"1.0.0","info":{"title":"a\"b","x":{"y":[1,{}]},"title":"c"}})"},
+          std::string{R"({"version":"1.0.0","info":{"title":{},"title":1}})"},
+          std::string{R"({"version":"1.0.0","info":{"title":[],"t":{"title":0},"title":1}})"}}) {
+        const auto repeated = parse_text(source);
+        REQUIRE_FALSE(repeated.diagnostics.empty());
+        CHECK(repeated.diagnostics.front().message == "duplicate JSON object key");
+        CHECK(repeated.diagnostics.front().location.byte_offset == source.rfind("\"title\""));
+    }
+}
+
 TEST_CASE("BMSON fixed beat modes use canonical x positions and reject out-of-range notes",
           "[unit][format][bmson]") {
     const auto default_mode = parse_text(

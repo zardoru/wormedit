@@ -2,10 +2,12 @@
 
 #include <wormedit/core/id.h>
 
+#include <cstddef>
 #include <optional>
 #include <ranges>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace wormedit {
@@ -66,6 +68,21 @@ template <class Code, Code DefaultCode, class Path = std::string> struct path_di
 using diagnostic_t = object_diagnostic_t<diagnostic_code_t, diagnostic_code_t::invalid_id>;
 
 using diagnostic_list_t = std::vector<diagnostic_t>;
+
+// The one cap for diagnostic lists that bound their length (project storage, recovery scans and
+// the recovery banner). Codec parse and write reports stay uncapped: their inputs are bounded.
+inline constexpr std::size_t maximum_reported_diagnostics = 32;
+
+// The one push for capped diagnostic lists: appends unless the list already holds
+// `maximum_count`, and returns whether the diagnostic was kept.
+template <class Diagnostic>
+auto push_diagnostic(std::vector<Diagnostic>& diagnostics, Diagnostic diagnostic,
+                     std::size_t maximum_count = maximum_reported_diagnostics) -> bool {
+    if (diagnostics.size() >= maximum_count)
+        return false;
+    diagnostics.push_back(std::move(diagnostic));
+    return true;
+}
 
 namespace diagnostic_queries {
 

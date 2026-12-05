@@ -3398,7 +3398,15 @@ TEST_CASE("Registered bookmark Add snaps the playing cursor and deduplicates", "
     selection_require(invoke_selection_command(f, "markers.add_bookmark").value.is_invoked());
     const auto& bookmarks = f.fixture.history.document.charts.front().bookmarks;
     selection_require(bookmarks.size() == 1);
-    selection_check(bookmarks.front().position->row == 240);
+    // New bookmarks keep their audio time, so read the row back through the beat anchor.
+    selection_check(bookmarks.front().anchor == wormedit::marker_anchor_t::audio_time);
+    const auto* indices = f.fixture.history.indices(f.fixture.history.document.charts.front().id);
+    selection_require(indices && indices->measures && indices->timing.value);
+    const auto beat = wormedit::bookmark_edit_value_t::from(bookmarks.front())
+                          .with_anchor(wormedit::marker_anchor_t::beat, *indices->measures,
+                                       *indices->timing.value);
+    selection_require(beat && beat->position);
+    selection_check(beat->position->row == 240);
     selection_check(bookmarks.front().label.empty());
     const auto revision = f.fixture.history.document.revision;
     (void)invoke_selection_command(f, "markers.add_bookmark");

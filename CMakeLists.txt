@@ -270,7 +270,8 @@ add_library(wormedit_core
     src/formats/native_project_delta.cpp
     src/formats/native_project_migrations.cpp
     src/formats/native_project_storage.cpp
-    src/formats/osu_mania.cpp
+    src/formats/osu_mania_reader.cpp
+    src/formats/osu_mania_writer.cpp
     src/formats/stepmania.cpp
 )
 add_library(wormedit::core ALIAS wormedit_core)

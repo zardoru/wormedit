@@ -157,10 +157,18 @@ A8, C1. Phase 3: B-1, B-2, B-3, B-5, B-6, B-7, C2. Phase 4: D3, D5, D6, D7, C4, 
 part of D8 and E5. Phase 5: the project-session and file-job cuts of `application.cpp` (with A3),
 the `compose_canvas.cpp` layer split, E8.
 
-**Round 3 (running):** `frontend.cpp` split with B7 and D9; C8 transport interface and the transport
-cut of `application.cpp`; D2 typed BMS slots; the remaining Nuklear boundary headers and icon-button
-wrappers (E4); D8, E5, E6, the bmson scanner and the `osu_mania.cpp` split; C5, C6, the `sv_recipe`
-thread-locals, B-4 waveform jobs and the `editor_scene.cpp` split.
+**Round 3 (landed, gate 5,810/5,810 at `dd499801`):** the `frontend.cpp` split into owner files
+with B7 (one modal-input table) and D9; C8 transport as `transport_commands_t` with its own owner
+out of `application.cpp`; D2 typed BMS slots (`bms_slot_t`, `bms_source_slot_t`); the Nuklear
+boundary guard made transitive with every chain cut, and E4 for icon buttons and checkboxes; D8
+(one diagnostic cap of 32 and one push helper; native storage and recovery previously stopped at
+8), E5, E6, the bmson parser-callback key scan and the `osu_mania.cpp` split; C5, C6, B-4 and the
+`editor_scene.cpp` split.
+
+**Open after round 3:** the `sv_recipe` thread-local script context (G), which needs an explicit
+evaluation context through document validation and the four format writers; the disable scopes
+left on purpose around `mode_button` groups and mixed widget groups, plus eight icon-button
+scopes in the split frontend files.
 
 **Not scheduled:** D1 output-group IDs (changes the saved project format; needs the owner's
 go-ahead), `sdl_backend.cpp` app parts, `compose_view_t` groups, the workspace refill owners.

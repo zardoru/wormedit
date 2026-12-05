@@ -93,13 +93,21 @@ Measurement:
 - **F. Resource input admission.**
 - Then BGA, Compose geometry slices, the marker-view extraction, and the schedule split.
 
-## Owner questions
+## Owner decisions (2026-12-05)
 
-1. Sounds actions: should they go through a narrow adapter over the existing Compose request slot,
-   or through a separate public request type?
-2. Occlusion: should the Sounds query only move behind the dock dispatcher, or should an explicit
-   policy be passed through every Compose input route?
-3. Slot API: should the public free-slot search change to a typed namespace and result now, or
-   stay as it is with typed internals?
-4. Public headers: callers add direct includes immediately, with no compatibility umbrellas.
-   Coordinator decision, following the narrowest-domain rule.
+1. **Sounds actions:** a narrow adapter over the existing Compose request slot. Frame arbitration
+   (the first writer claims the frame) and the separate Draw-source queue stay as they are.
+2. **Occlusion:** the dock dispatcher resolves occlusion and passes Sounds an "input available"
+   answer. The view-specific occlusion scope stays. There is no program-wide input policy.
+3. **Slot API:** type the public free-slot search now. It takes `bms_resource_namespace_t` and an
+   optional starting slot (`nullopt` means before 01) and returns a typed slot. Wrap order and
+   reserved-`00` handling stay as they are.
+4. **Public headers:** callers add direct includes immediately; there are no compatibility
+   umbrellas. This one is a coordinator decision, following the narrowest-domain rule.
+
+## Measurement correction
+
+The survey's warm build still held dependency files from before the sys target split. A fresh
+configure at `7d74d8e6` has 83 TUs in `wormedit.dir` and 73 in `wormedit_sys_shared.dir`, and
+`storyboard.h` appeared in 58/83 and 73/73. Measure later lanes on a fresh configure and report
+both targets. The ranking in this document still holds; only its absolute numbers are stale.

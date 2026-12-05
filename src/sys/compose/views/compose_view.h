@@ -30,6 +30,7 @@
 #include "sys/audio/stem_waveform_window.h"
 #include "ui/compose_mode.h"
 #include "ui/compose_timing_geometry.h"
+#include "ui/frontend/workspace_types.h"
 #include <wormedit/core/bmson_sound_channel_editor.h>
 #include <wormedit/core/editor_scene.h>
 #include <wormedit/core/bpm_editor.h>

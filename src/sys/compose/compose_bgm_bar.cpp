@@ -1,4 +1,8 @@
 #include "sys/compose/compose_bgm_bar.h"
+#include "ui/frontend/frame_input.h"
+
+#include <wormedit/core/document.h>
+#include <wormedit/core/timing.h>
 
 #include <algorithm>
 #include <cmath>

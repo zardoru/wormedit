@@ -1,5 +1,6 @@
 #pragma once
 #include "sys/compose/views/compose_view.h"
+#include "ui/frontend/timing_edit.h"
 #include <wormedit/core/timing_lane_controller.h>
 
 namespace wormedit::sys {

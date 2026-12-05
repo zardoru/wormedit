@@ -1,14 +1,20 @@
 #pragma once
 
-#include "ui/frontend.h"
-
-#include <wormedit/core/document.h>
-#include <wormedit/core/timing.h>
+#include <wormedit/core/id.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vector>
+
+namespace wormedit {
+struct measure_index_t;
+struct timing_index_t;
+}
+
+namespace wormedit::ui {
+struct frame_input_t;
+}
 
 namespace wormedit::sys {
 

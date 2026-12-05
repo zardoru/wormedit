@@ -2,7 +2,7 @@
 
 #include <wormedit/core/notifications.h>
 
-#include "ui/frontend.h"
+#include "ui/frontend/compose.h"
 
 #include <wormedit/core/proposal.h>
 #include <wormedit/core/document.h>
@@ -11,6 +11,10 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace wormedit::sys {
 

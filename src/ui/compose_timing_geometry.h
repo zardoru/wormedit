@@ -1,11 +1,14 @@
 #pragma once
 
-#include "ui/frontend.h"
+#include "ui/frontend/compose.h"
+
+#include <wormedit/core/vocabulary.h>
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <utility>

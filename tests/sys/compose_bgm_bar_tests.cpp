@@ -1,5 +1,8 @@
 #include "sys/compose/compose_bgm_bar.h"
+#include "ui/frontend/actions.h"
 
+#include <wormedit/core/document.h>
+#include <wormedit/core/timing.h>
 #include <wormedit/formats/bmson.h>
 
 #include <catch2/catch_approx.hpp>

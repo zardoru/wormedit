@@ -19,7 +19,9 @@
 #include <wormedit/core/interaction_state.h>
 #include "ui/compose_timing_geometry.h"
 #include "ui/compose_mode.h"
+#include "ui/frontend/frame_input.h"
 #include "ui/frontend/targeted_action.h"
+#include "ui/frontend/timing_preview.h"
 #include <chrono>
 #include <functional>
 #include <set>

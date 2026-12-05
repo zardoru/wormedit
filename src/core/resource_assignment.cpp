@@ -1,4 +1,4 @@
-#include <wormedit/core/bms36.h>
+#include <wormedit/core/bms_slot.h>
 #include <wormedit/core/bms_program_edit.h>
 #include "chart_object_ids.h"
 #include "bms_native_content_internal.h"
@@ -262,27 +262,17 @@ auto commit_bga_stroke_targets(document_command_transaction_t& transaction, std:
     return transaction.commit("Draw BGA events");
 }
 
-void occupy_bms_identifier(std::vector<bool>& occupied, std::string_view identifier, std::size_t base) {
-    if (identifier.size() != 2) return;
-    const auto high = bms36_value(static_cast<unsigned char>(identifier[0]));
-    const auto low = bms36_value(static_cast<unsigned char>(identifier[1]));
-    if (high >= 0 && low >= 0 && static_cast<std::size_t>(high) < base && static_cast<std::size_t>(low) < base)
-        occupied[static_cast<std::size_t>(high) * base + static_cast<std::size_t>(low)] = true;
-}
 void occupy_scoped_bms_identifiers(std::vector<bool>& occupied, const bms_program_t& program,
-    bms_resource_namespace_t name_space, std::size_t base) {
+    bms_resource_namespace_t name_space) {
     for (const auto& node : program.nodes()) {
         const auto* chart = std::get_if<bms_chart_content_t>(&node.value);
         if (!chart) continue;
         for (const auto& item : chart->items) {
             const auto binding = item.resource_identifier();
-            if (binding && binding->name_space == name_space) occupy_bms_identifier(occupied, binding->identifier, base);
+            if (!binding || binding->name_space != name_space) continue;
+            if (const auto slot = bms_slot_t::from(binding->identifier)) occupied[slot->value()] = true;
         }
     }
-}
-
-auto encode_bms_identifier(std::size_t value, std::size_t base) -> std::string {
-    return {bms36_digits[value / base], bms36_digits[value % base]};
 }
 
 auto has_role(const resource_entry_t& resource, resource_role_t role) -> bool;
@@ -417,9 +407,8 @@ auto validate_resource_role(const song_document_t& document, resource_id_t id,
 auto find_bms_identifier_run(const song_document_t& document, std::string_view name_space,
                              std::size_t count) -> std::optional<std::vector<std::string>> {
     if ((name_space != "WAV" && name_space != "BMP") || count == 0) return std::nullopt;
-    constexpr auto base = std::size_t{36};
-    if (count > base * base - 1) return std::nullopt;
-    const auto occupied = bms_occupied(document, name_space, base);
+    if (count > bms_max_slot) return std::nullopt;
+    const auto occupied = bms_occupied(document, name_space);
     for (std::size_t start = 1; count <= occupied.size() - start; ++start) {
         auto free = true;
         for (std::size_t offset = 0; offset < count; ++offset)
@@ -428,7 +417,7 @@ auto find_bms_identifier_run(const song_document_t& document, std::string_view n
             std::vector<std::string> result;
             result.reserve(count);
             for (std::size_t offset = 0; offset < count; ++offset)
-                result.push_back(encode_bms_identifier(start + offset, base));
+                result.push_back(bms_slot_t::from(start + offset)->to_text());
             return result;
         }
     }
@@ -438,8 +427,7 @@ auto find_bms_identifier_run(const song_document_t& document, std::string_view n
 auto find_next_free_bms_slot(const song_document_t& document, std::string_view name_space,
                              std::size_t from) -> std::optional<std::size_t> {
     if (name_space != "WAV" && name_space != "BMP") return std::nullopt;
-    constexpr auto base = std::size_t{36};
-    const auto occupied = bms_occupied(document, name_space, base);
+    const auto occupied = bms_occupied(document, name_space);
     const auto last = occupied.size() - 1;
     if (from > last) from = 0;
     for (std::size_t step = 1; step <= last; ++step) {
@@ -452,9 +440,8 @@ auto find_next_free_bms_slot(const song_document_t& document, std::string_view n
 auto bms_identifier_capacity(const song_document_t& document, std::string_view name_space)
     -> bms_identifier_capacity_t {
     if (name_space != "WAV" && name_space != "BMP") return {};
-    constexpr auto base = std::size_t{36};
-    const auto occupied = bms_occupied(document, name_space, base);
-    bms_identifier_capacity_t result{.used = 0, .total = base * base - 1, .largest_free_run = 0};
+    const auto occupied = bms_occupied(document, name_space);
+    bms_identifier_capacity_t result{.used = 0, .total = bms_max_slot, .largest_free_run = 0};
     auto run = std::size_t{};
     for (std::size_t value = 1; value < occupied.size(); ++value) {
         if (occupied[value]) {
@@ -499,7 +486,12 @@ auto scoped_renumber_map(const bms_program_document_t& owner, const bms_program_
         if (!declared.insert(declaration->resource).second)
             return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_data,
                 "Renumbering requires one local declaration per selected resource."});
-        result[declaration->identifier] = encode_bms_identifier(first + static_cast<std::size_t>(found - resources.begin()), 36);
+        const auto offset = static_cast<std::size_t>(found - resources.begin());
+        const auto slot = bms_slot_t::from(first + offset);
+        if (!slot)
+            return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_data,
+                "BMS identifier namespace has no contiguous run for renumbering"});
+        result[declaration->identifier] = slot->to_text();
     }
     if (declared.size() != resources.size()) return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_data,
         "Select the Chart owning every selected resource declaration before renumbering."});
@@ -516,11 +508,8 @@ void reclaim_scoped_renumber_slots(std::vector<bool>& occupied, document_command
     if (!target) return;
     const auto names = scoped_renumber_map(*document.find_bms_program(id), *target, resources, 1, ns);
     if (!names) return;
-    for (const auto& [name, replacement] : *names) {
-        const auto high = name.size() == 2 ? bms36_value(static_cast<unsigned char>(name[0])) : -1;
-        const auto low = name.size() == 2 ? bms36_value(static_cast<unsigned char>(name[1])) : -1;
-        if (high >= 0 && low >= 0) occupied[static_cast<std::size_t>(high) * 36 + static_cast<std::size_t>(low)] = false;
-    }
+    for (const auto& [name, replacement] : *names)
+        if (const auto slot = bms_slot_t::from(name)) occupied[slot->value()] = false;
 }
 
 auto stage_scoped_renumber(document_command_transaction_t& transaction,
@@ -565,12 +554,11 @@ auto apply_bms_identifier_renumber(document_history_t& history,
     const auto resources = renumber_resources(history.document, action, result);
     if (!resources) return result;
     if (resources->empty()) return result;
-    constexpr auto base = std::size_t{36};
     std::vector<resource_id_t> selected;
     selected.reserve(resources->size());
     for (const auto* resource : *resources) selected.push_back(resource->id);
     auto transaction = document_command_transaction_t(history);
-    auto occupied = bms_occupied(history.document, ns, base, selected);
+    auto occupied = bms_occupied(history.document, ns, selected);
     reclaim_scoped_renumber_slots(occupied, transaction, history.bms_edit_target, *resources,
         ns == "WAV" ? bms_resource_namespace_t::wav : bms_resource_namespace_t::bmp);
     const auto start = first_free_bms_start(occupied, resources->size());
@@ -590,26 +578,25 @@ auto apply_bms_identifier_renumber(document_history_t& history,
             return identity.family == format_family_t::bms && identity.namespace_name == ns;
         });
         item->target_identities.push_back({format_family_t::bms,
-            encode_bms_identifier(*start + index, base), ns});
+            bms_slot_t::from(*start + index)->to_text(), ns});
     }
     return transaction.commit("Renumber BMS identifiers");
 }
 
 auto bms_occupied(const song_document_t& document, std::string_view name_space,
-                  std::size_t base, std::span<const resource_id_t> ignored)
+                  std::span<const resource_id_t> ignored)
     -> std::vector<bool> {
-    auto occupied = std::vector<bool>(base * base, false);
+    auto occupied = std::vector<bool>(bms_slot_count, false);
     for (const auto& resource : document.resources) {
         if (std::ranges::find(ignored, resource.id) != ignored.end()) continue;
         for (const auto& identity : resource.target_identities) {
-            if (identity.family != format_family_t::bms || identity.namespace_name != name_space ||
-                identity.identifier.size() != 2) continue;
-            occupy_bms_identifier(occupied, identity.identifier, base);
+            if (identity.family != format_family_t::bms || identity.namespace_name != name_space) continue;
+            if (const auto slot = bms_slot_t::from(identity.identifier)) occupied[slot->value()] = true;
         }
     }
     const auto expected = name_space == "WAV" ? bms_resource_namespace_t::wav : bms_resource_namespace_t::bmp;
     for (const auto& owner : document.prepared_bms_programs)
-        occupy_scoped_bms_identifiers(occupied, owner->prepared().program, expected, base);
+        occupy_scoped_bms_identifiers(occupied, owner->prepared().program, expected);
     return occupied;
 }
 
@@ -1815,13 +1802,10 @@ auto apply_resource_asset_import(document_history_t& history,
 
 namespace {
 
-auto decode_supported_wav_identifier(std::string_view identifier) -> std::optional<std::size_t> {
-    if (identifier.size() != 2) return std::nullopt;
-    const auto high = bms36_value(static_cast<unsigned char>(identifier[0]));
-    const auto low = bms36_value(static_cast<unsigned char>(identifier[1]));
-    if (high < 0 || low < 0) return std::nullopt;
-    const auto value = static_cast<std::size_t>(high) * 36 + static_cast<std::size_t>(low);
-    return value == 0 ? std::nullopt : std::optional{value};
+auto wav_slot_from(std::string_view identifier) -> std::optional<bms_slot_t> {
+    const auto slot = bms_slot_t::from(identifier);
+    if (!slot || slot->is_zero()) return std::nullopt;
+    return slot;
 }
 
 auto is_bms_wav_identity(const target_resource_identity_t& identity) -> bool {
@@ -1843,7 +1827,7 @@ auto find_wav_slot_owner(const song_document_t& song, std::size_t value) -> bms_
 }
 
 auto replace_imported_resource_with_exact_slot(document_history_t& draft,
-                                               std::string_view identifier,
+                                               bms_slot_t slot,
                                                document_command_result_t& result) -> bool {
     if (draft.document.resources.empty()) {
         reject(result, diagnostic_code_t::invalid_id,
@@ -1854,10 +1838,7 @@ auto replace_imported_resource_with_exact_slot(document_history_t& draft,
     std::erase_if(resource.target_identities, [](const auto& identity) {
         return is_bms_wav_identity(identity);
     });
-    const auto value = decode_supported_wav_identifier(identifier);
-    if (!value) return false;
-    resource.target_identities.push_back(
-        {format_family_t::bms, encode_bms_identifier(*value, 36), "WAV"});
+    resource.target_identities.push_back({format_family_t::bms, slot.to_text(), "WAV"});
     return true;
 }
 
@@ -1929,7 +1910,7 @@ auto batch_slot_owners(const song_document_t& document, std::size_t first_slot,
 }
 
 auto import_slot_batch_entry(document_history_t& draft, import_resource_asset_action_t file,
-                             std::size_t slot, resource_id_t owner,
+                             bms_slot_t slot, resource_id_t owner,
                              document_command_result_t& result) -> bool {
     file.allocate_bms_identifier = false;
     const auto imported = apply_resource_asset_import(draft, file);
@@ -1939,7 +1920,7 @@ auto import_slot_batch_entry(document_history_t& draft, import_resource_asset_ac
         return false;
     }
     if (!owner) return replace_imported_resource_with_exact_slot(
-        draft, encode_bms_identifier(slot, 36), result);
+        draft, slot, result);
     const auto temporary = draft.document.resources.back();
     std::erase_if(draft.document.resources, [&temporary](const auto& resource) {
         return resource.id == temporary.id;
@@ -2008,15 +1989,15 @@ auto stage_scoped_wav_import(document_command_transaction_t& transaction,
 
 auto bms_wav_slot_value(const target_resource_identity_t& identity) -> std::optional<std::size_t> {
     if (!is_bms_wav_identity(identity)) return std::nullopt;
-    return decode_supported_wav_identifier(identity.identifier);
+    return wav_slot_from(identity.identifier).transform(&bms_slot_t::value);
 }
 
 auto apply_bms_wav_slot_assignment(document_history_t& history,
                                    const assign_bms_wav_slot_action_t& action)
     -> document_command_result_t {
     document_command_result_t result{.revision = history.document.revision, .diagnostics = {}};
-    const auto value = decode_supported_wav_identifier(action.identifier);
-    if (!value) {
+    const auto slot = wav_slot_from(action.identifier);
+    if (!slot) {
         reject(result, diagnostic_code_t::invalid_id,
                "BMS WAV slot must be a supported nonzero base-36 identifier");
         return result;
@@ -2031,7 +2012,7 @@ auto apply_bms_wav_slot_assignment(document_history_t& history,
         return transaction.finish_execution(stage_scoped_wav_import(transaction, history.bms_edit_target,
             action.imported_file, action.identifier, action.confirm_replacement));
     }
-    const auto owner = find_wav_slot_owner(history.document, *value);
+    const auto owner = find_wav_slot_owner(history.document, slot->value());
     if (owner.ambiguous) {
         reject(result, diagnostic_code_t::invalid_id,
                "BMS WAV slot is assigned to more than one sound");
@@ -2044,7 +2025,7 @@ auto apply_bms_wav_slot_assignment(document_history_t& history,
     }
 
     auto draft = document_history_t::from(history.document, 1, false);
-    if (!import_slot_batch_entry(draft, action.imported_file, *value, owner.resource, result)) return result;
+    if (!import_slot_batch_entry(draft, action.imported_file, *slot, owner.resource, result)) return result;
     auto transaction = document_command_transaction_t(history);
     transaction.adopt_document(std::move(draft.document));
     return transaction.commit(owner.resource ? "Replace BMS WAV slot sound" : "Assign BMS WAV slot");
@@ -2054,29 +2035,30 @@ auto apply_bms_wav_slot_batch_assignment(document_history_t& history,
                                          const assign_bms_wav_slot_batch_action_t& action)
     -> document_command_result_t {
     document_command_result_t result{.revision = history.document.revision, .diagnostics = {}};
-    const auto first_slot = decode_supported_wav_identifier(action.first_identifier);
+    const auto first_slot = wav_slot_from(action.first_identifier);
     if (!first_slot) {
         reject(result, diagnostic_code_t::invalid_id,
                "BMS WAV slot batch must start at a supported nonzero identifier");
         return result;
     }
-    auto files = batch_slot_files(action, *first_slot, result);
+    auto files = batch_slot_files(action, first_slot->value(), result);
     if (!files) return result;
     if (!history.document.prepared_bms_programs.empty()) {
         document_command_transaction_t transaction(history);
         for (std::size_t index = 0; index < files->size(); ++index) {
             const auto staged = stage_scoped_wav_import(transaction, history.bms_edit_target, (*files)[index],
-                encode_bms_identifier(*first_slot + index, 36), action.confirm_replacements);
+                bms_slot_t::from(first_slot->value() + index)->to_text(), action.confirm_replacements);
             if (!staged.value || !staged.ok()) return transaction.finish_execution(staged);
         }
         return transaction.commit("Assign BMS WAV slot batch");
     }
-    const auto owners = batch_slot_owners(history.document, *first_slot, files->size(),
+    const auto owners = batch_slot_owners(history.document, first_slot->value(), files->size(),
                                           action.confirm_replacements, result);
     if (!owners) return result;
     auto draft = document_history_t::from(history.document, 1, false);
     for (std::size_t index = 0; index < files->size(); ++index) {
-        if (!import_slot_batch_entry(draft, std::move((*files)[index]), *first_slot + index,
+        if (!import_slot_batch_entry(draft, std::move((*files)[index]),
+                                     *bms_slot_t::from(first_slot->value() + index),
                                      (*owners)[index], result)) return result;
     }
     auto transaction = document_command_transaction_t(history);

@@ -1,7 +1,7 @@
 #include "chart_object_ids.h"
 #include "resource_assignment_internal.h"
 #include <wormedit/core/sound_groups.h>
-#include <wormedit/core/bms36.h>
+#include <wormedit/core/bms_slot.h>
 #include "text_util.h"
 #include <wormedit/core/sound_import.h>
 #include <wormedit/core/resource_assignment.h>
@@ -42,7 +42,7 @@ auto requested_bms_indices(const bulk_sound_import_action_t& action) -> std::vec
 }
 
 auto free_bms_gaps(const song_document_t& document) -> std::vector<bms_id_gap_t> {
-    const auto used = bms_occupied(document, "WAV", 36);
+    const auto used = bms_occupied(document, "WAV");
     auto gaps = std::vector<bms_id_gap_t>{};
     for (std::size_t value = 1; value < used.size();) {
         if (used[value]) { ++value; continue; }
@@ -72,15 +72,13 @@ auto free_bms_gaps(const std::vector<bool>& used) -> std::vector<bms_id_gap_t> {
 
 auto split_bms_ids(const std::vector<bms_id_gap_t>& gaps, std::size_t count)
     -> std::vector<std::string> {
-    constexpr auto base = std::size_t{36};
-    constexpr auto alphabet = bms36_digits;
     auto ids = std::vector<std::string>{};
     auto remaining = count;
     for (const auto& gap : gaps) {
         const auto take = std::min(remaining, gap.length);
         for (std::size_t offset = 0; offset < take; ++offset) {
             const auto value = gap.begin + offset;
-            ids.emplace_back(std::string{alphabet[value / base], alphabet[value % base]});
+            ids.emplace_back(bms_slot_t::from(value)->to_text());
         }
         remaining -= take;
         if (remaining == 0) break;
@@ -92,8 +90,6 @@ auto assign_contiguous_group_ids(std::vector<bool>& used, const bulk_sound_impor
                                  const bulk_sound_import_group_t& group,
                                  std::vector<std::optional<std::string>>& ids,
                                  document_command_result_t& result) -> bool {
-    constexpr auto base = std::size_t{36};
-    constexpr auto alphabet = bms36_digits;
     const auto count = static_cast<std::size_t>(std::ranges::count_if(
         group.entry_indexes, [&](const auto index) {
             return action.entries[index].asset.allocate_bms_identifier;
@@ -114,7 +110,7 @@ auto assign_contiguous_group_ids(std::vector<bool>& used, const bulk_sound_impor
     for (const auto index : group.entry_indexes) {
         if (!action.entries[index].asset.allocate_bms_identifier) continue;
         const auto value = begin + offset++;
-        ids[index] = std::string{alphabet[value / base], alphabet[value % base]};
+        ids[index] = bms_slot_t::from(value)->to_text();
         used[value] = true;
     }
     return true;
@@ -131,7 +127,7 @@ auto assign_grouped_bms_ids(const song_document_t& document,
                             const std::vector<bool>& grouped,
                             std::vector<std::optional<std::string>>& ids,
                             document_command_result_t& result) -> bool {
-    auto used = bms_occupied(document, "WAV", 36);
+    auto used = bms_occupied(document, "WAV");
     auto requests = std::vector<group_run_request_t>{};
     for (std::size_t index = 0; index < action.groups.size(); ++index) {
         const auto count = static_cast<std::size_t>(std::ranges::count_if(

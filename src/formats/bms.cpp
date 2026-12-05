@@ -3,8 +3,7 @@
 #include "bms_program_import_internal.h"
 #include <wormedit/core/catalogs.h>
 #include "text_codec_result.h"
-#include <wormedit/core/bms36.h>
-#include <wormedit/formats/bms_base36.h>
+#include <wormedit/core/bms_source_slot.h>
 #include "../core/checked_math.h"
 #include "../core/text_util.h"
 #include "../core/wide_int.h"
@@ -278,16 +277,17 @@ auto parse_measure_command(std::string_view token)
     -> std::optional<std::pair<std::size_t, std::string>> {
     if (token.size() != 5 ||
         !std::ranges::all_of(token.substr(0, 3),
-                             [](unsigned char c) { return c >= '0' && c <= '9'; }) ||
-        !is_bms36_digit_any_case(token[3]) || !is_bms36_digit_any_case(token[4])) {
+                             [](unsigned char c) { return c >= '0' && c <= '9'; })) {
         return std::nullopt;
     }
+    const auto channel = bms_slot_t::from(token.substr(3));
+    if (!channel) return std::nullopt;
     std::size_t measure{};
     const auto converted = std::from_chars(token.data(), token.data() + 3, measure);
     if (converted.ec != std::errc{}) {
         return std::nullopt;
     }
-    return std::pair{measure, text_util::ascii_upper(token.substr(3, 2))};
+    return std::pair{measure, channel->to_text()};
 }
 
 struct root_channel_line_t {
@@ -306,7 +306,7 @@ struct long_note_endpoint_t {
     const root_channel_line_t* line{};
     local_position_t position;
     std::size_t slot{};
-    std::string object_id;
+    bms_slot_t object_id;
 };
 
 struct long_note_pairing_context_t {
@@ -347,12 +347,12 @@ void emit_long_note_pair(long_note_pairing_context_t& context,
     if (lane == nullptr) {
         return;
     }
-    const auto sound = context.resource_for_object(*start.line->node, start.object_id);
+    const auto sound = context.resource_for_object(*start.line->node, start.object_id.to_text());
     const auto end_line = end.line->node->source_order + 1;
-    const auto source_field = std::string("long-note start ") + start.line->channel + " slot " +
-                              std::to_string(start.slot) + " object " + start.object_id +
-                              " paired with " + end.line->channel + " slot " +
-                              std::to_string(end.slot) + " object " + end.object_id +
+    const bms_source_slot_t start_slot{start.line->channel, start.slot, start.object_id};
+    const bms_source_slot_t end_slot{end.line->channel, end.slot, end.object_id};
+    const auto source_field = "long-note start " + start_slot.to_text() +
+                              " paired with " + end_slot.to_text() +
                               " on source line " + std::to_string(end_line);
     const auto source_spelling =
         start.line->node->original_text + "\n" + end.line->node->original_text;
@@ -644,49 +644,48 @@ struct bms_channel_materializer_t {
 
     void add_bgm_event(const root_channel_line_t& channel_line,
                        const bms_control_node_t& node, std::size_t slot,
-                       const std::string& object_id, local_position_t position,
+                       bms_slot_t object, local_position_t position,
                        object_id_t source_lane) {
         // `00` is positional padding, not an event; its slot index is kept by
         // the neighbouring events' structural slots.
-        if (object_id == "00") {
+        if (object.is_zero()) {
             return;
         }
-        const auto sound = resource_for_object(node, object_id);
+        const auto sound = resource_for_object(node, object.to_text());
         chart.measures[channel_line.measure].bgm_events.push_back({
             .id = new_id<object_id_t>(ids),
             .position = position,
             .source_lane = source_lane,
             .sound = sound,
             .structural_slot = slot,
-            .provenance = source_provenance("01 slot " + std::to_string(slot) + " object " +
-                                                object_id,
+            .provenance = source_provenance(bms_source_slot_t{"01", slot, object}.to_text(),
                                             node.original_text, node.source_order),
         });
     }
 
     void add_bga_event(std::string_view channel, const bms_control_node_t& node,
-                       std::size_t slot, const std::string& object_id,
+                       std::size_t slot, bms_slot_t object,
                        local_position_t position) {
-        if (object_id == "00") {
+        if (object.is_zero()) {
             return;
         }
         const auto kind = bms_bga_kind_for_channel(channel).value_or(visual_event_kind_t::background);
         chart.bga_events.push_back({
             .id = new_id<object_id_t>(ids),
             .position = position,
-            .resource = bga_resource_for_object(node, object_id),
+            .resource = bga_resource_for_object(node, object.to_text()),
             .kind = kind,
-            .provenance = source_provenance(std::string(channel) + " slot " +
-                                                std::to_string(slot) + " object " + object_id,
+            .provenance = source_provenance(bms_source_slot_t{std::string(channel), slot, object}.to_text(),
                                             node.original_text, node.source_order),
         });
     }
 
     void add_direct_bpm(const bms_control_node_t& node, std::size_t slot,
-                        const std::string& object_id, local_position_t position) {
-        if (object_id == "00") {
+                        bms_slot_t object, local_position_t position) {
+        if (object.is_zero()) {
             return;
         }
+        const auto object_id = object.to_text();
         unsigned int bpm_value{};
         const auto parsed = std::from_chars(object_id.data(), object_id.data() + object_id.size(),
                                              bpm_value, 16);
@@ -701,17 +700,17 @@ struct bms_channel_materializer_t {
             .id = new_id<object_id_t>(ids),
             .position = position,
             .beats_per_minute = {static_cast<std::int64_t>(bpm_value), 1},
-            .provenance = source_provenance("03 slot " + std::to_string(slot) + " value " +
-                                                object_id,
+            .provenance = source_provenance(bms_source_slot_t{"03", slot, object}.to_text(),
                                             node.original_text, node.source_order),
         });
     }
 
     void add_extended_bpm(const bms_control_node_t& node, std::size_t slot,
-                          const std::string& object_id, local_position_t position) {
-        if (object_id == "00") {
+                          bms_slot_t object, local_position_t position) {
+        if (object.is_zero()) {
             return;
         }
+        const auto object_id = object.to_text();
         const auto found = extended_bpms.find(object_id);
         if (found == extended_bpms.end()) {
             diagnose(node, diagnostic_severity_t::warning,
@@ -724,17 +723,17 @@ struct bms_channel_materializer_t {
             .id = new_id<object_id_t>(ids),
             .position = position,
             .beats_per_minute = found->second,
-            .provenance = source_provenance("08 slot " + std::to_string(slot) + " BPM" +
-                                                object_id,
+            .provenance = source_provenance(bms_source_slot_t{"08", slot, object}.to_text(),
                                             node.original_text, node.source_order),
         });
     }
 
     void add_stop_event(const bms_control_node_t& node, std::size_t slot,
-                        const std::string& object_id, local_position_t position) {
-        if (object_id == "00") {
+                        bms_slot_t object, local_position_t position) {
+        if (object.is_zero()) {
             return;
         }
+        const auto object_id = object.to_text();
         const auto found = stop_definitions.find(object_id);
         if (found == stop_definitions.end()) {
             diagnose(node, diagnostic_severity_t::warning,
@@ -749,15 +748,15 @@ struct bms_channel_materializer_t {
             .kind = pause_kind_t::stop,
             .duration = found->second,
             .source_unit = pause_unit_t::bms_stop_ticks,
-            .provenance = source_provenance("09 slot " + std::to_string(slot) + " STOP" +
-                                                object_id,
+            .provenance = source_provenance(bms_source_slot_t{"09", slot, object}.to_text(),
                                             node.original_text, node.source_order),
         });
     }
 
     void add_scroll_event(const bms_control_node_t& node, std::size_t slot,
-        const std::string& object_id, local_position_t position) {
-        if (object_id == "00") return;
+        bms_slot_t object, local_position_t position) {
+        if (object.is_zero()) return;
+        const auto object_id = object.to_text();
         const auto found = scroll_definitions.find(object_id);
         if (found == scroll_definitions.end()) {
             diagnose(node, diagnostic_severity_t::warning, bms_parse_diagnostic_code_t::unresolved_reference,
@@ -766,13 +765,13 @@ struct bms_channel_materializer_t {
         }
         chart.scrolls.push_back({.id = new_id<object_id_t>(ids), .position = position,
             .multiplier = found->second, .provenance = source_provenance(
-                "SC slot " + std::to_string(slot) + " object " + object_id,
+                bms_source_slot_t{"SC", slot, object}.to_text(),
                 node.original_text, node.source_order)});
     }
 
     void add_note_slot(const root_channel_line_t& channel_line, const bms_control_node_t& node,
                        std::string_view channel, std::size_t slot,
-                       const std::string& object_id, local_position_t position) {
+                       bms_slot_t object, local_position_t position) {
         if (!is_materialized_note_family(channel)) {
             return;
         }
@@ -784,12 +783,12 @@ struct bms_channel_materializer_t {
                      "remains raw");
             return;
         }
-        if (object_id == "00") {
+        if (object.is_zero()) {
             return;
         }
         if (is_long_note_channel(channel)) {
             long_note_endpoints[lane->id.value].push_back(
-                {.line = &channel_line, .position = position, .slot = slot, .object_id = object_id});
+                {.line = &channel_line, .position = position, .slot = slot, .object_id = object});
             return;
         }
         auto kind = note_kind_t::tap;
@@ -812,7 +811,7 @@ struct bms_channel_materializer_t {
         }
         std::optional<resource_id_t> sound;
         if (kind != note_kind_t::mine) {
-            sound = resource_for_object(node, object_id);
+            sound = resource_for_object(node, object.to_text());
         }
         chart.measures[channel_line.measure].notes.push_back({
             .id = new_id<object_id_t>(ids),
@@ -821,7 +820,7 @@ struct bms_channel_materializer_t {
             .kind = kind,
             .sound = sound,
             .provenance = source_provenance(
-                std::string(channel) + " slot " + std::to_string(slot) + " object " + object_id,
+                bms_source_slot_t{std::string(channel), slot, object}.to_text(),
                 node.original_text, node.source_order, selected_profile->layout.profile_id),
         });
     }
@@ -834,8 +833,8 @@ struct bms_channel_materializer_t {
             bgm_source_lane = next_bgm_column(channel_line, node);
         }
         for (std::size_t slot = 0; slot < channel_line.pair_count; ++slot) {
-            const auto object_id =
-                text_util::ascii_upper(std::string_view(channel_line.payload).substr(slot * 2, 2));
+            // Channel lines enter the materializer only after their payload is validated.
+            const auto object = *bms_slot_t::from(std::string_view(channel_line.payload).substr(slot * 2, 2));
             const auto position = position_for_slot(channel_line, slot);
             if (!position.has_value()) {
                 diagnose(node, diagnostic_severity_t::warning,
@@ -845,20 +844,20 @@ struct bms_channel_materializer_t {
                 break;
             }
             if (channel == "01") {
-                add_bgm_event(channel_line, node, slot, object_id, *position, *bgm_source_lane);
+                add_bgm_event(channel_line, node, slot, object, *position, *bgm_source_lane);
             } else if (channel == "04" || channel == "06" || channel == "07" ||
                        channel == "0A") {
-                add_bga_event(channel, node, slot, object_id, *position);
+                add_bga_event(channel, node, slot, object, *position);
             } else if (channel == "03") {
-                add_direct_bpm(node, slot, object_id, *position);
+                add_direct_bpm(node, slot, object, *position);
             } else if (channel == "08") {
-                add_extended_bpm(node, slot, object_id, *position);
+                add_extended_bpm(node, slot, object, *position);
             } else if (channel == "09") {
-                add_stop_event(node, slot, object_id, *position);
+                add_stop_event(node, slot, object, *position);
             } else if (channel == "SC") {
-                add_scroll_event(node, slot, object_id, *position);
+                add_scroll_event(node, slot, object, *position);
             } else {
-                add_note_slot(channel_line, node, channel, slot, object_id, *position);
+                add_note_slot(channel_line, node, channel, slot, object, *position);
             }
         }
     }
@@ -1475,8 +1474,7 @@ auto is_bms_text_encoding_supported(text_encoding_t encoding) -> bool {
 }
 
 auto is_resource_header(std::string_view token, std::string_view prefix) -> bool {
-    return token.size() == 5 && token.starts_with(prefix) && is_bms36_digit_any_case(token[3]) &&
-           is_bms36_digit_any_case(token[4]);
+    return token.starts_with(prefix) && bms_slot_t::from(token.substr(prefix.size())).has_value();
 }
 
 auto retain_non_control_header(const source_line_t& line, const parsed_line_t& parsed,
@@ -1513,10 +1511,7 @@ auto retain_measure_command(const source_line_t& line, const parsed_line_t& pars
         return true;
     }
     const auto payload = trim_ascii(parsed.raw_value);
-    const auto valid_payload = !payload.empty() && payload.size() % 2 == 0 &&
-                               std::ranges::all_of(payload, [](char character) {
-                                   return is_bms36_digit_any_case(character);
-                               });
+    const auto valid_payload = bms_slot_t::is_payload(payload);
     if (!valid_payload) {
         add_line_diagnostic(result, diagnostic_severity_t::error,
                             bms_parse_diagnostic_code_t::malformed_line,
@@ -2068,8 +2063,7 @@ void collect_channel_statement(active_statement_scan_context_t& context,
         node.original_text[6] != ':' || command->second == "02") {
         return;
     }
-    if (value.empty() || value.size() % 2 != 0 ||
-        !std::ranges::all_of(value, [](char character) { return is_bms36_digit_any_case(character); })) {
+    if (!bms_slot_t::is_payload(value)) {
         return;
     }
     const auto& [measure_number, channel] = *command;

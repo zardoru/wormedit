@@ -140,6 +140,19 @@ TEST_CASE("Unchanged scoped backing passes through exactly after typed equivalen
     const auto output = written(*imported.value.prepared, {.source = imported.value.encoding});
     CHECK(output == source);
 }
+TEST_CASE("Scoped BMS preserves lowercase source and emits canonical WAV and BMP slots",
+          "[bms-program-writer]") {
+    constexpr std::string_view source = "#wav0z click.wav\r\n#bmpzz frame.png\r\n"
+                                        "#00011:0z\r\n#00004:zz\r\n";
+    constexpr std::string_view canonical = "#WAV0Z click.wav\n#BMPZZ frame.png\n"
+                                           "#00011:0Z\n#00004:ZZ\n";
+    const auto imported = prepare_bms_program(bytes(source), {.lane_profile_id = "bme-7k-outside-scratch"});
+    REQUIRE(imported.value.prepared);
+    CHECK(written(*imported.value.prepared, {.source = imported.value.encoding}) == source);
+    const bms_program_write_options_t normalized{.format = {.output_encoding = text_encoding_t::ascii}};
+    CHECK(written(*imported.value.prepared, normalized) == canonical);
+    CHECK(written(prepared(canonical), normalized) == canonical);
+}
 TEST_CASE("A stale unchanged flag cannot hide typed edits or asset relinking", "[bms-program-writer]") {
     const auto edit = GENERATE(0, 1);
     const std::string source = "#TITLE Old\n#WAV01 old.wav\n#00011:01\n";

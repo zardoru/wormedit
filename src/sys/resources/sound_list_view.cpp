@@ -1,5 +1,5 @@
 #include "sys/resources/bms_catalog_bindings.h"
-#include <wormedit/core/bms36.h>
+#include <wormedit/core/bms_slot.h>
 #include "core/text_util.h"
 #include <wormedit/core/document_index.h>
 #include "sys/resources/sound_list_view.h"
@@ -637,19 +637,6 @@ auto keysound_list_view_t::from(keysound_list_cache_t& cache,
 }
 
 namespace {
-constexpr std::string_view slot_digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-auto slot_number(const target_resource_identity_t& id) -> std::size_t {
-    if (id.family != format_family_t::bms || !text_util::ascii_iequal(id.namespace_name, "wav") ||
-        id.identifier.size() != 2) return 0;
-    const auto text = ascii_lowercase(id.identifier);
-    constexpr std::string_view digits = "0123456789abcdefghijklmnopqrstuvwxyz";
-    const auto high = digits.find(text[0]), low = digits.find(text[1]);
-    if (high == digits.npos || low == digits.npos) return 0;
-    return high * 36 + low;
-}
-auto slot_identifier(std::size_t number) -> std::string {
-    return {slot_digits[number / 36], slot_digits[number % 36]};
-}
 auto sound_slot_matches(const resource_entry_t* resource, std::size_t number,
                         const sound_resource_metadata_t& metadata,
                         resource_use_filter_t filter, std::string_view query) -> bool {
@@ -657,7 +644,7 @@ auto sound_slot_matches(const resource_entry_t* resource, std::size_t number,
     if (!matches_resource_use(filter, uses, resource && resource->missing)) return false;
     const auto path = resource ? metadata.path(resource->asset) : std::string_view{};
     const auto name = resource ? resource->name : "(empty)";
-    return ascii_lowercase(slot_identifier(number)).find(query) != std::string::npos ||
+    return ascii_lowercase(bms_slot_t::from(number)->to_text()).find(query) != std::string::npos ||
         ascii_lowercase(name).find(query) != std::string::npos ||
         ascii_lowercase(path).find(query) != std::string::npos;
 }
@@ -669,7 +656,7 @@ auto sound_slots_view_t::from(const song_document_t& document, const sound_slot_
     std::array<const resource_entry_t*, bms_slot_count> owners{};
     for (const auto& resource : document.resources)
         for (const auto& identity : bindings.identities(resource))
-            if (const auto number = slot_number(identity); number != 0) owners[number] = &resource;
+            if (const auto number = bms_wav_slot_value(identity)) owners[*number] = &resource;
     const auto metadata = sound_resource_metadata(document);
     const auto query = ascii_lowercase(request.search);
     std::vector<std::size_t> matching;
@@ -691,7 +678,7 @@ auto sound_slots_view_t::from(const song_document_t& document, const sound_slot_
         const auto* resource = owners[number];
         const auto uses = resource ? metadata.uses(resource->id) : 0;
         list.rows.push_back({.number = static_cast<std::uint16_t>(number),
-            .identifier = slot_identifier(number), .resource = resource ? resource->id : resource_id_t{},
+            .identifier = bms_slot_t::from(number)->to_text(), .resource = resource ? resource->id : resource_id_t{},
             .name = resource ? resource->name : "(empty)",
             .use_count = uses,
             .missing = resource && resource->missing,

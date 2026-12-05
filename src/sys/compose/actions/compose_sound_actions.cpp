@@ -1,6 +1,6 @@
 #include "sys/resources/bms_catalog_bindings.h"
 #include "sys/request_stamp_check.h"
-#include <wormedit/core/bms36.h>
+#include <wormedit/core/bms_slot.h>
 #include "sys/compose/actions/compose_sound_actions.h"
 #include "sys/app/application_edit_inputs.h"
 #include "sys/compose/actions/compose_action_outcome.h"
@@ -349,9 +349,7 @@ struct assign_sound_slot_action_t {
         const auto stream = probe_audio(path);
         if (!stream)
             return compose_action_outcome_t::blocked("The selected file is not decodable audio.");
-        constexpr std::string_view digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        const auto number = action.compose.resource.sound_slot;
-        const auto identifier = std::string{digits[number / 36], digits[number % 36]};
+        const auto identifier = bms_slot_t::from(action.compose.resource.sound_slot)->to_text();
         auto name = path.filename().generic_string();
         if (name.size() > 255)
             name.clear();
@@ -426,9 +424,7 @@ struct assign_sound_slot_batch_action_t {
                              .name = name,
                              .audio_stream = stream});
         }
-        constexpr std::string_view digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        const auto number = action.compose.resource.sound_slot;
-        const auto identifier = std::string{digits[number / 36], digits[number % 36]};
+        const auto identifier = bms_slot_t::from(action.compose.resource.sound_slot)->to_text();
         auto applied = apply_bms_wav_slot_batch_assignment(
             history, {.first_identifier = identifier,
                       .imported_files = std::move(files),

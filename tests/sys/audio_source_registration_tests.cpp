@@ -1,4 +1,5 @@
 #include "sys/audio/audio_source_registration.h"
+#include "sys/audio/audio_source_registration_internal.h"
 #include "sys/audio/project_audio_sources.h"
 #include "sys/audio/audio_fallback.h"
 #include <wormedit/audio/object_audition.h>
@@ -145,6 +146,21 @@ TEST_CASE("relative audio assets resolve from the opened chart directory",
 #include <mutex>
 #include <thread>
 #include <source_location>
+
+TEST_CASE("one deferred source uses the resolved asset and song identities",
+          "[unit][sys][audio-source-registration][lazy]") {
+    using namespace wormedit;
+    const asset_id_t asset{5};
+    const auto path = std::filesystem::path{WORMEDIT_FIXTURE_DIR} / "audio" / "keysound-c4.ogg";
+    audio::decoded_source_registry_t sources;
+    REQUIRE(sys::register_one_asset(song_id_t{73}, asset, path, 4, sources, true));
+    CHECK(sources.pending_count() == 1);
+    CHECK(sources.source_path(asset) == path);
+    const auto binding = sources.open_source_binding(asset);
+    REQUIRE(binding);
+    CHECK(binding->source.asset_identity == "project:73:asset:5");
+    CHECK(binding->source.source_identity == "binding:4:" + path.generic_string());
+}
 
 namespace {
 template <typename T>

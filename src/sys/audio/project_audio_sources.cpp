@@ -75,9 +75,7 @@ auto apply_source_plan(const audition_source_reconciliation_context_t& context,
     context.owner.sources.ensure_source_capacity(context.document.audio_assets.size() + 3);
     std::size_t unavailable = plan.unresolved;
     for (const auto& [id, path] : plan.add) {
-        const auto found = context.document.find_audio_asset(id);
-        if (found == nullptr ||
-            !register_one_asset(context.document, *found, path, context.owner.generation, context.owner.sources,
+        if (!register_one_asset(context.document.id, id, path, context.owner.generation, context.owner.sources,
                                 context.owner.probe_scheduler != nullptr))
             ++unavailable;
     }

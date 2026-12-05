@@ -21,16 +21,15 @@ namespace wormedit::sys {
 
 namespace {
 
-auto asset_registration(const song_document_t& document, const audio_asset_t& asset,
+auto asset_registration(song_id_t song, asset_id_t asset,
                         std::filesystem::path resolved_path, std::uint64_t generation)
     -> audio::decoded_source_registration_t {
     return {
-        .asset = asset.id,
+        .asset = asset,
         .path = resolved_path,
         .source =
             {
-                "project:" + std::to_string(document.id.value) +
-                    ":asset:" + std::to_string(asset.id.value),
+                "project:" + std::to_string(song.value) + ":asset:" + std::to_string(asset.value),
                 "binding:" + std::to_string(generation) + ":" + resolved_path.generic_string(),
             },
     };
@@ -64,7 +63,7 @@ auto register_assets(const song_document_t& document, const std::filesystem::pat
     for (const auto* asset : probe_order(document)) {
         const auto resolved_path = resolve_asset_path(*asset, asset_base);
         if (!resolved_path ||
-            !register_one_asset(document, *asset, *resolved_path, generation, sources, defer))
+            !register_one_asset(document.id, asset->id, *resolved_path, generation, sources, defer))
             ++unavailable;
     }
     return unavailable;
@@ -84,10 +83,10 @@ auto resolve_asset_path(const audio_asset_t& asset, const std::filesystem::path&
 }
 
 // Registers one asset; false when the registry rejects it.
-auto register_one_asset(const song_document_t& document, const audio_asset_t& asset,
+auto register_one_asset(song_id_t song, asset_id_t asset,
                         std::filesystem::path resolved_path, std::uint64_t generation,
                         audio::decoded_source_registry_t& sources, bool defer) -> bool {
-    auto registration = asset_registration(document, asset, std::move(resolved_path), generation);
+    auto registration = asset_registration(song, asset, std::move(resolved_path), generation);
     return defer ? sources.create_pending_source(std::move(registration)).has_value()
                  : sources.create_source(std::move(registration)).has_value();
 }

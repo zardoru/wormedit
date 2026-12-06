@@ -231,6 +231,26 @@ Measured on fresh configures: `wormedit.dir` has 83 TUs, `wormedit_sys_shared.di
   `workspace_view_t` members that had no initializer now have `{}`, because the out-of-line
   default constructor would otherwise leave them uninitialized.
 
+- **Audio Slices compile isolation (2026-12-06).** Clang 23's `clang-scan-deps -format=make`
+  counted 1,046 first-party C++ compile commands at `fda2ebf5` and 1,047 after the change.
+  The Audio Slices panel fell from 77 to 44 first-party headers and drops both `compose.h`
+  and `project.h`. Audio and Compose share the drag anchor, and the small out-of-line
+  audio request implementation adds one TU with 20 first-party headers. Tap Timing dropped
+  from 43 to 24, Player Preview from 47 to 30 and its texture backend from 34 to 15.
+
+  | Header | TUs before | TUs after |
+  |---|---:|---:|
+  | Frontend `compose.h` | 370 | 342 |
+  | Frontend `project.h` | 288 | 250 |
+  | `options_view.h` | 44 | 32 |
+  | `audio_slices_view.h` | 31 | 31 |
+  | Core `document.h` | 711 | 693 |
+
+  The recipe form, timing marker and pointer drag anchor each add one leaf to closures
+  that still need their original owner. Those increases are cumulative in the fan-out
+  ratchet (+2 on 43 rows and +3 on 13). The player preview presenter dropped below the
+  60-header threshold.
+
 **Next candidates:**
 - Group the rest of `compose_view_t` by consumer.
 - Compose geometry slices and the marker-value extraction.

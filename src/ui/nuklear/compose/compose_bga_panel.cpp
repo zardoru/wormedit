@@ -1,5 +1,6 @@
 #include "ui/nuklear/app/frontend_compose_input.h"
 #include "common/file_dialog.h"
+#include "ui/frontend/request_stamp.h"
 #include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/chrome/catalog_chrome.h"
 #include "ui/nuklear/compose/compose_menu_command.h"
@@ -34,14 +35,14 @@ using wormedit::ui::chrome::DrawnIconButton;
 using wormedit::ui::lucide::Glyph;
 using wormedit::ui::theme::UiColor;
 namespace icons = wormedit::ui::vector_icons;
-struct Texture { SDL_Texture* value{}; std::uint64_t content{}, project{}; };
+struct Texture { SDL_Texture* value{}; std::uint64_t content{}; wormedit::song_id_t project{}; };
 SDL_Renderer* renderer{};
 std::unordered_map<std::uint64_t, Texture> textures;
 
 struct Picker { std::mutex mutex; bool open{}; wormedit::ui::chrome::PopupContextStamp origin; std::vector<std::string> paths; };
 Picker picker;
-auto advance_eligible(const wormedit::ui::compose_view_t& view, std::uint64_t resource_id) -> bool {
-    return std::ranges::find(view.bga_advance_ids, resource_id) != view.bga_advance_ids.end();
+auto is_advance_eligible(std::span<const std::uint64_t> advance_ids, std::uint64_t resource_id) -> bool {
+    return std::ranges::find(advance_ids, resource_id) != advance_ids.end();
 }
 void SDLCALL picked(void*, const char* const* paths, int) {
     std::lock_guard lock{picker.mutex};
@@ -49,11 +50,11 @@ void SDLCALL picked(void*, const char* const* paths, int) {
     for (std::size_t index = 0; paths && paths[index] && index < wormedit::ui::sound_drop_resource_limit; ++index)
         picker.paths.emplace_back(paths[index]);
 }
-void open_picker(const wormedit::ui::compose_view_t& view) {
+void open_picker(wormedit::ui::chrome::PopupContextStamp origin) {
     { std::lock_guard lock{picker.mutex};
       if (picker.open) return;
       picker.open = true;
-      picker.origin = wormedit::ui::chrome::PopupContextStamp::from(view);
+      picker.origin = origin;
       picker.paths.clear(); }
     static const SDL_DialogFileFilter filter{"Images", "png;jpg;jpeg;bmp;gif;tga;ppm"};
     wormedit::platform::show_open_file_dialog(picked, nullptr, SDL_GetKeyboardFocus(), &filter, 1, nullptr, true);
@@ -62,8 +63,7 @@ auto raise(wormedit::ui::compose_ui_window_t& action, const wormedit::ui::compos
            WormUiComposeActionKind kind) -> bool {
     return wormedit::ui::raise_compose_action(action, view, kind);
 }
-void import_picked(wormedit::ui::compose_ui_window_t& action, const wormedit::ui::compose_view_t& view,
-                   worm_ui_nuklear_compose_state_t&) {
+void import_picked(wormedit::ui::compose_ui_window_t& action, const wormedit::ui::compose_view_t& view) {
     if (action.compose.kind != WORM_UI_COMPOSE_ACTION_NONE) return;
     wormedit::ui::chrome::PopupContextStamp origin;
     std::vector<std::string> paths;
@@ -78,7 +78,7 @@ void import_picked(wormedit::ui::compose_ui_window_t& action, const wormedit::ui
     if (!raise(action, view, WORM_UI_COMPOSE_ACTION_IMPORT_BGA_FILES)) return;
     action.compose.resource.import_paths = std::move(paths);
 }
-auto thumbnail(const wormedit::ui::compose_view_t& view, const wormedit::ui::compose_bga_row_view_t& row) -> SDL_Texture* {
+auto thumbnail(wormedit::song_id_t project, const wormedit::ui::compose_bga_row_view_t& row) -> SDL_Texture* {
     if (!renderer || row.rgba_pixels.empty() || !row.image_width || !row.image_height ||
         row.image_width > 32 || row.image_height > 32 ||
         row.rgba_pixels.size() != static_cast<std::size_t>(row.image_width) * row.image_height * 4)
@@ -88,7 +88,7 @@ auto thumbnail(const wormedit::ui::compose_view_t& view, const wormedit::ui::com
         textures.erase(textures.begin());
     }
     auto& entry = textures[row.resource_id.value];
-    if (entry.content == row.image_content_id && entry.project == view.project_id.value) return entry.value;
+    if (entry.content == row.image_content_id && entry.project == project) return entry.value;
     if (entry.value) SDL_DestroyTexture(entry.value);
     entry = {};
     entry.value = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
@@ -99,7 +99,7 @@ auto thumbnail(const wormedit::ui::compose_view_t& view, const wormedit::ui::com
     }
     SDL_SetTextureBlendMode(entry.value, SDL_BLENDMODE_BLEND);
     entry.content = row.image_content_id;
-    entry.project = view.project_id.value;
+    entry.project = project;
     return entry.value;
 }
 void set_bga_lane_visibility(wormedit::ui::compose_ui_window_t& action, wormedit::visual_event_kind_t kind,
@@ -112,19 +112,14 @@ void set_bga_lane_visibility(wormedit::ui::compose_ui_window_t& action, wormedit
     output.bga_lane = kind;
 }
 
-void reveal_empty_base_lane(wormedit::ui::compose_ui_window_t& action, const wormedit::ui::compose_view_t& view, bool was_active) {
-    if (!was_active && view.bga_lanes.entries().empty())
-        set_bga_lane_visibility(action, wormedit::visual_event_kind_t::background, true);
-}
-
-void bga_lane_picker(nk_context* context, const wormedit::ui::compose_view_t& view,
+void bga_lane_picker(nk_context* context, std::span<const wormedit::ui::compose_bga_lane_view_t> lanes,
+                     std::span<const wormedit::editor_bga_lane_descriptor_t> options,
                      wormedit::ui::compose_ui_window_t& action, bool blocked) {
     if (blocked) nk_widget_disable_begin(context);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
     nk_label(context, "Show BGA lanes", NK_TEXT_LEFT);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 2);
-    const auto lanes = view.bga_lanes.entries();
-    for (const auto& lane : view.bga_lane_options) {
+    for (const auto& lane : options) {
         nk_bool visible = std::ranges::find(lanes, lane.kind, &wormedit::ui::compose_bga_lane_view_t::kind) != lanes.end();
         if (nk_selectable_text(context, lane.label.data(), static_cast<int>(lane.label.size()),
                                NK_TEXT_CENTERED, &visible))
@@ -143,7 +138,8 @@ void toolbar(nk_context* context, const wormedit::ui::compose_view_t& view, worm
     if (IconButton{Glyph::chevron_right, "Advance after place: arm the next available BGA shown",
                    state.bga_catalog.bga_auto_increment_on_place}.render(context))
         state.bga_catalog.bga_auto_increment_on_place = !state.bga_catalog.bga_auto_increment_on_place;
-    if (DrawnIconButton{icons::plus, "Add BGA images (or drop images here)"}.render(context)) open_picker(view);
+    if (DrawnIconButton{icons::plus, "Add BGA images (or drop images here)"}.render(context))
+        open_picker(wormedit::ui::chrome::PopupContextStamp::from(view));
     if (DrawnIconButton{icons::trash, "Remove unused BGA resources"}.render(context))
         (void)raise(action, view, WORM_UI_COMPOSE_ACTION_REMOVE_UNUSED_BGA);
     if (DrawnIconButton{icons::select_all, "Select every BGA shown"}.render(context))
@@ -155,7 +151,8 @@ void toolbar(nk_context* context, const wormedit::ui::compose_view_t& view, worm
         if (IconButton{Glyph::rotate_ccw, "Renumber BMS IDs by name"}.render(context))
         {
             wormedit::ui::nuklear::open_catalog_confirmation(
-                wormedit::ui::nuklear::catalog_confirmation(state, true), view, state.bga_catalog.bga_selection.selected);
+                wormedit::ui::nuklear::catalog_confirmation(state.bga_catalog), wormedit::ui::request_stamp_t::of(view),
+                state.bga_catalog.bga_selection.selected);
         }
     }
 }
@@ -167,31 +164,31 @@ void raise_bga_renumber(const wormedit::ui::compose_view_t& view, worm_ui_nuklea
     action.compose.resource.renumber_all = all;
     action.compose.resource.renumber_bga = true;
     wormedit::ui::nuklear::close_catalog_confirmation(
-        wormedit::ui::nuklear::catalog_confirmation(state, true));
+        wormedit::ui::nuklear::catalog_confirmation(state.bga_catalog));
 }
 void renumber_confirmation(nk_context* context, const wormedit::ui::compose_view_t& view,
                            worm_ui_nuklear_compose_state_t& state, wormedit::ui::compose_ui_window_t& action) {
-    const auto choice = wormedit::ui::nuklear::render_catalog_confirmation(context, view,
-        wormedit::ui::nuklear::catalog_confirmation(state, true), true);
+    const auto choice = wormedit::ui::nuklear::render_catalog_confirmation(context, wormedit::ui::request_stamp_t::of(view),
+        wormedit::ui::nuklear::catalog_confirmation(state.bga_catalog), view.bga_ids_available);
     if (choice) raise_bga_renumber(view, state, action, *choice);
 }
 
 constexpr float bga_row_height = 22.0f;
 
-void draw_bga_resource_row(nk_context* context, const wormedit::ui::compose_view_t& view,
+void draw_bga_resource_row(nk_context* context, wormedit::song_id_t project, bool ids_available,
                            const wormedit::ui::compose_bga_row_view_t& value, struct nk_rect bounds,
-                           bool selected, bool hovered) {
+                           bool highlighted) {
     auto* canvas = nk_window_get_canvas(context);
-    if (selected || hovered) nk_fill_rect(canvas, bounds, 3, wormedit::ui::chrome::color(UiColor::selected));
+    if (highlighted) nk_fill_rect(canvas, bounds, 3, wormedit::ui::chrome::color(UiColor::selected));
     const auto tint = wormedit::ui::chrome::color(value.missing ? UiColor::text_muted : UiColor::text);
     const auto clear = nk_rgba(0, 0, 0, 0);
     const auto text = [&](float x, float width, const char* label) {
         nk_draw_text(canvas, nk_rect(bounds.x + x, bounds.y + 3, width, bounds.h - 6),
             label, static_cast<int>(std::strlen(label)), context->style.font, clear, tint);
     };
-    text(4, 30, view.bga_ids_available && value.slot.c_str() ? value.slot.c_str() : "");
+    text(4, 30, ids_available && value.slot.c_str() ? value.slot.c_str() : "");
     const auto image_bounds = nk_rect(bounds.x + 40, bounds.y + 2, 18, 18);
-    if (auto* image = thumbnail(view, value)) {
+    if (auto* image = thumbnail(project, value)) {
         const auto handle = nk_image_ptr(image);
         nk_draw_image(canvas, image_bounds, &handle, nk_rgb(255, 255, 255));
     } else nk_fill_rect(canvas, image_bounds, 2, nk_rgb(45, 48, 59));
@@ -209,10 +206,11 @@ void select_bga_row(nk_context* context, const wormedit::ui::compose_view_t& vie
     worm_ui_keysound_click(state.bga_catalog.bga_selection, view.bga_matching_ids, index,
         (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0, (modifiers & SDL_KMOD_SHIFT) != 0);
     if (!nk_input_is_mouse_released(&context->input, NK_BUTTON_DOUBLE) || value.missing ||
-        !advance_eligible(view, state.bga_catalog.bga_selection.primary)) return;
+        !is_advance_eligible(view.bga_advance_ids, state.bga_catalog.bga_selection.primary)) return;
     set_armed_resource(state, state.bga_catalog.bga_selection.primary, compose_resource_origin_t::bga);
     worm_ui_nuklear_pick_draw_source(state, action, {wormedit::ui::draw_source_kind_t::bga, {state.bga_catalog.bga_selection.primary}});
-    reveal_empty_base_lane(action, view, false);
+    if (view.bga_lanes.entries().empty())
+        set_bga_lane_visibility(action, wormedit::visual_event_kind_t::background, true);
 }
 
 void row(nk_context* context, const wormedit::ui::compose_view_t& view, worm_ui_nuklear_compose_state_t& state,
@@ -229,8 +227,8 @@ void row(nk_context* context, const wormedit::ui::compose_view_t& view, worm_ui_
     struct nk_rect bounds{};
     const auto widget = nk_widget(&bounds, context);
     if (widget != NK_WIDGET_INVALID) {
-        draw_bga_resource_row(context, view, value, bounds,
-            worm_ui_keysound_is_selected(state.bga_catalog.bga_selection, value.resource_id.value), hovered);
+        const auto selected = worm_ui_keysound_is_selected(state.bga_catalog.bga_selection, value.resource_id.value);
+        draw_bga_resource_row(context, view.project_id, view.bga_ids_available, value, bounds, selected || hovered);
         if (hovered && available) {
             const auto tip = std::string{value.source_path.c_str() ? value.source_path.c_str() : value.name.c_str()} + "\n" +
                 std::to_string(value.use_count) + " stored references. " +
@@ -250,18 +248,14 @@ void row(nk_context* context, const wormedit::ui::compose_view_t& view, worm_ui_
     nk_layout_row_end(context);
 }
 
-void bga_use_filter(nk_context* context, worm_ui_nuklear_compose_state_t& state, bool blocked) {
+void bga_use_filter(nk_context* context, worm_ui_nuklear_compose_state_t::bga_catalog_t& catalog, bool blocked) {
     const auto chosen = wormedit::ui::nuklear::render_catalog_use_filter(context,
-        state.bga_catalog.bga_use_filter, blocked);
+        catalog.bga_use_filter, blocked);
     if (chosen) {
-        state.bga_catalog.bga_use_filter = *chosen;
-        state.bga_catalog.bga_first_row = 0;
+        catalog.bga_use_filter = *chosen;
+        catalog.bga_first_row = 0;
         nk_group_set_scroll(context, "Compose BGA list", 0, 0);
     }
-}
-
-void sync_advance_ids(const wormedit::ui::compose_view_t& view, worm_ui_nuklear_compose_state_t& state) {
-    state.bga_catalog.bga_advance_ids = view.bga_advance_ids;
 }
 
 void reveal_armed_bga(nk_context* context, const wormedit::ui::compose_view_t& view,
@@ -323,13 +317,11 @@ static void sync_bga_document(const wormedit::ui::compose_view_t* view,
 }
 
 namespace {
-void render_bga_usage_rows(nk_context* context, const wormedit::ui::compose_view_t& view,
-                           wormedit::ui::compose_ui_window_t& action,
-                           const worm_ui_nuklear_compose_state_t& state) {
-    const auto& uses = view.bga_usage;
+void render_bga_usage_rows(nk_context* context, const wormedit::ui::bga_usage_view_t& uses,
+                           wormedit::song_id_t project, std::uint64_t revision,
+                           wormedit::resource_id_t selected_resource, wormedit::ui::compose_ui_window_t& action) {
     nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-    if (uses.song != view.project_id || uses.revision != view.document_revision ||
-        uses.resource.value != state.bga_catalog.bga_selection.primary) {
+    if (uses.song != project || uses.revision != revision || uses.resource != selected_resource) {
         nk_label(context, "Refreshing BGA uses…", NK_TEXT_LEFT);
         return;
     }
@@ -363,7 +355,9 @@ void render_bga_usage(nk_context* context, const wormedit::ui::compose_view_t& v
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 1);
     if (wormedit::ui::chrome::button_label(context, state.bga_catalog.find_uses_open ? "Hide uses" : "Find uses") && available)
         state.bga_catalog.find_uses_open = !state.bga_catalog.find_uses_open;
-    if (state.bga_catalog.find_uses_open) render_bga_usage_rows(context, view, action, state);
+    if (state.bga_catalog.find_uses_open)
+        render_bga_usage_rows(context, view.bga_usage, view.project_id, view.document_revision,
+            wormedit::resource_id_t{state.bga_catalog.bga_selection.primary}, action);
     if (!available) nk_widget_disable_end(context);
 }
 }
@@ -380,15 +374,17 @@ void worm_ui_nuklear_render_compose_bga(nk_context* context, const wormedit::ui:
     state->bga_catalog.bga_shown = view->bga_matching_ids;
     nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
     nk_label(context, "BGA", NK_TEXT_LEFT);
-    import_picked(*action, *view, *state);
-    sync_advance_ids(*view, *state);
+    import_picked(*action, *view);
+    state->bga_catalog.bga_advance_ids = view->bga_advance_ids;
     toolbar(context, *view, *state, *action);
-    bga_lane_picker(context, *view, *action, state->bga_catalog.bga_renumber_confirmation_open ||
+    bga_lane_picker(context, view->bga_lanes.entries(), view->bga_lane_options, *action,
+                    state->bga_catalog.bga_renumber_confirmation_open ||
                     state->bga_catalog.bga_renumber_release_pending);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
     (void)wormedit::ui::chrome::worm_ui_nuklear_text_field(context, NK_EDIT_FIELD, state->bga_catalog.bga_search.data(),
         static_cast<int>(state->bga_catalog.bga_search.size()), nk_filter_default);
-    bga_use_filter(context, *state, wormedit::ui::nuklear::frontend::is_compose_input_occluded(*view) || state->bga_catalog.bga_renumber_confirmation_open ||
+    bga_use_filter(context, state->bga_catalog, wormedit::ui::nuklear::frontend::is_compose_input_occluded(*view) ||
+                   state->bga_catalog.bga_renumber_confirmation_open ||
                    state->bga_catalog.bga_renumber_release_pending);
     wormedit::ui::nuklear::render_catalog_header(context,
         wormedit::ui::nuklear::catalog_layout_t::bga);
@@ -443,9 +439,8 @@ static bool bga_stack_is_valid(const wormedit::ui::compose_view_t& view,
 }
 
 static bool draw_bga_stack_row(nk_context* context, const wormedit::ui::compose_bga_event_view_t& event,
-                               std::uint64_t chart_id, std::uint64_t revision,
-                               wormedit::ui::compose_ui_window_t& action,
-                               worm_ui_nuklear_compose_state_t& state) {
+                               wormedit::chart_id_t chart_id, std::uint64_t revision,
+                               wormedit::ui::compose_ui_window_t& action, bool& stack_open) {
     char label[256];
     const auto kind = event.kind == wormedit::visual_event_kind_t::video
         ? "VIDEO" : "BACKGROUND";
@@ -462,10 +457,10 @@ static bool draw_bga_stack_row(nk_context* context, const wormedit::ui::compose_
         input = {};
         input.kind = WORM_UI_COMPOSE_INPUT_BGA_EVENT_CLICK;
         input.object_id.value = event.event_id.value;
-        input.timing_chart_id.value = chart_id;
+        input.timing_chart_id = chart_id;
         input.timing_document_revision = revision;
     }
-    state.bga_interaction.bga_stack_open = false;
+    stack_open = false;
     return true;
 }
 
@@ -517,8 +512,8 @@ void worm_ui_nuklear_render_bga_stack_picker(nk_context* context, const wormedit
                 wormedit::editor_bga_lane_index(static_cast<wormedit::visual_event_kind_t>(state->bga_interaction.bga_stack_kind))) continue;
             if (row_index >= list.begin && row_index < list.end) {
                 nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 1);
-                selected_event = draw_bga_stack_row(context, event, view->chart_id.value,
-                    view->document_revision, *action, *state) || selected_event;
+                selected_event = draw_bga_stack_row(context, event, view->chart_id,
+                    view->document_revision, *action, state->bga_interaction.bga_stack_open) || selected_event;
             }
             ++row_index;
         }

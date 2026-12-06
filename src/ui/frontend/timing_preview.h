@@ -1,6 +1,6 @@
 #pragma once
 #include <wormedit/core/timing_edit_policy.h>
-#include "compose.h"
+#include "compose_timing_marker_view.h"
 #include <wormedit/core/geometry.h>
 #include <wormedit/core/visual_layout.h>
 #include <span>

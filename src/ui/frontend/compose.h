@@ -3,6 +3,7 @@
 #include "bga_usage.h"
 #include "compose_lane_view.h"
 #include "compose_rect.h"
+#include "compose_timing_marker_view.h"
 #include "bms_program.h"
 #include "compose_measure_lane.h"
 #include <wormedit/core/indirect.h>
@@ -608,25 +609,6 @@ struct compose_branch_choice_view_t {
     int64_t next_value{};
     bool can_clear{};
     auto operator==(const compose_branch_choice_view_t&) const -> bool = default;
-};
-} // namespace wormedit::ui
-
-namespace wormedit::ui {
-struct compose_timing_marker_view_t {
-    wormedit::object_id_t object_id{};
-    uint64_t source_order{};
-    uint64_t storage_order{};
-    double marker_y_pixels{};
-    double marker_left_fraction{};
-    double marker_right_fraction{};
-    uint64_t chart_row{};
-    wormedit::timing_lane_kind_t lane{};
-    std::string_view short_label{};
-    std::string_view detail{};
-    bool fixed_initial{};
-    bool selected{};
-    auto operator==(const compose_timing_marker_view_t&) const -> bool = default;
-    std::optional<osu_sample_set_t> sample_set;
 };
 } // namespace wormedit::ui
 

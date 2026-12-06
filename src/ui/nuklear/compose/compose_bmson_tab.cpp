@@ -177,17 +177,17 @@ void render_staged_bmson_regions(const BmsonTab& inspector) {
     if (view->staged_bmson_marker_restarts.size() == 0 ||
         !nk_tree_push(context, NK_TREE_TAB, "Staged BMSON regions", NK_MAXIMIZED))
         return;
-    inspector.state->sounds_dock.bmson_audition_index = std::clamp(inspector.state->sounds_dock.bmson_audition_index, 1,
+    inspector.state->bmson_input.audition_index = std::clamp(inspector.state->bmson_input.audition_index, 1,
                                             static_cast<int>(view->staged_bmson_marker_restarts.size()));
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
-    nk_property_int(context, "Region", 1, &inspector.state->sounds_dock.bmson_audition_index,
+    nk_property_int(context, "Region", 1, &inspector.state->bmson_input.audition_index,
                     static_cast<int>(view->staged_bmson_marker_restarts.size()), 1, 1.0f);
-    const auto selected_index = static_cast<std::size_t>(inspector.state->sounds_dock.bmson_audition_index - 1);
+    const auto selected_index = static_cast<std::size_t>(inspector.state->bmson_input.audition_index - 1);
     const auto assigned_lane = view->staged_bmson_marker_playable_lanes[selected_index];
     nk_labelf(context, NK_TEXT_LEFT, "%s · %s",
               view->staged_bmson_marker_restarts[selected_index] ? "Restart" : "Continue",
               assigned_lane == 0 ? "BGM" : "Playable key lane");
-    const auto selected = static_cast<std::uint64_t>(inspector.state->sounds_dock.bmson_audition_index);
+    const auto selected = static_cast<std::uint64_t>(inspector.state->bmson_input.audition_index);
     if (wormedit::ui::chrome::button_label(context, "Audition staged region"))
         append_compose_input(action, WORM_UI_COMPOSE_INPUT_BMSON_AUDITION_DRAFT,
                              0.0, 0.0, 0, false, WORM_UI_COMPOSE_SELECTION_REPLACE,

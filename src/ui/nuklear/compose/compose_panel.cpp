@@ -24,6 +24,11 @@
 #include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/compose/compose_resources.h"
 #include "ui/nuklear/compose/compose_sounds_panel.h"
+#include "ui/nuklear/compose/compose_action_stamp.h"
+#include "ui/nuklear/compose/compose_bmson_tab.h"
+#include "ui/nuklear/compose/compose_menu_command.h"
+#include "ui/nuklear/chrome/content_layout.h"
+#include "ui/nuklear/chrome/scroll_group.h"
 #include "ui/nuklear/compose/compose_bga_panel.h"
 #include "ui/nuklear/compose/compose_measures_panel.h"
 #include "ui/nuklear/chrome/text_prompt.h"
@@ -1545,6 +1550,122 @@ static void render_compose_inspector_contents(nk_context* context,
     render_compose_label_search(inspector);
 }
 
+namespace wormedit::ui::nuklear {
+
+compose_sounds_actions_t::compose_sounds_actions_t(compose_request_t& request, request_stamp_t& stamp,
+    request_stamp_t captured, std::string& menu_command, sound_import_request_t& sound_import)
+    : request_(request), stamp_(stamp), captured_(captured), menu_command_(menu_command),
+      sound_import_(sound_import) {}
+
+auto compose_sounds_actions_t::is_available() const -> bool {
+    return request_.kind == WORM_UI_COMPOSE_ACTION_NONE;
+}
+
+void compose_sounds_actions_t::audition(resource_id_t resource) {
+    if (raise_compose_action(request_, stamp_, captured_, WORM_UI_COMPOSE_ACTION_AUDITION_SOUND))
+        request_.resource.id = resource;
+}
+
+void compose_sounds_actions_t::delete_row(resource_id_t resource) {
+    if (raise_compose_action(request_, stamp_, captured_, WORM_UI_COMPOSE_ACTION_DELETE_SOUNDS))
+        request_.resource.sound_resource_ids = {resource};
+}
+
+auto compose_sounds_actions_t::edit_selection(selection_edit_t edit,
+    std::span<const std::uint64_t> selection, layer_id_t layer, std::optional<bool> overwrite) -> bool {
+    auto kind = WORM_UI_COMPOSE_ACTION_NONE;
+    switch (edit) {
+    case selection_edit_t::delete_sounds: kind = WORM_UI_COMPOSE_ACTION_DELETE_SOUNDS; break;
+    case selection_edit_t::ungroup: kind = WORM_UI_COMPOSE_ACTION_UNGROUP_SOUNDS; break;
+    case selection_edit_t::add_layer: kind = WORM_UI_COMPOSE_ACTION_ADD_SOUND_LAYER; break;
+    case selection_edit_t::remove_layer: kind = WORM_UI_COMPOSE_ACTION_REMOVE_SOUND_LAYER; break;
+    case selection_edit_t::clear_layers: kind = WORM_UI_COMPOSE_ACTION_CLEAR_SOUND_LAYERS; break;
+    }
+    if (!raise_compose_action(request_, stamp_, captured_, kind)) return false;
+    request_.resource.set_sound_resources(selection);
+    request_.layer.id = layer;
+    if (overwrite) request_.resource.sound_overwrite_note_layers = *overwrite;
+    return true;
+}
+
+void compose_sounds_actions_t::assign_slot(bms_slot_t slot, std::string_view path, bool confirmed) {
+    if (!raise_compose_action(request_, stamp_, captured_, WORM_UI_COMPOSE_ACTION_ASSIGN_SOUND_SLOT)) return;
+    request_.resource.sound_slot = static_cast<std::uint16_t>(slot.value());
+    request_.resource.sound_slot_confirmed = confirmed;
+    request_.resource.import_paths = {std::string{path}};
+}
+
+auto compose_sounds_actions_t::renumber(std::span<const std::uint64_t> selection, bool all) -> bool {
+    if (!raise_compose_action(request_, stamp_, captured_, WORM_UI_COMPOSE_ACTION_RENUMBER_BMS_IDS)) return false;
+    if (!all) request_.resource.set_sound_resources(selection);
+    request_.resource.renumber_all = all;
+    request_.resource.renumber_bga = false;
+    return true;
+}
+
+auto compose_sounds_actions_t::relink_fallback(resource_id_t resource, std::uint32_t candidate) -> bool {
+    if (!raise_compose_action(request_, stamp_, captured_, WORM_UI_COMPOSE_ACTION_RELINK_SOUND_FALLBACK)) return false;
+    request_.resource.id = resource;
+    request_.resource.fallback_candidate = candidate;
+    return true;
+}
+
+void compose_sounds_actions_t::next_free_slot() {
+    emit_compose_menu_command(request_, stamp_, menu_command_, captured_, "navigation.next_free_wav_slot");
+}
+
+void compose_sounds_actions_t::pick_files(std::optional<sound_import_kind_t> kind) {
+    sound_import_.pick_requested = true;
+    if (kind) sound_import_.kind = *kind;
+}
+
+compose_sounds_input_t::compose_sounds_input_t(worm_ui_nuklear_compose_state_t& state,
+    compose_ui_window_t& action)
+    : state_(state), action_(action) {}
+
+auto compose_sounds_input_t::has_draw_source() const -> bool {
+    return !state_.pointer_capture.draw_source.is_none();
+}
+
+auto compose_sounds_input_t::armed_resource() const -> resource_id_t {
+    return resource_id_t{state_.resource_picker.armed_resource_id};
+}
+
+auto compose_sounds_input_t::advances_after_place() const -> bool {
+    return state_.resource_picker.auto_increment_on_place;
+}
+
+void compose_sounds_input_t::toggle_advance_after_place() {
+    state_.resource_picker.auto_increment_on_place = !advances_after_place();
+}
+
+void compose_sounds_input_t::arm_draw_sound(resource_id_t resource) {
+    set_armed_resource(state_, resource.value, compose_resource_origin_t::sounds);
+    worm_ui_nuklear_pick_draw_source(state_, action_, {draw_source_kind_t::sound, resource});
+}
+
+void compose_sounds_input_t::clear_draw_source() {
+    worm_ui_nuklear_pick_draw_source(state_, action_, {});
+}
+
+void compose_sounds_input_t::release_canvas_keyboard_focus() {
+    state_.input_queue.keyboard_focus = false;
+}
+
+void compose_sounds_input_t::select_same_sound_in_chart(resource_id_t resource) {
+    append_compose_input(&action_, WORM_UI_COMPOSE_INPUT_SELECT_SAME_SOUND_CHART,
+                         0, 0, 0, false, WORM_UI_COMPOSE_SELECTION_ADD);
+    if (!action_.input.compose_inputs.empty()) action_.input.compose_inputs.back().resource_id = resource;
+}
+
+void compose_sounds_input_t::begin_stem_drag(request_stamp_t stamp, object_id_t lane, resource_id_t resource) {
+    state_.bmson_input.bmson_point_capture = worm_ui_nuklear_compose_state_t::bmson_point_capture_t{
+        stamp.project_id.value, stamp.chart_id.value, stamp.document_revision, lane.value,
+        resource.value, 0, 0, true, false, true};
+}
+
+} // namespace wormedit::ui::nuklear
+
 template <typename Render>
 static void render_compose_dock(nk_context* context, struct nk_rect bounds, const char* name,
                                 nk_flags flags, const Render& render) {
@@ -1561,8 +1682,46 @@ void render_dock_inspector(const ComposePanelRenderContext& panel) {
         wormedit::dock_panel_catalog[static_cast<std::size_t>(wormedit::dock_panel_t::inspector)].title.data());
     render_compose_inspector_contents(panel.context, panel.view, panel.timing_view, panel.action);
 }
+// Sounds and BMSON tabs; the strip exists only on BMSON charts.
+void render_sounds_dock_tabs(nk_context* context, bool& bmson_tab) {
+    nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 2);
+    const auto sounds = wormedit::ui::chrome::mode_button(
+        context, "Sounds", "Sample list and sound tools", !bmson_tab);
+    const auto bmson = wormedit::ui::chrome::mode_button(
+        context, "BMSON", "BMSON BGM markers, razor and staged regions",
+        bmson_tab);
+    if (sounds) bmson_tab = false;
+    else if (bmson) bmson_tab = true;
+}
+
+void render_dock_bmson_tools(const ComposePanelRenderContext& panel) {
+    // The dock has no scrollbar. Keep the staged-region actions reachable in short windows.
+    const auto height = wormedit::ui::layout::remaining_content_height(panel.context,
+        {.minimum = 60.0f, .include_spacing = true,
+         .clamp_order = wormedit::ui::layout::content_height_clamp_order_t::available_first});
+    nk_layout_row_dynamic(panel.context, height, 1);
+    if (wormedit::ui::chrome::scroll_group_begin(panel.context, "bmson-tools")) {
+        worm_ui_nuklear_render_compose_bmson_tab(panel.context, panel.view, panel.action, &state);
+        wormedit::ui::chrome::scroll_group_end(panel.context);
+    }
+}
+
 void render_dock_sounds(const ComposePanelRenderContext& panel) {
-    worm_ui_nuklear_render_compose_sounds(panel.context, panel.view, panel.action, &state);
+    using namespace wormedit::ui::nuklear;
+    const auto& view = panel.view->sounds;
+    auto& bmson_tab = state.sounds.dock.sounds_dock_bmson_tab;
+    if (view.show_bmson_tools) render_sounds_dock_tabs(panel.context, bmson_tab);
+    else bmson_tab = false;
+    if (bmson_tab) {
+        render_dock_bmson_tools(panel);
+        return;
+    }
+    const auto input_available = !frontend::is_compose_input_occluded(*panel.view);
+    auto& action = *panel.action;
+    compose_sounds_actions_t actions{action.compose, action.stamp, view.stamp,
+                                     action.menu_command_id, action.sound_import};
+    compose_sounds_input_t input{state, action};
+    worm_ui_nuklear_render_compose_sounds(panel.context, view, state.sounds, actions, input, input_available);
 }
 void render_dock_images(const ComposePanelRenderContext& panel) {
     worm_ui_nuklear_render_compose_bga(panel.context, panel.view, panel.action, &state);
@@ -1655,7 +1814,7 @@ void worm_ui_nuklear_render_compose_panel(struct nk_context* context, const worm
     const auto branch_drawn = dock_layout.branch_drawn;
     const auto branch_width = dock_layout.branch_width;
     const auto side_width = dock_layout.side_width;
-    state.sounds_dock.sound_list_valid = false;
+    state.sounds.dock.sound_list_valid = false;
     state.bga_catalog.bga_list_valid = false;
     const auto editor_width = compose_body_bounds.w;
     const auto palette_drawn =

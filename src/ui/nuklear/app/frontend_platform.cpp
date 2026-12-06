@@ -189,7 +189,7 @@ static void reset_frontend_session() {
 
 void worm_ui_frontend_begin_project_session() {
     reset_compose_generator_form();
-    worm_ui_nuklear_compose_state().keysound_catalog.keysound_selected_slot_explicit = false;
+    worm_ui_nuklear_compose_state().sounds.catalog.keysound_selected_slot_explicit = false;
     worm_ui_nuklear_reset_sound_import();
 }
 

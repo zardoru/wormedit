@@ -1,6 +1,7 @@
 #include "ui/nuklear/resources/keysound_list_state.h"
 
 #include "core/text_util.h"
+#include <wormedit/core/sound_group_proposal.h>
 
 #include <algorithm>
 #include <unordered_set>

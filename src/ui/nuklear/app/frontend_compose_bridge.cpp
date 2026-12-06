@@ -1,4 +1,3 @@
-#include "ui/nuklear/chrome/catalog_confirmation.h"
 #include "ui/nuklear/compose/compose_resources.h"
 #include "ui/nuklear/app/frontend_compose_bridge.h"
 #include "ui/nuklear/app/frontend_compose_input.h"
@@ -86,96 +85,94 @@ void worm_ui_frontend_keysound_dock_request(wormedit::ui::keysound_dock_request_
     const auto& state = worm_ui_nuklear_compose_state();
     request->sound_picker_open = state.sound_picker_ui.sound_picker.open;
     request->sound_picker_query = state.sound_picker_ui.sound_picker.query.data();
-    request->sort_by_id = state.keysound_filters.keysound_sort_by_id;
-    request->slots_mode = state.keysound_filters.keysound_slots_mode;
-    request->selected_slot = state.keysound_catalog.keysound_selected_slot;
-    request->selected_slot_explicit = state.keysound_catalog.keysound_selected_slot_explicit;
-    request->search = state.keysound_catalog.keysound_slots_search.data();
-    request->first_row = state.keysound_catalog.keysound_slots_first_row;
-    request->row_limit = state.keysound_catalog.keysound_slots_row_limit;
-    request->automatic_search = state.keysound_filters.keysound_filters.search.data();
-    request->use_filter = static_cast<wormedit::resource_use_filter_t>(state.keysound_filters.keysound_filters.use_filter);
-    request->group_filter_active = state.keysound_filters.keysound_filters.group_filter_active;
+    request->sort_by_id = state.sounds.filters.keysound_sort_by_id;
+    request->slots_mode = state.sounds.filters.keysound_slots_mode;
+    request->selected_slot = state.sounds.catalog.keysound_selected_slot;
+    request->selected_slot_explicit = state.sounds.catalog.keysound_selected_slot_explicit;
+    request->search = state.sounds.catalog.keysound_slots_search.data();
+    request->first_row = state.sounds.catalog.keysound_slots_first_row;
+    request->row_limit = state.sounds.catalog.keysound_slots_row_limit;
+    request->automatic_search = state.sounds.filters.keysound_filters.search.data();
+    request->use_filter = static_cast<wormedit::resource_use_filter_t>(state.sounds.filters.keysound_filters.use_filter);
+    request->group_filter_active = state.sounds.filters.keysound_filters.group_filter_active;
     request->group_filter_ids.clear();
-    for (const auto id : state.keysound_filters.keysound_filters.group_ids)
+    for (const auto id : state.sounds.filters.keysound_filters.group_ids)
         request->group_filter_ids.push_back(wormedit::sound_group_id_t{id});
-    request->include_ungrouped = state.keysound_filters.keysound_filters.include_ungrouped;
-    request->layer_filter_kind = static_cast<wormedit::keysound_layer_filter_kind_t>(state.keysound_filters.keysound_filters.layer_filter_kind);
-    request->layer_filter_id = wormedit::layer_id_t{state.keysound_filters.keysound_filters.layer_filter_id};
+    request->include_ungrouped = state.sounds.filters.keysound_filters.include_ungrouped;
+    request->layer_filter_kind = state.sounds.filters.keysound_filters.layer_filter_kind;
+    request->layer_filter_id = wormedit::layer_id_t{state.sounds.filters.keysound_filters.layer_filter_id};
     request->collapsed_group_ids.clear();
-    for (const auto id : state.keysound_filters.keysound_filters.collapsed_group_ids)
+    for (const auto id : state.sounds.filters.keysound_filters.collapsed_group_ids)
         request->collapsed_group_ids.push_back(wormedit::sound_group_id_t{id});
-    request->ungrouped_collapsed = state.keysound_filters.keysound_filters.ungrouped_collapsed;
+    request->ungrouped_collapsed = state.sounds.filters.keysound_filters.ungrouped_collapsed;
     request->selected_resource_ids.clear();
-    for (const auto id : state.keysound_catalog.keysound_selection.selected)
+    for (const auto id : state.sounds.catalog.keysound_selection.selected)
         request->selected_resource_ids.push_back(wormedit::resource_id_t{id});
-    request->include_selected_metadata = state.keysound_catalog.keysound_group_review.open_pending;
-    request->automatic_first_row = state.keysound_filters.keysound_auto_first_row;
-    request->automatic_row_limit = state.keysound_filters.keysound_auto_row_limit;
-    request->primary_resource_id = wormedit::resource_id_t{state.keysound_catalog.keysound_selection.primary};
-    request->filter_layer_first_row = state.keysound_filters.keysound_filter_layer_first;
+    request->include_selected_metadata = state.sounds.catalog.keysound_group_review.open_pending;
+    request->automatic_first_row = state.sounds.filters.keysound_auto_first_row;
+    request->automatic_row_limit = state.sounds.filters.keysound_auto_row_limit;
+    request->primary_resource_id = wormedit::resource_id_t{state.sounds.catalog.keysound_selection.primary};
+    request->filter_layer_first_row = state.sounds.filters.keysound_filter_layer_first;
     request->filter_layer_row_limit = 64;
 }
 
 bool worm_ui_frontend_stage_sound_slot_batch(uint64_t project, uint64_t chart, uint64_t revision,
     uint16_t first_slot, const wormedit::ui::sound_slot_import_item_t* items, size_t count, const char* reason) {
     auto& state = worm_ui_nuklear_compose_state();
-    if (!state.keysound_filters.keysound_slots_mode) return false;
-    if (wormedit::ui::nuklear::slot_review_active(state) || state.keysound_slots.keysound_pending_file) {
-        state.keysound_slots.keysound_slot_feedback = "Finish the current WAV slot review before choosing another file.";
+    if (!state.sounds.filters.keysound_slots_mode) return false;
+    if (state.sounds.slots.is_slot_review_active() || state.sounds.slots.pending_file) {
+        state.sounds.slots.keysound_slot_feedback = "Finish the current WAV slot review before choosing another file.";
         return false;
     }
-    worm_ui_sound_slot_batch_stage(state.keysound_slots.keysound_slot_batch, project, chart, revision,
+    worm_ui_sound_slot_batch_stage(state.sounds.slots.keysound_slot_batch, project, chart, revision,
                                    first_slot, items, count, reason);
     return true;
 }
 
 void worm_ui_frontend_sound_slot_batch_result(bool applied, const char* message) {
-    worm_ui_sound_slot_batch_result(worm_ui_nuklear_compose_state().keysound_slots.keysound_slot_batch,
+    worm_ui_sound_slot_batch_result(worm_ui_nuklear_compose_state().sounds.slots.keysound_slot_batch,
                                     applied, message);
 }
 
 bool worm_ui_frontend_stage_sound_slot_file_at(uint64_t project, uint64_t chart,
     uint64_t revision, uint16_t slot, uint64_t occupied_resource, const char* path) {
     auto& state = worm_ui_nuklear_compose_state();
-    if (!state.keysound_filters.keysound_slots_mode) return false;
-    if (wormedit::ui::nuklear::slot_review_active(state) || state.keysound_slots.keysound_pending_file) {
-        state.keysound_slots.keysound_slot_feedback = "Finish the current WAV slot review before choosing another file.";
+    if (!state.sounds.filters.keysound_slots_mode) return false;
+    if (state.sounds.slots.is_slot_review_active() || state.sounds.slots.pending_file) {
+        state.sounds.slots.keysound_slot_feedback = "Finish the current WAV slot review before choosing another file.";
         return false;
     }
-    if (!path || slot == 0 || slot > wormedit::bms_max_slot || state.keysound_catalog.keysound_slots_project != project ||
-        state.keysound_catalog.keysound_slots_chart != chart || state.keysound_catalog.keysound_slots_revision != revision) {
-        state.keysound_slots.keysound_slot_feedback = "The selected WAV slot is no longer available.";
+    const auto target_slot = wormedit::bms_slot_t::from(slot);
+    if (!path || !target_slot || target_slot->is_zero() ||
+        state.sounds.catalog.keysound_slots_project != project ||
+        state.sounds.catalog.keysound_slots_chart != chart || state.sounds.catalog.keysound_slots_revision != revision) {
+        state.sounds.slots.keysound_slot_feedback = "The selected WAV slot is no longer available.";
         return true;
     }
-    state.keysound_slots.keysound_pending_path = path;
-    state.keysound_slots.keysound_pending_project = project;
-    state.keysound_slots.keysound_pending_chart = chart;
-    state.keysound_slots.keysound_pending_revision = revision;
-    state.keysound_slots.keysound_pending_slot = slot;
-    state.keysound_slots.keysound_pending_occupied_resource = occupied_resource;
-    state.keysound_slots.keysound_pending_file = true;
-    state.keysound_slots.keysound_slot_feedback.clear();
+    state.sounds.slots.pending_file = compose_sound_slot_file_t{
+        .stamp = {.chart_id = {chart}, .project_id = {project}, .document_revision = revision},
+        .slot = *target_slot, .occupied_resource = {occupied_resource}, .path = path};
+    state.sounds.slots.keysound_slot_feedback.clear();
     return true;
 }
 
 bool worm_ui_frontend_stage_sound_slot_file(uint64_t project, uint64_t chart, uint64_t revision,
                                             const char* path, size_t file_count) {
     auto& state = worm_ui_nuklear_compose_state();
-    if (!state.keysound_filters.keysound_slots_mode) return false;
+    if (!state.sounds.filters.keysound_slots_mode) return false;
     if (!path || file_count != 1) {
-        state.keysound_slots.keysound_slot_feedback = "Choose exactly one file for a BMS WAV slot.";
+        state.sounds.slots.keysound_slot_feedback = "Choose exactly one file for a BMS WAV slot.";
         return true;
     }
-    if (state.keysound_catalog.keysound_slots_project != project ||
-        state.keysound_catalog.keysound_slots_chart != chart || state.keysound_catalog.keysound_slots_revision != revision ||
-        state.keysound_catalog.keysound_selected_slot == 0 ||
-        state.keysound_catalog.keysound_selected_slot > wormedit::bms_max_slot || !state.keysound_catalog.keysound_selected_slot_resource_known) {
-        state.keysound_slots.keysound_slot_feedback = "The selected WAV slot is no longer available.";
+    if (state.sounds.catalog.keysound_slots_project != project ||
+        state.sounds.catalog.keysound_slots_chart != chart || state.sounds.catalog.keysound_slots_revision != revision ||
+        state.sounds.catalog.keysound_selected_slot == 0 ||
+        state.sounds.catalog.keysound_selected_slot > wormedit::bms_max_slot || !state.sounds.catalog.keysound_selected_slot_resource_known) {
+        state.sounds.slots.keysound_slot_feedback = "The selected WAV slot is no longer available.";
         return true;
     }
     return worm_ui_frontend_stage_sound_slot_file_at(project, chart, revision,
-        state.keysound_catalog.keysound_selected_slot, state.keysound_catalog.keysound_selected_slot_resource, path);
+        state.sounds.catalog.keysound_selected_slot, state.sounds.catalog.keysound_selected_slot_resource, path);
 }
 
 bool worm_ui_frontend_bga_list_contains(uint32_t window_id, float x, float y) {
@@ -306,7 +303,7 @@ static bool run_dock_action(worm_ui_targeted_action_t action, const worm_ui_comp
         layout.show(wormedit::dock_panel_t::sounds, !layout.is_visible(wormedit::dock_panel_t::sounds));
         if (layout.is_visible(wormedit::dock_panel_t::sounds) && compact)
             layout.show(wormedit::dock_panel_t::layers, false);
-        compose.dock_layout.sounds_dock_bmson_tab = false;
+        compose.sounds.dock.sounds_dock_bmson_tab = false;
         return true;
     default: return false;
     }
@@ -351,8 +348,8 @@ static bool compose_dock_input_available() {
 size_t worm_ui_frontend_free_slot_search_start(bool bmp) {
     const auto& compose = worm_ui_nuklear_compose_state();
     if (bmp) return compose.bga_catalog.free_slot_cursor;
-    return compose.keysound_filters.keysound_slots_mode && compose.keysound_catalog.keysound_selected_slot_explicit
-        ? compose.keysound_catalog.keysound_selected_slot : 0;
+    return compose.sounds.filters.keysound_slots_mode && compose.sounds.catalog.keysound_selected_slot_explicit
+        ? compose.sounds.catalog.keysound_selected_slot : 0;
 }
 
 bool worm_ui_frontend_reveal_free_slot(worm_ui_compose_target_t target, bool bmp, size_t slot) {
@@ -367,9 +364,9 @@ bool worm_ui_frontend_reveal_free_slot(worm_ui_compose_target_t target, bool bmp
     auto& layout = compose.dock_layout.layout;
     layout.show(wormedit::dock_panel_t::sounds, true);
     if (compose.dock_layout.compact_dock_layout) layout.show(wormedit::dock_panel_t::layers, false);
-    compose.dock_layout.sounds_dock_bmson_tab = false;
-    auto& filters = compose.keysound_filters;
-    auto& catalog = compose.keysound_catalog;
+    compose.sounds.dock.sounds_dock_bmson_tab = false;
+    auto& filters = compose.sounds.filters;
+    auto& catalog = compose.sounds.catalog;
     filters.keysound_slots_mode = true;
     catalog.keysound_slots_search.fill(0);
     catalog.keysound_selected_slot = static_cast<std::uint16_t>(slot);
@@ -377,7 +374,7 @@ bool worm_ui_frontend_reveal_free_slot(worm_ui_compose_target_t target, bool bmp
     catalog.keysound_selected_slot_resource = 0;
     catalog.keysound_selected_slot_resource_known = false;
     catalog.keysound_reveal_primary = true;
-    compose.keysound_slots.keysound_slot_feedback.clear();
+    compose.sounds.slots.keysound_slot_feedback.clear();
     worm_ui_keysound_clear(catalog.keysound_selection);
     return true;
 }

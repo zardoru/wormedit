@@ -9,8 +9,8 @@
 #include <string_view>
 #include <vector>
 
-#include <wormedit/core/sound_group_proposal.h>
-#include "ui/frontend.h"
+#include <wormedit/core/resource_vocabulary.h>
+#include <wormedit/core/vocabulary.h>
 
 // Selection, search and layer tri-state rules of the Compose keysound listbox.
 // Pure state over resource IDs: no widget toolkit and no filesystem, so the
@@ -32,7 +32,7 @@ struct worm_ui_keysound_filter_state_t {
     std::vector<std::uint64_t> group_ids;
     std::vector<std::uint64_t> collapsed_group_ids;
     bool ungrouped_collapsed{};
-    std::uint8_t layer_filter_kind{};
+    wormedit::keysound_layer_filter_kind_t layer_filter_kind{};
     std::uint64_t layer_filter_id{};
     std::uint64_t layer_chart_id{};
 };

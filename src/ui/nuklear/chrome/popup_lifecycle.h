@@ -1,13 +1,16 @@
 #pragma once
 
 #include "wormedit/nuklear_config.h"
-#include "ui/frontend/compose.h"
-#include "ui/frontend/project.h"
 #include "ui/frontend/request_stamp.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <initializer_list>
+
+namespace wormedit::ui {
+struct compose_view_t;
+struct setup_view_t;
+}
 
 namespace wormedit::ui::chrome {
 
@@ -21,12 +24,11 @@ struct PopupContextStamp {
     auto request_stamp() const -> wormedit::ui::request_stamp_t {
         return {wormedit::chart_id_t{chart_id}, wormedit::song_id_t{project_id}, revision};
     }
-    static auto from(const wormedit::ui::compose_view_t& view, std::uint64_t object = 0) -> PopupContextStamp {
-        return {view.project_id.value, view.chart_id.value, view.document_revision, object};
+    static auto from(request_stamp_t stamp, std::uint64_t object = 0) -> PopupContextStamp {
+        return {stamp.project_id.value, stamp.chart_id.value, stamp.document_revision, object};
     }
-    static auto from(const wormedit::ui::setup_view_t& view, std::uint64_t chart) -> PopupContextStamp {
-        return {view.song_id.value, view.session_generation, view.document_revision, chart};
-    }
+    static auto from(const compose_view_t& view, std::uint64_t object = 0) -> PopupContextStamp;
+    static auto from(const setup_view_t& view, std::uint64_t chart) -> PopupContextStamp;
 };
 
 // Place a screen-space anchor inside the current window, returning popup-local bounds.

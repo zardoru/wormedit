@@ -1,5 +1,7 @@
 #include "ui/nuklear/resources/sound_slot_batch.h"
 #include <wormedit/core/bms36.h>
+#include "ui/frontend/compose_request.h"
+#include "ui/frontend/sound_requests.h"
 
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/dialog.h"

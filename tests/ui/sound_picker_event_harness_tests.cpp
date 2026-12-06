@@ -65,7 +65,7 @@ TEST_CASE("Go to sound keyboard selection arms through Draw source without short
     const auto& state = worm_ui_nuklear_compose_state();
     check_picker(state.pointer_capture.draw_source.id.value == 42);
     check_picker(state.resource_picker.armed_resource_id == 42);
-    check_picker(state.keysound_catalog.keysound_selection.primary == 42);
+    check_picker(state.sounds.catalog.keysound_selection.primary == 42);
     check_picker(!(state.sound_picker_ui.sound_picker.open));
     check_picker(state.sound_picker_ui.sound_picker.release_pending);
     const auto held = press(harness, SDLK_SPACE, SDL_SCANCODE_SPACE);

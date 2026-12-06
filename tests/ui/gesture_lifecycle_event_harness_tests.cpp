@@ -800,7 +800,7 @@ TEST_CASE("Compose input claims preserve consumer differences and read live stat
         lifecycle_check(!claims.has_popup_input());
     }
     SECTION("Filter release is a frontend popup gate without occluding the canvas locally") {
-        compose.keysound_filters.keysound_filter_release_pending = true;
+        compose.sounds.filters.keysound_filter_release_pending = true;
         lifecycle_check(claims.has_popup_input());
         lifecycle_check(claims.is_editor_modal_blocked());
         lifecycle_check(claims.is_context_invocation_blocked());

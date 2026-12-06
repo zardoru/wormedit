@@ -35,7 +35,7 @@ void update_selection_state(const wormedit::ui::compose_view_t& view,
     if (selected_object_id == 0 || view.selected_assigned_resource_id.value == 0) return;
     // The Sounds dock owns the armed sound; painted notes must not re-arm their own sound over
     // the advanced one.
-    if (state.keysound_catalog.armed_from_sounds_dock || state.bga_catalog.armed_from_bga_dock) return;
+    if (armed_resource_origin(state) != compose_resource_origin_t::selection) return;
 
     set_armed_resource(state, view.selected_assigned_resource_id.value, compose_resource_origin_t::selection);
     const auto* assigned = find_resource(view.resources, view.selected_assigned_resource_id);

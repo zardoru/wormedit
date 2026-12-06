@@ -61,7 +61,7 @@ auto frontend::compose_modal_routes(const worm_ui_nuklear_compose_state_t& state
     constexpr auto canvas_popup = canvas | popup;
     constexpr auto inline_editor = editor | context_menu;
     const auto& dialogs = state.dialogs;
-    const auto& group_menu = state.keysound_catalog.keysound_group_menu;
+    const auto& group_menu = state.sounds.catalog.keysound_group_menu;
     struct modal_t {
         bool active;
         compose_modal_route_t routes;
@@ -70,7 +70,7 @@ auto frontend::compose_modal_routes(const worm_ui_nuklear_compose_state_t& state
         {compose_quantize_owns_input(), canvas_popup},
         {group_menu.open, canvas_popup | keys_review_menu},
         {group_menu.release_pending, canvas_popup},
-        {state.keysound_catalog.keysound_group_review.open, canvas_popup | external_project | keys_review},
+        {state.sounds.catalog.keysound_group_review.open, canvas_popup | external_project | keys_review},
         {wormedit::ui::chrome::context_menu_owns_input(state.layer_editor.layers_menu), canvas_popup},
         {state.has_palette_context_menu(), canvas_popup},
         {state.bga_interaction.bga_stack_open, canvas_popup | keys_bga_stack},
@@ -96,9 +96,9 @@ auto frontend::compose_modal_routes(const worm_ui_nuklear_compose_state_t& state
         // keep their previous policy for these two dialogs.
         {state.preview_audio.open, project | keys_forward},
         {state.chart_audio.open, project | keys_forward},
-        {state.keysound_slots.keysound_slot_confirmation_open, popup | keys_slot_confirmation},
-        {state.keysound_slots.keysound_slot_batch.open, popup | external_project | keys_slot_batch},
-        {state.keysound_filters.is_popup_open() || state.keysound_filters.keysound_filter_release_pending,
+        {state.sounds.slots.keysound_slot_confirmation_open, popup | keys_slot_confirmation},
+        {state.sounds.slots.keysound_slot_batch.open, popup | external_project | keys_slot_batch},
+        {state.sounds.filters.is_popup_open() || state.sounds.filters.keysound_filter_release_pending,
             popup | keys_filter_escape},
         {state.inline_timing.inline_timing_open, inline_editor | canvas_editor},
         {state.inline_offset.inline_offset_open, inline_editor | keys_inline_offset},
@@ -138,11 +138,11 @@ bool frontend::capture_inline_offset_key(const SDL_KeyboardEvent& event) {
 }
 
 static void capture_keysound_group_review_key(const SDL_KeyboardEvent& event) {
-    auto& review = worm_ui_nuklear_compose_state().keysound_catalog.keysound_group_review;
+    auto& review = worm_ui_nuklear_compose_state().sounds.catalog.keysound_group_review;
     auto& compose = worm_ui_nuklear_compose_state();
     if (event.down && !event.repeat && event.key == SDLK_ESCAPE) {
         review.open = false;
-        compose.keysound_catalog.keysound_group_menu.release_pending = true;
+        compose.sounds.catalog.keysound_group_menu.release_pending = true;
     } else {
         wormedit::ui::chrome::forward_modal_key(ui_context(), event);
     }
@@ -203,7 +203,7 @@ bool frontend::capture_sound_slot_batch_key(const SDL_KeyboardEvent& event) {
     auto& compose = worm_ui_nuklear_compose_state();
     if (!compose_modal_routes(compose).has(compose_modal_route_t::keys_slot_batch)) return false;
     if (event.down && !event.repeat && event.key == SDLK_ESCAPE)
-        worm_ui_sound_slot_batch_cancel(compose.keysound_slots.keysound_slot_batch);
+        worm_ui_sound_slot_batch_cancel(compose.sounds.slots.keysound_slot_batch);
     else
         wormedit::ui::chrome::forward_modal_key(ui_context(), event);
     return true;
@@ -341,7 +341,7 @@ bool frontend::project_modal_active(const wormedit::ui::workspace_view_t& view) 
 
 void frontend::remember_context_menu_scope(const wormedit::ui::workspace_view_t* view) {
     namespace chrome = wormedit::ui::chrome;
-    auto& catalog = worm_ui_nuklear_compose_state().keysound_catalog;
+    auto& catalog = worm_ui_nuklear_compose_state().sounds.catalog;
     if (!view || catalog.keysound_slots_project != view->project_id.value ||
         catalog.keysound_slots_chart != view->selected_chart_id.value)
         catalog.keysound_selected_slot_explicit = false;

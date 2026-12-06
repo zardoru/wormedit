@@ -219,8 +219,8 @@ TEST_CASE("Draw chip opens a hidden Sounds dock and waits for the exact unrestri
     initialize_chip(harness, {wormedit::ui::draw_source_kind_t::sound, {179}}, "0A 音楽.wav");
     auto& state = worm_ui_nuklear_compose_state();
     auto& view = harness.view().compose;
-    state.keysound_catalog.keysound_search[0] = 'z';
-    state.keysound_filters.keysound_slots_mode = true;
+    state.sounds.catalog.keysound_search[0] = 'z';
+    state.sounds.filters.keysound_slots_mode = true;
     view.sounds.keysound_section_projection_available = true;
     view.sounds.keysound_projected_primary_resource_id.value = 100;
     view.sounds.keysound_primary_display_index_valid = true;
@@ -229,11 +229,11 @@ TEST_CASE("Draw chip opens a hidden Sounds dock and waits for the exact unrestri
     (void)harness.frame();
     wormedit::ui::keysound_dock_request_t request{};
     worm_ui_frontend_keysound_dock_request(&request);
-    check_layer_brush(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::sounds) && state.keysound_catalog.keysound_selection.primary == 179);
+    check_layer_brush(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::sounds) && state.sounds.catalog.keysound_selection.primary == 179);
     check_layer_brush(request.primary_resource_id == wormedit::resource_id_t{179} && !request.slots_mode);
     check_layer_brush(request.automatic_search.empty() && !request.group_filter_active);
     check_layer_brush(request.include_ungrouped && request.layer_filter_kind == wormedit::keysound_layer_filter_kind_t::any);
-    check_layer_brush(state.pointer_capture.source_chip_reveal.id.value == 179 && state.keysound_catalog.keysound_reveal_primary);
+    check_layer_brush(state.sounds.catalog.chip_reveal && state.sounds.catalog.chip_reveal->resource.value == 179 && state.sounds.catalog.keysound_reveal_primary);
     view.sounds.keysound_projected_primary_resource_id.value = request.primary_resource_id.value;
     view.sounds.keysound_projected_filters_unrestricted = true;
     view.sounds.keysound_primary_display_index = 80;
@@ -241,7 +241,7 @@ TEST_CASE("Draw chip opens a hidden Sounds dock and waits for the exact unrestri
     (void)harness.frame();
     worm_ui_frontend_keysound_dock_request(&request);
     check_layer_brush(request.automatic_first_row > 8);
-    check_layer_brush(state.pointer_capture.source_chip_reveal.id.value == 179 && state.keysound_catalog.keysound_reveal_primary);
+    check_layer_brush(state.sounds.catalog.chip_reveal && state.sounds.catalog.chip_reveal->resource.value == 179 && state.sounds.catalog.keysound_reveal_primary);
     const uint64_t id{179};
     wormedit::ui::compose_keysound_row_view_t row{.resource_id = wormedit::resource_id_t{id}, .slot = "0A", .name = "音楽.wav"};
     wormedit::ui::compose_keysound_display_row_view_t display{.kind = WORM_UI_COMPOSE_KEYSOUND_SOUND_ROW,
@@ -255,7 +255,7 @@ TEST_CASE("Draw chip opens a hidden Sounds dock and waits for the exact unrestri
     view.sounds.keysound_display_first_row = 80;
     (void)harness.frame();
     check_layer_brush(harness.drawn_text_center("音楽.wav").has_value());
-    check_layer_brush(state.pointer_capture.source_chip_reveal.id.value == 0 && !state.keysound_catalog.keysound_reveal_primary);
+    check_layer_brush(!state.sounds.catalog.chip_reveal && !state.sounds.catalog.keysound_reveal_primary);
 }
 
 TEST_CASE("Draw chip opens hidden BGA and retains reveal until its exact off-page resource arrives",

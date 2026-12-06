@@ -130,7 +130,7 @@ TEST_CASE("Minimum width Sounds dock keeps its final toolbar control reachable",
     const auto last = f.harness.widget_center(layers_tip);
     CHECK(last.first < f.harness.widget_center(sounds_tip).first - 16);
     const auto frames = f.harness.click_widget(layers_tip);
-    CHECK(worm_ui_nuklear_compose_state().dock_layout.sounds_layers_open);
+    CHECK(worm_ui_nuklear_compose_state().sounds.dock.sounds_layers_open);
     CHECK(std::ranges::all_of(frames, [](const auto& frame) {
         return frame.get().kind == WORM_UI_WORKSPACE_ACTION_NONE &&
                frame.get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE;

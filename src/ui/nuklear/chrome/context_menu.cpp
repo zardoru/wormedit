@@ -14,13 +14,25 @@ void worm_ui_nuklear_compose_state_t::abandon_palette_context_menus() {
         wormedit::ui::chrome::context_menu_abandon(*menu);
 }
 
+#include "ui/nuklear/chrome/catalog_confirmation.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/tooltip.h"
 
 #include <algorithm>
 #include <cstring>
 
+namespace wormedit::ui::nuklear {
+
+auto catalog_confirmation(compose_bga_catalog_state_t& catalog) -> CatalogConfirmation {
+    return {catalog.bga_renumber_confirmation_open, catalog.bga_renumber_release_pending,
+            catalog.bga_renumber_project, catalog.bga_renumber_chart, catalog.bga_renumber_revision,
+            catalog.bga_renumber_resources, true};
+}
+
+} // namespace wormedit::ui::nuklear
+
 namespace wormedit::ui::chrome {
+
 namespace {
 ContextMenu* keyboard_menu{};
 ContextMenu* rendering_menu{};

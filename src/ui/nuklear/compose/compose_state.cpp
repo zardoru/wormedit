@@ -25,10 +25,21 @@
 #include <utility>
 
 
+namespace wormedit::ui::chrome {
+
+auto PopupContextStamp::from(const compose_view_t& view, std::uint64_t object) -> PopupContextStamp {
+    return from(request_stamp_t::of(view), object);
+}
+
+auto PopupContextStamp::from(const setup_view_t& view, std::uint64_t chart) -> PopupContextStamp {
+    return {view.song_id.value, view.session_generation, view.document_revision, chart};
+}
+} // namespace wormedit::ui::chrome
+
 void reset_armed_resource(worm_ui_nuklear_compose_state_t& state,
                           compose_resource_reset_reason_t reason) {
     state.resource_picker.armed_resource_id = 0;
-    state.keysound_catalog.armed_from_sounds_dock = state.bga_catalog.armed_from_bga_dock = false;
+    state.sounds.catalog.armed_from_sounds_dock = state.bga_catalog.armed_from_bga_dock = false;
     state.pointer_capture.draw_source = {};
     state.resource_picker.resource_pointer_mode = worm_ui_nuklear_compose_resource_pointer_mode_t::off;
     if (reason != compose_resource_reset_reason_t::source_cleared) {
@@ -39,7 +50,7 @@ void reset_armed_resource(worm_ui_nuklear_compose_state_t& state,
 
 auto armed_resource_origin(const worm_ui_nuklear_compose_state_t& state) -> compose_resource_origin_t {
     if (state.bga_catalog.armed_from_bga_dock) return compose_resource_origin_t::bga;
-    return state.keysound_catalog.armed_from_sounds_dock ? compose_resource_origin_t::sounds : compose_resource_origin_t::selection;
+    return state.sounds.catalog.armed_from_sounds_dock ? compose_resource_origin_t::sounds : compose_resource_origin_t::selection;
 }
 
 void set_armed_resource(worm_ui_nuklear_compose_state_t& state, std::uint64_t id,
@@ -49,7 +60,7 @@ void set_armed_resource(worm_ui_nuklear_compose_state_t& state, std::uint64_t id
         return;
     }
     state.resource_picker.armed_resource_id = id;
-    state.keysound_catalog.armed_from_sounds_dock = origin == compose_resource_origin_t::sounds;
+    state.sounds.catalog.armed_from_sounds_dock = origin == compose_resource_origin_t::sounds;
     state.bga_catalog.armed_from_bga_dock = origin == compose_resource_origin_t::bga;
     if (origin == compose_resource_origin_t::sounds)
         state.resource_picker.resource_filter = worm_ui_nuklear_compose_resource_filter_t::sample;
@@ -334,8 +345,8 @@ void worm_ui_nuklear_update_compose_release_latches(
     worm_ui_nuklear_compose_state_t& state, const nk_context* context) {
     using namespace wormedit::ui::chrome;
     (void)popup_update_release_pending(context, state.bga_catalog.bga_renumber_release_pending);
-    (void)popup_update_release_pending(context, state.keysound_slots.keysound_renumber_release_pending);
-    (void)popup_update_release_pending(context, state.keysound_slots.keysound_slot_release_pending);
+    (void)popup_update_release_pending(context, state.sounds.slots.keysound_renumber_release_pending);
+    (void)popup_update_release_pending(context, state.sounds.slots.keysound_slot_release_pending);
     (void)popup_update_release_pending(context, state.bookmark_ui.bookmark_chooser.release_pending, PopupReleaseKeys::all);
     (void)popup_update_release_pending(context, state.sound_picker_ui.sound_picker.release_pending, PopupReleaseKeys::all);
     (void)popup_update_release_pending(context, state.bookmark_ui.bookmark_rename.release_pending, PopupReleaseKeys::text);
@@ -383,13 +394,13 @@ void worm_ui_nuklear_advance_resource_picker(std::uint64_t placed_resource_id,
         return;
     }
     if (!state.resource_picker.auto_increment_on_place) return;
-    if (state.keysound_catalog.armed_from_sounds_dock) {
-        next_resource_id = next_visible_keysound(state.keysound_catalog.keysound_advance_rows, placed_resource_id);
+    if (state.sounds.catalog.armed_from_sounds_dock) {
+        next_resource_id = next_visible_keysound(state.sounds.catalog.keysound_advance_rows, placed_resource_id);
         if (next_resource_id) {
             const std::array next{next_resource_id};
-            worm_ui_keysound_clear(state.keysound_catalog.keysound_selection);
-            worm_ui_keysound_select_all(state.keysound_catalog.keysound_selection, next);
-            state.keysound_catalog.keysound_reveal_primary = true;
+            worm_ui_keysound_clear(state.sounds.catalog.keysound_selection);
+            worm_ui_keysound_select_all(state.sounds.catalog.keysound_selection, next);
+            state.sounds.catalog.keysound_reveal_primary = true;
         }
     }
     if (next_resource_id == 0) {
@@ -403,7 +414,7 @@ void worm_ui_nuklear_advance_resource_picker(std::uint64_t placed_resource_id,
 
 auto worm_ui_nuklear_armed_dock_sound(const worm_ui_nuklear_compose_state_t& state,
                                       const wormedit::ui::compose_view_t& view) -> std::uint64_t {
-    if (state.resource_picker.armed_resource_id == 0 || !state.keysound_catalog.armed_from_sounds_dock) return 0;
+    if (state.resource_picker.armed_resource_id == 0 || !state.sounds.catalog.armed_from_sounds_dock) return 0;
     if (view.draw_source.is_sound() && view.draw_source.id.value == state.resource_picker.armed_resource_id)
         return view.draw_source_missing ? 0 : state.resource_picker.armed_resource_id;
     for (std::size_t index = 0; index < view.sounds.keysounds.size(); ++index) {
@@ -423,9 +434,9 @@ void worm_ui_nuklear_tag_last_compose_input_sound(const worm_ui_nuklear_compose_
 
 auto worm_ui_nuklear_sound_list_contains(float x, float y) -> bool {
     const auto& state = worm_ui_nuklear_compose_state();
-    return state.sounds_dock.sound_list_valid && wormedit::ui::is_point_in_rect(
-        {state.sounds_dock.sound_list_x, state.sounds_dock.sound_list_y,
-         state.sounds_dock.sound_list_width, state.sounds_dock.sound_list_height}, x, y);
+    return state.sounds.dock.sound_list_valid && wormedit::ui::is_point_in_rect(
+        {state.sounds.dock.sound_list_x, state.sounds.dock.sound_list_y,
+         state.sounds.dock.sound_list_width, state.sounds.dock.sound_list_height}, x, y);
 }
 
 auto worm_ui_nuklear_stem_lane_width(const worm_ui_nuklear_compose_state_t& state,

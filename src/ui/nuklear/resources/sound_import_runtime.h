@@ -1,12 +1,15 @@
 #pragma once
 
-#include "ui/frontend/compose_request.h"
-#include "ui/frontend/sound_requests.h"
-#include "ui/frontend/workspace.h"
 #include "ui/nuklear/resources/sound_import_state.h"
 
 struct nk_context;
 struct SDL_Window;
+
+namespace wormedit::ui {
+struct compose_request_t;
+struct request_stamp_t;
+struct workspace_view_t;
+}
 
 auto worm_ui_nuklear_pending_sound_import() -> worm_ui_sound_import_state_t&;
 bool worm_ui_nuklear_sound_import_active();

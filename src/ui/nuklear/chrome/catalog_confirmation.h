@@ -1,10 +1,12 @@
 #pragma once
 #include "ui/frontend/request_stamp.h"
-#include "ui/nuklear/compose/compose_state.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/popup_lifecycle.h"
 #include <algorithm>
 #include <optional>
+#include <vector>
+
+struct compose_bga_catalog_state_t;
 namespace wormedit::ui::nuklear {
 struct CatalogConfirmation {
     bool& open;
@@ -15,20 +17,8 @@ struct CatalogConfirmation {
     std::vector<std::uint64_t>& resources;
     bool bga;
 };
-inline auto catalog_confirmation(worm_ui_nuklear_compose_state_t::bga_catalog_t& catalog)
-    -> CatalogConfirmation {
-    return {catalog.bga_renumber_confirmation_open, catalog.bga_renumber_release_pending,
-        catalog.bga_renumber_project, catalog.bga_renumber_chart, catalog.bga_renumber_revision,
-        catalog.bga_renumber_resources, true};
-}
-// Temporary Sounds adapter until its renderer moves to the narrow contract.
-inline auto catalog_confirmation(worm_ui_nuklear_compose_state_t& state, bool bga)
-    -> CatalogConfirmation {
-    if (bga) return catalog_confirmation(state.bga_catalog);
-    return {state.keysound_slots.keysound_renumber_confirmation_open, state.keysound_slots.keysound_renumber_release_pending,
-        state.keysound_slots.keysound_renumber_project, state.keysound_slots.keysound_renumber_chart, state.keysound_slots.keysound_renumber_revision,
-        state.keysound_slots.keysound_renumber_resources, false};
-}
+auto catalog_confirmation(compose_bga_catalog_state_t& catalog) -> CatalogConfirmation;
+
 inline void open_catalog_confirmation(CatalogConfirmation state, request_stamp_t stamp,
                                      const std::vector<std::uint64_t>& resources) {
     state.open = true;
@@ -36,11 +26,6 @@ inline void open_catalog_confirmation(CatalogConfirmation state, request_stamp_t
     state.chart = stamp.chart_id.value;
     state.revision = stamp.document_revision;
     state.resources = resources;
-}
-// Temporary Sounds adapter until its renderer moves to the narrow contract.
-inline void open_catalog_confirmation(CatalogConfirmation state, const compose_view_t& view,
-                                     const std::vector<std::uint64_t>& resources) {
-    open_catalog_confirmation(state, request_stamp_t::of(view), resources);
 }
 inline void close_catalog_confirmation(CatalogConfirmation state) {
     state.open = false;
@@ -54,8 +39,7 @@ inline auto render_catalog_confirmation(nk_context* context, request_stamp_t sta
     const auto bounds = nk_rect(0, 60, std::min(360.0f, nk_window_get_content_region(context).w),
                                 204 + 2 * chrome::menu_padding);
     const auto* title = state.bga ? "Renumber BMP IDs" : "Renumber WAV IDs";
-    const chrome::PopupContextStamp current{.project_id = stamp.project_id.value,
-        .chart_id = stamp.chart_id.value, .revision = stamp.document_revision};
+    const auto current = chrome::PopupContextStamp::from(stamp);
     if (!available || !chrome::popup_context_matches(
             {state.project, state.chart, state.revision}, current)) {
         close_catalog_confirmation(state);
@@ -79,16 +63,5 @@ inline auto render_catalog_confirmation(nk_context* context, request_stamp_t sta
     if (!state.open || choice.has_value()) nk_popup_close(context);
     chrome::surface_popup_end(context, surface);
     return choice;
-}
-// Temporary Sounds adapter until its renderer moves to the narrow contract.
-inline auto render_catalog_confirmation(nk_context* context, const compose_view_t& view,
-                                       CatalogConfirmation state, bool bga) -> std::optional<bool> {
-    const bool available = bga ? view.bga_ids_available : view.sounds.keysound_ids_available;
-    state.bga = bga;
-    return render_catalog_confirmation(context, request_stamp_t::of(view), state, available);
-}
-inline auto slot_review_active(const worm_ui_nuklear_compose_state_t& state) -> bool {
-    return state.keysound_slots.keysound_slot_confirmation_open || state.keysound_slots.keysound_slot_release_pending ||
-           state.keysound_slots.keysound_slot_batch.open || state.keysound_slots.keysound_slot_batch.commit_pending;
 }
 } // namespace wormedit::ui::nuklear

@@ -17,8 +17,8 @@ void activate(const wormedit::ui::compose_view_t& view, wormedit::ui::compose_ui
         action.input.compose_inputs.size() >= wormedit::ui::compose_input_admission_limit) return;
     const auto id = result.rows[index].resource_id.value;
     if (!id) return;
-    compose.keysound_catalog.keysound_selection.selected = {id};
-    compose.keysound_catalog.keysound_selection.primary = compose.keysound_catalog.keysound_selection.anchor = id;
+    compose.sounds.catalog.keysound_selection.selected = {id};
+    compose.sounds.catalog.keysound_selection.primary = compose.sounds.catalog.keysound_selection.anchor = id;
     set_armed_resource(compose, id, compose_resource_origin_t::sounds);
     action.stamp = wormedit::ui::request_stamp_t::of(view);
     worm_ui_nuklear_pick_draw_source(compose, action, {wormedit::ui::draw_source_kind_t::sound, {id}});

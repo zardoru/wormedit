@@ -98,7 +98,7 @@ static bool select_all_in_hovered_dock_list(const SDL_KeyboardEvent& event) {
     const auto x = ui_context()->input.mouse.pos.x;
     const auto y = ui_context()->input.mouse.pos.y;
     if (worm_ui_nuklear_sound_list_contains(x, y)) {
-        worm_ui_keysound_select_all(state.keysound_catalog.keysound_selection, state.keysound_catalog.keysound_shown);
+        worm_ui_keysound_select_all(state.sounds.catalog.keysound_selection, state.sounds.catalog.keysound_shown);
         return true;
     }
     const auto in_bga = state.bga_catalog.bga_list_valid && wormedit::ui::is_point_in_rect({state.bga_catalog.bga_list_x, state.bga_catalog.bga_list_y,

@@ -5,8 +5,13 @@
 #include <string>
 #include <vector>
 
-#include "ui/frontend/compose_request.h"
-#include "ui/frontend/sound_requests.h"
+namespace wormedit::ui {
+struct compose_request_t;
+struct compose_view_t;
+struct request_stamp_t;
+struct sound_import_request_t;
+struct sound_slot_import_item_t;
+}
 
 struct nk_context;
 struct worm_ui_sound_slot_batch_item_t {

@@ -67,12 +67,12 @@ TEST_CASE("Ctrl+A over the Sounds list selects its rows and not chart notes",
     seed_sound_rows(harness.view().compose);
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
-    require_select_all(state.sounds_dock.sound_list_valid);
-    require_select_all(state.keysound_catalog.keysound_shown.size() == 2);
-    hover(harness, state.sounds_dock.sound_list_x + state.sounds_dock.sound_list_width * 0.5f,
-          state.sounds_dock.sound_list_y + state.sounds_dock.sound_list_height * 0.5f);
+    require_select_all(state.sounds.dock.sound_list_valid);
+    require_select_all(state.sounds.catalog.keysound_shown.size() == 2);
+    hover(harness, state.sounds.dock.sound_list_x + state.sounds.dock.sound_list_width * 0.5f,
+          state.sounds.dock.sound_list_y + state.sounds.dock.sound_list_height * 0.5f);
     const auto action = press_ctrl_a(harness).get();
-    check_select_all(state.keysound_catalog.keysound_selection.selected == std::vector<std::uint64_t>{5, 9});
+    check_select_all(state.sounds.catalog.keysound_selection.selected == std::vector<std::uint64_t>{5, 9});
     check_select_all(action.input.shortcuts.events.size() == 0);
 }
 
@@ -114,5 +114,5 @@ TEST_CASE("Ctrl+A over the canvas still reaches the select-all shortcut",
     hover(harness, viewport->x + 20.0f, viewport->y + 20.0f);
     const auto action = press_ctrl_a(harness).get();
     check_select_all(action.input.shortcuts.events.size() == 1);
-    check_select_all(worm_ui_nuklear_compose_state().keysound_catalog.keysound_selection.selected.empty());
+    check_select_all(worm_ui_nuklear_compose_state().sounds.catalog.keysound_selection.selected.empty());
 }

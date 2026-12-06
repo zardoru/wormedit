@@ -110,7 +110,7 @@ TEST_CASE("Closing the command menu preserves the armed sound for the next paint
     auto& state = worm_ui_nuklear_compose_state();
     state.resource_picker.armed_resource_id = 40;
     state.pointer_capture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {40}};
-    state.keysound_catalog.armed_from_sounds_dock = true;
+    state.sounds.catalog.armed_from_sounds_dock = true;
     (void)fixture.harness.frame();
     fixture.open();
     (void)fixture.press(SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);

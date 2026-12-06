@@ -9,13 +9,12 @@
 #include "ui/frontend/targeted_action.h"
 #include "ui/frontend/timing_preview.h"
 #include "ui/nuklear/compose/compose_drag_capture.h"
-#include "ui/nuklear/resources/keysound_list_state.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
 #include "ui/nuklear/compose/compose_bookmark_chooser.h"
 #include "ui/nuklear/compose/compose_sound_picker.h"
 #include "ui/nuklear/compose/compose_bookmark_rename.h"
 #include "ui/nuklear/chrome/context_menu.h"
 #include "ui/nuklear/chrome/chrome.h"
-#include "ui/nuklear/resources/sound_slot_batch.h"
 #include "ui/nuklear/chrome/dialog.h"
 #include "ui/nuklear/audio/preview_audio_dialog.h"
 
@@ -294,6 +293,31 @@ auto compose_note_base_fill(worm_ui_nuklear_compose_color_view_t color_view,
 auto compose_note_base_fill(worm_ui_nuklear_compose_color_view_t color_view,
                             const wormedit::ui::compose_hold_view_t& hold) -> nk_color;
 
+struct compose_bga_catalog_state_t {
+    bool find_uses_open{};
+    worm_ui_keysound_selection_t bga_selection;
+    std::array<char, 64> bga_search{};
+    std::uint8_t bga_use_filter{};
+    std::size_t bga_first_row{}, bga_row_limit{32};
+    bool bga_sort_by_id{};
+    bool bga_renumber_confirmation_open{};
+    bool bga_renumber_release_pending{};
+    std::uint64_t bga_renumber_project{}, bga_renumber_chart{};
+    std::uint64_t bga_renumber_revision{};
+    std::vector<std::uint64_t> bga_renumber_resources;
+    std::uint64_t bga_project_id{}, bga_chart_id{}, bga_revision{};
+    bool bga_auto_increment_on_place{};
+    bool armed_from_bga_dock{};
+    bool bga_reveal_primary{};
+    std::vector<std::uint64_t> bga_advance_ids;
+    bool bga_list_valid{};
+    float bga_list_x{}, bga_list_y{}, bga_list_width{}, bga_list_height{};
+    // The BGA rows shown last frame, kept so Ctrl+A over the list can select them.
+    std::vector<std::uint64_t> bga_shown;
+    // Last slot the "Next free BMP slot" command reported; the next search starts after it.
+    std::size_t free_slot_cursor{};
+};
+
 struct worm_ui_nuklear_compose_state_t {
     wormedit::ui::preview_audio_dialog_t preview_audio;
     wormedit::ui::chart_audio_dialog_t chart_audio;
@@ -383,6 +407,7 @@ struct worm_ui_nuklear_compose_state_t {
     } pointer_capture;
 
     struct bmson_input_t {
+        int audition_index{1};
         std::optional<bmson_point_capture_t> bmson_point_capture;
         bool bmson_razor_pointer_active{};
         double bmson_razor_last_y_pixels{};
@@ -747,13 +772,7 @@ struct worm_ui_nuklear_compose_state_t {
         wormedit::ui_layout_preferences_t layout;
         wormedit::ui::dock_pointer_t pointer;
         bookmark_chooser_state_t markers;
-        // Keysound listbox (compose_sounds_panel.cpp).
         bool compact_dock_layout{};
-        bool sounds_layers_open{};
-        // The Sounds dock's selected tab; non-BMSON charts always show Sounds.
-        bool sounds_dock_bmson_tab{};
-        // Sounds-panel preview-on-click is distinct from editor placement audition.
-        bool sounds_preview_on_click{true};
         // Measures dock: selection by measure ID, the typed meter, and the IDs staged for one
         // action.
         // The BMS branch dock on the left of the field: wanted by the user, and the width it took
@@ -762,79 +781,7 @@ struct worm_ui_nuklear_compose_state_t {
         float branch_dock_width_drawn{};
     } dock_layout;
 
-    struct keysound_filters_t {
-        bool keysound_sort_by_id{};
-        bool keysound_slots_mode{};
-        std::uint64_t keysound_filter_project_id{};
-        std::uint64_t keysound_filter_chart_id{};
-        worm_ui_keysound_filter_state_t keysound_filters;
-        std::unordered_map<std::uint64_t, worm_ui_keysound_filter_state_t>
-            keysound_filter_states_by_project;
-        std::size_t keysound_auto_first_row{};
-        std::size_t keysound_auto_row_limit{64};
-        std::size_t keysound_filter_layer_first{};
-        auto is_popup_open() const -> bool {
-            return keysound_filter_group_popup_open || keysound_layer_filter_popup_open;
-        }
-        bool keysound_filter_group_popup_open{};
-        bool keysound_layer_filter_popup_open{};
-        bool keysound_filter_release_pending{};
-    } keysound_filters;
-
-    struct keysound_slots_t {
-        worm_ui_sound_slot_batch_t keysound_slot_batch;
-        std::string keysound_slot_feedback;
-        bool keysound_slot_confirmation_open{};
-        std::uint64_t keysound_slot_confirmation_project{}, keysound_slot_confirmation_chart{};
-        std::uint64_t keysound_slot_confirmation_revision{};
-        std::uint64_t keysound_slot_confirmation_resource{};
-        std::uint16_t keysound_slot_confirmation_number{};
-        std::string keysound_slot_confirmation_path;
-        bool keysound_slot_release_pending{};
-        bool keysound_pending_file{};
-        std::string keysound_pending_path;
-        std::uint64_t keysound_pending_project{}, keysound_pending_chart{},
-            keysound_pending_revision{};
-        std::uint64_t keysound_pending_occupied_resource{};
-        std::uint16_t keysound_pending_slot{};
-        bool keysound_renumber_confirmation_open{};
-        bool keysound_renumber_release_pending{};
-        std::uint64_t keysound_renumber_project{}, keysound_renumber_chart{};
-        std::uint64_t keysound_renumber_revision{};
-        std::vector<std::uint64_t> keysound_renumber_resources;
-        bool sound_layer_confirmation_open{};
-        std::uint64_t sound_layer_confirmation_project{}, sound_layer_confirmation_chart{};
-        std::uint64_t sound_layer_confirmation_revision{}, sound_layer_confirmation_layer{};
-        std::vector<std::uint64_t> sound_layer_confirmation_resources;
-    } keysound_slots;
-
-    struct keysound_catalog_t {
-        worm_ui_keysound_group_review_t keysound_group_review;
-        // Stamp object id is the right-clicked sound. Group review dialogs also arm its
-        // release latch so their closing gesture stays away from the list.
-        wormedit::ui::chrome::ContextMenu keysound_group_menu{.title = "Sound group actions"};
-        std::array<char, 64> keysound_slots_search{};
-        std::size_t keysound_slots_first_row{};
-        std::size_t keysound_slots_row_limit{64};
-        std::uint16_t keysound_selected_slot{1};
-        bool keysound_selected_slot_explicit{};
-        std::uint64_t keysound_selected_slot_resource{};
-        bool keysound_selected_slot_resource_known{};
-        std::uint64_t keysound_slots_project{}, keysound_slots_chart{}, keysound_slots_revision{};
-        std::uint64_t keysound_project_id{};
-        worm_ui_keysound_selection_t keysound_selection;
-        std::array<char, 64> keysound_search{};
-        std::uint64_t keysound_chart_id{};
-        std::uint64_t keysound_revision{std::numeric_limits<std::uint64_t>::max()};
-        // Scratch reused across frames so a frame with thousands of rows does not allocate.
-        std::vector<std::uint64_t> keysound_shown;
-        std::vector<worm_ui_keysound_advance_row_t> keysound_advance_rows;
-        bool armed_from_sounds_dock{};
-        bool keysound_reveal_primary{};
-        std::vector<std::uint64_t> keysound_all_ids;
-        std::vector<worm_ui_keysound_mask_t> keysound_masks;
-        // Frontend-owned staging that actions point at until their immediate dispatch.
-    } keysound_catalog;
+    compose_sounds_state_t sounds;
 
     struct bga_interaction_t {
         bool bga_event_move_candidate_active{};
@@ -861,40 +808,8 @@ struct worm_ui_nuklear_compose_state_t {
         std::array<char, 32> measures_length_denominator{'1'};
     } measures_dock;
 
-    struct bga_catalog_t {
-        bool find_uses_open{};
-        worm_ui_keysound_selection_t bga_selection;
-        std::array<char, 64> bga_search{};
-        std::uint8_t bga_use_filter{};
-        std::size_t bga_first_row{}, bga_row_limit{32};
-        bool bga_sort_by_id{};
-        bool bga_renumber_confirmation_open{};
-        bool bga_renumber_release_pending{};
-        std::uint64_t bga_renumber_project{}, bga_renumber_chart{};
-        std::uint64_t bga_renumber_revision{};
-        std::vector<std::uint64_t> bga_renumber_resources;
-        std::uint64_t bga_project_id{}, bga_chart_id{}, bga_revision{};
-        bool bga_auto_increment_on_place{};
-        bool armed_from_bga_dock{};
-        bool bga_reveal_primary{};
-        std::vector<std::uint64_t> bga_advance_ids;
-        bool bga_list_valid{};
-        float bga_list_x{}, bga_list_y{}, bga_list_width{}, bga_list_height{};
-        // The BGA rows shown last frame, kept so Ctrl+A over the list can select them.
-        std::vector<std::uint64_t> bga_shown;
-        // Last slot the "Next free BMP slot" command reported; the next search starts after it.
-        std::size_t free_slot_cursor{};
-    } bga_catalog;
-
-    struct sounds_dock_t {
-        // Window rectangle of the list (for dropped files); valid only on frames that draw it.
-        bool sound_list_valid{};
-        float sound_list_x{};
-        float sound_list_y{};
-        float sound_list_width{};
-        float sound_list_height{};
-        int bmson_audition_index{1};
-    } sounds_dock;
+    using bga_catalog_t = compose_bga_catalog_state_t;
+    bga_catalog_t bga_catalog;
 
     struct resource_picker_t {
         worm_ui_nuklear_compose_resource_filter_t resource_filter{

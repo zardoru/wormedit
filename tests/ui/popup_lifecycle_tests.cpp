@@ -1,4 +1,6 @@
 #include "ui/field/rect.h"
+#include "ui/frontend/compose.h"
+#include "ui/frontend/project.h"
 #include <type_traits>
 #include "ui/nuklear/chrome/popup_lifecycle.h"
 

@@ -1,12 +1,15 @@
 #pragma once
 #include <wormedit/core/ui_layout_preferences.h>
 #include "actions.h"
-#include "options_notifications.h"
 #include "targeted_action.h"
 
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace wormedit::ui {
+struct notification_view_t;
+}
 
 namespace wormedit::ui {
 struct testing_drawn_text_view_t {

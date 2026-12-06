@@ -1,6 +1,5 @@
 #pragma once
 
-#include "ui/frontend/project.h"
 #include "ui/frontend/workspace_types.h"
 
 #include <wormedit/core/notifications.h>

@@ -111,7 +111,7 @@ auto storyboard_resource(const song_document_t& document, std::string_view path)
 
 struct player_preview_presenter_t::impl_t {
     keyed_cache_t<player_preview_cache_key_t, std::optional<player_preview_index_t>> index;
-    auto prepare_index(const document_history_t& history, const chart_document_t& chart,
+    auto prepare_index(chart_stamp_t stamp, const chart_document_t& chart,
                        std::uint32_t sample_rate
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
                        , visual::image_job_t& image_job
@@ -148,7 +148,7 @@ struct player_preview_presenter_t::impl_t {
 };
 
 auto player_preview_presenter_t::impl_t::prepare_index(
-    const document_history_t& history, const chart_document_t& chart, std::uint32_t sample_rate
+    chart_stamp_t stamp, const chart_document_t& chart, std::uint32_t sample_rate
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
     , visual::image_job_t& image_job
 #endif
@@ -156,8 +156,7 @@ auto player_preview_presenter_t::impl_t::prepare_index(
     , visual::video_frame_job_t& video_job
 #endif
 ) -> bool {
-    const player_preview_cache_key_t key{
-        .stamp = chart_stamp_t::from(history.document, chart.id), .sample_rate = sample_rate};
+    const player_preview_cache_key_t key{.stamp = stamp, .sample_rate = sample_rate};
     const auto previous_builds = index.build_count();
     (void)index.get_or_build(key, std::bind_front(&impl_t::build_index, this,
         std::cref(chart), std::cref(key)
@@ -445,7 +444,8 @@ template <typename Context>
 auto prepare_player_preview_frame(const Context& context)
     -> std::optional<player_preview_frame_t> {
     auto& state = context.state;
-    if (!state.prepare_index(context.history, context.chart, context.sample_rate
+    const auto stamp = chart_stamp_t::from(context.history.document, context.chart.id);
+    if (!state.prepare_index(stamp, context.chart, context.sample_rate
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
                              , context.image_job
 #endif

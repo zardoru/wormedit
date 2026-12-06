@@ -101,7 +101,7 @@ void render_bmson_razor_mode(const BmsonTab& panel, bool can_move) {
                                     wormedit::ui::theme::UiColor::border), false);
     const auto can_razor = can_move && view.selected_bmson_source_lane_id.value != 0 &&
                            !view.note_paint_mode_active &&
-                           !view.semantic_layer_paint_mode_active &&
+                           !view.semantic_layers.paint_mode_active &&
                            !view.timing_stage_active;
     if (!can_razor) {
         state->bmson_input.bmson_razor_mode = worm_ui_nuklear_bmson_razor_mode_t::off;

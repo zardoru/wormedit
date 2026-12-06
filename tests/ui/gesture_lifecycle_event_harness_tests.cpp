@@ -102,7 +102,7 @@ struct lifecycle_fixture_t {
         if (family == lifecycle_family::semantic || family == lifecycle_family::move) {
             v.note_endpoints = {note};
         }
-        v.semantic_layer_paint_mode_active = family == lifecycle_family::semantic;
+        v.semantic_layers.paint_mode_active = family == lifecycle_family::semantic;
         if (family == lifecycle_family::pointer_hold) modifiers = SDL_KMOD_ALT;
     }
     void configure_timing() {

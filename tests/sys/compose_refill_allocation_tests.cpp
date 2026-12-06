@@ -370,7 +370,7 @@ TEST_CASE("Remaining Compose leaf families refill retained text without warmed a
     expect_compose_test(valid);
     const auto& view = fixture.flattened.view.compose;
     expect_compose_test(view.beat_bookmarks.size() == 2 && view.audio_sections.size() == 2);
-    expect_compose_test(view.semantic_layers.size() == 2 && view.note_menu_layers.size() == 2);
+    expect_compose_test(view.semantic_layers.rows.size() == 2 && view.semantic_layers.note_menu.rows.size() == 2);
     expect_compose_test(view.quantize_presets.size() == 1 && view.recipe_form.visible);
     expect_compose_test(view.measure_rows.front().measure_id == stored.measures.front().id);
 }

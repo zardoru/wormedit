@@ -19,7 +19,7 @@ bool compose_text_owned(const nk_context* context);
 inline auto bmson_razor_eligible(const wormedit::ui::compose_view_t& view) -> bool {
     return view.scene_available && bool(view.selected_bmson_bgm_event_id) &&
            bool(view.selected_bmson_source_lane_id) && !view.note_paint_mode_active &&
-           !view.semantic_layer_paint_mode_active && !view.timing_stage_active;
+           !view.semantic_layers.paint_mode_active && !view.timing_stage_active;
 }
 
 void reset_bmson_marker_move_capture();

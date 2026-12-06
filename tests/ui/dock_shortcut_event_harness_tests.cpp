@@ -156,7 +156,7 @@ TEST_CASE("Creating a layer reveals the appended target beyond the visible layer
     nuklear_event_harness_t harness{1280, 800};
     prepare(harness);
     auto& view = harness.view().compose;
-    view.semantic_layer_total_count = 200;
+    view.semantic_layers.total_count = 200;
     require_dock(worm_ui_frontend_run_targeted_action(worm_ui_targeted_action_t::dock_open_layers, {1, 1, 1}));
     static_cast<void>(harness.frame());
     require_dock(worm_ui_frontend_run_targeted_action(worm_ui_targeted_action_t::dock_create_layer, {1, 1, 1}));
@@ -169,19 +169,19 @@ TEST_CASE("Creating a layer reveals the appended target beyond the visible layer
     enter.key.scancode = SDL_SCANCODE_RETURN;
     require_dock(harness.frame({&enter, 1}).get().compose.kind == WORM_UI_COMPOSE_ACTION_ADD_SEMANTIC_LAYER);
     ++view.document_revision;
-    view.semantic_layer_total_count = 201;
-    view.semantic_layer_target_row = 200;
-    view.semantic_layer_target = {.layer_id = {900}, .name = "Layer"};
+    view.semantic_layers.total_count = 201;
+    view.semantic_layers.target_row = 200;
+    view.semantic_layers.target = {.layer_id = {900}, .name = "Layer"};
     const auto requested = harness.frame();
     check_dock(requested.get().compose.kind == WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_WINDOW);
     check_dock(requested.get().compose.layer.first_row > 180);
     const auto first = requested.get().compose.layer.first_row;
-    view.semantic_layer_first_row = first;
-    view.semantic_layers.resize(201 - first);
-    std::vector<wormedit::ui::compose_semantic_layer_view_t> layers(view.semantic_layers.size());
+    view.semantic_layers.first_row = first;
+    view.semantic_layers.rows.resize(201 - first);
+    std::vector<wormedit::ui::compose_semantic_layer_view_t> layers(view.semantic_layers.rows.size());
     for (std::size_t index = 0; index < layers.size(); ++index)
         layers[index] = {.layer_id = {900 - index}, .name = "Layer"};
-    view.semantic_layers.assign(layers.begin(), layers.end());
+    view.semantic_layers.rows.assign(layers.begin(), layers.end());
     static_cast<void>(harness.frame());
     check_dock(harness.drawn_text().find("Layer") != std::string::npos);
 }
@@ -190,7 +190,7 @@ TEST_CASE("Create layer from a closed populated dock takes priority over list pr
           "[frontend-state][event-harness][dock-shortcuts]") {
     nuklear_event_harness_t harness{1280, 800};
     prepare(harness);
-    harness.view().compose.semantic_layer_total_count = 200;
+    harness.view().compose.semantic_layers.total_count = 200;
     require_dock(!worm_ui_nuklear_compose_state().dock_layout.layout.is_visible(wormedit::dock_panel_t::layers));
     require_dock(worm_ui_frontend_run_targeted_action(worm_ui_targeted_action_t::dock_create_layer, {1, 1, 1}));
     static_cast<void>(harness.frame());

@@ -244,7 +244,7 @@ static auto resource_pointer_can_start(const ComposePointerEventContext& input,
            (input.pointer_modifiers & input.any_pointer_modifier) == 0 &&
            !input.compose_note_double_click_in_view && !input.compose_pointer_captured &&
            !state.note_move.note_move_candidate_active && !state.area_selection.area_selection_candidate_active &&
-           !view.note_paint_mode_active && !view.semantic_layer_paint_mode_active && !view.resource_paint_mode_active;
+           !view.note_paint_mode_active && !view.semantic_layers.paint_mode_active && !view.resource_paint_mode_active;
 }
 
 static bool open_bga_stack_for_event(const wormedit::ui::compose_view_t& view, std::uint64_t event_id) {
@@ -557,7 +557,7 @@ static auto bmson_marker_move_can_start(const ComposePointerEventContext& input,
            (input.pointer_modifiers & input.any_pointer_modifier) == 0 &&
            state.bmson_input.bmson_razor_mode == worm_ui_nuklear_bmson_razor_mode_t::off &&
            state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off &&
-           !view.note_paint_mode_active && !view.semantic_layer_paint_mode_active && !view.resource_paint_mode_active &&
+           !view.note_paint_mode_active && !view.semantic_layers.paint_mode_active && !view.resource_paint_mode_active &&
            bgm_drag_reference(input) != 0;
 }
 
@@ -689,7 +689,7 @@ auto process_resource_paint_pointer(const ComposePointerEventContext& input, boo
 
 auto process_semantic_layer_paint_pointer(const ComposePointerEventContext& input, bool& consumed) -> bool {
     return object_paint_pointer_t{.active = state.pointer_capture.semantic_layer_paint_pointer_active,
-        .enabled = input.view->semantic_layer_paint_mode_active, .accepts_bgm = true,
+        .enabled = input.view->semantic_layers.paint_mode_active, .accepts_bgm = true,
         .allowed_modifiers = SDL_KMOD_ALT,
         .kinds = {WORM_UI_COMPOSE_INPUT_SEMANTIC_LAYER_PAINT_BEGIN, WORM_UI_COMPOSE_INPUT_SEMANTIC_LAYER_PAINT_UPDATE,
                   WORM_UI_COMPOSE_INPUT_SEMANTIC_LAYER_PAINT_RELEASE}}.process(input, consumed);

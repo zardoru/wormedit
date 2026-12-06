@@ -4,6 +4,7 @@
 #include "compose_rect.h"
 #include "bms_program.h"
 #include "compose_measure_lane.h"
+#include "compose_semantic_layers_view.h"
 #include "compose_sounds_view.h"
 #include <wormedit/core/shortcut_vocabulary.h>
 #include <wormedit/core/resource_vocabulary.h>
@@ -516,30 +517,6 @@ struct compose_bgm_move_preview_view_t {
     wormedit::ui::compose_rect_t bounds;
     bool valid{};
     auto operator==(const compose_bgm_move_preview_view_t&) const -> bool = default;
-};
-} // namespace wormedit::ui
-
-// A visible palette slot. The application retains stable IDs, names, and
-// colors; the frontend must return the ID rather than a transient index.
-namespace wormedit::ui {
-struct compose_semantic_layer_view_t {
-    wormedit::layer_id_t layer_id{};
-    std::string name;
-    uint8_t red{};
-    uint8_t green{};
-    uint8_t blue{};
-    uint8_t alpha{};
-    size_t assigned_note_count{};
-    bool visible{};
-    bool locked{};
-    bool selected{};
-    size_t assigned_bgm_count{};
-    bool assist_tick_enabled{};
-    // BGM events of the layer with a sound; "Delete notes in layer" keeps those.
-    size_t assigned_bgm_with_sound_count{};
-    // Position in the whole catalog (chart order), whatever the name filter shows.
-    size_t catalog_index{};
-    auto operator==(const compose_semantic_layer_view_t&) const -> bool = default;
 };
 } // namespace wormedit::ui
 
@@ -1092,13 +1069,10 @@ struct compose_view_t {
     bool draw_source_is_stem{};
     wormedit::object_id_t draw_source_stem_lane_id{};
     std::string draw_source_stem_lane_name;
-    size_t semantic_layer_target_row{};
     bool note_paint_mode_active{};
-    bool semantic_layer_paint_mode_active{};
     bool resource_paint_mode_active{};
     bool resource_paint_available{};
     bool resource_paint_has_sample{};
-    bool semantic_layer_gesture_active{};
     size_t selected_note_count{};
     wormedit::object_id_t keyboard_context_note_id; // First selected note, including offscreen multi-selection.
     bool same_sound_selection_available{};
@@ -1183,40 +1157,8 @@ struct compose_view_t {
     bool export_cut_overlay_truncated{};
     std::shared_ptr<const wormedit::export_cut_axis_t> cut_axis;
     std::shared_ptr<const wormedit::export_cut_frame_timeline_t> waveform_cut_frames;
-    bool semantic_layer_assist_available{};
-    std::vector<wormedit::ui::compose_semantic_layer_view_t> semantic_layers;
-    size_t semantic_layer_total_count{};
-    size_t semantic_layer_first_row{};
-    // Whole catalog size and the active name filter; the total above counts matches only.
-    size_t semantic_layer_catalog_count{};
-    std::string semantic_layer_filter;
-    // "Unlink small layers" preview for the threshold being edited (zero = no dialog).
-    size_t semantic_layer_unlink_threshold{};
-    size_t semantic_layer_unlink_layer_count{};
-    size_t semantic_layer_unlink_element_count{};
-    size_t semantic_layer_unlink_locked_skipped{};
-    // Largest threshold the edit accepts; the preview is empty beyond it.
-    size_t semantic_layer_unlink_threshold_limit{};
-    // Answer to the last SELECT_SEMANTIC_LAYER_RANGE: the layers between the two ends within the
-    // filtered list (empty when an end is missing or filtered out).
-    wormedit::layer_id_t semantic_layer_range_anchor;
-    wormedit::layer_id_t semantic_layer_range_target;
-    // Document revision the answer was computed at; an older answer is stale after any edit.
-    uint64_t semantic_layer_range_revision{};
-    std::vector<wormedit::layer_id_t> semantic_layer_range_ids;
-    std::vector<wormedit::ui::compose_semantic_layer_view_t> note_menu_layers;
-    size_t note_menu_layer_first_row{};
-    size_t note_menu_layer_total_count{};
-    wormedit::ui::compose_semantic_layer_view_t semantic_layer_target{};
-    bool semantic_layer_target_none{};
-    size_t semantic_layer_unassigned_note_count{};
-    size_t semantic_layer_page{};
-    size_t semantic_layer_page_count{};
-    bool semantic_layer_target_locked{};
-    bool semantic_layer_target_visible{};
-    bool semantic_layer_target_required_filter{};
-    bool semantic_layer_target_excluded_filter{};
-    bool semantic_layer_solo_active{};
+    // The Layers dock, the paint target and the note menu's layer choices.
+    wormedit::ui::compose_semantic_layers_view_t semantic_layers;
     wormedit::song_id_t project_id{};
     wormedit::chart_id_t chart_id{};
     uint64_t document_revision{};
@@ -1451,7 +1393,6 @@ struct compose_view_t {
                                                 : std::string_view{branch_statement_feedback};
     }
     size_t selected_bgm_event_count{};
-    size_t semantic_layer_unassigned_bgm_count{};
     wormedit::ui::bookmark_chooser_view_t bookmark_chooser{};
     wormedit::ui::sound_picker_view_t sound_picker{};
     size_t move_conflict_count{};

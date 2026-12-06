@@ -309,7 +309,7 @@ static auto compose_pointer_paint_mode_active(const wormedit::ui::compose_view_t
                                               const wormedit::ui::compose_ui_window_t* action) -> bool {
     return view->note_paint_mode_active ||
            action->compose.kind == WORM_UI_COMPOSE_ACTION_TOGGLE_NOTE_PAINT_MODE ||
-           view->semantic_layer_paint_mode_active ||
+           view->semantic_layers.paint_mode_active ||
            action->compose.kind == WORM_UI_COMPOSE_ACTION_TOGGLE_SEMANTIC_LAYER_PAINT_MODE;
 }
 
@@ -373,7 +373,7 @@ static void process_compose_key_event(const auto& key_event, const wormedit::ui:
     if (process_compose_tab_key(key_event, *view, action, pointer_paint_mode_active)) return;
     if (process_compose_horizontal_tab_key(key_event, *view, action, pointer_paint_mode_active)) return;
     if (process_compose_navigation_key(key_event, view, action, pointer_paint_mode_active)) return;
-    if (view->paste_active || view->semantic_layer_paint_mode_active ||
+    if (view->paste_active || view->semantic_layers.paint_mode_active ||
         state.pointer_capture.note_paint_pointer_active || state.pointer_capture.semantic_layer_paint_pointer_active ||
         state.pointer_capture.resource_paint_pointer_active) return;
     if ((key_event.modifiers & (SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_MODE |

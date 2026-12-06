@@ -114,8 +114,8 @@ TEST_CASE("Compose BGM primitive budget rejects oversized source projection",
 
 namespace {
 void check_semantic_first(const wormedit::ui::compose_view_t& view) {
-    expect_compose_test(view.semantic_layers.size()>0);
-    const auto& row=view.semantic_layers[0];
+    expect_compose_test(view.semantic_layers.rows.size()>0);
+    const auto& row=view.semantic_layers.rows[0];
     expect_compose_test(row.layer_id.value==101 && row.name.size()==81);
     expect_compose_test(row.red==99 && row.green==120 && row.blue==140 && row.alpha==255);
     expect_compose_test(row.assigned_note_count==1 && row.visible && row.locked);
@@ -135,18 +135,18 @@ TEST_CASE("Compose semantic arena preserves palette flags and independent text l
     const auto& view=fixture.flattened.view.compose;
     REQUIRE(view.scene_available);
     check_semantic_first(view);
-    expect_compose_test(view.semantic_layers.size() == 2 && view.semantic_layer_total_count==2);
-    expect_compose_test(view.semantic_layers[0].selected && !view.semantic_layers[1].selected);
-    expect_compose_test(view.semantic_layer_target_locked && view.semantic_layer_target_visible);
-    expect_compose_test(view.semantic_layer_target_required_filter && !view.semantic_layer_target_excluded_filter);
-    expect_compose_test(view.semantic_layer_solo_active);
+    expect_compose_test(view.semantic_layers.rows.size() == 2 && view.semantic_layers.total_count==2);
+    expect_compose_test(view.semantic_layers.rows[0].selected && !view.semantic_layers.rows[1].selected);
+    expect_compose_test(view.semantic_layers.target_locked && view.semantic_layers.target_visible);
+    expect_compose_test(view.semantic_layers.target_required_filter && !view.semantic_layers.target_excluded_filter);
+    expect_compose_test(view.semantic_layers.solo_active);
     arena.reset();
     fixture.application.project.semantic_layer.semantic_layer_target=layer_id_t{102};
     fixture.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::semantic_layer);
     project_geometry_arena(fixture);
-    expect_compose_test(fixture.flattened.view.compose.semantic_layer_target_excluded_filter);
-    expect_compose_test(!fixture.flattened.view.compose.semantic_layer_target_locked);
-    expect_compose_test(fixture.flattened.view.compose.semantic_layer_paint_mode_active);
+    expect_compose_test(fixture.flattened.view.compose.semantic_layers.target_excluded_filter);
+    expect_compose_test(!fixture.flattened.view.compose.semantic_layers.target_locked);
+    expect_compose_test(fixture.flattened.view.compose.semantic_layers.paint_mode_active);
     fixture.application.project.semantic_layer.semantic_layer_target=layer_id_t{101};
     arena.reset();
     project_geometry_arena(fixture);
@@ -156,31 +156,31 @@ TEST_CASE("Compose semantic arena preserves palette flags and independent text l
     check_semantic_first(moved.view.compose);
     arena.reset();
     project_geometry_arena(fixture);
-    expect_compose_test(std::strcmp(fixture.flattened.view.compose.semantic_layers[0].name.c_str(),"changed source")==0);
+    expect_compose_test(std::strcmp(fixture.flattened.view.compose.semantic_layers.rows[0].name.c_str(),"changed source")==0);
 }
 
 TEST_CASE("Compose semantic arena preserves bounded scrolling and empty state",
           "[sys][compose-semantic-arena]") {
     compose_test_fixture_t empty(semantic_arena_song(0)); empty.project();
-    expect_compose_test(empty.flattened.view.compose.semantic_layers.size() == 0);
-    expect_compose_test(empty.flattened.view.compose.semantic_layer_total_count==0);
+    expect_compose_test(empty.flattened.view.compose.semantic_layers.rows.size() == 0);
+    expect_compose_test(empty.flattened.view.compose.semantic_layers.total_count==0);
 
     compose_test_fixture_t dense(semantic_arena_song(300));
     dense.application.project.semantic_layer.semantic_layer_row_count=1000;
     dense.application.project.semantic_layer.semantic_layer_target=layer_id_t{101};
     dense.project();
     const auto& view=dense.flattened.view.compose;
-    expect_compose_test(view.semantic_layers.size() == wormedit::ui::semantic_layer_window_limit);
-    expect_compose_test(view.semantic_layer_total_count==300 && view.semantic_layer_first_row==0);
+    expect_compose_test(view.semantic_layers.rows.size() == wormedit::ui::semantic_layer_window_limit);
+    expect_compose_test(view.semantic_layers.total_count==300 && view.semantic_layers.first_row==0);
 
     dense.application.project.semantic_layer.semantic_layer_first_row=280;
     dense.application.project.semantic_layer.semantic_layer_row_count=18;
     dense.history.document.charts.front().semantic_layers[285].visible=false;
     dense.project();
-    expect_compose_test(view.semantic_layer_first_row==280 && view.semantic_layers.size() == 18);
-    expect_compose_test(view.semantic_layers[0].layer_id.value==381 && view.semantic_layers[5].layer_id.value==386);
-    expect_compose_test(!view.semantic_layers[5].visible);
-    expect_compose_test(view.semantic_layer_target.layer_id.value==101 && view.semantic_layer_target.locked);
+    expect_compose_test(view.semantic_layers.first_row==280 && view.semantic_layers.rows.size() == 18);
+    expect_compose_test(view.semantic_layers.rows[0].layer_id.value==381 && view.semantic_layers.rows[5].layer_id.value==386);
+    expect_compose_test(!view.semantic_layers.rows[5].visible);
+    expect_compose_test(view.semantic_layers.target.layer_id.value==101 && view.semantic_layers.target.locked);
 }
 
 TEST_CASE("Compose note menu projects a bounded independent catalog and retires its capture",
@@ -188,33 +188,33 @@ TEST_CASE("Compose note menu projects a bounded independent catalog and retires 
     compose_test_fixture_t fixture(semantic_arena_song(30)); fixture.project();
     auto& app=fixture.application;
     const auto& view=fixture.flattened.view.compose;
-    expect_compose_test(view.note_menu_layers.size() == 0 && view.note_menu_layers.empty());
+    expect_compose_test(view.semantic_layers.note_menu.rows.size() == 0 && view.semantic_layers.note_menu.rows.empty());
     app.project.semantic_layer.semantic_layer_first_row=20;
     app.project.semantic_layer.note_layer_menu_chart=chart_id_t{1};
     app.project.semantic_layer.note_layer_menu_revision=fixture.history.document.revision;
     app.project.semantic_layer.note_layer_menu_row_count=1000;
     fixture.project();
-    expect_compose_test(view.note_menu_layers.size() == wormedit::ui::note_layer_window_limit);
-    expect_compose_test(view.note_menu_layer_total_count==30 && view.note_menu_layer_first_row==0);
-    expect_compose_test(view.note_menu_layers[0].layer_id.value==101 && view.note_menu_layers[0].locked);
-    expect_compose_test(view.semantic_layer_first_row==20 && view.semantic_layers[0].layer_id.value==121);
+    expect_compose_test(view.semantic_layers.note_menu.rows.size() == wormedit::ui::note_layer_window_limit);
+    expect_compose_test(view.semantic_layers.note_menu.total_count==30 && view.semantic_layers.note_menu.first_row==0);
+    expect_compose_test(view.semantic_layers.note_menu.rows[0].layer_id.value==101 && view.semantic_layers.note_menu.rows[0].locked);
+    expect_compose_test(view.semantic_layers.first_row==20 && view.semantic_layers.rows[0].layer_id.value==121);
     app.project.semantic_layer.note_layer_menu_first_row=16;
     fixture.project();
-    expect_compose_test(view.note_menu_layer_first_row==16 && view.note_menu_layers.size() == 14);
-    expect_compose_test(view.note_menu_layers[13].layer_id.value==130);
-    expect_compose_test(view.semantic_layer_first_row==20 && view.semantic_layers[0].layer_id.value==121);
+    expect_compose_test(view.semantic_layers.note_menu.first_row==16 && view.semantic_layers.note_menu.rows.size() == 14);
+    expect_compose_test(view.semantic_layers.note_menu.rows[13].layer_id.value==130);
+    expect_compose_test(view.semantic_layers.first_row==20 && view.semantic_layers.rows[0].layer_id.value==121);
     app.project.semantic_layer.note_layer_menu_row_count=0;
     fixture.project();
-    expect_compose_test(view.note_menu_layers.size() == 0 && view.note_menu_layers.empty());
+    expect_compose_test(view.semantic_layers.note_menu.rows.size() == 0 && view.semantic_layers.note_menu.rows.empty());
     app.project.semantic_layer.note_layer_menu_row_count=18;
     ++fixture.history.document.revision;
     fixture.project();
-    expect_compose_test(view.note_menu_layers.size() == 0 && app.project.semantic_layer.note_layer_menu_row_count==0);
+    expect_compose_test(view.semantic_layers.note_menu.rows.size() == 0 && app.project.semantic_layer.note_layer_menu_row_count==0);
     app.project.semantic_layer.note_layer_menu_revision=fixture.history.document.revision;
     app.project.semantic_layer.note_layer_menu_chart=chart_id_t{2};
     app.project.semantic_layer.note_layer_menu_row_count=18;
     fixture.project();
-    expect_compose_test(view.note_menu_layers.size() == 0 && app.project.semantic_layer.note_layer_menu_row_count==0);
+    expect_compose_test(view.semantic_layers.note_menu.rows.size() == 0 && app.project.semantic_layer.note_layer_menu_row_count==0);
 }
 
 TEST_CASE("Compose semantic views survive exhausted unrelated frame storage",
@@ -222,7 +222,7 @@ TEST_CASE("Compose semantic views survive exhausted unrelated frame storage",
     compose_test_fixture_t fixture(semantic_arena_song());
     wormedit::frame_arena_t arena({.chunk_bytes = 64, .maximum_bytes = 64});
     project_geometry_arena(fixture);
-    expect_compose_test(fixture.flattened.view.compose.semantic_layers.size() == 2);
+    expect_compose_test(fixture.flattened.view.compose.semantic_layers.rows.size() == 2);
     check_semantic_first(fixture.flattened.view.compose);
 }
 
@@ -239,7 +239,7 @@ TEST_CASE("Compose semantic arena text remains stable across 1000 warmed frames"
         project_geometry_arena(fixture);
         allocations=frame_heap_allocation_snapshot().count-before.count;
         stable=stable && arena.used_bytes()==used && arena.committed_bytes()==committed &&
-            fixture.flattened.view.compose.semantic_layers.size() == 2;
+            fixture.flattened.view.compose.semantic_layers.rows.size() == 2;
     }
     INFO("Semantic narrow fixture remaining projection allocations: " << allocations);
     expect_compose_test(stable);

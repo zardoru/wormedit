@@ -226,9 +226,9 @@ TEST_CASE("Layers assist icon is independent of lock and sends one stamped sessi
     wormedit::ui::compose_semantic_layer_view_t layer{.layer_id={7},.name="Lead",.red=255,
         .assigned_note_count=3,.visible=true,.locked=true};
     auto& view=harness.view().compose;
-    view.semantic_layers={layer};
-    view.semantic_layers.resize(view.semantic_layer_total_count=1);
-    view.semantic_layer_assist_available=true;
+    view.semantic_layers.rows={layer};
+    view.semantic_layers.rows.resize(view.semantic_layers.total_count=1);
+    view.semantic_layers.assist_available=true;
     (void)harness.frame();
     const auto row=harness.drawn_text_center("Lead");
     REQUIRE(row);
@@ -241,13 +241,13 @@ TEST_CASE("Layers assist icon is independent of lock and sends one stamped sessi
     check_bga(toggled.front().get().stamp.document_revision==1);
     check_bga(toggled.front().get().input.compose_inputs.size()==0);
     check_bga(toggled.back().get().compose.kind==WORM_UI_COMPOSE_ACTION_NONE);
-    view.semantic_layers[0].assist_tick_enabled=true;
+    view.semantic_layers.rows[0].assist_tick_enabled=true;
     (void)harness.frame(std::array{mouse_motion(assist.first,assist.second)});
     check_bga(harness.drawn_text().find("Disable layer assist ticks")!=std::string::npos);
-    view.semantic_layer_assist_available=false;
+    view.semantic_layers.assist_available=false;
     (void)harness.frame();
     check_bga(click(harness,assist.first,assist.second).front().get().compose.kind==WORM_UI_COMPOSE_ACTION_NONE);
-    view.semantic_layer_assist_available=true;
+    view.semantic_layers.assist_available=true;
     harness.view().close_confirmation.visible=true;
     (void)harness.frame();
     check_bga(click(harness,assist.first,assist.second).front().get().compose.kind==WORM_UI_COMPOSE_ACTION_NONE);

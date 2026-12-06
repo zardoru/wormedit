@@ -1264,13 +1264,13 @@ TEST_CASE("Note layer submenu rejects malformed rows and oversized projections",
           "[unit][frontend-state][compose][note-menu]") {
     wormedit::ui::compose_semantic_layer_view_t layer{.layer_id = {7}, .name = "Lead"};
     wormedit::ui::compose_view_t view{};
-    view.note_menu_layers = {layer};
-    view.note_menu_layers.resize(view.note_menu_layer_total_count = 1);
+    view.semantic_layers.note_menu.rows = {layer};
+    view.semantic_layers.note_menu.rows.resize(view.semantic_layers.note_menu.total_count = 1);
     expect_inline(worm_ui_nuklear_note_layer_window_valid(&view));
-    view.note_menu_layers[0].layer_id.value = 0;
+    view.semantic_layers.note_menu.rows[0].layer_id.value = 0;
     expect_inline(!worm_ui_nuklear_note_layer_window_valid(&view));
-    view.note_menu_layers[0].layer_id.value = 7;
-    view.note_menu_layers.resize(wormedit::ui::note_layer_window_limit + 1);
+    view.semantic_layers.note_menu.rows[0].layer_id.value = 7;
+    view.semantic_layers.note_menu.rows.resize(wormedit::ui::note_layer_window_limit + 1);
     expect_inline(!worm_ui_nuklear_note_layer_window_valid(&view));
 }
 

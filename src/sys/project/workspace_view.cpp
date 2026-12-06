@@ -1272,8 +1272,8 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
         view.compose.cut_axis.reset();
         view.compose.waveform_cut_frames.reset();
         view.compose.preview_span = {};
-        view.compose.semantic_layers.clear();
-        view.compose.note_menu_layers.clear();
+        view.compose.semantic_layers.rows.clear();
+        view.compose.semantic_layers.note_menu.rows.clear();
         view.compose.branch_rows.clear();
         view.compose.branch_choices.clear();
         view.compose.branch_diagnostics.clear();
@@ -1444,8 +1444,8 @@ void wormedit::ui::compose_view_t::reset() {
         beat_sections,
         audio_bookmarks,
         audio_sections,
-        semantic_layers,
-        note_menu_layers,
+        semantic_layers.rows,
+        semantic_layers.note_menu.rows,
         output_groups,
         lane_key_bindings,
         bms_program.rows,
@@ -1467,7 +1467,7 @@ void wormedit::ui::compose_view_t::reset() {
         lane_layout_profile_ids,
         bookmark_chooser.rows,
         bookmark_chooser.query,
-        semantic_layer_target.name,
+        semantic_layers.target.name,
         draw_source_label,
         draw_source_stem_lane_name,
         selected_note_label,

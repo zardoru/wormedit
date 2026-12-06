@@ -594,7 +594,7 @@ static void cancel_disabled_compose_paint_modes(const wormedit::ui::compose_view
         state.pointer_capture.resource_paint_pointer_active = false;
     }
     if (state.pointer_capture.semantic_layer_paint_pointer_active &&
-        (!window_focused || !view->scene_available || !view->semantic_layer_paint_mode_active)) {
+        (!window_focused || !view->scene_available || !view->semantic_layers.paint_mode_active)) {
         append_compose_cancel_once(action);
         state.pointer_capture.semantic_layer_paint_pointer_active = false;
     }

@@ -260,7 +260,7 @@ void worm_ui_nuklear_open_layer_creation(const wormedit::ui::compose_view_t& vie
     state.layer_editor.layer_creation_focus_pending = true;
     std::string name = "Layer";
     for (std::size_t suffix = 2; std::ranges::any_of(
-            std::span{view.semantic_layers},
+            std::span{view.semantic_layers.rows},
             [&](const auto& layer) { return name == layer.name; }); ++suffix)
         name = "Layer " + std::to_string(suffix);
     std::snprintf(state.layer_editor.layer_creation_name.data(), state.layer_editor.layer_creation_name.size(), "%s", name.c_str());
@@ -274,7 +274,10 @@ void worm_ui_nuklear_render_compose_dialogs(nk_context* context, const wormedit:
     render_export_dialog(panel);
     render_export_confirmation(panel);
     render_layer_creation(panel);
-    worm_ui_nuklear_render_compose_layer_dialogs(context, &view, &action, &state);
+    const auto frame = wormedit::ui::nuklear::compose_layers_frame_t::from(view);
+    wormedit::ui::nuklear::compose_layers_actions_t actions{action.compose, action.stamp, frame.stamp,
+                                                            state.input_queue.keyboard_focus};
+    worm_ui_nuklear_render_compose_layer_dialogs(context, view.semantic_layers, frame, state.layer_editor, actions);
 }
 
 void worm_ui_nuklear_render_compose_resources(nk_context* context, const wormedit::ui::compose_view_t* view,

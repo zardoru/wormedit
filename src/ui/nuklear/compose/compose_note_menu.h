@@ -19,13 +19,13 @@ void process_compose_note_menu(nk_context*, const wormedit::ui::compose_view_t&,
 
 // The submenu contract is independently bounded and safe for frontend-only callers.
 inline bool worm_ui_nuklear_note_layer_window_valid(const wormedit::ui::compose_view_t* view) {
-    if (!view || view->note_menu_layers.size() > wormedit::ui::note_layer_window_limit ||
-        (view->note_menu_layers.size() && view->note_menu_layers.empty()) ||
-        view->note_menu_layer_total_count > 100'000 ||
-        view->note_menu_layer_first_row > view->note_menu_layer_total_count) return false;
-    if (view->note_menu_layers.size() > view->note_menu_layer_total_count - view->note_menu_layer_first_row)
+    if (!view || view->semantic_layers.note_menu.rows.size() > wormedit::ui::note_layer_window_limit ||
+        (view->semantic_layers.note_menu.rows.size() && view->semantic_layers.note_menu.rows.empty()) ||
+        view->semantic_layers.note_menu.total_count > 100'000 ||
+        view->semantic_layers.note_menu.first_row > view->semantic_layers.note_menu.total_count) return false;
+    if (view->semantic_layers.note_menu.rows.size() > view->semantic_layers.note_menu.total_count - view->semantic_layers.note_menu.first_row)
         return false;
-    for (size_t index = 0; index < view->note_menu_layers.size(); ++index)
-        if (!view->note_menu_layers[index].layer_id) return false;
+    for (size_t index = 0; index < view->semantic_layers.note_menu.rows.size(); ++index)
+        if (!view->semantic_layers.note_menu.rows[index].layer_id) return false;
     return true;
 }

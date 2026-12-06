@@ -285,17 +285,17 @@ bool initialize_compose_view_state(
 void populate_semantic_layer_target_state(wormedit::ui::compose_view_t& view,
                                           const application_command_state_t& application_state,
                                           const auto& layer, bool selected) {
-    view.semantic_layer_target_locked =
-        view.semantic_layer_target_locked || (selected && layer.locked);
-    view.semantic_layer_target_visible =
-        view.semantic_layer_target_visible || (selected && layer.visible);
-    view.semantic_layer_target_required_filter =
-        view.semantic_layer_target_required_filter ||
+    view.semantic_layers.target_locked =
+        view.semantic_layers.target_locked || (selected && layer.locked);
+    view.semantic_layers.target_visible =
+        view.semantic_layers.target_visible || (selected && layer.visible);
+    view.semantic_layers.target_required_filter =
+        view.semantic_layers.target_required_filter ||
         (selected &&
          std::ranges::find(application_state.project.semantic_layer.required_semantic_layer_filters, layer.id) !=
              application_state.project.semantic_layer.required_semantic_layer_filters.end());
-    view.semantic_layer_target_excluded_filter =
-        view.semantic_layer_target_excluded_filter ||
+    view.semantic_layers.target_excluded_filter =
+        view.semantic_layers.target_excluded_filter ||
         (selected &&
          std::ranges::find(application_state.project.semantic_layer.excluded_semantic_layer_filters, layer.id) !=
              application_state.project.semantic_layer.excluded_semantic_layer_filters.end());

@@ -65,8 +65,8 @@ void render_sound_layer_entry(nk_context* context, const wormedit::ui::compose_v
                               wormedit::ui::compose_ui_window_t& action) {
     nk_layout_row_dynamic(context, chrome::context_menu_row_height, 1);
     const auto reason = view.selected_note_count + view.selected_bgm_event_count == 0
-        ? "Select notes or BGM first" : view.semantic_layer_gesture_active || view.timing_focus
-        ? "Finish editing before assigning sound layers" : view.note_menu_layer_total_count == 0
+        ? "Select notes or BGM first" : view.semantic_layers.gesture_active || view.timing_focus
+        ? "Finish editing before assigning sound layers" : view.semantic_layers.note_menu.total_count == 0
         ? "Create a semantic layer first" : nullptr;
     if (!chrome::context_menu_button(context, "Add selected sounds to layer…", reason, true)) return;
     sound_layers = true;
@@ -76,14 +76,14 @@ void render_sound_layer_entry(nk_context* context, const wormedit::ui::compose_v
 
 void render_sound_layer_row(nk_context* context, const wormedit::ui::compose_view_t& view,
     wormedit::ui::compose_ui_window_t& action, std::size_t index) {
-    if (index < view.note_menu_layer_first_row ||
-        index - view.note_menu_layer_first_row >= view.note_menu_layers.size() || view.note_menu_layers.empty()) {
+    if (index < view.semantic_layers.note_menu.first_row ||
+        index - view.semantic_layers.note_menu.first_row >= view.semantic_layers.note_menu.rows.size() || view.semantic_layers.note_menu.rows.empty()) {
         nk_layout_row_dynamic(context, chrome::context_menu_row_height, 1);
         nk_label(context, "Loading layers…", NK_TEXT_LEFT);
         chrome::context_menu_placeholder(menu);
         return;
     }
-    const auto& layer = view.note_menu_layers[index - view.note_menu_layer_first_row];
+    const auto& layer = view.semantic_layers.note_menu.rows[index - view.semantic_layers.note_menu.first_row];
     if (!chrome::context_menu_item(menu, context, layer.name.data(),
                                    layer.locked ? "Layer is locked" : nullptr)) return;
     raise_sound_layer_action(view, action, WORM_UI_COMPOSE_ACTION_ADD_SELECTED_SOUNDS_TO_LAYER);
@@ -109,11 +109,11 @@ void render_sound_layers(nk_context* context, const wormedit::ui::compose_view_t
                            2 * (chrome::context_menu_row_height + context->style.window.spacing.y);
     nk_layout_row_dynamic(context, std::max(chrome::context_menu_row_height, available), 1);
     nk_list_view list{};
-    const auto total = std::min<std::size_t>(view.note_menu_layer_total_count, 100'000);
+    const auto total = std::min<std::size_t>(view.semantic_layers.note_menu.total_count, 100'000);
     chrome::context_menu_set_row_count(menu, total);
-    for (std::size_t offset = 0; offset < view.note_menu_layers.size(); ++offset)
-        chrome::context_menu_set_row_enabled(menu, view.note_menu_layer_first_row + offset,
-                                             !view.note_menu_layers[offset].locked);
+    for (std::size_t offset = 0; offset < view.semantic_layers.note_menu.rows.size(); ++offset)
+        chrome::context_menu_set_row_enabled(menu, view.semantic_layers.note_menu.first_row + offset,
+                                             !view.semantic_layers.note_menu.rows[offset].locked);
     chrome::context_menu_scroll_to_selected(menu, context, "Selected sound layers",
                                             chrome::context_menu_row_height, available);
     if (!wormedit::ui::chrome::scroll_list_view_begin(context, &list, "Selected sound layers", NK_WINDOW_BORDER,
@@ -126,7 +126,7 @@ void render_sound_layers(nk_context* context, const wormedit::ui::compose_view_t
                                                 static_cast<std::size_t>(list.end - list.begin));
     wormedit::ui::chrome::scroll_list_view_end(&list);
     if (menu.open && total &&
-        (first != view.note_menu_layer_first_row || requested > view.note_menu_layers.size())) {
+        (first != view.semantic_layers.note_menu.first_row || requested > view.semantic_layers.note_menu.rows.size())) {
         raise_sound_layer_action(view, action, WORM_UI_COMPOSE_ACTION_SET_NOTE_LAYER_MENU_WINDOW);
         action.compose.layer.first_row = first;
         action.compose.layer.row_count = std::max<std::size_t>(1, requested);
@@ -262,7 +262,7 @@ void render_menu(nk_context* context, const wormedit::ui::compose_view_t& view,
                WORM_UI_COMPOSE_ACTION_FIND_FITTING_SNAP, action);
     const auto conversion_reason = view.waveform_timing_locked ? "Timing is locked"
         : view.area_range_virtual ? materialize
-        : view.semantic_layer_gesture_active ? "Finish the current edit first" : nullptr;
+        : view.semantic_layers.gesture_active ? "Finish the current edit first" : nullptr;
     nk_layout_row_dynamic(context, chrome::context_menu_row_height, 1);
     if (chrome::context_menu_button(context, "Warp timing…",
             conversion_reason ? conversion_reason : reason_unless(view.area_bpm_warp_moving_seconds.has_value(),

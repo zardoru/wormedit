@@ -10,6 +10,7 @@
 #include "ui/frontend/timing_preview.h"
 #include "ui/nuklear/compose/compose_drag_capture.h"
 #include "ui/nuklear/compose/compose_bga_catalog_state.h"
+#include "ui/nuklear/compose/compose_layers_state.h"
 #include "ui/nuklear/compose/compose_sounds_state.h"
 #include "ui/nuklear/compose/compose_bookmark_chooser.h"
 #include "ui/nuklear/compose/compose_sound_picker.h"
@@ -326,7 +327,6 @@ struct worm_ui_nuklear_compose_state_t {
         stem_lane_key_t key;
         double anchor_x{}, anchor_width{36};
     };
-    using layer_creation_request_t = worm_ui_compose_target_t;
 
     struct input_queue_t {
 
@@ -375,7 +375,7 @@ struct worm_ui_nuklear_compose_state_t {
         bool tool_chip_pointer_active{};
         bool tool_chip_pointer_canceled{};
         tool_chip_stamp_t tool_chip_stamp;
-        std::uint64_t chip_reveal_project{}, chip_reveal_chart{}, layer_chip_reveal_id{};
+        std::uint64_t chip_reveal_project{}, chip_reveal_chart{};
         bool semantic_layer_paint_pointer_active{};
         bool resource_paint_pointer_active{};
         double resource_paint_last_x{}, resource_paint_last_y{};
@@ -675,45 +675,7 @@ struct worm_ui_nuklear_compose_state_t {
         wormedit::hitsound_field_t field{wormedit::hitsound_field_t::normal_set};
     } hitsound_menu;
 
-    struct layer_editor_t {
-        std::array<char, wormedit::ui::semantic_layer_name_input_bytes> semantic_layer_name{};
-        nk_colorf semantic_layer_color{};
-        bool semantic_layer_color_editor_visible{};
-        bool semantic_layer_name_editor_visible{};
-        bool semantic_layer_name_focus_pending{};
-        // Stamp object id is the captured layer id.
-        wormedit::ui::chrome::ContextMenu layers_menu{.title = "Layer actions"};
-        bool layers_menu_input_consumed{};
-        wormedit::ui::compose_semantic_layer_view_t layers_menu_layer{};
-        std::string layers_menu_layer_name;
-        std::size_t layers_menu_row_index{};
-        std::optional<layer_creation_request_t> layer_creation_request;
-        std::optional<layer_creation_request_t> layer_creation_context;
-        wormedit::ui::chrome::Dialog layer_creation_dialog{};
-        std::array<char, wormedit::ui::semantic_layer_name_input_bytes> layer_creation_name{};
-        bool layer_creation_focus_pending{};
-        std::size_t layers_panel_total_count{};
-        std::uint64_t layers_panel_chart_id{};
-        std::uint64_t layers_panel_project_id{};
-        // Rows picked with Ctrl/Cmd or Shift, by stable layer ID so the picks survive scrolling
-        // the windowed list. Kept sorted so a row check is a binary search even for a 100k-layer
-        // range. Chart-scoped UI state; the paint target stays separate.
-        std::vector<std::uint64_t> multi_selected_layers;
-        std::uint64_t multi_selection_anchor{};
-        // A Shift-click whose anchor or end is outside the loaded rows; sys resolves it against
-        // the whole filtered list and the answer is applied when it comes back through the view.
-        std::uint64_t pending_range_anchor{};
-        std::uint64_t pending_range_target{};
-        // Name filter text; the sys state echoes it back through the view.
-        std::array<char, 256> layers_filter_text{};
-        // "Delete notes in layer" confirmation for the captured menu layer.
-        bool delete_notes_confirmation_visible{};
-        // "Unlink small layers" dialog and its threshold text; opened at a document revision.
-        bool unlink_dialog_open{};
-        std::uint64_t unlink_dialog_revision{};
-        std::array<char, 12> unlink_threshold_text{};
-        wormedit::ui::chrome::Dialog layer_action_dialog{};
-    } layer_editor;
+    compose_layers_state_t layer_editor;
 
     struct stem_lanes_t {
         std::map<stem_lane_key_t, double> stem_lane_widths;

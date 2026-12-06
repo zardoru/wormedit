@@ -264,7 +264,7 @@ static void render_empty_project_window(const WorkspaceRenderContext& frame) {
                  workspace_window_flags(frame.view))) {
         worm_ui_nuklear_retire_setup_popups(ui_context());
         worm_ui_nuklear_compose_state().retire_palette_context_menus(ui_context());
-        worm_ui_nuklear_dismiss_layer_popup(ui_context());
+        worm_ui_nuklear_dismiss_layer_popup(ui_context(), worm_ui_nuklear_compose_state().layer_editor);
         dismiss_compose_note_popup(ui_context());
         {
             const wormedit::ui::nuklear::sdl_region_scope_t header(
@@ -294,7 +294,7 @@ static void render_workspace_main_window(const WorkspaceRenderContext& frame) {
                  workspace_window_flags(frame.view))) {
         worm_ui_nuklear_retire_setup_popups(ui_context());
         worm_ui_nuklear_compose_state().retire_palette_context_menus(ui_context());
-        worm_ui_nuklear_dismiss_layer_popup(ui_context());
+        worm_ui_nuklear_dismiss_layer_popup(ui_context(), worm_ui_nuklear_compose_state().layer_editor);
         dismiss_compose_note_popup(ui_context());
         // A full-screen or focus preview hides everything below the title bar: skip drawing it.
         if (worm_ui_nuklear_player_preview_covers_workspace(view.player_preview)) {

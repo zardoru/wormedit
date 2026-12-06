@@ -55,9 +55,9 @@ TEST_CASE("Layers dock assigns a mixed note and BGM selection with a combined ob
         .assigned_note_count = 3, .visible = true,
         .assigned_bgm_count = 2};
     auto& view = harness.view().compose;
-    view.semantic_layers = {layer};
-    view.semantic_layers.resize(1);
-    view.semantic_layer_total_count = 1;
+    view.semantic_layers.rows = {layer};
+    view.semantic_layers.rows.resize(1);
+    view.semantic_layers.total_count = 1;
     view.selected_note_count = 3;
     view.selected_bgm_event_count = 2;
     (void)harness.frame();
@@ -79,8 +79,8 @@ TEST_CASE("Layer painting can begin over a BGM event in its pane",
     state.dock_layout.layout.show(wormedit::dock_panel_t::layers, false);
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, false);
     auto& view = harness.view().compose;
-    view.semantic_layer_paint_mode_active = true;
-    view.semantic_layer_target = {.layer_id = {7}, .name = "Verse", .visible = true};
+    view.semantic_layers.paint_mode_active = true;
+    view.semantic_layers.target = {.layer_id = {7}, .name = "Verse", .visible = true};
     const std::array hover{motion_event(300, 400)};
     const auto pointer = harness.frame(hover);
     REQUIRE(pointer.get().input.compose_has_pointer_hover);
@@ -123,8 +123,8 @@ TEST_CASE("Alt Layer stroke emits remove intent and releases over BGM",
     state.dock_layout.layout.show(wormedit::dock_panel_t::layers, false);
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, false);
     auto& view = harness.view().compose;
-    view.semantic_layer_paint_mode_active = true;
-    view.semantic_layer_target = {.layer_id = {7}, .name = "Verse", .visible = true};
+    view.semantic_layers.paint_mode_active = true;
+    view.semantic_layers.target = {.layer_id = {7}, .name = "Verse", .visible = true};
     const std::array hover{motion_event(300, 400)};
     const auto pointer = harness.frame(hover);
     wormedit::ui::compose_bgm_event_view_t bgm{};
@@ -170,10 +170,10 @@ TEST_CASE("Layers row selects the brush target without assigning the selected ob
     state.dock_layout.layout.show(wormedit::dock_panel_t::layers, true);
     wormedit::ui::compose_semantic_layer_view_t layer{.layer_id = {7}, .name = "Verse", .visible = true};
     auto& view = harness.view().compose;
-    view.semantic_layers = {layer};
-    view.semantic_layers.resize(view.semantic_layer_total_count = 1);
+    view.semantic_layers.rows = {layer};
+    view.semantic_layers.rows.resize(view.semantic_layers.total_count = 1);
     view.selected_note_count = 1;
-    view.semantic_layer_paint_mode_active = true;
+    view.semantic_layers.paint_mode_active = true;
     (void)harness.frame();
     const auto row = harness.drawn_text_center("Verse");
     require_layer_brush(row.has_value());
@@ -319,17 +319,17 @@ TEST_CASE("Layer chip opens hidden Layers for its off-page target and ignores an
     initialize_chip(harness, {}, "no sound resource");
     auto& view = harness.view().compose;
     view.note_paint_mode_active = false;
-    view.semantic_layer_paint_mode_active = true;
-    view.semantic_layer_target = {.layer_id = {100}, .name = "Drums 99", .visible = true};
-    view.semantic_layer_target_row = 99;
-    view.semantic_layer_total_count = 100;
+    view.semantic_layers.paint_mode_active = true;
+    view.semantic_layers.target = {.layer_id = {100}, .name = "Drums 99", .visible = true};
+    view.semantic_layers.target_row = 99;
+    view.semantic_layers.total_count = 100;
     check_chip_inputs_empty(click_chip(harness, "Drums 99"));
     const auto revealed = harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
-    check_layer_brush(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::layers) && state.pointer_capture.layer_chip_reveal_id == 0);
+    check_layer_brush(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::layers) && !state.layer_editor.chip_reveal);
     check_layer_brush(revealed.get().compose.layer.first_row > 8);
     state.dock_layout.layout.show(wormedit::dock_panel_t::layers, false);
-    view.semantic_layer_target = {.name = "Pick a layer"};
+    view.semantic_layers.target = {.name = "Pick a layer"};
     check_chip_inputs_empty(click_chip(harness, "Pick a layer"));
     check_no_layer_brush(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::layers));
 }
@@ -392,16 +392,16 @@ TEST_CASE("Adding a layer to a short Layers list keeps every row visible",
     auto& view = harness.view().compose;
     const std::array<const char*, 4> names{"Verse", "Chorus", "Bridge", "Added"};
     for (std::size_t index = 0; index < 3; ++index)
-        view.semantic_layers.push_back({.layer_id = {index + 1}, .name = names[index], .visible = true});
-    view.semantic_layer_total_count = 3;
+        view.semantic_layers.rows.push_back({.layer_id = {index + 1}, .name = names[index], .visible = true});
+    view.semantic_layers.total_count = 3;
     (void)harness.frame();
     (void)harness.frame();
     REQUIRE(harness.drawn_text_center("Verse").has_value());
     // The new layer becomes the target; the panel reveals its row, which must not scroll the rest away.
-    view.semantic_layers.push_back({.layer_id = {4}, .name = names[3], .visible = true, .selected = true});
-    view.semantic_layer_total_count = 4;
-    view.semantic_layer_target = view.semantic_layers.back();
-    view.semantic_layer_target_row = 3;
+    view.semantic_layers.rows.push_back({.layer_id = {4}, .name = names[3], .visible = true, .selected = true});
+    view.semantic_layers.total_count = 4;
+    view.semantic_layers.target = view.semantic_layers.rows.back();
+    view.semantic_layers.target_row = 3;
     (void)harness.frame();
     (void)harness.frame();
     CHECK(harness.drawn_text_center("No layer").has_value());
@@ -427,8 +427,8 @@ TEST_CASE("A Layers row ignores a release whose press began elsewhere as in a co
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, false);
     state.dock_layout.layout.show(wormedit::dock_panel_t::layers, true);
     auto& view = harness.view().compose;
-    view.semantic_layers.push_back({.layer_id = {7}, .name = "Verse", .visible = true});
-    view.semantic_layer_total_count = 1;
+    view.semantic_layers.rows.push_back({.layer_id = {7}, .name = "Verse", .visible = true});
+    view.semantic_layers.total_count = 1;
     view.selected_note_count = 3;
     (void)harness.frame();
     const auto row = harness.drawn_text_center("Verse");
@@ -474,11 +474,11 @@ TEST_CASE("Applying a layer color does not click the row that slides under the h
     auto& view = harness.view().compose;
     view.scene_available = true;
     for (std::uint64_t index = 1; index <= 8; ++index)
-        view.semantic_layers.push_back({.layer_id = {index}, .name = "Part " + std::to_string(index), .visible = true});
-    view.semantic_layer_total_count = view.semantic_layers.size();
+        view.semantic_layers.rows.push_back({.layer_id = {index}, .name = "Part " + std::to_string(index), .visible = true});
+    view.semantic_layers.total_count = view.semantic_layers.rows.size();
     view.selected_note_count = 2;
     (void)harness.frame();
-    open_layer_color_editor(view, view.semantic_layers[0]);
+    open_layer_color_editor(view, view.semantic_layers.rows[0]);
     (void)harness.frame();
     const auto apply = harness.drawn_text_center("Apply");
     REQUIRE(apply.has_value());

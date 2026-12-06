@@ -651,11 +651,11 @@ bool initialize_compose_view_state(
     view.bga_catalog.draw_bga_resource = view.draw_source.is_bga() ? std::optional{view.draw_source.id} : std::nullopt;
     view.draw_source_label = ui::no_draw_sound_resource_label;
     view.draw_source_missing = false;
-    view.semantic_layer_target_row = 0;
+    view.semantic_layers.target_row = 0;
     view.note_paint_mode_active = notes_editable && application_state.project.compose_gesture.is_paint_tool(paint_tool_t::note);
-    view.semantic_layer_paint_mode_active =
+    view.semantic_layers.paint_mode_active =
         notes_editable && application_state.project.compose_gesture.is_paint_tool(paint_tool_t::semantic_layer);
-    view.semantic_layer_gesture_active =
+    view.semantic_layers.gesture_active =
         retained_state && retained_state->is_pending();
     view.timing_stage_active = false;
     view.timing_stage_valid = false;
@@ -737,33 +737,33 @@ bool initialize_compose_view_state(
 
 
 
-    view.semantic_layer_total_count = 0;
-    view.semantic_layer_first_row = 0;
-    view.semantic_layer_catalog_count = 0;
-    view.semantic_layer_filter.clear();
-    view.semantic_layer_unlink_threshold = 0;
-    view.semantic_layer_unlink_layer_count = 0;
-    view.semantic_layer_unlink_element_count = 0;
-    view.semantic_layer_unlink_locked_skipped = 0;
-    view.semantic_layer_unlink_threshold_limit = 0;
-    view.semantic_layer_range_anchor = view.semantic_layer_range_target = {};
-    view.semantic_layer_range_revision = 0;
-    view.semantic_layer_range_ids.clear();
-    view.note_menu_layers.clear();
+    view.semantic_layers.total_count = 0;
+    view.semantic_layers.first_row = 0;
+    view.semantic_layers.catalog_count = 0;
+    view.semantic_layers.filter.clear();
+    view.semantic_layers.unlink.threshold = 0;
+    view.semantic_layers.unlink.layer_count = 0;
+    view.semantic_layers.unlink.element_count = 0;
+    view.semantic_layers.unlink.locked_skipped = 0;
+    view.semantic_layers.unlink.threshold_limit = 0;
+    view.semantic_layers.range.anchor = view.semantic_layers.range.target = {};
+    view.semantic_layers.range.revision = 0;
+    view.semantic_layers.range.ids.clear();
+    view.semantic_layers.note_menu.rows.clear();
 
-    view.note_menu_layer_first_row = 0;
-    view.note_menu_layer_total_count = 0;
-    view.semantic_layer_target = {};
-    view.semantic_layer_target_none = false;
-    view.semantic_layer_unassigned_note_count = 0;
-    view.semantic_layer_unassigned_bgm_count = 0;
-    view.semantic_layer_page = 0;
-    view.semantic_layer_page_count = 0;
-    view.semantic_layer_target_locked = false;
-    view.semantic_layer_target_visible = false;
-    view.semantic_layer_target_required_filter = false;
-    view.semantic_layer_target_excluded_filter = false;
-    view.semantic_layer_solo_active = application_state.project.semantic_layer.semantic_layer_solo_active;
+    view.semantic_layers.note_menu.first_row = 0;
+    view.semantic_layers.note_menu.total_count = 0;
+    view.semantic_layers.target = {};
+    view.semantic_layers.target_none = false;
+    view.semantic_layers.unassigned_note_count = 0;
+    view.semantic_layers.unassigned_bgm_count = 0;
+    view.semantic_layers.page = 0;
+    view.semantic_layers.page_count = 0;
+    view.semantic_layers.target_locked = false;
+    view.semantic_layers.target_visible = false;
+    view.semantic_layers.target_required_filter = false;
+    view.semantic_layers.target_excluded_filter = false;
+    view.semantic_layers.solo_active = application_state.project.semantic_layer.semantic_layer_solo_active;
     view.status_text = {};
     view.selected_note_label.clear();
     view.selected_note_label_note_id.value = 0;

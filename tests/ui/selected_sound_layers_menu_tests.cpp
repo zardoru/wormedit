@@ -58,8 +58,8 @@ struct sound_menu_fixture_t {
         view.area_range_end_row = 9600;
         view.selected_note_count = 2;
         view.selected_bgm_event_count = 1;
-        view.note_menu_layers.assign(layers.begin(), layers.end());
-        view.note_menu_layers.resize(view.note_menu_layer_total_count = layers.size());
+        view.semantic_layers.note_menu.rows.assign(layers.begin(), layers.end());
+        view.semantic_layers.note_menu.rows.resize(view.semantic_layers.note_menu.total_count = layers.size());
         (void)harness.frame();
         (void)sound_menu_click(harness, 900, 400, SDL_BUTTON_RIGHT);
         (void)harness.frame();

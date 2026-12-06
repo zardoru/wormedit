@@ -23,6 +23,7 @@
 #include "ui/nuklear/compose/compose_panel_internal.h"
 #include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/compose/compose_resources.h"
+#include "ui/nuklear/compose/compose_layers_panel.h"
 #include "ui/nuklear/compose/compose_sounds_panel.h"
 #include "ui/nuklear/compose/compose_action_stamp.h"
 #include "ui/nuklear/compose/compose_bmson_tab.h"
@@ -129,9 +130,9 @@ static bool compose_geometry_overlay_valid(const wormedit::ui::compose_view_t* v
 
 static bool compose_geometry_counts_valid(const wormedit::ui::compose_view_t* view) {
     return view->resource_total_count >= view->resources.size() &&
-           view->semantic_layer_first_row <= view->semantic_layer_total_count &&
-           view->semantic_layers.size() <=
-               view->semantic_layer_total_count - view->semantic_layer_first_row;
+           view->semantic_layers.first_row <= view->semantic_layers.total_count &&
+           view->semantic_layers.rows.size() <=
+               view->semantic_layers.total_count - view->semantic_layers.first_row;
 
 }
 
@@ -340,8 +341,8 @@ static bool compose_geometry_bmson_elements_valid(const wormedit::ui::compose_vi
         !view->bmson_marker_move_preview->bounds.is_valid()) {
         return 0;
     }
-    for (size_t index = 0; index < view->semantic_layers.size(); ++index) {
-        if (view->semantic_layers.empty() || view->semantic_layers[index].layer_id.value == 0 ||
+    for (size_t index = 0; index < view->semantic_layers.rows.size(); ++index) {
+        if (view->semantic_layers.rows.empty() || view->semantic_layers.rows[index].layer_id.value == 0 ||
             false) {
             return 0;
         }
@@ -608,7 +609,7 @@ int worm_ui_nuklear_compose_view_valid(const wormedit::ui::compose_view_t* view)
            compose_validation_check(((view->timing_preview_rects.size() == 0 && view->timing_preview_markers.size() == 0) ||
             view->waveform_offset_drag_active || view->beat_fit_drag_active), "((view->timing_preview_rects.size() == 0 && view->timing_preview_markers.size() == 0) || view->waveform_offset_drag_active || view->beat_fit_drag_active)") &&
            compose_validation_check(compose_beat_fit_valid(view), "compose_beat_fit_valid(view)") &&
-           compose_validation_check(view->semantic_layers.size() <= wormedit::ui::semantic_layer_window_limit, "view->semantic_layers.size() <= wormedit::ui::semantic_layer_window_limit") &&
+           compose_validation_check(view->semantic_layers.rows.size() <= wormedit::ui::semantic_layer_window_limit, "view->semantic_layers.rows.size() <= wormedit::ui::semantic_layer_window_limit") &&
 
 
            compose_validation_check(compose_scene_arrays_present(view), "compose_scene_arrays_present(view)") &&
@@ -1331,7 +1332,7 @@ static void render_compose_editor_canvas(const ComposePanelRenderContext& panel,
     const auto pointer_started_in_note_field =
         pointer_started_in_view && pointer_started_x >= note_field_left &&
         pointer_started_x < note_field_right;
-    const auto semantic_paint_uses_bgm_pane = view->semantic_layer_paint_mode_active;
+    const auto semantic_paint_uses_bgm_pane = view->semantic_layers.paint_mode_active;
     const auto clamp_paint_x = [&](double value) {
         return semantic_paint_uses_bgm_pane
             ? std::clamp(value, 0.0, view->viewport_width_pixels)
@@ -1527,7 +1528,7 @@ static auto compose_dock_layout(nk_context* context, const wormedit::ui::compose
     }
     const auto inspector = right.is_visible(wormedit::dock_panel_t::inspector);
     close_hidden_layer_actions(right.is_visible(wormedit::dock_panel_t::layers));
-    worm_ui_nuklear_dismiss_layer_popup(context);
+    worm_ui_nuklear_dismiss_layer_popup(context, state.layer_editor);
     state.dock_layout.compact_dock_layout = bounds.w < 700.0f;
     state.dock_layout.branch_dock_width_drawn = branch ? branch_width + 8.0f : 0.0f;
     return {.compose_body_bounds = bounds, .compose_body_height = height, .inspector_drawn = inspector,
@@ -1664,6 +1665,125 @@ void compose_sounds_input_t::begin_stem_drag(request_stamp_t stamp, object_id_t 
         resource.value, 0, 0, true, false, true};
 }
 
+namespace {
+// The one table from a Layers command to the Compose action it raises.
+constexpr WormUiComposeActionKind layer_action_kind(layer_command_t command) {
+    switch (command) {
+    case layer_command_t::select: return WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER;
+    case layer_command_t::select_none: return WORM_UI_COMPOSE_ACTION_SELECT_NO_SEMANTIC_LAYER;
+    case layer_command_t::apply_to_selection: return WORM_UI_COMPOSE_ACTION_APPLY_SEMANTIC_LAYER;
+    case layer_command_t::toggle_assist_tick: return WORM_UI_COMPOSE_ACTION_TOGGLE_LAYER_ASSIST_TICK;
+    case layer_command_t::rename: return WORM_UI_COMPOSE_ACTION_RENAME_SEMANTIC_LAYER;
+    case layer_command_t::set_color: return WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_COLOR;
+    case layer_command_t::toggle_visibility: return WORM_UI_COMPOSE_ACTION_TOGGLE_SEMANTIC_LAYER_VISIBILITY;
+    case layer_command_t::toggle_solo: return WORM_UI_COMPOSE_ACTION_TOGGLE_SEMANTIC_LAYER_SOLO;
+    case layer_command_t::toggle_lock: return WORM_UI_COMPOSE_ACTION_TOGGLE_SEMANTIC_LAYER_LOCK;
+    case layer_command_t::select_notes: return WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER_NOTES;
+    case layer_command_t::toggle_selected_notes: return WORM_UI_COMPOSE_ACTION_TOGGLE_SEMANTIC_LAYER;
+    case layer_command_t::clear_target: return WORM_UI_COMPOSE_ACTION_CLEAR_SEMANTIC_LAYER;
+    case layer_command_t::toggle_required_filter: return WORM_UI_COMPOSE_ACTION_TOGGLE_SEMANTIC_LAYER_REQUIRE_FILTER;
+    case layer_command_t::toggle_excluded_filter: return WORM_UI_COMPOSE_ACTION_TOGGLE_SEMANTIC_LAYER_EXCLUDE_FILTER;
+    case layer_command_t::move_up: return WORM_UI_COMPOSE_ACTION_MOVE_SEMANTIC_LAYER_UP;
+    case layer_command_t::move_down: return WORM_UI_COMPOSE_ACTION_MOVE_SEMANTIC_LAYER_DOWN;
+    case layer_command_t::delete_layer: return WORM_UI_COMPOSE_ACTION_DELETE_SEMANTIC_LAYER;
+    case layer_command_t::delete_and_unlink: return WORM_UI_COMPOSE_ACTION_DELETE_SEMANTIC_LAYER_WITH_MEMBERSHIPS;
+    case layer_command_t::delete_notes: return WORM_UI_COMPOSE_ACTION_DELETE_SEMANTIC_LAYER_NOTES;
+    case layer_command_t::merge: return WORM_UI_COMPOSE_ACTION_MERGE_SEMANTIC_LAYERS;
+    }
+    return WORM_UI_COMPOSE_ACTION_NONE;
+}
+
+// Claims the Compose slot against the live document and names the layer the request is about.
+auto raise_layer_action(compose_request_t& request, request_stamp_t& stamp, request_stamp_t live,
+                        WormUiComposeActionKind kind, layer_id_t layer) -> bool {
+    if (!raise_compose_action(request, stamp, live, kind)) return false;
+    request.layer.id = layer;
+    return true;
+}
+
+// Commands whose request needs a payload only their own method can fill.
+constexpr bool layer_command_has_payload(layer_command_t command) {
+    return command == layer_command_t::rename || command == layer_command_t::set_color ||
+           command == layer_command_t::merge;
+}
+} // namespace
+
+auto compose_layers_frame_t::from(const compose_view_t& view) -> compose_layers_frame_t {
+    return {.stamp = request_stamp_t::of(view),
+            .scene_available = view.scene_available,
+            .has_selected_objects = view.selected_note_count || view.selected_bgm_event_count,
+            .input_available = !frontend::is_compose_input_occluded(view)};
+}
+
+compose_layers_actions_t::compose_layers_actions_t(compose_request_t& request, request_stamp_t& stamp,
+    request_stamp_t live, bool& canvas_keyboard_focus)
+    : request_(request), stamp_(stamp), live_(live), canvas_keyboard_focus_(canvas_keyboard_focus) {}
+
+auto compose_layers_actions_t::command(layer_command_t command, layer_id_t layer) -> bool {
+    return !layer_command_has_payload(command) && raise_layer_action(request_, stamp_, live_, layer_action_kind(command), layer);
+}
+
+auto compose_layers_actions_t::rename(layer_id_t layer, std::string_view name) -> bool {
+    if (!raise_layer_action(request_, stamp_, live_, layer_action_kind(layer_command_t::rename), layer)) return false;
+    request_.layer.name = name;
+    return true;
+}
+
+auto compose_layers_actions_t::set_color(layer_id_t layer, std::uint8_t red, std::uint8_t green,
+                                         std::uint8_t blue, std::uint8_t alpha) -> bool {
+    if (!raise_layer_action(request_, stamp_, live_, layer_action_kind(layer_command_t::set_color), layer)) return false;
+    request_.layer.red = red;
+    request_.layer.green = green;
+    request_.layer.blue = blue;
+    request_.layer.alpha = alpha;
+    return true;
+}
+
+auto compose_layers_actions_t::merge(layer_id_t layer, std::span<const std::uint64_t> sources,
+                                     layer_id_t destination) -> bool {
+    if (!raise_layer_action(request_, stamp_, live_, layer_action_kind(layer_command_t::merge), layer)) return false;
+    request_.layer.merge_ids.clear();
+    for (const auto id : sources) request_.layer.merge_ids.push_back(layer_id_t{id});
+    request_.layer.merge_destination = destination;
+    return true;
+}
+
+auto compose_layers_actions_t::set_filter(std::string_view filter) -> bool {
+    if (!raise_layer_action(request_, stamp_, live_, WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_FILTER, {})) return false;
+    request_.layer.filter = filter;
+    return true;
+}
+
+auto compose_layers_actions_t::set_window(std::size_t first_row, std::size_t row_count) -> bool {
+    if (!raise_layer_action(request_, stamp_, live_, WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_WINDOW, {})) return false;
+    request_.layer.first_row = first_row;
+    request_.layer.row_count = row_count;
+    return true;
+}
+
+auto compose_layers_actions_t::set_unlink_threshold(std::size_t minimum_elements) -> bool {
+    if (!raise_layer_action(request_, stamp_, live_, WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_UNLINK_THRESHOLD, {})) return false;
+    request_.layer.minimum_elements = minimum_elements;
+    return true;
+}
+
+auto compose_layers_actions_t::unlink_small(std::size_t minimum_elements) -> bool {
+    if (!raise_layer_action(request_, stamp_, live_, WORM_UI_COMPOSE_ACTION_UNLINK_SMALL_SEMANTIC_LAYERS, {})) return false;
+    request_.layer.minimum_elements = minimum_elements;
+    return true;
+}
+
+auto compose_layers_actions_t::select_range(layer_id_t anchor, layer_id_t target) -> bool {
+    if (!raise_layer_action(request_, stamp_, live_, WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER_RANGE, {})) return false;
+    request_.layer.range_anchor = anchor;
+    request_.layer.range_target = target;
+    return true;
+}
+
+void compose_layers_actions_t::release_canvas_keyboard_focus() {
+    canvas_keyboard_focus_ = false;
+}
+
 } // namespace wormedit::ui::nuklear
 
 template <typename Render>
@@ -1737,7 +1857,12 @@ void render_dock_measures(const ComposePanelRenderContext& panel) {
     worm_ui_nuklear_render_compose_measures(panel.context, panel.view, &panel.action->compose, &panel.action->stamp, &state);
 }
 void render_dock_layers(const ComposePanelRenderContext& panel) {
-    worm_ui_nuklear_render_compose_layers(panel.context, panel.view, &panel.action->compose, &panel.action->stamp, &state);
+    using namespace wormedit::ui::nuklear;
+    const auto frame = compose_layers_frame_t::from(*panel.view);
+    compose_layers_actions_t actions{panel.action->compose, panel.action->stamp, frame.stamp,
+                                     state.input_queue.keyboard_focus};
+    worm_ui_nuklear_render_compose_layers(panel.context, panel.view->semantic_layers, frame,
+                                          state.layer_editor, actions);
 }
 void render_dock_markers(const ComposePanelRenderContext& panel) {
     if (state.bookmark_ui.bookmark_chooser.open) {

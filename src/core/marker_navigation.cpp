@@ -409,14 +409,14 @@ auto validate_selected_marker(const chart_document_t& chart, const marker_naviga
 }
 
 template <typename coordinate_t>
-auto navigate_impl(const song_document_t& song, chart_query_t&& query,
+auto navigate_impl(chart_query_t&& query, std::uint64_t revision,
                    chart_id_t chart_id, coordinate_t cursor,
                    marker_navigation_direction_t direction, marker_navigation_filter_t filter,
                    marker_anchor_t anchor,
                    const measure_lookup_t* measures, audio_projection_t* projection = nullptr)
     -> marker_navigation_outcome_t {
     marker_navigation_outcome_t result{
-        .value = {.document_revision = song.revision, .chart = chart_id}};
+        .value = {.document_revision = revision, .chart = chart_id}};
     if (!query.diagnostics.empty()) {
         result.value.status = failure_code_t::invalid_request;
         result.diagnostics = std::move(query.diagnostics);
@@ -491,7 +491,7 @@ auto marker_navigation_match_t::from(const song_document_t& song, std::uint64_t 
         return result;
     }
     audio_projection_t projection{.timing = timing, .measures = &measures};
-    return navigate_impl(song, std::move(query), chart, *cursor_row, direction, filter,
+    return navigate_impl(std::move(query), song.revision, chart, *cursor_row, direction, filter,
                          marker_anchor_t::beat, &measure_lookup, timing ? &projection : nullptr);
 }
 
@@ -502,7 +502,7 @@ auto marker_navigation_match_t::from(const song_document_t& song, std::uint64_t 
                                      marker_navigation_limits_t limits)
     -> marker_navigation_outcome_t {
     auto query = validate_chart_query(song, expected_revision, chart, limits);
-    return navigate_impl(song, std::move(query), chart, audio_millisecond_cursor, direction,
+    return navigate_impl(std::move(query), song.revision, chart, audio_millisecond_cursor, direction,
                          filter, marker_anchor_t::audio_time, nullptr);
 }
 

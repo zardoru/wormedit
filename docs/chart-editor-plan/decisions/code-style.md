@@ -115,6 +115,22 @@ identical types into one is right, but it is no reason to widen what anything re
   slice doesn't exist yet, make it a grouped member of the owning type (reset with `= {}`)
   instead of passing the root.
 
+**Box a churning slice (owner, 2026-12-06).** A slice held by value in a widely included root
+(`compose_view_t`, the Nuklear Compose state) recompiles every includer of the root whenever one of
+its fields changes. When a slice's fields change often, hold it as `indirect_t<slice_t>`
+(`wormedit/core/indirect.h`, which mirrors C++26 `std::indirect`) so the root's header only
+forward-declares it.
+- The root declares its constructor, destructor, copy, move and `==` in the header and defaults
+  them in its `.cpp`, which includes the slice's header. The root then loses designated
+  initializers; tests set fields after construction.
+- Only the slice's owners include the slice's header and reach `root.slice->field`. Everyone
+  else crosses through the named seams above. A guard test lists the files allowed to include
+  the slice's header.
+- Prefer `indirect_t` over `std::unique_ptr`: it copies the value, propagates `const`, compares
+  values, and is never null.
+- Box a slice because measured churn calls for it (the fan-in of the root times how often the
+  slice's fields change), not for symmetry. A stable slice stays a plain member.
+
 **Test:** if you can't unit-test a function without building a document, the application state or
 a frontend fixture it barely uses, its domain is too wide.
 
@@ -296,4 +312,4 @@ them before touching `src/ui/` or any frontend view or action type.
 vocabularies translated by hand? 4. A query that should be a member? 5. A local outcome or result
 type, or a failure builder? 6. State with no owner? 7. A fact written in two places, or a list
 position crossing the frontend boundary? 8. A context unpacked and rebuilt? 9. A name breaking the table above?
-10. Hand-rolled code a dependency provides? 11. Background work with its own generation, in-flight or poll/wait plumbing instead of the async shell? 12. A third copy of a skeleton instead of a shared runner? 13. A scaffold without a removal card? 14. A ratchet count raised? 15. A core edit or command surrounded by lifecycle, stamp, transaction or result plumbing that a shared runner should own, or a change to a runner without updating `docs/architecture.md`? 16. A frontend-boundary violation (a `WormUi*` C struct, core types in a view, a per-frame `from` instead of `refill`; see [the frontend rules](code-style-frontend.md))? 17. A migration left half done with no ratchet row holding the old form's count? 18. Snap step or divisibility math outside `snap.h`, or a bare denominator where a `snap_grid_t` belongs? 19. A function wider than its domain (see Narrowest domain): taking a container when it needs one value, a raw primitive where a domain type exists, a root view, context or state when it uses one slice, reads and writes mixed in one parameter, logic sitting above the layer whose vocabulary it uses, or a leaf including a layer above it?
+10. Hand-rolled code a dependency provides? 11. Background work with its own generation, in-flight or poll/wait plumbing instead of the async shell? 12. A third copy of a skeleton instead of a shared runner? 13. A scaffold without a removal card? 14. A ratchet count raised? 15. A core edit or command surrounded by lifecycle, stamp, transaction or result plumbing that a shared runner should own, or a change to a runner without updating `docs/architecture.md`? 16. A frontend-boundary violation (a `WormUi*` C struct, core types in a view, a per-frame `from` instead of `refill`; see [the frontend rules](code-style-frontend.md))? 17. A migration left half done with no ratchet row holding the old form's count? 18. Snap step or divisibility math outside `snap.h`, or a bare denominator where a `snap_grid_t` belongs? 19. A function wider than its domain (see Narrowest domain): taking a container when it needs one value, a raw primitive where a domain type exists, a root view, context or state when it uses one slice, reads and writes mixed in one parameter, logic sitting above the layer whose vocabulary it uses, a leaf including a layer above it, or a frequently changing slice held by value in a widely included root (see Box a churning slice)?

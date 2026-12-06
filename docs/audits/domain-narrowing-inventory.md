@@ -145,3 +145,37 @@ Measured on fresh configures: `wormedit.dir` has 83 TUs, `wormedit_sys_shared.di
 - Compose geometry slices and the marker-value extraction.
 - The playback schedule split (item 6, low measured payoff).
 - Narrow the command, workspace and scene headers only when a consumer demonstrates the need.
+
+## Boxed-slice audit (2026-12-06)
+
+This audit picks targets for the [boxed-slice idiom](../chart-editor-plan/decisions/code-style.md#narrowest-domain-owner-2026-12-05)
+(`indirect_t`).
+
+**How it was measured.**
+- Fan-in: `clang-scan-deps` over a fresh `-DBUILD_TESTING=ON` configure. That is 1,057
+  first-party TUs across all targets, tests included.
+- Churn: commits since the frontend split on 2026-10-22.
+- Field churn: per-commit `-U0` hunks inside each struct, grouped by field prefix.
+
+**Root structs, by churn × fan-in:**
+
+| Root | Header fan-in | Struct commits | Hottest field groups (commit touches) |
+|---|---:|---:|---|
+| `compose_view_t` | 424 | 27 | Sounds `keysound*` 24, `semantic_layer*` 11, `bga*` 10 |
+| `worm_ui_nuklear_compose_state_t` | 98 | 20 | Sounds `keysound*`/`sound*` 73, `bga*` 20 |
+| `application_command_state_t` | 151 | 19 | Spread out; `semantic*` 7 is the largest group |
+| `workspace_action_t` | 312 | 18 | Already split into per-family request headers; most touches predate that |
+| `song_document_t` | 709 | 9 | Spread out; it is the model, so it is narrowed by splitting type headers, not by boxing |
+
+**Today's cost of a Sounds field edit.**
+- `compose_sounds_view.h`: 425 TUs rebuild. About 43 source files use the Sounds view or state.
+- `compose_sounds_state.h`: 99 TUs rebuild.
+
+**Order.**
+1. Box the Sounds view and state.
+2. Extract and box a semantic-layers slice (about 30 flat `semantic_layer_*` fields in
+   `compose_view_t`).
+3. Extract and box the BGA catalog view and state.
+
+Leave `application_command_state_t` and `song_document_t` as they are until a slice there shows
+concentrated churn.

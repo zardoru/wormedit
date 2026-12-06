@@ -157,6 +157,8 @@ add_executable(wormedit_core_tests
     core/document_tests.cpp
     core/chart_indices_tests.cpp
     core/keyed_cache_tests.cpp
+    core/indirect_tests.cpp
+    core/indirect_owner_fixture.cpp
     core/editor_navigation_input_tests.cpp
     core/editor_scene_tests.cpp
     core/editor_scene_bgm_layers_tests.cpp

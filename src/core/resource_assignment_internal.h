@@ -3,7 +3,7 @@
 #include <wormedit/core/bms_program_edit.h>
 
 namespace wormedit {
-[[nodiscard]] auto bms_occupied(const song_document_t& document, std::string_view name_space,
+[[nodiscard]] auto bms_occupied(const song_document_t& document, bms_resource_namespace_t name_space,
     std::span<const resource_id_t> ignored = {}) -> std::vector<bool>;
 [[nodiscard]] auto stage_resource_asset_import(document_command_transaction_t& transaction,
     const import_resource_asset_action_t& action, std::optional<bms_program_target_key_t> selection)

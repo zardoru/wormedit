@@ -1,6 +1,7 @@
 #include "chart_object_ids.h"
 #include "resource_assignment_internal.h"
 #include <wormedit/core/sound_groups.h>
+#include <wormedit/core/bms_native_content.h>
 #include <wormedit/core/bms_slot.h>
 #include "text_util.h"
 #include <wormedit/core/sound_import.h>
@@ -42,7 +43,7 @@ auto requested_bms_indices(const bulk_sound_import_action_t& action) -> std::vec
 }
 
 auto free_bms_gaps(const song_document_t& document) -> std::vector<bms_id_gap_t> {
-    const auto used = bms_occupied(document, "WAV");
+    const auto used = bms_occupied(document, bms_resource_namespace_t::wav);
     auto gaps = std::vector<bms_id_gap_t>{};
     for (std::size_t value = 1; value < used.size();) {
         if (used[value]) { ++value; continue; }
@@ -127,7 +128,7 @@ auto assign_grouped_bms_ids(const song_document_t& document,
                             const std::vector<bool>& grouped,
                             std::vector<std::optional<std::string>>& ids,
                             document_command_result_t& result) -> bool {
-    auto used = bms_occupied(document, "WAV");
+    auto used = bms_occupied(document, bms_resource_namespace_t::wav);
     auto requests = std::vector<group_run_request_t>{};
     for (std::size_t index = 0; index < action.groups.size(); ++index) {
         const auto count = static_cast<std::size_t>(std::ranges::count_if(
@@ -179,7 +180,7 @@ auto assigned_bms_ids(const song_document_t& document, const bulk_sound_import_a
     const auto grouped_entries = group_entry_membership(action, result);
     if (!grouped_entries) return std::nullopt;
     if (allocated.empty()) return ids;
-    const auto capacity = bms_identifier_capacity(document, "WAV");
+    const auto capacity = bms_identifier_capacity(document, bms_resource_namespace_t::wav);
     if (allocated.size() > capacity.total - capacity.used) {
         reject(result, diagnostic_code_t::invalid_id, "BMS WAV namespace has " + std::to_string(capacity.total - capacity.used) +
                            " IDs left; import needs " + std::to_string(allocated.size()));

@@ -1038,7 +1038,7 @@ auto next_free_slot_command(command_context_t& context) -> command_result_t {
     const auto slot = find_next_free_bms_slot(document, name_space, start);
     if (!slot) {
         const auto label = bmp ? "BMP" : "WAV";
-        const auto capacity = bms_identifier_capacity(document, label);
+        const auto capacity = bms_identifier_capacity(document, name_space);
         return compose_action_outcome_t::from(
             std::format("No free {} slots left ({} / {} used).", label, capacity.used, capacity.total),
             notification_severity_t::warning, notification_source_t::input,

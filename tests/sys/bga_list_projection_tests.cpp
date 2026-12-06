@@ -1,4 +1,5 @@
 #include "sys/resources/bga_list_view.h"
+#include <wormedit/core/bms_native_content.h>
 #include <catch2/catch_test_macros.hpp>
 #include <source_location>
 #include <array>
@@ -133,5 +134,5 @@ TEST_CASE("Images use and full-path filters precede windows while membership rem
         .use_filter = resource_use_filter_t::unused});
     check_bga(unused.total_matching == document.resources.size() - 1);
     check_bga(unused.rows.size() == 2);
-    check_bga(unused.bms_capacity.used == bms_identifier_capacity(document, "BMP").used);
+    check_bga(unused.bms_capacity.used == bms_identifier_capacity(document, bms_resource_namespace_t::bmp).used);
 }

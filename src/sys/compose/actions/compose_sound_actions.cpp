@@ -271,8 +271,8 @@ auto import_keysound_feedback(document_history_t& history, chart_id_t chart, std
         entry.kind = kind;
     const auto count = plan.entries.size();
     const auto split_ids = target->source_family == format_family_t::bms &&
-                           count <= bms_identifier_capacity(history.document, "WAV").total -
-                                        bms_identifier_capacity(history.document, "WAV").used &&
+                           count <= bms_identifier_capacity(history.document, bms_resource_namespace_t::wav).total -
+                                        bms_identifier_capacity(history.document, bms_resource_namespace_t::wav).used &&
                            !find_bms_identifier_run(history.document, "WAV", count).has_value();
     auto applied = apply_bulk_sound_import(
         history, {.chart = kind == sound_kind_t::stem ? chart : chart_id_t{},

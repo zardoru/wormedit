@@ -1,4 +1,5 @@
 #include "sys/resources/bms_catalog_bindings.h"
+#include <wormedit/core/bms_native_content.h>
 #include <wormedit/core/bms_slot.h>
 #include "core/text_util.h"
 #include <wormedit/core/document_index.h>
@@ -305,7 +306,7 @@ auto assemble_legacy_keysounds(const song_document_t& document,
     -> keysound_list_view_t {
     const auto bindings = bms_catalog_bindings_t(document, chart);
     keysound_list_view_t list;
-    list.bms_capacity = bms_identifier_capacity(document, "WAV");
+    list.bms_capacity = bms_identifier_capacity(document, bms_resource_namespace_t::wav);
     if (chart) {
         for (const auto& layer : chart->semantic_layers) {
             if (list.layers.size() == keysound_layer_limit) break;
@@ -477,7 +478,7 @@ auto assemble_requested_keysounds(const song_document_t& document,
     const std::unordered_set<std::uint64_t>* audio_asset_ids) -> keysound_list_view_t {
     const auto bindings = bms_catalog_bindings_t(document, chart);
     keysound_list_view_t list;
-    list.bms_capacity = bms_identifier_capacity(document, "WAV");
+    list.bms_capacity = bms_identifier_capacity(document, bms_resource_namespace_t::wav);
     if (chart) {
         for (const auto& layer : chart->semantic_layers) {
             if (list.layers.size() == keysound_layer_limit) break;

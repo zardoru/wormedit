@@ -31,7 +31,7 @@ struct bms_identifier_capacity_t {
                                            std::size_t count)
     -> std::optional<std::vector<std::string>>;
 [[nodiscard]] auto bms_identifier_capacity(const song_document_t& document,
-                                           std::string_view name_space)
+                                           bms_resource_namespace_t name_space)
     -> bms_identifier_capacity_t;
 
 // First unoccupied slot after `from`, wrapping past ZZ back to 01 and ending at `from` itself.

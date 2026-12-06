@@ -1,5 +1,6 @@
 #include "sys/resources/bga_list_view.h"
 #include "sys/project/project_view.h"
+#include <wormedit/core/bms_native_content.h>
 #include <wormedit/formats/bms.h>
 #include <wormedit/core/bms_program_edit.h>
 #include "sys/resources/sound_list_view.h"
@@ -802,7 +803,7 @@ TEST_CASE("BMS slots filter exact retained uses and full path before the row win
         .use_filter = resource_use_filter_t::unused});
     check_sound_projection(unused.total_matching == 1294);
     check_sound_projection(unused.selected_row == SIZE_MAX);
-    check_sound_projection(bms_identifier_capacity(song, "WAV").used == 1);
+    check_sound_projection(bms_identifier_capacity(song, bms_resource_namespace_t::wav).used == 1);
 }
 
 namespace {

@@ -1,6 +1,7 @@
 #include "sys/resources/bms_catalog_bindings.h"
 #include "core/text_util.h"
 #include "sys/resources/bga_list_view.h"
+#include <wormedit/core/bms_native_content.h>
 #include <wormedit/core/resource_assignment.h>
 #include <algorithm>
 #include <unordered_map>
@@ -53,7 +54,7 @@ auto bga_list_view_t::from(const song_document_t& document, const bga_list_reque
                            const chart_document_t* chart) -> bga_list_view_t {
     const bms_catalog_bindings_t bindings(document, chart);
     bga_list_view_t result;
-    result.bms_capacity = bms_identifier_capacity(document, "BMP");
+    result.bms_capacity = bms_identifier_capacity(document, bms_resource_namespace_t::bmp);
     const auto uses = count_resource_references(document);
     std::unordered_map<std::uint64_t, const visual_asset_t*> assets;
     for (const auto& asset : document.visual_assets) assets.emplace(asset.id.value, &asset);

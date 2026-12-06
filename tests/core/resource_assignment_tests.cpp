@@ -299,7 +299,7 @@ TEST_CASE("BMS identifier runs skip undersized holes and capacity counts free ra
     const auto run = find_bms_identifier_run(song, "WAV", 5);
     REQUIRE(run);
     CHECK(*run == std::vector<std::string>{"0D", "0E", "0F", "0G", "0H"});
-    const auto capacity = bms_identifier_capacity(song, "WAV");
+    const auto capacity = bms_identifier_capacity(song, bms_resource_namespace_t::wav);
     CHECK(capacity.used == 9);
     CHECK(capacity.total == 1'295);
     CHECK(capacity.largest_free_run > 5);
@@ -335,7 +335,7 @@ TEST_CASE("lowercase BMS base-36 aliases occupy their uppercase namespace ID",
         song.resources.front().target_identities.push_back(
             {format_family_t::bms, std::string{"0"} + "123456789"[value - 1], "WAV"});
     song.resources.front().target_identities.push_back({format_family_t::bms, "0a", "WAV"});
-    const auto capacity = bms_identifier_capacity(song, "WAV");
+    const auto capacity = bms_identifier_capacity(song, bms_resource_namespace_t::wav);
     CHECK(capacity.used == 10);
     CHECK(capacity.total == 1'295);
     CHECK(find_bms_identifier_run(song, "WAV", 1) ==

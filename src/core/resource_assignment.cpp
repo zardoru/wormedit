@@ -409,7 +409,8 @@ auto find_bms_identifier_run(const song_document_t& document, std::string_view n
                              std::size_t count) -> std::optional<std::vector<std::string>> {
     if ((name_space != "WAV" && name_space != "BMP") || count == 0) return std::nullopt;
     if (count > bms_max_slot) return std::nullopt;
-    const auto occupied = bms_occupied(document, name_space);
+    const auto occupied = bms_occupied(document,
+        name_space == "WAV" ? bms_resource_namespace_t::wav : bms_resource_namespace_t::bmp);
     for (std::size_t start = 1; count <= occupied.size() - start; ++start) {
         auto free = true;
         for (std::size_t offset = 0; offset < count; ++offset)
@@ -427,7 +428,7 @@ auto find_bms_identifier_run(const song_document_t& document, std::string_view n
 
 auto find_next_free_bms_slot(const song_document_t& document,
     bms_resource_namespace_t name_space, std::optional<bms_slot_t> from) -> std::optional<bms_slot_t> {
-    const auto occupied = bms_occupied(document, name_space == bms_resource_namespace_t::wav ? "WAV" : "BMP");
+    const auto occupied = bms_occupied(document, name_space);
     const auto last = occupied.size() - 1;
     const auto start = from ? from->value() : 0;
     for (std::size_t step = 1; step <= last; ++step) {
@@ -437,9 +438,8 @@ auto find_next_free_bms_slot(const song_document_t& document,
     return std::nullopt;
 }
 
-auto bms_identifier_capacity(const song_document_t& document, std::string_view name_space)
+auto bms_identifier_capacity(const song_document_t& document, bms_resource_namespace_t name_space)
     -> bms_identifier_capacity_t {
-    if (name_space != "WAV" && name_space != "BMP") return {};
     const auto occupied = bms_occupied(document, name_space);
     bms_identifier_capacity_t result{.used = 0, .total = bms_max_slot, .largest_free_run = 0};
     auto run = std::size_t{};
@@ -551,6 +551,7 @@ auto apply_bms_identifier_renumber(document_history_t& history,
         reject(result, diagnostic_code_t::invalid_id, "BMS identifier namespace must be WAV or BMP");
         return result;
     }
+    const auto name_space = ns == "WAV" ? bms_resource_namespace_t::wav : bms_resource_namespace_t::bmp;
     const auto resources = renumber_resources(history.document, action, result);
     if (!resources) return result;
     if (resources->empty()) return result;
@@ -558,17 +559,16 @@ auto apply_bms_identifier_renumber(document_history_t& history,
     selected.reserve(resources->size());
     for (const auto* resource : *resources) selected.push_back(resource->id);
     auto transaction = document_command_transaction_t(history);
-    auto occupied = bms_occupied(history.document, ns, selected);
-    reclaim_scoped_renumber_slots(occupied, transaction, history.bms_edit_target, *resources,
-        ns == "WAV" ? bms_resource_namespace_t::wav : bms_resource_namespace_t::bmp);
+    auto occupied = bms_occupied(history.document, name_space, selected);
+    reclaim_scoped_renumber_slots(occupied, transaction, history.bms_edit_target, *resources, name_space);
     const auto start = first_free_bms_start(occupied, resources->size());
     if (!start) {
         reject(result, diagnostic_code_t::invalid_resolution, "BMS identifier namespace has no contiguous run for renumbering");
         return result;
     }
     if (!history.document.prepared_bms_programs.empty()) {
-        const auto staged = stage_scoped_renumber(transaction, history.bms_edit_target, *resources, *start,
-            ns == "WAV" ? bms_resource_namespace_t::wav : bms_resource_namespace_t::bmp);
+        const auto staged = stage_scoped_renumber(transaction, history.bms_edit_target, *resources,
+                                                 *start, name_space);
         if (!staged.value || !staged.ok()) return transaction.finish_execution(staged);
     }
     auto& proposed = transaction.document();
@@ -583,20 +583,20 @@ auto apply_bms_identifier_renumber(document_history_t& history,
     return transaction.commit("Renumber BMS identifiers");
 }
 
-auto bms_occupied(const song_document_t& document, std::string_view name_space,
+auto bms_occupied(const song_document_t& document, bms_resource_namespace_t name_space,
                   std::span<const resource_id_t> ignored)
     -> std::vector<bool> {
     auto occupied = std::vector<bool>(bms_slot_count, false);
+    const auto legacy_namespace = name_space == bms_resource_namespace_t::wav ? "WAV" : "BMP";
     for (const auto& resource : document.resources) {
         if (std::ranges::find(ignored, resource.id) != ignored.end()) continue;
         for (const auto& identity : resource.target_identities) {
-            if (identity.family != format_family_t::bms || identity.namespace_name != name_space) continue;
+            if (identity.family != format_family_t::bms || identity.namespace_name != legacy_namespace) continue;
             if (const auto slot = bms_slot_t::from(identity.identifier)) occupied[slot->value()] = true;
         }
     }
-    const auto expected = name_space == "WAV" ? bms_resource_namespace_t::wav : bms_resource_namespace_t::bmp;
     for (const auto& owner : document.prepared_bms_programs)
-        occupy_scoped_bms_identifiers(occupied, owner->prepared().program, expected);
+        occupy_scoped_bms_identifiers(occupied, owner->prepared().program, name_space);
     return occupied;
 }
 

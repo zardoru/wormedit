@@ -2,6 +2,7 @@
 #include "frame_timing_fixtures.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include "sys/compose/views/generator_view.h"
+#include "sys/app/semantic_layer_state.h"
 #include "sys/compose/generator_runtime.h"
 #include "sys/resources/bga_dock_runtime.h"
 #include <catch2/catch_test_macros.hpp>
@@ -339,7 +340,7 @@ TEST_CASE("Remaining Compose leaf families refill retained text without warmed a
     compose_test_fixture_t fixture(std::move(song));
     fixture.application.project.timing_recipe.recipe_selected = 7001;
     fixture.project();
-    auto& app = fixture.application.project.semantic_layer;
+    auto& app = *fixture.application.project.semantic_layer;
     app.note_layer_menu_chart = chart_id_t{1};
     app.note_layer_menu_revision = fixture.history.document.revision;
     app.note_layer_menu_row_count = 18;

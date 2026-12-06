@@ -1,4 +1,5 @@
 #include "sys/compose/actions/compose_audition_requests.h"
+#include "sys/app/semantic_layer_state.h"
 #include "ui/compose_screen_axis.h"
 #include "sys/app/application_defaults.h"
 #include "../support/workspace_result_assertions.h"
@@ -1079,7 +1080,7 @@ TEST_CASE("semantic command success remains current after a navigation hint",
         {.id = wormedit::layer_id_t{7}, .name = "First", .color = {32, 64, 128, 255}},
         {.id = wormedit::layer_id_t{8}, .name = "Second", .color = {64, 128, 32, 255}}};
     fixture.compose_state->set_selected_notes({wormedit::object_id_t{1}, wormedit::object_id_t{2}});
-    fixture.application_state.project.semantic_layer.semantic_layer_target = wormedit::layer_id_t{8};
+    fixture.application_state.project.semantic_layer->semantic_layer_target = wormedit::layer_id_t{8};
     const auto applied = fixture.invoke(application_command_kind_t::semantic_layer_apply);
     REQUIRE(applied.value);
     fixture.sink.post(wormedit::notification_severity_t::hint,
@@ -1142,7 +1143,7 @@ TEST_CASE("Clearing Compose selection preserves the active tool and layer solo",
     const bool layer_brush = GENERATE(false, true);
     app.project.compose_gesture.set_paint_tool(layer_brush
         ? wormedit::sys::paint_tool_t::semantic_layer : wormedit::sys::paint_tool_t::note);
-    app.project.semantic_layer.semantic_layer_solo_active = true;
+    app.project.semantic_layer->semantic_layer_solo_active = true;
     const auto tool = app.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note);
     const auto brush = app.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::semantic_layer);
     REQUIRE(fixture.invoke(application_command_kind_t::selection_clear).value);
@@ -1150,7 +1151,7 @@ TEST_CASE("Clearing Compose selection preserves the active tool and layer solo",
     CHECK(fixture.compose_state->selected_note_ids().empty());
     CHECK(app.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note) == tool);
     CHECK(app.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::semantic_layer) == brush);
-    CHECK(app.project.semantic_layer.semantic_layer_solo_active);
+    CHECK(app.project.semantic_layer->semantic_layer_solo_active);
 }
 
 TEST_CASE("Escape cancels a mouse selection without clearing its committed selection",
@@ -1431,9 +1432,9 @@ TEST_CASE("Application semantic feedback follows successful binding and accepts 
     TimingInsertFixture fixture;
     seed_layer_commands(fixture);
     fixture.compose_state->set_selected_notes({object_id_t{1}});
-    fixture.application_state.project.semantic_layer.semantic_layer_target = layer_id_t{7};
+    fixture.application_state.project.semantic_layer->semantic_layer_target = layer_id_t{7};
     if (mode != 2)
-        fixture.application_state.project.semantic_layer.semantic_layer_target = layer_id_t{8};
+        fixture.application_state.project.semantic_layer->semantic_layer_target = layer_id_t{8};
     if (mode != 0) fixture.workspace.song = song_id_t{99};
     const auto revision = fixture.fixture.history.document.revision;
     const auto result = fixture.invoke(application_command_kind_t::semantic_layer_apply);
@@ -1485,7 +1486,7 @@ TEST_CASE("Application No layer command clears selection and disables other memb
     using namespace wormedit;
     TimingInsertFixture fixture;
     seed_layer_commands(fixture);
-    fixture.application_state.project.semantic_layer.semantic_layer_target_none = true;
+    fixture.application_state.project.semantic_layer->semantic_layer_target_none = true;
     require_layer_command(fixture.invoke(application_command_kind_t::semantic_layer_apply).value);
     check_layer_command(fixture.fixture.history.undo.size() == 1);
     check_layer_command(fixture.fixture.history.document.charts.front().measures.front().notes.front().semantic_layers.empty());
@@ -1494,7 +1495,7 @@ TEST_CASE("Application No layer command clears selection and disables other memb
     check_layer_command(!fixture.invoke(application_command_kind_t::semantic_layer_toggle).value);
     check_layer_command(fixture.fixture.history.undo.size() == 1);
     require_layer_command(fixture.invoke(application_command_kind_t::semantic_layer_clear_target).value);
-    check_layer_command(!fixture.application_state.project.semantic_layer.semantic_layer_target_none);
+    check_layer_command(!fixture.application_state.project.semantic_layer->semantic_layer_target_none);
 }
 
 TEST_CASE("Application layer commands replace membership and reject locked sources without edits",
@@ -1503,7 +1504,7 @@ TEST_CASE("Application layer commands replace membership and reject locked sourc
     for (const auto locked : {false, true}) {
         TimingInsertFixture fixture;
         seed_layer_commands(fixture, locked);
-        fixture.application_state.project.semantic_layer.semantic_layer_target = layer_id_t{8};
+        fixture.application_state.project.semantic_layer->semantic_layer_target = layer_id_t{8};
         const auto original = write_native_project(fixture.fixture.history.document).value;
         const auto result = fixture.invoke(application_command_kind_t::semantic_layer_apply);
         check_layer_command(result.value == !locked);
@@ -1515,7 +1516,7 @@ TEST_CASE("Application layer commands replace membership and reject locked sourc
             check_layer_command(notes[0].semantic_layers == std::vector{layer_id_t{8}});
             check_layer_command(notes[1].semantic_layers == std::vector{layer_id_t{8}});
         }
-        check_layer_command(fixture.application_state.project.semantic_layer.semantic_layer_target == layer_id_t{8});
+        check_layer_command(fixture.application_state.project.semantic_layer->semantic_layer_target == layer_id_t{8});
     }
 }
 
@@ -1524,14 +1525,14 @@ TEST_CASE("Application numbered layer selection resets No layer target",
     using namespace wormedit;
     TimingInsertFixture fixture;
     seed_layer_commands(fixture);
-    fixture.application_state.project.semantic_layer.semantic_layer_target_none = true;
+    fixture.application_state.project.semantic_layer->semantic_layer_target_none = true;
     const auto result = invoke_application_command(
         {.kind = application_command_kind_t::semantic_layer_select_slot, .semantic_layer_slot = 1},
         fixture.fixture.history, fixture.workspace, fixture.compose_state, fixture.preview,
         fixture.application_state, fixture.sink);
     require_layer_command(result.value);
-    check_layer_command(!fixture.application_state.project.semantic_layer.semantic_layer_target_none);
-    check_layer_command(fixture.application_state.project.semantic_layer.semantic_layer_target == layer_id_t{7});
+    check_layer_command(!fixture.application_state.project.semantic_layer->semantic_layer_target_none);
+    check_layer_command(fixture.application_state.project.semantic_layer->semantic_layer_target == layer_id_t{7});
 }
 
 TEST_CASE("bookmark dispatcher preserves one typed seek producer warning", "[unit][sys][commands][notification]") {
@@ -2137,7 +2138,6 @@ TEST_CASE("transport UI playback callback owns notification publication", "[unit
     check_transport_notification(entries[0].count == 1);
 }
 
-
 TEST_CASE("bookmark commands parse to their application kinds", "[unit][sys][commands]") {
     using kind = application_command_kind_t;
     const auto previous = parse_application_command("navigation.previous_bookmark");
@@ -2700,7 +2700,7 @@ TEST_CASE("Draw and Layer shortcuts select tools without changing the armed note
     check_transient_transport(fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note));
     fixture.fixture.history.document.charts.front().semantic_layers = {
         {.id = wormedit::layer_id_t{7}, .name = "Brush"}};
-    fixture.application_state.project.semantic_layer.semantic_layer_target = wormedit::layer_id_t{7};
+    fixture.application_state.project.semantic_layer->semantic_layer_target = wormedit::layer_id_t{7};
     require_transient_transport(fixture.invoke(application_command_kind_t::edit_tool_layer).value);
     check_transient_transport(!fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::note));
     check_transient_transport(fixture.application_state.project.compose_gesture.is_paint_tool(wormedit::sys::paint_tool_t::semantic_layer));

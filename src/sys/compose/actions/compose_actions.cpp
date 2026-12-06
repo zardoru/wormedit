@@ -1,5 +1,6 @@
 #include <wormedit/core/timing.h>
 #include "sys/compose/actions/compose_actions.h"
+#include "sys/app/semantic_layer_state.h"
 #include <wormedit/core/hitsound_editor.h>
 #include "sys/app/application_edit_inputs.h"
 #include "sys/bookmarks/bookmark_commands.h"
@@ -73,7 +74,7 @@ auto select_compose_tool(document_history_t& history, application_command_state_
     if (tool == paint_tool_t::semantic_layer &&
         !compose_layer_brush_target_editable(
             history.document, state->chart,
-            application.project.semantic_layer.semantic_layer_target))
+            application.project.semantic_layer->semantic_layer_target))
         return compose_action_outcome_t::from(
             "Pick an unlocked visible layer in the Layers dock.", notification_severity_t::warning,
             notification_source_t::edit, diagnostic_code_t::unsupported_feature);
@@ -1237,13 +1238,13 @@ auto assign_compose_layer_target_action_t::perform(compose_action_context_t& con
     auto applied = wormedit::sys::apply_compose_layer_assignment(
         context.environment.document.history, context.state,
         context.action.stamp.document_revision, none, target,
-        app.project.semantic_layer.semantic_layer_target_none, app.project.semantic_layer.semantic_layer_target);
+        app.project.semantic_layer->semantic_layer_target_none, app.project.semantic_layer->semantic_layer_target);
     if (!applied.applied && !applied.diagnostics.empty())
         return compose_action_outcome_t::from(
             std::move(applied),
             compose_action_description_t{.rebind_failure = rebind_failure,
                                          .source = notification_source_t::edit});
-    if (none) app.project.semantic_layer.semantic_layer_solo_active = false;
+    if (none) app.project.semantic_layer->semantic_layer_solo_active = false;
     if (!applied.applied)
         return compose_action_outcome_t::from("Semantic-layer membership was unchanged.",
                                               notification_severity_t::info,
@@ -1275,8 +1276,8 @@ auto add_selected_compose_sounds_to_layer_action_t::validate(compose_action_cont
     auto& app = context.environment.editor.commands;
     if (context.action.stamp.project_id.value !=
             context.environment.document.history.document.id.value ||
-        app.project.semantic_layer.note_layer_menu_chart != context.state.chart ||
-        app.project.semantic_layer.note_layer_menu_revision != context.action.stamp.document_revision)
+        app.project.semantic_layer->note_layer_menu_chart != context.state.chart ||
+        app.project.semantic_layer->note_layer_menu_revision != context.action.stamp.document_revision)
         return compose_action_outcome_t::blocked(wormedit::stale_action_message("Sound layer menu"),
                                                  notification_source_t::edit);
     return std::nullopt;
@@ -1287,7 +1288,7 @@ auto add_selected_compose_sounds_to_layer_action_t::perform(compose_action_conte
     auto& app = context.environment.editor.commands;
     constexpr std::string_view rebind_failure =
         "Sound layers changed, but workspace rebinding failed.";
-    app.project.semantic_layer.note_layer_menu_row_count = 0;
+    app.project.semantic_layer->note_layer_menu_row_count = 0;
     auto applied = apply_compose_selected_sound_layer_assignment(
         context.environment.document.history, context.state,
         context.action.stamp.document_revision,
@@ -1339,10 +1340,10 @@ auto open_compose_note_layer_menu_action_t::perform(compose_action_context_t& co
         action.compose.marker.note_context_id);
     if (!result.accepted)
         return compose_action_outcome_t::from(std::move(result), "Note could not be selected.");
-    app.project.semantic_layer.note_layer_menu_chart = context.state.chart;
-    app.project.semantic_layer.note_layer_menu_revision = context.environment.document.history.document.revision;
-    app.project.semantic_layer.note_layer_menu_first_row = 0;
-    app.project.semantic_layer.note_layer_menu_row_count = wormedit::ui::note_layer_window_limit;
+    app.project.semantic_layer->note_layer_menu_chart = context.state.chart;
+    app.project.semantic_layer->note_layer_menu_revision = context.environment.document.history.document.revision;
+    app.project.semantic_layer->note_layer_menu_first_row = 0;
+    app.project.semantic_layer->note_layer_menu_row_count = wormedit::ui::note_layer_window_limit;
     return compose_action_outcome_t::from({}, notification_severity_t::hint);
 }
 
@@ -1372,10 +1373,10 @@ auto open_compose_sound_layer_menu_action_t::perform(compose_action_context_t& c
     -> compose_action_outcome_t {
     using namespace wormedit;
     auto& app = context.environment.editor.commands;
-    app.project.semantic_layer.note_layer_menu_chart = context.state.chart;
-    app.project.semantic_layer.note_layer_menu_revision = context.environment.document.history.document.revision;
-    app.project.semantic_layer.note_layer_menu_first_row = 0;
-    app.project.semantic_layer.note_layer_menu_row_count = wormedit::ui::note_layer_window_limit;
+    app.project.semantic_layer->note_layer_menu_chart = context.state.chart;
+    app.project.semantic_layer->note_layer_menu_revision = context.environment.document.history.document.revision;
+    app.project.semantic_layer->note_layer_menu_first_row = 0;
+    app.project.semantic_layer->note_layer_menu_row_count = wormedit::ui::note_layer_window_limit;
     return compose_action_outcome_t::from({}, notification_severity_t::hint);
 }
 
@@ -1389,8 +1390,8 @@ static_assert(compose_action<set_compose_note_layer_menu_window_action_t, compos
 auto set_compose_note_layer_menu_window_action_t::validate(compose_action_context_t& context) const
     -> std::optional<compose_action_outcome_t> {
     auto& app = context.environment.editor.commands;
-    if (app.project.semantic_layer.note_layer_menu_chart != context.state.chart ||
-        app.project.semantic_layer.note_layer_menu_revision != context.environment.document.history.document.revision)
+    if (app.project.semantic_layer->note_layer_menu_chart != context.state.chart ||
+        app.project.semantic_layer->note_layer_menu_revision != context.environment.document.history.document.revision)
         return compose_action_outcome_t::from({}, notification_severity_t::hint);
     return std::nullopt;
 }
@@ -1400,8 +1401,8 @@ auto set_compose_note_layer_menu_window_action_t::perform(compose_action_context
     using namespace wormedit;
     auto& app = context.environment.editor.commands;
     const auto& action = context.action;
-    app.project.semantic_layer.note_layer_menu_first_row = action.compose.layer.first_row;
-    app.project.semantic_layer.note_layer_menu_row_count = std::clamp<std::size_t>(
+    app.project.semantic_layer->note_layer_menu_first_row = action.compose.layer.first_row;
+    app.project.semantic_layer->note_layer_menu_row_count = std::clamp<std::size_t>(
         action.compose.layer.row_count, 1, wormedit::ui::note_layer_window_limit);
     return compose_action_outcome_t::from({}, notification_severity_t::hint);
 }
@@ -1420,8 +1421,8 @@ auto close_compose_note_layer_menu_action_t::validate(compose_action_context_t& 
     if ((action.stamp.project_id.value &&
          action.stamp.project_id.value !=
              context.environment.document.history.document.id.value) ||
-        app.project.semantic_layer.note_layer_menu_chart.value != action.stamp.chart_id.value ||
-        app.project.semantic_layer.note_layer_menu_revision != action.stamp.document_revision)
+        app.project.semantic_layer->note_layer_menu_chart.value != action.stamp.chart_id.value ||
+        app.project.semantic_layer->note_layer_menu_revision != action.stamp.document_revision)
         return compose_action_outcome_t::from({}, notification_severity_t::hint);
     return std::nullopt;
 }
@@ -1430,7 +1431,7 @@ auto close_compose_note_layer_menu_action_t::perform(compose_action_context_t& c
     -> compose_action_outcome_t {
     using namespace wormedit;
     auto& app = context.environment.editor.commands;
-    app.project.semantic_layer.note_layer_menu_row_count = 0;
+    app.project.semantic_layer->note_layer_menu_row_count = 0;
     return compose_action_outcome_t::from({}, notification_severity_t::hint);
 }
 
@@ -1451,7 +1452,7 @@ auto assign_compose_note_menu_layer_action_t::perform(compose_action_context_t& 
     using namespace wormedit;
     auto& app = context.environment.editor.commands;
     const auto& action = context.action;
-    app.project.semantic_layer.note_layer_menu_row_count = 0;
+    app.project.semantic_layer->note_layer_menu_row_count = 0;
     return run_compose_action(
         assign_compose_layer_target_action_t{
             .none = action.compose.layer.id.value == 0,
@@ -1475,8 +1476,8 @@ auto set_semantic_layer_window_action_t::perform(compose_action_context_t& conte
     using namespace wormedit;
     auto& application_state = context.environment.editor.commands;
     const auto& action = context.action;
-    application_state.project.semantic_layer.semantic_layer_first_row = action.compose.layer.first_row;
-    application_state.project.semantic_layer.semantic_layer_row_count =
+    application_state.project.semantic_layer->semantic_layer_first_row = action.compose.layer.first_row;
+    application_state.project.semantic_layer->semantic_layer_row_count =
         std::clamp<std::size_t>(action.compose.layer.row_count, 1,
                                 wormedit::ui::semantic_layer_window_limit);
     return compose_action_outcome_t::from({}, notification_severity_t::hint);
@@ -1513,8 +1514,8 @@ auto select_semantic_layer_target_action_t::perform(compose_action_context_t& co
     -> compose_action_outcome_t {
     using namespace wormedit;
     auto& application_state = context.environment.editor.commands;
-    application_state.project.semantic_layer.semantic_layer_target = layer->id;
-    application_state.project.semantic_layer.semantic_layer_target_none = false;
+    application_state.project.semantic_layer->semantic_layer_target = layer->id;
+    application_state.project.semantic_layer->semantic_layer_target_none = false;
     return compose_action_outcome_t::from("Semantic-layer target: " + layer->name,
                                           notification_severity_t::info,
                                           notification_source_t::input);
@@ -1545,37 +1546,37 @@ auto step_semantic_layer_palette_action_t::perform(compose_action_context_t& con
     using namespace wormedit;
     auto& application_state = context.environment.editor.commands;
     const auto& action = context.action;
-    if (application_state.project.semantic_layer.semantic_layer_palette_chart != chart->id) {
-        application_state.project.semantic_layer.semantic_layer_palette_chart = chart->id;
-        application_state.project.semantic_layer.semantic_layer_palette_page = 0;
+    if (application_state.project.semantic_layer->semantic_layer_palette_chart != chart->id) {
+        application_state.project.semantic_layer->semantic_layer_palette_chart = chart->id;
+        application_state.project.semantic_layer->semantic_layer_palette_page = 0;
     }
     const auto palette = wormedit::semantic_layer_palette_window_t::from(
-        *chart, application_state.project.semantic_layer.semantic_layer_target,
-        application_state.project.semantic_layer.semantic_layer_palette_page, false,
+        *chart, application_state.project.semantic_layer->semantic_layer_target,
+        application_state.project.semantic_layer->semantic_layer_palette_page, false,
         wormedit::ui::semantic_layer_shortcut_limit);
     if (!palette)
         return compose_action_outcome_t::blocked(
             "Semantic-layer palette navigation exceeded its bounded limit.",
             notification_source_t::edit);
-    application_state.project.semantic_layer.semantic_layer_palette_page = palette->page;
+    application_state.project.semantic_layer->semantic_layer_palette_page = palette->page;
     if (action.compose.kind == WORM_UI_COMPOSE_ACTION_PREVIOUS_SEMANTIC_LAYER_PAGE) {
-        if (application_state.project.semantic_layer.semantic_layer_palette_page == 0)
+        if (application_state.project.semantic_layer->semantic_layer_palette_page == 0)
             return compose_action_outcome_t::from(
                 "Semantic-layer palette is already on its first page.",
                 notification_severity_t::hint, notification_source_t::input);
-        --application_state.project.semantic_layer.semantic_layer_palette_page;
+        --application_state.project.semantic_layer->semantic_layer_palette_page;
     } else {
         if (palette->page_count == 0 ||
-            application_state.project.semantic_layer.semantic_layer_palette_page + 1 >= palette->page_count)
+            application_state.project.semantic_layer->semantic_layer_palette_page + 1 >= palette->page_count)
             return compose_action_outcome_t::from(
                 "Semantic-layer palette is already on its last page.",
                 notification_severity_t::hint, notification_source_t::input);
-        ++application_state.project.semantic_layer.semantic_layer_palette_page;
+        ++application_state.project.semantic_layer->semantic_layer_palette_page;
     }
     return compose_action_outcome_t::from(
         "Semantic-layer palette page " +
             std::to_string(
-                application_state.project.semantic_layer.semantic_layer_palette_page + 1) +
+                application_state.project.semantic_layer->semantic_layer_palette_page + 1) +
             " of " + std::to_string(palette->page_count) + ".",
         notification_severity_t::hint, notification_source_t::input);
 }
@@ -1601,9 +1602,9 @@ auto choose_no_semantic_layer_action_t::perform(compose_action_context_t& contex
         !selected_compose_bgm_events(context.state).empty())
         return run_compose_action(assign_compose_layer_target_action_t{.none = true, .target = {}}, context);
     auto& app = context.environment.editor.commands;
-    app.project.semantic_layer.semantic_layer_target.reset();
-    app.project.semantic_layer.semantic_layer_target_none = true;
-    app.project.semantic_layer.semantic_layer_solo_active = false;
+    app.project.semantic_layer->semantic_layer_target.reset();
+    app.project.semantic_layer->semantic_layer_target_none = true;
+    app.project.semantic_layer->semantic_layer_solo_active = false;
     return compose_action_outcome_t::from("Semantic-layer target: No layer",
                                           notification_severity_t::info,
                                           notification_source_t::input);
@@ -1628,9 +1629,9 @@ semantic_layer_edit_status(compose_action_context_t& context,
         const auto* chart =
             selected_chart(context.environment.document.history, context.environment.document.workspace);
         if (chart && !chart->semantic_layers.empty()) {
-            context.environment.editor.commands.project.semantic_layer.semantic_layer_target =
+            context.environment.editor.commands.project.semantic_layer->semantic_layer_target =
                 chart->semantic_layers.back().id;
-            context.environment.editor.commands.project.semantic_layer.semantic_layer_target_none = false;
+            context.environment.editor.commands.project.semantic_layer->semantic_layer_target_none = false;
         }
     }
     auto outcome =
@@ -1691,11 +1692,11 @@ auto selected_catalog_layer(compose_action_context_t& context)
     -> std::pair<const wormedit::chart_document_t*, const wormedit::semantic_layer_t*> {
     const auto* chart =
         selected_chart(context.environment.document.history, context.environment.document.workspace);
-    if (!chart || !context.environment.editor.commands.project.semantic_layer.semantic_layer_target)
+    if (!chart || !context.environment.editor.commands.project.semantic_layer->semantic_layer_target)
         return {chart, nullptr};
     return {chart,
             catalog_semantic_layer_by_id(
-                *chart, *context.environment.editor.commands.project.semantic_layer.semantic_layer_target)};
+                *chart, *context.environment.editor.commands.project.semantic_layer->semantic_layer_target)};
 }
 
 struct update_semantic_layer_catalog_entry_action_t {
@@ -1723,7 +1724,7 @@ auto update_semantic_layer_catalog_entry_action_t::validate(compose_action_conte
     const auto& [chart, layer] = target;
     if (!chart || !layer)
         return !chart || !context.environment.editor.commands.project.semantic_layer
-                              .semantic_layer_target
+                              ->semantic_layer_target
                    ? compose_action_outcome_t::blocked(
                          recolor ? "Choose a visible semantic layer before recoloring it."
                                  : "Choose a visible semantic layer before renaming it.",
@@ -1779,7 +1780,7 @@ auto delete_semantic_layer_catalog_entry_action_t::validate(compose_action_conte
     }
     target = selected_catalog_layer(context);
     const auto& [chart, layer] = target;
-    if (!chart || !context.environment.editor.commands.project.semantic_layer.semantic_layer_target)
+    if (!chart || !context.environment.editor.commands.project.semantic_layer->semantic_layer_target)
         return compose_action_outcome_t::blocked(
             "Choose a visible semantic layer before deleting it.", notification_source_t::edit);
     if (!layer)
@@ -1813,12 +1814,12 @@ auto delete_semantic_layer_catalog_entry_action_t::perform(compose_action_contex
                          compose_action_description_t{.rebind_failure = rebind_failure,
                                                       .source = notification_source_t::edit});
     auto& state = context.environment.editor.commands;
-    std::erase(state.project.semantic_layer.required_semantic_layer_filters, id);
-    std::erase(state.project.semantic_layer.excluded_semantic_layer_filters, id);
-    state.project.semantic_layer.semantic_layer_target.reset();
-    state.project.semantic_layer.semantic_layer_target_none = false;
+    std::erase(state.project.semantic_layer->required_semantic_layer_filters, id);
+    std::erase(state.project.semantic_layer->excluded_semantic_layer_filters, id);
+    state.project.semantic_layer->semantic_layer_target.reset();
+    state.project.semantic_layer->semantic_layer_target_none = false;
     state.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
-    state.project.semantic_layer.semantic_layer_solo_active = false;
+    state.project.semantic_layer->semantic_layer_solo_active = false;
     auto outcome = compose_action_outcome_t::from(std::string{"Semantic layer deleted."},
                                                   notification_severity_t::success,
                                                   notification_source_t::edit, applied.applied);
@@ -1877,7 +1878,7 @@ static_assert(compose_action<set_semantic_layer_filter_action_t, compose_action_
 
 auto set_semantic_layer_filter_action_t::perform(compose_action_context_t& context) const
     -> compose_action_outcome_t {
-    auto& layers = context.environment.editor.commands.project.semantic_layer;
+    auto& layers = *context.environment.editor.commands.project.semantic_layer;
     const auto& request = context.action.compose.layer;
     if (request.filter != layers.semantic_layer_name_filter) {
         layers.semantic_layer_name_filter = request.filter.substr(
@@ -1895,7 +1896,7 @@ struct select_semantic_layer_range_action_t {
         return std::nullopt;
     }
     auto perform(compose_action_context_t& context) const -> compose_action_outcome_t {
-        auto& layers = context.environment.editor.commands.project.semantic_layer;
+        auto& layers = *context.environment.editor.commands.project.semantic_layer;
         const auto& request = context.action.compose.layer;
         const auto* chart = selected_chart(context.environment.document.history,
                                            context.environment.document.workspace);
@@ -1917,7 +1918,7 @@ struct set_semantic_layer_unlink_threshold_action_t {
         return std::nullopt;
     }
     auto perform(compose_action_context_t& context) const -> compose_action_outcome_t {
-        context.environment.editor.commands.project.semantic_layer.semantic_layer_unlink_threshold =
+        context.environment.editor.commands.project.semantic_layer->semantic_layer_unlink_threshold =
             context.action.compose.layer.minimum_elements;
         return compose_action_outcome_t::from({}, notification_severity_t::hint);
     }
@@ -1944,7 +1945,7 @@ auto unlink_small_layers_compose_action_t::validate(compose_action_context_t& co
 auto unlink_small_layers_compose_action_t::perform(compose_action_context_t& context) const
     -> compose_action_outcome_t {
     using namespace wormedit;
-    auto& layers = context.environment.editor.commands.project.semantic_layer;
+    auto& layers = *context.environment.editor.commands.project.semantic_layer;
     const auto minimum = context.action.compose.layer.minimum_elements;
     auto applied = apply_semantic_layer_edit(
         context.environment.document.history,
@@ -2034,7 +2035,7 @@ auto merge_layers_compose_action_t::perform(compose_action_context_t& context) c
                    : compose_action_outcome_t::from(std::move(applied.diagnostics),
                                                     notification_source_t::edit,
                                                     compose_feedback_delivery_t::message);
-    auto& state = context.environment.editor.commands.project.semantic_layer;
+    auto& state = *context.environment.editor.commands.project.semantic_layer;
     const auto merged_away = [&](layer_id_t id) {
         return id != destination && present.contains(id.value);
     };
@@ -2073,7 +2074,7 @@ auto move_semantic_layer_catalog_entry_action_t::validate(compose_action_context
     const auto& [chart, layer] = target;
     if (!chart || !layer)
         return !chart || !context.environment.editor.commands.project.semantic_layer
-                              .semantic_layer_target
+                              ->semantic_layer_target
                    ? compose_action_outcome_t::blocked(
                          "Choose a visible semantic layer before reordering it.",
                          notification_source_t::edit)
@@ -2105,11 +2106,11 @@ auto move_semantic_layer_catalog_entry_action_t::perform(compose_action_context_
 }
 
 void clear_semantic_layer_selection(application_command_state_t& app, bool clear_modes) {
-    app.project.semantic_layer.semantic_layer_target.reset();
-    app.project.semantic_layer.semantic_layer_target_none = false;
+    app.project.semantic_layer->semantic_layer_target.reset();
+    app.project.semantic_layer->semantic_layer_target_none = false;
     if (!clear_modes) return;
     app.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
-    app.project.semantic_layer.semantic_layer_solo_active = false;
+    app.project.semantic_layer->semantic_layer_solo_active = false;
 }
 
 auto target_semantic_layer_action_row(compose_action_context_t& context) -> bool {
@@ -2120,8 +2121,8 @@ auto target_semantic_layer_action_row(compose_action_context_t& context) -> bool
     const auto* layer = chart ? catalog_semantic_layer_by_id(
         *chart, context.action.compose.layer.id) : nullptr;
     if (!layer) return false;
-    context.environment.editor.commands.project.semantic_layer.semantic_layer_target = layer->id;
-    context.environment.editor.commands.project.semantic_layer.semantic_layer_target_none = false;
+    context.environment.editor.commands.project.semantic_layer->semantic_layer_target = layer->id;
+    context.environment.editor.commands.project.semantic_layer->semantic_layer_target_none = false;
     return true;
 }
 
@@ -2146,7 +2147,7 @@ auto target_captured_semantic_layer_action(compose_action_context_t& context,
 auto missing_semantic_layer_toggle_target(compose_action_context_t& context, bool toggle_lock)
     -> std::optional<compose_action_outcome_t> {
     const auto [chart, layer] = selected_catalog_layer(context);
-    if (!chart || !context.environment.editor.commands.project.semantic_layer.semantic_layer_target)
+    if (!chart || !context.environment.editor.commands.project.semantic_layer->semantic_layer_target)
         return toggle_lock ? compose_action_outcome_t::blocked(
                                  "Choose a semantic layer before changing its lock state.",
                                  notification_source_t::edit)
@@ -2227,7 +2228,7 @@ auto toggle_semantic_layer_visibility_or_lock_action_t::perform(compose_action_c
                                                       .source = notification_source_t::edit});
     if (!toggle_lock && previous) {
         app.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
-        app.project.semantic_layer.semantic_layer_solo_active = false;
+        app.project.semantic_layer->semantic_layer_solo_active = false;
     }
     auto outcome = compose_action_outcome_t::from(
         std::string{semantic_layer_toggle_status(toggle_lock, previous)},
@@ -2262,15 +2263,15 @@ auto toggle_semantic_layer_filter_action_t::perform(compose_action_context_t& co
     using namespace wormedit;
     const auto& [chart, layer] = target;
     auto& app = context.environment.editor.commands;
-    if (app.project.semantic_layer.semantic_layer_filter_chart != chart->id) {
-        app.project.semantic_layer.semantic_layer_filter_chart = chart->id;
-        app.project.semantic_layer.required_semantic_layer_filters.clear();
-        app.project.semantic_layer.excluded_semantic_layer_filters.clear();
+    if (app.project.semantic_layer->semantic_layer_filter_chart != chart->id) {
+        app.project.semantic_layer->semantic_layer_filter_chart = chart->id;
+        app.project.semantic_layer->required_semantic_layer_filters.clear();
+        app.project.semantic_layer->excluded_semantic_layer_filters.clear();
     }
     const bool require =
         context.action.compose.kind == WORM_UI_COMPOSE_ACTION_TOGGLE_SEMANTIC_LAYER_REQUIRE_FILTER;
-    auto& enabled = require ? app.project.semantic_layer.required_semantic_layer_filters : app.project.semantic_layer.excluded_semantic_layer_filters;
-    auto& opposite = require ? app.project.semantic_layer.excluded_semantic_layer_filters : app.project.semantic_layer.required_semantic_layer_filters;
+    auto& enabled = require ? app.project.semantic_layer->required_semantic_layer_filters : app.project.semantic_layer->excluded_semantic_layer_filters;
+    auto& opposite = require ? app.project.semantic_layer->excluded_semantic_layer_filters : app.project.semantic_layer->required_semantic_layer_filters;
     if (const auto found = std::ranges::find(enabled, layer->id); found != enabled.end()) {
         enabled.erase(found);
         return compose_action_outcome_t::from(require ? "Required semantic-layer filter removed."
@@ -2310,7 +2311,7 @@ auto toggle_semantic_layer_paint_mode_action_t::perform(compose_action_context_t
             return compose_action_outcome_t::from(std::move(result), "Compose gesture canceled.");
     }
     const auto [chart, layer] = selected_catalog_layer(context);
-    if (!chart || (!app.project.semantic_layer.semantic_layer_target_none && (!layer || layer->locked))) {
+    if (!chart || (!app.project.semantic_layer->semantic_layer_target_none && (!layer || layer->locked))) {
         app.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
         return compose_action_outcome_t::blocked(
             "Choose an unlocked visible semantic layer before painting note membership.",
@@ -2339,7 +2340,7 @@ auto toggle_semantic_layer_solo_action_t::validate(compose_action_context_t& con
     using namespace wormedit;
     target = selected_catalog_layer(context);
     const auto& [chart, layer] = target;
-    if (!chart || !context.environment.editor.commands.project.semantic_layer.semantic_layer_target)
+    if (!chart || !context.environment.editor.commands.project.semantic_layer->semantic_layer_target)
         return compose_action_outcome_t::blocked(
             "Choose a visible semantic layer before soloing it.", notification_source_t::edit);
     return std::nullopt;
@@ -2350,11 +2351,11 @@ auto toggle_semantic_layer_solo_action_t::perform(compose_action_context_t& cont
     using namespace wormedit;
     const auto* layer = target.second;
     if (!layer) {
-        context.environment.editor.commands.project.semantic_layer.semantic_layer_solo_active = false;
+        context.environment.editor.commands.project.semantic_layer->semantic_layer_solo_active = false;
         return compose_action_outcome_t::blocked(
             "The selected semantic layer is no longer visible.", notification_source_t::edit);
     }
-    auto& solo = context.environment.editor.commands.project.semantic_layer.semantic_layer_solo_active;
+    auto& solo = context.environment.editor.commands.project.semantic_layer->semantic_layer_solo_active;
     solo = !solo;
     return compose_action_outcome_t::from(
         solo ? "Semantic-layer solo enabled." : "Semantic-layer solo disabled.",
@@ -2379,7 +2380,7 @@ auto select_semantic_layer_notes_action_t::validate(compose_action_context_t& co
     }
     target = selected_catalog_layer(context);
     const auto& [chart, layer] = target;
-    if (!chart || !context.environment.editor.commands.project.semantic_layer.semantic_layer_target)
+    if (!chart || !context.environment.editor.commands.project.semantic_layer->semantic_layer_target)
         return compose_action_outcome_t::blocked(
             "Choose a visible semantic layer before selecting its notes.",
             notification_source_t::edit);
@@ -2391,10 +2392,10 @@ auto select_semantic_layer_notes_action_t::perform(compose_action_context_t& con
     using namespace wormedit;
     const auto& [chart, layer] = target;
     if (!layer) {
-        context.environment.editor.commands.project.semantic_layer.semantic_layer_target.reset();
-        context.environment.editor.commands.project.semantic_layer.semantic_layer_target_none = false;
+        context.environment.editor.commands.project.semantic_layer->semantic_layer_target.reset();
+        context.environment.editor.commands.project.semantic_layer->semantic_layer_target_none = false;
         context.environment.editor.commands.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
-        context.environment.editor.commands.project.semantic_layer.semantic_layer_solo_active = false;
+        context.environment.editor.commands.project.semantic_layer->semantic_layer_solo_active = false;
         return compose_action_outcome_t::blocked(
             "The selected semantic layer is no longer visible.", notification_source_t::edit);
     }
@@ -2433,7 +2434,7 @@ auto edit_semantic_layer_membership_action_t::perform(compose_action_context_t& 
     auto& app = context.environment.editor.commands;
     const auto apply = context.action.compose.kind == WORM_UI_COMPOSE_ACTION_APPLY_SEMANTIC_LAYER;
     const auto explicit_id = context.action.compose.layer.id.value;
-    const auto candidate_none = explicit_id == 0 && app.project.semantic_layer.semantic_layer_target_none;
+    const auto candidate_none = explicit_id == 0 && app.project.semantic_layer->semantic_layer_target_none;
     if (candidate_none) {
         if (!apply)
             return compose_action_outcome_t::from("No layer only assigns",
@@ -2443,7 +2444,7 @@ auto edit_semantic_layer_membership_action_t::perform(compose_action_context_t& 
     }
     const auto* chart =
         selected_chart(context.environment.document.history, context.environment.document.workspace);
-    const auto candidate = explicit_id ? layer_id_t{explicit_id} : app.project.semantic_layer.semantic_layer_target.value_or(layer_id_t{});
+    const auto candidate = explicit_id ? layer_id_t{explicit_id} : app.project.semantic_layer->semantic_layer_target.value_or(layer_id_t{});
     const auto* layer = chart ? catalog_semantic_layer_by_id(*chart, candidate) : nullptr;
     if (!chart || !layer ||
         (state.selected_note_ids().empty() && selected_compose_bgm_events(state).empty()))
@@ -2496,7 +2497,7 @@ auto toggle_layer_assist_tick_action_t::validate(compose_action_context_t& conte
 auto toggle_layer_assist_tick_action_t::perform(compose_action_context_t& context) const
     -> compose_action_outcome_t {
     auto& app = context.environment.editor.commands;
-    auto layers = app.project.semantic_layer.layer_assist_chart == chart->id ? app.project.semantic_layer.layer_assist_layers : std::vector<layer_id_t>{};
+    auto layers = app.project.semantic_layer->layer_assist_chart == chart->id ? app.project.semantic_layer->layer_assist_layers : std::vector<layer_id_t>{};
     const auto existing = std::ranges::find(layers, id);
     const bool enabled = existing == layers.end();
     if (enabled) layers.push_back(id);
@@ -2504,8 +2505,8 @@ auto toggle_layer_assist_tick_action_t::perform(compose_action_context_t& contex
     if (!app.transport().set_layer_assist(chart->id, layers))
         return compose_action_outcome_t::blocked("Layer assist ticks could not be updated.",
                                                  notification_source_t::edit);
-    app.project.semantic_layer.layer_assist_chart = chart->id;
-    app.project.semantic_layer.layer_assist_layers = std::move(layers);
+    app.project.semantic_layer->layer_assist_chart = chart->id;
+    app.project.semantic_layer->layer_assist_layers = std::move(layers);
     return compose_action_outcome_t::from(
         enabled ? "Layer assist ticks enabled." : "Layer assist ticks disabled.",
         notification_severity_t::info, notification_source_t::input);
@@ -2517,10 +2518,10 @@ struct clear_semantic_layer_target_action_t {
         return std::nullopt;
     }
     auto perform(compose_action_context_t& context) const -> compose_action_outcome_t {
-        context.environment.editor.commands.project.semantic_layer.semantic_layer_target.reset();
-        context.environment.editor.commands.project.semantic_layer.semantic_layer_target_none = false;
+        context.environment.editor.commands.project.semantic_layer->semantic_layer_target.reset();
+        context.environment.editor.commands.project.semantic_layer->semantic_layer_target_none = false;
         context.environment.editor.commands.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
-        context.environment.editor.commands.project.semantic_layer.semantic_layer_solo_active = false;
+        context.environment.editor.commands.project.semantic_layer->semantic_layer_solo_active = false;
         return compose_action_outcome_t::from("Semantic-layer target cleared.",
                                               notification_severity_t::info,
                                               notification_source_t::input);
@@ -3114,7 +3115,7 @@ auto dispatch_compose_view_action(const wormedit::ui::compose_window_t& action,
     }
     const auto* selected_chart_it = history.read_chart(state.chart);
     state.solo_semantic_layer = selected_chart_it
-        ? application_state.project.semantic_layer.effective_solo_layer(*selected_chart_it) : std::nullopt;
+        ? application_state.project.semantic_layer->effective_solo_layer(*selected_chart_it) : std::nullopt;
     const auto scroll_direction =
         selected_chart_it != nullptr &&
                 compose_field_downscroll(*selected_chart_it,

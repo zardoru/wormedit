@@ -1,5 +1,6 @@
 // BGM mute/solo mixing and registered selection scopes.
 #include "session_window_overloads.h"
+#include "sys/app/semantic_layer_state.h"
 #include "frame_timing_fixtures.h"
 #include "compose_window_overloads_view.h"
 #include "compose_window_overloads_input.h"
@@ -222,7 +223,7 @@ TEST_CASE("Solo toggle and target actions affect the next selection in the same 
           "[frame-timing][selection-consolidation][semantic-layer]") {
     compose_test_fixture_t f{static_style_song()};
     f.project();
-    f.application.project.semantic_layer.semantic_layer_target = layer_id_t{101};
+    f.application.project.semantic_layer->semantic_layer_target = layer_id_t{101};
     auto sink = notification_sink_t::muted();
     const compose_action_inputs_t environment{
         {f.history, *f.binding.value, sink}, {f.application, f.interaction}, std::nullopt};
@@ -255,7 +256,7 @@ TEST_CASE("Solo selection commands use current target without requiring projecti
     const auto project_between = GENERATE(false, true);
     compose_test_fixture_t f{static_style_song()};
     f.project();
-    auto& policy = f.application.project.semantic_layer;
+    auto& policy = *f.application.project.semantic_layer;
     policy.semantic_layer_solo_active = true;
     const auto revision = f.history.document.revision;
     for (const auto target : {101u, 102u, 999u}) {

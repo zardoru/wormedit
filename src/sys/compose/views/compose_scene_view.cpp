@@ -1,4 +1,5 @@
 #include "sys/resources/bms_catalog_bindings.h"
+#include "sys/app/semantic_layer_state.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include "sys/compose/views/compose_view_internal.h"
 #include <wormedit/core/editor_axis.h>
@@ -767,7 +768,7 @@ bool initialize_compose_view_state(
     view.semantic_layers->target_visible = false;
     view.semantic_layers->target_required_filter = false;
     view.semantic_layers->target_excluded_filter = false;
-    view.semantic_layers->solo_active = application_state.project.semantic_layer.semantic_layer_solo_active;
+    view.semantic_layers->solo_active = application_state.project.semantic_layer->semantic_layer_solo_active;
     view.status_text = {};
     view.selected_note_label.clear();
     view.selected_note_label_note_id.value = 0;

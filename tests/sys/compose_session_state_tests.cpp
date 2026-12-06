@@ -1,6 +1,7 @@
 // Compose session state: lane modes, snap, range pause, timing geometry and lane-key replacement.
 #include "frame_timing_fixtures.h"
 #include "sys/project/compare_view.h"
+#include "sys/app/semantic_layer_state.h"
 #include "sys/compose/actions/compose_quantize.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -155,8 +156,8 @@ TEST_CASE("Project replacement preserves the live BMSON width service while clea
     const auto now=std::chrono::steady_clock::now();
     state.bookmarks.fixed_clock = &now;
     state.bookmarks.record_seek(wormedit::chart_id_t{7}, 44);
-    state.project.semantic_layer.layer_assist_chart=wormedit::chart_id_t{7};
-    state.project.semantic_layer.layer_assist_layers={wormedit::layer_id_t{3}};
+    state.project.semantic_layer->layer_assist_chart=wormedit::chart_id_t{7};
+    state.project.semantic_layer->layer_assist_layers={wormedit::layer_id_t{3}};
     wormedit::sys::reset_application_project_edit_state(state);
     expect_compose_test(static_cast<bool>(state.services.compose_bgm_lane_width));
     expect_compose_test(state.services.compose_bgm_lane_width(123,7,44)==116.0);
@@ -169,8 +170,8 @@ TEST_CASE("Project replacement preserves the live BMSON width service while clea
     expect_compose_test(state.services.compose_left_dock_pixels()==240);
     expect_compose_test(!state.bookmarks.recent_seek_row(wormedit::chart_id_t{7}));
     expect_compose_test(state.bookmarks.now()==now);
-    expect_compose_test(!state.project.semantic_layer.layer_assist_chart);
-    expect_compose_test(state.project.semantic_layer.layer_assist_layers.empty());
+    expect_compose_test(!state.project.semantic_layer->layer_assist_chart);
+    expect_compose_test(state.project.semantic_layer->layer_assist_layers.empty());
 }
 
 TEST_CASE("Workspace frame cache clears when the same document is reopened", "[sys][frame-timing][T558]") {

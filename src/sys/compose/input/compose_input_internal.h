@@ -975,6 +975,9 @@ void arm_compose_note_layers(wormedit::editor_interaction_state_t& state,
 
 auto semantic_layer_paint_armed(const application_command_state_t& app) -> bool;
 
+// The visible layer the paint tool targets in this chart, or null.
+auto semantic_layer_paint_target_layer(const application_command_state_t& app,
+                                 const wormedit::chart_document_t& chart) -> const wormedit::semantic_layer_t*;
 auto semantic_layer_paint_target_editable(const application_command_state_t& app,
                                           const wormedit::semantic_layer_t* layer) -> bool;
 
@@ -1033,8 +1036,7 @@ auto dispatch_semantic_layer_paint_gesture(const wormedit::ui::compose_input_act
         return cancel_gesture_with(history, state,
             "The selected chart field is no longer available.");
     }
-    const auto* layer = visible_semantic_layer_by_id(
-        *chart, application_state.project.semantic_layer.semantic_layer_target.value_or(layer_id_t{}));
+    const auto* layer = semantic_layer_paint_target_layer(application_state, *chart);
     if (!semantic_layer_paint_target_editable(application_state, layer)) {
         application_state.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
         return cancel_gesture_with(history, state,

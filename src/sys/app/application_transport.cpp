@@ -1,6 +1,7 @@
 #include "sys/app/application_transport.h"
 
 #include "sys/app/application_command_state.h"
+#include "sys/app/semantic_layer_state.h"
 #include "sys/app/application_editor_views.h"
 #include "sys/app/frame_timing.h"
 #include "sys/app/project_session.h"
@@ -111,11 +112,11 @@ struct application_transport_t::implementation_t final : transport_commands_t {
     resident_sample_loader_t resident_loader{resident_samples, audition_probe_scheduler};
 
     void sync_layer_assist_selection() {
-        if (commands.project.semantic_layer.layer_assist_chart ==
+        if (commands.project.semantic_layer->layer_assist_chart ==
             session.workspace.selected_chart) {
             (void)preview_state.set_layer_assist(
                 session.workspace.selected_chart.value_or(wormedit::chart_id_t{}),
-                commands.project.semantic_layer.layer_assist_layers, preview_session);
+                commands.project.semantic_layer->layer_assist_layers, preview_session);
         } else {
             (void)preview_state.set_layer_assist(
                 session.workspace.selected_chart.value_or(wormedit::chart_id_t{}), {},

@@ -1,4 +1,5 @@
 #include "sys/compose/input/compose_input.h"
+#include "sys/app/semantic_layer_state.h"
 #include "sys/app/application_edit_inputs.h"
 #include "sys/compose/input/compose_input_internal.h"
 #include "sys/compose/input/compose_minimap_navigation.h"
@@ -866,15 +867,15 @@ void update_compose_pointer_hover(const wormedit::ui::frame_input_t& frame, bool
 void arm_compose_note_layers(wormedit::editor_interaction_state_t& state,
                              const application_command_state_t& app,
                              const wormedit::chart_document_t& chart) {
-    if (app.project.semantic_layer.semantic_layer_target_none) {
+    if (app.project.semantic_layer->semantic_layer_target_none) {
         state.armed_note_layers.emplace();
         return;
     }
-    if (!app.project.semantic_layer.semantic_layer_target) {
+    if (!app.project.semantic_layer->semantic_layer_target) {
         state.armed_note_layers.reset();
         return;
     }
-    const auto layer = std::ranges::find(chart.semantic_layers, *app.project.semantic_layer.semantic_layer_target,
+    const auto layer = std::ranges::find(chart.semantic_layers, *app.project.semantic_layer->semantic_layer_target,
                                         &wormedit::semantic_layer_t::id);
     if (layer != chart.semantic_layers.end() && !layer->locked)
         state.armed_note_layers.emplace(1, layer->id);
@@ -908,12 +909,18 @@ auto apply_resource_paint_input(const wormedit::ui::compose_input_action_t& inpu
 
 auto semantic_layer_paint_armed(const application_command_state_t& app) -> bool {
     return app.project.compose_gesture.is_paint_tool(paint_tool_t::semantic_layer) &&
-           app.project.semantic_layer.semantic_layer_target.has_value() && !app.project.semantic_layer.semantic_layer_target_none;
+           app.project.semantic_layer->semantic_layer_target.has_value() && !app.project.semantic_layer->semantic_layer_target_none;
+}
+
+auto semantic_layer_paint_target_layer(const application_command_state_t& app,
+                                 const wormedit::chart_document_t& chart) -> const wormedit::semantic_layer_t* {
+    return visible_semantic_layer_by_id(
+        chart, app.project.semantic_layer->semantic_layer_target.value_or(layer_id_t{}));
 }
 
 auto semantic_layer_paint_target_editable(const application_command_state_t& app,
                                           const wormedit::semantic_layer_t* layer) -> bool {
-    return !app.project.semantic_layer.semantic_layer_target_none && layer && layer->visible && !layer->locked;
+    return !app.project.semantic_layer->semantic_layer_target_none && layer && layer->visible && !layer->locked;
 }
 
 
@@ -928,7 +935,7 @@ auto apply_semantic_layer_paint_target(const wormedit::ui::compose_input_action_
     const auto target_id = target.note.value_or(target.bgm_event.value_or(object_id_t{}));
     if (input.kind == WORM_UI_COMPOSE_INPUT_SEMANTIC_LAYER_PAINT_BEGIN) {
         result = begin_compose_layer_paint(history, state,
-            application_state.project.semantic_layer.semantic_layer_target_none,
+            application_state.project.semantic_layer->semantic_layer_target_none,
             layer ? layer->id : layer_id_t{}, target_id, true, target.bgm_event,
             mode);
         accepted = target.bgm_event ? "BGM semantic-layer paint stroke started."
@@ -2523,7 +2530,7 @@ auto dispatch_compose_input_action_impl(wormedit::ui::compose_input_window_t& ui
     }
     const auto* input_chart = history.read_chart(state.chart);
     state.solo_semantic_layer = input_chart
-        ? application_state.project.semantic_layer.effective_solo_layer(*input_chart) : std::nullopt;
+        ? application_state.project.semantic_layer->effective_solo_layer(*input_chart) : std::nullopt;
     if (input_chart != nullptr)
         arm_compose_note_layers(state, application_state, *input_chart);
     const auto bgm_lane_count =

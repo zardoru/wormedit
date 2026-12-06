@@ -1,6 +1,7 @@
 // Retained projection state: play follow, playhead, static style, layout order and scalar reuse.
 #include "frame_timing_fixtures.h"
 #include "sys/compose/compose_playhead_cursor.h"
+#include "sys/app/semantic_layer_state.h"
 #include <catch2/catch_test_macros.hpp>
 #include <source_location>
 #include <catch2/catch_approx.hpp>
@@ -475,29 +476,29 @@ TEST_CASE("Compose static style generation follows exact semantic filters withou
     static_style_fixture_t fixture;
     const auto initial=fixture.project();
     expect_static_style(fixture.project()==initial);
-    fixture.application.project.semantic_layer.semantic_layer_target=layer_id_t{101};
-    fixture.application.project.semantic_layer.semantic_layer_solo_active=true;
+    fixture.application.project.semantic_layer->semantic_layer_target=layer_id_t{101};
+    fixture.application.project.semantic_layer->semantic_layer_solo_active=true;
     const auto first=fixture.project();
     CHECK_FALSE(fixture.interaction->solo_semantic_layer); // Projection must not repair retained policy.
     REQUIRE(fixture.cache.frame.interaction_view);
     CHECK(fixture.cache.frame.interaction_view->solo_semantic_layer == layer_id_t{101});
     const auto first_note=fixture.first_note();
     expect_static_style(first>initial);
-    fixture.application.project.semantic_layer.semantic_layer_target=layer_id_t{102};
+    fixture.application.project.semantic_layer->semantic_layer_target=layer_id_t{102};
     const auto second=fixture.project();
     expect_static_style(second>first);
     expect_static_style(fixture.first_note()!=first_note);
-    fixture.application.project.semantic_layer.semantic_layer_solo_active=false;
-    fixture.application.project.semantic_layer.required_semantic_layer_filters={layer_id_t{101}};
+    fixture.application.project.semantic_layer->semantic_layer_solo_active=false;
+    fixture.application.project.semantic_layer->required_semantic_layer_filters={layer_id_t{101}};
     const auto required=fixture.project();
     CHECK_FALSE(fixture.interaction->solo_semantic_layer);
     expect_static_style(required>second);
     expect_static_style(fixture.first_note()==first_note);
-    fixture.application.project.semantic_layer.required_semantic_layer_filters={layer_id_t{102}};
+    fixture.application.project.semantic_layer->required_semantic_layer_filters={layer_id_t{102}};
     const auto replacement=fixture.project();
     expect_static_style(replacement>required);
     expect_static_style(fixture.first_note()!=first_note);
-    fixture.application.project.semantic_layer.excluded_semantic_layer_filters={layer_id_t{101}};
+    fixture.application.project.semantic_layer->excluded_semantic_layer_filters={layer_id_t{101}};
     const auto excluded=fixture.project();
     expect_static_style(excluded>replacement);
     expect_static_style(fixture.project()==excluded);

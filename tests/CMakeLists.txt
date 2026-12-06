@@ -83,6 +83,7 @@ add_executable(wormedit_core_tests
     ../src/sys/compose/actions/compose_note_to_bgm.cpp
     ../src/sys/compose/actions/compose_selection_transform.cpp
     ../src/sys/compose/compose_label_search.cpp
+    ../src/sys/compose/compose_sound_selection.cpp
     ../src/sys/compose/compose_dead_spans.cpp
     ../src/sys/compose/compose_kiai_spans.cpp
     ../src/sys/compose/compose_sv_graph.cpp

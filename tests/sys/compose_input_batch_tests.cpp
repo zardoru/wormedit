@@ -2,6 +2,7 @@
 #include "session_window_overloads.h"
 #include "frame_timing_fixtures.h"
 #include "sys/compose/compose_scroll_geometry.h"
+#include "sys/app/semantic_layer_state.h"
 #include "sys/compose/input/compose_input_internal.h"
 #include "ui/compose_screen_axis.h"
 #include "../support/native_bms_fixture.h"
@@ -520,8 +521,8 @@ void check_armed_layer_placement(int mode, bool no_layer) {
     compose_test_fixture_t fixture{test::native_bms_fixture(std::move(song), std::move(chart))};
     fixture.binding.value->selected_chart = (*fixture.history.read_chart(*fixture.binding.value->selected_chart)).id;
     const auto chosen = fixture.history.read_chart(*fixture.binding.value->selected_chart)->semantic_layers.front().id;
-    fixture.application.project.semantic_layer.semantic_layer_target = no_layer ? std::nullopt : std::optional{chosen};
-    fixture.application.project.semantic_layer.semantic_layer_target_none = no_layer;
+    fixture.application.project.semantic_layer->semantic_layer_target = no_layer ? std::nullopt : std::optional{chosen};
+    fixture.application.project.semantic_layer->semantic_layer_target_none = no_layer;
     fixture.application.project.compose_gesture.set_paint_tool(mode == 0 || mode == 1 ? wormedit::sys::paint_tool_t::note : wormedit::sys::paint_tool_t::none);
     fixture.project();
     const auto sound = fixture.history.document.resources.front().id;

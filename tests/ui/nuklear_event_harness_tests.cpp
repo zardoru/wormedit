@@ -2,6 +2,7 @@
 #include "ui/nuklear/compose/compose_sounds_state.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include "sys/compose/actions/compose_audition_requests.h"
+#include "sys/app/semantic_layer_state.h"
 #include "compose_ui_window_overloads.h"
 #include "../sys/compose_window_overloads_sound.h"
 #include "sys/app/application_timing_stage.h"
@@ -3117,7 +3118,6 @@ TEST_CASE("Repeat, text input, IME, focus loss and Note actions suppress Shift l
 }
 
 namespace {
-
 
 void click_label(nuklear_event_harness_t& harness, const char* label) {
     const auto center = harness.drawn_text_center(label);
@@ -7207,14 +7207,14 @@ TEST_CASE("Production paint release outside the field commits its visited cells"
 TEST_CASE("Production paint captures kind and layers at its beginning",
           "[frontend-state][event-harness][row-placement]") {
     t422_fixture_t f{t422_song()};
-    f.application.project.semantic_layer.semantic_layer_target_none = true;
+    f.application.project.semantic_layer->semantic_layer_target_none = true;
     prepare_placement(f);
     const auto point = placement_point(f, 120, 2);
     placement_press(f, point);
     expect_t422(f.interaction->gesture<wormedit::pending_note_paint_gesture_t>() != nullptr);
     f.interaction->armed_note_kind = note_kind_t::mine;
-    f.application.project.semantic_layer.semantic_layer_target_none = false;
-    f.application.project.semantic_layer.semantic_layer_target = layer_id_t{7};
+    f.application.project.semantic_layer->semantic_layer_target_none = false;
+    f.application.project.semantic_layer->semantic_layer_target = layer_id_t{7};
     placement_release(f, point);
     const auto& notes = f.history.document.charts.front().measures.front().notes;
     const auto placed = std::ranges::find(notes, lane_id_t{2}, &note_t::lane);

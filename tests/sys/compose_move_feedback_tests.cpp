@@ -1,5 +1,6 @@
 // Tool chip projection and note-move conflict feedback.
 #include "frame_timing_fixtures.h"
+#include "sys/app/semantic_layer_state.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -143,7 +144,7 @@ TEST_CASE("Tool chip BGA uses resource identity and Layer reveals the off-page t
     for (std::uint64_t index = 0; index < 100; ++index)
         fixture.history.document.charts.front().semantic_layers.push_back({
             .id = layer_id_t{index + 1}, .name = "Drums " + std::to_string(index)});
-    fixture.application.project.semantic_layer.semantic_layer_target = layer_id_t{100};
+    fixture.application.project.semantic_layer->semantic_layer_target = layer_id_t{100};
     t475_project(fixture);
     const auto& view = fixture.flattened.view.compose;
     t475_check(std::string_view(view.draw_source_label) == "501 preview image");
@@ -474,7 +475,7 @@ TEST_CASE("Same sound registered command uses hover selection and dock adds with
     expect_compose_test(fixture.interaction->selected_note_ids() == std::vector<object_id_t>{notes[0].id, notes[1].id});
     // Chart-wide selection ignores visibility; visible input reads the current
     // session target even when no projection follows it.
-    auto& policy = application.project.semantic_layer;
+    auto& policy = *application.project.semantic_layer;
     song.charts[0].semantic_layers = {{.id = layer_id_t{101}, .name = "First"},
                                      {.id = layer_id_t{102}, .name = "Second"}};
     notes[0].semantic_layers = {layer_id_t{101}};

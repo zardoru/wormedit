@@ -55,6 +55,7 @@ wormedit_sys_source(compose/compose_clipboard_workflow.cpp app event_harness fra
 wormedit_sys_source(compose/compose_dead_spans.cpp app event_harness frame_timing)
 wormedit_sys_source(compose/compose_kiai_spans.cpp app event_harness frame_timing)
 wormedit_sys_source(compose/compose_label_search.cpp app event_harness)
+wormedit_sys_source(compose/compose_sound_selection.cpp app event_harness frame_timing)
 wormedit_sys_source(compose/compose_speed_spans.cpp app event_harness frame_timing)
 wormedit_sys_source(compose/compose_sv_graph.cpp app event_harness frame_timing)
 wormedit_sys_source(compose/input/compose_export_cut_input.cpp app event_harness)

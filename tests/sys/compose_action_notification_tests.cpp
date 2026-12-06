@@ -1,5 +1,6 @@
 #include "session_window_overloads.h"
 #include "sys/compose/actions/compose_audition_requests.h"
+#include "sys/app/semantic_layer_state.h"
 #include "ui/compose_screen_axis.h"
 #include "compose_window_overloads_view.h"
 #include "compose_window_overloads_sound.h"
@@ -709,7 +710,6 @@ TEST_CASE("Compose resource dispatcher retains exactly one start and terminal no
     check_action(copied_path == (visual ? "media/images/source.wav" : "media/audio/source.wav"));
     check_action(std::filesystem::is_regular_file(fixture.asset_base / copied_path));
 }
-
 
 
 TEST_CASE("Compose measure helpers publish their actual edit and validation outcomes", "[compose-action-notifications]") {
@@ -2388,10 +2388,10 @@ TEST_CASE("Layer assist toggles are chart stamped session changes without docume
     action.compose.layer.id.value=7;
     (void)f.dispatch(action);
     check_action(configured == std::vector<layer_id_t>{layer_id_t{7}});
-    check_action(f.application.project.semantic_layer.layer_assist_layers == configured);
+    check_action(f.application.project.semantic_layer->layer_assist_layers == configured);
     check_action(f.history.document.revision == 1 && f.history.undo.empty());
     (void)f.dispatch(action);
-    check_action(configured.empty() && f.application.project.semantic_layer.layer_assist_layers.empty());
+    check_action(configured.empty() && f.application.project.semantic_layer->layer_assist_layers.empty());
     action.stamp.document_revision=0;
     (void)f.dispatch(action);
     check_action(configured.empty());
@@ -2414,13 +2414,13 @@ TEST_CASE("Unavailable and rejected layer assist callbacks leave the current sel
     auto action=f.action(WORM_UI_COMPOSE_ACTION_TOGGLE_LAYER_ASSIST_TICK);
     action.compose.layer.id.value=7;
     (void)f.dispatch(action);
-    check_action(f.application.project.semantic_layer.layer_assist_layers.empty());
+    check_action(f.application.project.semantic_layer->layer_assist_layers.empty());
     wormedit::sys::metronome_t metronome;
     metronome.set_available(true);
     test_transport_t transport{f.application};
     f.application.metronome = &metronome;
     (void)f.dispatch(action);
-    check_action(f.application.project.semantic_layer.layer_assist_layers.empty());
+    check_action(f.application.project.semantic_layer->layer_assist_layers.empty());
     check_action(f.history.document.revision==1 && f.history.undo.empty());
 }
 
@@ -2929,7 +2929,7 @@ TEST_CASE("Compose note-menu and palette routes retain their distinct session ef
           "[compose-action-notifications][route-parity]") {
     const auto palette = GENERATE(false, true);
     action_notification_fixture_t fixture;
-    auto& semantic = fixture.application.project.semantic_layer;
+    auto& semantic = *fixture.application.project.semantic_layer;
     semantic.note_layer_menu_chart = fixture.state.chart;
     semantic.note_layer_menu_revision = fixture.history.document.revision;
     semantic.note_layer_menu_row_count = 5;

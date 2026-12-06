@@ -170,6 +170,24 @@ Measured on fresh configures: `wormedit.dir` has 83 TUs, `wormedit_sys_shared.di
   that had been added at 60 (`compose_quantize_request.h`, `options_runtime.h`,
   `update_service.h`). Nothing went up.
 
+- **Sys semantic-layer state boxing.** `application_command_state_t::project_t::semantic_layer_state_t`
+  became `semantic_layer_command_state_t` in `src/sys/app/semantic_layer_state.h`, held as
+  `indirect_t` in `project_t`. `project_t` declares its special members and
+  `application_command_state.cpp` defaults them; `reset_application_project_edit_state` still
+  assigns `project = {}`, which now costs one box allocation per project reset. Same method as
+  above: first-party TU entries (1,044 before, 1,046 after) from a fresh configure, with
+  `clang-scan-deps -format=make`. The two extra entries are the new `compose_sound_selection.cpp`.
+
+  | TUs that see the struct's definition | Before | After |
+  |---|---:|---:|
+  | through `application_command_state.h` / `semantic_layer_state.h` | 151 | 25 |
+  | `application_command_state.h` itself | 151 | 153 |
+
+  Counted by unique source file, the TUs that see the struct drop from 107 to 20. Two inline
+  readers moved out of widely included headers: `compose_same_sound_objects` (new
+  `compose_sound_selection.cpp`) and `semantic_layer_paint_target_layer` (`compose_input.cpp`). The
+  header fan-out ratchet did not change: no baseline row moved and the new header is a leaf.
+
 **Next candidates:**
 - Group the rest of `compose_view_t` by consumer.
 - Compose geometry slices and the marker-value extraction.

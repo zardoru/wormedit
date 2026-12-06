@@ -4,6 +4,7 @@
 #endif
 #include "common/window_presentation.h"
 #include "sys/request_stamp_check.h"
+#include "sys/app/semantic_layer_state.h"
 #include "common/local_file_location.h"
 #include "sys/compose/generator_runtime.h"
 #include "core/text_util.h"
@@ -2661,7 +2662,7 @@ struct application_t::implementation_t {
             refresh_compose_editor_width(wormedit::ui::compose_input_window_of(action), session.history, session.workspace, commands);
         }
         if (session.workspace.active_tab != wormedit::workspace_tab_t::compose) {
-            commands.project.semantic_layer.note_layer_menu_row_count = 0;
+            commands.project.semantic_layer->note_layer_menu_row_count = 0;
             views.compose_viewport_input.escape();
             views.project.compose_scene_cache.frame.viewport_autoscroll_active = false;
             finish_compose_navigation_travel();

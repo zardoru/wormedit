@@ -1,6 +1,7 @@
 #include <wormedit/core/bgm_columns.h>
 #include "ui/frontend/compose_sounds_view.h"
 #include "sys/request_stamp_check.h"
+#include "sys/app/semantic_layer_state.h"
 #include "sys/compose/compose_scroll_geometry.h"
 #include "ui/compose_screen_axis.h"
 #include <wormedit/core/timing_lane_catalog.h>
@@ -770,8 +771,8 @@ namespace compose_projection_detail {
 
 auto layer_assist_enabled(const application_command_state_t& app, wormedit::chart_id_t chart,
                           wormedit::layer_id_t layer) -> bool {
-    return app.project.semantic_layer.layer_assist_chart == chart &&
-           std::ranges::find(app.project.semantic_layer.layer_assist_layers, layer) != app.project.semantic_layer.layer_assist_layers.end();
+    return app.project.semantic_layer->layer_assist_chart == chart &&
+           std::ranges::find(app.project.semantic_layer->layer_assist_layers, layer) != app.project.semantic_layer->layer_assist_layers.end();
 }
 
 void populate_semantic_layer_target_state(wormedit::ui::compose_view_t& view,
@@ -784,13 +785,13 @@ void populate_semantic_layer_target_state(wormedit::ui::compose_view_t& view,
     view.semantic_layers->target_required_filter =
         view.semantic_layers->target_required_filter ||
         (selected &&
-         std::ranges::find(application_state.project.semantic_layer.required_semantic_layer_filters, layer.id) !=
-             application_state.project.semantic_layer.required_semantic_layer_filters.end());
+         std::ranges::find(application_state.project.semantic_layer->required_semantic_layer_filters, layer.id) !=
+             application_state.project.semantic_layer->required_semantic_layer_filters.end());
     view.semantic_layers->target_excluded_filter =
         view.semantic_layers->target_excluded_filter ||
         (selected &&
-         std::ranges::find(application_state.project.semantic_layer.excluded_semantic_layer_filters, layer.id) !=
-             application_state.project.semantic_layer.excluded_semantic_layer_filters.end());
+         std::ranges::find(application_state.project.semantic_layer->excluded_semantic_layer_filters, layer.id) !=
+             application_state.project.semantic_layer->excluded_semantic_layer_filters.end());
 }
 
 void refill_semantic_layer_row(wormedit::ui::compose_semantic_layer_view_t& target,
@@ -842,20 +843,20 @@ void populate_note_layer_menu(frontend_workspace_view_t& flattened,
     auto& view = flattened.view.compose;
     auto& rows = flattened.view.compose.semantic_layers->note_menu.rows;
     view.semantic_layers->note_menu.total_count = chart.semantic_layers.size();
-    if (app.project.semantic_layer.note_layer_menu_chart != chart.id || app.project.semantic_layer.note_layer_menu_revision != revision)
-        app.project.semantic_layer.note_layer_menu_row_count = 0;
-    if (!app.project.semantic_layer.note_layer_menu_row_count) { rows.clear(); return; }
-    const auto row_limit = std::min<std::size_t>(app.project.semantic_layer.note_layer_menu_row_count,
+    if (app.project.semantic_layer->note_layer_menu_chart != chart.id || app.project.semantic_layer->note_layer_menu_revision != revision)
+        app.project.semantic_layer->note_layer_menu_row_count = 0;
+    if (!app.project.semantic_layer->note_layer_menu_row_count) { rows.clear(); return; }
+    const auto row_limit = std::min<std::size_t>(app.project.semantic_layer->note_layer_menu_row_count,
         wormedit::ui::note_layer_window_limit);
     const auto key = std::tuple{&chart, chart.id, revision, flattened.query_session_generation,
-        app.project.semantic_layer.note_layer_menu_first_row, row_limit, std::string{}};
+        app.project.semantic_layer->note_layer_menu_first_row, row_limit, std::string{}};
     const auto& window = flattened.note_layer_window_cache.get_or_build(key, [&] {
         return wormedit::semantic_layer_palette_window_t::from(chart,
-            app.project.semantic_layer.note_layer_menu_first_row, row_limit);
+            app.project.semantic_layer->note_layer_menu_first_row, row_limit);
     });
     if (!window) { rows.clear(); return; }
     rows.resize(window->layer_indices.size());
-    app.project.semantic_layer.note_layer_menu_first_row = window->first_row;
+    app.project.semantic_layer->note_layer_menu_first_row = window->first_row;
     view.semantic_layers->note_menu.first_row = window->first_row;
     for (std::size_t next = 0; next < rows.size(); ++next) {
         const auto& layer = chart.semantic_layers[window->layer_indices[next]];
@@ -871,7 +872,7 @@ void populate_note_layer_menu(frontend_workspace_view_t& flattened,
 void populate_unlink_preview(frontend_workspace_view_t& flattened, const wormedit::chart_document_t& chart,
                              std::uint64_t revision, const application_command_state_t& app) {
     auto& view = flattened.view.compose;
-    const auto threshold = app.project.semantic_layer.semantic_layer_unlink_threshold;
+    const auto threshold = app.project.semantic_layer->semantic_layer_unlink_threshold;
     view.semantic_layers->unlink.threshold = threshold;
     view.semantic_layers->unlink.threshold_limit = wormedit::semantic_layer_edit_limits_t{}.maximum_chart_objects;
     view.semantic_layers->unlink.layer_count = view.semantic_layers->unlink.element_count =
@@ -894,49 +895,49 @@ bool populate_semantic_layer_palette(
     if (!cache.is_scene_key_current(history.document, chart)) {
         populate_semantic_membership_counts(cache, chart);
     }
-    if (application_state.project.semantic_layer.semantic_layer_palette_chart != chart.id) {
-        application_state.project.semantic_layer.semantic_layer_palette_chart = chart.id;
-        application_state.project.semantic_layer.semantic_layer_first_row = 0;
-        application_state.project.semantic_layer.semantic_layer_name_filter.clear();
-        application_state.project.semantic_layer.semantic_layer_unlink_threshold = 0;
-        application_state.project.semantic_layer.semantic_layer_range_anchor = {};
-        application_state.project.semantic_layer.semantic_layer_range_target = {};
-        application_state.project.semantic_layer.semantic_layer_range_revision = 0;
-        application_state.project.semantic_layer.semantic_layer_range_ids.clear();
+    if (application_state.project.semantic_layer->semantic_layer_palette_chart != chart.id) {
+        application_state.project.semantic_layer->semantic_layer_palette_chart = chart.id;
+        application_state.project.semantic_layer->semantic_layer_first_row = 0;
+        application_state.project.semantic_layer->semantic_layer_name_filter.clear();
+        application_state.project.semantic_layer->semantic_layer_unlink_threshold = 0;
+        application_state.project.semantic_layer->semantic_layer_range_anchor = {};
+        application_state.project.semantic_layer->semantic_layer_range_target = {};
+        application_state.project.semantic_layer->semantic_layer_range_revision = 0;
+        application_state.project.semantic_layer->semantic_layer_range_ids.clear();
     }
     view.semantic_layers->assist_available = application_state.metronome_settings().available &&
                                            application_state.has_transport();
-    view.semantic_layers->target_none = application_state.project.semantic_layer.semantic_layer_target_none;
+    view.semantic_layers->target_none = application_state.project.semantic_layer->semantic_layer_target_none;
     view.semantic_layers->unassigned_note_count = cache.frame.semantic_layer_membership_counts[0];
     view.semantic_layers->unassigned_bgm_count =
         cache.frame.semantic_layer_bgm_membership_counts[0];
-    const auto row_limit = std::clamp<std::size_t>(application_state.project.semantic_layer.semantic_layer_row_count,
+    const auto row_limit = std::clamp<std::size_t>(application_state.project.semantic_layer->semantic_layer_row_count,
         1, wormedit::ui::semantic_layer_window_limit);
     const auto key = std::tuple{&chart, chart.id, history.document.revision, flattened.query_session_generation,
-        application_state.project.semantic_layer.semantic_layer_first_row, row_limit,
-        application_state.project.semantic_layer.semantic_layer_name_filter};
+        application_state.project.semantic_layer->semantic_layer_first_row, row_limit,
+        application_state.project.semantic_layer->semantic_layer_name_filter};
     const auto& palette = flattened.semantic_window_cache.get_or_build(key, [&] {
         return wormedit::semantic_layer_palette_window_t::from(chart,
-            application_state.project.semantic_layer.semantic_layer_first_row, row_limit,
-            application_state.project.semantic_layer.semantic_layer_name_filter);
+            application_state.project.semantic_layer->semantic_layer_first_row, row_limit,
+            application_state.project.semantic_layer->semantic_layer_name_filter);
     });
     if (!palette) {
         report_compose_projection(flattened, projection_feedback_kind_t::layer_palette,
             wormedit::notification_severity_t::error, "The semantic-layer palette exceeds its UI limit.");
         return false;
     }
-    application_state.project.semantic_layer.semantic_layer_first_row = palette->first_row;
+    application_state.project.semantic_layer->semantic_layer_first_row = palette->first_row;
     view.semantic_layers->first_row = palette->first_row;
     view.semantic_layers->total_count = palette->total_count;
     view.semantic_layers->catalog_count = palette->catalog_count;
-    view.semantic_layers->filter = application_state.project.semantic_layer.semantic_layer_name_filter;
-    view.semantic_layers->range.anchor = application_state.project.semantic_layer.semantic_layer_range_anchor;
-    view.semantic_layers->range.target = application_state.project.semantic_layer.semantic_layer_range_target;
-    view.semantic_layers->range.revision = application_state.project.semantic_layer.semantic_layer_range_revision;
-    view.semantic_layers->range.ids = application_state.project.semantic_layer.semantic_layer_range_ids;
+    view.semantic_layers->filter = application_state.project.semantic_layer->semantic_layer_name_filter;
+    view.semantic_layers->range.anchor = application_state.project.semantic_layer->semantic_layer_range_anchor;
+    view.semantic_layers->range.target = application_state.project.semantic_layer->semantic_layer_range_target;
+    view.semantic_layers->range.revision = application_state.project.semantic_layer->semantic_layer_range_revision;
+    view.semantic_layers->range.ids = application_state.project.semantic_layer->semantic_layer_range_ids;
     populate_unlink_preview(flattened, chart, history.document.revision, application_state);
     const auto target = std::ranges::find(chart.semantic_layers,
-        application_state.project.semantic_layer.semantic_layer_target.value_or(wormedit::layer_id_t{}),
+        application_state.project.semantic_layer->semantic_layer_target.value_or(wormedit::layer_id_t{}),
         &wormedit::semantic_layer_t::id);
     if (target != chart.semantic_layers.end()) {
         view.semantic_layers->target_row = static_cast<std::size_t>(target - chart.semantic_layers.begin());
@@ -947,7 +948,7 @@ bool populate_semantic_layer_palette(
     view.semantic_layers->rows.resize(palette->layer_indices.size());
     for (std::size_t index = 0; index < view.semantic_layers->rows.size(); ++index) {
         const auto& layer = chart.semantic_layers[palette->layer_indices[index]];
-        const auto selected = application_state.project.semantic_layer.semantic_layer_target == layer.id;
+        const auto selected = application_state.project.semantic_layer->semantic_layer_target == layer.id;
         refill_semantic_layer_row(view.semantic_layers->rows[index], cache, layer, selected,
             layer_assist_enabled(application_state, chart.id, layer.id));
         view.semantic_layers->rows[index].catalog_index = palette->layer_indices[index];
@@ -1089,13 +1090,13 @@ const wormedit::measure_index_t* prepare_compose_chart_view(
     view.audio_marker_navigation_available = has_audio_marker_navigation(chart);
     view.audio_marker_transport_available =
         application_state.transport().audio_milliseconds().has_value();
-    if (application_state.project.semantic_layer.semantic_layer_filter_chart != chart.id) {
-        application_state.project.semantic_layer.semantic_layer_filter_chart = chart.id;
-        application_state.project.semantic_layer.required_semantic_layer_filters.clear();
-        application_state.project.semantic_layer.excluded_semantic_layer_filters.clear();
+    if (application_state.project.semantic_layer->semantic_layer_filter_chart != chart.id) {
+        application_state.project.semantic_layer->semantic_layer_filter_chart = chart.id;
+        application_state.project.semantic_layer->required_semantic_layer_filters.clear();
+        application_state.project.semantic_layer->excluded_semantic_layer_filters.clear();
     }
     view.semantic_layers->paint_mode_active = application_state.project.compose_gesture.is_paint_tool(paint_tool_t::semantic_layer);
-    view.semantic_layers->solo_active = application_state.project.semantic_layer.effective_solo_layer(chart).has_value();
+    view.semantic_layers->solo_active = application_state.project.semantic_layer->effective_solo_layer(chart).has_value();
     view.project_id.value = history.document.id.value;
     view.chart_id.value = chart.id.value;
     view.document_revision = history.document.revision;
@@ -1311,7 +1312,7 @@ std::uint64_t prepare_compose_projection_state(const compose_projection_context_
     auto& application_state = input.frame.application_state;
     auto& view = input.frame.view();
     auto& interaction_view = input.scope.interaction_view;
-    interaction_view.solo_semantic_layer = application_state.project.semantic_layer.effective_solo_layer(chart);
+    interaction_view.solo_semantic_layer = application_state.project.semantic_layer->effective_solo_layer(chart);
     const auto downscroll = input.scope.downscroll;
     build_compose_markers_view(input);
     if (application_state.project.transport.preview_playhead_absolute_row) {
@@ -2030,9 +2031,9 @@ bool compose_project_scene(const compose_projection_context_t<wormedit::editor_i
         .bga_pane_left_pixels = horizontal_layout.bga_pane_left_pixels,
         .bga_pane_width_pixels = bga_pane_width,
         .include_virtual_bms_tail = wormedit::has_chart_virtual_tail(chart),
-        .solo_semantic_layer = application_state.project.semantic_layer.effective_solo_layer(chart),
-        .required_semantic_layers = application_state.project.semantic_layer.required_semantic_layer_filters,
-        .excluded_semantic_layers = application_state.project.semantic_layer.excluded_semantic_layer_filters,
+        .solo_semantic_layer = application_state.project.semantic_layer->effective_solo_layer(chart),
+        .required_semantic_layers = application_state.project.semantic_layer->required_semantic_layer_filters,
+        .excluded_semantic_layers = application_state.project.semantic_layer->excluded_semantic_layer_filters,
         .maximum_grid_lines = compose_scene_grid_work_limit,
         .maximum_scene_primitives = compose_scene_primitive_work_limit,
         // One physical 512-row tile at scale >= .5, plus conservative glyph halo.

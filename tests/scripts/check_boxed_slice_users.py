@@ -153,6 +153,28 @@ BOXED_SLICES = {
         "tests/ui/nuklear_compose_state_tests.cpp",
         "tests/ui/nuklear_event_harness_tests.cpp",
     },
+    "src/sys/app/semantic_layer_state.h": {
+        "src/sys/app/application.cpp",
+        "src/sys/app/application_command_state.cpp",
+        "src/sys/app/application_transport.cpp",
+        "src/sys/commands/application_command_dispatch.cpp",
+        "src/sys/compose/actions/compose_actions.cpp",
+        "src/sys/compose/compose_sound_selection.cpp",
+        "src/sys/compose/input/compose_input.cpp",
+        "src/sys/compose/views/compose_scene_view.cpp",
+        "src/sys/compose/views/compose_view.cpp",
+        "tests/sys/application_commands_tests.cpp",
+        "tests/sys/compose_action_notification_tests.cpp",
+        "tests/sys/compose_arena_view_tests.cpp",
+        "tests/sys/compose_bgm_mix_selection_tests.cpp",
+        "tests/sys/compose_input_batch_tests.cpp",
+        "tests/sys/compose_move_feedback_tests.cpp",
+        "tests/sys/compose_notification_tests.cpp",
+        "tests/sys/compose_refill_allocation_tests.cpp",
+        "tests/sys/compose_session_state_tests.cpp",
+        "tests/sys/frame_projection_retention_tests.cpp",
+        "tests/ui/nuklear_event_harness_tests.cpp",
+    },
 }
 
 

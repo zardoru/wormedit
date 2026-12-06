@@ -3,6 +3,7 @@
 #include "../support/workspace_result_assertions.h"
 #include "../sys/application_dispatch_fixture.h"
 #include "sys/commands/application_command_dispatch.h"
+#include "sys/app/semantic_layer_state.h"
 #include "sys/compose/input/compose_input.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -84,7 +85,7 @@ struct compose_notification_fixture_t {
         workspace = *binding.value;
         workspace.active_tab = workspace_tab_t::compose;
         workspace.selected_chart = chart_id_t{7};
-        application.project.semantic_layer.semantic_layer_target = layer_id_t{8};
+        application.project.semantic_layer->semantic_layer_target = layer_id_t{8};
     }
 
     auto drain() -> std::vector<notification_entry_t> {
@@ -180,13 +181,13 @@ TEST_CASE("Compose area input follows solo target changes and disabling solo",
             .x_pixels = x, .y_pixels = downscroll ? 191.0 : 1.0},
         wormedit::ui::compose_input_action_t{.kind = WORM_UI_COMPOSE_INPUT_AREA_SELECTION_RELEASE,
             .x_pixels = x, .y_pixels = downscroll ? 42.0 : 150.0}};
-    fixture.application.project.semantic_layer.semantic_layer_solo_active = true;
+    fixture.application.project.semantic_layer->semantic_layer_solo_active = true;
     (void)fixture.batch(inputs);
     CHECK(fixture.state.selected_note_ids() == std::vector<object_id_t>{object_id_t{1}});
-    fixture.application.project.semantic_layer.semantic_layer_target = layer_id_t{9};
+    fixture.application.project.semantic_layer->semantic_layer_target = layer_id_t{9};
     (void)fixture.batch(inputs);
     CHECK(fixture.state.selected_note_ids() == std::vector<object_id_t>{object_id_t{2}});
-    fixture.application.project.semantic_layer.semantic_layer_solo_active = false;
+    fixture.application.project.semantic_layer->semantic_layer_solo_active = false;
     (void)fixture.batch(inputs);
     CHECK(fixture.state.selected_note_ids() == std::vector<object_id_t>{object_id_t{1}, object_id_t{2}});
     CHECK(fixture.history.undo.empty());

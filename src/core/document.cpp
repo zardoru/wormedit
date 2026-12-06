@@ -19,6 +19,7 @@
 #include <numeric>
 #include <ranges>
 #include <set>
+#include <span>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -1104,16 +1105,18 @@ auto validate_positioned_chart_events(chart_object_validation_t& context) -> voi
     validate_positioned(context.chart.bga_events, "BGA event");
 }
 
-auto validate_bpm_pause_rationals(chart_object_validation_t& context) -> void {
-    for (const auto& bpm : context.chart.bpms) {
+auto validate_bpm_pause_rationals(std::span<const bpm_event_t> bpms,
+                                  std::span<const pause_event_t> pauses,
+                                  diagnostic_list_t& diagnostics) -> void {
+    for (const auto& bpm : bpms) {
         if (bpm.beats_per_minute.denominator == 0 || bpm.beats_per_minute.numerator <= 0) {
-            add_diagnostic(context.diagnostics, diagnostic_code_t::invalid_rational,
+            add_diagnostic(diagnostics, diagnostic_code_t::invalid_rational,
                            "BPM must be a positive rational", bpm.id);
         }
     }
-    for (const auto& pause : context.chart.pauses) {
+    for (const auto& pause : pauses) {
         if (pause.duration.denominator == 0 || pause.duration.numerator < 0) {
-            add_diagnostic(context.diagnostics, diagnostic_code_t::invalid_rational,
+            add_diagnostic(diagnostics, diagnostic_code_t::invalid_rational,
                            "pause duration must be a non-negative rational", pause.id);
         }
     }
@@ -1400,7 +1403,7 @@ auto validate_chart(const chart_document_t& chart,
     const auto samples = validate_sample_controls(chart);
     diagnostics.insert(diagnostics.end(), samples.begin(), samples.end());
     validate_positioned_chart_events(objects);
-    validate_bpm_pause_rationals(objects);
+    validate_bpm_pause_rationals(chart.bpms, chart.pauses, diagnostics);
     validate_bms_timing_projections(objects);
     validate_scroll_speed_warp_bga(objects);
     validate_chart_bookmarks(objects);

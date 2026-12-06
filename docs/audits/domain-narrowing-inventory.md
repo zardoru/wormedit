@@ -203,6 +203,34 @@ Measured on fresh configures: `wormedit.dir` has 83 TUs, `wormedit_sys_shared.di
   header fan-out of every header that includes both. Boxing it needs the request payload to hold
   it as `indirect_t` too, which is a separate change. The fan-out baseline did not change.
 
+- **Workspace panel views boxing.** Same method: 1,046 first-party TUs before and 1,047 after
+  (the new `workspace.cpp` owns `workspace_view_t`'s special members and the reset helper). The
+  Options, Setup, Metadata and Audio Slices views each got their own header and are held as
+  `indirect_t` in `workspace_view_t`, which only forward-declares them. `reset()` still adopts
+  the boxes through `workspace_view_t::adopting_panels_of`, so it allocates nothing.
+
+  | TUs that see the view's definition | Before (old header) | After (new header) |
+  |---|---:|---:|
+  | Options: `options_notifications.h` → `options_view.h` | 188 | 44 |
+  | Setup: `project.h` → `setup_view.h` | 287 | 33 |
+  | Metadata: `metadata_audio.h` → `metadata_view.h` | 205 | 43 |
+  | Audio Slices: `metadata_audio.h` → `audio_slices_view.h` | 205 | 31 |
+
+  | Wide header | Before | After |
+  |---|---:|---:|
+  | `metadata_audio.h` (now only the waveform viewport and sound usage requests) | 205 | 88 |
+  | `options_notifications.h` | 188 | 184 |
+  | `project.h` | 287 | 288 |
+  | `workspace.h` | 177 | 178 |
+
+  `compose_lane_view_t` moved into the leaf `compose_lane_view.h` so that `options_view.h` does
+  not pull in `compose.h`; `audio_view_limits.h` holds the three Audio constants. `project.h` and
+  `workspace.h` gain one TU each only because `workspace.cpp` includes them. The header
+  fan-out ratchet lowered 10 rows by 1 or 2 and raised 47 rows by exactly 1: every header that
+  includes `compose.h` now also pulls in `compose_lane_view.h`. No row was removed.
+  `workspace_view_t` members that had no initializer now have `{}`, because the out-of-line
+  default constructor would otherwise leave them uninitialized.
+
 **Next candidates:**
 - Group the rest of `compose_view_t` by consumer.
 - Compose geometry slices and the marker-value extraction.

@@ -1,11 +1,14 @@
 #pragma once
 
+#include "ui/frontend/catalog.h"
+
 #include "ui/nuklear/resources/sound_import_state.h"
 #include "ui/nuklear/resources/keysound_list_state.h"
 #include "ui/frontend/compose_request.h"
 #include "ui/frontend/sound_requests.h"
 
 struct nk_context;
+namespace wormedit::ui { struct compose_view_t; }
 
 enum class worm_ui_sound_import_dialog_action_t : std::uint8_t {
     none,

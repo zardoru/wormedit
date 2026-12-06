@@ -1,4 +1,5 @@
 #include "ui/nuklear/resources/sound_slot_batch.h"
+#include "ui/frontend/compose.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include <wormedit/core/bms36.h>
 #include "ui/frontend/compose_request.h"

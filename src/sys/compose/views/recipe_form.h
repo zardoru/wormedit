@@ -2,7 +2,7 @@
 
 #include <wormedit/core/notifications.h>
 
-#include "ui/frontend/compose.h"
+#include "ui/frontend/timing_recipe_form.h"
 
 #include <wormedit/core/proposal.h>
 #include <wormedit/core/document.h>

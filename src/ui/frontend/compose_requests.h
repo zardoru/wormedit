@@ -1,8 +1,8 @@
 #pragma once
-#include "compose.h"
 #include "generator.h"
 #include "existing_files_choice.h"
 #include "request_stamp.h"
+#include "timing_recipe_form.h"
 #include <wormedit/core/osu_hitsample.h>
 #include <wormedit/core/vocabulary.h>
 #include <cstddef>

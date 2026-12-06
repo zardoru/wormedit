@@ -1,4 +1,5 @@
 #include "ui/nuklear/resources/sound_import_dialog.h"
+#include "ui/frontend/compose.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/dialog.h"

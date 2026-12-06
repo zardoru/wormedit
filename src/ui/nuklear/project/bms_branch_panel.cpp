@@ -1,4 +1,5 @@
 #include "ui/nuklear/project/bms_branch_panel.h"
+#include "ui/frontend/compose.h"
 
 #include "wormedit/nuklear_config.h"
 #include "ui/nuklear/chrome/chrome.h"

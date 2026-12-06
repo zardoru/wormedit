@@ -4,6 +4,11 @@ if(NOT DEFINED WORMEDIT_SOURCE_ROOT)
     message(FATAL_ERROR "WORMEDIT_SOURCE_ROOT is required")
 endif()
 
+set(retired_frontend_umbrella "${WORMEDIT_SOURCE_ROOT}/src/ui/frontend.h")
+if(EXISTS "${retired_frontend_umbrella}" OR IS_SYMLINK "${retired_frontend_umbrella}")
+    message(FATAL_ERROR "The frontend umbrella is retired. Include the specific frontend contract headers.")
+endif()
+
 file(GLOB_RECURSE protected_sources
     "${WORMEDIT_SOURCE_ROOT}/include/wormedit/core/*.h"
     "${WORMEDIT_SOURCE_ROOT}/include/wormedit/audio/*.h"

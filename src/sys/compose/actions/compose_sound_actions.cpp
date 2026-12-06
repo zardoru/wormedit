@@ -1,4 +1,5 @@
 #include "sys/resources/bms_catalog_bindings.h"
+#include "ui/frontend/compose_window.h"
 #include "sys/request_stamp_check.h"
 #include <wormedit/core/bms_slot.h>
 #include "sys/compose/actions/compose_sound_actions.h"

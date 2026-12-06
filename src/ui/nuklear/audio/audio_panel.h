@@ -7,6 +7,10 @@
 #include <span>
 
 struct nk_context;
+namespace wormedit::ui {
+struct audio_slices_view_t;
+struct waveform_row_view_t;
+}
 
 [[nodiscard]] int worm_ui_nuklear_audio_slices_view_valid(const wormedit::ui::audio_slices_view_t* view);
 

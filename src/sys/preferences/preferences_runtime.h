@@ -2,7 +2,9 @@
 
 #include <wormedit/core/preferences.h>
 
-#include "ui/frontend.h"
+namespace wormedit::ui {
+struct workspace_view_t;
+}
 
 namespace wormedit::sys {
 

@@ -1,9 +1,11 @@
 #pragma once
 
-#include "ui/frontend.h"
-
 #include <cstddef>
 #include <cstdint>
+
+namespace wormedit::ui {
+struct player_preview_view_t;
+}
 
 struct nk_command_buffer;
 struct nk_rect;

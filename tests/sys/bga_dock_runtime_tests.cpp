@@ -1,4 +1,5 @@
 #include "sys/resources/bga_dock_runtime.h"
+#include "ui/frontend/compose.h"
 #include "sys/app/frame_timing.h"
 #include "../support/temporary_directory.h"
 

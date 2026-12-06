@@ -1,4 +1,5 @@
 #include "ui/nuklear/audio/player_preview_texture.h"
+#include "ui/frontend/timing_preview.h"
 #include "ui/nuklear/chrome/color.h"
 #include "ui/nuklear/render/image_quad.h"
 

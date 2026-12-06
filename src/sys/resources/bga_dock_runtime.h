@@ -1,8 +1,12 @@
 #pragma once
 #include "sys/resources/bga_list_view.h"
-#include "ui/frontend.h"
 #include <filesystem>
 #include <memory>
+
+namespace wormedit::ui {
+struct bga_dock_request_t;
+struct compose_bga_catalog_view_t;
+}
 namespace wormedit::sys {
 // Owns cached catalog queries and thumbnail bytes borrowed through the frontend call.
 class bga_dock_runtime_t {

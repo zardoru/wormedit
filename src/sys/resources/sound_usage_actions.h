@@ -2,12 +2,17 @@
 
 #include "sys/resources/sound_usage_view.h"
 
-#include <ui/frontend.h>
 #include <wormedit/core/interaction_state.h>
 #include <wormedit/core/workspace.h>
 
 #include <optional>
 #include <string>
+
+namespace wormedit::ui {
+struct request_stamp_t;
+struct sound_usage_locate_request_t;
+struct sound_usage_request_t;
+}
 
 namespace wormedit::sys {
 

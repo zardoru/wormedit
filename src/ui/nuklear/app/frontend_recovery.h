@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/frontend/project.h"
+#include "ui/frontend/workspace_types.h"
 #include "ui/nuklear/app/frontend_frame.h"
 
 namespace wormedit::ui {

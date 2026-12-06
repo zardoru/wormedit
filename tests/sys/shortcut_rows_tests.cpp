@@ -1,4 +1,5 @@
 #include "sys/commands/shortcut_rows.h"
+#include "ui/frontend/compose.h"
 
 #include <catch2/catch_test_macros.hpp>
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui/frontend.h"
+#include "ui/frontend/compose_requests.h"
 #include <wormedit/core/quantize.h>
 
 namespace wormedit::sys {

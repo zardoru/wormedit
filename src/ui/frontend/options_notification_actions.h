@@ -89,6 +89,13 @@ typedef enum WormUiNotificationProducerSource {
 typedef void (*WormUiNotificationPostCallback)(void* context, WormUiNotificationSeverity severity,
     WormUiNotificationProducerSource source, const char* message);
 
+typedef enum WormUiNotificationTargetAvailability {
+    WORM_UI_NOTIFICATION_NO_TARGET = 0,
+    WORM_UI_NOTIFICATION_TARGET_POSITION,
+    WORM_UI_NOTIFICATION_TARGET_NONPOSITIONAL,
+    WORM_UI_NOTIFICATION_TARGET_MISSING
+} WormUiNotificationTargetAvailability;
+
 typedef enum WormUiNotificationActionKind {
     WORM_UI_NOTIFICATION_ACTION_NONE = 0,
     WORM_UI_NOTIFICATION_ACTION_DISMISS,
@@ -106,3 +113,9 @@ struct notification_action_t {
     auto operator==(const notification_action_t&) const -> bool = default;
 };
 } // namespace wormedit::ui
+
+// Called by frontend producers on the UI thread; the callback copies text before
+// returning and must not throw. Shutdown clears the non-owning callback.
+void worm_ui_frontend_set_notification_sink(void* context, WormUiNotificationPostCallback callback);
+void worm_ui_frontend_notify(WormUiNotificationSeverity severity,
+    WormUiNotificationProducerSource source, const char* message);

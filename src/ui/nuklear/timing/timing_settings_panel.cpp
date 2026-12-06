@@ -1,5 +1,6 @@
 #include "ui/frontend/workspace.h"
 #include "ui/nuklear/timing/timing_settings_panel.h"
+#include "ui/frontend/timing_edit.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/dialog.h"
 #include <array>

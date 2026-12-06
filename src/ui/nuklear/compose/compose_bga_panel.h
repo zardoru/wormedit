@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ui/frontend/bga_usage.h"
-#include "ui/frontend/project.h"
+#include "ui/frontend/workspace_types.h"
 #include "ui/frontend/request_stamp.h"
 #include <wormedit/core/vocabulary.h>
 

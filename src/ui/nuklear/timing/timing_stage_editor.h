@@ -3,6 +3,7 @@
 #include "ui/frontend/timing_edit.h"
 
 struct nk_context;
+namespace wormedit::ui { struct timing_view_t; }
 
 // Whether a timing view crossing the frontend boundary is well-formed. Compose validates the same
 // view because its lanes are projected from it.

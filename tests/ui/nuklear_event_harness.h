@@ -1,7 +1,7 @@
 #pragma once
+#include "ui/frontend/actions.h"
+#include "ui/frontend/runtime.h"
 #include "ui/frontend/workspace.h"
-
-#include "ui/frontend.h"
 #include "ui/nuklear/chrome/icon_widget_recording.h"
 
 #include <SDL3/SDL.h>

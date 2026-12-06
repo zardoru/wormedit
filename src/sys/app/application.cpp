@@ -97,7 +97,9 @@
 #include "sys/app/touchpad_fingers.h"
 #include "sys/audio/project_audio_sources.h"
 #include "sys/compose/views/compose_waveform_overlays.h"
-#include "ui/frontend.h"
+#include "ui/frontend/actions.h"
+#include "ui/frontend/runtime.h"
+#include "ui/frontend/workspace.h"
 #include "wormedit/config.h"
 #include "sys/updates/update_service.h"
 #include <wormedit/core/update_check.h>

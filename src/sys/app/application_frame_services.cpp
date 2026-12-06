@@ -11,7 +11,8 @@
 #include "sys/app/touchpad_fingers.h"
 #include "sys/project/project_file_types.h"
 
-#include "ui/frontend.h"
+#include "ui/frontend/compose.h"
+#include "ui/frontend/runtime.h"
 #include "wormedit/window.h"
 
 #include <SDL3/SDL_events.h>

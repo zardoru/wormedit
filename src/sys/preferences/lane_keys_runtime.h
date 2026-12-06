@@ -1,6 +1,7 @@
 #pragma once
 #include "sys/preferences/preferences_runtime.h"
 #include "sys/commands/shortcut_rows.h"
+#include "ui/frontend/lane_keys.h"
 #include <wormedit/core/lane_keys.h>
 
 namespace wormedit::sys {

@@ -1,4 +1,6 @@
 #include "sys/updates/update_service.h"
+#include "ui/frontend/options_notification_actions.h"
+#include "ui/frontend/options_notifications.h"
 #include "sys/updates/update_checker.h"
 
 #include <wormedit/core/first_run.h>

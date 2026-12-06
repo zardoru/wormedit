@@ -1,4 +1,5 @@
 #include "ui/nuklear/chrome/notification_panel.h"
+#include "ui/frontend/options_notifications.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <array>

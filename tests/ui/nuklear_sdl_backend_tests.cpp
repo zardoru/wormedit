@@ -7,7 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cstdlib>
 #include <cstring>
-#include "ui/frontend.h"
+#include "ui/frontend/runtime.h"
 #include "sys/app/frame_timing.h"
 #include <array>
 #include <cmath>

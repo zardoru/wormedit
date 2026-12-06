@@ -1,4 +1,5 @@
 #include "ui/nuklear/project/setup_state.h"
+#include "ui/frontend/project.h"
 #include <algorithm>
 
 bool worm_ui_nuklear_project_chart_selected(const project_chart_selection_t& state, std::uint64_t id) {

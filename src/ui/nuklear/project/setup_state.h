@@ -1,13 +1,15 @@
 #pragma once
 
-#include "ui/frontend.h"
-
-
 #include <array>
 #include <vector>
 #include <cstdint>
 #include <cstddef>
 #include <span>
+
+namespace wormedit::ui {
+struct project_chart_action_t;
+struct setup_view_t;
+}
 
 struct project_chart_selection_t {
     std::uint64_t song{};

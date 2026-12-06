@@ -1,4 +1,5 @@
 #include "sys/compose/actions/compose_bga_actions.h"
+#include "ui/frontend/compose_window.h"
 #include "sys/app/application_edit_inputs.h"
 #include "sys/compose/actions/compose_action_outcome.h"
 #include "sys/compose/actions/compose_action_routes.h"

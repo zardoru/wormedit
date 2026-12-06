@@ -3,7 +3,10 @@
 #include "sys/app/thread_priority.h"
 #include <wormedit/core/async_job.h>
 
-#include "ui/frontend.h"
+#include "ui/frontend/metadata_audio.h"
+#include "ui/frontend/compose_requests.h"
+#include "ui/frontend/metadata_edit.h"
+#include "ui/frontend/runtime.h"
 
 #include <wormedit/core/resource_assignment.h>
 #include <wormedit/core/resource_file_copy.h>

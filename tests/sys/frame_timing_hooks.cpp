@@ -1,4 +1,5 @@
 #include "frame_timing_support.h"
+#include "ui/frontend/runtime.h"
 #include <wormedit/visual/image_job.h>
 #include <wormedit/window.h>
 #include "sys/compose/compose_onset_snap.h"

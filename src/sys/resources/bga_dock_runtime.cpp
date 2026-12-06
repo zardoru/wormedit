@@ -1,4 +1,6 @@
 #include "sys/resources/bga_dock_runtime.h"
+#include "ui/frontend/compose.h"
+#include "ui/frontend/compose_bga_catalog_view.h"
 #include "sys/resources/bga_usage_view.h"
 #include "sys/app/thread_priority.h"
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)

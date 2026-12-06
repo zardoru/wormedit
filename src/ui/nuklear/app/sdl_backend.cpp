@@ -34,7 +34,8 @@
 #pragma GCC diagnostic pop
 #endif
 #include <wormedit/core/keyed_cache.h>
-#include "ui/frontend.h"
+#include "ui/frontend/compose.h"
+#include "ui/frontend/runtime.h"
 #include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/chrome/text_input.h"
 #include "ui/nuklear/render/image_quad.h"

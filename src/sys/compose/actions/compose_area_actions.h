@@ -1,6 +1,6 @@
 #pragma once
 #include "sys/compose/actions/compose_action_outcome.h"
-#include "ui/frontend.h"
+#include "ui/frontend/compose_request.h"
 #include <optional>
 #include <string>
 #include <wormedit/core/interaction_state.h>

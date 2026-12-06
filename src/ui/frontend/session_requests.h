@@ -1,12 +1,31 @@
 #pragma once
 #include <wormedit/core/vocabulary.h>
-#include "metadata_audio.h"
 #include "workspace_types.h"
 #include <cstdint>
 #include <string>
 
+typedef enum WormUiAudioOffsetDragAction {
+    WORM_UI_AUDIO_OFFSET_DRAG_NONE = 0,
+    WORM_UI_AUDIO_OFFSET_DRAG_BEGIN,
+    WORM_UI_AUDIO_OFFSET_DRAG_UPDATE,
+    WORM_UI_AUDIO_OFFSET_DRAG_COMMIT,
+    WORM_UI_AUDIO_OFFSET_DRAG_CANCEL,
+    WORM_UI_AUDIO_OFFSET_NUDGE,
+} WormUiAudioOffsetDragAction;
+
+namespace wormedit::audio {
+enum class playback_rate_id_t;
+}
+
 // Session-level requests: transport, recovery, compare, close and open. Each is a window of its own.
 namespace wormedit::ui {
+enum class external_player_action_kind_t { none, open, play_start, play_here, stop };
+
+struct external_player_action_t {
+    wormedit::ui::external_player_action_kind_t kind{};
+    auto operator==(const external_player_action_t&) const -> bool = default;
+};
+
 /* Playback transport: seek target and rate. */
 struct transport_request_t {
     uint64_t seek_frame;

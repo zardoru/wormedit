@@ -18,7 +18,9 @@
 #include "sys/compose/compose_semantic_layer_commands.h"
 #include "sys/metadata/metadata_commands.h"
 #include "sys/audio/transport_player_actions.h"
-#include "ui/frontend.h"
+#include "ui/frontend/compose_requests.h"
+#include "ui/frontend/compose_window.h"
+#include "ui/frontend/runtime.h"
 #include <cassert>
 #include <wormedit/core/bmson_lane_mode.h>
 #include <wormedit/core/editor_bga_visibility.h>

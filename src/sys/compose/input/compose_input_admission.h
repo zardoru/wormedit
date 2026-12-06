@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui/frontend/actions.h"
+#include "ui/frontend/frame_input.h"
 #include "ui/frontend/compose.h"
 #include <wormedit/core/interaction_actions.h>
 #include <wormedit/core/result.h>

@@ -1,5 +1,10 @@
 #pragma once
-#include "ui/frontend.h"
+#include "ui/frontend/options_notification_actions.h"
+
+namespace wormedit::ui {
+struct lane_keys_action_t;
+struct options_view_t;
+}
 struct nk_context;
 using WormUiOptionsPageRenderer = void (*)(nk_context*, const wormedit::ui::options_view_t*, wormedit::ui::options_action_t*);
 // Page registration changes presentation only; preferences are owned by the runtime.

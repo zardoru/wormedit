@@ -9,7 +9,6 @@
 #include <vector>
 
 namespace wormedit::ui {
-enum class timing_stage_action_t { none, begin, update, move, confirm, cancel, remove, quick_insert };
 
 // Real composition work bound: one entry for each supported visual layer kind.
 inline constexpr std::size_t player_preview_visual_layer_limit = 6;
@@ -17,7 +16,6 @@ inline constexpr std::size_t player_preview_visual_layer_limit = 6;
 inline constexpr std::size_t maximum_preview_notes = 4096;
 inline constexpr std::size_t maximum_preview_storyboard_instances = 27;
 enum class player_preview_visual_diagnostic_t { none, video_frame_late, video_decode_failed };
-enum class external_player_action_kind_t { none, open, play_start, play_here, stop };
 
 struct timing_speed_view_t {
     wormedit::object_id_t object_id{};
@@ -298,20 +296,6 @@ struct player_preview_view_t {
     }
 };
 
-struct external_player_definition_view_t {
-    std::string_view name{};
-    std::string_view path{};
-    std::string_view start_arguments{};
-    std::string_view here_arguments{};
-    std::string_view stop_arguments{};
-    auto operator==(const external_player_definition_view_t&) const -> bool = default;
-};
-
-struct external_player_action_t {
-    wormedit::ui::external_player_action_kind_t kind{};
-    auto operator==(const external_player_action_t&) const -> bool = default;
-};
-
 struct tap_timing_view_t {
     bool visible{};
     bool playing{};
@@ -341,29 +325,6 @@ struct tap_timing_view_t {
     bool input_blocked{};
     bool close_key_pressed{};
     auto operator==(const tap_timing_view_t&) const -> bool = default;
-};
-
-struct tap_timing_action_t {
-    bool toggle{};
-    bool close{};
-    bool reset{};
-    bool choose_bpm{};
-    uint8_t bpm_choice{};
-    bool apply{};
-    uint64_t apply_revision{};
-    auto operator==(const tap_timing_action_t&) const -> bool = default;
-};
-
-struct timing_settings_action_t {
-    bool toggle{};
-    bool close{};
-    bool change_enable{};
-    bool enabled{};
-    bool change_volume{};
-    uint8_t volume{};
-    bool change_count_in{};
-    uint8_t count_in{};
-    auto operator==(const timing_settings_action_t&) const -> bool = default;
 };
 
 } // namespace wormedit::ui

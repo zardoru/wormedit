@@ -1,4 +1,5 @@
 #include "nuklear_event_harness.h"
+#include "ui/frontend/runtime.h"
 #include <catch2/catch_test_macros.hpp>
 
 TEST_CASE("Discarded presentation frames retire commands and preserve the next visible frame",

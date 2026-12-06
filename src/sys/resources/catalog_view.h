@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ui/frontend/catalog.h"
-#include "ui/frontend/workspace.h"
+#include "ui/frontend/workspace_types.h"
 #include <wormedit/core/catalogs.h>
 #include <wormedit/core/timing_lane_catalog.h>
 #include <wormedit/formats/bms.h>

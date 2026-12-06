@@ -1,4 +1,5 @@
 #include <wormedit/core/project_settings.h>
+#include "ui/frontend/project.h"
 #include <wormedit/core/preferences.h>
 #include <wormedit/core/command.h>
 #include <wormedit/core/chart_editor.h>

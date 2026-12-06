@@ -3,7 +3,6 @@
 #include "sys/compose/actions/compose_action_outcome.h"
 
 #include "sys/compose/views/compose_view.h"
-#include "ui/frontend.h"
 
 #include <wormedit/core/command.h>
 #include <wormedit/core/notifications.h>
@@ -15,6 +14,10 @@
 #include <span>
 #include <string>
 #include <vector>
+
+namespace wormedit::ui {
+struct compose_window_t;
+}
 
 namespace wormedit::sys {
 

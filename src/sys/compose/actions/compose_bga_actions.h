@@ -1,12 +1,15 @@
 #pragma once
 #include "sys/compose/actions/compose_action_outcome.h"
-#include "ui/frontend.h"
 #include <optional>
 #include <span>
 #include <string>
 #include <wormedit/core/command.h>
 #include <wormedit/core/notifications.h>
 #include <wormedit/core/workspace.h>
+
+namespace wormedit::ui {
+struct compose_window_t;
+}
 namespace wormedit::sys {
 
 [[nodiscard]] auto

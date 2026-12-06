@@ -1,4 +1,5 @@
 #include "ui/frontend/workspace.h"
+#include "ui/frontend/actions.h"
 #include "core/text_util.h"
 #include "ui/nuklear/app/command_menu.h"
 #include "ui/nuklear/chrome/chrome.h"

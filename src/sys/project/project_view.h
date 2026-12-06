@@ -1,6 +1,5 @@
 #pragma once
 
-#include "ui/frontend.h"
 #include "sys/project/output_group_export.h"
 #include <map>
 #include <optional>
@@ -17,6 +16,13 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+
+namespace wormedit::ui {
+struct file_job_view_t;
+struct project_chart_action_t;
+struct project_output_group_action_t;
+struct project_settings_action_t;
+}
 
 namespace wormedit { struct default_lane_keys_t; }
 namespace wormedit::sys {

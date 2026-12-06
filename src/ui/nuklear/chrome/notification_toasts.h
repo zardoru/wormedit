@@ -1,7 +1,7 @@
 #pragma once
 #include "ui/field/rect.h"
 
-#include "ui/frontend.h"
+#include "ui/frontend/options_notifications.h"
 #include "wormedit/nuklear_config.h"
 
 #include <algorithm>

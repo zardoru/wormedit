@@ -4,7 +4,7 @@
 #include "sys/project/project_file_types.h"
 #include "core/text_util.h"
 
-#include "ui/frontend.h"
+#include "ui/frontend/runtime.h"
 
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_hints.h>

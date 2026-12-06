@@ -1,4 +1,6 @@
 #include "sys/project/workspace_navigation.h"
+#include "ui/frontend/options_notification_actions.h"
+#include "ui/frontend/options_notifications.h"
 #include <wormedit/core/rational.h>
 #include <wormedit/core/timing.h>
 #include <wormedit/core/interaction_dispatch.h>

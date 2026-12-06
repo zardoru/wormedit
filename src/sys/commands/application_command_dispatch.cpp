@@ -21,7 +21,8 @@
 #include "sys/compose/views/compose_view.h"
 #include "sys/preferences/external_player.h"
 #include "sys/audio/transport_player_actions.h"
-#include "ui/frontend.h"
+#include "ui/frontend/runtime.h"
+#include "ui/frontend/targeted_action.h"
 #include <wormedit/core/bms_native_content.h>
 #include <wormedit/core/bms_slot.h>
 #include <wormedit/core/chart_clipboard.h>

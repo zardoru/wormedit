@@ -1,4 +1,5 @@
 #include "sys/app/application_timing_stage.h"
+#include "ui/frontend/actions.h"
 #include "sys/compose/views/compose_view_internal.h"
 #include <wormedit/core/timing_lane_catalog.h>
 

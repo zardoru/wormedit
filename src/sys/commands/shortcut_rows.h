@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui/frontend.h"
+#include "ui/frontend/workspace_types.h"
 #include <wormedit/core/command_registry.h>
 #include <wormedit/core/keyed_cache.h>
 
@@ -9,6 +9,10 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace wormedit::ui {
+struct shortcut_event_t;
+}
 
 namespace wormedit::sys {
 

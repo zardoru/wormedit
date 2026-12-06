@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui/frontend.h"
+#include "ui/frontend/timing_preview.h"
 
 #include <wormedit/core/document.h>
 #include <wormedit/core/player_preview.h>

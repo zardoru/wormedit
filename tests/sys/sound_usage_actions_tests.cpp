@@ -1,4 +1,6 @@
 #include "sys/resources/sound_usage_actions.h"
+#include "ui/frontend/actions.h"
+#include "ui/frontend/metadata_audio.h"
 
 #include <wormedit/core/lane_profiles.h>
 

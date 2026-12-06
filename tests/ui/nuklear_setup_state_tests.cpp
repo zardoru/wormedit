@@ -1,4 +1,5 @@
 #include "ui/nuklear/project/setup_state.h"
+#include "ui/frontend/project.h"
 
 #include <catch2/catch_test_macros.hpp>
 

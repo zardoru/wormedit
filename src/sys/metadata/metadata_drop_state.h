@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui/frontend.h"
+#include "ui/frontend/metadata_drop_target.h"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_video.h>
@@ -15,6 +15,10 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+
+namespace wormedit::ui {
+struct metadata_view_t;
+}
 
 namespace wormedit::sys {
 

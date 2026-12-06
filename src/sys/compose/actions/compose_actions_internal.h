@@ -17,7 +17,7 @@
 #include "sys/compose/actions/compose_sound_actions.h"
 #include "sys/compose/views/recipe_form.h"
 #include "sys/audio/transport_player_actions.h"
-#include "ui/frontend.h"
+#include "ui/frontend/compose_request.h"
 #include "wormedit/audio.h"
 #include <wormedit/core/bmson_lane_mode.h>
 #include <wormedit/core/sv_recipe.h>
@@ -80,6 +80,11 @@
 #include <vector>
 
 #include "sys/audio/audio_fallback.h"
+
+namespace wormedit::ui {
+struct compose_resource_request_t;
+struct compose_window_t;
+}
 
 namespace wormedit::sys::compose_action_detail {
 
@@ -213,7 +218,6 @@ struct edit_export_cut_action_t {
     auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
 };
 static_assert(compose_action<edit_export_cut_action_t, compose_action_context_t>);
-
 
 auto make_beat_bookmark_edit(compose_action_context_t& context,
                              const wormedit::chart_document_t& chart)
@@ -382,8 +386,6 @@ auto run_bms_block_command(const wormedit::ui::compose_window_t& action,
                            wormedit::document_history_t& history,
                            const wormedit::chart_document_t& chart, wormedit::chart_id_t chart_id)
     -> compose_action_outcome_t;
-
-
 
 void share_quantize_grid_with_snap(compose_action_context_t& context, std::uint64_t divisions);
 

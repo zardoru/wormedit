@@ -1,6 +1,7 @@
 #pragma once
 #include <wormedit/core/ui_layout_preferences.h>
-#include "actions.h"
+#include "common.h"
+#include "workspace_types.h"
 #include "targeted_action.h"
 
 #include <string>
@@ -8,7 +9,20 @@
 #include <vector>
 
 namespace wormedit::ui {
+struct audio_waveform_viewport_request_t;
+struct bga_dock_request_t;
+struct bookmark_chooser_request_t;
+struct close_confirmation_view_t;
+struct compose_lane_view_t;
+struct keysound_dock_request_t;
+struct metadata_drop_target_t;
 struct notification_view_t;
+struct sound_import_group_t;
+struct sound_import_item_t;
+struct sound_slot_import_item_t;
+struct sound_usage_request_t;
+struct workspace_action_t;
+struct workspace_view_t;
 }
 
 namespace wormedit::ui {
@@ -166,3 +180,36 @@ bool worm_ui_frontend_open_command_menu(void);
 void worm_ui_frontend_set_dock_layout(const wormedit::ui_layout_preferences_t& layout);
 [[nodiscard]] auto worm_ui_frontend_dock_layout() -> const wormedit::ui_layout_preferences_t&;
 [[nodiscard]] bool worm_ui_frontend_dock_layout_is_editing();
+
+// Private application/frontend boundary. Implementations own all widget
+// toolkit state and translate semantic views into typed actions.
+bool worm_ui_frontend_init(SDL_Window* window, SDL_Renderer* renderer);
+// Select a loaded field palette; empty or unknown IDs use Wormedit. Chrome is unaffected.
+bool worm_ui_frontend_select_field_scheme(const char* id);
+// Resolve a layout override, the default, then Wormedit against semantic compatibility.
+bool worm_ui_frontend_configure_field_scheme(const char* requested, const char* fallback,
+    const wormedit::ui::compose_lane_view_t* lanes, size_t count);
+// Core stage none/left/right; -1 uses chart layout, 0 left, 1 right.
+int worm_ui_frontend_field_scratch_side(uint8_t stage);
+void worm_ui_frontend_set_snap_colored_grid(bool enabled);
+void worm_ui_frontend_set_snap_grid_opacity(uint32_t percent);
+void worm_ui_frontend_set_field_waveform_opacity(uint32_t percent);
+// Applies accepted program settings; theme errors leave the previous palette untouched.
+std::string worm_ui_frontend_apply_display_settings(std::string_view theme, uint32_t scale_percent,
+                                                  bool timing_overlay);
+bool worm_ui_frontend_set_interface_scale(uint32_t percent);
+// The scale in use: the requested scale, capped so the window keeps the minimum layout.
+uint32_t worm_ui_frontend_interface_scale_percent(void);
+bool worm_ui_frontend_is_title_bar_drag_position(float x, float y, int window_width);
+// Initialize the same event/action frontend without a window or renderer for integration tests.
+bool worm_ui_frontend_init_headless(int width, int height);
+// Actual in-window chrome height; headless initialization keeps the fallback layout.
+int worm_ui_frontend_title_bar_height(void);
+
+// Exercise the real dialog callback handoff without opening a native picker.
+uint64_t worm_ui_frontend_begin_project_dialog_for_testing(WormUiWorkspaceActionKind kind);
+void worm_ui_frontend_project_dialog_callback_for_testing(uint64_t generation,
+    const char* const* files);
+wormedit::ui::workspace_action_t worm_ui_frontend_consume_project_dialog_for_testing(void);
+// Read queued draw text before render clears it; returns required bytes (no terminator).
+size_t worm_ui_frontend_copy_drawn_text_for_testing(char* output, size_t capacity);

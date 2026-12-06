@@ -1,7 +1,12 @@
 #pragma once
-#include "ui/frontend.h"
+
+namespace wormedit::ui {
+struct workspace_action_t;
+struct workspace_view_t;
+}
 struct nk_context;
 struct SDL_KeyboardEvent;
+union SDL_Event;
 
 void prepare_command_menu(const wormedit::ui::workspace_view_t* view, bool available);
 auto open_command_menu() -> bool;

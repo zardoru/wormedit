@@ -1,6 +1,8 @@
 #include "sys/resources/sound_import_staging.h"
 #include "sys/compose/actions/compose_sound_actions.h"
-#include "ui/frontend.h"
+#include "ui/frontend/compose.h"
+#include "ui/frontend/runtime.h"
+#include "ui/frontend/sound_requests.h"
 #include <algorithm>
 
 namespace wormedit::sys {

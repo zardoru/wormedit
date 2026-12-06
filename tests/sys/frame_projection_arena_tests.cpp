@@ -1,4 +1,6 @@
 #include "sys/resources/bms_catalog_bindings.h"
+#include "ui/frontend/actions.h"
+#include <wormedit/persistence/recovery_controller.h>
 #include "ui/frontend/compose_sounds_view.h"
 #include <wormedit/core/bms_program_edit.h>
 #include "sys/resources/catalog_view.h"
@@ -21,7 +23,6 @@
 #include <cstdint>
 #include <new>
 #include <source_location>
-
 using namespace wormedit::sys;
 using wormedit::frame_arena_t;
 
@@ -50,7 +51,6 @@ TEST_CASE("Production debug heap hook counts scalar array aligned and nothrow ne
     CHECK(frame_heap_allocation_snapshot().count == 0);
 #endif
 }
-
 namespace {
 template<class Condition>
 void check_frame_storage(const Condition& condition,

@@ -2,6 +2,8 @@
 #include "sys/project/project_open.h"
 #include "sys/project/project_save_paths.h"
 #include "sys/project/project_view.h"
+#include "ui/frontend/session_requests.h"
+#include "ui/frontend/workspace_types.h"
 
 #include <wormedit/core/command.h>
 #include <wormedit/persistence/startup_session.h>

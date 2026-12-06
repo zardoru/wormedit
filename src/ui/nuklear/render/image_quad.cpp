@@ -1,4 +1,5 @@
 #include "ui/nuklear/render/image_quad.h"
+#include "ui/frontend/timing_preview.h"
 
 #include <algorithm>
 #include <array>

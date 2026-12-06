@@ -1,6 +1,8 @@
 #pragma once
+#include "workspace_types.h"
 #include "options_notification_actions.h"
-#include "timing_preview.h"
+#include "compose.h"
+#include <wormedit/core/vocabulary.h>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -26,14 +28,7 @@ struct options_diagnostic_view_t {
     std::string_view message;
     auto operator==(const options_diagnostic_view_t&) const -> bool = default;
 };
-} // namespace wormedit::ui
-// Input & shortcuts rows: one per registry command, at most the registry's command cap.
-namespace wormedit::ui {
-struct shortcut_row_view_t {
-    std::string_view command_id, label, chord;
-    bool conflict{};
-    auto operator==(const shortcut_row_view_t&) const -> bool = default;
-};
+
 struct lane_key_choice_view_t {
     std::uint16_t usage{};
     std::string label;
@@ -51,6 +46,15 @@ struct updates_view_t {
     std::string_view latest_version;
     std::string_view download_url;
     std::string_view notes_url;
+};
+
+struct external_player_definition_view_t {
+    std::string_view name{};
+    std::string_view path{};
+    std::string_view start_arguments{};
+    std::string_view here_arguments{};
+    std::string_view stop_arguments{};
+    auto operator==(const external_player_definition_view_t&) const -> bool = default;
 };
 
 struct options_view_t {
@@ -135,12 +139,6 @@ struct notification_toast_view_t {
 } // namespace wormedit::ui
 
 
-typedef enum WormUiNotificationTargetAvailability {
-    WORM_UI_NOTIFICATION_NO_TARGET = 0,
-    WORM_UI_NOTIFICATION_TARGET_POSITION,
-    WORM_UI_NOTIFICATION_TARGET_NONPOSITIONAL,
-    WORM_UI_NOTIFICATION_TARGET_MISSING
-} WormUiNotificationTargetAvailability;
 
 namespace wormedit::ui {
 struct notification_history_row_view_t {

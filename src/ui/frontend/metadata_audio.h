@@ -1,4 +1,5 @@
 #pragma once
+#include "metadata_drop_target.h"
 #include "audio_slicer.h"
 #include "catalog.h"
 #include "waveform_row_view.h"
@@ -74,22 +75,6 @@ struct metadata_chart_choice_view_t {
     chart_id_t chart_id;
     std::string name;
     auto operator==(const metadata_chart_choice_view_t&) const -> bool = default;
-};
-} // namespace wormedit::ui
-
-
-typedef enum WormUiMetadataDropDestination {
-    WORM_UI_METADATA_DROP_NONE,
-    WORM_UI_METADATA_DROP_PROJECT,
-    WORM_UI_METADATA_DROP_EXPORT,
-    WORM_UI_METADATA_DROP_OUTPUT_PATH,
-} WormUiMetadataDropDestination;
-
-namespace wormedit::ui {
-struct metadata_drop_target_t {
-    WormUiMetadataDropDestination destination;
-    size_t output_group_index;
-    auto operator==(const metadata_drop_target_t&) const -> bool = default;
 };
 } // namespace wormedit::ui
 
@@ -312,12 +297,3 @@ struct sound_usage_request_t {
     auto operator==(const sound_usage_request_t&) const -> bool = default;
 };
 } // namespace wormedit::ui
-
-typedef enum WormUiAudioOffsetDragAction {
-    WORM_UI_AUDIO_OFFSET_DRAG_NONE = 0,
-    WORM_UI_AUDIO_OFFSET_DRAG_BEGIN,
-    WORM_UI_AUDIO_OFFSET_DRAG_UPDATE,
-    WORM_UI_AUDIO_OFFSET_DRAG_COMMIT,
-    WORM_UI_AUDIO_OFFSET_DRAG_CANCEL,
-    WORM_UI_AUDIO_OFFSET_NUDGE,
-} WormUiAudioOffsetDragAction;

@@ -1,4 +1,6 @@
 #include "ui/nuklear/audio/tap_timing_panel.h"
+#include "ui/frontend/timing_edit.h"
+#include "ui/frontend/timing_preview.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/dialog.h"
 #include "ui/nuklear/render/theme.h"

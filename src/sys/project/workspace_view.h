@@ -20,7 +20,6 @@
 #include <wormedit/core/grid.h>
 #include <wormedit/core/interaction_state.h>
 #include <wormedit/core/notifications.h>
-#include <wormedit/persistence/recovery_controller.h>
 #include <wormedit/core/workspace.h>
 #include <wormedit/formats/conversion.h>
 
@@ -36,6 +35,8 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+namespace wormedit { struct native_project_recovery_controller_view_t; }
 
 namespace wormedit::sys {
 

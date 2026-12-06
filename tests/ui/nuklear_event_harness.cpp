@@ -1,4 +1,5 @@
 #include "nuklear_event_harness.h"
+#include "ui/frontend/runtime.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include "sys/resources/catalog_view.h"
 #include <wormedit/core/workspace.h>

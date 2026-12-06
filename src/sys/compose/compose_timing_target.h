@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ui/compose_screen_axis.h"
-#include "ui/frontend.h"
+#include "ui/frontend/timing_edit.h"
 
 namespace wormedit::sys {
 

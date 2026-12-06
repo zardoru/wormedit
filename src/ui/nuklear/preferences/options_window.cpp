@@ -1,4 +1,7 @@
 #include "ui/nuklear/preferences/options_window.h"
+#include "ui/frontend/runtime.h"
+#include "ui/frontend/lane_keys.h"
+#include "ui/frontend/options_notifications.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/dialog.h"
 #include "ui/nuklear/render/theme.h"

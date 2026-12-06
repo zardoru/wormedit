@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui/frontend.h"
+#include "ui/frontend/project.h"
 
 #include <wormedit/core/chart_import.h>
 
@@ -47,6 +47,5 @@ void chart_import_toggle(chart_import_session_t& session, chart_id_t chart,
 auto chart_import_confirm(chart_import_session_t& session, document_history_t& history,
                           std::uint64_t expected_revision, const std::filesystem::path& target_base)
     -> chart_import_result_t;
-
 
 } // namespace wormedit::sys

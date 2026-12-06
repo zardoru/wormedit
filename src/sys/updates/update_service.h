@@ -4,10 +4,14 @@
 #include "sys/updates/manifest_fetch.h"
 
 #include <wormedit/core/notifications.h>
-#include "ui/frontend.h"
 
 #include <functional>
 #include <memory>
+
+namespace wormedit::ui {
+struct updates_request_t;
+struct updates_view_t;
+}
 
 namespace wormedit {
 class task_scheduler_t;

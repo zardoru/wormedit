@@ -1,4 +1,5 @@
 #include "sys/resources/bms_catalog_bindings.h"
+#include <wormedit/persistence/recovery_controller.h>
 #include "ui/nuklear/compose/compose_sounds_state.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include "../sys/compose_window_overloads_sound.h"

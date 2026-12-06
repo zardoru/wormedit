@@ -1,4 +1,5 @@
 #include "sys/resources/bga_usage_actions.h"
+#include "ui/frontend/actions.h"
 #include "sys/resources/bga_usage_view.h"
 #include "../support/bga_usage_fixture.h"
 #include <catch2/catch_test_macros.hpp>

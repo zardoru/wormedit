@@ -1,4 +1,5 @@
 #include "sys/audio/player_preview_presenter.h"
+#include "ui/frontend/timing_preview.h"
 
 #include <wormedit/core/bga_preview.h>
 #include <wormedit/core/command.h>

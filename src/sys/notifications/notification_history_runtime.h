@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui/frontend.h"
+#include "ui/frontend/options_notification_actions.h"
 #include <wormedit/core/notifications.h>
 #include <wormedit/core/command.h>
 #include <wormedit/core/keyed_cache.h>

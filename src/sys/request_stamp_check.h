@@ -1,6 +1,6 @@
 #pragma once
 
-#include <ui/frontend.h>
+#include "ui/frontend/request_stamp.h"
 #include <wormedit/core/document_command_types.h>
 
 namespace wormedit::sys {

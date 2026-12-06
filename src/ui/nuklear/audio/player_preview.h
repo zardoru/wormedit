@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui/frontend/project.h"
+#include "ui/frontend/workspace_types.h"
 #include "ui/frontend/timing_preview.h"
 
 struct nk_context;

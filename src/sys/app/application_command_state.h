@@ -22,7 +22,7 @@
 #include "ui/compose_mode.h"
 #include "ui/frontend/frame_input.h"
 #include "ui/frontend/targeted_action.h"
-#include "ui/frontend/timing_preview.h"
+#include "ui/frontend/timing_edit.h"
 #include <chrono>
 #include <functional>
 #include <set>

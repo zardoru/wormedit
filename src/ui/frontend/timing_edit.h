@@ -1,14 +1,38 @@
 #pragma once
-#include "timing_preview.h"
 #include <wormedit/core/timing_edit_policy.h>
 #include <wormedit/core/vocabulary.h>
 #include <cstdint>
 #include <optional>
 #include <string>
 
+namespace wormedit::ui {
+enum class timing_stage_action_t { none, begin, update, move, confirm, cancel, remove, quick_insert };
+
+struct tap_timing_action_t {
+    bool toggle{};
+    bool close{};
+    bool reset{};
+    bool choose_bpm{};
+    uint8_t bpm_choice{};
+    bool apply{};
+    uint64_t apply_revision{};
+    auto operator==(const tap_timing_action_t&) const -> bool = default;
+};
+
+struct timing_settings_action_t {
+    bool toggle{};
+    bool close{};
+    bool change_enable{};
+    bool enabled{};
+    bool change_volume{};
+    uint8_t volume{};
+    bool change_count_in{};
+    uint8_t count_in{};
+    auto operator==(const timing_settings_action_t&) const -> bool = default;
+};
+
 /* A timing pointer target captures its source-document fraction from the drawn axis when available.
    Raw viewport coordinates and the visible slice also support surfaces without chart-axis geometry. */
-namespace wormedit::ui {
 struct timing_target_t {
     double screen_y;
     double viewport_height_pixels;

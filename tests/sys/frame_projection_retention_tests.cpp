@@ -1,5 +1,6 @@
 // Retained projection state: play follow, playhead, static style, layout order and scalar reuse.
 #include "frame_timing_fixtures.h"
+#include "ui/frontend/runtime.h"
 #include "sys/compose/compose_playhead_cursor.h"
 #include "sys/app/semantic_layer_state.h"
 #include <catch2/catch_test_macros.hpp>

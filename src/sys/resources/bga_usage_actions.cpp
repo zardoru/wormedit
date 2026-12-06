@@ -1,4 +1,6 @@
 #include "sys/resources/bga_usage_actions.h"
+#include "ui/frontend/bga_usage.h"
+#include "ui/frontend/compose.h"
 #include "sys/resources/bga_usage_view.h"
 #include "sys/project/workspace_navigation.h"
 #include <wormedit/core/editor_bga_visibility.h>

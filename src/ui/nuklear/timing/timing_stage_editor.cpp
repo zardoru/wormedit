@@ -1,4 +1,5 @@
 #include "ui/nuklear/timing/timing_stage_editor.h"
+#include "ui/frontend/timing_preview.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/tooltip.h"
 #include "ui/nuklear/timing/timing_state.h"

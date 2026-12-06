@@ -1,4 +1,5 @@
 #include <wormedit/core/bmson_lane_mode.h>
+#include <wormedit/persistence/recovery_controller.h>
 #include "ui/frontend/compose_bga_catalog_view.h"
 #include "ui/frontend/compose_recipe_form_view.h"
 #include "ui/frontend/compose_semantic_layers_view.h"

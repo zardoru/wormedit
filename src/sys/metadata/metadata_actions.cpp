@@ -4,7 +4,8 @@
 #include "sys/app/application_edit_inputs.h"
 #include "wormedit/core/numeric_text.h"
 
-#include "ui/frontend.h"
+#include "ui/frontend/metadata_audio.h"
+#include "ui/frontend/metadata_edit.h"
 
 #include <wormedit/core/audio_offset_editor.h>
 #include <wormedit/core/channel_map_editor.h>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui/frontend.h"
+#include "ui/frontend/workspace_types.h"
 #include <wormedit/core/result.h>
 
 #include <SDL3/SDL_events.h>

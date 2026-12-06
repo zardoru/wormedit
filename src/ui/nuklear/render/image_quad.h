@@ -1,6 +1,5 @@
 #pragma once
 
-#include "ui/frontend.h"
 #include "wormedit/nuklear_config.h"
 
 struct WormUiNuklearImageQuad {

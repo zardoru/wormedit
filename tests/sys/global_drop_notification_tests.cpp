@@ -1,4 +1,7 @@
 #include "../ui/nuklear_event_harness.h"
+#include "ui/frontend/actions.h"
+#include "ui/frontend/runtime.h"
+#include "ui/frontend/options_notification_actions.h"
 #include "sys/metadata/metadata_drop_state.h"
 #include "sys/project/project_import_feedback.h"
 #include "sys/app/application_startup_feedback.h"

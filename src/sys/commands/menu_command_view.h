@@ -1,7 +1,10 @@
 #pragma once
-#include "ui/frontend.h"
 #include "sys/commands/shortcut_rows.h"
 #include <wormedit/core/command_registry.h>
+
+namespace wormedit::ui {
+struct workspace_view_t;
+}
 
 namespace wormedit::sys {
 void build_menu_commands_view(const command_registry_t& registry, wormedit::ui::workspace_view_t& view,

@@ -1,4 +1,7 @@
 #include "sys/project/workspace_navigation.h"
+#include "ui/frontend/metadata_audio.h"
+#include "ui/frontend/request_stamp.h"
+#include "ui/frontend/sound_requests.h"
 #include "sys/request_stamp_check.h"
 #include "sys/resources/sound_usage_actions.h"
 

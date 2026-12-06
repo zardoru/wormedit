@@ -12,7 +12,7 @@
 #include "sys/app/application_defaults.h"
 #include "sys/compose/compose_timing_target.h"
 #include "sys/timing/timing_view.h"
-#include "ui/frontend.h"
+#include "ui/frontend/timing_edit.h"
 #include <SDL3/SDL_clipboard.h>
 #include <wormedit/core/snap.h>
 #include <wormedit/core/numeric_text.h>

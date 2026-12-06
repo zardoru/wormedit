@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui/frontend.h"
+#include "ui/frontend/options_notification_actions.h"
 #include <wormedit/core/notifications.h>
 
 namespace wormedit::sys {

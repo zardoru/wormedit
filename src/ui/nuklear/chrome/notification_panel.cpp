@@ -1,4 +1,6 @@
 #include "ui/field/rect.h"
+#include "ui/frontend/options_notification_actions.h"
+#include "ui/frontend/options_notifications.h"
 #include "ui/nuklear/chrome/notification_panel.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/text_block.h"

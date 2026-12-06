@@ -5,7 +5,7 @@
 #include <wormedit/formats/osu_mania.h>
 #include <span>
 #include "sys/resources/resource_job_state.h"
-#include "ui/frontend.h"
+#include "ui/frontend/actions.h"
 
 #include <wormedit/core/resource_file_copy.h>
 

@@ -1,6 +1,10 @@
 #pragma once
 
-#include "ui/frontend.h"
+namespace wormedit::ui {
+struct setup_view_t;
+struct shortcut_event_t;
+struct workspace_action_t;
+}
 
 struct nk_context;
 

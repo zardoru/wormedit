@@ -1,4 +1,5 @@
 #include "nuklear_event_harness.h"
+#include <wormedit/persistence/recovery_controller.h>
 #include "sys/bms_program_runtime.h"
 #include "sys/project/workspace_view.h"
 #include "sys/compose/views/compose_view.h"

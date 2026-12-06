@@ -1,8 +1,13 @@
 #pragma once
-#include "ui/frontend.h"
 #include "wormedit/nuklear_config.h"
 #include <array>
 #include <cstdint>
+
+namespace wormedit::ui {
+struct notification_action_t;
+struct notification_history_row_view_t;
+struct notification_history_view_t;
+}
 
 namespace wormedit::ui::nuklear {
 enum class notification_history_pointer_route_t { none, blocked, interactive };

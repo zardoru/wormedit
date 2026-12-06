@@ -1,4 +1,5 @@
 #include "nuklear_event_harness.h"
+#include "ui/frontend/runtime.h"
 #include "ui/nuklear/render/interface_scale.h"
 #include <catch2/catch_test_macros.hpp>
 #include <array>

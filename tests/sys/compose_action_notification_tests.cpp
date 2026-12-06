@@ -1,4 +1,5 @@
 #include "session_window_overloads.h"
+#include "ui/frontend/runtime.h"
 #include "sys/compose/actions/compose_audition_requests.h"
 #include "sys/app/semantic_layer_state.h"
 #include "ui/compose_screen_axis.h"
@@ -47,7 +48,6 @@ wormedit::ui::metadata_drop_target_t worm_ui_frontend_metadata_drop_target(uint3
 }
 using namespace wormedit;
 using namespace wormedit::sys;
-
 namespace {
 void check_action(bool value, std::source_location source = std::source_location::current()) {
     INFO("Compose action check at " << source.line());

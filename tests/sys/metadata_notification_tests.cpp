@@ -1,7 +1,7 @@
 #include "../support/workspace_result_assertions.h"
 #include "../sys/application_dispatch_fixture.h"
 #include "sys/metadata/metadata_actions.h"
-#include "ui/frontend.h"
+#include "ui/frontend/actions.h"
 #include <catch2/catch_test_macros.hpp>
 #include <wormedit/core/chart_editor.h>
 #include <wormedit/core/format_field_schema.h>

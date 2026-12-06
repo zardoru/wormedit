@@ -2,7 +2,6 @@
 
 #include "workspace_types.h"
 #include "file_jobs.h"
-#include "lane_keys.h"
 #include "options_notifications.h"
 #include "compose.h"
 #include "catalog.h"
@@ -18,6 +17,8 @@
 #include <vector>
 
 namespace wormedit::ui {
+struct lane_keys_view_t;
+
 struct workspace_view_t {
     wormedit::ui::file_jobs_view_t file_jobs;
     new_project_layout_catalog_view_t new_project_layouts;

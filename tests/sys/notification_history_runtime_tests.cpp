@@ -1,4 +1,5 @@
 #include "sys/notifications/notification_history_runtime.h"
+#include "ui/frontend/options_notifications.h"
 #include "sys/commands/application_command_dispatch.h"
 #include "sys/app/frame_timing.h"
 

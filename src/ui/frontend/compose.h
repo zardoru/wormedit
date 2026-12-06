@@ -1,10 +1,9 @@
 #pragma once
 #include "generator.h"
-#include "compose_bga_catalog_view.h"
+#include "bga_usage.h"
 #include "compose_rect.h"
 #include "bms_program.h"
 #include "compose_measure_lane.h"
-#include "compose_semantic_layers_view.h"
 #include <wormedit/core/indirect.h>
 #include <wormedit/core/shortcut_vocabulary.h>
 #include <wormedit/core/resource_vocabulary.h>
@@ -1009,6 +1008,9 @@ struct draw_source_t {
 };
 
 struct compose_sounds_view_t;
+struct compose_bga_event_view_t;
+struct compose_semantic_layers_view_t;
+struct compose_bga_catalog_view_t;
 
 // Renderer-neutral frame view. Sys refills retained storage in place; the frontend
 // reads presentation values and stable identities. Coordinates are viewport pixels.
@@ -1167,7 +1169,7 @@ struct compose_view_t {
     std::shared_ptr<const wormedit::export_cut_axis_t> cut_axis;
     std::shared_ptr<const wormedit::export_cut_frame_timeline_t> waveform_cut_frames;
     // The Layers dock, the paint target and the note menu's layer choices.
-    wormedit::ui::compose_semantic_layers_view_t semantic_layers;
+    indirect_t<compose_semantic_layers_view_t> semantic_layers;
     wormedit::song_id_t project_id{};
     wormedit::chart_id_t chart_id{};
     uint64_t document_revision{};
@@ -1218,7 +1220,7 @@ struct compose_view_t {
     bool bga_move_preview_valid{};
     wormedit::object_id_t bga_move_preview_event_id{};
     double bga_move_preview_y_pixels{};
-    compose_bga_catalog_view_t bga_catalog;
+    indirect_t<compose_bga_catalog_view_t> bga_catalog;
     bool paint_ghost_visible{};
     wormedit::ui::compose_note_view_t paint_ghost{};
     bool hover_note_visible{};
@@ -1409,6 +1411,8 @@ struct compose_view_t {
     void reset();
 
 private:
-    explicit compose_view_t(indirect_t<compose_sounds_view_t>&& retained_sounds);
+    compose_view_t(indirect_t<compose_sounds_view_t>&& retained_sounds,
+                   indirect_t<compose_semantic_layers_view_t>&& retained_semantic_layers,
+                   indirect_t<compose_bga_catalog_view_t>&& retained_bga_catalog);
 };
 } // namespace wormedit::ui

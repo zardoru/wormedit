@@ -16,11 +16,7 @@ bool compose_text_owned(const nk_context* context);
 
 // Razor slicing needs a selected BGM source lane and no competing tool. Input handlers enforce this
 // themselves, so it holds whether or not the BMSON tab that shows the toggle is drawn.
-inline auto bmson_razor_eligible(const wormedit::ui::compose_view_t& view) -> bool {
-    return view.scene_available && bool(view.selected_bmson_bgm_event_id) &&
-           bool(view.selected_bmson_source_lane_id) && !view.note_paint_mode_active &&
-           !view.semantic_layers.paint_mode_active && !view.timing_stage_active;
-}
+auto bmson_razor_eligible(const wormedit::ui::compose_view_t& view) -> bool;
 
 void reset_bmson_marker_move_capture();
 void set_waveform_offset_drag_action(wormedit::ui::compose_ui_window_t* action,

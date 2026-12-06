@@ -49,6 +49,7 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <string>
+#include "ui/nuklear/compose/compose_layers_state.h"
 
 namespace frontend = wormedit::ui::nuklear::frontend;
 using namespace frontend;
@@ -89,7 +90,7 @@ static void render_workspace_error(wormedit::ui::workspace_action_t* action, int
 wormedit::ui::workspace_action_t worm_ui_frontend_workspace_error(
     const char* diagnostic, const wormedit::ui::notification_view_t* notifications,
     const wormedit::ui::close_confirmation_view_t* close) {
-    worm_ui_nuklear_compose_state().layer_editor.layer_creation_request.reset();
+    worm_ui_nuklear_compose_state().layer_editor->layer_creation_request.reset();
     worm_ui_nuklear_begin_image_quad_frame();
     wormedit::ui::workspace_action_t action{};
     action.kind = WORM_UI_WORKSPACE_ACTION_NONE;
@@ -265,7 +266,7 @@ static void render_empty_project_window(const WorkspaceRenderContext& frame) {
                  workspace_window_flags(frame.view))) {
         worm_ui_nuklear_retire_setup_popups(ui_context());
         worm_ui_nuklear_compose_state().retire_palette_context_menus(ui_context());
-        worm_ui_nuklear_dismiss_layer_popup(ui_context(), worm_ui_nuklear_compose_state().layer_editor);
+        worm_ui_nuklear_dismiss_layer_popup(ui_context(), *worm_ui_nuklear_compose_state().layer_editor);
         dismiss_compose_note_popup(ui_context());
         {
             const wormedit::ui::nuklear::sdl_region_scope_t header(
@@ -295,7 +296,7 @@ static void render_workspace_main_window(const WorkspaceRenderContext& frame) {
                  workspace_window_flags(frame.view))) {
         worm_ui_nuklear_retire_setup_popups(ui_context());
         worm_ui_nuklear_compose_state().retire_palette_context_menus(ui_context());
-        worm_ui_nuklear_dismiss_layer_popup(ui_context(), worm_ui_nuklear_compose_state().layer_editor);
+        worm_ui_nuklear_dismiss_layer_popup(ui_context(), *worm_ui_nuklear_compose_state().layer_editor);
         dismiss_compose_note_popup(ui_context());
         // A full-screen or focus preview hides everything below the title bar: skip drawing it.
         if (worm_ui_nuklear_player_preview_covers_workspace(view.player_preview)) {
@@ -402,7 +403,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     if (ui_context() && view) synchronize_metadata_timing_links(ui_context(), view->metadata);
     consume_pending_file_action(view, action);
     if (!ui_context() || (!ui_window() && !headless()) || !view) {
-        worm_ui_nuklear_compose_state().layer_editor.layer_creation_request.reset();
+        worm_ui_nuklear_compose_state().layer_editor->layer_creation_request.reset();
         worm_ui_nuklear_compose_discard_frame_input();
         expose_shortcut_input(&action);
         return action;
@@ -440,7 +441,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     }
 
     if (validation_error) {
-        worm_ui_nuklear_compose_state().layer_editor.layer_creation_request.reset();
+        worm_ui_nuklear_compose_state().layer_editor->layer_creation_request.reset();
         worm_ui_nuklear_compose_state().abandon_palette_context_menus();
         render_workspace_error(&action, width, height, validation_error, view->close_confirmation.visible);
         render_close_confirmation(view->close_confirmation, view->file_jobs.saving, action, width, height);

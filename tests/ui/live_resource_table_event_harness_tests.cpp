@@ -8,6 +8,8 @@
 #include <span>
 #include <source_location>
 #include <string_view>
+#include "ui/frontend/compose_bga_catalog_view.h"
+#include "ui/nuklear/compose/compose_bga_catalog_state.h"
 
 namespace {
 template <typename T>
@@ -96,10 +98,10 @@ struct image_fixture_t {
     image_fixture_t() {
         require_resource_table(harness.ready());
         auto& view = harness.view().compose;
-        view.bga_catalog.rows.assign(std::begin(rows), std::end(rows)); view.bga_catalog.rows.resize(rows.size());
-        view.bga_catalog.matching_ids.assign(std::begin(ids), std::end(ids)); view.bga_catalog.total_matching = ids.size(); view.bga_catalog.search = "";
-        view.bga_catalog.all_resource_ids.assign(std::begin(ids), std::end(ids)); view.bga_catalog.all_resource_ids.resize(ids.size());
-        view.bga_catalog.advance_ids.assign(std::begin(ids), std::end(ids)); view.bga_catalog.advance_ids.resize(2);
+        view.bga_catalog->rows.assign(std::begin(rows), std::end(rows)); view.bga_catalog->rows.resize(rows.size());
+        view.bga_catalog->matching_ids.assign(std::begin(ids), std::end(ids)); view.bga_catalog->total_matching = ids.size(); view.bga_catalog->search = "";
+        view.bga_catalog->all_resource_ids.assign(std::begin(ids), std::end(ids)); view.bga_catalog->all_resource_ids.resize(ids.size());
+        view.bga_catalog->advance_ids.assign(std::begin(ids), std::end(ids)); view.bga_catalog->advance_ids.resize(2);
         show_dock(harness, true);
     }
 };
@@ -152,7 +154,7 @@ TEST_CASE("Images table preserves hidden selection and disarms actual removed re
     image_fixture_t fixture;
     auto& state = worm_ui_nuklear_compose_state();
     (void)click_text(fixture.harness, "Used.png");
-    check_resource_table(state.bga_catalog.bga_selection.primary == 21);
+    check_resource_table(state.bga_catalog->bga_selection.primary == 21);
     check_resource_table(state.resource_picker.armed_resource_id == 0);
     (void)click_text(fixture.harness, "Used.png", true);
     check_resource_table(state.resource_picker.armed_resource_id == 21);
@@ -161,16 +163,16 @@ TEST_CASE("Images table preserves hidden selection and disarms actual removed re
     (void)click_text(fixture.harness, "Used.png");
     (void)click_text(fixture.harness, "Unused");
     auto& view = fixture.harness.view().compose;
-    view.bga_catalog.rows.assign(fixture.rows.begin() + 1, fixture.rows.end()); view.bga_catalog.rows.resize(2);
-    view.bga_catalog.matching_ids.assign(fixture.ids.begin() + 1, fixture.ids.end()); view.bga_catalog.total_matching = 2;
+    view.bga_catalog->rows.assign(fixture.rows.begin() + 1, fixture.rows.end()); view.bga_catalog->rows.resize(2);
+    view.bga_catalog->matching_ids.assign(fixture.ids.begin() + 1, fixture.ids.end()); view.bga_catalog->total_matching = 2;
     (void)fixture.harness.frame();
-    check_resource_table(state.bga_catalog.bga_selection.primary == 21);
+    check_resource_table(state.bga_catalog->bga_selection.primary == 21);
     check_resource_table(state.resource_picker.armed_resource_id == 21);
     wormedit::ui::bga_dock_request_t request{};
     worm_ui_frontend_bga_dock_request(&request);
     check_resource_table(request.use_filter == wormedit::resource_use_filter_t::unused);
     ++view.document_revision;
-    view.bga_catalog.all_resource_ids.assign(fixture.ids.begin() + 1, fixture.ids.end()); view.bga_catalog.all_resource_ids.resize(2);
+    view.bga_catalog->all_resource_ids.assign(fixture.ids.begin() + 1, fixture.ids.end()); view.bga_catalog->all_resource_ids.resize(2);
     (void)fixture.harness.frame();
     check_resource_table(state.resource_picker.armed_resource_id == 0);
     check_resource_table(state.pointer_capture.draw_source.id.value == 0);

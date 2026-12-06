@@ -6,6 +6,7 @@
 #include <array>
 #include <source_location>
 #include <catch2/generators/catch_generators.hpp>
+#include "ui/frontend/compose_bga_event_view.h"
 
 using wormedit::ui::nuklear::frontend::compose_input_occlusion_scope_t;
 

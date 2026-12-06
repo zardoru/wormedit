@@ -59,6 +59,11 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "ui/frontend/compose_bga_catalog_view.h"
+#include "ui/nuklear/compose/compose_bga_catalog_state.h"
+#include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/nuklear/compose/compose_layers_state.h"
+#include "ui/frontend/compose_bga_event_view.h"
 
 void worm_ui_nuklear_reset_compose_panel() {
     reset_compose_quantize_popup();
@@ -132,9 +137,9 @@ static bool compose_geometry_overlay_valid(const wormedit::ui::compose_view_t* v
 
 static bool compose_geometry_counts_valid(const wormedit::ui::compose_view_t* view) {
     return view->resource_total_count >= view->resources.size() &&
-           view->semantic_layers.first_row <= view->semantic_layers.total_count &&
-           view->semantic_layers.rows.size() <=
-               view->semantic_layers.total_count - view->semantic_layers.first_row;
+           view->semantic_layers->first_row <= view->semantic_layers->total_count &&
+           view->semantic_layers->rows.size() <=
+               view->semantic_layers->total_count - view->semantic_layers->first_row;
 
 }
 
@@ -343,8 +348,8 @@ static bool compose_geometry_bmson_elements_valid(const wormedit::ui::compose_vi
         !view->bmson_marker_move_preview->bounds.is_valid()) {
         return 0;
     }
-    for (size_t index = 0; index < view->semantic_layers.rows.size(); ++index) {
-        if (view->semantic_layers.rows.empty() || view->semantic_layers.rows[index].layer_id.value == 0 ||
+    for (size_t index = 0; index < view->semantic_layers->rows.size(); ++index) {
+        if (view->semantic_layers->rows.empty() || view->semantic_layers->rows[index].layer_id.value == 0 ||
             false) {
             return 0;
         }
@@ -596,7 +601,7 @@ int worm_ui_nuklear_compose_overview_valid(const wormedit::ui::compose_view_t* v
 int worm_ui_nuklear_compose_view_valid(const wormedit::ui::compose_view_t* view) {
     return compose_validation_check(view, "view") &&
            compose_validation_check(view->hitsounds.values.is_valid(), "hitsound palette values") &&
-           compose_validation_check(worm_ui_nuklear_note_layer_window_valid(view), "worm_ui_nuklear_note_layer_window_valid(view)") &&
+           compose_validation_check(view->semantic_layers->note_menu.is_window_valid(), "view->semantic_layers->note_menu.is_window_valid()") &&
            compose_validation_check((view->selected_bmson_bgm_event_id.value == 0 || view->selected_object_count == 1), "(view->selected_bmson_bgm_event_id == 0 || view->selected_object_count == 1)") &&
            compose_validation_check((view->selected_bmson_note_event_id.value == 0 || view->selected_note_count == 1), "(view->selected_bmson_note_event_id == 0 || view->selected_note_count == 1)") &&
            compose_validation_check(((view->selected_bmson_bgm_event_id.value == 0) ==
@@ -611,7 +616,7 @@ int worm_ui_nuklear_compose_view_valid(const wormedit::ui::compose_view_t* view)
            compose_validation_check(((view->timing_preview_rects.size() == 0 && view->timing_preview_markers.size() == 0) ||
             view->waveform_offset_drag_active || view->beat_fit_drag_active), "((view->timing_preview_rects.size() == 0 && view->timing_preview_markers.size() == 0) || view->waveform_offset_drag_active || view->beat_fit_drag_active)") &&
            compose_validation_check(compose_beat_fit_valid(view), "compose_beat_fit_valid(view)") &&
-           compose_validation_check(view->semantic_layers.rows.size() <= wormedit::ui::semantic_layer_window_limit, "view->semantic_layers.rows.size() <= wormedit::ui::semantic_layer_window_limit") &&
+           compose_validation_check(view->semantic_layers->rows.size() <= wormedit::ui::semantic_layer_window_limit, "view->semantic_layers->rows.size() <= wormedit::ui::semantic_layer_window_limit") &&
 
 
            compose_validation_check(compose_scene_arrays_present(view), "compose_scene_arrays_present(view)") &&
@@ -1334,7 +1339,7 @@ static void render_compose_editor_canvas(const ComposePanelRenderContext& panel,
     const auto pointer_started_in_note_field =
         pointer_started_in_view && pointer_started_x >= note_field_left &&
         pointer_started_x < note_field_right;
-    const auto semantic_paint_uses_bgm_pane = view->semantic_layers.paint_mode_active;
+    const auto semantic_paint_uses_bgm_pane = view->semantic_layers->paint_mode_active;
     const auto clamp_paint_x = [&](double value) {
         return semantic_paint_uses_bgm_pane
             ? std::clamp(value, 0.0, view->viewport_width_pixels)
@@ -1469,15 +1474,15 @@ static void render_go_to_measure(nk_context* context, const wormedit::ui::compos
 }
 
 static void begin_layer_menu_input_frame() {
-    state.layer_editor.layers_menu_input_consumed = wormedit::ui::chrome::context_menu_owns_input(state.layer_editor.layers_menu);
+    state.layer_editor->layers_menu_input_consumed = wormedit::ui::chrome::context_menu_owns_input(state.layer_editor->layers_menu);
 }
 
 static void close_hidden_layer_actions(bool visible) {
     if (visible) return;
-    wormedit::ui::chrome::context_menu_abandon(state.layer_editor.layers_menu);
-    state.layer_editor.semantic_layer_name_editor_visible = false;
-    state.layer_editor.semantic_layer_name_focus_pending = false;
-    state.layer_editor.semantic_layer_color_editor_visible = false;
+    wormedit::ui::chrome::context_menu_abandon(state.layer_editor->layers_menu);
+    state.layer_editor->semantic_layer_name_editor_visible = false;
+    state.layer_editor->semantic_layer_name_focus_pending = false;
+    state.layer_editor->semantic_layer_color_editor_visible = false;
 }
 
 struct ComposeDockLayout {
@@ -1530,7 +1535,7 @@ static auto compose_dock_layout(nk_context* context, const wormedit::ui::compose
     }
     const auto inspector = right.is_visible(wormedit::dock_panel_t::inspector);
     close_hidden_layer_actions(right.is_visible(wormedit::dock_panel_t::layers));
-    worm_ui_nuklear_dismiss_layer_popup(context, state.layer_editor);
+    worm_ui_nuklear_dismiss_layer_popup(context, *state.layer_editor);
     state.dock_layout.compact_dock_layout = bounds.w < 700.0f;
     state.dock_layout.branch_dock_width_drawn = branch ? branch_width + 8.0f : 0.0f;
     return {.compose_body_bounds = bounds, .compose_body_height = height, .inspector_drawn = inspector,
@@ -1847,12 +1852,12 @@ void render_dock_sounds(const ComposePanelRenderContext& panel) {
 }
 void render_dock_images(const ComposePanelRenderContext& panel) {
     using namespace wormedit::ui::nuklear;
-    const auto& view = panel.view->bga_catalog;
+    const auto& view = *panel.view->bga_catalog;
     auto& action = *panel.action;
     compose_bga_actions_t actions{action.compose, action.stamp, view.stamp, action.menu_command_id,
                                   action.kind, action.bga_usage};
     compose_bga_input_t input{state, action};
-    worm_ui_nuklear_render_compose_bga(panel.context, view, state.bga_catalog, actions, input,
+    worm_ui_nuklear_render_compose_bga(panel.context, view, *state.bga_catalog, actions, input,
                                        !frontend::is_compose_input_occluded(*panel.view));
 }
 void render_dock_measures(const ComposePanelRenderContext& panel) {
@@ -1863,8 +1868,8 @@ void render_dock_layers(const ComposePanelRenderContext& panel) {
     const auto frame = compose_layers_frame_t::from(*panel.view);
     compose_layers_actions_t actions{panel.action->compose, panel.action->stamp, frame.stamp,
                                      state.input_queue.keyboard_focus};
-    worm_ui_nuklear_render_compose_layers(panel.context, panel.view->semantic_layers, frame,
-                                          state.layer_editor, actions);
+    worm_ui_nuklear_render_compose_layers(panel.context, *panel.view->semantic_layers, frame,
+                                          *state.layer_editor, actions);
 }
 void render_dock_markers(const ComposePanelRenderContext& panel) {
     if (state.bookmark_ui.bookmark_chooser.open) {
@@ -1949,7 +1954,7 @@ void worm_ui_nuklear_render_compose_panel(struct nk_context* context, const worm
     const auto branch_width = dock_layout.branch_width;
     const auto side_width = dock_layout.side_width;
     state.clear_sound_list_bounds();
-    state.bga_catalog.bga_list_valid = false;
+    state.bga_catalog->bga_list_valid = false;
     const auto editor_width = compose_body_bounds.w;
     const auto palette_drawn =
         wormedit::ui::compose_note_palette_visible(compose_mode_of(*view)) &&
@@ -2027,7 +2032,7 @@ bool worm_ui_nuklear_compose_lane_focused(const wormedit::ui::compose_view_t* vi
                                           bool window_focused) {
     return compose_tab_active && worm_ui_nuklear_compose_canvas_input_available(
         view, window_focused, state.inline_timing.inline_timing_open || state.dialogs.go_to_measure_open ||
-            state.layer_editor.layers_menu.open || state.layer_editor.layers_menu_input_consumed || compose_quantize_owns_input() ||
+            state.layer_editor->layers_menu.open || state.layer_editor->layers_menu_input_consumed || compose_quantize_owns_input() ||
             state.has_palette_context_menu() || compose_note_menu_consumed() ||
             state.bookmark_ui.bookmark_rename.active || state.bookmark_ui.bookmark_rename.release_pending ||
             (worm_ui_nuklear_bookmark_chooser_owns_input(state.bookmark_ui.bookmark_chooser) || compose_sound_picker_owns_input(state.sound_picker_ui.sound_picker)), false) &&

@@ -3772,7 +3772,7 @@ struct application_t::implementation_t {
         flattened.view.pending_bms_profile_required = options && options->profile_required;
         flattened.view.pending_bms_encoding = options ? options->intent.encoding : text_encoding_t::unknown;
         build_bga_dock_view(views.bga_dock_runtime, session.history, session.workspace,
-                         session.project_identity.asset_base, flattened.view.compose.bga_catalog,
+                         session.project_identity.asset_base, *flattened.view.compose.bga_catalog,
                          views.project_chart_runtime.session_generation);
     }
 

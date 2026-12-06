@@ -1,5 +1,6 @@
 // Compose geometry and paired grid ownership across frame arenas.
 #include "frame_timing_fixtures.h"
+#include "ui/frontend/compose_semantic_layers_view.h"
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <cstddef>
@@ -28,7 +29,7 @@ void check_static_source_has_no_frame_markers(const wormedit::ui::compose_view_t
     expect_compose_test(source.beat_sections.empty());
     expect_compose_test(source.audio_bookmarks.empty());
     expect_compose_test(source.audio_sections.empty());
-    expect_compose_test(source.semantic_layers.rows.empty() && source.semantic_layers.rows.size() == 0);
+    expect_compose_test(source.semantic_layers->rows.empty() && source.semantic_layers->rows.size() == 0);
     expect_compose_test(source.staged_bmson_marker_playable_lanes.empty() && source.staged_bmson_marker_restarts.empty() &&
         source.staged_bmson_marker_restarts.size() == 0);
     expect_compose_test(source.lane_key_bindings.empty() && source.lane_key_bindings.size() == 0);

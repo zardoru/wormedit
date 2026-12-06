@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ui/frontend/common.h"
-#include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/frontend/compose_semantic_layer_view.h"
 #include "ui/frontend/targeted_action.h"
 #include "ui/nuklear/chrome/context_menu.h"
 #include "ui/nuklear/chrome/dialog.h"

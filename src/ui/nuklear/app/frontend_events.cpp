@@ -37,6 +37,8 @@
 #include <cmath>
 #include <utility>
 #include <vector>
+#include "ui/nuklear/compose/compose_bga_catalog_state.h"
+#include "ui/nuklear/compose/compose_layers_state.h"
 
 namespace frontend = wormedit::ui::nuklear::frontend;
 using namespace frontend;
@@ -98,10 +100,10 @@ static bool select_all_in_hovered_dock_list(const SDL_KeyboardEvent& event) {
     const auto x = ui_context()->input.mouse.pos.x;
     const auto y = ui_context()->input.mouse.pos.y;
     if (worm_ui_nuklear_select_sounds_at(x, y)) return true;
-    const auto in_bga = state.bga_catalog.bga_list_valid && wormedit::ui::is_point_in_rect({state.bga_catalog.bga_list_x, state.bga_catalog.bga_list_y,
-            state.bga_catalog.bga_list_width, state.bga_catalog.bga_list_height}, x, y);
+    const auto in_bga = state.bga_catalog->bga_list_valid && wormedit::ui::is_point_in_rect({state.bga_catalog->bga_list_x, state.bga_catalog->bga_list_y,
+            state.bga_catalog->bga_list_width, state.bga_catalog->bga_list_height}, x, y);
     if (!in_bga) return false;
-    worm_ui_keysound_select_all(state.bga_catalog.bga_selection, state.bga_catalog.bga_shown);
+    worm_ui_keysound_select_all(state.bga_catalog->bga_selection, state.bga_catalog->bga_shown);
     return true;
 }
 
@@ -207,12 +209,12 @@ void frontend::expose_shortcut_input(wormedit::ui::workspace_action_t* action, b
     action->input.shortcuts.text_entry_active = command_menu_owns_input() || nuklear_text_entry_active() ||
                                          compose_state.inline_timing.inline_timing_input_consumed ||
                                          compose_state.inline_offset.inline_offset_input_consumed ||
-                                         compose_state.layer_editor.layers_menu_input_consumed ||
+                                         compose_state.layer_editor->layers_menu_input_consumed ||
                                          compose_note_menu_consumed() || compose_quantize_owns_input() ||
                                          compose_state.has_palette_context_menu();
     compose_state.inline_timing.inline_timing_input_consumed = false;
     compose_state.inline_offset.inline_offset_input_consumed = false;
-    compose_state.layer_editor.layers_menu_input_consumed = false;
+    compose_state.layer_editor->layers_menu_input_consumed = false;
     action->input.shortcuts.ime_composition_active = events_state.ime_composition_active;
     action->input.shortcuts.compose_lane_focused = compose_lane_focused && events_state.window_focused;
     action->input.shortcuts.focused_lane_id.value = action->input.shortcuts.compose_lane_focused ? focused_lane_id : 0;
@@ -238,7 +240,7 @@ void frontend::consume_compose_text_hotkeys(wormedit::ui::workspace_action_t& ac
     const auto count = std::exchange(events_state.compose_text_hotkey_count, std::size_t{});
     if (count == 0 || action.compose.kind != WORM_UI_COMPOSE_ACTION_NONE ||
         worm_ui_nuklear_compose_state().inline_offset.bgm_column_count_edit.input_owned ||
-        worm_ui_nuklear_compose_state().layer_editor.layers_menu_input_consumed || compose_note_menu_consumed() || compose_quantize_owns_input() ||
+        worm_ui_nuklear_compose_state().layer_editor->layers_menu_input_consumed || compose_note_menu_consumed() || compose_quantize_owns_input() ||
         worm_ui_nuklear_compose_state().has_palette_context_menu() || nuklear_text_entry_active())
         return;
     switch (events_state.compose_text_hotkeys[0]) {

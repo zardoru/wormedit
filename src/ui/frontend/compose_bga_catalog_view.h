@@ -1,7 +1,7 @@
 #pragma once
 
 #include "bga_usage.h"
-#include "compose_rect.h"
+#include "compose_bga_event_view.h"
 #include "request_stamp.h"
 #include <wormedit/core/vocabulary.h>
 
@@ -33,21 +33,6 @@ struct compose_bga_row_view_t {
                std::tie(other.resource_id, other.slot, other.name, other.use_count, other.missing, other.video, other.source_path, other.image_content_id, other.image_width, other.image_height) &&
                std::ranges::equal(rgba_pixels, other.rgba_pixels);
     }
-};
-
-/* A BGA event on the canvas lane; the stack picker lists the ones that overlap. */
-struct compose_bga_event_view_t {
-    wormedit::object_id_t event_id{};
-    wormedit::resource_id_t resource_id{};
-    uint64_t canvas_row{};
-    size_t overlap_count{};
-    wormedit::visual_event_kind_t kind{};
-    std::string_view name;
-    std::string_view bmp_id;
-    bool missing{};
-    bool selected{};
-    wormedit::ui::compose_rect_t bounds;
-    auto operator==(const compose_bga_event_view_t&) const -> bool = default;
 };
 
 // Sys refills the owned rows in place. The answers describe this frame's BGA dock.

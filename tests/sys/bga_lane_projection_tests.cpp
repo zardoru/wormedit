@@ -4,6 +4,7 @@
 #include <wormedit/core/lane_profiles.h>
 #include <catch2/catch_test_macros.hpp>
 #include <optional>
+#include "ui/frontend/compose_bga_event_view.h"
 
 namespace {
 auto bga_history() -> wormedit::document_history_t {

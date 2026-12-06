@@ -11,6 +11,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include "ui/frontend/compose_semantic_layers_view.h"
 
 using namespace wormedit;
 using namespace wormedit::sys;
@@ -147,8 +148,8 @@ TEST_CASE("Tool chip BGA uses resource identity and Layer reveals the off-page t
     const auto& view = fixture.flattened.view.compose;
     t475_check(std::string_view(view.draw_source_label) == "501 preview image");
     t475_check(!view.draw_source_missing && view.draw_source.id.value != fixture.history.document.resources.front().asset.value);
-    t475_check(view.semantic_layers.target_row == 99);
-    t475_check(std::string_view(view.semantic_layers.target.name) == "Drums 99");
+    t475_check(view.semantic_layers->target_row == 99);
+    t475_check(std::string_view(view.semantic_layers->target.name) == "Drums 99");
 }
 
 namespace {

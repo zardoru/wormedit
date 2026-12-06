@@ -20,6 +20,7 @@ void worm_ui_nuklear_compose_state_t::abandon_palette_context_menus() {
 
 #include <algorithm>
 #include <cstring>
+#include "ui/nuklear/compose/compose_bga_catalog_state.h"
 
 namespace wormedit::ui::nuklear {
 

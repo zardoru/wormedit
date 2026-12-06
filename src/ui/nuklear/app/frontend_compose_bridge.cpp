@@ -29,6 +29,8 @@
 #include <cmath>
 #include <limits>
 #include <utility>
+#include "ui/nuklear/compose/compose_bga_catalog_state.h"
+#include "ui/nuklear/compose/compose_layers_state.h"
 
 namespace frontend = wormedit::ui::nuklear::frontend;
 using namespace frontend;
@@ -56,15 +58,15 @@ void worm_ui_frontend_bga_dock_request(wormedit::ui::bga_dock_request_t* request
     if (!request) return;
     const auto& state = worm_ui_nuklear_compose_state();
     *request = {};
-    request->selected_project.value = state.bga_catalog.bga_project_id;
-    request->selected_resource.value = state.bga_catalog.bga_selection.primary;
-    request->find_uses_open = state.bga_catalog.find_uses_open;
-    request->visible = state.dock_layout.layout.is_visible(wormedit::dock_panel_t::images) && state.bga_catalog.bga_list_valid;
-    request->search = state.bga_catalog.bga_search.data();
-    request->first_row = state.bga_catalog.bga_first_row;
-    request->row_limit = state.bga_catalog.bga_row_limit;
-    request->sort_by_id = state.bga_catalog.bga_sort_by_id;
-    request->use_filter = static_cast<wormedit::resource_use_filter_t>(state.bga_catalog.bga_use_filter);
+    request->selected_project.value = state.bga_catalog->bga_project_id;
+    request->selected_resource.value = state.bga_catalog->bga_selection.primary;
+    request->find_uses_open = state.bga_catalog->find_uses_open;
+    request->visible = state.dock_layout.layout.is_visible(wormedit::dock_panel_t::images) && state.bga_catalog->bga_list_valid;
+    request->search = state.bga_catalog->bga_search.data();
+    request->first_row = state.bga_catalog->bga_first_row;
+    request->row_limit = state.bga_catalog->bga_row_limit;
+    request->sort_by_id = state.bga_catalog->bga_sort_by_id;
+    request->use_filter = static_cast<wormedit::resource_use_filter_t>(state.bga_catalog->bga_use_filter);
 }
 
 void worm_ui_frontend_bookmark_chooser_request(wormedit::ui::bookmark_chooser_request_t* request) {
@@ -183,8 +185,8 @@ bool worm_ui_frontend_bga_list_contains(uint32_t window_id, float x, float y) {
     y = interface_scale().logical(y);
     if (!ui_context() || (window_id && (!ui_window() || SDL_GetWindowID(ui_window()) != window_id))) return false;
     const auto& state = worm_ui_nuklear_compose_state();
-    return state.bga_catalog.bga_list_valid && wormedit::ui::is_point_in_rect({state.bga_catalog.bga_list_x, state.bga_catalog.bga_list_y,
-            state.bga_catalog.bga_list_width, state.bga_catalog.bga_list_height}, x, y);
+    return state.bga_catalog->bga_list_valid && wormedit::ui::is_point_in_rect({state.bga_catalog->bga_list_x, state.bga_catalog->bga_list_y,
+            state.bga_catalog->bga_list_width, state.bga_catalog->bga_list_height}, x, y);
 }
 
 bool worm_ui_frontend_sound_list_contains(uint32_t window_id, float x, float y) {
@@ -246,7 +248,7 @@ static bool targeted_gate_open(const input_gate_t& gate) {
          compose.dialogs.go_to_measure_open || compose.bookmark_ui.bookmark_rename.active ||
          compose.bookmark_ui.bookmark_rename.release_pending)) return false;
     if (gate.export_available && !project_export_available()) return false;
-    if (gate.no_pending_layer_request && compose.layer_editor.layer_creation_request) return false;
+    if (gate.no_pending_layer_request && compose.layer_editor->layer_creation_request) return false;
     return true;
 }
 
@@ -300,7 +302,7 @@ static bool run_dock_action(worm_ui_targeted_action_t action, const worm_ui_comp
         layout.show(wormedit::dock_panel_t::layers, true);
         // Compact Compose has room for one dock; reveal the requested Layers dock.
         if (compact) layout.show(wormedit::dock_panel_t::sounds, false);
-        compose.layer_editor.layer_creation_request = target;
+        compose.layer_editor->layer_creation_request = target;
         return true;
     case worm_ui_targeted_action_t::dock_toggle_sounds:
         layout.show(wormedit::dock_panel_t::sounds, !layout.is_visible(wormedit::dock_panel_t::sounds));
@@ -350,7 +352,7 @@ static bool compose_dock_input_available() {
 
 size_t worm_ui_frontend_free_slot_search_start(bool bmp) {
     const auto& compose = worm_ui_nuklear_compose_state();
-    if (bmp) return compose.bga_catalog.free_slot_cursor;
+    if (bmp) return compose.bga_catalog->free_slot_cursor;
     return compose.sounds->filters.keysound_slots_mode && compose.sounds->catalog.keysound_selected_slot_explicit
         ? compose.sounds->catalog.keysound_selected_slot : 0;
 }
@@ -362,7 +364,7 @@ bool worm_ui_frontend_reveal_free_slot(worm_ui_compose_target_t target, bool bmp
         !target_slot || target_slot->is_zero()) return false;
     auto& compose = worm_ui_nuklear_compose_state();
     if (bmp) {
-        compose.bga_catalog.free_slot_cursor = slot;
+        compose.bga_catalog->free_slot_cursor = slot;
         return true;
     }
     auto& layout = compose.dock_layout.layout;
@@ -375,7 +377,7 @@ bool worm_ui_frontend_reveal_free_slot(worm_ui_compose_target_t target, bool bmp
 void frontend::consume_layer_creation_request(const wormedit::ui::workspace_view_t& view,
                                             wormedit::ui::workspace_action_t& action) {
     auto& compose = worm_ui_nuklear_compose_state();
-    const auto request = std::exchange(compose.layer_editor.layer_creation_request, std::nullopt);
+    const auto request = std::exchange(compose.layer_editor->layer_creation_request, std::nullopt);
     if (!request || !compose_dock_input_available() || !view.project_loaded || view.options.visible ||
         view.compose.timing_focus || view.active_tab != WORM_UI_WORKSPACE_TAB_COMPOSE ||
         !view.compose.visible || !view.compose.scene_available || external_project_modal_active(view) ||
@@ -426,16 +428,16 @@ void frontend::retire_unavailable_layer_actions(const wormedit::ui::workspace_vi
         view.project_loaded && view.compose.visible && !is_compose_input_occluded(view.compose) &&
         !view.options.visible && !external_project_modal_active(view)) return;
     auto& state = worm_ui_nuklear_compose_state();
-    state.layer_editor.layer_creation_request.reset();
-    state.layer_editor.layer_creation_context.reset();
+    state.layer_editor->layer_creation_request.reset();
+    state.layer_editor->layer_creation_context.reset();
     state.abandon_palette_context_menus();
-    wormedit::ui::chrome::context_menu_abandon(state.layer_editor.layers_menu);
+    wormedit::ui::chrome::context_menu_abandon(state.layer_editor->layers_menu);
     abandon_compose_quantize_popup();
     state.bga_stack.open = false;
-    state.layer_editor.layers_menu_input_consumed = false;
-    state.layer_editor.semantic_layer_name_editor_visible = false;
-    state.layer_editor.semantic_layer_name_focus_pending = false;
-    state.layer_editor.semantic_layer_color_editor_visible = false;
+    state.layer_editor->layers_menu_input_consumed = false;
+    state.layer_editor->semantic_layer_name_editor_visible = false;
+    state.layer_editor->semantic_layer_name_focus_pending = false;
+    state.layer_editor->semantic_layer_color_editor_visible = false;
 }
 
 void worm_ui_frontend_resource_placed(uint64_t placed_resource_id, uint64_t next_resource_id) {

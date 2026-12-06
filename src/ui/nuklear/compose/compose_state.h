@@ -9,8 +9,7 @@
 #include "ui/frontend/targeted_action.h"
 #include "ui/frontend/timing_preview.h"
 #include "ui/nuklear/compose/compose_drag_capture.h"
-#include "ui/nuklear/compose/compose_bga_catalog_state.h"
-#include "ui/nuklear/compose/compose_layers_state.h"
+#include "ui/nuklear/compose/compose_bga_stack_state.h"
 #include "ui/nuklear/compose/compose_bookmark_chooser.h"
 #include "ui/nuklear/compose/compose_sound_picker.h"
 #include "ui/nuklear/compose/compose_bookmark_rename.h"
@@ -297,6 +296,8 @@ auto compose_note_base_fill(worm_ui_nuklear_compose_color_view_t color_view,
                             const wormedit::ui::compose_hold_view_t& hold) -> nk_color;
 
 struct compose_sounds_state_t;
+struct compose_layers_state_t;
+struct compose_bga_catalog_state_t;
 
 struct worm_ui_nuklear_compose_state_t {
     worm_ui_nuklear_compose_state_t();
@@ -691,7 +692,7 @@ struct worm_ui_nuklear_compose_state_t {
         wormedit::hitsound_field_t field{wormedit::hitsound_field_t::normal_set};
     } hitsound_menu;
 
-    compose_layers_state_t layer_editor;
+    wormedit::indirect_t<compose_layers_state_t> layer_editor;
 
     struct stem_lanes_t {
         std::map<stem_lane_key_t, double> stem_lane_widths;
@@ -755,7 +756,7 @@ struct worm_ui_nuklear_compose_state_t {
         std::array<char, 32> measures_length_denominator{'1'};
     } measures_dock;
 
-    compose_bga_catalog_state_t bga_catalog;
+    wormedit::indirect_t<compose_bga_catalog_state_t> bga_catalog;
 
     struct resource_picker_t {
         worm_ui_nuklear_compose_resource_filter_t resource_filter{

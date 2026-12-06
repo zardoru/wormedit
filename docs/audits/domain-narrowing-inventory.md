@@ -149,8 +149,28 @@ Measured on fresh configures: `wormedit.dir` has 83 TUs, `wormedit_sys_shared.di
 
   The new `compose.cpp` owns the view's special members and accounts for the extra TU.
 
+- **BGA and semantic-layers boxing.** Same method as Sounds (1,044 TUs before and after; no
+  `.cpp` was added). The four slice headers are held as `indirect_t` in `compose_view_t` and the
+  Nuklear Compose state. `compose.h` and `compose_state.h` only forward-declare them.
+
+  | Header | Before | After |
+  |---|---:|---:|
+  | `compose_bga_catalog_view.h` | 425 | 22 |
+  | `compose_semantic_layers_view.h` | 425 | 32 |
+  | `compose_bga_catalog_state.h` | 98 | 19 |
+  | `compose_layers_state.h` | 98 | 21 |
+  | `compose.h` | 424 | 424 |
+  | `compose_state.h` | 97 | 97 |
+
+  Shared value types moved into leaf headers so the root does not include the slice:
+  `compose_bga_event_view.h` (36 TUs; `compose.h` forward-declares the type for its
+  `bga_events` vector) and `compose_semantic_layer_view.h` (43 TUs). `compose_bga_stack_state.h`
+  (98 TUs, eight stable scalar fields) stays a plain member; boxing it would only add an
+  allocation. The header fan-out ratchet dropped 76 rows by 1 to 3 and removed the three rows
+  that had been added at 60 (`compose_quantize_request.h`, `options_runtime.h`,
+  `update_service.h`). Nothing went up.
+
 **Next candidates:**
-- Give the BGA catalog its own view and state, like Sounds.
 - Group the rest of `compose_view_t` by consumer.
 - Compose geometry slices and the marker-value extraction.
 - The playback schedule split (item 6, low measured payoff).

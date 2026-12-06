@@ -47,6 +47,7 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include "ui/frontend/compose_bga_catalog_view.h"
 
 namespace wormedit::sys {
 void build_draw_stem_sources(const wormedit::song_document_t& document,
@@ -129,7 +130,7 @@ void populate_draw_source_label(frontend_workspace_view_t& flattened, compose_sc
     view.draw_source_missing = label.is_missing;
     if (label.is_missing) {
         view.sounds->draw_sound_resource.reset();
-        view.bga_catalog.draw_bga_resource.reset();
+        view.bga_catalog->draw_bga_resource.reset();
     }
 }
 

@@ -17,6 +17,10 @@
 #include <limits>
 #include <source_location>
 #include <vector>
+#include "ui/nuklear/compose/compose_bga_catalog_state.h"
+#include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/nuklear/compose/compose_layers_state.h"
+#include "ui/frontend/compose_semantic_layer_view.h"
 
 using wormedit::ui::nuklear::frontend::compose_input_occlusion_scope_t;
 using wormedit::ui::nuklear::frontend::is_compose_input_occluded;
@@ -208,7 +212,7 @@ TEST_CASE("Nuklear compose state resets queues gestures editors and authored def
     state.note_label.label_project_id = 42;
     state.note_label.label_chart_id = 42;
     state.note_label.note_label[0] = 'x';
-    state.layer_editor.semantic_layer_color_editor_visible = true;
+    state.layer_editor->semantic_layer_color_editor_visible = true;
     state.dock_layout.layout.show(wormedit::dock_panel_t::inspector, false);
     state.resource_picker.resource_filter = worm_ui_nuklear_compose_resource_filter_t::bga;
     state.resource_picker.resource_search[0] = 'x';
@@ -239,7 +243,7 @@ TEST_CASE("Nuklear compose state resets queues gestures editors and authored def
     CHECK(state.note_label.label_project_id == std::numeric_limits<std::uint64_t>::max());
     CHECK(state.note_label.label_chart_id == std::numeric_limits<std::uint64_t>::max());
     CHECK(state.note_label.note_label[0] == '\0');
-    CHECK_FALSE(state.layer_editor.semantic_layer_color_editor_visible);
+    CHECK_FALSE(state.layer_editor->semantic_layer_color_editor_visible);
     CHECK(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::inspector));
     CHECK(state.resource_picker.resource_filter == worm_ui_nuklear_compose_resource_filter_t::sample);
     CHECK(state.resource_picker.resource_search[0] == '\0');
@@ -293,19 +297,19 @@ TEST_CASE("BGA placement advances in dock order and reveals an off-screen succes
     worm_ui_nuklear_reset_compose_state();
     auto& state = worm_ui_nuklear_compose_state();
     state.resource_picker.armed_resource_id = 1400;
-    state.bga_catalog.armed_from_bga_dock = true;
-    state.bga_catalog.bga_auto_increment_on_place = true;
+    state.bga_catalog->armed_from_bga_dock = true;
+    state.bga_catalog->bga_auto_increment_on_place = true;
     state.resource_picker.auto_increment_on_place = false;
     state.resource_picker.resource_filter = worm_ui_nuklear_compose_resource_filter_t::bga;
     state.resource_picker.resource_pointer_mode = worm_ui_nuklear_compose_resource_pointer_mode_t::place;
-    state.bga_catalog.bga_advance_ids = {1400, 1700, 1500};
+    state.bga_catalog->bga_advance_ids = {1400, 1700, 1500};
     const std::array selected{std::uint64_t{1400}};
-    worm_ui_keysound_select_all(state.bga_catalog.bga_selection, selected);
+    worm_ui_keysound_select_all(state.bga_catalog->bga_selection, selected);
 
     worm_ui_nuklear_advance_resource_picker(1400, 0);
     CHECK(state.resource_picker.armed_resource_id == 1700);
-    CHECK(state.bga_catalog.bga_selection.primary == 1700);
-    CHECK(state.bga_catalog.bga_reveal_primary);
+    CHECK(state.bga_catalog->bga_selection.primary == 1700);
+    CHECK(state.bga_catalog->bga_reveal_primary);
     CHECK(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::place);
     worm_ui_nuklear_reset_compose_state();
 }
@@ -315,20 +319,20 @@ TEST_CASE("BGA advance preserves the last resource when order ends and ignores s
     worm_ui_nuklear_reset_compose_state();
     auto& state = worm_ui_nuklear_compose_state();
     state.resource_picker.armed_resource_id = 1500;
-    state.bga_catalog.armed_from_bga_dock = true;
-    state.bga_catalog.bga_auto_increment_on_place = true;
+    state.bga_catalog->armed_from_bga_dock = true;
+    state.bga_catalog->bga_auto_increment_on_place = true;
     state.resource_picker.auto_increment_on_place = true;
     state.resource_picker.resource_filter = worm_ui_nuklear_compose_resource_filter_t::bga;
     state.resource_picker.resource_pointer_mode = worm_ui_nuklear_compose_resource_pointer_mode_t::place;
-    state.bga_catalog.bga_advance_ids = {1400, 1500};
+    state.bga_catalog->bga_advance_ids = {1400, 1500};
     worm_ui_nuklear_advance_resource_picker(1400, 1600);
     CHECK(state.resource_picker.armed_resource_id == 1500);
-    CHECK(state.bga_catalog.bga_auto_increment_on_place);
+    CHECK(state.bga_catalog->bga_auto_increment_on_place);
     CHECK(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::place);
 
     worm_ui_nuklear_advance_resource_picker(1500, 0);
     CHECK(state.resource_picker.armed_resource_id == 1500);
-    CHECK_FALSE(state.bga_catalog.bga_auto_increment_on_place);
+    CHECK_FALSE(state.bga_catalog->bga_auto_increment_on_place);
     CHECK(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
     worm_ui_nuklear_reset_compose_state();
 }
@@ -1265,14 +1269,14 @@ TEST_CASE("Note layer submenu rejects malformed rows and oversized projections",
           "[unit][frontend-state][compose][note-menu]") {
     wormedit::ui::compose_semantic_layer_view_t layer{.layer_id = {7}, .name = "Lead"};
     wormedit::ui::compose_view_t view{};
-    view.semantic_layers.note_menu.rows = {layer};
-    view.semantic_layers.note_menu.rows.resize(view.semantic_layers.note_menu.total_count = 1);
-    expect_inline(worm_ui_nuklear_note_layer_window_valid(&view));
-    view.semantic_layers.note_menu.rows[0].layer_id.value = 0;
-    expect_inline(!worm_ui_nuklear_note_layer_window_valid(&view));
-    view.semantic_layers.note_menu.rows[0].layer_id.value = 7;
-    view.semantic_layers.note_menu.rows.resize(wormedit::ui::note_layer_window_limit + 1);
-    expect_inline(!worm_ui_nuklear_note_layer_window_valid(&view));
+    view.semantic_layers->note_menu.rows = {layer};
+    view.semantic_layers->note_menu.rows.resize(view.semantic_layers->note_menu.total_count = 1);
+    expect_inline(view.semantic_layers->note_menu.is_window_valid());
+    view.semantic_layers->note_menu.rows[0].layer_id.value = 0;
+    expect_inline(!view.semantic_layers->note_menu.is_window_valid());
+    view.semantic_layers->note_menu.rows[0].layer_id.value = 7;
+    view.semantic_layers->note_menu.rows.resize(wormedit::ui::note_layer_window_limit + 1);
+    expect_inline(!view.semantic_layers->note_menu.is_window_valid());
 }
 
 TEST_CASE("Sounds dock advance selects its visible successor and rejected placement leaves it alone", "[frontend-state][keysounds]") {

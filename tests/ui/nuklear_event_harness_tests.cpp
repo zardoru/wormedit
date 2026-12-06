@@ -56,7 +56,10 @@
 #include <string_view>
 #include <utility>
 #include <tuple>
-
+#include "ui/frontend/compose_bga_catalog_view.h"
+#include "ui/nuklear/compose/compose_bga_catalog_state.h"
+#include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/nuklear/compose/compose_layers_state.h"
 
 TEST_CASE("Drawn text bounds preserve labels beyond the retired runtime text buffer",
           "[frontend-state][event-harness][runtime]") {
@@ -821,9 +824,9 @@ TEST_CASE("Layers dock rows choose the target and send eye and lock actions for 
         {.layer_id = {9}, .name = "Hidden", .blue = 255, .assigned_note_count = 2, .visible = false},
     }};
     auto& view = harness.view().compose;
-    view.semantic_layers.rows.assign(layers.begin(), layers.end());
-    view.semantic_layers.rows.resize(layers.size());
-    view.semantic_layers.total_count = layers.size();
+    view.semantic_layers->rows.assign(layers.begin(), layers.end());
+    view.semantic_layers->rows.resize(layers.size());
+    view.semantic_layers->total_count = layers.size();
     (void)harness.frame();
     CHECK(harness.drawn_text().find("3 objects") != std::string::npos);
     const auto row = harness.drawn_text_center("Lead");
@@ -831,7 +834,7 @@ TEST_CASE("Layers dock rows choose the target and send eye and lock actions for 
     const auto chosen = click_at(harness, row->first, row->second);
     check_layer_row_action(chosen.back(), WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER, 7);
     layers.front().selected = true;
-    view.semantic_layers.target = layers.front();
+    view.semantic_layers->target = layers.front();
     (void)harness.frame();
     const auto hidden_row = harness.drawn_text_center("Hidden");
     REQUIRE(hidden_row.has_value());
@@ -850,7 +853,7 @@ TEST_CASE("Layers dock No layer row requests clear assignment without eye or loc
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, false);
     state.dock_layout.layout.show(wormedit::dock_panel_t::layers, true);
     auto& view = harness.view().compose;
-    view.semantic_layers.unassigned_note_count = 4;
+    view.semantic_layers->unassigned_note_count = 4;
     view.selected_note_count = 2;
     const auto revision = view.document_revision;
     (void)harness.frame();
@@ -859,7 +862,7 @@ TEST_CASE("Layers dock No layer row requests clear assignment without eye or loc
     const auto clicked = click_at(harness, no_layer->first, no_layer->second);
     check_layer_row_action(clicked.back(), WORM_UI_COMPOSE_ACTION_SELECT_NO_SEMANTIC_LAYER, 0);
     CHECK(view.document_revision == revision);
-    view.semantic_layers.target_none = true;
+    view.semantic_layers->target_none = true;
     (void)harness.frame();
     const auto no_layer_row = harness.drawn_text_center("No layer");
     REQUIRE(no_layer_row.has_value());
@@ -913,9 +916,9 @@ struct layer_menu_fixture_t {
         state.dock_layout.layout.show(wormedit::dock_panel_t::layers, true);
         state.input_queue.color_view = worm_ui_nuklear_compose_color_view_t::normal;
         auto& view = harness.view().compose;
-        view.semantic_layers.rows.assign(layers.begin(), layers.end());
-        view.semantic_layers.rows.resize(layers.size());
-        view.semantic_layers.total_count = layers.size();
+        view.semantic_layers->rows.assign(layers.begin(), layers.end());
+        view.semantic_layers->rows.resize(layers.size());
+        view.semantic_layers->total_count = layers.size();
         view.selected_note_count = 3;
         (void)harness.frame();
     }
@@ -928,9 +931,9 @@ struct layer_menu_fixture_t {
         check_layer_row_action(clicks.front(), WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER,
                                layers[index].layer_id.value);
         layers[index].selected = true;
-        harness.view().compose.semantic_layers.target = layers[index];
+        harness.view().compose.semantic_layers->target = layers[index];
         (void)harness.frame();
-        check_layer_menu(worm_ui_nuklear_compose_state().layer_editor.layers_menu.open);
+        check_layer_menu(worm_ui_nuklear_compose_state().layer_editor->layers_menu.open);
     }
 };
 
@@ -945,11 +948,11 @@ TEST_CASE("Layer row menu hides its captured target without assigning selected n
     const auto hide = click_at(fixture.harness, hide_center->first, hide_center->second);
     check_layer_row_action(hide.front(), WORM_UI_COMPOSE_ACTION_TOGGLE_SEMANTIC_LAYER_VISIBILITY, 7);
     fixture.layers.front().visible = false;
-    fixture.harness.view().compose.semantic_layers.rows.front().visible = false;
-    fixture.harness.view().compose.semantic_layers.target = fixture.layers.front();
+    fixture.harness.view().compose.semantic_layers->rows.front().visible = false;
+    fixture.harness.view().compose.semantic_layers->target = fixture.layers.front();
     ++fixture.harness.view().compose.document_revision;
     (void)fixture.harness.frame();
-    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor.layers_menu.open);
+    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor->layers_menu.open);
     const auto eye = fixture.harness.click_widget("Show layer");
     check_layer_row_action(eye.front(), WORM_UI_COMPOSE_ACTION_TOGGLE_SEMANTIC_LAYER_VISIBILITY, 7);
 }
@@ -999,7 +1002,7 @@ TEST_CASE("Layer row menu captures keyboard shortcuts and Escape closes without 
     check_layer_menu(blocked_text.get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
     const std::array escape{key_event(SDL_EVENT_KEY_DOWN, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE)};
     const auto closed = fixture.harness.frame(escape);
-    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor.layers_menu.open);
+    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor->layers_menu.open);
     check_layer_menu(closed.get().input.shortcuts.text_entry_active);
     check_layer_menu(closed.get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
     check_layer_menu(closed.get().input.compose_inputs.size() == 0);
@@ -1011,9 +1014,9 @@ TEST_CASE("Layer row menu discards both halves of an outside click",
     fixture.open();
     const auto outside = click_at(fixture.harness, 500, 400);
     check_layer_menu_no_actions(outside);
-    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor.layers_menu.open);
+    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor->layers_menu.open);
     (void)fixture.harness.frame();
-    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor.layers_menu.release_pending);
+    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor->layers_menu.release_pending);
 }
 
 TEST_CASE("Layer row menu owns Escape and outside clicks ahead of notification toasts",
@@ -1027,7 +1030,7 @@ TEST_CASE("Layer row menu owns Escape and outside clicks ahead of notification t
     fixture.open();
     const std::array escape{key_event(SDL_EVENT_KEY_DOWN, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE)};
     const auto closed = fixture.harness.frame(escape);
-    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor.layers_menu.open);
+    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor->layers_menu.open);
     check_layer_menu(closed.get().notifications.kind == WORM_UI_NOTIFICATION_ACTION_NONE);
     const std::array release{key_event(SDL_EVENT_KEY_UP, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE)};
     (void)fixture.harness.frame(release);
@@ -1037,7 +1040,7 @@ TEST_CASE("Layer row menu owns Escape and outside clicks ahead of notification t
     check_layer_menu_no_actions(outside);
     for (const auto& frame : outside)
         check_layer_menu(frame.get().notifications.kind == WORM_UI_NOTIFICATION_ACTION_NONE);
-    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor.layers_menu.open);
+    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor->layers_menu.open);
 }
 
 TEST_CASE("Layer row menu releases its popup after a stale revision or hidden panel",
@@ -1046,13 +1049,13 @@ TEST_CASE("Layer row menu releases its popup after a stale revision or hidden pa
     fixture.open();
     ++fixture.harness.view().compose.document_revision;
     (void)fixture.harness.frame();
-    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor.layers_menu.open);
+    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor->layers_menu.open);
     (void)fixture.harness.frame();
     fixture.open();
     worm_ui_nuklear_compose_state().dock_layout.layout.show(wormedit::dock_panel_t::layers, false);
     (void)fixture.harness.frame();
-    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor.layers_menu.open);
-    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor.layers_menu.close_pending);
+    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor->layers_menu.open);
+    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor->layers_menu.close_pending);
     (void)fixture.harness.frame();
     (void)fixture.harness.click_widget("Snap view: beat snap colors");
     check_layer_menu(worm_ui_nuklear_compose_state().input_queue.color_view ==
@@ -1067,9 +1070,9 @@ TEST_CASE("Locked layer row menu disables Rename and Color",
     REQUIRE(rename_center.has_value());
     const auto rename = click_at(fixture.harness, rename_center->first, rename_center->second);
     check_layer_menu_no_actions(rename);
-    check_layer_menu(worm_ui_nuklear_compose_state().layer_editor.layers_menu.open);
-    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor.semantic_layer_name_editor_visible);
-    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor.semantic_layer_color_editor_visible);
+    check_layer_menu(worm_ui_nuklear_compose_state().layer_editor->layers_menu.open);
+    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor->semantic_layer_name_editor_visible);
+    check_layer_menu(!worm_ui_nuklear_compose_state().layer_editor->semantic_layer_color_editor_visible);
 }
 
 TEST_CASE("Layer row Rename editor keeps its captured ID after target and window changes",
@@ -1081,18 +1084,18 @@ TEST_CASE("Layer row Rename editor keeps its captured ID after target and window
     const auto rename = click_at(fixture.harness, rename_center->first, rename_center->second);
     check_layer_menu_no_actions(rename);
     auto& state = worm_ui_nuklear_compose_state();
-    check_layer_menu(state.layer_editor.semantic_layer_name_editor_visible);
-    std::snprintf(state.layer_editor.semantic_layer_name.data(), state.layer_editor.semantic_layer_name.size(), "Renamed");
-    fixture.harness.view().compose.semantic_layers.target = fixture.layers.back();
-    fixture.harness.view().compose.semantic_layers.rows = {fixture.layers.back()};
-    fixture.harness.view().compose.semantic_layers.first_row = 1;
-    fixture.harness.view().compose.semantic_layers.rows.resize(1);
+    check_layer_menu(state.layer_editor->semantic_layer_name_editor_visible);
+    std::snprintf(state.layer_editor->semantic_layer_name.data(), state.layer_editor->semantic_layer_name.size(), "Renamed");
+    fixture.harness.view().compose.semantic_layers->target = fixture.layers.back();
+    fixture.harness.view().compose.semantic_layers->rows = {fixture.layers.back()};
+    fixture.harness.view().compose.semantic_layers->first_row = 1;
+    fixture.harness.view().compose.semantic_layers->rows.resize(1);
     const auto apply_center = fixture.harness.drawn_text_center("Apply");
     REQUIRE(apply_center);
     const auto applied = click_at(fixture.harness, apply_center->first, apply_center->second);
     check_layer_row_action(applied.front(), WORM_UI_COMPOSE_ACTION_RENAME_SEMANTIC_LAYER, 7);
     check_layer_menu(std::string{applied.front().get().compose.layer.name} == "Renamed");
-    check_layer_menu(!state.layer_editor.semantic_layer_name_editor_visible);
+    check_layer_menu(!state.layer_editor->semantic_layer_name_editor_visible);
 }
 
 namespace {
@@ -1114,9 +1117,9 @@ struct note_menu_fixture_t {
         state.dock_layout.layout.show(wormedit::dock_panel_t::layers, false);
         auto& view = harness.view().compose;
         view.hold_bodies = {note};
-        view.semantic_layers.note_menu.rows.assign(layers.begin(), layers.end());
-        view.semantic_layers.note_menu.rows.resize(layers.size());
-        view.semantic_layers.note_menu.total_count = layers.size();
+        view.semantic_layers->note_menu.rows.assign(layers.begin(), layers.end());
+        view.semantic_layers->note_menu.rows.resize(layers.size());
+        view.semantic_layers->note_menu.total_count = layers.size();
         view.selected_note_count = 2;
         (void)harness.frame();
     }
@@ -1294,11 +1297,11 @@ TEST_CASE("Note submenu requests a bounded scrolling window independent of hidde
     for (std::size_t index = 0; index < rows.size(); ++index)
         rows[index] = {.layer_id = {index + 1}, .name = "Layer", .visible = true};
     auto& view = fixture.harness.view().compose;
-    view.semantic_layers.note_menu.rows.assign(rows.begin(), rows.end());
-    view.semantic_layers.note_menu.rows.resize(rows.size());
-    view.semantic_layers.note_menu.total_count = 30;
-    view.semantic_layers.first_row = 12;
-    view.semantic_layers.total_count = 30;
+    view.semantic_layers->note_menu.rows.assign(rows.begin(), rows.end());
+    view.semantic_layers->note_menu.rows.resize(rows.size());
+    view.semantic_layers->note_menu.total_count = 30;
+    view.semantic_layers->first_row = 12;
+    view.semantic_layers->total_count = 30;
     fixture.open();
     SDL_Event wheel{};
     wheel.type = SDL_EVENT_MOUSE_WHEEL;
@@ -1312,7 +1315,7 @@ TEST_CASE("Note submenu requests a bounded scrolling window independent of hidde
     check_layer_menu(request.get().compose.kind == WORM_UI_COMPOSE_ACTION_SET_NOTE_LAYER_MENU_WINDOW);
     check_layer_menu(request.get().compose.layer.first_row > 0);
     check_layer_menu(request.get().compose.layer.row_count <= wormedit::ui::note_layer_window_limit);
-    check_layer_menu(view.semantic_layers.first_row == 12);
+    check_layer_menu(view.semantic_layers->first_row == 12);
 }
 
 TEST_CASE("Note menu closes on Escape and focus loss without leaking canvas input",
@@ -1511,33 +1514,33 @@ TEST_CASE("BGA dock reuses list selection and arms resources outside the drawer 
     const std::array<wormedit::ui::compose_bga_row_view_t, 2> rows{{
         {.resource_id = wormedit::resource_id_t{1400}, .slot = "01", .name = "clip.png", .use_count = 2},
         {.resource_id = wormedit::resource_id_t{1500}, .slot = "02", .name = "missing.png", .missing = true}}};
-    view.bga_catalog.rows.assign(std::begin(rows), std::end(rows)); view.bga_catalog.rows.resize(rows.size());
-    view.bga_catalog.total_matching = ids.size(); view.bga_catalog.matching_ids.assign(std::begin(ids), std::end(ids)); view.bga_catalog.search = "";
-    view.bga_catalog.advance_ids.assign(std::begin(ids), std::end(ids)); view.bga_catalog.advance_ids.resize(1);
+    view.bga_catalog->rows.assign(std::begin(rows), std::end(rows)); view.bga_catalog->rows.resize(rows.size());
+    view.bga_catalog->total_matching = ids.size(); view.bga_catalog->matching_ids.assign(std::begin(ids), std::end(ids)); view.bga_catalog->search = "";
+    view.bga_catalog->advance_ids.assign(std::begin(ids), std::end(ids)); view.bga_catalog->advance_ids.resize(1);
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)harness.frame();
-    REQUIRE(state.bga_catalog.bga_list_valid);
+    REQUIRE(state.bga_catalog->bga_list_valid);
     check_bga_dock(harness.drawn_text().find("clip.png") != std::string::npos);
     check_bga_dock(harness.drawn_text().find("01  clip.png") == std::string::npos);
-    INFO("BGA bounds " << state.bga_catalog.bga_list_x << "," << state.bga_catalog.bga_list_y << "," << state.bga_catalog.bga_list_width << "," << state.bga_catalog.bga_list_height);
+    INFO("BGA bounds " << state.bga_catalog->bga_list_x << "," << state.bga_catalog->bga_list_y << "," << state.bga_catalog->bga_list_width << "," << state.bga_catalog->bga_list_height);
     const auto clip = harness.drawn_text_center("clip.png");
     REQUIRE(clip);
     (void)click_at(harness, clip->first, clip->second, true);
-    check_bga_dock(state.bga_catalog.bga_selection.primary == 1400);
+    check_bga_dock(state.bga_catalog->bga_selection.primary == 1400);
     check_bga_dock(state.resource_picker.armed_resource_id == 1400);
     check_bga_dock(state.resource_picker.resource_filter == worm_ui_nuklear_compose_resource_filter_t::bga);
     check_bga_dock(state.pointer_capture.draw_source.is_bga());
     check_bga_dock(state.pointer_capture.draw_source.id.value == 1400);
     check_bga_dock(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
-    view.bga_catalog.rows.assign(rows.begin() + 1, rows.end()); view.bga_catalog.rows.resize(1); view.bga_catalog.first_row = 1;
+    view.bga_catalog->rows.assign(rows.begin() + 1, rows.end()); view.bga_catalog->rows.resize(1); view.bga_catalog->first_row = 1;
     (void)harness.frame();
     check_bga_dock(state.pointer_capture.draw_source.id.value == 1400);
     check_bga_dock(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, false);
     (void)harness.frame();
-    CHECK_FALSE(state.bga_catalog.bga_list_valid);
+    CHECK_FALSE(state.bga_catalog->bga_list_valid);
 }
 
 TEST_CASE("Measures dock selects rows, jumps the cursor and applies one meter to the selection",
@@ -1739,21 +1742,21 @@ TEST_CASE("BGA renumber release does not select the covered image",
     const std::array<std::uint64_t, 1> ids{80};
     const std::array<wormedit::ui::compose_bga_row_view_t, 1> rows{{
         {.resource_id = wormedit::resource_id_t{80}, .slot = "0A", .name = "cover.bmp"}}};
-    view.bga_catalog.rows.assign(std::begin(rows), std::end(rows));
-    view.bga_catalog.rows.resize(1);
-    view.bga_catalog.total_matching = 1;
-    view.bga_catalog.matching_ids.assign(std::begin(ids), std::end(ids));
-    view.bga_catalog.search = "";
-    view.bga_catalog.ids_available = true;
+    view.bga_catalog->rows.assign(std::begin(rows), std::end(rows));
+    view.bga_catalog->rows.resize(1);
+    view.bga_catalog->total_matching = 1;
+    view.bga_catalog->matching_ids.assign(std::begin(ids), std::end(ids));
+    view.bga_catalog->search = "";
+    view.bga_catalog->ids_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)harness.frame();
-    state.bga_catalog.bga_renumber_confirmation_open = true;
-    state.bga_catalog.bga_renumber_project = view.project_id.value;
-    state.bga_catalog.bga_renumber_chart = view.chart_id.value;
-    state.bga_catalog.bga_renumber_revision = view.document_revision;
-    state.bga_catalog.bga_renumber_resources.clear();
+    state.bga_catalog->bga_renumber_confirmation_open = true;
+    state.bga_catalog->bga_renumber_project = view.project_id.value;
+    state.bga_catalog->bga_renumber_chart = view.chart_id.value;
+    state.bga_catalog->bga_renumber_revision = view.document_revision;
+    state.bga_catalog->bga_renumber_resources.clear();
     (void)harness.frame();
     const auto all_bga = harness.drawn_text_center("All BGA");
     REQUIRE(all_bga.has_value());
@@ -1765,8 +1768,8 @@ TEST_CASE("BGA renumber release does not select the covered image",
     require_sound_renumber(renumber != frames.end());
     check_sound_renumber(renumber->get().compose.resource.renumber_all, "all images mode");
     check_sound_renumber(renumber->get().compose.resource.renumber_bga, "BMP namespace");
-    check_sound_renumber(state.bga_catalog.bga_selection.primary == 0, "covered image stays unselected");
-    check_sound_renumber(state.bga_catalog.bga_selection.selected.empty(), "covered image absent from selection");
+    check_sound_renumber(state.bga_catalog->bga_selection.primary == 0, "covered image stays unselected");
+    check_sound_renumber(state.bga_catalog->bga_selection.selected.empty(), "covered image absent from selection");
 }
 
 namespace {
@@ -1806,21 +1809,21 @@ TEST_CASE("BGA renumber popup blocks Compose note input outside its bounds",
     const std::array<std::uint64_t, 1> ids{80};
     const std::array<wormedit::ui::compose_bga_row_view_t, 1> rows{{
         {.resource_id = wormedit::resource_id_t{80}, .slot = "0A", .name = "cover.bmp"}}};
-    view.bga_catalog.rows.assign(std::begin(rows), std::end(rows));
-    view.bga_catalog.rows.resize(1);
-    view.bga_catalog.total_matching = 1;
-    view.bga_catalog.matching_ids.assign(std::begin(ids), std::end(ids));
-    view.bga_catalog.search = "";
-    view.bga_catalog.ids_available = true;
+    view.bga_catalog->rows.assign(std::begin(rows), std::end(rows));
+    view.bga_catalog->rows.resize(1);
+    view.bga_catalog->total_matching = 1;
+    view.bga_catalog->matching_ids.assign(std::begin(ids), std::end(ids));
+    view.bga_catalog->search = "";
+    view.bga_catalog->ids_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)harness.frame();
-    state.bga_catalog.bga_renumber_confirmation_open = true;
-    state.bga_catalog.bga_renumber_project = view.project_id.value;
-    state.bga_catalog.bga_renumber_chart = view.chart_id.value;
-    state.bga_catalog.bga_renumber_revision = view.document_revision;
-    state.bga_catalog.bga_renumber_resources.clear();
+    state.bga_catalog->bga_renumber_confirmation_open = true;
+    state.bga_catalog->bga_renumber_project = view.project_id.value;
+    state.bga_catalog->bga_renumber_chart = view.chart_id.value;
+    state.bga_catalog->bga_renumber_revision = view.document_revision;
+    state.bga_catalog->bga_renumber_resources.clear();
     (void)harness.frame();
 
     const auto outside_click = click_at(harness, 300, 400);
@@ -3113,10 +3116,7 @@ TEST_CASE("Repeat, text input, IME, focus loss and Note actions suppress Shift l
     t422_suppress_actual_text_editor();
 }
 
-
-
 namespace {
-
 
 
 void click_label(nuklear_event_harness_t& harness, const char* label) {
@@ -3381,17 +3381,17 @@ TEST_CASE("BGA dock row carries its source payload without enabling resource pla
     const std::array<std::uint64_t, 1> ids{1400};
     const std::array<wormedit::ui::compose_bga_row_view_t, 1> rows{{
         {.resource_id = wormedit::resource_id_t{1400}, .slot = "01", .name = "clip.png"}}};
-    view.bga_catalog.rows.assign(std::begin(rows), std::end(rows));
-    view.bga_catalog.rows.resize(view.bga_catalog.total_matching = rows.size());
-    view.bga_catalog.matching_ids.assign(std::begin(ids), std::end(ids));
-    view.bga_catalog.advance_ids.assign(std::begin(ids), std::end(ids));
-    view.bga_catalog.advance_ids.resize(ids.size());
-    view.bga_catalog.search = "";
+    view.bga_catalog->rows.assign(std::begin(rows), std::end(rows));
+    view.bga_catalog->rows.resize(view.bga_catalog->total_matching = rows.size());
+    view.bga_catalog->matching_ids.assign(std::begin(ids), std::end(ids));
+    view.bga_catalog->advance_ids.assign(std::begin(ids), std::end(ids));
+    view.bga_catalog->advance_ids.resize(ids.size());
+    view.bga_catalog->search = "";
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)harness.frame();
-    REQUIRE(state.bga_catalog.bga_list_valid);
+    REQUIRE(state.bga_catalog->bga_list_valid);
     const auto clip = harness.drawn_text_center("clip.png");
     REQUIRE(clip);
     const auto selected = click_at(harness, clip->first, clip->second, true);
@@ -7792,7 +7792,7 @@ TEST_CASE("Project switches clear dock ownership before selection re-arms a reso
     v.selected_note_label_note_id.value = 7; v.selected_assigned_resource_id.value = 41;
     v.resources = {resource}; v.resources.resize(v.resource_total_count = 1);
     (void)h.frame();
-    expect_t422(s.resource_picker.armed_resource_id == 41 && !s.sounds->catalog.armed_from_sounds_dock && !s.bga_catalog.armed_from_bga_dock);
+    expect_t422(s.resource_picker.armed_resource_id == 41 && !s.sounds->catalog.armed_from_sounds_dock && !s.bga_catalog->armed_from_bga_dock);
 }
 
 TEST_CASE("Context replacement shares pointer resource-role rejection",
@@ -7841,19 +7841,19 @@ TEST_CASE("BGA chart switches disarm the complete source even with its dock hidd
     auto& v = h.view().compose;
     const std::array<std::uint64_t, 1> ids{1400};
     const wormedit::ui::compose_bga_row_view_t row{.resource_id = wormedit::resource_id_t{1400}, .slot = "01", .name = "switch.png"};
-    v.bga_catalog.rows = {row}; v.bga_catalog.rows.resize(v.bga_catalog.total_matching = 1);
-    v.bga_catalog.advance_ids.assign(ids.begin(), ids.end()); v.bga_catalog.matching_ids = v.bga_catalog.advance_ids; v.bga_catalog.advance_ids.resize(1); v.bga_catalog.search = "";
+    v.bga_catalog->rows = {row}; v.bga_catalog->rows.resize(v.bga_catalog->total_matching = 1);
+    v.bga_catalog->advance_ids.assign(ids.begin(), ids.end()); v.bga_catalog->matching_ids = v.bga_catalog->advance_ids; v.bga_catalog->advance_ids.resize(1); v.bga_catalog->search = "";
     (void)h.frame();
     auto& s = worm_ui_nuklear_compose_state(); s.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)h.frame();
     const auto center = h.drawn_text_center("switch.png");
     expect_t422(center.has_value());
     (void)click_at(h, center->first, center->second, true);
-    expect_t422(s.resource_picker.armed_resource_id == 1400 && s.bga_catalog.armed_from_bga_dock && s.pointer_capture.draw_source.is_bga());
+    expect_t422(s.resource_picker.armed_resource_id == 1400 && s.bga_catalog->armed_from_bga_dock && s.pointer_capture.draw_source.is_bga());
     s.dock_layout.layout.show(wormedit::dock_panel_t::images, false);
     ++v.chart_id.value; ++h.view().selected_chart_id.value;
     const auto changed = h.frame();
-    expect_t422(s.resource_picker.armed_resource_id == 0 && !s.bga_catalog.armed_from_bga_dock && !s.sounds->catalog.armed_from_sounds_dock);
+    expect_t422(s.resource_picker.armed_resource_id == 0 && !s.bga_catalog->armed_from_bga_dock && !s.sounds->catalog.armed_from_sounds_dock);
     expect_t422(s.pointer_capture.draw_source.is_none() && s.pointer_capture.draw_source.id.value == 0);
     const std::vector changed_frames{changed};
     const auto* cleared = find_compose_input(changed_frames, WORM_UI_COMPOSE_INPUT_DRAW_SOURCE);
@@ -8775,7 +8775,7 @@ TEST_CASE("BGA file drops share retained POSITION and reject changed origins",
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)harness.frame();
-    expect_t422(state.bga_catalog.bga_list_valid);
+    expect_t422(state.bga_catalog->bga_list_valid);
     sound_drop_transaction_t transaction;
     sound_drop_origin_t origin{.project_id = {1}, .chart_id = {1}, .revision = 1,
         .tab = WORM_UI_WORKSPACE_TAB_COMPOSE};
@@ -8783,8 +8783,8 @@ TEST_CASE("BGA file drops share retained POSITION and reject changed origins",
     event.type = SDL_EVENT_DROP_BEGIN;
     expect_t422(!handle_resource_drop(event, origin, transaction).consumed);
     event.type = SDL_EVENT_DROP_POSITION;
-    event.drop.x = state.bga_catalog.bga_list_x + 10;
-    event.drop.y = state.bga_catalog.bga_list_y + 10;
+    event.drop.x = state.bga_catalog->bga_list_x + 10;
+    event.drop.y = state.bga_catalog->bga_list_y + 10;
     expect_t422(worm_ui_frontend_bga_list_contains(0, event.drop.x, event.drop.y));
     expect_t422(!handle_resource_drop(event, origin, transaction).consumed);
     event.type = SDL_EVENT_DROP_FILE;
@@ -8988,20 +8988,20 @@ TEST_CASE("WAV and BMP renumber toolbar gestures share stamped confirmation",
     nuklear_event_harness_t harness{1600, 1100};
     expect_t422(harness.ready());
     auto& view = harness.view().compose;
-    view.sounds->keysounds_available = view.sounds->keysound_ids_available = view.bga_catalog.ids_available = true;
+    view.sounds->keysounds_available = view.sounds->keysound_ids_available = view.bga_catalog->ids_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, !bga);
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, bga);
     (void)harness.frame();
-    const auto x = bga ? state.bga_catalog.bga_list_x + 6 * 38 + 17 : state.sounds->dock.sound_list_x + 9 * 29 + 13;
-    const auto y = bga ? state.bga_catalog.bga_list_y + 24 + 13 : state.sounds->dock.sound_list_y + 52 + 13;
+    const auto x = bga ? state.bga_catalog->bga_list_x + 6 * 38 + 17 : state.sounds->dock.sound_list_x + 9 * 29 + 13;
+    const auto y = bga ? state.bga_catalog->bga_list_y + 24 + 13 : state.sounds->dock.sound_list_y + 52 + 13;
     (void)click_at(harness, x, y);
-    expect_t422(bga ? state.bga_catalog.bga_renumber_confirmation_open : state.sounds->slots.keysound_renumber_confirmation_open);
+    expect_t422(bga ? state.bga_catalog->bga_renumber_confirmation_open : state.sounds->slots.keysound_renumber_confirmation_open);
     if (stale) {
         ++view.project_id.value;
         const auto retired = harness.frame();
-        expect_t422(!(bga ? state.bga_catalog.bga_renumber_confirmation_open : state.sounds->slots.keysound_renumber_confirmation_open));
+        expect_t422(!(bga ? state.bga_catalog->bga_renumber_confirmation_open : state.sounds->slots.keysound_renumber_confirmation_open));
         expect_t422(retired.get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
         return;
     }
@@ -9021,20 +9021,20 @@ TEST_CASE("BGA renumber retains closing release until a quiet frame",
     nuklear_event_harness_t harness{1600, 1100};
     expect_t422(harness.ready());
     auto& view = harness.view().compose;
-    view.bga_catalog.ids_available = true;
+    view.bga_catalog->ids_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)harness.frame();
-    (void)click_at(harness, state.bga_catalog.bga_list_x + 6 * 38 + 17, state.bga_catalog.bga_list_y + 24 + 13);
-    expect_t422(state.bga_catalog.bga_renumber_confirmation_open);
+    (void)click_at(harness, state.bga_catalog->bga_list_x + 6 * 38 + 17, state.bga_catalog->bga_list_y + 24 + 13);
+    expect_t422(state.bga_catalog->bga_renumber_confirmation_open);
     const auto button = harness.drawn_text_center("All BGA");
     expect_t422(button.has_value());
     const auto frames = click_at(harness, button->first, button->second);
     expect_t422(has_sound_renumber_action(frames));
-    expect_t422(state.bga_catalog.bga_renumber_release_pending);
+    expect_t422(state.bga_catalog->bga_renumber_release_pending);
     (void)harness.frame();
-    expect_t422(!state.bga_catalog.bga_renumber_release_pending);
+    expect_t422(!state.bga_catalog->bga_renumber_release_pending);
 }
 
 TEST_CASE("Hidden BGA renumber release is serviced without rendering the panel",
@@ -9042,24 +9042,24 @@ TEST_CASE("Hidden BGA renumber release is serviced without rendering the panel",
     nuklear_event_harness_t harness{1600, 1100};
     expect_t422(harness.ready());
     auto& view = harness.view().compose;
-    view.bga_catalog.ids_available = true;
+    view.bga_catalog->ids_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)harness.frame();
-    (void)click_at(harness, state.bga_catalog.bga_list_x + 6 * 38 + 17, state.bga_catalog.bga_list_y + 24 + 13);
-    expect_t422(state.bga_catalog.bga_renumber_confirmation_open);
-    const auto press = mouse_button(true, state.bga_catalog.bga_list_x + 12, state.bga_catalog.bga_list_y + 12);
+    (void)click_at(harness, state.bga_catalog->bga_list_x + 6 * 38 + 17, state.bga_catalog->bga_list_y + 24 + 13);
+    expect_t422(state.bga_catalog->bga_renumber_confirmation_open);
+    const auto press = mouse_button(true, state.bga_catalog->bga_list_x + 12, state.bga_catalog->bga_list_y + 12);
     (void)harness.frame(std::span{&press, 1});
     ++view.chart_id.value;
     (void)harness.frame();
-    expect_t422(!state.bga_catalog.bga_renumber_confirmation_open);
-    expect_t422(state.bga_catalog.bga_renumber_release_pending);
+    expect_t422(!state.bga_catalog->bga_renumber_confirmation_open);
+    expect_t422(state.bga_catalog->bga_renumber_release_pending);
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, false);
     const auto release = mouse_button(false, press.button.x, press.button.y);
     (void)harness.frame(std::span{&release, 1});
     (void)harness.frame();
-    expect_t422(!state.bga_catalog.bga_renumber_release_pending);
+    expect_t422(!state.bga_catalog->bga_renumber_release_pending);
 }
 
 TEST_CASE("Search popup release guards retire while Compose is hidden",

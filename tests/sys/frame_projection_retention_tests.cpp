@@ -14,6 +14,7 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include "ui/frontend/compose_bga_event_view.h"
 
 using namespace wormedit;
 using namespace wormedit::sys;

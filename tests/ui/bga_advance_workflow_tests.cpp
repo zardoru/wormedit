@@ -8,15 +8,17 @@
 #include <cstring>
 #include <span>
 #include <vector>
+#include "ui/frontend/compose_bga_catalog_view.h"
+#include "ui/nuklear/compose/compose_bga_catalog_state.h"
 
 namespace {
 void require_harness_ready(bool value) { REQUIRE(value); }
 void require_bga_list_valid(const worm_ui_nuklear_compose_state_t& state) {
-    REQUIRE(state.bga_catalog.bga_list_valid);
+    REQUIRE(state.bga_catalog->bga_list_valid);
 }
 void require_bga_row_armed(const worm_ui_nuklear_compose_state_t& state) {
     REQUIRE(state.resource_picker.armed_resource_id == 1400);
-    REQUIRE(state.bga_catalog.armed_from_bga_dock);
+    REQUIRE(state.bga_catalog->armed_from_bga_dock);
 }
 void require_bga_draw_source(const worm_ui_nuklear_compose_state_t& state) {
     REQUIRE(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
@@ -24,7 +26,7 @@ void require_bga_draw_source(const worm_ui_nuklear_compose_state_t& state) {
     REQUIRE(state.pointer_capture.draw_source.id.value == 1400);
 }
 void require_bga_auto_advance(const worm_ui_nuklear_compose_state_t& state) {
-    REQUIRE(state.bga_catalog.bga_auto_increment_on_place);
+    REQUIRE(state.bga_catalog->bga_auto_increment_on_place);
 }
 void check_resource_place(const wormedit::ui::compose_input_action_t* input) {
     REQUIRE(input != nullptr);
@@ -38,14 +40,14 @@ void check_no_advance_before_dispatch(const worm_ui_nuklear_compose_state_t& sta
 }
 void check_successor_armed(const worm_ui_nuklear_compose_state_t& state) {
     CHECK(state.resource_picker.armed_resource_id == 1700);
-    CHECK(state.bga_catalog.bga_selection.primary == 1700);
-    CHECK(state.bga_catalog.bga_reveal_primary);
+    CHECK(state.bga_catalog->bga_selection.primary == 1700);
+    CHECK(state.bga_catalog->bga_reveal_primary);
     CHECK(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
-    CHECK(state.bga_catalog.bga_auto_increment_on_place);
+    CHECK(state.bga_catalog->bga_auto_increment_on_place);
 }
 void check_order_exhausted(const worm_ui_nuklear_compose_state_t& state) {
     CHECK(state.resource_picker.armed_resource_id == 1700);
-    CHECK(!state.bga_catalog.bga_auto_increment_on_place);
+    CHECK(!state.bga_catalog->bga_auto_increment_on_place);
     CHECK(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
 }
 void check_sound_toggle_preserved(bool current, bool initial) { CHECK(current == initial); }
@@ -118,17 +120,17 @@ TEST_CASE("BGA dock auto advance follows eligible filtered order after placement
          .source_name = "missing.png"},
         {.resource_id = wormedit::resource_id_t{1700}, .asset_id = wormedit::asset_id_t{17000}, .roles = WORM_UI_COMPOSE_RESOURCE_ROLE_BGA,
          .image_asset = true, .target_index = "02", .name = "alpha.png", .source_name = "alpha.png"}}};
-    view.bga_catalog.rows.assign(std::begin(rows), std::end(rows));
-    view.bga_catalog.rows.resize(rows.size());
-    view.bga_catalog.total_matching = matching.size();
-    view.bga_catalog.matching_ids.assign(std::begin(matching), std::end(matching));
-    view.bga_catalog.advance_ids.assign(std::begin(eligible), std::end(eligible));
-    view.bga_catalog.advance_ids.resize(eligible.size());
+    view.bga_catalog->rows.assign(std::begin(rows), std::end(rows));
+    view.bga_catalog->rows.resize(rows.size());
+    view.bga_catalog->total_matching = matching.size();
+    view.bga_catalog->matching_ids.assign(std::begin(matching), std::end(matching));
+    view.bga_catalog->advance_ids.assign(std::begin(eligible), std::end(eligible));
+    view.bga_catalog->advance_ids.resize(eligible.size());
     view.resources.assign(std::begin(resources), std::end(resources));
     view.resources.resize(resources.size());
     view.resource_total_count = resources.size();
-    view.bga_catalog.ids_available = true;
-    view.bga_catalog.search = "";
+    view.bga_catalog->ids_available = true;
+    view.bga_catalog->search = "";
     (void)harness.frame();
 
     auto& state = worm_ui_nuklear_compose_state();
@@ -151,9 +153,9 @@ TEST_CASE("BGA dock auto advance follows eligible filtered order after placement
 
     // Sort by BMP ID through the real toolbar, then enter a search in the
     // actual field. The projection consumer receives the resulting order.
-    click(harness, state.bga_catalog.bga_list_x + 207,
-          state.bga_catalog.bga_list_y + 43);
-    click(harness, state.bga_catalog.bga_list_x + 90, state.bga_catalog.bga_list_y + 155);
+    click(harness, state.bga_catalog->bga_list_x + 207,
+          state.bga_catalog->bga_list_y + 43);
+    click(harness, state.bga_catalog->bga_list_x + 90, state.bga_catalog->bga_list_y + 155);
     SDL_Event search_text{};
     search_text.type = SDL_EVENT_TEXT_INPUT;
     search_text.text.type = SDL_EVENT_TEXT_INPUT;
@@ -168,13 +170,13 @@ TEST_CASE("BGA dock auto advance follows eligible filtered order after placement
         {.resource_id = wormedit::resource_id_t{1400}, .slot = "01", .name = "zeta.png"},
         {.resource_id = wormedit::resource_id_t{1700}, .slot = "02", .name = "alpha.png"}}};
     const std::array<std::uint64_t, 2> filtered_eligible{1400, 1700};
-    view.bga_catalog.search = request.search;
-    view.bga_catalog.matching_ids.assign(std::begin(filtered_matching), std::end(filtered_matching));
-    view.bga_catalog.total_matching = filtered_matching.size();
-    view.bga_catalog.rows.assign(std::begin(filtered_rows), std::end(filtered_rows));
-    view.bga_catalog.rows.resize(filtered_rows.size());
-    view.bga_catalog.advance_ids.assign(std::begin(filtered_eligible), std::end(filtered_eligible));
-    view.bga_catalog.advance_ids.resize(filtered_eligible.size());
+    view.bga_catalog->search = request.search;
+    view.bga_catalog->matching_ids.assign(std::begin(filtered_matching), std::end(filtered_matching));
+    view.bga_catalog->total_matching = filtered_matching.size();
+    view.bga_catalog->rows.assign(std::begin(filtered_rows), std::end(filtered_rows));
+    view.bga_catalog->rows.resize(filtered_rows.size());
+    view.bga_catalog->advance_ids.assign(std::begin(filtered_eligible), std::end(filtered_eligible));
+    view.bga_catalog->advance_ids.resize(filtered_eligible.size());
     (void)harness.frame();
 
     // Double-clicking a row selects the Draw source; Draw stays an independent toolbar tool.
@@ -186,7 +188,7 @@ TEST_CASE("BGA dock auto advance follows eligible filtered order after placement
     view.note_paint_mode_active = true;
     (void)harness.frame();
     const auto sounds_auto_advance = state.resource_picker.auto_increment_on_place;
-    click(harness, state.bga_catalog.bga_list_x + 22, state.bga_catalog.bga_list_y + 43);
+    click(harness, state.bga_catalog->bga_list_x + 22, state.bga_catalog->bga_list_y + 43);
     require_bga_auto_advance(state);
     check_sound_toggle_preserved(state.resource_picker.auto_increment_on_place, sounds_auto_advance);
 
@@ -218,7 +220,7 @@ TEST_CASE("Clicking a populated BGA lane control requests hiding that lane", "[e
     using enum wormedit::visual_event_kind_t;
     for (const auto kind : {background, layer, layer2, poor}) {
         view.bga_lanes.push_back({.kind = kind});
-        view.bga_catalog.show_lane(kind);
+        view.bga_catalog->show_lane(kind);
     }
     (void)harness.frame();
     worm_ui_nuklear_compose_state().dock_layout.layout.show(wormedit::dock_panel_t::images, true);

@@ -7,6 +7,9 @@
 #include <source_location>
 #include <string>
 #include <string_view>
+#include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/nuklear/compose/compose_layers_state.h"
+#include "ui/frontend/compose_semantic_layer_view.h"
 
 using namespace wormedit;
 using namespace wormedit::test;
@@ -35,9 +38,9 @@ struct layers_fixture_t {
         state.dock_layout.layout.show(dock_panel_t::layers, true);
         state.layer_editor = {};
         auto& view = harness.view().compose;
-        view.semantic_layers.rows.assign(layers.begin(), layers.end());
-        view.semantic_layers.total_count = view.semantic_layers.catalog_count = layers.size();
-        view.semantic_layers.unlink.threshold_limit = 1'000'000;
+        view.semantic_layers->rows.assign(layers.begin(), layers.end());
+        view.semantic_layers->total_count = view.semantic_layers->catalog_count = layers.size();
+        view.semantic_layers->unlink.threshold_limit = 1'000'000;
         (void)harness.frame();
     }
 
@@ -93,15 +96,15 @@ TEST_CASE("Ctrl-click toggles layers and Shift-click picks a range without movin
     layers_fixture_t f;
     const auto ctrl = static_cast<SDL_Keymod>(primary_modifier);
     for (const auto& frame : f.click("Alpha", ctrl)) check_layers(frame.get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
-    check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{7});
+    check_layers(f.state().layer_editor->multi_selected_layers == std::vector<std::uint64_t>{7});
     for (const auto& frame : f.click("Gamma", SDL_KMOD_SHIFT)) check_layers(frame.get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
-    check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{7, 9, 11});
+    check_layers(f.state().layer_editor->multi_selected_layers == std::vector<std::uint64_t>{7, 9, 11});
     for (const auto& frame : f.click("Beta", ctrl)) check_layers(frame.get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
-    check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{7, 11});
+    check_layers(f.state().layer_editor->multi_selected_layers == std::vector<std::uint64_t>{7, 11});
     // A plain click chooses the target and drops the picks.
     const auto plain = f.click("Gamma");
     check_layers(last_kind(plain) == WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER);
-    check_layers(f.state().layer_editor.multi_selected_layers.empty());
+    check_layers(f.state().layer_editor->multi_selected_layers.empty());
 }
 
 TEST_CASE("Merge entries appear on a picked row and carry stable IDs and the chosen destination",
@@ -112,7 +115,7 @@ TEST_CASE("Merge entries appear on a picked row and carry stable IDs and the cho
     (void)f.click("Gamma", ctrl);
     const auto opened = f.right_click("Gamma");
     check_layers(last_kind(opened) == WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER);
-    f.view().semantic_layers.target = f.layers[2];
+    f.view().semantic_layers->target = f.layers[2];
     (void)f.harness.frame();
     check_layers(f.harness.drawn_text().find("Merge 2 into the first") != std::string::npos);
     const auto merged = f.click("Merge 2 into this layer");
@@ -120,16 +123,16 @@ TEST_CASE("Merge entries appear on a picked row and carry stable IDs and the cho
     check_layers(action.compose.kind == WORM_UI_COMPOSE_ACTION_MERGE_SEMANTIC_LAYERS);
     check_layers(action.compose.layer.merge_ids == std::vector{layer_id_t{7}, layer_id_t{11}});
     check_layers(action.compose.layer.merge_destination == layer_id_t{11});
-    check_layers(f.state().layer_editor.multi_selected_layers.empty());
+    check_layers(f.state().layer_editor->multi_selected_layers.empty());
 }
 
 TEST_CASE("Merge is not offered for a single pick", "[frontend-state][event-harness][layers-panel]") {
     layers_fixture_t f;
     (void)f.click("Alpha", static_cast<SDL_Keymod>(primary_modifier));
     (void)f.right_click("Alpha");
-    f.view().semantic_layers.target = f.layers[0];
+    f.view().semantic_layers->target = f.layers[0];
     (void)f.harness.frame();
-    check_layers(f.state().layer_editor.layers_menu.open);
+    check_layers(f.state().layer_editor->layers_menu.open);
     check_layers(f.harness.drawn_text().find("Merge") == std::string::npos);
 }
 
@@ -138,11 +141,11 @@ TEST_CASE("Delete notes in layer asks first and shows both BGM counts",
     layers_fixture_t f;
     (void)f.right_click("Alpha");
     f.layers[0].selected = true;
-    f.view().semantic_layers.target = f.layers[0];
+    f.view().semantic_layers->target = f.layers[0];
     (void)f.harness.frame();
     const auto clicks = f.click("Delete notes in layer…");
     check_layers(last_kind(clicks) == WORM_UI_COMPOSE_ACTION_NONE);
-    check_layers(f.state().layer_editor.delete_notes_confirmation_visible);
+    check_layers(f.state().layer_editor->delete_notes_confirmation_visible);
     (void)f.harness.frame();
     const auto& text = f.harness.drawn_text();
     check_layers(text.find("Delete 3 notes and 1 BGM events without a sound") != std::string::npos);
@@ -151,7 +154,7 @@ TEST_CASE("Delete notes in layer asks first and shows both BGM counts",
     const auto& action = find_action(confirmed, WORM_UI_COMPOSE_ACTION_DELETE_SEMANTIC_LAYER_NOTES).get();
     check_layers(action.compose.kind == WORM_UI_COMPOSE_ACTION_DELETE_SEMANTIC_LAYER_NOTES);
     check_layers(action.compose.layer.id.value == 7);
-    check_layers(!f.state().layer_editor.delete_notes_confirmation_visible);
+    check_layers(!f.state().layer_editor->delete_notes_confirmation_visible);
 }
 
 TEST_CASE("Cancelling the delete notes confirmation sends nothing",
@@ -159,26 +162,26 @@ TEST_CASE("Cancelling the delete notes confirmation sends nothing",
     layers_fixture_t f;
     (void)f.right_click("Alpha");
     f.layers[0].selected = true;
-    f.view().semantic_layers.target = f.layers[0];
+    f.view().semantic_layers->target = f.layers[0];
     (void)f.harness.frame();
     (void)f.click("Delete notes in layer…");
     (void)f.harness.frame();
     for (const auto& frame : f.click("Cancel")) check_layers(frame.get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
-    check_layers(!f.state().layer_editor.delete_notes_confirmation_visible);
+    check_layers(!f.state().layer_editor->delete_notes_confirmation_visible);
 }
 
 TEST_CASE("The layer filter field is sent to the document and shows matches of total",
           "[frontend-state][event-harness][layers-panel]") {
     layers_fixture_t f;
-    auto& editor = f.state().layer_editor;
+    auto& editor = *f.state().layer_editor;
     std::snprintf(editor.layers_filter_text.data(), editor.layers_filter_text.size(), "al");
     const auto frame = f.harness.frame();
     check_layers(frame.get().compose.kind == WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_FILTER);
     check_layers(frame.get().compose.layer.filter == "al");
-    f.view().semantic_layers.filter = "al";
-    f.view().semantic_layers.rows.assign(f.layers.begin(), f.layers.begin() + 1);
-    f.view().semantic_layers.total_count = 1;
-    f.view().semantic_layers.catalog_count = 3;
+    f.view().semantic_layers->filter = "al";
+    f.view().semantic_layers->rows.assign(f.layers.begin(), f.layers.begin() + 1);
+    f.view().semantic_layers->total_count = 1;
+    f.view().semantic_layers->catalog_count = 3;
     check_layers(f.harness.frame().get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
     check_layers(f.harness.drawn_text().find("Layers  1 of 3") != std::string::npos);
     const auto cleared = f.harness.click_widget("Clear the layer filter");
@@ -192,11 +195,11 @@ TEST_CASE("The layer filter field is sent to the document and shows matches of t
 TEST_CASE("A filter with no matches shows an empty state and keeps the No layer row",
           "[frontend-state][event-harness][layers-panel]") {
     layers_fixture_t f;
-    f.view().semantic_layers.filter = "zzz";
-    f.view().semantic_layers.rows.clear();
-    f.view().semantic_layers.total_count = 0;
-    f.view().semantic_layers.catalog_count = 3;
-    std::snprintf(f.state().layer_editor.layers_filter_text.data(), 256, "zzz");
+    f.view().semantic_layers->filter = "zzz";
+    f.view().semantic_layers->rows.clear();
+    f.view().semantic_layers->total_count = 0;
+    f.view().semantic_layers->catalog_count = 3;
+    std::snprintf(f.state().layer_editor->layers_filter_text.data(), 256, "zzz");
     (void)f.harness.frame();
     const auto& text = f.harness.drawn_text();
     check_layers(text.find("No layers match the filter") != std::string::npos);
@@ -208,14 +211,14 @@ TEST_CASE("Unlink small layers previews the effect and confirms the threshold",
           "[frontend-state][event-harness][layers-panel]") {
     layers_fixture_t f;
     (void)f.click("Unlink…");
-    check_layers(f.state().layer_editor.unlink_dialog_open);
+    check_layers(f.state().layer_editor->unlink_dialog_open);
     const auto requested = f.harness.frame();
     check_layers(requested.get().compose.kind == WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_UNLINK_THRESHOLD);
     check_layers(requested.get().compose.layer.minimum_elements == 2);
-    f.view().semantic_layers.unlink.threshold = 2;
-    f.view().semantic_layers.unlink.layer_count = 2;
-    f.view().semantic_layers.unlink.element_count = 3;
-    f.view().semantic_layers.unlink.locked_skipped = 1;
+    f.view().semantic_layers->unlink.threshold = 2;
+    f.view().semantic_layers->unlink.layer_count = 2;
+    f.view().semantic_layers->unlink.element_count = 3;
+    f.view().semantic_layers->unlink.locked_skipped = 1;
     (void)f.harness.frame();
     check_layers(f.harness.drawn_text().find("2 layer(s), 3 element(s) will be unlinked.") != std::string::npos);
     check_layers(f.harness.drawn_text().find("1 locked layer(s) skipped.") != std::string::npos);
@@ -223,7 +226,7 @@ TEST_CASE("Unlink small layers previews the effect and confirms the threshold",
     const auto& action = find_action(confirmed, WORM_UI_COMPOSE_ACTION_UNLINK_SMALL_SEMANTIC_LAYERS).get();
     check_layers(action.compose.kind == WORM_UI_COMPOSE_ACTION_UNLINK_SMALL_SEMANTIC_LAYERS);
     check_layers(action.compose.layer.minimum_elements == 2);
-    check_layers(!f.state().layer_editor.unlink_dialog_open);
+    check_layers(!f.state().layer_editor->unlink_dialog_open);
 }
 
 TEST_CASE("Cancelling Unlink small layers closes the preview threshold",
@@ -231,10 +234,10 @@ TEST_CASE("Cancelling Unlink small layers closes the preview threshold",
     layers_fixture_t f;
     (void)f.click("Unlink…");
     (void)f.harness.frame();
-    f.view().semantic_layers.unlink.threshold = 2;
+    f.view().semantic_layers->unlink.threshold = 2;
     (void)f.harness.frame();
     for (const auto& frame : f.click("Cancel")) check_layers(frame.get().compose.kind != WORM_UI_COMPOSE_ACTION_UNLINK_SMALL_SEMANTIC_LAYERS);
-    check_layers(!f.state().layer_editor.unlink_dialog_open);
+    check_layers(!f.state().layer_editor->unlink_dialog_open);
     const auto reset = f.harness.frame();
     check_layers(reset.get().compose.kind == WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_UNLINK_THRESHOLD);
     check_layers(reset.get().compose.layer.minimum_elements == 0);
@@ -272,74 +275,74 @@ TEST_CASE("Typing in the layer filter field keeps Compose shortcuts out",
     const auto frame = f.harness.frame(typed);
     // The key still reaches the shortcut list, flagged so the dispatcher ignores it.
     check_layers(frame.get().input.shortcuts.text_entry_active);
-    check_layers(std::string_view{f.state().layer_editor.layers_filter_text.data()} == "k");
+    check_layers(std::string_view{f.state().layer_editor->layers_filter_text.data()} == "k");
 }
 
 TEST_CASE("Shift-click resolves a range whose anchor has scrolled out of the loaded rows",
           "[frontend-state][event-harness][layers-panel]") {
     layers_fixture_t f;
     // Layer 4 was picked earlier and is no longer among the loaded rows.
-    f.state().layer_editor.multi_selected_layers = {4};
-    f.state().layer_editor.multi_selection_anchor = 4;
+    f.state().layer_editor->multi_selected_layers = {4};
+    f.state().layer_editor->multi_selection_anchor = 4;
     (void)f.click("Beta", SDL_KMOD_SHIFT);
     const auto requested = f.harness.frame();
     check_layers(requested.get().compose.kind == WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER_RANGE);
     check_layers(requested.get().compose.layer.range_anchor == layer_id_t{4});
     check_layers(requested.get().compose.layer.range_target == layer_id_t{9});
     // The old pick stays until the answer arrives.
-    check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{4});
-    f.view().semantic_layers.range.anchor = layer_id_t{4};
-    f.view().semantic_layers.range.target = layer_id_t{9};
-    f.view().semantic_layers.range.revision = f.view().document_revision;
-    f.view().semantic_layers.range.ids = {layer_id_t{4}, layer_id_t{5}, layer_id_t{7}, layer_id_t{9}};
+    check_layers(f.state().layer_editor->multi_selected_layers == std::vector<std::uint64_t>{4});
+    f.view().semantic_layers->range.anchor = layer_id_t{4};
+    f.view().semantic_layers->range.target = layer_id_t{9};
+    f.view().semantic_layers->range.revision = f.view().document_revision;
+    f.view().semantic_layers->range.ids = {layer_id_t{4}, layer_id_t{5}, layer_id_t{7}, layer_id_t{9}};
     (void)f.harness.frame();
-    check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{4, 5, 7, 9});
-    check_layers(f.state().layer_editor.pending_range_anchor == 0);
+    check_layers(f.state().layer_editor->multi_selected_layers == std::vector<std::uint64_t>{4, 5, 7, 9});
+    check_layers(f.state().layer_editor->pending_range_anchor == 0);
 }
 
 TEST_CASE("Unlink small layers refuses a threshold above the object cap in preview and commit",
           "[frontend-state][event-harness][layers-panel]") {
     layers_fixture_t f;
     (void)f.click("Unlink…");
-    auto& text = f.state().layer_editor.unlink_threshold_text;
+    auto& text = f.state().layer_editor->unlink_threshold_text;
     text.fill('\0');
     std::string_view{"1000001"}.copy(text.data(), 7);
     // Even a stale preview for that value must not enable the button.
-    f.view().semantic_layers.unlink.threshold = 1'000'001;
-    f.view().semantic_layers.unlink.layer_count = 1;
+    f.view().semantic_layers->unlink.threshold = 1'000'001;
+    f.view().semantic_layers->unlink.layer_count = 1;
     for (const auto& frame : f.harness.run_script(std::array<event_step_t, 2>{}))
         check_layers(frame.get().compose.kind != WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_UNLINK_THRESHOLD ||
                      frame.get().compose.layer.minimum_elements != 1'000'001);
     check_layers(f.harness.drawn_text().find("at most 1000000") != std::string::npos);
     for (const auto& frame : f.click("Unlink"))
         check_layers(frame.get().compose.kind != WORM_UI_COMPOSE_ACTION_UNLINK_SMALL_SEMANTIC_LAYERS);
-    check_layers(f.state().layer_editor.unlink_dialog_open);
+    check_layers(f.state().layer_editor->unlink_dialog_open);
 }
 
 TEST_CASE("A Shift-click range answered before an edit is not reused after a layer reorder",
           "[frontend-state][event-harness][layers-panel]") {
     layers_fixture_t f;
     f.view().document_revision = 5;
-    f.state().layer_editor.multi_selected_layers = {4};
-    f.state().layer_editor.multi_selection_anchor = 4;
+    f.state().layer_editor->multi_selected_layers = {4};
+    f.state().layer_editor->multi_selection_anchor = 4;
     (void)f.click("Beta", SDL_KMOD_SHIFT);
     (void)f.harness.frame();
-    f.view().semantic_layers.range.anchor = layer_id_t{4};
-    f.view().semantic_layers.range.target = layer_id_t{9};
-    f.view().semantic_layers.range.revision = 5;
-    f.view().semantic_layers.range.ids = {layer_id_t{4}, layer_id_t{5}, layer_id_t{7}, layer_id_t{9}};
+    f.view().semantic_layers->range.anchor = layer_id_t{4};
+    f.view().semantic_layers->range.target = layer_id_t{9};
+    f.view().semantic_layers->range.revision = 5;
+    f.view().semantic_layers->range.ids = {layer_id_t{4}, layer_id_t{5}, layer_id_t{7}, layer_id_t{9}};
     (void)f.harness.frame();
-    check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{4, 5, 7, 9});
+    check_layers(f.state().layer_editor->multi_selected_layers == std::vector<std::uint64_t>{4, 5, 7, 9});
     // Layer 5 moves out of the range; the answer still names both endpoints but is now stale.
     f.view().document_revision = 6;
-    f.state().layer_editor.multi_selection_anchor = 4;
+    f.state().layer_editor->multi_selection_anchor = 4;
     (void)f.click("Beta", SDL_KMOD_SHIFT);
     const auto requested = f.harness.frame();
     check_layers(requested.get().compose.kind == WORM_UI_COMPOSE_ACTION_SELECT_SEMANTIC_LAYER_RANGE);
-    check_layers(f.state().layer_editor.pending_range_anchor == 4);
-    check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{4, 5, 7, 9});
-    f.view().semantic_layers.range.revision = 6;
-    f.view().semantic_layers.range.ids = {layer_id_t{4}, layer_id_t{7}, layer_id_t{9}};
+    check_layers(f.state().layer_editor->pending_range_anchor == 4);
+    check_layers(f.state().layer_editor->multi_selected_layers == std::vector<std::uint64_t>{4, 5, 7, 9});
+    f.view().semantic_layers->range.revision = 6;
+    f.view().semantic_layers->range.ids = {layer_id_t{4}, layer_id_t{7}, layer_id_t{9}};
     (void)f.harness.frame();
-    check_layers(f.state().layer_editor.multi_selected_layers == std::vector<std::uint64_t>{4, 7, 9});
+    check_layers(f.state().layer_editor->multi_selected_layers == std::vector<std::uint64_t>{4, 7, 9});
 }

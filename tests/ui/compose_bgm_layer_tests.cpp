@@ -9,6 +9,11 @@
 #include <algorithm>
 #include <array>
 #include <source_location>
+#include "ui/frontend/compose_bga_catalog_view.h"
+#include "ui/nuklear/compose/compose_bga_catalog_state.h"
+#include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/nuklear/compose/compose_layers_state.h"
+#include "ui/frontend/compose_semantic_layer_view.h"
 
 namespace {
 
@@ -57,9 +62,9 @@ TEST_CASE("Layers dock assigns a mixed note and BGM selection with a combined ob
         .assigned_note_count = 3, .visible = true,
         .assigned_bgm_count = 2};
     auto& view = harness.view().compose;
-    view.semantic_layers.rows = {layer};
-    view.semantic_layers.rows.resize(1);
-    view.semantic_layers.total_count = 1;
+    view.semantic_layers->rows = {layer};
+    view.semantic_layers->rows.resize(1);
+    view.semantic_layers->total_count = 1;
     view.selected_note_count = 3;
     view.selected_bgm_event_count = 2;
     (void)harness.frame();
@@ -81,8 +86,8 @@ TEST_CASE("Layer painting can begin over a BGM event in its pane",
     state.dock_layout.layout.show(wormedit::dock_panel_t::layers, false);
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, false);
     auto& view = harness.view().compose;
-    view.semantic_layers.paint_mode_active = true;
-    view.semantic_layers.target = {.layer_id = {7}, .name = "Verse", .visible = true};
+    view.semantic_layers->paint_mode_active = true;
+    view.semantic_layers->target = {.layer_id = {7}, .name = "Verse", .visible = true};
     const std::array hover{motion_event(300, 400)};
     const auto pointer = harness.frame(hover);
     REQUIRE(pointer.get().input.compose_has_pointer_hover);
@@ -125,8 +130,8 @@ TEST_CASE("Alt Layer stroke emits remove intent and releases over BGM",
     state.dock_layout.layout.show(wormedit::dock_panel_t::layers, false);
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, false);
     auto& view = harness.view().compose;
-    view.semantic_layers.paint_mode_active = true;
-    view.semantic_layers.target = {.layer_id = {7}, .name = "Verse", .visible = true};
+    view.semantic_layers->paint_mode_active = true;
+    view.semantic_layers->target = {.layer_id = {7}, .name = "Verse", .visible = true};
     const std::array hover{motion_event(300, 400)};
     const auto pointer = harness.frame(hover);
     wormedit::ui::compose_bgm_event_view_t bgm{};
@@ -172,10 +177,10 @@ TEST_CASE("Layers row selects the brush target without assigning the selected ob
     state.dock_layout.layout.show(wormedit::dock_panel_t::layers, true);
     wormedit::ui::compose_semantic_layer_view_t layer{.layer_id = {7}, .name = "Verse", .visible = true};
     auto& view = harness.view().compose;
-    view.semantic_layers.rows = {layer};
-    view.semantic_layers.rows.resize(view.semantic_layers.total_count = 1);
+    view.semantic_layers->rows = {layer};
+    view.semantic_layers->rows.resize(view.semantic_layers->total_count = 1);
     view.selected_note_count = 1;
-    view.semantic_layers.paint_mode_active = true;
+    view.semantic_layers->paint_mode_active = true;
     (void)harness.frame();
     const auto row = harness.drawn_text_center("Verse");
     require_layer_brush(row.has_value());
@@ -198,7 +203,7 @@ void initialize_chip(nuklear_event_harness_t& harness, wormedit::ui::draw_source
     view.sounds->keysounds_available = true;
     view.draw_source = source;
     view.sounds->draw_sound_resource = source.is_sound() ? std::optional{source.id} : std::nullopt;
-    view.bga_catalog.draw_bga_resource = source.is_bga() ? std::optional{source.id} : std::nullopt;
+    view.bga_catalog->draw_bga_resource = source.is_bga() ? std::optional{source.id} : std::nullopt;
     view.draw_source_label = label;
 }
 
@@ -268,28 +273,28 @@ TEST_CASE("Draw chip opens hidden BGA and retains reveal until its exact off-pag
     initialize_chip(harness, {wormedit::ui::draw_source_kind_t::bga, {501}}, "501 preview image");
     auto& state = worm_ui_nuklear_compose_state();
     auto& view = harness.view().compose;
-    state.bga_catalog.bga_search[0] = 'z';
-    view.bga_catalog.search = "z";
+    state.bga_catalog->bga_search[0] = 'z';
+    view.bga_catalog->search = "z";
     check_chip_inputs_empty(click_chip(harness, "501 preview image"));
     (void)harness.frame();
     wormedit::ui::bga_dock_request_t request{};
     worm_ui_frontend_bga_dock_request(&request);
-    check_layer_brush(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::images) && state.bga_catalog.bga_selection.primary == 501);
-    check_layer_brush(request.search.empty() && state.bga_catalog.chip_reveal && state.bga_catalog.chip_reveal->resource.value == 501);
+    check_layer_brush(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::images) && state.bga_catalog->bga_selection.primary == 501);
+    check_layer_brush(request.search.empty() && state.bga_catalog->chip_reveal && state.bga_catalog->chip_reveal->resource.value == 501);
     std::array<uint64_t, 80> ids{};
     for (std::size_t index = 0; index < ids.size(); ++index) ids[index] = index + 100;
     ids.back() = 501;
-    view.bga_catalog.search = request.search;
-    view.bga_catalog.matching_ids.assign(std::begin(ids), std::end(ids));
-    view.bga_catalog.total_matching = ids.size();
+    view.bga_catalog->search = request.search;
+    view.bga_catalog->matching_ids.assign(std::begin(ids), std::end(ids));
+    view.bga_catalog->total_matching = ids.size();
     (void)harness.frame();
-    check_layer_brush(state.bga_catalog.chip_reveal && state.bga_catalog.chip_reveal->resource.value == 501);
+    check_layer_brush(state.bga_catalog->chip_reveal && state.bga_catalog->chip_reveal->resource.value == 501);
     wormedit::ui::compose_bga_row_view_t row{.resource_id = wormedit::resource_id_t{501}, .slot = "0A", .name = "preview image"};
-    view.bga_catalog.rows = {row};
-    view.bga_catalog.rows.resize(1);
-    view.bga_catalog.first_row = 79;
+    view.bga_catalog->rows = {row};
+    view.bga_catalog->rows.resize(1);
+    view.bga_catalog->first_row = 79;
     (void)harness.frame();
-    check_layer_brush(!state.bga_catalog.chip_reveal && !state.bga_catalog.bga_reveal_primary);
+    check_layer_brush(!state.bga_catalog->chip_reveal && !state.bga_catalog->bga_reveal_primary);
     check_layer_brush(harness.drawn_text().find("preview") != std::string::npos);
 }
 
@@ -321,17 +326,17 @@ TEST_CASE("Layer chip opens hidden Layers for its off-page target and ignores an
     initialize_chip(harness, {}, "no sound resource");
     auto& view = harness.view().compose;
     view.note_paint_mode_active = false;
-    view.semantic_layers.paint_mode_active = true;
-    view.semantic_layers.target = {.layer_id = {100}, .name = "Drums 99", .visible = true};
-    view.semantic_layers.target_row = 99;
-    view.semantic_layers.total_count = 100;
+    view.semantic_layers->paint_mode_active = true;
+    view.semantic_layers->target = {.layer_id = {100}, .name = "Drums 99", .visible = true};
+    view.semantic_layers->target_row = 99;
+    view.semantic_layers->total_count = 100;
     check_chip_inputs_empty(click_chip(harness, "Drums 99"));
     const auto revealed = harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
-    check_layer_brush(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::layers) && !state.layer_editor.chip_reveal);
+    check_layer_brush(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::layers) && !state.layer_editor->chip_reveal);
     check_layer_brush(revealed.get().compose.layer.first_row > 8);
     state.dock_layout.layout.show(wormedit::dock_panel_t::layers, false);
-    view.semantic_layers.target = {.name = "Pick a layer"};
+    view.semantic_layers->target = {.name = "Pick a layer"};
     check_chip_inputs_empty(click_chip(harness, "Pick a layer"));
     check_no_layer_brush(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::layers));
 }
@@ -394,16 +399,16 @@ TEST_CASE("Adding a layer to a short Layers list keeps every row visible",
     auto& view = harness.view().compose;
     const std::array<const char*, 4> names{"Verse", "Chorus", "Bridge", "Added"};
     for (std::size_t index = 0; index < 3; ++index)
-        view.semantic_layers.rows.push_back({.layer_id = {index + 1}, .name = names[index], .visible = true});
-    view.semantic_layers.total_count = 3;
+        view.semantic_layers->rows.push_back({.layer_id = {index + 1}, .name = names[index], .visible = true});
+    view.semantic_layers->total_count = 3;
     (void)harness.frame();
     (void)harness.frame();
     REQUIRE(harness.drawn_text_center("Verse").has_value());
     // The new layer becomes the target; the panel reveals its row, which must not scroll the rest away.
-    view.semantic_layers.rows.push_back({.layer_id = {4}, .name = names[3], .visible = true, .selected = true});
-    view.semantic_layers.total_count = 4;
-    view.semantic_layers.target = view.semantic_layers.rows.back();
-    view.semantic_layers.target_row = 3;
+    view.semantic_layers->rows.push_back({.layer_id = {4}, .name = names[3], .visible = true, .selected = true});
+    view.semantic_layers->total_count = 4;
+    view.semantic_layers->target = view.semantic_layers->rows.back();
+    view.semantic_layers->target_row = 3;
     (void)harness.frame();
     (void)harness.frame();
     CHECK(harness.drawn_text_center("No layer").has_value());
@@ -429,8 +434,8 @@ TEST_CASE("A Layers row ignores a release whose press began elsewhere as in a co
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, false);
     state.dock_layout.layout.show(wormedit::dock_panel_t::layers, true);
     auto& view = harness.view().compose;
-    view.semantic_layers.rows.push_back({.layer_id = {7}, .name = "Verse", .visible = true});
-    view.semantic_layers.total_count = 1;
+    view.semantic_layers->rows.push_back({.layer_id = {7}, .name = "Verse", .visible = true});
+    view.semantic_layers->total_count = 1;
     view.selected_note_count = 3;
     (void)harness.frame();
     const auto row = harness.drawn_text_center("Verse");
@@ -451,7 +456,7 @@ namespace {
 // Opens the layer color editor for layer the way its row menu does.
 void open_layer_color_editor(const wormedit::ui::compose_view_t& view,
                              const wormedit::ui::compose_semantic_layer_view_t& layer) {
-    auto& editor = worm_ui_nuklear_compose_state().layer_editor;
+    auto& editor = *worm_ui_nuklear_compose_state().layer_editor;
     editor.layers_menu.stamp = wormedit::ui::chrome::PopupContextStamp::from(view, layer.layer_id.value);
     editor.layers_menu_layer = layer;
     editor.layers_menu_layer_name = layer.name.data();
@@ -476,11 +481,11 @@ TEST_CASE("Applying a layer color does not click the row that slides under the h
     auto& view = harness.view().compose;
     view.scene_available = true;
     for (std::uint64_t index = 1; index <= 8; ++index)
-        view.semantic_layers.rows.push_back({.layer_id = {index}, .name = "Part " + std::to_string(index), .visible = true});
-    view.semantic_layers.total_count = view.semantic_layers.rows.size();
+        view.semantic_layers->rows.push_back({.layer_id = {index}, .name = "Part " + std::to_string(index), .visible = true});
+    view.semantic_layers->total_count = view.semantic_layers->rows.size();
     view.selected_note_count = 2;
     (void)harness.frame();
-    open_layer_color_editor(view, view.semantic_layers.rows[0]);
+    open_layer_color_editor(view, view.semantic_layers->rows[0]);
     (void)harness.frame();
     const auto apply = harness.drawn_text_center("Apply");
     REQUIRE(apply.has_value());

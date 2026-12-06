@@ -10,6 +10,7 @@
 #include <wormedit/core/keyed_cache.h>
 #include <unordered_map>
 #include <unordered_set>
+#include "ui/frontend/compose_bga_catalog_view.h"
 namespace wormedit::sys {
 namespace {
 struct thumbnail_t {

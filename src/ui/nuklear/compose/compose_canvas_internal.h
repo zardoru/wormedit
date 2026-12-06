@@ -5,6 +5,7 @@
 #include "ui/nuklear/app/sdl_backend.h"
 #include "ui/nuklear/compose/compose_canvas.h"
 #include "ui/nuklear/compose/compose_bookmark_label.h"
+#include "ui/frontend/compose_bga_event_view.h"
 
 struct ComposePaintContext;
 

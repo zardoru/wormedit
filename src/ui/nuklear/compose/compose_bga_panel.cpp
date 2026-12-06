@@ -10,6 +10,7 @@
 #include "ui/nuklear/chrome/scroll_group.h"
 #include "ui/nuklear/chrome/tooltip.h"
 #include "ui/nuklear/compose/compose_bga_catalog_state.h"
+#include "ui/nuklear/compose/compose_bga_stack_state.h"
 #include "ui/nuklear/compose/compose_bga_panel.h"
 #include "ui/nuklear/render/theme.h"
 #include "ui/nuklear/render/vector_icons.h"
@@ -25,6 +26,7 @@
 #include <string>
 #include <unordered_map>
 #include <wormedit/core/vocabulary.h>
+#include "ui/frontend/compose_bga_event_view.h"
 namespace {
 using wormedit::ui::chrome::IconButton;
 using wormedit::ui::chrome::DrawnIconButton;

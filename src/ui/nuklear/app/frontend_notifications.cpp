@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include "ui/nuklear/compose/compose_layers_state.h"
 
 namespace frontend = wormedit::ui::nuklear::frontend;
 using namespace frontend;
@@ -194,7 +195,7 @@ static bool capture_notification_key(const SDL_KeyboardEvent& event) {
         notifications_state.notification_view, window_focused(),
         nuklear_text_entry_active() || compose.inline_timing.inline_timing_open || compose.inline_offset.inline_offset_open ||
             compose.dialogs.go_to_measure_open || compose.bookmark_ui.bookmark_rename.active || compose.bookmark_ui.bookmark_rename.release_pending || compose_popup_owns_input() ||
-            compose.layer_editor.semantic_layer_name_editor_visible || compose.layer_editor.semantic_layer_color_editor_visible,
+            compose.layer_editor->semantic_layer_name_editor_visible || compose.layer_editor->semantic_layer_color_editor_visible,
         ime_composition_active(),
         notification_editor_gesture_active() || compose.input_queue.key_event_count != 0 ||
             compose_escape_has_selection(),

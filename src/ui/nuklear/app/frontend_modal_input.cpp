@@ -26,6 +26,8 @@
 #include "ui/nuklear/audio/audio_state.h"
 
 #include <SDL3/SDL.h>
+#include "ui/nuklear/compose/compose_bga_catalog_state.h"
+#include "ui/nuklear/compose/compose_layers_state.h"
 
 namespace frontend = wormedit::ui::nuklear::frontend;
 using namespace frontend;
@@ -72,11 +74,11 @@ auto frontend::compose_modal_routes(const worm_ui_nuklear_compose_state_t& state
         {group_menu.open, canvas_popup | keys_review_menu},
         {group_menu.release_pending, canvas_popup},
         {state.sounds->catalog.keysound_group_review.open, canvas_popup | external_project | keys_review},
-        {wormedit::ui::chrome::context_menu_owns_input(state.layer_editor.layers_menu), canvas_popup},
+        {wormedit::ui::chrome::context_menu_owns_input(state.layer_editor->layers_menu), canvas_popup},
         {state.has_palette_context_menu(), canvas_popup},
         {state.bga_stack.open, canvas_popup | keys_bga_stack},
         {state.bga_stack.release_pending, canvas_popup},
-        {state.bga_catalog.bga_renumber_confirmation_open || state.bga_catalog.bga_renumber_release_pending,
+        {state.bga_catalog->bga_renumber_confirmation_open || state.bga_catalog->bga_renumber_release_pending,
             canvas_popup},
         {compose_note_menu_consumed(), canvas_popup},
         {worm_ui_nuklear_bookmark_chooser_owns_input(state.bookmark_ui.bookmark_chooser),
@@ -92,7 +94,7 @@ auto frontend::compose_modal_routes(const worm_ui_nuklear_compose_state_t& state
         {export_confirmation_required, project},
         {dialogs.export_confirmation_dialog.open, popup | keys_forward},
         {dialogs.compose_dialog_release_pending, popup},
-        {state.layer_editor.layer_creation_context.has_value(), popup | project | keys_forward},
+        {state.layer_editor->layer_creation_context.has_value(), popup | project | keys_forward},
         // Audio export dialogs lock the workspace and receive keys. General popup gates
         // keep their previous policy for these two dialogs.
         {state.preview_audio.open, project | keys_forward},

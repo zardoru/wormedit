@@ -5,6 +5,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <array>
 #include <source_location>
+#include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/frontend/compose_semantic_layer_view.h"
 
 namespace {
 void check_sound_menu(bool value, std::source_location source = std::source_location::current()) {
@@ -58,8 +60,8 @@ struct sound_menu_fixture_t {
         view.area_range_end_row = 9600;
         view.selected_note_count = 2;
         view.selected_bgm_event_count = 1;
-        view.semantic_layers.note_menu.rows.assign(layers.begin(), layers.end());
-        view.semantic_layers.note_menu.rows.resize(view.semantic_layers.note_menu.total_count = layers.size());
+        view.semantic_layers->note_menu.rows.assign(layers.begin(), layers.end());
+        view.semantic_layers->note_menu.rows.resize(view.semantic_layers->note_menu.total_count = layers.size());
         (void)harness.frame();
         (void)sound_menu_click(harness, 900, 400, SDL_BUTTON_RIGHT);
         (void)harness.frame();

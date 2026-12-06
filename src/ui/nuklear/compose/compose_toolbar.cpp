@@ -22,6 +22,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include "ui/frontend/compose_semantic_layers_view.h"
 
 using wormedit::ui::lucide::Glyph;
 
@@ -128,11 +129,11 @@ static void render_navigation_group(const ComposeToolbarContext& toolbar) {
 static void render_layer_tool(const ComposeToolbarContext& toolbar, bool paint_enabled) {
     const auto* view = toolbar.view;
     auto* action = toolbar.action;
-    const bool disabled = view->semantic_layers.target.layer_id.value == 0 ||
-        !view->semantic_layers.target.visible || view->semantic_layers.target.locked;
+    const bool disabled = view->semantic_layers->target.layer_id.value == 0 ||
+        !view->semantic_layers->target.visible || view->semantic_layers->target.locked;
     if (wormedit::ui::chrome::IconButton{Glyph::layers,
             disabled ? "Pick a layer in the Layers dock" : "Layer (Alt+3): add; Alt+drag removes",
-            view->semantic_layers.paint_mode_active, paint_enabled && !disabled}.render(toolbar.context) &&
+            view->semantic_layers->paint_mode_active, paint_enabled && !disabled}.render(toolbar.context) &&
         action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         action->compose.kind = WORM_UI_COMPOSE_ACTION_LAYER_TOOL;
 }
@@ -181,10 +182,10 @@ static void render_tool_group(const ComposeToolbarContext& toolbar) {
     const bool paint_enabled = view->scene_available && !view->timing_focus;
     if (wormedit::ui::chrome::DrawnIconButton{wormedit::ui::vector_icons::select_cursor,
             "Select (Alt+1)",
-            !view->note_paint_mode_active && !view->semantic_layers.paint_mode_active &&
+            !view->note_paint_mode_active && !view->semantic_layers->paint_mode_active &&
                 !view->resource_paint_mode_active,
             paint_enabled}.render(context) &&
-        (view->note_paint_mode_active || view->semantic_layers.paint_mode_active || view->resource_paint_mode_active) && action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
+        (view->note_paint_mode_active || view->semantic_layers->paint_mode_active || view->resource_paint_mode_active) && action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         action->compose.kind = WORM_UI_COMPOSE_ACTION_SELECT_TOOL;
     if (wormedit::ui::chrome::IconButton{Glyph::paintbrush,
             !paint_enabled ? "Draw unavailable: choose an editable chart outside Timing focus"
@@ -642,7 +643,7 @@ void render_compose_note_palette_column(const ComposeToolbarContext& toolbar) {
     nk_layout_row_static(toolbar.context, compose_note_palette_button_size, compose_note_palette_button_size, 1);
     if (wormedit::ui::chrome::DrawnIconButton{wormedit::ui::vector_icons::select_cursor,
             "Select (Alt+1)", !toolbar.view->note_paint_mode_active &&
-                !toolbar.view->semantic_layers.paint_mode_active && !toolbar.view->resource_paint_mode_active}
+                !toolbar.view->semantic_layers->paint_mode_active && !toolbar.view->resource_paint_mode_active}
             .render(toolbar.context) &&
         toolbar.action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         toolbar.action->compose.kind = WORM_UI_COMPOSE_ACTION_SELECT_TOOL;

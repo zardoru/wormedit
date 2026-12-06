@@ -7,6 +7,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <array>
 #include <source_location>
+#include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/nuklear/compose/compose_layers_state.h"
+#include "ui/frontend/compose_semantic_layer_view.h"
 
 using namespace wormedit;
 using wormedit::ui::nuklear::frontend::compose_input_occlusion_scope_t;
@@ -75,7 +78,7 @@ TEST_CASE("Dock shortcut creation emits one existing Add layer action with its c
     check_dock(press_and_dispatch(harness, SDLK_L, SDL_SCANCODE_L,
         SDL_KMOD_GUI | SDL_KMOD_SHIFT).value.status == command_dispatch_status_t::invoked);
     check_dock(harness.frame().get().compose.kind != WORM_UI_COMPOSE_ACTION_ADD_SEMANTIC_LAYER);
-    check_dock(worm_ui_nuklear_compose_state().layer_editor.layer_creation_context.has_value());
+    check_dock(worm_ui_nuklear_compose_state().layer_editor->layer_creation_context.has_value());
     static_cast<void>(harness.frame());
     SDL_Event text{};
     text.type = SDL_EVENT_TEXT_INPUT;
@@ -93,7 +96,7 @@ TEST_CASE("Dock shortcut creation emits one existing Add layer action with its c
     check_dock(action.get().stamp.chart_id.value == 1);
     check_dock(action.get().stamp.document_revision == 1);
     check_dock(worm_ui_nuklear_compose_state().dock_layout.layout.is_visible(wormedit::dock_panel_t::layers));
-    check_dock(!worm_ui_nuklear_compose_state().layer_editor.layer_creation_request);
+    check_dock(!worm_ui_nuklear_compose_state().layer_editor->layer_creation_request);
     check_dock(harness.frame().get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
 }
 
@@ -130,7 +133,7 @@ TEST_CASE("Queued layer creation is discarded on stale contexts focus loss and m
             events.push_back(lost);
         }
         check_dock(harness.frame(events).get().compose.kind != WORM_UI_COMPOSE_ACTION_ADD_SEMANTIC_LAYER);
-        check_dock(!worm_ui_nuklear_compose_state().layer_editor.layer_creation_request);
+        check_dock(!worm_ui_nuklear_compose_state().layer_editor->layer_creation_request);
     }
 }
 
@@ -157,7 +160,7 @@ TEST_CASE("Creating a layer reveals the appended target beyond the visible layer
     nuklear_event_harness_t harness{1280, 800};
     prepare(harness);
     auto& view = harness.view().compose;
-    view.semantic_layers.total_count = 200;
+    view.semantic_layers->total_count = 200;
     require_dock(worm_ui_frontend_run_targeted_action(worm_ui_targeted_action_t::dock_open_layers, {1, 1, 1}));
     static_cast<void>(harness.frame());
     require_dock(worm_ui_frontend_run_targeted_action(worm_ui_targeted_action_t::dock_create_layer, {1, 1, 1}));
@@ -170,19 +173,19 @@ TEST_CASE("Creating a layer reveals the appended target beyond the visible layer
     enter.key.scancode = SDL_SCANCODE_RETURN;
     require_dock(harness.frame({&enter, 1}).get().compose.kind == WORM_UI_COMPOSE_ACTION_ADD_SEMANTIC_LAYER);
     ++view.document_revision;
-    view.semantic_layers.total_count = 201;
-    view.semantic_layers.target_row = 200;
-    view.semantic_layers.target = {.layer_id = {900}, .name = "Layer"};
+    view.semantic_layers->total_count = 201;
+    view.semantic_layers->target_row = 200;
+    view.semantic_layers->target = {.layer_id = {900}, .name = "Layer"};
     const auto requested = harness.frame();
     check_dock(requested.get().compose.kind == WORM_UI_COMPOSE_ACTION_SET_SEMANTIC_LAYER_WINDOW);
     check_dock(requested.get().compose.layer.first_row > 180);
     const auto first = requested.get().compose.layer.first_row;
-    view.semantic_layers.first_row = first;
-    view.semantic_layers.rows.resize(201 - first);
-    std::vector<wormedit::ui::compose_semantic_layer_view_t> layers(view.semantic_layers.rows.size());
+    view.semantic_layers->first_row = first;
+    view.semantic_layers->rows.resize(201 - first);
+    std::vector<wormedit::ui::compose_semantic_layer_view_t> layers(view.semantic_layers->rows.size());
     for (std::size_t index = 0; index < layers.size(); ++index)
         layers[index] = {.layer_id = {900 - index}, .name = "Layer"};
-    view.semantic_layers.rows.assign(layers.begin(), layers.end());
+    view.semantic_layers->rows.assign(layers.begin(), layers.end());
     static_cast<void>(harness.frame());
     check_dock(harness.drawn_text().find("Layer") != std::string::npos);
 }
@@ -191,7 +194,7 @@ TEST_CASE("Create layer from a closed populated dock takes priority over list pr
           "[frontend-state][event-harness][dock-shortcuts]") {
     nuklear_event_harness_t harness{1280, 800};
     prepare(harness);
-    harness.view().compose.semantic_layers.total_count = 200;
+    harness.view().compose.semantic_layers->total_count = 200;
     require_dock(!worm_ui_nuklear_compose_state().dock_layout.layout.is_visible(wormedit::dock_panel_t::layers));
     require_dock(worm_ui_frontend_run_targeted_action(worm_ui_targeted_action_t::dock_create_layer, {1, 1, 1}));
     static_cast<void>(harness.frame());
@@ -202,7 +205,7 @@ TEST_CASE("Create layer from a closed populated dock takes priority over list pr
     enter.key.key = SDLK_RETURN;
     enter.key.scancode = SDL_SCANCODE_RETURN;
     check_dock(harness.frame({&enter, 1}).get().compose.kind == WORM_UI_COMPOSE_ACTION_ADD_SEMANTIC_LAYER);
-    check_dock(!worm_ui_nuklear_compose_state().layer_editor.layer_creation_request);
+    check_dock(!worm_ui_nuklear_compose_state().layer_editor->layer_creation_request);
 }
 
 TEST_CASE("Compact dock shortcuts switch panels and close the active panel", "[frontend-state][event-harness][dock-shortcuts]") {
@@ -247,12 +250,12 @@ TEST_CASE("Layer naming Escape cancels and blank names cannot create",
     static_cast<void>(harness.frame({&text, 1}));
     const auto enter = dialog_key(SDLK_RETURN, SDL_SCANCODE_RETURN);
     check_dock(harness.frame({&enter, 1}).get().compose.kind != WORM_UI_COMPOSE_ACTION_ADD_SEMANTIC_LAYER);
-    check_dock(state.layer_editor.layer_creation_context.has_value());
+    check_dock(state.layer_editor->layer_creation_context.has_value());
     const auto escape = dialog_key(SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
     const auto action = harness.frame({&escape, 1});
     check_dock(action.get().compose.kind != WORM_UI_COMPOSE_ACTION_ADD_SEMANTIC_LAYER);
     check_dock(action.get().input.shortcuts.events.size() == 0);
-    check_dock(!state.layer_editor.layer_creation_context);
+    check_dock(!state.layer_editor->layer_creation_context);
 }
 
 TEST_CASE("Export dialog fits a small viewport and submits the saved target policy",
@@ -303,6 +306,6 @@ TEST_CASE("Open compose dialogs cancel on context changes and external modals",
         if (cause == 6) harness.view().options.visible = true;
         const auto enter = dialog_key(SDLK_RETURN, SDL_SCANCODE_RETURN);
         check_dock(harness.frame({&enter, 1}).get().compose.kind != WORM_UI_COMPOSE_ACTION_ADD_SEMANTIC_LAYER);
-        check_dock(!state.layer_editor.layer_creation_context);
+        check_dock(!state.layer_editor->layer_creation_context);
     }
 }

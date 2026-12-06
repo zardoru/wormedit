@@ -1,4 +1,6 @@
 #include "ui/nuklear/app/frontend_compose_input.h"
+#include "ui/nuklear/compose/compose_bga_catalog_state.h"
+#include "ui/nuklear/compose/compose_layers_state.h"
 #include "ui/nuklear/compose/compose_sounds_state.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include "ui/field/rect.h"
@@ -41,7 +43,7 @@ auto PopupContextStamp::from(const setup_view_t& view, std::uint64_t chart) -> P
 void reset_armed_resource(worm_ui_nuklear_compose_state_t& state,
                           compose_resource_reset_reason_t reason) {
     state.resource_picker.armed_resource_id = 0;
-    state.sounds->catalog.armed_from_sounds_dock = state.bga_catalog.armed_from_bga_dock = false;
+    state.sounds->catalog.armed_from_sounds_dock = state.bga_catalog->armed_from_bga_dock = false;
     state.pointer_capture.draw_source = {};
     state.resource_picker.resource_pointer_mode = worm_ui_nuklear_compose_resource_pointer_mode_t::off;
     if (reason != compose_resource_reset_reason_t::source_cleared) {
@@ -51,7 +53,7 @@ void reset_armed_resource(worm_ui_nuklear_compose_state_t& state,
 }
 
 auto armed_resource_origin(const worm_ui_nuklear_compose_state_t& state) -> compose_resource_origin_t {
-    if (state.bga_catalog.armed_from_bga_dock) return compose_resource_origin_t::bga;
+    if (state.bga_catalog->armed_from_bga_dock) return compose_resource_origin_t::bga;
     return state.sounds->catalog.armed_from_sounds_dock ? compose_resource_origin_t::sounds : compose_resource_origin_t::selection;
 }
 
@@ -63,7 +65,7 @@ void set_armed_resource(worm_ui_nuklear_compose_state_t& state, std::uint64_t id
     }
     state.resource_picker.armed_resource_id = id;
     state.sounds->catalog.armed_from_sounds_dock = origin == compose_resource_origin_t::sounds;
-    state.bga_catalog.armed_from_bga_dock = origin == compose_resource_origin_t::bga;
+    state.bga_catalog->armed_from_bga_dock = origin == compose_resource_origin_t::bga;
     if (origin == compose_resource_origin_t::sounds)
         state.resource_picker.resource_filter = worm_ui_nuklear_compose_resource_filter_t::sample;
     else if (origin == compose_resource_origin_t::bga)
@@ -355,7 +357,7 @@ void worm_ui_nuklear_retire_bgm_column_count_input_owner(
 void worm_ui_nuklear_update_compose_release_latches(
     worm_ui_nuklear_compose_state_t& state, const nk_context* context) {
     using namespace wormedit::ui::chrome;
-    (void)popup_update_release_pending(context, state.bga_catalog.bga_renumber_release_pending);
+    (void)popup_update_release_pending(context, state.bga_catalog->bga_renumber_release_pending);
     (void)popup_update_release_pending(context, state.sounds->slots.keysound_renumber_release_pending);
     (void)popup_update_release_pending(context, state.sounds->slots.keysound_slot_release_pending);
     (void)popup_update_release_pending(context, state.bookmark_ui.bookmark_chooser.release_pending, PopupReleaseKeys::all);
@@ -379,23 +381,23 @@ void worm_ui_nuklear_advance_resource_picker(std::uint64_t placed_resource_id,
     if (placed_resource_id == 0 || state.resource_picker.armed_resource_id != placed_resource_id) {
         return;
     }
-    if (state.bga_catalog.armed_from_bga_dock) {
-        if (!state.bga_catalog.bga_auto_increment_on_place ||
+    if (state.bga_catalog->armed_from_bga_dock) {
+        if (!state.bga_catalog->bga_auto_increment_on_place ||
             state.resource_picker.resource_filter != worm_ui_nuklear_compose_resource_filter_t::bga) return;
-        if (std::ranges::find(state.bga_catalog.bga_advance_ids, placed_resource_id) ==
-            state.bga_catalog.bga_advance_ids.end()) {
-            state.bga_catalog.bga_auto_increment_on_place = false;
+        if (std::ranges::find(state.bga_catalog->bga_advance_ids, placed_resource_id) ==
+            state.bga_catalog->bga_advance_ids.end()) {
+            state.bga_catalog->bga_auto_increment_on_place = false;
             state.resource_picker.resource_pointer_mode = worm_ui_nuklear_compose_resource_pointer_mode_t::off;
             return;
         }
-        next_resource_id = next_ordered_resource(state.bga_catalog.bga_advance_ids, placed_resource_id);
+        next_resource_id = next_ordered_resource(state.bga_catalog->bga_advance_ids, placed_resource_id);
         if (next_resource_id) {
             const std::array next{next_resource_id};
-            worm_ui_keysound_clear(state.bga_catalog.bga_selection);
-            worm_ui_keysound_select_all(state.bga_catalog.bga_selection, next);
-            state.bga_catalog.bga_reveal_primary = true;
+            worm_ui_keysound_clear(state.bga_catalog->bga_selection);
+            worm_ui_keysound_select_all(state.bga_catalog->bga_selection, next);
+            state.bga_catalog->bga_reveal_primary = true;
         } else {
-            state.bga_catalog.bga_auto_increment_on_place = false;
+            state.bga_catalog->bga_auto_increment_on_place = false;
             state.resource_picker.resource_pointer_mode = worm_ui_nuklear_compose_resource_pointer_mode_t::off;
         }
         if (next_resource_id) {

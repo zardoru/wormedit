@@ -48,6 +48,8 @@
 #include <unordered_map>
 
 #include "ui/nuklear/compose/compose_canvas_internal.h"
+#include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/frontend/compose_bga_event_view.h"
 
 using wormedit::ui::theme::ComposeColor;
 using wormedit::ui::theme::compose;
@@ -899,9 +901,9 @@ auto compose_editor_status_hint(const wormedit::ui::compose_view_t* view, const 
         return "BMSON razor armed · click/drag in selected BGM lane · Esc disarms";
     if (timing_view->stage_active && bool(timing_view->stage_existing_object_id))
         return "Drag outlined timing marker to resnap · edit/apply in side inspector";
-    if (view->semantic_layers.paint_mode_active)
+    if (view->semantic_layers->paint_mode_active)
         return "";
-    if (view->semantic_layers.solo_active)
+    if (view->semantic_layers->solo_active)
         return "Layer solo active · only selected-layer notes shown";
     if (view->note_paint_mode_active)
         return "Draw: click or use lane keys · Alt-drag holds · double-click a sound to arm · Space plays";
@@ -915,7 +917,7 @@ auto compose_editor_status_hint(const wormedit::ui::compose_view_t* view, const 
 
 namespace compose_canvas_internal {
 auto compose_notes_require_direct(const wormedit::ui::compose_view_t& view) -> bool {
-    if (view.selected_note_count || view.note_paint_mode_active || view.semantic_layers.paint_mode_active)
+    if (view.selected_note_count || view.note_paint_mode_active || view.semantic_layers->paint_mode_active)
         return true;
     // A published reusable source cannot contain transient note proposals;
     // the core window policy rejects those previews before source publication.

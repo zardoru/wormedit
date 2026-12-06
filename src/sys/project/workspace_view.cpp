@@ -1,4 +1,6 @@
 #include <wormedit/core/bmson_lane_mode.h>
+#include "ui/frontend/compose_bga_catalog_view.h"
+#include "ui/frontend/compose_semantic_layers_view.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include <wormedit/core/bms_program_edit.h>
 #include "sys/project/workspace_view.h"
@@ -26,6 +28,7 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include "ui/frontend/compose_bga_event_view.h"
 
 namespace wormedit::sys {
 namespace {
@@ -1278,8 +1281,8 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
         view.compose.cut_axis.reset();
         view.compose.waveform_cut_frames.reset();
         view.compose.preview_span = {};
-        view.compose.semantic_layers.rows.clear();
-        view.compose.semantic_layers.note_menu.rows.clear();
+        view.compose.semantic_layers->rows.clear();
+        view.compose.semantic_layers->note_menu.rows.clear();
         view.compose.branch_rows.clear();
         view.compose.branch_choices.clear();
         view.compose.branch_diagnostics.clear();
@@ -1299,10 +1302,11 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
         sounds.sound_slots.clear();
         sounds.keysound_fallbacks.clear();
         view.compose.bga_events.clear();
-        view.compose.bga_catalog.rows.clear();
-        view.compose.bga_catalog.matching_ids.clear();
-        view.compose.bga_catalog.all_resource_ids.clear();
-        view.compose.bga_catalog.advance_ids.clear();
+        auto& bga_catalog = *view.compose.bga_catalog;
+        bga_catalog.rows.clear();
+        bga_catalog.matching_ids.clear();
+        bga_catalog.all_resource_ids.clear();
+        bga_catalog.advance_ids.clear();
         view.compose.sound_picker.rows.clear();
         view.compose.sound_picker.ready = false;
     }
@@ -1318,7 +1322,7 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
     result.view.compose.chart_id.value = selected.value;
     result.view.compose.document_revision = document.revision;
     result.view.compose.sounds->stamp = ui::request_stamp_t::of(result.view.compose);
-    result.view.compose.bga_catalog.stamp = result.view.compose.sounds->stamp;
+    result.view.compose.bga_catalog->stamp = result.view.compose.sounds->stamp;
     populate_compose_output_groups(projection, selected);
     result.view.audio_slices.sound_kinds.refill(sound_kind_view);
     view.summary_lines.resize(summary_size);
@@ -1391,9 +1395,16 @@ void wormedit::ui::compose_bga_catalog_view_t::reset() {
     search.clear();
 }
 
+void wormedit::ui::compose_semantic_layers_view_t::reset() {
+    wormedit::sys::reset_workspace_storage(*this, rows, note_menu.rows, target.name);
+}
+
 void wormedit::ui::compose_view_t::reset() {
     if (sounds.valueless_after_move()) sounds = {};
-    wormedit::sys::reset_workspace_storage_from(*this, compose_view_t{std::move(sounds)},
+    if (semantic_layers.valueless_after_move()) semantic_layers = {};
+    if (bga_catalog.valueless_after_move()) bga_catalog = {};
+    wormedit::sys::reset_workspace_storage_from(*this,
+        compose_view_t{std::move(sounds), std::move(semantic_layers), std::move(bga_catalog)},
         timing_lanes.entries,
         timing_lane_captions.entries, note_palette.entries,
         measure_lane.selected_bar_lines,
@@ -1440,7 +1451,6 @@ void wormedit::ui::compose_view_t::reset() {
         bmson_marker_drafts,
         bga_events,
         resources,
-        bga_catalog,
         sound_picker,
         quantize_presets,
         measure_rows,
@@ -1450,8 +1460,6 @@ void wormedit::ui::compose_view_t::reset() {
         beat_sections,
         audio_bookmarks,
         audio_sections,
-        semantic_layers.rows,
-        semantic_layers.note_menu.rows,
         output_groups,
         lane_key_bindings,
         bms_program.rows,
@@ -1473,7 +1481,6 @@ void wormedit::ui::compose_view_t::reset() {
         lane_layout_profile_ids,
         bookmark_chooser.rows,
         bookmark_chooser.query,
-        semantic_layers.target.name,
         draw_source_label,
         draw_source_stem_lane_name,
         selected_note_label,
@@ -1521,7 +1528,8 @@ void wormedit::ui::compose_view_t::reset() {
     bmson_marker_drafts.clear();
     bga_events.clear();
     sounds->reset();
-    bga_catalog.reset();
+    semantic_layers->reset();
+    bga_catalog->reset();
     bookmark_chooser.total_count = 0;
     bookmark_chooser.first_row = 0;
     bookmark_chooser.query.clear();

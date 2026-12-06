@@ -18,6 +18,8 @@
 #include <cstdio>
 #include <limits>
 #include <span>
+#include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/frontend/compose_semantic_layer_view.h"
 
 namespace {
 namespace chrome = wormedit::ui::chrome;
@@ -94,7 +96,7 @@ bool render_layer_submenu_button(nk_context* context) {
 auto layer_disabled_reason(const wormedit::ui::compose_view_t& view,
                            const wormedit::ui::compose_semantic_layer_view_t& layer) -> const char* {
     if (layer.locked) return "Layer is locked";
-    if (view.timing_focus || view.semantic_layers.gesture_active)
+    if (view.timing_focus || view.semantic_layers->gesture_active)
         return "Finish editing before assigning layers";
     return nullptr;
 }
@@ -124,27 +126,27 @@ void render_layer_row(nk_context* context, const wormedit::ui::compose_view_t& v
         return;
     }
     const auto index = row - 1;
-    if (index < view.semantic_layers.note_menu.first_row ||
-        index - view.semantic_layers.note_menu.first_row >= view.semantic_layers.note_menu.rows.size()) {
+    if (index < view.semantic_layers->note_menu.first_row ||
+        index - view.semantic_layers->note_menu.first_row >= view.semantic_layers->note_menu.rows.size()) {
         nk_layout_row_dynamic(context, row_height, 1);
         nk_label(context, "Loading layers…", NK_TEXT_LEFT);
         chrome::context_menu_placeholder(menu.popup);
         return;
     }
-    render_layer(context, view, action, view.semantic_layers.note_menu.rows[index - view.semantic_layers.note_menu.first_row]);
+    render_layer(context, view, action, view.semantic_layers->note_menu.rows[index - view.semantic_layers->note_menu.first_row]);
 }
 
 void render_submenu(nk_context* context, const wormedit::ui::compose_view_t& view, wormedit::ui::compose_ui_window_t& action) {
-    if (view.semantic_layers.note_menu.total_count > 100'000) return;
-    chrome::context_menu_set_row_count(menu.popup, view.semantic_layers.note_menu.total_count + 1);
+    if (view.semantic_layers->note_menu.total_count > 100'000) return;
+    chrome::context_menu_set_row_count(menu.popup, view.semantic_layers->note_menu.total_count + 1);
     chrome::context_menu_set_row_enabled(menu.popup, 0, true);
-    for (std::size_t index = 0; index < view.semantic_layers.note_menu.rows.size(); ++index)
-        chrome::context_menu_set_row_enabled(menu.popup, view.semantic_layers.note_menu.first_row + index + 1,
-            !layer_disabled_reason(view, view.semantic_layers.note_menu.rows[index]));
+    for (std::size_t index = 0; index < view.semantic_layers->note_menu.rows.size(); ++index)
+        chrome::context_menu_set_row_enabled(menu.popup, view.semantic_layers->note_menu.first_row + index + 1,
+            !layer_disabled_reason(view, view.semantic_layers->note_menu.rows[index]));
     chrome::context_menu_scroll_to_selected(menu.popup, context, "Note layer rows", row_height,
                                             nk_widget_bounds(context).h);
     nk_list_view list{};
-    const auto count = static_cast<int>(view.semantic_layers.note_menu.total_count + 1);
+    const auto count = static_cast<int>(view.semantic_layers->note_menu.total_count + 1);
     if (!wormedit::ui::chrome::scroll_list_view_begin(context, &list, "Note layer rows", NK_WINDOW_BORDER,
                             static_cast<int>(row_height), count)) return;
     chrome::context_menu_set_row_cursor(menu.popup, list.begin);
@@ -152,11 +154,11 @@ void render_submenu(nk_context* context, const wormedit::ui::compose_view_t& vie
         render_layer_row(context, view, action, static_cast<std::size_t>(offset));
     const auto first = list.begin > 0 ? static_cast<std::size_t>(list.begin - 1) : 0;
     const auto requested = std::min<std::size_t>(wormedit::ui::note_layer_window_limit,
-                                               std::min(view.semantic_layers.note_menu.total_count - std::min(first, view.semantic_layers.note_menu.total_count),
+                                               std::min(view.semantic_layers->note_menu.total_count - std::min(first, view.semantic_layers->note_menu.total_count),
                                                    static_cast<std::size_t>(list.end - list.begin)));
     wormedit::ui::chrome::scroll_list_view_end(&list);
-    if (menu.popup.open && view.semantic_layers.note_menu.total_count &&
-        (first != view.semantic_layers.note_menu.first_row || requested > view.semantic_layers.note_menu.rows.size()) &&
+    if (menu.popup.open && view.semantic_layers->note_menu.total_count &&
+        (first != view.semantic_layers->note_menu.first_row || requested > view.semantic_layers->note_menu.rows.size()) &&
         raise(view, action, WORM_UI_COMPOSE_ACTION_SET_NOTE_LAYER_MENU_WINDOW)) {
         action.compose.layer.first_row = first;
         action.compose.layer.row_count = std::max<std::size_t>(1, requested);
@@ -375,7 +377,7 @@ void process_compose_note_menu(nk_context* context, const wormedit::ui::compose_
                                             view.document_revision, false);
         return;
     }
-    if (!menu.popup.open && !menu.consumed && !view.paste_active && !view.semantic_layers.gesture_active) {
+    if (!menu.popup.open && !menu.consumed && !view.paste_active && !view.semantic_layers->gesture_active) {
         open_from_keyboard(view, action, viewport);
         if (!menu.popup.open) open_at_pointer(context, view, action, viewport, input_right);
     }

@@ -12,6 +12,8 @@
 #include <cstdio>
 #include <span>
 #include <string>
+#include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/nuklear/compose/compose_layers_state.h"
 
 namespace {
 
@@ -206,38 +208,38 @@ void render_export_confirmation(const ComposePanelContext& panel) {
 void render_layer_creation(const ComposePanelContext& panel) {
     namespace chrome = wormedit::ui::chrome;
     auto& state = *panel.state;
-    if (!state.layer_editor.layer_creation_context) return;
-    const auto& captured = *state.layer_editor.layer_creation_context;
+    if (!state.layer_editor->layer_creation_context) return;
+    const auto& captured = *state.layer_editor->layer_creation_context;
     const auto& view = *panel.view;
     if (captured.project != view.project_id.value || captured.chart != view.chart_id.value ||
         captured.revision != view.document_revision) {
-        state.layer_editor.layer_creation_context.reset();
+        state.layer_editor->layer_creation_context.reset();
         return;
     }
-    auto& dialog = state.layer_editor.layer_creation_dialog;
+    auto& dialog = state.layer_editor->layer_creation_dialog;
     if (chrome::dialog_begin(dialog, panel.context, "Create layer", "Create layer", {.width = 420})) {
         nk_layout_row_dynamic(panel.context, wormedit::ui::metrics::row_text, 1);
         nk_label(panel.context, "Name", NK_TEXT_LEFT);
         nk_layout_row_dynamic(panel.context, wormedit::ui::metrics::control_default, 1);
         chrome::autofocus_text_field(panel.context, static_cast<nk_flags>(NK_EDIT_FIELD) | NK_EDIT_AUTO_SELECT,
-            state.layer_editor.layer_creation_name.data(), static_cast<int>(state.layer_editor.layer_creation_name.size()),
-            nk_filter_default, state.layer_editor.layer_creation_focus_pending);
+            state.layer_editor->layer_creation_name.data(), static_cast<int>(state.layer_editor->layer_creation_name.size()),
+            nk_filter_default, state.layer_editor->layer_creation_focus_pending);
         const auto valid = !wormedit::text_util::trim(
-            state.layer_editor.layer_creation_name.data(), " \t\r\n").empty();
+            state.layer_editor->layer_creation_name.data(), " \t\r\n").empty();
         chrome::dialog_footer_begin(dialog, panel.context, 2);
         if (chrome::dialog_button(dialog, panel.context, "Cancel", chrome::DialogButtonRole::secondary))
-            state.layer_editor.layer_creation_context.reset();
+            state.layer_editor->layer_creation_context.reset();
         if (chrome::dialog_button(dialog, panel.context, "Create", chrome::DialogButtonRole::primary,
                                  valid && action_available(*panel.action))) {
             panel.action->stamp = wormedit::ui::request_stamp_t::of(view);
             panel.action->compose.kind = WORM_UI_COMPOSE_ACTION_ADD_SEMANTIC_LAYER;
-            panel.action->compose.layer.name = state.layer_editor.layer_creation_name.data();
-            state.layer_editor.layer_creation_context.reset();
+            panel.action->compose.layer.name = state.layer_editor->layer_creation_name.data();
+            state.layer_editor->layer_creation_context.reset();
         }
     }
     if (chrome::dialog_end(dialog, panel.context) == chrome::DialogResult::cancel)
-        state.layer_editor.layer_creation_context.reset();
-    if (!state.layer_editor.layer_creation_context)
+        state.layer_editor->layer_creation_context.reset();
+    if (!state.layer_editor->layer_creation_context)
         chrome::popup_arm_release(state.dialogs.compose_dialog_release_pending);
 }
 
@@ -255,15 +257,15 @@ void worm_ui_nuklear_open_export_dialog(const wormedit::ui::compose_view_t& view
 
 void worm_ui_nuklear_open_layer_creation(const wormedit::ui::compose_view_t& view,
     worm_ui_nuklear_compose_state_t& state) {
-    state.layer_editor.layer_creation_context = {view.project_id.value, view.chart_id.value, view.document_revision};
-    state.layer_editor.layer_creation_dialog = {};
-    state.layer_editor.layer_creation_focus_pending = true;
+    state.layer_editor->layer_creation_context = {view.project_id.value, view.chart_id.value, view.document_revision};
+    state.layer_editor->layer_creation_dialog = {};
+    state.layer_editor->layer_creation_focus_pending = true;
     std::string name = "Layer";
     for (std::size_t suffix = 2; std::ranges::any_of(
-            std::span{view.semantic_layers.rows},
+            std::span{view.semantic_layers->rows},
             [&](const auto& layer) { return name == layer.name; }); ++suffix)
         name = "Layer " + std::to_string(suffix);
-    std::snprintf(state.layer_editor.layer_creation_name.data(), state.layer_editor.layer_creation_name.size(), "%s", name.c_str());
+    std::snprintf(state.layer_editor->layer_creation_name.data(), state.layer_editor->layer_creation_name.size(), "%s", name.c_str());
 }
 
 void worm_ui_nuklear_render_compose_dialogs(nk_context* context, const wormedit::ui::compose_view_t& view,
@@ -277,7 +279,7 @@ void worm_ui_nuklear_render_compose_dialogs(nk_context* context, const wormedit:
     const auto frame = wormedit::ui::nuklear::compose_layers_frame_t::from(view);
     wormedit::ui::nuklear::compose_layers_actions_t actions{action.compose, action.stamp, frame.stamp,
                                                             state.input_queue.keyboard_focus};
-    worm_ui_nuklear_render_compose_layer_dialogs(context, view.semantic_layers, frame, state.layer_editor, actions);
+    worm_ui_nuklear_render_compose_layer_dialogs(context, *view.semantic_layers, frame, *state.layer_editor, actions);
 }
 
 void worm_ui_nuklear_render_compose_resources(nk_context* context, const wormedit::ui::compose_view_t* view,

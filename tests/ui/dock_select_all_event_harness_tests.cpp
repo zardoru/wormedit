@@ -8,6 +8,7 @@
 
 #include <array>
 #include <source_location>
+#include "ui/nuklear/compose/compose_bga_catalog_state.h"
 
 namespace {
 
@@ -86,22 +87,22 @@ TEST_CASE("Ctrl+A over the BGA list selects its rows and an empty list selects n
     hover(harness, 30.0f, 30.0f);
     auto& state = worm_ui_nuklear_compose_state();
     // The dock records its bounds while rendering; set them after the hover frame.
-    state.bga_catalog.bga_list_valid = true;
-    state.bga_catalog.bga_list_x = 10.0f;
-    state.bga_catalog.bga_list_y = 10.0f;
-    state.bga_catalog.bga_list_width = 50.0f;
-    state.bga_catalog.bga_list_height = 50.0f;
-    state.bga_catalog.bga_shown = {3, 4};
+    state.bga_catalog->bga_list_valid = true;
+    state.bga_catalog->bga_list_x = 10.0f;
+    state.bga_catalog->bga_list_y = 10.0f;
+    state.bga_catalog->bga_list_width = 50.0f;
+    state.bga_catalog->bga_list_height = 50.0f;
+    state.bga_catalog->bga_shown = {3, 4};
     auto action = press_ctrl_a(harness).get();
-    check_select_all(state.bga_catalog.bga_selection.selected == std::vector<std::uint64_t>{3, 4});
+    check_select_all(state.bga_catalog->bga_selection.selected == std::vector<std::uint64_t>{3, 4});
     check_select_all(action.input.shortcuts.events.size() == 0);
 
-    worm_ui_keysound_clear(state.bga_catalog.bga_selection);
+    worm_ui_keysound_clear(state.bga_catalog->bga_selection);
     // The frame above reset the recorded bounds, so arm an empty list again.
-    state.bga_catalog.bga_list_valid = true;
-    state.bga_catalog.bga_shown.clear();
+    state.bga_catalog->bga_list_valid = true;
+    state.bga_catalog->bga_shown.clear();
     action = press_ctrl_a(harness).get();
-    check_select_all(state.bga_catalog.bga_selection.selected.empty());
+    check_select_all(state.bga_catalog->bga_selection.selected.empty());
     check_select_all(action.input.shortcuts.events.size() == 0);
 }
 

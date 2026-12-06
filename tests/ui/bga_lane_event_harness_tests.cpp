@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <span>
+#include "ui/frontend/compose_bga_catalog_view.h"
 
 namespace {
 void check_bga(bool condition, const std::source_location location =
@@ -346,7 +347,6 @@ TEST_CASE("BGM-only lane profile picker exposes every built-in profile to the fr
     REQUIRE(selected);
     check_profile_action(*selected, target_index);
 }
-
 
 TEST_CASE("BGA lane click selects an event and drag emits one move on release",
           "[frontend-state][event-harness][bga-lane]") {
@@ -760,7 +760,7 @@ TEST_CASE("BGA lane controls reveal every kind without a hidden dropdown", "[eve
     hide_compose_docks();
     auto& view = harness.view().compose;
     view.bga_lanes.clear();
-    view.bga_catalog.ids_available = true;
+    view.bga_catalog->ids_available = true;
     (void)harness.frame();
     worm_ui_nuklear_compose_state().dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)harness.frame();

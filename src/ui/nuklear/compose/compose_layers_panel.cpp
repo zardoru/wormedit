@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include "ui/frontend/compose_semantic_layer_view.h"
 
 namespace {
 

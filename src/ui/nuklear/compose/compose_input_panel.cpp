@@ -43,6 +43,10 @@
 #include "ui/nuklear/compose/compose_area_menu.h"
 #include "ui/nuklear/compose/compose_note_menu.h"
 #include "ui/nuklear/compose/compose_screen_point.h"
+#include "ui/nuklear/compose/compose_bga_catalog_state.h"
+#include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/nuklear/compose/compose_layers_state.h"
+#include "ui/frontend/compose_bga_event_view.h"
 
 static void clear_note_paint_capture() {
     state.pointer_capture.draw_left_cancelled_until_release |= state.pointer_capture.note_paint_pointer_active;
@@ -563,7 +567,7 @@ static void reset_compose_revision_state(bool, wormedit::ui::compose_ui_window_t
     state.inline_offset.bgm_column_count_edit = {};
     state.inline_timing.inline_timing_open = false;
     state.timing_marker.timing_missing_initial_selected = false;
-    state.layer_editor.semantic_layer_color_editor_visible = false;
+    state.layer_editor->semantic_layer_color_editor_visible = false;
 }
 
 static void clear_inactive_compose_panel(wormedit::ui::compose_ui_window_t* action) {
@@ -573,7 +577,7 @@ static void clear_inactive_compose_panel(wormedit::ui::compose_ui_window_t* acti
     state.input_queue.keyboard_focus = false;
     state.inline_timing.inline_timing_open = false;
     state.timing_marker.timing_missing_initial_selected = false;
-    state.layer_editor.semantic_layer_color_editor_visible = false;
+    state.layer_editor->semantic_layer_color_editor_visible = false;
     state.document_context.last_chart_id = 0;
     state.document_context.last_document_revision = 0;
 }
@@ -594,7 +598,7 @@ static void cancel_disabled_compose_paint_modes(const wormedit::ui::compose_view
         state.pointer_capture.resource_paint_pointer_active = false;
     }
     if (state.pointer_capture.semantic_layer_paint_pointer_active &&
-        (!window_focused || !view->scene_available || !view->semantic_layers.paint_mode_active)) {
+        (!window_focused || !view->scene_available || !view->semantic_layers->paint_mode_active)) {
         append_compose_cancel_once(action);
         state.pointer_capture.semantic_layer_paint_pointer_active = false;
     }
@@ -613,7 +617,7 @@ static void sync_armed_resource_context(const wormedit::ui::compose_view_t& view
             worm_ui_nuklear_compose_resource_pointer_mode_t::off;
         state.bmson_input.bmson_razor_mode = worm_ui_nuklear_bmson_razor_mode_t::off;
         state.document_context.last_project_id = view.project_id.value;
-    } else if (chart_changed && state.bga_catalog.armed_from_bga_dock && state.bga_catalog.bga_chart_id != view.chart_id.value) {
+    } else if (chart_changed && state.bga_catalog->armed_from_bga_dock && state.bga_catalog->bga_chart_id != view.chart_id.value) {
         reset_armed_resource(state, compose_resource_reset_reason_t::chart_changed);
         worm_ui_nuklear_pick_draw_source(state, action, {});
     }

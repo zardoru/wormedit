@@ -8,6 +8,8 @@
 #include <array>
 #include <source_location>
 #include <string_view>
+#include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/frontend/compose_semantic_layer_view.h"
 
 namespace {
 auto button(bool pressed, std::uint8_t button_id, float x, float y) -> SDL_Event {
@@ -86,9 +88,9 @@ void seed_note_menu(nuklear_event_harness_t& harness, wormedit::ui::compose_hold
                     std::array<wormedit::ui::compose_semantic_layer_view_t, 2>& layers) {
     auto& view = harness.view().compose;
     view.hold_bodies = {hold};
-    view.semantic_layers.note_menu.rows.assign(layers.begin(), layers.end());
-    view.semantic_layers.note_menu.rows.resize(layers.size());
-    view.semantic_layers.note_menu.total_count = layers.size();
+    view.semantic_layers->note_menu.rows.assign(layers.begin(), layers.end());
+    view.semantic_layers->note_menu.rows.resize(layers.size());
+    view.semantic_layers->note_menu.total_count = layers.size();
     (void)harness.frame();
 }
 } // namespace
@@ -416,7 +418,7 @@ TEST_CASE("Keyboard Layer End loads a distant window and skips its locked last r
         {.layer_id = {2}, .name = "Second layer", .visible = true}}};
     prepare_keyboard_note(harness, hold, layers);
     auto& view = harness.view().compose;
-    view.semantic_layers.note_menu.total_count = 200;
+    view.semantic_layers->note_menu.total_count = 200;
     (void)press_context_key(harness, SDLK_APPLICATION, SDL_SCANCODE_APPLICATION);
     (void)press_context_key(harness, SDLK_RIGHT, SDL_SCANCODE_RIGHT);
     const auto request = press_context_key(harness, SDLK_END, SDL_SCANCODE_END);
@@ -427,9 +429,9 @@ TEST_CASE("Keyboard Layer End loads a distant window and skips its locked last r
     for (std::size_t index = 0; index < window.size(); ++index)
         window[index] = {.layer_id = {first + index + 1}, .name = "Distant layer", .visible = true};
     window.back().locked = true;
-    view.semantic_layers.note_menu.rows.assign(window.begin(), window.end());
-    view.semantic_layers.note_menu.first_row = first;
-    view.semantic_layers.note_menu.rows.resize(window.size());
+    view.semantic_layers->note_menu.rows.assign(window.begin(), window.end());
+    view.semantic_layers->note_menu.first_row = first;
+    view.semantic_layers->note_menu.rows.resize(window.size());
     (void)harness.frame();
     const auto assigned = press_context_key(harness, SDLK_RETURN, SDL_SCANCODE_RETURN);
     check_popup(assigned.get().compose.kind == WORM_UI_COMPOSE_ACTION_ASSIGN_NOTE_MENU_LAYER);

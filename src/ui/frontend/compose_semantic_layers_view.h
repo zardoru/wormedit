@@ -1,35 +1,16 @@
 #pragma once
 
+#include "common.h"
+#include "compose_semantic_layer_view.h"
 #include <wormedit/core/vocabulary.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
-// A visible palette slot. The application retains stable IDs, names, and
-// colors; the frontend must return the ID rather than a transient index.
 namespace wormedit::ui {
-struct compose_semantic_layer_view_t {
-    wormedit::layer_id_t layer_id{};
-    std::string name;
-    uint8_t red{};
-    uint8_t green{};
-    uint8_t blue{};
-    uint8_t alpha{};
-    size_t assigned_note_count{};
-    bool visible{};
-    bool locked{};
-    bool selected{};
-    size_t assigned_bgm_count{};
-    bool assist_tick_enabled{};
-    // BGM events of the layer with a sound; "Delete notes in layer" keeps those.
-    size_t assigned_bgm_with_sound_count{};
-    // Position in the whole catalog (chart order), whatever the name filter shows.
-    size_t catalog_index{};
-    auto operator==(const compose_semantic_layer_view_t&) const -> bool = default;
-};
-
 // The Layers dock's inputs, the paint target the canvas and menus read, and the note menu's layer
 // choices. Sys refills the rows in place; every answer describes this frame's catalog.
 struct compose_semantic_layers_view_t {
@@ -84,6 +65,15 @@ struct compose_semantic_layers_view_t {
         std::vector<compose_semantic_layer_view_t> rows;
         size_t first_row{};
         size_t total_count{};
+        // The submenu contract is independently bounded and safe for frontend-only callers.
+        [[nodiscard]] auto is_window_valid() const -> bool {
+            constexpr size_t total_limit = 100'000;
+            if (rows.size() > note_layer_window_limit || total_count > total_limit ||
+                first_row > total_count || rows.size() > total_count - first_row) return false;
+            return std::ranges::all_of(rows, [](const auto& row) { return bool(row.layer_id); });
+        }
     } note_menu;
+
+    void reset();
 };
 } // namespace wormedit::ui

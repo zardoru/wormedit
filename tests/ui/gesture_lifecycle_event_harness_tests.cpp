@@ -11,6 +11,8 @@
 #include <array>
 #include <cmath>
 #include <tuple>
+#include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/frontend/compose_bga_event_view.h"
 
 namespace {
 auto lifecycle_key(SDL_Keycode key, SDL_Scancode scan, bool down = true) -> SDL_Event {
@@ -104,7 +106,7 @@ struct lifecycle_fixture_t {
         if (family == lifecycle_family::semantic || family == lifecycle_family::move) {
             v.note_endpoints = {note};
         }
-        v.semantic_layers.paint_mode_active = family == lifecycle_family::semantic;
+        v.semantic_layers->paint_mode_active = family == lifecycle_family::semantic;
         if (family == lifecycle_family::pointer_hold) modifiers = SDL_KMOD_ALT;
     }
     void configure_timing() {

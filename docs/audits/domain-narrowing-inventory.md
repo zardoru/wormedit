@@ -209,3 +209,46 @@ This audit picks targets for the [boxed-slice idiom](../chart-editor-plan/decisi
 
 Leave `application_command_state_t` and `song_document_t` as they are until a slice there shows
 concentrated churn.
+
+## Candidate churn measurement (2026-12-06)
+
+This measurement was taken after the Sounds, BGA and semantic-layers boxing. Method:
+- **Fan-in:** a fresh `clang-scan-deps` scan at `b559e030`, over 1,061 first-party TUs.
+- **Field owners:** libclang lists every field of every struct in a first-party header with
+  fan-in of 40 or more.
+- **Churn:** for each struct, the number of distinct commits that added or removed a line
+  declaring one of its current fields. The window is 2026-09-01 to 2026-12-05; the narrowing
+  commits from 2026-12-05 on are excluded.
+
+**Boxing candidates** (a concentrated slice behind a wide root):
+
+| Slice | Header fan-in | Commits | Fields | Note |
+|---|---:|---:|---:|---|
+| `compose_recipe_form_view_t` (and `timing_recipe_form_t`) | 424 | 7 (+3) | 13 | Already its own struct in `compose.h`, so it can be boxed as it is. |
+| `options_view_t` | 334 | 11 | 45 | Held in `workspace_view_t`. It is also reached through `actions.h` and the `ui/frontend.h` umbrella. |
+| `metadata_view_t` / `audio_slices_view_t` | 435 | 7 / 7 | 76 / 28 | `compose.h` includes `metadata_audio.h` only for `waveform_row_view_t`. |
+| `application_command_state_t::project_t::semantic_layer_state_t` | 151 | 6 | 22 | A nested sys struct; most of its fields changed in the last six weeks. |
+
+**Umbrella edges to cut first.** These are cheap, and boxing the panel views is pointless until
+they are gone:
+- `compose.h` includes `metadata_audio.h` only for `waveform_row_view_t`. Move that type into a
+  leaf header.
+- `metadata_audio.h` includes `project.h` and uses nothing from it.
+- `compose_requests.h` includes `project.h` only for `WormUiExistingFilesChoice`.
+- `actions.h` includes `options_notifications.h` only for `options_action_t`,
+  `notification_action_t` and two enums. Split the action types into a leaf header.
+- The `ui/frontend.h` umbrella is still included by 277 TUs, which keeps every panel view header
+  above 277 whatever the edges above do. Replacing it with direct includes is the large lever
+  behind the panel-view candidates.
+
+**Not boxing candidates:**
+- **The rest of `compose_view_t`.** Its churn is spread out: no field changed in more than 3
+  commits, and the largest groups are timing lanes (7), the canvas BGA lane (7), waveform rows
+  (5), area and selection previews (5) and BGM (4). Group them only when one of them heats up.
+- **The core model.** `song_document_t` (16 commits), `chart_document_t` (13),
+  `document_history_t` (11) and `chart_indices_t` (9) churn the most against a fan-in of 360–709.
+  But they are the model, and their sub-types are held by value. Narrow their consumers instead,
+  through type headers and `T::from` at the edges.
+
+Caveat: the counts match by field name, so they include renames and the mechanical moves of
+the October refactor cards.

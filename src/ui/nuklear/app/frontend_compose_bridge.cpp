@@ -438,7 +438,7 @@ void frontend::retire_unavailable_layer_actions(const wormedit::ui::workspace_vi
     state.abandon_palette_context_menus();
     wormedit::ui::chrome::context_menu_abandon(state.layer_editor.layers_menu);
     abandon_compose_quantize_popup();
-    state.bga_interaction.bga_stack_open = false;
+    state.bga_stack.open = false;
     state.layer_editor.layers_menu_input_consumed = false;
     state.layer_editor.semantic_layer_name_editor_visible = false;
     state.layer_editor.semantic_layer_name_focus_pending = false;

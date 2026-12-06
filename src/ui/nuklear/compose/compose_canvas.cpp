@@ -524,7 +524,7 @@ void reveal_chip_sound(const wormedit::ui::compose_view_t& view) {
 
 void reveal_chip_source(const wormedit::ui::compose_view_t& view, bool layer) {
     if (view.resource_paint_mode_active && !view.resource_paint_has_sample) return;
-    state.pointer_capture.source_chip_reveal = {};
+    state.bga_catalog.chip_reveal.reset();
     state.sounds.catalog.chip_reveal.reset();
     state.pointer_capture.layer_chip_reveal_id = 0;
     state.sounds.catalog.keysound_reveal_primary = state.bga_catalog.bga_reveal_primary = false;
@@ -539,7 +539,7 @@ void reveal_chip_source(const wormedit::ui::compose_view_t& view, bool layer) {
     if (!view.draw_source.id.value || view.draw_source_missing) return;
     if (view.draw_source.is_sound()) reveal_chip_sound(view);
     else if (view.draw_source.is_bga()) {
-        state.pointer_capture.source_chip_reveal = view.draw_source;
+        state.bga_catalog.chip_reveal = compose_bga_chip_reveal_t{view.project_id, view.chart_id, view.draw_source.id};
         state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
         state.bga_catalog.bga_search.fill(0);
         state.bga_catalog.bga_selection.primary = view.draw_source.id.value;

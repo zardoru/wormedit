@@ -872,7 +872,7 @@ void validate_minimap_start_frame(application_command_state_t& application,
 
 void build_bga_dock_view(wormedit::sys::bga_dock_runtime_t& runtime,
     const wormedit::document_history_t& history, const wormedit::workspace_controller_t& workspace,
-    const std::filesystem::path& base, wormedit::ui::compose_view_t& view, std::uint64_t session_generation) {
+    const std::filesystem::path& base, wormedit::ui::compose_bga_catalog_view_t& view, std::uint64_t session_generation) {
     wormedit::ui::bga_dock_request_t request{};
     worm_ui_frontend_bga_dock_request(&request);
     request.visible = request.visible && workspace.active_tab == wormedit::workspace_tab_t::compose;
@@ -3772,7 +3772,7 @@ struct application_t::implementation_t {
         flattened.view.pending_bms_profile_required = options && options->profile_required;
         flattened.view.pending_bms_encoding = options ? options->intent.encoding : text_encoding_t::unknown;
         build_bga_dock_view(views.bga_dock_runtime, session.history, session.workspace,
-                         session.project_identity.asset_base, flattened.view.compose,
+                         session.project_identity.asset_base, flattened.view.compose.bga_catalog,
                          views.project_chart_runtime.session_generation);
     }
 

@@ -273,7 +273,7 @@ static bool process_compose_escape(const auto& key_event,
     if (!pending && view->resource_paint_mode_active && action->compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         action->compose.kind = WORM_UI_COMPOSE_ACTION_SELECT_TOOL;
     cancel_compose_gestures(action);
-    state.bga_interaction.bga_stack_open = false;
+    state.bga_stack.open = false;
     state.bmson_input.bmson_razor_mode = worm_ui_nuklear_bmson_razor_mode_t::off;
     if (!pending && (view->area_range_available || compose_area_capture_active()))
         cancel_compose_area_capture(*action);

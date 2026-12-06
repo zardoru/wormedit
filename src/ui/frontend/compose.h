@@ -1,6 +1,7 @@
 #pragma once
 #include "generator.h"
-#include "bga_usage.h"
+#include "compose_bga_catalog_view.h"
+#include "compose_rect.h"
 #include "bms_program.h"
 #include "compose_measure_lane.h"
 #include "compose_sounds_view.h"
@@ -25,28 +26,6 @@ namespace wormedit { struct sv_recipe_t; class export_cut_axis_t; class export_c
 #include <tuple>
 
 namespace wormedit::ui {
-struct compose_rect_t {
-    double left{};
-    double top{};
-    double right{};
-    double bottom{};
-    template<class Rect>
-    [[nodiscard]] static auto from(const Rect& rect) -> compose_rect_t {
-        return {.left = rect.left, .top = rect.top, .right = rect.right, .bottom = rect.bottom};
-    }
-    [[nodiscard]] auto is_valid() const -> bool {
-        constexpr double coordinate_limit = 10000000.0;
-        return std::isfinite(left) && std::isfinite(top) && std::isfinite(right) &&
-            std::isfinite(bottom) && right >= left && bottom >= top &&
-            std::abs(left) <= coordinate_limit && std::abs(top) <= coordinate_limit &&
-            std::abs(right) <= coordinate_limit && std::abs(bottom) <= coordinate_limit;
-    }
-    [[nodiscard]] auto contains(double x, double y) const -> bool {
-        return x >= left && x < right && y >= top && y < bottom;
-    }
-    auto operator==(const compose_rect_t&) const -> bool = default;
-};
-
 struct compose_bga_lane_view_t {
     compose_rect_t bounds;
     visual_event_kind_t kind{visual_event_kind_t::background};
@@ -835,27 +814,6 @@ struct compose_resource_view_t {
 };
 } // namespace wormedit::ui
 
-/* One row of the Compose keysound listbox: a placeable sample of the catalog. */
-namespace wormedit::ui {
-struct compose_bga_row_view_t {
-    wormedit::resource_id_t resource_id{};
-    std::string slot;
-    std::string name;
-    uint64_t use_count{};
-    bool missing{};
-    bool video{};
-    std::string source_path;
-    uint64_t image_content_id{};
-    uint32_t image_width{}, image_height{};
-    std::span<const uint8_t> rgba_pixels;
-    auto operator==(const compose_bga_row_view_t& other) const -> bool {
-        return std::tie(resource_id, slot, name, use_count, missing, video, source_path, image_content_id, image_width, image_height) ==
-               std::tie(other.resource_id, other.slot, other.name, other.use_count, other.missing, other.video, other.source_path, other.image_content_id, other.image_width, other.image_height) &&
-               std::ranges::equal(rgba_pixels, other.rgba_pixels);
-    }
-};
-} // namespace wormedit::ui
-
 namespace wormedit::ui {
 struct bga_dock_request_t {
     song_id_t selected_project;
@@ -962,22 +920,6 @@ enum {
     WORM_UI_KEYSOUND_LAYER_FILTER_NONE = 1,
     WORM_UI_KEYSOUND_LAYER_FILTER_SPECIFIC = 2,
 };
-
-namespace wormedit::ui {
-struct compose_bga_event_view_t {
-    wormedit::object_id_t event_id{};
-    wormedit::resource_id_t resource_id{};
-    uint64_t canvas_row{};
-    size_t overlap_count{};
-    wormedit::visual_event_kind_t kind{};
-    std::string_view name;
-    std::string_view bmp_id;
-    bool missing{};
-    bool selected{};
-    wormedit::ui::compose_rect_t bounds;
-    auto operator==(const compose_bga_event_view_t&) const -> bool = default;
-};
-} // namespace wormedit::ui
 
 namespace wormedit::ui {
 struct compose_output_group_view_t {
@@ -1325,15 +1267,7 @@ struct compose_view_t {
     bool bga_move_preview_valid{};
     wormedit::object_id_t bga_move_preview_event_id{};
     double bga_move_preview_y_pixels{};
-    bga_usage_view_t bga_usage;
-    std::vector<wormedit::ui::compose_bga_row_view_t> bga_rows;
-    size_t bga_total_matching, bga_first_row;
-    size_t bga_ids_used, bga_ids_total, bga_largest_free_run;
-    bool bga_ids_available{};
-    std::vector<uint64_t> bga_matching_ids;
-    std::vector<uint64_t> bga_all_resource_ids;
-    std::vector<uint64_t> bga_advance_ids;
-    std::string bga_search;
+    compose_bga_catalog_view_t bga_catalog;
     bool paint_ghost_visible{};
     wormedit::ui::compose_note_view_t paint_ghost{};
     bool hover_note_visible{};

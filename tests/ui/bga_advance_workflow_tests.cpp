@@ -118,17 +118,17 @@ TEST_CASE("BGA dock auto advance follows eligible filtered order after placement
          .source_name = "missing.png"},
         {.resource_id = wormedit::resource_id_t{1700}, .asset_id = wormedit::asset_id_t{17000}, .roles = WORM_UI_COMPOSE_RESOURCE_ROLE_BGA,
          .image_asset = true, .target_index = "02", .name = "alpha.png", .source_name = "alpha.png"}}};
-    view.bga_rows.assign(std::begin(rows), std::end(rows));
-    view.bga_rows.resize(rows.size());
-    view.bga_total_matching = matching.size();
-    view.bga_matching_ids.assign(std::begin(matching), std::end(matching));
-    view.bga_advance_ids.assign(std::begin(eligible), std::end(eligible));
-    view.bga_advance_ids.resize(eligible.size());
+    view.bga_catalog.rows.assign(std::begin(rows), std::end(rows));
+    view.bga_catalog.rows.resize(rows.size());
+    view.bga_catalog.total_matching = matching.size();
+    view.bga_catalog.matching_ids.assign(std::begin(matching), std::end(matching));
+    view.bga_catalog.advance_ids.assign(std::begin(eligible), std::end(eligible));
+    view.bga_catalog.advance_ids.resize(eligible.size());
     view.resources.assign(std::begin(resources), std::end(resources));
     view.resources.resize(resources.size());
     view.resource_total_count = resources.size();
-    view.bga_ids_available = true;
-    view.bga_search = "";
+    view.bga_catalog.ids_available = true;
+    view.bga_catalog.search = "";
     (void)harness.frame();
 
     auto& state = worm_ui_nuklear_compose_state();
@@ -168,13 +168,13 @@ TEST_CASE("BGA dock auto advance follows eligible filtered order after placement
         {.resource_id = wormedit::resource_id_t{1400}, .slot = "01", .name = "zeta.png"},
         {.resource_id = wormedit::resource_id_t{1700}, .slot = "02", .name = "alpha.png"}}};
     const std::array<std::uint64_t, 2> filtered_eligible{1400, 1700};
-    view.bga_search = request.search;
-    view.bga_matching_ids.assign(std::begin(filtered_matching), std::end(filtered_matching));
-    view.bga_total_matching = filtered_matching.size();
-    view.bga_rows.assign(std::begin(filtered_rows), std::end(filtered_rows));
-    view.bga_rows.resize(filtered_rows.size());
-    view.bga_advance_ids.assign(std::begin(filtered_eligible), std::end(filtered_eligible));
-    view.bga_advance_ids.resize(filtered_eligible.size());
+    view.bga_catalog.search = request.search;
+    view.bga_catalog.matching_ids.assign(std::begin(filtered_matching), std::end(filtered_matching));
+    view.bga_catalog.total_matching = filtered_matching.size();
+    view.bga_catalog.rows.assign(std::begin(filtered_rows), std::end(filtered_rows));
+    view.bga_catalog.rows.resize(filtered_rows.size());
+    view.bga_catalog.advance_ids.assign(std::begin(filtered_eligible), std::end(filtered_eligible));
+    view.bga_catalog.advance_ids.resize(filtered_eligible.size());
     (void)harness.frame();
 
     // Double-clicking a row selects the Draw source; Draw stays an independent toolbar tool.
@@ -216,8 +216,10 @@ TEST_CASE("Clicking a populated BGA lane control requests hiding that lane", "[e
         layout.show(panel, false);
     auto& view = harness.view().compose;
     using enum wormedit::visual_event_kind_t;
-    for (const auto kind : {background, layer, layer2, poor})
+    for (const auto kind : {background, layer, layer2, poor}) {
         view.bga_lanes.push_back({.kind = kind});
+        view.bga_catalog.show_lane(kind);
+    }
     (void)harness.frame();
     worm_ui_nuklear_compose_state().dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)harness.frame();

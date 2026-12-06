@@ -17,11 +17,11 @@ struct bga_uses_ui_t {
         state.dock_layout.layout.show(wormedit::dock_panel_t::layers, false);
         (void)harness.frame();
         auto& view = harness.view().compose;
-        view.bga_all_resource_ids = {20};
-        view.bga_matching_ids = {20};
-        view.bga_total_matching = 1;
-        view.bga_rows = {{.resource_id = resource_id_t{20}, .name = "image.png"}};
-        view.bga_usage = {.song = view.project_id, .revision = view.document_revision,
+        view.bga_catalog.all_resource_ids = {20};
+        view.bga_catalog.matching_ids = {20};
+        view.bga_catalog.total_matching = 1;
+        view.bga_catalog.rows = {{.resource_id = resource_id_t{20}, .name = "image.png"}};
+        view.bga_catalog.usage = {.song = view.project_id, .revision = view.document_revision,
             .resource = resource_id_t{20}, .asset = asset_id_t{10}, .valid = true, .total_matching = 1,
             .rows = {{target, "S · M2:480 · Layer 2 · #555"}}};
         state.bga_catalog.bga_selection.primary = 20;
@@ -72,8 +72,8 @@ TEST_CASE("BGA dock preserves selected resource across chart navigation and disp
     f.open();
     auto& view = f.harness.view().compose;
     view.chart_id = chart_id_t{99};
-    view.bga_usage.rows.clear();
-    view.bga_usage.total_matching = 0;
+    view.bga_catalog.usage.rows.clear();
+    view.bga_catalog.usage.total_matching = 0;
     (void)f.harness.frame();
     CHECK(worm_ui_nuklear_compose_state().bga_catalog.bga_selection.primary == 20);
     CHECK(f.harness.drawn_text_center("No BGA uses."));

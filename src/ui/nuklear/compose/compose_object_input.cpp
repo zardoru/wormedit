@@ -253,13 +253,13 @@ static bool open_bga_stack_for_event(const wormedit::ui::compose_view_t& view, s
     const auto target = std::ranges::find(events, wormedit::object_id_t{event_id}, &wormedit::ui::compose_bga_event_view_t::event_id);
     if (target == events.end() || target->overlap_count <=
             WORM_UI_COMPOSE_BGA_OVERLAP_STACK_THRESHOLD) return false;
-    state.bga_interaction.bga_stack_open = true;
-    state.bga_interaction.bga_stack_release_pending = true;
-    state.bga_interaction.bga_stack_project_id = view.project_id.value;
-    state.bga_interaction.bga_stack_chart_id = view.chart_id.value;
-    state.bga_interaction.bga_stack_revision = view.document_revision;
-    state.bga_interaction.bga_stack_row = target->canvas_row;
-    state.bga_interaction.bga_stack_kind = static_cast<std::uint8_t>(target->kind);
+    state.bga_stack.open = true;
+    state.bga_stack.release_pending = true;
+    state.bga_stack.project_id = view.project_id.value;
+    state.bga_stack.chart_id = view.chart_id.value;
+    state.bga_stack.revision = view.document_revision;
+    state.bga_stack.row = target->canvas_row;
+    state.bga_stack.kind = static_cast<std::uint8_t>(target->kind);
     return true;
 }
 

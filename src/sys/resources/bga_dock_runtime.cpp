@@ -47,12 +47,12 @@ struct bga_dock_runtime_t::state_t {
     keyed_cache_t<std::tuple<const song_document_t*, document_stamp_t, std::uint64_t, resource_id_t>,
                   ui::bga_usage_view_t> usage;
     void build_usage_view(const song_document_t& document, const ui::bga_dock_request_t& request,
-                          ui::compose_view_t& view, std::uint64_t generation) {
+                          ui::compose_bga_catalog_view_t& view, std::uint64_t generation) {
         if (!request.visible || !request.find_uses_open || request.selected_project != document.id) {
-            view.bga_usage = {};
+            view.usage = {};
             return;
         }
-        view.bga_usage = usage.get_or_build(
+        view.usage = usage.get_or_build(
             std::tuple{&document, document_stamp_t::from(document), generation, request.selected_resource},
             [&] { return bga_usage_view_t::from(document, request.selected_resource); });
     }
@@ -114,7 +114,7 @@ void bga_dock_runtime_t::state_t::update_images(const song_document_t& document,
 bga_dock_runtime_t::bga_dock_runtime_t() : state_(std::make_unique<state_t>()) {}
 bga_dock_runtime_t::~bga_dock_runtime_t() = default;
 void bga_dock_runtime_t::project(const song_document_t& document, const std::filesystem::path& base,
-    const wormedit::ui::bga_dock_request_t& request, wormedit::ui::compose_view_t& view,
+    const wormedit::ui::bga_dock_request_t& request, wormedit::ui::compose_bga_catalog_view_t& view,
     std::uint64_t session_generation, const chart_document_t* chart) {
     auto& state = *state_;
     state.build_usage_view(document, request, view, session_generation);
@@ -127,8 +127,8 @@ void bga_dock_runtime_t::project(const song_document_t& document, const std::fil
     }
     if (state.revision != document.revision) { state.failed.clear(); state.revision = document.revision; }
     if (!request.visible) {
-        view.bga_rows.clear(); view.bga_matching_ids.clear();
-        view.bga_all_resource_ids.clear(); view.bga_advance_ids.clear();
+        view.rows.clear(); view.matching_ids.clear();
+        view.all_resource_ids.clear(); view.advance_ids.clear();
         return;
     }
     state.search = request.search;
@@ -143,14 +143,14 @@ void bga_dock_runtime_t::project(const song_document_t& document, const std::fil
                 request.ids_available, request.use_filter}, chart);
         });
     state.update_images(document, base);
-    view.bga_matching_ids.clear(); view.bga_all_resource_ids.clear(); view.bga_advance_ids.clear();
-    view.bga_rows.resize(state.list->rows.size());
-    for (const auto id : state.list->matching_ids) view.bga_matching_ids.push_back(id.value);
-    for (const auto id : state.list->all_resource_ids) view.bga_all_resource_ids.push_back(id.value);
-    for (const auto id : state.list->advance_ids) view.bga_advance_ids.push_back(id.value);
+    view.matching_ids.clear(); view.all_resource_ids.clear(); view.advance_ids.clear();
+    view.rows.resize(state.list->rows.size());
+    for (const auto id : state.list->matching_ids) view.matching_ids.push_back(id.value);
+    for (const auto id : state.list->all_resource_ids) view.all_resource_ids.push_back(id.value);
+    for (const auto id : state.list->advance_ids) view.advance_ids.push_back(id.value);
     for (std::size_t index = 0; index < state.list->rows.size(); ++index) {
         const auto& source = state.list->rows[index];
-        auto& row = view.bga_rows[index];
+        auto& row = view.rows[index];
         row.resource_id = source.resource;
         row.slot = source.slot;
         row.name = source.name;
@@ -168,11 +168,11 @@ void bga_dock_runtime_t::project(const song_document_t& document, const std::fil
             row.rgba_pixels = image->second.pixels;
         }
     }
-    view.bga_search = state.search.c_str();
-    view.bga_first_row = state.list->first_row; view.bga_total_matching = state.list->total_matching;
-    view.bga_ids_available = request.ids_available;
-    view.bga_ids_used = state.list->bms_capacity.used;
-    view.bga_ids_total = state.list->bms_capacity.total;
-    view.bga_largest_free_run = state.list->bms_capacity.largest_free_run;
+    view.search = state.search.c_str();
+    view.first_row = state.list->first_row; view.total_matching = state.list->total_matching;
+    view.ids_available = request.ids_available;
+    view.ids_used = state.list->bms_capacity.used;
+    view.ids_total = state.list->bms_capacity.total;
+    view.largest_free_run = state.list->bms_capacity.largest_free_run;
 }
 }

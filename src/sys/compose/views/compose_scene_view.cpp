@@ -515,8 +515,11 @@ void build_compose_bga_view(const compose_scene_projection_context_t& projection
     }
     view.bga_lane_visible = scene.bga_lane.has_value();
     view.bga_lanes.clear();
-    for (const auto& lane : scene.bga_lanes)
+    view.bga_catalog.shown_lane_mask = 0;
+    for (const auto& lane : scene.bga_lanes) {
         view.bga_lanes.push_back({.bounds = ui::compose_rect_t::from(lane.bounds), .kind = lane.kind});
+        view.bga_catalog.show_lane(lane.kind);
+    }
     view.bga_lane_bounds = scene.bga_lane ? ui::compose_rect_t::from(scene.bga_lane->bounds)
                                           : ui::compose_rect_t{};
     const bms_catalog_bindings_t bindings(projection.history().document, &projection.inputs.scope.chart_scope.chart);
@@ -645,6 +648,7 @@ bool initialize_compose_view_state(
         application_state.project.compose_gesture.is_paint_tool(paint_tool_t::resource);
     view.draw_source = application_state.project.compose_gesture.draw_source;
     view.sounds.draw_sound_resource = view.draw_source.is_sound() ? std::optional{view.draw_source.id} : std::nullopt;
+    view.bga_catalog.draw_bga_resource = view.draw_source.is_bga() ? std::optional{view.draw_source.id} : std::nullopt;
     view.draw_source_label = ui::no_draw_sound_resource_label;
     view.draw_source_missing = false;
     view.semantic_layer_target_row = 0;

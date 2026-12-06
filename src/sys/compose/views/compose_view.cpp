@@ -1076,6 +1076,7 @@ const wormedit::measure_index_t* prepare_compose_chart_view(
     view.chart_id.value = chart.id.value;
     view.document_revision = history.document.revision;
     view.sounds.stamp = ui::request_stamp_t::of(view);
+    view.bga_catalog.stamp = view.sounds.stamp;
     populate_note_layer_menu(flattened, chart, history.document.revision, application_state);
     if (!populate_semantic_layer_palette(flattened, chart, cache, history, application_state)) {
         return nullptr;

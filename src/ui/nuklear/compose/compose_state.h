@@ -9,6 +9,7 @@
 #include "ui/frontend/targeted_action.h"
 #include "ui/frontend/timing_preview.h"
 #include "ui/nuklear/compose/compose_drag_capture.h"
+#include "ui/nuklear/compose/compose_bga_catalog_state.h"
 #include "ui/nuklear/compose/compose_sounds_state.h"
 #include "ui/nuklear/compose/compose_bookmark_chooser.h"
 #include "ui/nuklear/compose/compose_sound_picker.h"
@@ -293,31 +294,6 @@ auto compose_note_base_fill(worm_ui_nuklear_compose_color_view_t color_view,
 auto compose_note_base_fill(worm_ui_nuklear_compose_color_view_t color_view,
                             const wormedit::ui::compose_hold_view_t& hold) -> nk_color;
 
-struct compose_bga_catalog_state_t {
-    bool find_uses_open{};
-    worm_ui_keysound_selection_t bga_selection;
-    std::array<char, 64> bga_search{};
-    std::uint8_t bga_use_filter{};
-    std::size_t bga_first_row{}, bga_row_limit{32};
-    bool bga_sort_by_id{};
-    bool bga_renumber_confirmation_open{};
-    bool bga_renumber_release_pending{};
-    std::uint64_t bga_renumber_project{}, bga_renumber_chart{};
-    std::uint64_t bga_renumber_revision{};
-    std::vector<std::uint64_t> bga_renumber_resources;
-    std::uint64_t bga_project_id{}, bga_chart_id{}, bga_revision{};
-    bool bga_auto_increment_on_place{};
-    bool armed_from_bga_dock{};
-    bool bga_reveal_primary{};
-    std::vector<std::uint64_t> bga_advance_ids;
-    bool bga_list_valid{};
-    float bga_list_x{}, bga_list_y{}, bga_list_width{}, bga_list_height{};
-    // The BGA rows shown last frame, kept so Ctrl+A over the list can select them.
-    std::vector<std::uint64_t> bga_shown;
-    // Last slot the "Next free BMP slot" command reported; the next search starts after it.
-    std::size_t free_slot_cursor{};
-};
-
 struct worm_ui_nuklear_compose_state_t {
     wormedit::ui::preview_audio_dialog_t preview_audio;
     wormedit::ui::chart_audio_dialog_t chart_audio;
@@ -400,7 +376,6 @@ struct worm_ui_nuklear_compose_state_t {
         bool tool_chip_pointer_canceled{};
         tool_chip_stamp_t tool_chip_stamp;
         std::uint64_t chip_reveal_project{}, chip_reveal_chart{}, layer_chip_reveal_id{};
-        wormedit::ui::draw_source_t source_chip_reveal;
         bool semantic_layer_paint_pointer_active{};
         bool resource_paint_pointer_active{};
         double resource_paint_last_x{}, resource_paint_last_y{};
@@ -791,14 +766,8 @@ struct worm_ui_nuklear_compose_state_t {
         double bga_event_move_anchor_y_pixels{};
         double bga_event_move_current_y_pixels{};
         double bga_event_move_current_x_pixels{};
-        std::uint8_t bga_stack_kind{};
-        bool bga_stack_open{};
-        bool bga_stack_release_pending{};
-        std::uint64_t bga_stack_project_id{};
-        std::uint64_t bga_stack_chart_id{};
-        std::uint64_t bga_stack_revision{};
-        std::uint64_t bga_stack_row{};
     } bga_interaction;
+    compose_bga_stack_state_t bga_stack;
 
     struct measures_dock_t {
         worm_ui_keysound_selection_t measure_selection;
@@ -808,8 +777,7 @@ struct worm_ui_nuklear_compose_state_t {
         std::array<char, 32> measures_length_denominator{'1'};
     } measures_dock;
 
-    using bga_catalog_t = compose_bga_catalog_state_t;
-    bga_catalog_t bga_catalog;
+    compose_bga_catalog_state_t bga_catalog;
 
     struct resource_picker_t {
         worm_ui_nuklear_compose_resource_filter_t resource_filter{

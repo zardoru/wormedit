@@ -1293,10 +1293,10 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
         sounds.sound_slots.clear();
         sounds.keysound_fallbacks.clear();
         view.compose.bga_events.clear();
-        view.compose.bga_rows.clear();
-        view.compose.bga_matching_ids.clear();
-        view.compose.bga_all_resource_ids.clear();
-        view.compose.bga_advance_ids.clear();
+        view.compose.bga_catalog.rows.clear();
+        view.compose.bga_catalog.matching_ids.clear();
+        view.compose.bga_catalog.all_resource_ids.clear();
+        view.compose.bga_catalog.advance_ids.clear();
         view.compose.sound_picker.rows.clear();
         view.compose.sound_picker.ready = false;
     }
@@ -1312,6 +1312,7 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
     result.view.compose.chart_id.value = selected.value;
     result.view.compose.document_revision = document.revision;
     result.view.compose.sounds.stamp = ui::request_stamp_t::of(result.view.compose);
+    result.view.compose.bga_catalog.stamp = result.view.compose.sounds.stamp;
     populate_compose_output_groups(projection, selected);
     result.view.audio_slices.sound_kinds.refill(sound_kind_view);
     view.summary_lines.resize(summary_size);
@@ -1374,6 +1375,16 @@ void wormedit::ui::compose_sounds_view_t::reset() {
     keysound_filter_selected_layer_name.clear();
 }
 
+void wormedit::ui::compose_bga_catalog_view_t::reset() {
+    wormedit::sys::reset_workspace_storage(*this,
+        rows,
+        matching_ids,
+        all_resource_ids,
+        advance_ids,
+        search);
+    search.clear();
+}
+
 void wormedit::ui::compose_view_t::reset() {
     wormedit::sys::reset_workspace_storage(*this,
         timing_lanes.entries,
@@ -1421,14 +1432,10 @@ void wormedit::ui::compose_view_t::reset() {
         bgm_bar_bookmarks,
         bmson_marker_drafts,
         bga_events,
-        bga_rows,
         resources,
         sounds,
-        bga_all_resource_ids,
-        bga_advance_ids,
-        bga_matching_ids,
+        bga_catalog,
         sound_picker,
-        bga_search,
         quantize_presets,
         measure_rows,
         quantize_preview_rows,
@@ -1508,7 +1515,7 @@ void wormedit::ui::compose_view_t::reset() {
     bmson_marker_drafts.clear();
     bga_events.clear();
     sounds.reset();
-    bga_search.clear();
+    bga_catalog.reset();
     bookmark_chooser.total_count = 0;
     bookmark_chooser.first_row = 0;
     bookmark_chooser.query.clear();

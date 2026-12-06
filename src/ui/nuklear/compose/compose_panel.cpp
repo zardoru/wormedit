@@ -1724,7 +1724,14 @@ void render_dock_sounds(const ComposePanelRenderContext& panel) {
     worm_ui_nuklear_render_compose_sounds(panel.context, view, state.sounds, actions, input, input_available);
 }
 void render_dock_images(const ComposePanelRenderContext& panel) {
-    worm_ui_nuklear_render_compose_bga(panel.context, panel.view, panel.action, &state);
+    using namespace wormedit::ui::nuklear;
+    const auto& view = panel.view->bga_catalog;
+    auto& action = *panel.action;
+    compose_bga_actions_t actions{action.compose, action.stamp, view.stamp, action.menu_command_id,
+                                  action.kind, action.bga_usage};
+    compose_bga_input_t input{state, action};
+    worm_ui_nuklear_render_compose_bga(panel.context, view, state.bga_catalog, actions, input,
+                                       !frontend::is_compose_input_occluded(*panel.view));
 }
 void render_dock_measures(const ComposePanelRenderContext& panel) {
     worm_ui_nuklear_render_compose_measures(panel.context, panel.view, &panel.action->compose, &panel.action->stamp, &state);
@@ -1858,7 +1865,15 @@ void worm_ui_nuklear_render_compose_panel(struct nk_context* context, const worm
     draw_compose_quantize_ghosts_after_docks(context, view,
         inspector_drawn && compose_quantize_section_visible());
     nk_layout_space_end(context);
-    worm_ui_nuklear_render_bga_stack_picker(context, view, action, &state);
+    {
+        using namespace wormedit::ui::nuklear;
+        const wormedit::ui::compose_bga_stack_view_t stack{
+            .stamp = wormedit::ui::request_stamp_t::of(*view),
+            .lane_available = view->scene_available && view->bga_lane_visible,
+            .events = view->bga_events};
+        compose_bga_input_t input{state, *action};
+        worm_ui_nuklear_render_bga_stack_picker(context, stack, state.bga_stack, input);
+    }
     render_compose_hitsound_menu({context, view, action});
     render_go_to_measure(context, *view, *action, window_focused);
     (void)worm_ui_nuklear_render_compose_bookmark_chooser(context, view->bookmark_chooser, &action->compose, &action->stamp, window_focused, &state.bookmark_ui.bookmark_chooser);

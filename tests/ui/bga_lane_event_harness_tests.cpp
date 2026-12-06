@@ -184,7 +184,7 @@ void choose_last_stacked_event(nuklear_event_harness_t& harness,
     REQUIRE(last.has_value());
     const auto chosen = click(harness, last->first, last->second);
     CHECK(has_input(chosen, WORM_UI_COMPOSE_INPUT_BGA_EVENT_CLICK, 149));
-    CHECK_FALSE(worm_ui_nuklear_compose_state().bga_interaction.bga_stack_open);
+    CHECK_FALSE(worm_ui_nuklear_compose_state().bga_stack.open);
     CHECK_FALSE(harness.drawn_text_center("Choose the event to select or edit").has_value());
     harness.view().compose.bga_events.back().selected = true;
 }
@@ -249,8 +249,8 @@ void verify_bga_stack_outside_dismissal(nuklear_event_harness_t& harness) {
     const auto down = std::array{mouse_motion(outside.first, outside.second),
                                  mouse_button(true, outside.first, outside.second)};
     const auto pressed = harness.frame(down);
-    check_bga(!worm_ui_nuklear_compose_state().bga_interaction.bga_stack_open);
-    check_bga(worm_ui_nuklear_compose_state().bga_interaction.bga_stack_release_pending);
+    check_bga(!worm_ui_nuklear_compose_state().bga_stack.open);
+    check_bga(worm_ui_nuklear_compose_state().bga_stack.release_pending);
     check_bga(pressed.get().input.compose_inputs.size() == 0);
     check_bga(!harness.drawn_text_center("Choose the event to select or edit").has_value());
 
@@ -258,17 +258,17 @@ void verify_bga_stack_outside_dismissal(nuklear_event_harness_t& harness) {
                                mouse_button(false, outside.first, outside.second)};
     const auto released = harness.frame(up);
     check_bga(released.get().input.compose_inputs.size() == 0);
-    check_bga(worm_ui_nuklear_compose_state().bga_interaction.bga_stack_release_pending);
+    check_bga(worm_ui_nuklear_compose_state().bga_stack.release_pending);
     const auto quiet = harness.frame();
     check_bga(quiet.get().input.compose_inputs.size() == 0);
-    check_bga(!worm_ui_nuklear_compose_state().bga_interaction.bga_stack_release_pending);
+    check_bga(!worm_ui_nuklear_compose_state().bga_stack.release_pending);
 }
 
 void verify_bga_stack_escape_dismissal(nuklear_event_harness_t& harness) {
     const auto escape = escape_key();
     const auto dismissed = harness.frame(std::span{&escape, 1});
-    check_bga(!worm_ui_nuklear_compose_state().bga_interaction.bga_stack_open);
-    check_bga(worm_ui_nuklear_compose_state().bga_interaction.bga_stack_release_pending);
+    check_bga(!worm_ui_nuklear_compose_state().bga_stack.open);
+    check_bga(worm_ui_nuklear_compose_state().bga_stack.release_pending);
     check_bga(dismissed.get().input.compose_inputs.size() == 0);
     check_bga(!harness.drawn_text_center("Choose the event to select or edit").has_value());
 
@@ -278,10 +278,10 @@ void verify_bga_stack_escape_dismissal(nuklear_event_harness_t& harness) {
     key_up.key.down = false;
     const auto released = harness.frame(std::span{&key_up, 1});
     check_bga(released.get().input.compose_inputs.size() == 0);
-    check_bga(worm_ui_nuklear_compose_state().bga_interaction.bga_stack_release_pending);
+    check_bga(worm_ui_nuklear_compose_state().bga_stack.release_pending);
     const auto quiet = harness.frame();
     check_bga(quiet.get().input.compose_inputs.size() == 0);
-    check_bga(!worm_ui_nuklear_compose_state().bga_interaction.bga_stack_release_pending);
+    check_bga(!worm_ui_nuklear_compose_state().bga_stack.release_pending);
 }
 
 using lane_profile_choices_t = decltype(wormedit::lane_profile_choices());
@@ -547,8 +547,8 @@ TEST_CASE("dense BGA overlap marker opens a scrollable picker for every event",
     const auto stack_center = rect_center(harness, events.front().bounds);
     (void)click(harness, stack_center.first, stack_center.second);
     (void)harness.frame();
-    INFO("BGA stack open=" << worm_ui_nuklear_compose_state().bga_interaction.bga_stack_open
-         << " release pending=" << worm_ui_nuklear_compose_state().bga_interaction.bga_stack_release_pending
+    INFO("BGA stack open=" << worm_ui_nuklear_compose_state().bga_stack.open
+         << " release pending=" << worm_ui_nuklear_compose_state().bga_stack.release_pending
          << " text=" << harness.drawn_text());
     REQUIRE(harness.drawn_text_center("Choose the event to select or edit").has_value());
     const auto first_row = drawn_text_center_with_prefix(harness, "#100 · BACKGROUND");
@@ -760,7 +760,7 @@ TEST_CASE("BGA lane controls reveal every kind without a hidden dropdown", "[eve
     hide_compose_docks();
     auto& view = harness.view().compose;
     view.bga_lanes.clear();
-    view.bga_ids_available = true;
+    view.bga_catalog.ids_available = true;
     (void)harness.frame();
     worm_ui_nuklear_compose_state().dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)harness.frame();

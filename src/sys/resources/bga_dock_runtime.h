@@ -10,7 +10,7 @@ public:
     bga_dock_runtime_t();
     ~bga_dock_runtime_t();
     void project(const song_document_t&, const std::filesystem::path&,
-                 const wormedit::ui::bga_dock_request_t&, wormedit::ui::compose_view_t&,
+                 const wormedit::ui::bga_dock_request_t&, wormedit::ui::compose_bga_catalog_view_t&,
                  std::uint64_t session_generation = 0, const chart_document_t* chart = nullptr);
 private:
     struct state_t;

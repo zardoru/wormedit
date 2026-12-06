@@ -741,6 +741,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_measure_resize_input.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_sounds_panel.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/resources/sound_slot_batch.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_bga_adapters.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_bga_panel.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_spectrogram_texture.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_measures_panel.cpp"

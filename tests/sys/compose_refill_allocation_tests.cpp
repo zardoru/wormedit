@@ -284,21 +284,21 @@ TEST_CASE("Compose BGA dock owns complete rows and reuses warmed projection stor
     bga_dock_runtime_t runtime;
     wormedit::ui::compose_view_t view{};
     const ui::bga_dock_request_t request{.visible = true, .ids_available = true, .row_limit = 64};
-    runtime.project(song, {}, request, view, 1);
-    REQUIRE(view.bga_rows.size() == 1);
-    const auto* rows = view.bga_rows.data();
+    runtime.project(song, {}, request, view.bga_catalog, 1);
+    REQUIRE(view.bga_catalog.rows.size() == 1);
+    const auto* rows = view.bga_catalog.rows.data();
     const auto before = frame_heap_allocation_snapshot();
-    runtime.project(song, {}, request, view, 1);
+    runtime.project(song, {}, request, view.bga_catalog, 1);
     const auto after = frame_heap_allocation_snapshot();
     expect_compose_test(after.count == before.count);
     expect_compose_test(after.bytes == before.bytes);
-    expect_compose_test(view.bga_rows.data() == rows);
-    expect_compose_test(view.bga_rows.front().resource_id == resource_id_t{2});
-    expect_compose_test(view.bga_matching_ids == std::vector<std::uint64_t>{2});
+    expect_compose_test(view.bga_catalog.rows.data() == rows);
+    expect_compose_test(view.bga_catalog.rows.front().resource_id == resource_id_t{2});
+    expect_compose_test(view.bga_catalog.matching_ids == std::vector<std::uint64_t>{2});
     song.resources.front().name = "Reopened BGA";
-    runtime.project(song, {}, request, view, 2);
+    runtime.project(song, {}, request, view.bga_catalog, 2);
     song.resources.clear();
-    expect_compose_test(view.bga_rows.front().name == "Reopened BGA");
+    expect_compose_test(view.bga_catalog.rows.front().name == "Reopened BGA");
 }
 
 TEST_CASE("Compose fallback paths retain every candidate without warmed allocations",

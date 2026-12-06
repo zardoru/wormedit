@@ -1509,9 +1509,9 @@ TEST_CASE("BGA dock reuses list selection and arms resources outside the drawer 
     const std::array<wormedit::ui::compose_bga_row_view_t, 2> rows{{
         {.resource_id = wormedit::resource_id_t{1400}, .slot = "01", .name = "clip.png", .use_count = 2},
         {.resource_id = wormedit::resource_id_t{1500}, .slot = "02", .name = "missing.png", .missing = true}}};
-    view.bga_rows.assign(std::begin(rows), std::end(rows)); view.bga_rows.resize(rows.size());
-    view.bga_total_matching = ids.size(); view.bga_matching_ids.assign(std::begin(ids), std::end(ids)); view.bga_search = "";
-    view.bga_advance_ids.assign(std::begin(ids), std::end(ids)); view.bga_advance_ids.resize(1);
+    view.bga_catalog.rows.assign(std::begin(rows), std::end(rows)); view.bga_catalog.rows.resize(rows.size());
+    view.bga_catalog.total_matching = ids.size(); view.bga_catalog.matching_ids.assign(std::begin(ids), std::end(ids)); view.bga_catalog.search = "";
+    view.bga_catalog.advance_ids.assign(std::begin(ids), std::end(ids)); view.bga_catalog.advance_ids.resize(1);
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
@@ -1529,7 +1529,7 @@ TEST_CASE("BGA dock reuses list selection and arms resources outside the drawer 
     check_bga_dock(state.pointer_capture.draw_source.is_bga());
     check_bga_dock(state.pointer_capture.draw_source.id.value == 1400);
     check_bga_dock(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
-    view.bga_rows.assign(rows.begin() + 1, rows.end()); view.bga_rows.resize(1); view.bga_first_row = 1;
+    view.bga_catalog.rows.assign(rows.begin() + 1, rows.end()); view.bga_catalog.rows.resize(1); view.bga_catalog.first_row = 1;
     (void)harness.frame();
     check_bga_dock(state.pointer_capture.draw_source.id.value == 1400);
     check_bga_dock(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
@@ -1737,12 +1737,12 @@ TEST_CASE("BGA renumber release does not select the covered image",
     const std::array<std::uint64_t, 1> ids{80};
     const std::array<wormedit::ui::compose_bga_row_view_t, 1> rows{{
         {.resource_id = wormedit::resource_id_t{80}, .slot = "0A", .name = "cover.bmp"}}};
-    view.bga_rows.assign(std::begin(rows), std::end(rows));
-    view.bga_rows.resize(1);
-    view.bga_total_matching = 1;
-    view.bga_matching_ids.assign(std::begin(ids), std::end(ids));
-    view.bga_search = "";
-    view.bga_ids_available = true;
+    view.bga_catalog.rows.assign(std::begin(rows), std::end(rows));
+    view.bga_catalog.rows.resize(1);
+    view.bga_catalog.total_matching = 1;
+    view.bga_catalog.matching_ids.assign(std::begin(ids), std::end(ids));
+    view.bga_catalog.search = "";
+    view.bga_catalog.ids_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
@@ -1804,12 +1804,12 @@ TEST_CASE("BGA renumber popup blocks Compose note input outside its bounds",
     const std::array<std::uint64_t, 1> ids{80};
     const std::array<wormedit::ui::compose_bga_row_view_t, 1> rows{{
         {.resource_id = wormedit::resource_id_t{80}, .slot = "0A", .name = "cover.bmp"}}};
-    view.bga_rows.assign(std::begin(rows), std::end(rows));
-    view.bga_rows.resize(1);
-    view.bga_total_matching = 1;
-    view.bga_matching_ids.assign(std::begin(ids), std::end(ids));
-    view.bga_search = "";
-    view.bga_ids_available = true;
+    view.bga_catalog.rows.assign(std::begin(rows), std::end(rows));
+    view.bga_catalog.rows.resize(1);
+    view.bga_catalog.total_matching = 1;
+    view.bga_catalog.matching_ids.assign(std::begin(ids), std::end(ids));
+    view.bga_catalog.search = "";
+    view.bga_catalog.ids_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
@@ -3381,12 +3381,12 @@ TEST_CASE("BGA dock row carries its source payload without enabling resource pla
     const std::array<std::uint64_t, 1> ids{1400};
     const std::array<wormedit::ui::compose_bga_row_view_t, 1> rows{{
         {.resource_id = wormedit::resource_id_t{1400}, .slot = "01", .name = "clip.png"}}};
-    view.bga_rows.assign(std::begin(rows), std::end(rows));
-    view.bga_rows.resize(view.bga_total_matching = rows.size());
-    view.bga_matching_ids.assign(std::begin(ids), std::end(ids));
-    view.bga_advance_ids.assign(std::begin(ids), std::end(ids));
-    view.bga_advance_ids.resize(ids.size());
-    view.bga_search = "";
+    view.bga_catalog.rows.assign(std::begin(rows), std::end(rows));
+    view.bga_catalog.rows.resize(view.bga_catalog.total_matching = rows.size());
+    view.bga_catalog.matching_ids.assign(std::begin(ids), std::end(ids));
+    view.bga_catalog.advance_ids.assign(std::begin(ids), std::end(ids));
+    view.bga_catalog.advance_ids.resize(ids.size());
+    view.bga_catalog.search = "";
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
@@ -7842,8 +7842,8 @@ TEST_CASE("BGA chart switches disarm the complete source even with its dock hidd
     auto& v = h.view().compose;
     const std::array<std::uint64_t, 1> ids{1400};
     const wormedit::ui::compose_bga_row_view_t row{.resource_id = wormedit::resource_id_t{1400}, .slot = "01", .name = "switch.png"};
-    v.bga_rows = {row}; v.bga_rows.resize(v.bga_total_matching = 1);
-    v.bga_advance_ids.assign(ids.begin(), ids.end()); v.bga_matching_ids = v.bga_advance_ids; v.bga_advance_ids.resize(1); v.bga_search = "";
+    v.bga_catalog.rows = {row}; v.bga_catalog.rows.resize(v.bga_catalog.total_matching = 1);
+    v.bga_catalog.advance_ids.assign(ids.begin(), ids.end()); v.bga_catalog.matching_ids = v.bga_catalog.advance_ids; v.bga_catalog.advance_ids.resize(1); v.bga_catalog.search = "";
     (void)h.frame();
     auto& s = worm_ui_nuklear_compose_state(); s.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
     (void)h.frame();
@@ -8989,7 +8989,7 @@ TEST_CASE("WAV and BMP renumber toolbar gestures share stamped confirmation",
     nuklear_event_harness_t harness{1600, 1100};
     expect_t422(harness.ready());
     auto& view = harness.view().compose;
-    view.sounds.keysounds_available = view.sounds.keysound_ids_available = view.bga_ids_available = true;
+    view.sounds.keysounds_available = view.sounds.keysound_ids_available = view.bga_catalog.ids_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, !bga);
@@ -9022,7 +9022,7 @@ TEST_CASE("BGA renumber retains closing release until a quiet frame",
     nuklear_event_harness_t harness{1600, 1100};
     expect_t422(harness.ready());
     auto& view = harness.view().compose;
-    view.bga_ids_available = true;
+    view.bga_catalog.ids_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);
@@ -9043,7 +9043,7 @@ TEST_CASE("Hidden BGA renumber release is serviced without rendering the panel",
     nuklear_event_harness_t harness{1600, 1100};
     expect_t422(harness.ready());
     auto& view = harness.view().compose;
-    view.bga_ids_available = true;
+    view.bga_catalog.ids_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);

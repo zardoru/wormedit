@@ -1257,13 +1257,13 @@ static auto handle_compose_bgm_click(const ComposePointerEventContext& input,
             std::span(view.bga_events), wormedit::object_id_t{bga_event_id}, &wormedit::ui::compose_bga_event_view_t::event_id);
         if (stacked != std::span(view.bga_events).end() &&
             stacked->overlap_count > WORM_UI_COMPOSE_BGA_OVERLAP_STACK_THRESHOLD) {
-            state.bga_interaction.bga_stack_release_pending = true;
-            state.bga_interaction.bga_stack_open = true;
-            state.bga_interaction.bga_stack_project_id = view.project_id.value;
-            state.bga_interaction.bga_stack_chart_id = view.chart_id.value;
-            state.bga_interaction.bga_stack_revision = view.document_revision;
-            state.bga_interaction.bga_stack_row = stacked->canvas_row;
-            state.bga_interaction.bga_stack_kind = static_cast<std::uint8_t>(stacked->kind);
+            state.bga_stack.release_pending = true;
+            state.bga_stack.open = true;
+            state.bga_stack.project_id = view.project_id.value;
+            state.bga_stack.chart_id = view.chart_id.value;
+            state.bga_stack.revision = view.document_revision;
+            state.bga_stack.row = stacked->canvas_row;
+            state.bga_stack.kind = static_cast<std::uint8_t>(stacked->kind);
             return true;
         }
         append_compose_input(action, WORM_UI_COMPOSE_INPUT_BGA_EVENT_CLICK,
@@ -1322,13 +1322,13 @@ static auto update_bga_event_move_capture(const ComposePointerEventContext& inpu
             const auto selected = std::ranges::find(events, wormedit::object_id_t{state.bga_interaction.bga_event_move_object_id}, &wormedit::ui::compose_bga_event_view_t::event_id);
             if (selected != events.end() && selected->overlap_count >
                     WORM_UI_COMPOSE_BGA_OVERLAP_STACK_THRESHOLD) {
-                state.bga_interaction.bga_stack_release_pending = true;
-                state.bga_interaction.bga_stack_open = true;
-                state.bga_interaction.bga_stack_project_id = input.view->project_id.value;
-                state.bga_interaction.bga_stack_chart_id = input.view->chart_id.value;
-                state.bga_interaction.bga_stack_revision = input.view->document_revision;
-                state.bga_interaction.bga_stack_row = selected->canvas_row;
-                state.bga_interaction.bga_stack_kind = static_cast<std::uint8_t>(selected->kind);
+                state.bga_stack.release_pending = true;
+                state.bga_stack.open = true;
+                state.bga_stack.project_id = input.view->project_id.value;
+                state.bga_stack.chart_id = input.view->chart_id.value;
+                state.bga_stack.revision = input.view->document_revision;
+                state.bga_stack.row = selected->canvas_row;
+                state.bga_stack.kind = static_cast<std::uint8_t>(selected->kind);
             }
         }
         if (continuation.phase == compose_drag_phase_t::commit) {

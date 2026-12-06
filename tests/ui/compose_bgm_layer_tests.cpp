@@ -196,6 +196,7 @@ void initialize_chip(nuklear_event_harness_t& harness, wormedit::ui::draw_source
     view.sounds.keysounds_available = true;
     view.draw_source = source;
     view.sounds.draw_sound_resource = source.is_sound() ? std::optional{source.id} : std::nullopt;
+    view.bga_catalog.draw_bga_resource = source.is_bga() ? std::optional{source.id} : std::nullopt;
     view.draw_source_label = label;
 }
 
@@ -266,27 +267,27 @@ TEST_CASE("Draw chip opens hidden BGA and retains reveal until its exact off-pag
     auto& state = worm_ui_nuklear_compose_state();
     auto& view = harness.view().compose;
     state.bga_catalog.bga_search[0] = 'z';
-    view.bga_search = "z";
+    view.bga_catalog.search = "z";
     check_chip_inputs_empty(click_chip(harness, "501 preview image"));
     (void)harness.frame();
     wormedit::ui::bga_dock_request_t request{};
     worm_ui_frontend_bga_dock_request(&request);
     check_layer_brush(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::images) && state.bga_catalog.bga_selection.primary == 501);
-    check_layer_brush(request.search.empty() && state.pointer_capture.source_chip_reveal.id.value == 501);
+    check_layer_brush(request.search.empty() && state.bga_catalog.chip_reveal && state.bga_catalog.chip_reveal->resource.value == 501);
     std::array<uint64_t, 80> ids{};
     for (std::size_t index = 0; index < ids.size(); ++index) ids[index] = index + 100;
     ids.back() = 501;
-    view.bga_search = request.search;
-    view.bga_matching_ids.assign(std::begin(ids), std::end(ids));
-    view.bga_total_matching = ids.size();
+    view.bga_catalog.search = request.search;
+    view.bga_catalog.matching_ids.assign(std::begin(ids), std::end(ids));
+    view.bga_catalog.total_matching = ids.size();
     (void)harness.frame();
-    check_layer_brush(state.pointer_capture.source_chip_reveal.id.value == 501);
+    check_layer_brush(state.bga_catalog.chip_reveal && state.bga_catalog.chip_reveal->resource.value == 501);
     wormedit::ui::compose_bga_row_view_t row{.resource_id = wormedit::resource_id_t{501}, .slot = "0A", .name = "preview image"};
-    view.bga_rows = {row};
-    view.bga_rows.resize(1);
-    view.bga_first_row = 79;
+    view.bga_catalog.rows = {row};
+    view.bga_catalog.rows.resize(1);
+    view.bga_catalog.first_row = 79;
     (void)harness.frame();
-    check_layer_brush(state.pointer_capture.source_chip_reveal.id.value == 0 && !state.bga_catalog.bga_reveal_primary);
+    check_layer_brush(!state.bga_catalog.chip_reveal && !state.bga_catalog.bga_reveal_primary);
     check_layer_brush(harness.drawn_text().find("preview") != std::string::npos);
 }
 

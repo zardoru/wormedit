@@ -126,7 +126,10 @@ void populate_draw_source_label(frontend_workspace_view_t& flattened, compose_sc
                              : label.is_missing ? "missing source"
                              : label.text;
     view.draw_source_missing = label.is_missing;
-    if (label.is_missing) view.sounds.draw_sound_resource.reset();
+    if (label.is_missing) {
+        view.sounds.draw_sound_resource.reset();
+        view.bga_catalog.draw_bga_resource.reset();
+    }
 }
 
 // Draw on a BGM lane needs a resource, independently of armed note hitsounds.

@@ -2,7 +2,7 @@
 
 #include <wormedit/audio/transport.h>
 #include <wormedit/audio/waveform.h>
-#include <wormedit/core/document.h>
+#include <wormedit/core/id.h>
 #include <wormedit/core/result.h>
 
 #include <atomic>

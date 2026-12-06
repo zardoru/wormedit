@@ -3,16 +3,17 @@
 // Deliberately not actions.h: audio_ui_window_of lives in audio_ui_window_of.h for the
 // composition root. Member names match workspace_action_t so the panel code reads the same.
 #include "ui/frontend/audio_slicer.h"
-#include "ui/frontend/compose_request.h"
-#include "ui/frontend/metadata_edit.h"
-#include "ui/frontend/project.h"
 #include "ui/frontend/request_stamp.h"
 #include "ui/frontend/session_requests.h"
 #include "ui/frontend/sound_requests.h"
-#include "ui/frontend/timing_links.h"
+#include "ui/frontend/workspace_types.h"
 #include <optional>
 
 namespace wormedit::ui {
+struct compose_request_t;
+struct metadata_edit_request_t;
+struct timing_link_action_t;
+
 /* - asset_selection, sound_properties, sound_usage, sound_import, audio_slicer: the dock's own requests.
    - audio_offset_drag: the waveform offset handle.
    - compose, stamp: resource audition/copy requests the dock raises through Compose.
@@ -30,5 +31,8 @@ struct audio_ui_window_t {
     request_stamp_t& stamp;
     metadata_edit_request_t& metadata;
     timing_link_action_t& timing_link;
+
+    void request_sound_audition(resource_id_t resource, const request_stamp_t& target);
+    void request_sound_source_copy(asset_id_t asset, chart_id_t chart, std::uint64_t revision);
 };
 } // namespace wormedit::ui

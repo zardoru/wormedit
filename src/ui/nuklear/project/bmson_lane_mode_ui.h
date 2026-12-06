@@ -1,5 +1,11 @@
 #pragma once
-#include "ui/frontend/compose_request.h"
+#include <cstdint>
+
+namespace wormedit::ui {
+struct compose_request_t;
+struct request_stamp_t;
+}
+
 struct nk_context;
 
 bool bmson_lane_mode_confirmation_owns_input(bool sounds_tab = false);

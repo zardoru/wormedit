@@ -189,7 +189,7 @@ TEST_CASE("Nuklear compose state resets queues gestures editors and authored def
     state.timing_marker.timing_marker_chart_row = 43;
     state.timing_marker.timing_marker_lane = wormedit::timing_lane_kind_t::speed;
     state.timing_marker.timing_marker_anchor_y_pixels = 12.0;
-    state.timing_drag.timing_marker_capture.anchor_y = 13.0f;
+    state.timing_drag.timing_marker_capture.anchor.anchor_y = 13.0f;
     state.timing_marker.timing_marker_current_y_pixels = 14.0;
     state.timing_drag.timing_marker_capture.chart = 15;
     state.timing_drag.timing_marker_capture.revision = 16;

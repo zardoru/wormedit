@@ -681,13 +681,13 @@ TEST_CASE("Beat-zero continuation rejects changed audio source geometry",
 
 TEST_CASE("Capture continuation owns threshold release and invalid-source decisions",
           "[frontend-state][event-harness][capture-continuation]") {
-    using policy = compose_drag_release_policy_t;
-    using phase = compose_drag_phase_t;
+    using policy = pointer_drag_release_policy_t;
+    using phase = pointer_drag_phase_t;
     struct release_case_t {
         policy release;
-        compose_drag_pointer_t pointer;
+        pointer_drag_pointer_t pointer;
         bool was_moved;
-        compose_drag_continuation_t expected;
+        pointer_drag_continuation_t expected;
     };
     const std::array cases{
         release_case_t{policy::latched_vertical, {.released = true}, true, {phase::commit, true}},
@@ -698,7 +698,7 @@ TEST_CASE("Capture continuation owns threshold release and invalid-source decisi
         release_case_t{policy::horizontal_at_release, {.released = true, .y = 4}, true, {phase::cancel, false}},
         release_case_t{policy::clear_on_release, {.released = true, .y = 4}, false, {phase::click, true}},
         release_case_t{policy::commit_on_release, {.released = true}, false, {phase::commit, true}}};
-    const compose_drag_capture_t capture;
+    const pointer_drag_anchor_t capture;
     for (const auto& test : cases) {
         CAPTURE(test.release);
         lifecycle_check(capture.advance(test.pointer, true, test.release, test.was_moved) == test.expected);
@@ -706,7 +706,7 @@ TEST_CASE("Capture continuation owns threshold release and invalid-source decisi
         lifecycle_check(capture.advance({}, true, test.release, test.was_moved).phase == phase::cancel);
     }
     lifecycle_check(capture.advance({.down = true, .y = 4}, true, policy::held_vertical) ==
-                    compose_drag_continuation_t{phase::update, true});
+                    pointer_drag_continuation_t{phase::update, true});
 }
 
 TEST_CASE("A bookmark click replays painting without emitting a bookmark move",

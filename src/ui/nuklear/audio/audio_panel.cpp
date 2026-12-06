@@ -3,6 +3,7 @@
 #include "ui/field/rect.h"
 #include "ui/nuklear/project/bmson_lane_mode_ui.h"
 #include "ui/nuklear/audio/audio_panel.h"
+#include "ui/nuklear/audio/audio_ui_window.h"
 #include "ui/frontend/metadata_audio.h"
 #include "ui/frontend/audio_slices_view.h"
 #include "ui/frontend/audio_view_limits.h"
@@ -10,7 +11,7 @@
 #include <wormedit/core/rational.h>
 #include <wormedit/core/catalogs.h>
 #include "ui/nuklear/audio/audio_state.h"
-#include "ui/nuklear/compose/compose_drag_capture.h"
+#include "ui/nuklear/pointer_drag_anchor.h"
 #include "ui/nuklear/chrome/chrome.h"
 
 #include "wormedit/nuklear_config.h"
@@ -156,15 +157,15 @@ void update_offset_pointer_drag(struct nk_context* context, const wormedit::ui::
         audio.offset_drag_delta_frames = delta;
         // Source/runtime/focus validity is checked by cancel_stale_offset_drag
         // before rendering. This channel commits even a zero-distance release.
-        const compose_drag_capture_t anchor{.anchor_x = audio.offset_drag_anchor_x};
+        const pointer_drag_anchor_t anchor{.anchor_x = audio.offset_drag_anchor_x};
         const auto& pointer = context->input.mouse.pos;
         const auto continuation = anchor.advance(
             {.down = left_button.down != 0, .released = left_released, .x = pointer.x, .y = pointer.y},
-            true, compose_drag_release_policy_t::commit_on_release);
-        if (continuation.phase == compose_drag_phase_t::commit) {
+            true, pointer_drag_release_policy_t::commit_on_release);
+        if (continuation.phase == pointer_drag_phase_t::commit) {
             set_offset_drag_action(&action, WORM_UI_AUDIO_OFFSET_DRAG_COMMIT, delta);
             cancel_offset_pointer_drag();
-        } else if (continuation.phase == compose_drag_phase_t::cancel) {
+        } else if (continuation.phase == pointer_drag_phase_t::cancel) {
             set_offset_drag_action(&action, WORM_UI_AUDIO_OFFSET_DRAG_CANCEL, delta);
             cancel_offset_pointer_drag();
         } else if (nk_input_is_mouse_moved(&context->input)) {
@@ -527,13 +528,9 @@ void select_sound(const wormedit::ui::audio_slices_view_t& view, const wormedit:
 
 void audition_sound(const wormedit::ui::audio_slices_view_t& view, const wormedit::ui::sound_row_view_t& row,
                     wormedit::ui::audio_ui_window_t& action) {
-    if (row.missing || row.asset_id.value == 0 || action.compose.kind != WORM_UI_COMPOSE_ACTION_NONE)
-        return;
-    action.compose.kind = WORM_UI_COMPOSE_ACTION_AUDITION_SOUND;
-    action.compose.resource.id.value = row.resource_id.value;
-    action.stamp.project_id.value = view.usage_song_id.value;
-    action.stamp.chart_id.value = view.chart_id.value;
-    action.stamp.document_revision = view.document_revision;
+    if (row.missing || row.asset_id.value == 0) return;
+    action.request_sound_audition(row.resource_id, {.chart_id = view.chart_id, .project_id = view.usage_song_id,
+                                                   .document_revision = view.document_revision});
 }
 
 using sound_rows_t = std::vector<const wormedit::ui::sound_row_view_t*>;
@@ -722,12 +719,7 @@ void render_sound_source_copy_button(struct nk_context* context, const wormedit:
     const auto can_copy = sound_source_copy_available(view, sound);
     const auto clicked = wormedit::ui::chrome::Button{.label = "Copy source into project",
                                                       .enabled = can_copy}.render(context);
-    if (!clicked || action.compose.kind != WORM_UI_COMPOSE_ACTION_NONE)
-        return;
-    action.compose.resource.asset_id.value = sound.asset_id.value;
-    action.stamp.chart_id.value = view.chart_id.value;
-    action.stamp.document_revision = view.document_revision;
-    action.compose.kind = WORM_UI_COMPOSE_ACTION_COPY_RESOURCE_TO_PROJECT;
+    if (clicked) action.request_sound_source_copy(sound.asset_id, view.chart_id, view.document_revision);
 }
 
 void reset_sound_properties(const wormedit::ui::audio_slices_view_t& view, const wormedit::ui::sound_row_view_t& sound) {

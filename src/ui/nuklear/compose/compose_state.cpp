@@ -920,7 +920,8 @@ auto compose_drag_capture_t::begin(const wormedit::ui::compose_view_t& view, dou
     if (!view.scene_available || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) || locked) return false;
     project = view.project_id.value; chart = view.chart_id.value; revision = view.document_revision;
     asset = view.selected_audio_asset_id.value; sample_rate = view.waveform_overview_sample_rate;
-    anchor_x = x; anchor_y = y; audio_source = capture_audio; active = true;
+    anchor = {.anchor_x = x, .anchor_y = y};
+    audio_source = capture_audio; active = true;
     return true;
 }
 auto compose_drag_capture_t::matches(const wormedit::ui::compose_view_t& view, bool locked) const -> bool {

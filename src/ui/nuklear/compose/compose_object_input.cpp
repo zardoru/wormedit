@@ -176,11 +176,11 @@ static auto update_timing_region_resize(const ComposePointerEventContext& input)
     auto& region = state.timing_region;
     if (!region.drag_active) return false;
     // The shared capture owner decides focus, identity and lost-button cancellation.
-    const auto step = region.capture.advance(
+    const auto step = region.capture.anchor.advance(
         {input.left_down, input.left_released, input.pointer_x, input.pointer_y},
         input.window_focused && !compose_action_has_cancel(input.action) && region.capture.matches(*input.view),
-        compose_drag_release_policy_t::latched_planar, region.moved);
-    if (step.phase == compose_drag_phase_t::cancel) {
+        pointer_drag_release_policy_t::latched_planar, region.moved);
+    if (step.phase == pointer_drag_phase_t::cancel) {
         cancel_timing_region_resize();
         return true;
     }
@@ -190,7 +190,7 @@ static auto update_timing_region_resize(const ComposePointerEventContext& input)
     region.moved = step.moved;
     if (region.moved)
         input.action->compose.timing_region.width_pixels = std::max(
-            wormedit::ui::compose_edge_handle_dragged_value(region.anchor_width, region.capture.anchor_x, input.pointer_x),
+            wormedit::ui::compose_edge_handle_dragged_value(region.anchor_width, region.capture.anchor.anchor_x, input.pointer_x),
             wormedit::ui::compose_timing_lane_minimum_width);
     if (input.left_released) {
         region.capture.cancel();
@@ -1065,13 +1065,13 @@ static auto update_bar_line_move_capture(const ComposePointerEventContext& input
     if (!move.capture.active) return false;
     const auto valid = input.window_focused && input.view->measure_lane.visible &&
         !state.input_queue.action_overflowed && move.capture.matches(*input.view);
-    const auto continuation = move.capture.advance(
+    const auto continuation = move.capture.anchor.advance(
         {.down = input.left_down,
          .released = input.left_released,
          .x = input.context->input.mouse.pos.x,
          .y = input.context->input.mouse.pos.y},
-        valid, compose_drag_release_policy_t::latched_planar, move.active);
-    if (continuation.phase == compose_drag_phase_t::cancel) {
+        valid, pointer_drag_release_policy_t::latched_planar, move.active);
+    if (continuation.phase == pointer_drag_phase_t::cancel) {
         if (state.bar_line_move.active)
             append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_CANCEL_GESTURE);
         reset_bar_line_move_capture();

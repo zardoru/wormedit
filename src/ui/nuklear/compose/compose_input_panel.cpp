@@ -838,18 +838,18 @@ static auto timing_marker_capture_matches(const ComposePointerEventContext& inpu
 static auto update_compose_timing_marker_drag(const ComposePointerEventContext& input) -> bool {
     if (!state.timing_marker.timing_marker_candidate_active) return false;
     const auto& pointer = input.context->input.mouse.pos;
-    const auto continuation = state.timing_drag.timing_marker_capture.advance(
+    const auto continuation = state.timing_drag.timing_marker_capture.anchor.advance(
         {.down = input.left_down, .released = input.left_released, .x = pointer.x, .y = pointer.y},
-        timing_marker_capture_matches(input), compose_drag_release_policy_t::latched_vertical,
+        timing_marker_capture_matches(input), pointer_drag_release_policy_t::latched_vertical,
         state.timing_marker.timing_marker_drag_active);
-    if (continuation.phase == compose_drag_phase_t::cancel) {
+    if (continuation.phase == pointer_drag_phase_t::cancel) {
         reset_timing_marker_drag_capture();
         return true;
     }
     state.timing_marker.timing_marker_current_y_pixels = input.pointer_y;
     state.timing_marker.timing_marker_drag_active = continuation.moved;
-    if (continuation.phase != compose_drag_phase_t::update) {
-        if (continuation.phase == compose_drag_phase_t::commit) {
+    if (continuation.phase != pointer_drag_phase_t::update) {
+        if (continuation.phase == pointer_drag_phase_t::commit) {
             append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_TIMING_GROUP_MOVE,
                                  input.pointer_x, input.pointer_y, 0, false,
                                  WORM_UI_COMPOSE_SELECTION_REPLACE,
@@ -981,20 +981,20 @@ static void replay_bookmark_press_as_paint(const ComposePointerEventContext& inp
 static auto update_bookmark_move_capture(const ComposePointerEventContext& input) -> bool {
     if (!state.bookmark_ui.bookmark_move_candidate_active) return false;
     const auto& pointer = input.context->input.mouse.pos;
-    const compose_drag_capture_t anchor{.anchor_y = state.bookmark_ui.bookmark_move_anchor_screen_y};
+    const pointer_drag_anchor_t anchor{.anchor_y = state.bookmark_ui.bookmark_move_anchor_screen_y};
     // A bookmark latches only on held frames; motion arriving with release is a click.
     const auto continuation = anchor.advance(
         {.down = input.left_down, .released = input.left_released, .x = pointer.x, .y = pointer.y},
-        bookmark_move_capture_matches(input), compose_drag_release_policy_t::held_vertical,
+        bookmark_move_capture_matches(input), pointer_drag_release_policy_t::held_vertical,
         state.bookmark_ui.bookmark_move_active);
-    if (continuation.phase == compose_drag_phase_t::cancel) {
+    if (continuation.phase == pointer_drag_phase_t::cancel) {
         reset_bookmark_move_capture();
         return true;
     }
     state.bookmark_ui.bookmark_move_current_y_pixels = input.pointer_y;
     state.bookmark_ui.bookmark_move_active = continuation.moved;
-    if (continuation.phase == compose_drag_phase_t::update) return true;
-    const auto moved = continuation.phase == compose_drag_phase_t::commit;
+    if (continuation.phase == pointer_drag_phase_t::update) return true;
+    const auto moved = continuation.phase == pointer_drag_phase_t::commit;
     if (moved)
         append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_BOOKMARK_MOVE,
             input.pointer_x, input.pointer_y, 0, false, WORM_UI_COMPOSE_SELECTION_REPLACE,
@@ -1109,11 +1109,11 @@ static auto update_audio_span_drag_capture(const ComposePointerEventContext& inp
     auto& drag = state.audio_span_drag;
     if (!drag.candidate_active) return false;
     const auto& pointer = input.context->input.mouse.pos;
-    const compose_drag_capture_t anchor{.anchor_y = drag.anchor_screen_y};
+    const pointer_drag_anchor_t anchor{.anchor_y = drag.anchor_screen_y};
     const auto continuation = anchor.advance(
         {.down = input.left_down, .released = input.left_released, .x = pointer.x, .y = pointer.y},
-        audio_span_drag_capture_matches(input), compose_drag_release_policy_t::held_vertical, drag.active);
-    if (continuation.phase == compose_drag_phase_t::cancel) {
+        audio_span_drag_capture_matches(input), pointer_drag_release_policy_t::held_vertical, drag.active);
+    if (continuation.phase == pointer_drag_phase_t::cancel) {
         reset_audio_span_drag_capture();
         return true;
     }
@@ -1121,8 +1121,8 @@ static auto update_audio_span_drag_capture(const ComposePointerEventContext& inp
         input.view->viewport_height_pixels, input.viewport.h);
     drag.current_y_pixels = input.pointer_y - press_y + drag.anchor_y_pixels;
     drag.active = continuation.moved;
-    if (continuation.phase == compose_drag_phase_t::update) return true;
-    const auto moved = continuation.phase == compose_drag_phase_t::commit;
+    if (continuation.phase == pointer_drag_phase_t::update) return true;
+    const auto moved = continuation.phase == pointer_drag_phase_t::commit;
     if (moved) commit_audio_span_drag(input);
     reset_audio_span_drag_capture();
     if (!moved) replay_bookmark_press_as_paint(input);
@@ -1310,18 +1310,18 @@ static auto update_bga_event_move_capture(const ComposePointerEventContext& inpu
         state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off &&
         !state.input_queue.action_overflowed;
     const auto& pointer = input.context->input.mouse.pos;
-    const auto continuation = state.timing_drag.bga_capture.advance(
+    const auto continuation = state.timing_drag.bga_capture.anchor.advance(
         {.down = input.left_down, .released = input.left_released, .x = pointer.x, .y = pointer.y},
-        valid, compose_drag_release_policy_t::latched_planar, state.bga_interaction.bga_event_move_active);
-    if (continuation.phase == compose_drag_phase_t::cancel) {
+        valid, pointer_drag_release_policy_t::latched_planar, state.bga_interaction.bga_event_move_active);
+    if (continuation.phase == pointer_drag_phase_t::cancel) {
         reset_bga_event_move_capture();
         return true;
     }
     state.bga_interaction.bga_event_move_current_y_pixels = input.pointer_y;
     state.bga_interaction.bga_event_move_active = continuation.moved;
     state.bga_interaction.bga_event_move_current_x_pixels = input.pointer_x;
-    if (continuation.phase != compose_drag_phase_t::update) {
-        if (continuation.phase == compose_drag_phase_t::click) {
+    if (continuation.phase != pointer_drag_phase_t::update) {
+        if (continuation.phase == pointer_drag_phase_t::click) {
             const auto events = std::span(input.view->bga_events);
             const auto selected = std::ranges::find(events, wormedit::object_id_t{state.bga_interaction.bga_event_move_object_id}, &wormedit::ui::compose_bga_event_view_t::event_id);
             if (selected != events.end() && selected->overlap_count >
@@ -1335,7 +1335,7 @@ static auto update_bga_event_move_capture(const ComposePointerEventContext& inpu
                 state.bga_stack.kind = static_cast<std::uint8_t>(selected->kind);
             }
         }
-        if (continuation.phase == compose_drag_phase_t::commit) {
+        if (continuation.phase == pointer_drag_phase_t::commit) {
             append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_BGA_EVENT_MOVE,
                 input.pointer_x, input.pointer_y, 0, false,
                 WORM_UI_COMPOSE_SELECTION_REPLACE,

@@ -688,6 +688,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/project/chart_import_dialog.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/chrome/ui_gallery.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_panel.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_ui_window.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/project/bmson_lane_mode_ui.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/preferences/external_player_panel.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/preferences/options_window.cpp"

@@ -1,7 +1,5 @@
 #pragma once
 
-#include <wormedit/audio/waveform.h>
-
 #include <cstdint>
 
 namespace wormedit::audio {

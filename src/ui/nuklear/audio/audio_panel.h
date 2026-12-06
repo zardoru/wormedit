@@ -1,14 +1,11 @@
 #pragma once
 
-#include "ui/nuklear/audio/audio_ui_window.h"
-#include "ui/frontend/audio_slicer.h"
-#include "ui/frontend/common.h"
-#include "ui/frontend/project.h"
 #include <span>
 
 struct nk_context;
 namespace wormedit::ui {
 struct audio_slices_view_t;
+struct audio_ui_window_t;
 struct waveform_row_view_t;
 }
 

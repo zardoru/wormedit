@@ -392,19 +392,19 @@ static void update_active_fit_drag(const ComposeBeatFitInput& input, bool offset
     const auto& pointer = input.context->input.mouse.pos;
     // Fits use the release position rather than a movement latch; returning to
     // the anchor cancels even after an earlier excursion.
-    const auto continuation = state.timing_drag.fit_capture.advance(
+    const auto continuation = state.timing_drag.fit_capture.anchor.advance(
         {.down = input.left_down, .released = input.left_released, .x = pointer.x, .y = pointer.y},
-        matches, compose_drag_release_policy_t::vertical_at_release);
-    if (continuation.phase == compose_drag_phase_t::cancel) {
+        matches, pointer_drag_release_policy_t::vertical_at_release);
+    if (continuation.phase == pointer_drag_phase_t::cancel) {
         if (offset) cancel_offset_fit_drag(input.action);
         else cancel_beat_fit_drag(input.action);
         return;
     }
-    if (continuation.phase == compose_drag_phase_t::commit || nk_input_is_mouse_moved(&input.context->input) ||
+    if (continuation.phase == pointer_drag_phase_t::commit || nk_input_is_mouse_moved(&input.context->input) ||
         is_fit_ctrl_held(input) != state.waveform_drag.beat_fit_ctrl_held ||
         is_fit_onset_snap_held(input) != state.waveform_drag.beat_fit_onset_snap_held)
-        emit_fit_motion(input, offset, continuation.phase == compose_drag_phase_t::commit);
-    if (continuation.phase == compose_drag_phase_t::commit) {
+        emit_fit_motion(input, offset, continuation.phase == pointer_drag_phase_t::commit);
+    if (continuation.phase == pointer_drag_phase_t::commit) {
         state.waveform_drag.beat_fit_drag_active = state.waveform_drag.offset_fit_drag_active = false;
         state.timing_drag.fit_capture.cancel();
     }
@@ -441,7 +441,7 @@ static std::optional<double> overview_window_x(const ComposeOverviewInput& input
 
 static std::int64_t waveform_offset_drag_delta(const ComposeOverviewInput& input) {
     return worm_ui_nuklear_overview_frame_delta(
-        input.context->input.mouse.pos.x, state.timing_drag.beat_zero_capture.anchor_x,
+        input.context->input.mouse.pos.x, state.timing_drag.beat_zero_capture.anchor.anchor_x,
         state.waveform_drag.waveform_beat_zero_drag_width,
         overview_window_frames(state.waveform_drag.waveform_beat_zero_drag_total_frames,
                                state.waveform_drag.waveform_beat_zero_drag_span));
@@ -488,17 +488,17 @@ static void update_waveform_beat_zero_drag(const ComposeOverviewInput& input) {
         input.overview.x == state.waveform_drag.waveform_beat_zero_drag_left &&
         (view.waveform_offset_drag_active || input.pressed);
     const auto& pointer = input.context->input.mouse.pos;
-    const auto continuation = state.timing_drag.beat_zero_capture.advance(
+    const auto continuation = state.timing_drag.beat_zero_capture.anchor.advance(
         {.down = left_button.down != 0, .released = released != 0, .x = pointer.x, .y = pointer.y},
-        matches, compose_drag_release_policy_t::horizontal_at_release);
-    if (continuation.phase == compose_drag_phase_t::cancel) {
+        matches, pointer_drag_release_policy_t::horizontal_at_release);
+    if (continuation.phase == pointer_drag_phase_t::cancel) {
         // A valid click cancels with the current release delta. Invalid source or
         // a lost button cancels with the last published delta instead.
         const auto delta = matches && released ? waveform_offset_drag_delta(input)
                                                : state.waveform_drag.waveform_beat_zero_drag_delta_frames;
         set_waveform_offset_drag_action(input.action, WORM_UI_AUDIO_OFFSET_DRAG_CANCEL, delta);
         reset_waveform_offset_drag();
-    } else if (continuation.phase == compose_drag_phase_t::commit) {
+    } else if (continuation.phase == pointer_drag_phase_t::commit) {
         set_waveform_offset_drag_action(input.action, WORM_UI_AUDIO_OFFSET_DRAG_COMMIT,
                                         waveform_offset_drag_delta(input));
         reset_waveform_offset_drag();

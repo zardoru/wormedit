@@ -111,3 +111,37 @@ The survey's warm build still held dependency files from before the sys target s
 configure at `7d74d8e6` has 83 TUs in `wormedit.dir` and 73 in `wormedit_sys_shared.dir`, and
 `storyboard.h` appeared in 58/83 and 73/73. Measure later lanes on a fresh configure and report
 both targets. The ranking in this document still holds; only its absolute numbers are stale.
+
+## Progress (2026-12-05)
+
+Measured on fresh configures: `wormedit.dir` has 83 TUs, `wormedit_sys_shared.dir` 73 and
+`wormedit_ui_frontend_common.dir` 70.
+
+- **Wave 1:**
+  - **A.** Three Compose headers no longer include `ui/frontend.h`, whose app fan-in went from 49
+    to 42.
+  - **B.** `storyboard_types.h` and `storyboard_draw_instance.h` were split out. `storyboard.h`
+    went from 58/83 to 1/83 and from 73/73 to 0/73.
+  - **C+D.** Typed slots in the Sounds panel; audio registration by song and asset ID.
+- **Wave 2:**
+  - **Sounds view contract.** `compose_sounds_view.h` was added. The coordinator accepted +1/+2
+    on 76 ancestor headers.
+  - **E.** `transport_commands.h` was added; the mute scope and skip origin take only what they
+    use.
+  - **F.** Resource input admission happens at the route, and the role calculation has
+    fixture-free tests.
+  - **Typed free-slot search.**
+- **Wave 3:**
+  - **Sounds renderer isolation.** The panel's dependency list went from 100 to 36 first-party
+    headers. It no longer includes `compose.h`, `compose_state.h` or `ui/nuklear/app/`.
+    `compose.h` went from 56 to 54 (app) and from 69 to 64 (UI library).
+    `compose_sounds_panel.h` dropped under the fan-out limit.
+  - **Core and format leaves (items 9–12).**
+  - **BGA/Resources leaf helpers (item 7, first step).**
+
+**Next candidates:**
+- Give the BGA catalog its own view and state, like Sounds.
+- Group the rest of `compose_view_t` by consumer.
+- Compose geometry slices and the marker-value extraction.
+- The playback schedule split (item 6, low measured payoff).
+- Narrow the command, workspace and scene headers only when a consumer demonstrates the need.

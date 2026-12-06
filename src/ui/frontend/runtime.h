@@ -1,6 +1,7 @@
 #pragma once
 #include <wormedit/core/ui_layout_preferences.h>
 #include "actions.h"
+#include "options_notifications.h"
 #include "targeted_action.h"
 
 #include <string>

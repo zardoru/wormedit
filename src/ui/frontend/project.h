@@ -1,4 +1,5 @@
 #pragma once
+#include "existing_files_choice.h"
 #include "timing_links.h"
 #include "common.h"
 #include "catalog.h"
@@ -175,13 +176,6 @@ typedef enum WormUiStepmaniaImplementation {
     WORM_UI_STEPMANIA_IMPLEMENTATION_ETTERNA_0_75_1,
 } WormUiStepmaniaImplementation;
 
-
-typedef enum WormUiExistingFilesChoice {
-    WORM_UI_EXISTING_FILES_ASK = 0,
-    WORM_UI_EXISTING_FILES_REPLACE,
-    WORM_UI_EXISTING_FILES_KEEP,
-    WORM_UI_EXISTING_FILES_SAVED = 255,
-} WormUiExistingFilesChoice;
 
 typedef enum WormUiOutputDestinationKind {
     WORM_UI_OUTPUT_DESTINATION_DIRECTORY = 0,

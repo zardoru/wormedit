@@ -4,6 +4,7 @@
 #include "sys/compose/compose_onset_snap.h"
 #include "ui/field/color.h"
 #include "ui/frontend/compose.h"
+#include "ui/frontend/metadata_audio.h"
 #include <cstddef>
 #include <cstdlib>
 #include <new>

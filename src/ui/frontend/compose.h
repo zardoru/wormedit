@@ -8,7 +8,10 @@
 #include <wormedit/core/shortcut_vocabulary.h>
 #include <wormedit/core/resource_vocabulary.h>
 #include <wormedit/core/preview_mix.h>
-#include "metadata_audio.h"
+#include "catalog.h"
+#include "common.h"
+#include "existing_files_choice.h"
+#include "waveform_row_view.h"
 #include "hitsounds.h"
 #include "preview_audio.h"
 #include <memory>

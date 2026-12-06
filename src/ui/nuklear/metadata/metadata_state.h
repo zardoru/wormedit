@@ -4,6 +4,7 @@
 #include "ui/nuklear/chrome/dialog.h"
 #include "ui/nuklear/chrome/popup_lifecycle.h"
 
+#include "ui/frontend/common.h"
 #include "ui/frontend/metadata_audio.h"
 #include "ui/frontend/metadata_edit.h"
 #include "ui/frontend/timing_links.h"

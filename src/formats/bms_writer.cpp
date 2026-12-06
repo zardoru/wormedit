@@ -1055,12 +1055,12 @@ void validate_unsupported_chart_features(const chart_document_t& chart,
              "$.charts[].semantic_layers");
 }
 
-auto export_title_artist(const song_document_t& song, const chart_document_t& chart)
+auto export_title_artist(const song_metadata_t& song, const chart_metadata_t& chart)
     -> std::pair<std::string, std::string> {
-    auto title = std::string{chart.metadata.overrides.resolve(inherited_metadata_field_t::title,
-        song.metadata.title.empty() ? chart.metadata.name : song.metadata.title)};
-    auto artist = std::string{chart.metadata.overrides.resolve(inherited_metadata_field_t::artist,
-        song.metadata.artist.empty() ? chart.metadata.author : song.metadata.artist)};
+    auto title = std::string{chart.overrides.resolve(inherited_metadata_field_t::title,
+        song.title.empty() ? chart.name : song.title)};
+    auto artist = std::string{chart.overrides.resolve(inherited_metadata_field_t::artist,
+        song.artist.empty() ? chart.author : song.artist)};
     if (has_line_break_or_nul(title) || has_line_break_or_nul(artist) ||
         has_edge_whitespace(title) || has_edge_whitespace(artist) || !is_valid_utf8(title) ||
         !is_valid_utf8(artist))
@@ -3045,7 +3045,7 @@ auto normalized_write(const song_document_t& song, const chart_document_t& chart
 
     validate_unsupported_chart_features(chart, can_project_timing, branch_tree,
                                         diagnostics);
-    const auto [title, artist] = export_title_artist(song, chart);
+    const auto [title, artist] = export_title_artist(song.metadata, chart.metadata);
 
     const auto layout = layout_for_export(chart, options, diagnostics);
     auto lane_channels = export_lane_channels(layout);

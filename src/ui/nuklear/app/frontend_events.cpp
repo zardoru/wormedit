@@ -12,6 +12,7 @@
 #include "ui/frontend/runtime.h"
 #include "ui/frontend/compose.h"
 #include "ui/frontend/workspace.h"
+#include "ui/frontend/options_view.h"
 #include "ui/field/rect.h"
 #include "ui/nuklear/app/sdl_backend.h"
 #include "ui/nuklear/app/command_menu.h"
@@ -586,7 +587,7 @@ void worm_ui_frontend_end_input(void) {
 void frontend::render_tap_timing_tool(const WorkspaceRenderContext& frame) {
     auto tap = frame.view.tap_timing;
     const auto& compose = worm_ui_nuklear_compose_state();
-    tap.input_blocked = frame.view.options.visible || notification_modal() ||
+    tap.input_blocked = frame.view.options->visible || notification_modal() ||
         command_menu_owns_input() || is_new_project_wizard_open() || has_help_dialog() ||
         menu_owns_input() ||
         compose_input_queries_t{compose}.is_editor_modal_blocked() ||
@@ -607,7 +608,7 @@ void frontend::render_tap_timing_tool(const WorkspaceRenderContext& frame) {
 }
 
 void frontend::remember_keyboard_frame(const workspace_view_t* view) {
-    events_state.options_keyboard.shortcut_capturing = view && view->options.visible && view->options.shortcut_capturing;
+    events_state.options_keyboard.shortcut_capturing = view && view->options->visible && view->options->shortcut_capturing;
     events_state.compose_inline_playback_active = view && view->compose.inline_playback_active;
     events_state.compose_escape_has_selection = view && view->active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE &&
         (view->compose.selected_note_count != 0 || view->compose.selected_object_count != 0 ||

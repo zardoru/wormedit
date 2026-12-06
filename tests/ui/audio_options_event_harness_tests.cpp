@@ -1,4 +1,5 @@
 #include "nuklear_event_harness.h"
+#include "ui/frontend/options_view.h"
 #include <catch2/catch_test_macros.hpp>
 #include <source_location>
 
@@ -11,7 +12,7 @@ void check_audio_page(bool value, const std::source_location caller = std::sourc
 TEST_CASE("Playback audio Options exposes output routing and refresh without applying the draft",
           "[frontend-state][event-harness][audio-options]") {
     nuklear_event_harness_t harness{1280, 1000};
-    auto& view = harness.view().options;
+    auto& view = *harness.view().options;
     view.visible = true;
     view.category = WORM_UI_OPTIONS_AUDIO;
     view.revision = 51;
@@ -33,7 +34,7 @@ TEST_CASE("Playback audio Options exposes output routing and refresh without app
 TEST_CASE("Playback audio Options selects a named device and reports deferred output changes",
           "[frontend-state][event-harness][audio-options]") {
     nuklear_event_harness_t harness{1280, 1000};
-    auto& view = harness.view().options;
+    auto& view = *harness.view().options;
     view.visible = true;
     view.category = WORM_UI_OPTIONS_AUDIO;
     view.revision = 52;

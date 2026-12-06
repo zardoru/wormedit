@@ -1,5 +1,8 @@
 #include <wormedit/core/rational.h>
 #include "ui/frontend/runtime.h"
+#include "ui/frontend/metadata_view.h"
+#include "ui/frontend/audio_slices_view.h"
+#include "ui/frontend/metadata_audio.h"
 #include "sys/app/application_frame_view.h"
 #include "sys/compose/views/compose_hover_timing.h"
 #include "sys/app/frame_timing.h"
@@ -304,11 +307,11 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
                                           context.metadata_asset_runtime);
     }
 
-    flattened.view.metadata.audio_offset_locked =
+    flattened.view.metadata->audio_offset_locked =
         context.application_command_state.project.timing_recipe.audio_offset_locked;
     if (context.application_command_state.project.timing_recipe.audio_offset_locked) {
-        flattened.view.metadata.audio_offset_editable = false;
-        flattened.view.audio_slices.timing_locked = true;
+        flattened.view.metadata->audio_offset_editable = false;
+        flattened.view.audio_slices->timing_locked = true;
     }
 
     int compose_window_width = 0;
@@ -321,7 +324,7 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
         wormedit::ui::audio_waveform_viewport_request_t viewport_request{};
         worm_ui_frontend_audio_waveform_viewport_request(&viewport_request);
         // Audio Slices shows the sound it inspects; Metadata shows the song audio.
-        const auto shown_asset = flattened.view.audio_slices.visible
+        const auto shown_asset = flattened.view.audio_slices->visible
             ? context.workspace.audio_slices_asset : context.workspace.transport.audio_asset;
         const auto shown = context.waveform_runtime.analysis_of(shown_asset);
         populate_audio_waveform_views(flattened, shown.analysis, shown.pending,

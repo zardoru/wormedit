@@ -10,6 +10,7 @@
 #include "ui/frontend/compose_semantic_layers_view.h"
 #include "ui/nuklear/compose/compose_layers_state.h"
 #include "ui/frontend/compose_semantic_layer_view.h"
+#include "ui/frontend/options_view.h"
 
 using namespace wormedit;
 using wormedit::ui::nuklear::frontend::compose_input_occlusion_scope_t;
@@ -303,7 +304,7 @@ TEST_CASE("Open compose dialogs cancel on context changes and external modals",
             harness.view().close_confirmation.has_native_path = true;
         }
         const compose_input_occlusion_scope_t occlusion{harness.view().compose, cause == 5};
-        if (cause == 6) harness.view().options.visible = true;
+        if (cause == 6) harness.view().options->visible = true;
         const auto enter = dialog_key(SDLK_RETURN, SDL_SCANCODE_RETURN);
         check_dock(harness.frame({&enter, 1}).get().compose.kind != WORM_UI_COMPOSE_ACTION_ADD_SEMANTIC_LAYER);
         check_dock(!state.layer_editor->layer_creation_context);

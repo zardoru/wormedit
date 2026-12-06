@@ -1,6 +1,7 @@
 #include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/compose/compose_sounds_state.h"
 #include "ui/frontend/compose_sounds_view.h"
+#include "ui/frontend/options_view.h"
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/app/command_menu.h"
 #include "ui/nuklear/compose/compose_state.h"
@@ -153,7 +154,7 @@ TEST_CASE("Command menu cancels stale contexts and modal ownership",
         fixture_t fixture;
         fixture.open();
         if (change == 0) ++fixture.harness.view().document_revision;
-        else if (change == 1) fixture.harness.view().options.visible = true;
+        else if (change == 1) fixture.harness.view().options->visible = true;
         else {
             SDL_Event lost{}; lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
             (void)fixture.harness.frame({&lost, 1});

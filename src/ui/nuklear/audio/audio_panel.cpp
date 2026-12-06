@@ -4,6 +4,8 @@
 #include "ui/nuklear/project/bmson_lane_mode_ui.h"
 #include "ui/nuklear/audio/audio_panel.h"
 #include "ui/frontend/metadata_audio.h"
+#include "ui/frontend/audio_slices_view.h"
+#include "ui/frontend/audio_view_limits.h"
 
 #include <wormedit/core/rational.h>
 #include <wormedit/core/catalogs.h>

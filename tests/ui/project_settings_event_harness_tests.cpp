@@ -1,4 +1,6 @@
 #include "nuklear_event_harness.h"
+#include "ui/frontend/setup_view.h"
+#include "ui/frontend/metadata_view.h"
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <source_location>
@@ -16,12 +18,12 @@ TEST_CASE("Project settings inheritance emits a stamped document action", "[fron
     auto& view = harness.view();
     view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
     view.compose.visible = false;
-    view.metadata.visible = false;
-    view.setup = {.visible = true, .song_id = {42}, .document_revision = 53, .session_generation = 17};
-    view.setup.settings.default_snap = 4;
-    view.setup.settings.program_default_snap = 4;
-    view.setup.settings.audio_directory = "assets";
-    view.setup.settings.visual_directory = "assets";
+    view.metadata->visible = false;
+    *view.setup = {.visible = true, .song_id = {42}, .document_revision = 53, .session_generation = 17};
+    view.setup->settings.default_snap = 4;
+    view.setup->settings.program_default_snap = 4;
+    view.setup->settings.audio_directory = "assets";
+    view.setup->settings.visual_directory = "assets";
     (void)harness.frame();
     const auto tree = harness.drawn_text_center("Project settings");
     REQUIRE(tree);

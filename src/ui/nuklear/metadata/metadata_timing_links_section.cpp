@@ -1,6 +1,7 @@
 #include "ui/nuklear/metadata/metadata_timing_links_section.h"
 #include "ui/nuklear/metadata/metadata_panel_internal.h"
 #include "ui/nuklear/chrome/chrome.h"
+#include "ui/frontend/metadata_view.h"
 #include <algorithm>
 using namespace wormedit;
 namespace chrome = wormedit::ui::chrome;

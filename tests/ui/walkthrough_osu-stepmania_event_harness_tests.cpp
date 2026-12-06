@@ -16,6 +16,8 @@
 #include "sys/compose/actions/compose_actions.h"
 #include <wormedit/formats/osu_mania.h>
 #include "ui/nuklear/compose/compose_state.h"
+#include "ui/frontend/setup_view.h"
+#include "ui/frontend/metadata_view.h"
 #include <wormedit/core/chart_editor.h>
 #include <wormedit/core/command_registry.h>
 #include <wormedit/core/resource_assignment.h>
@@ -266,10 +268,10 @@ TEST_CASE("Osu StepMania walkthrough creates the chosen audio project and stages
     view.pending_new_project_audio_path = "";
     view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
     view.compose.visible = false;
-    view.metadata.visible = view.metadata.has_chart = true;
-    view.metadata.chart_id = view.selected_chart_id;
-    view.metadata.document_revision = view.document_revision;
-    view.metadata.dropped_music_path = "/music/song.ogg";
+    view.metadata->visible = view.metadata->has_chart = true;
+    view.metadata->chart_id = view.selected_chart_id;
+    view.metadata->document_revision = view.document_revision;
+    view.metadata->dropped_music_path = "/music/song.ogg";
     (void)harness.frame();
     // Audio and export sits below Song, Difficulty and Audio sync.
     expect(wormedit::test::scroll_to_text(harness, "Use as song audio", 640, 500, -1, 60));
@@ -392,7 +394,7 @@ TEST_CASE("Osu StepMania walkthrough palette searches registry labels and previe
     const auto chart = history.document.charts.front().id;
     const wormedit::ui::project_output_group_view_t group{.name = "osu!mania", .path = "osu",
         .chart_ids = {chart}, .preview_status = status.c_str()};
-    auto& setup = harness.view().setup;
+    auto& setup = *harness.view().setup;
     harness.view().active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
     harness.view().compose.visible = false;
     setup.visible = true;
@@ -553,8 +555,8 @@ TEST_CASE("Export preview lists a scoped BME chart without spurious geometry war
         .preview_status = status.c_str()};
     harness.view().active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
     harness.view().compose.visible = false;
-    harness.view().setup.visible = true;
-    harness.view().setup.output_groups = {group};
+    harness.view().setup->visible = true;
+    harness.view().setup->output_groups = {group};
     (void)harness.frame();
     expect(harness.drawn_text().find(
                "Preview: 1 file(s), 0 conversion warning(s), 0 conversion error(s).") !=
@@ -569,7 +571,7 @@ void export_tutorial_from_compose(charting_t& flow, const std::filesystem::path&
     (void)flow.harness.frame();
     (void)flow.harness.frame();
     flow.harness.view().active_tab = WORM_UI_WORKSPACE_TAB_COMPOSE;
-    flow.harness.view().setup.visible = false;
+    flow.harness.view().setup->visible = false;
     expect(rebind_workspace(flow.workspace, flow.history.document).value);
     flow.project();
     const auto model = workspace_view_t::from(flow.workspace, flow.history.document);
@@ -642,11 +644,11 @@ TEST_CASE("Tutorial BMS flattening is saved from Setup and publishes osu mania t
     view.document_revision = flow.history.document.revision;
     view.selected_chart_id = chart_id_t{2};
     view.compose.visible = false;
-    view.setup.visible = true;
-    view.setup.project_has_native_path = true;
+    view.setup->visible = true;
+    view.setup->project_has_native_path = true;
     runtime.collect_output_preview(flow.history.document);
     runtime.prepare_setup(flow.history.document);
-    view.setup.refill(runtime, flow.history.document);
+    view.setup->refill(runtime, flow.history.document);
     (void)click_label(flow.harness, "⋯");
     (void)click_label(flow.harness, "Edit");
     (void)click_label(flow.harness, "Flatten BMS branches to the active outcome");
@@ -664,8 +666,8 @@ TEST_CASE("Tutorial BMS flattening is saved from Setup and publishes osu mania t
     expect(redo_document_command(flow.history));
     runtime.collect_output_preview(flow.history.document);
     runtime.prepare_setup(flow.history.document);
-    view.setup.refill(runtime, flow.history.document);
-    expect(view.setup.output_groups.front().flatten_bms_branches);
+    view.setup->refill(runtime, flow.history.document);
+    expect(view.setup->output_groups.front().flatten_bms_branches);
     const auto saved_project = write_native_project(flow.history.document);
     expect(saved_project.value);
     const auto reopened = parse_native_project(*saved_project.value);
@@ -724,10 +726,10 @@ TEST_CASE("Setup shows an invalid legacy export policy alongside usable export t
     auto& view = harness.view();
     view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
     view.compose.visible = false;
-    view.setup.visible = true;
+    view.setup->visible = true;
     runtime.collect_output_preview(song);
     runtime.prepare_setup(song);
-    view.setup.refill(runtime, song);
+    view.setup->refill(runtime, song);
 
     (void)harness.frame();
     expect(harness.drawn_text_center("Select a StepMania timing syntax explicitly"));

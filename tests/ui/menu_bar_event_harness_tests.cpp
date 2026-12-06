@@ -3,6 +3,9 @@
 #include "sys/commands/menu_command_view.h"
 #include "sys/app/frame_timing.h"
 #include "ui/nuklear/app/menu_bar.h"
+#include "ui/frontend/options_view.h"
+#include "ui/frontend/setup_view.h"
+#include "ui/frontend/metadata_view.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
@@ -59,8 +62,8 @@ void check_dispatch(std::string_view menu, std::string_view label, std::string_v
     require_menu(harness.ready());
     harness.view().active_tab = tab;
     harness.view().compose.visible = tab == WORM_UI_WORKSPACE_TAB_COMPOSE;
-    harness.view().setup.visible = tab == WORM_UI_WORKSPACE_TAB_SETUP;
-    harness.view().metadata.visible = tab == WORM_UI_WORKSPACE_TAB_METADATA;
+    harness.view().setup->visible = tab == WORM_UI_WORKSPACE_TAB_SETUP;
+    harness.view().metadata->visible = tab == WORM_UI_WORKSPACE_TAB_METADATA;
     int invocations = 0;
     const auto registry = wormedit::command_registry_t::from([&](const auto& invocation) {
         check_menu(invocation.command.value == command);
@@ -307,7 +310,7 @@ TEST_CASE("Menu dismissal captures the held pointer and release above a Project 
     auto& view = harness.view();
     view.compose.visible = false;
     view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
-    view.setup = {.visible = true, .song_id = wormedit::song_id_t{1}, .document_revision = 1, .session_generation = 1,
+    *view.setup = {.visible = true, .song_id = wormedit::song_id_t{1}, .document_revision = 1, .session_generation = 1,
         .charts = {row}, .chart_count = 1};
     (void)harness.frame();
     const auto target = harness.drawn_text_center(row.name);
@@ -412,7 +415,7 @@ TEST_CASE("Recent menu and startup entries dispatch guarded normal file opens",
         check_menu(std::string_view{opened->get().project_open.path} == "/tmp/project.wormedit");
     }
     SECTION("Modal ownership disables recent entries") {
-        view.options.visible = true;
+        view.options->visible = true;
         const auto model = wormedit::ui::build_workspace_menu(view, true, false, false);
         check_menu(!item(model, wormedit::ui::workspace_menu_action_t::recent_first).enabled);
     }

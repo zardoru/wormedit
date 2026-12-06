@@ -1,6 +1,7 @@
 #include "ui/nuklear/compose/compose_panel.h"
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/compose/compose_state.h"
+#include "ui/frontend/options_view.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <array>
@@ -124,7 +125,7 @@ TEST_CASE("Hitsound sample set context menu picks a value and closes when occlud
         const auto change = click_hitsound(harness, drum->first, drum->second);
         CHECK(change.value == 3);
     }
-    SECTION("Options") { harness.view().options.visible = true; (void)harness.frame(); }
+    SECTION("Options") { harness.view().options->visible = true; (void)harness.frame(); }
     CHECK_FALSE(worm_ui_nuklear_compose_state().hitsound_menu.menu.open);
 }
 

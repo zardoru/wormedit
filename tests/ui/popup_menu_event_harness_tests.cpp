@@ -10,6 +10,8 @@
 #include <string_view>
 #include "ui/frontend/compose_semantic_layers_view.h"
 #include "ui/frontend/compose_semantic_layer_view.h"
+#include "ui/frontend/options_view.h"
+#include "ui/frontend/setup_view.h"
 
 namespace {
 auto button(bool pressed, std::uint8_t button_id, float x, float y) -> SDL_Event {
@@ -296,11 +298,11 @@ TEST_CASE("Context invocation rejects IME modals lost focus and stale revisions"
         {.layer_id = {7}, .name = "Lead", .visible = true},
         {.layer_id = {9}, .name = "Locked", .visible = true, .locked = true}}};
     prepare_keyboard_note(harness, hold, layers);
-    harness.view().options.visible = true;
+    harness.view().options->visible = true;
     (void)harness.frame();
     (void)press_context_key(harness, SDLK_APPLICATION, SDL_SCANCODE_APPLICATION);
     check_popup(!compose_note_menu_open());
-    harness.view().options.visible = false;
+    harness.view().options->visible = false;
     (void)harness.frame();
     SDL_Event ime{};
     ime.type = SDL_EVENT_TEXT_EDITING;
@@ -331,7 +333,7 @@ TEST_CASE("Opening project modals retires context menus and keeps closing keys c
     check_popup(compose_note_menu_open());
     const auto held = context_key_event(SDLK_DOWN, SDL_SCANCODE_DOWN);
     (void)harness.frame(std::span{&held, 1});
-    SECTION("Options") { harness.view().options.visible = true; }
+    SECTION("Options") { harness.view().options->visible = true; }
     SECTION("Unsaved changes") { harness.view().close_confirmation.visible = true; }
     SECTION("Chart import") { harness.view().chart_import.visible = true; }
     (void)harness.frame();
@@ -378,7 +380,7 @@ TEST_CASE("Project chart keyboard menu opens the focused row and respects Option
     auto& workspace = harness.view();
     workspace.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
     workspace.compose.visible = false;
-    auto& setup = workspace.setup;
+    auto& setup = *workspace.setup;
     setup.visible = true;
     setup.song_id = wormedit::song_id_t{1};
     setup.session_generation = 1;
@@ -396,11 +398,11 @@ TEST_CASE("Project chart keyboard menu opens the focused row and respects Option
     check_popup(activated.get().project_chart.kind == WORM_UI_PROJECT_CHART_OPEN);
     check_popup(activated.get().project_chart.chart_id == wormedit::chart_id_t{10});
     (void)harness.frame();
-    workspace.options.visible = true;
+    workspace.options->visible = true;
     (void)harness.frame();
     (void)press_context_key(harness, SDLK_F10, SDL_SCANCODE_F10, SDL_KMOD_RSHIFT);
     check_popup(!harness.drawn_text_center("Open in Compose").has_value());
-    workspace.options.visible = false;
+    workspace.options->visible = false;
     ++workspace.project_id.value;
     ++setup.song_id.value;
     ++setup.session_generation;

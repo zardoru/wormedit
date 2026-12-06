@@ -1,6 +1,7 @@
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/compose/compose_note_menu.h"
 #include "ui/nuklear/project/bmson_lane_mode_ui.h"
+#include "ui/frontend/audio_slices_view.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <array>
@@ -46,7 +47,7 @@ void audio_fixture(nuklear_event_harness_t& harness, wormedit::ui::sound_row_vie
     auto& workspace = harness.view();
     workspace.active_tab = WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
     workspace.compose.visible = false;
-    auto& audio = workspace.audio_slices;
+    auto& audio = *workspace.audio_slices;
     audio.visible = true; audio.has_chart = true; audio.chart_id = wormedit::chart_id_t{7}; audio.document_revision = 91;
     audio.usage_song_id = wormedit::song_id_t{5}; audio.selected_resource_id = row.resource_id;
     audio.has_selected_asset = true; audio.selected_asset_id = row.asset_id;
@@ -111,7 +112,7 @@ TEST_CASE("BMSON lane_mode restart conversion waits for confirmation and rejects
     (void)harness.frame();
     check_ui(harness.drawn_text().find("continuation points need a stem lane") != std::string::npos);
     if (stale) {
-        ++harness.view().audio_slices.document_revision;
+        ++harness.view().audio_slices->document_revision;
         check_ui(harness.frame().get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
         (void)harness.frame();
         check_ui(!bmson_lane_mode_confirmation_owns_input(true));

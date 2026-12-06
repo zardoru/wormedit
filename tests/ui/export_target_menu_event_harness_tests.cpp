@@ -1,4 +1,5 @@
 #include "nuklear_event_harness.h"
+#include "ui/frontend/setup_view.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -23,14 +24,14 @@ struct export_menu_fixture_t {
         auto& view = harness.view();
         view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
         view.compose.visible = false;
-        view.setup.visible = true;
-        view.setup.song_id = wormedit::song_id_t{1};
-        view.setup.document_revision = 1;
-        view.setup.project_has_native_path = true;
-        view.setup.charts = {{.chart_id = wormedit::chart_id_t{2}, .name = "Normal", .author = "Author",
+        view.setup->visible = true;
+        view.setup->song_id = wormedit::song_id_t{1};
+        view.setup->document_revision = 1;
+        view.setup->project_has_native_path = true;
+        view.setup->charts = {{.chart_id = wormedit::chart_id_t{2}, .name = "Normal", .author = "Author",
             .rating = "4", .mode = "BME 7K", .output_groups = "BMS", .length = "2 s", .diagnostic = ""}};
-        view.setup.chart_count = 1;
-        view.setup.output_groups = {make_group(0, "First"), make_group(1, "Second"), make_group(2, "Third")};
+        view.setup->chart_count = 1;
+        view.setup->output_groups = {make_group(0, "First"), make_group(1, "Second"), make_group(2, "Third")};
         (void)harness.frame();
     }
     // The topmost (or leftmost) drawn copy of a label; card labels repeat per card.

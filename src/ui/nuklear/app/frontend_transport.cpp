@@ -10,6 +10,7 @@
 #include "ui/frontend/workspace_types.h"
 #include "ui/frontend/workspace.h"
 #include "ui/frontend/transport_status.h"
+#include "ui/frontend/options_view.h"
 #include "ui/nuklear/audio/player_preview.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/text_fit.h"
@@ -238,7 +239,7 @@ static bool snap_badge_available(const wormedit::ui::workspace_view_t& view) {
     const auto own = wormedit::ui::chrome::context_menu_owns_input(
         worm_ui_nuklear_compose_state().snap_grid.snap_grid_menu);
     return window_focused() && view.active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE &&
-        view.compose.scene_available && !is_compose_input_occluded(view.compose) && !view.options.visible &&
+        view.compose.scene_available && !is_compose_input_occluded(view.compose) && !view.options->visible &&
         !project_modal_active(view) && !notification_modal() && !project_dialog_active() &&
         !nuklear_text_entry_active() && !ime_composition_active() &&
         !notification_document_gesture_active() && !view.compose.paste_active &&

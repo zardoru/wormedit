@@ -1,5 +1,5 @@
 // Shared text diagnostics and checked arithmetic in options and speed spans.
-#include "ui/frontend/options_notifications.h"
+#include "ui/frontend/options_view.h"
 #include "frame_timing_fixtures.h"
 #include "sys/preferences/options_runtime.h"
 #include <catch2/catch_test_macros.hpp>

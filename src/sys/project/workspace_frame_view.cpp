@@ -1,6 +1,8 @@
 #include "sys/project/workspace_frame_view.h"
 
 #include "sys/compose/views/compose_view.h"
+#include "ui/frontend/metadata_view.h"
+#include "ui/frontend/audio_slices_view.h"
 
 #include <algorithm>
 #include <ranges>
@@ -9,13 +11,13 @@ namespace wormedit::sys {
 
 void populate_workspace_frame_view(frontend_workspace_view_t& flattened,
                                    const workspace_frame_view_args_t& args) {
-    flattened.view.metadata.timing_locked = args.timing_locked;
-    flattened.view.metadata.audio_waveform_has_selected_asset =
+    flattened.view.metadata->timing_locked = args.timing_locked;
+    flattened.view.metadata->audio_waveform_has_selected_asset =
         args.workspace.transport.audio_asset.has_value();
-    flattened.view.metadata.audio_waveform_selected_asset_id =
+    flattened.view.metadata->audio_waveform_selected_asset_id =
         args.workspace.transport.audio_asset.value_or(asset_id_t{});
 
-    auto& audio_view = flattened.view.audio_slices;
+    auto& audio_view = *flattened.view.audio_slices;
     audio_view.document_revision = args.history.document.revision;
     audio_view.timing_locked = args.timing_locked;
     if (args.selected_chart) {
@@ -35,11 +37,11 @@ void populate_workspace_frame_view(frontend_workspace_view_t& flattened,
         audio_view.offset_drag_delta_frames = drag.delta_frames;
         audio_view.proposed_offset_numerator = drag.proposed_offset_seconds.numerator;
         audio_view.proposed_offset_denominator = drag.proposed_offset_seconds.denominator;
-        flattened.view.metadata.audio_offset_drag_active = true;
-        flattened.view.metadata.audio_offset_drag_delta_frames = drag.delta_frames;
-        flattened.view.metadata.proposed_audio_offset_numerator =
+        flattened.view.metadata->audio_offset_drag_active = true;
+        flattened.view.metadata->audio_offset_drag_delta_frames = drag.delta_frames;
+        flattened.view.metadata->proposed_audio_offset_numerator =
             drag.proposed_offset_seconds.numerator;
-        flattened.view.metadata.proposed_audio_offset_denominator =
+        flattened.view.metadata->proposed_audio_offset_denominator =
             drag.proposed_offset_seconds.denominator;
     }
 

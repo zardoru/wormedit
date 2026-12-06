@@ -1,4 +1,5 @@
 #include "nuklear_event_harness.h"
+#include "ui/frontend/metadata_view.h"
 #include <wormedit/core/metadata_inheritance.h>
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
@@ -11,7 +12,7 @@ struct metadata_inheritance_fixture_t {
         auto& view = harness.view();
         view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
         view.compose.visible = false;
-        auto& metadata = view.metadata;
+        auto& metadata = *view.metadata;
         metadata.visible = metadata.has_chart = true;
         metadata.chart_fields_editable = editable;
         metadata.document_revision = 7;

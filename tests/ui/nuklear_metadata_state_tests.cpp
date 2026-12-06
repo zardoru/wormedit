@@ -1,5 +1,6 @@
 #include "ui/nuklear/metadata/metadata_state.h"
 #include "ui/frontend/actions.h"
+#include "ui/frontend/metadata_view.h"
 #include "ui/nuklear/chrome/text_field.h"
 
 #include <catch2/catch_test_macros.hpp>

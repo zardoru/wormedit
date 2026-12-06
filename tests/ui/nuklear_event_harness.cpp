@@ -12,6 +12,9 @@
 #include <array>
 #include <string>
 #include "ui/frontend/compose_bga_catalog_view.h"
+#include "ui/frontend/setup_view.h"
+#include "ui/frontend/metadata_view.h"
+#include "ui/frontend/audio_slices_view.h"
 
 namespace {
 
@@ -34,10 +37,10 @@ void initialize_compose_view(wormedit::ui::workspace_view_t& workspace, int widt
     workspace.compose.timing_lanes.refill(wormedit::sys::timing_lane_view);
     workspace.compose.timing_lane_captions.refill(wormedit::sys::timing_caption_view);
     workspace.compose.note_palette.refill(wormedit::sys::note_palette_view);
-    workspace.setup.output_families.refill(wormedit::sys::output_family_view);
-    workspace.metadata.format_families.refill(wormedit::sys::metadata_family_view);
+    workspace.setup->output_families.refill(wormedit::sys::output_family_view);
+    workspace.metadata->format_families.refill(wormedit::sys::metadata_family_view);
     workspace.transport_rate_id = wormedit::audio::playback_rate_id_t::normal;
-    workspace.audio_slices.sound_kinds.refill(wormedit::sys::sound_kind_view);
+    workspace.audio_slices->sound_kinds.refill(wormedit::sys::sound_kind_view);
     workspace.project_loaded = true;
     workspace.project_id.value = 1;
     workspace.selected_chart_id.value = 1;

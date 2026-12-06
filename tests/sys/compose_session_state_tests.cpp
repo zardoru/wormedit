@@ -3,6 +3,7 @@
 #include "sys/project/compare_view.h"
 #include "sys/app/semantic_layer_state.h"
 #include "sys/compose/actions/compose_quantize.h"
+#include "ui/frontend/audio_slices_view.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
@@ -43,7 +44,7 @@ TEST_CASE("BMSON lane_mode projects current channel ownership in Compose and Sou
     const auto model = workspace_view_t::from(*fixture.binding.value, fixture.history.document);
     t475_require(model.value.has_value());
     fixture.flattened = frontend_workspace_view_t::from(*model.value, fixture.history.document, "", {}, false);
-    const auto& audio = fixture.flattened.view.audio_slices;
+    const auto& audio = *fixture.flattened.view.audio_slices;
     const auto rows = std::span(audio.sound_rows);
     const auto offline = std::ranges::find(rows, wormedit::resource_id_t{101}, &wormedit::ui::sound_row_view_t::resource_id);
     t475_require(offline != rows.end());

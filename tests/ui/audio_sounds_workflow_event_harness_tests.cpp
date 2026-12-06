@@ -1,5 +1,8 @@
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/audio/audio_state.h"
+#include "ui/frontend/audio_slices_view.h"
+#include "ui/frontend/metadata_audio.h"
+#include "ui/frontend/options_view.h"
 #include <catch2/catch_test_macros.hpp>
 #include <array>
 #include <algorithm>
@@ -40,7 +43,7 @@ struct fixture_t {
         auto& workspace = harness.view();
         workspace.active_tab = WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
         workspace.compose.visible = false;
-        auto& view = workspace.audio_slices;
+        auto& view = *workspace.audio_slices;
         view.visible = true; view.usage_song_id=workspace.project_id;
         view.document_revision=workspace.document_revision;
         view.has_chart=true; view.chart_id=workspace.selected_chart_id; view.offset_denominator=1;
@@ -106,7 +109,7 @@ TEST_CASE("Sounds waveform zoom retains pointer anchor and asset change resets v
     worm_ui_nuklear_audio_waveform_viewport_request(request);
     expect(request.valid); expect(request.asset_id==wormedit::asset_id_t{11});
     expect(request.begin_frame==state.waveform_viewport.begin_frame);
-    fixture.harness.view().audio_slices.selected_asset_id=wormedit::asset_id_t{22};
+    fixture.harness.view().audio_slices->selected_asset_id=wormedit::asset_id_t{22};
     (void)fixture.harness.frame();
     expect(state.waveform_viewport.begin_frame==0);
     expect(state.waveform_asset_id==22);
@@ -129,7 +132,7 @@ TEST_CASE("Sounds properties are staged, revertible and stamped before Apply",
     expect(result.get().sound_properties.resource_id.value==101);
     expect(result.get().stamp.document_revision==fixture.harness.view().document_revision);
     expect(std::string_view{result.get().sound_properties.name}=="New kick");
-    ++fixture.harness.view().audio_slices.document_revision;
+    ++fixture.harness.view().audio_slices->document_revision;
     (void)fixture.harness.frame();
     expect(std::string_view{state.properties_name}=="Kick");
 }
@@ -139,7 +142,7 @@ TEST_CASE("Sounds tag chips emit one stamped add or remove without applying name
     fixture_t fixture;
     const std::array<std::string_view, 2> tags{"Drum", "Kick"};
     fixture.rows[0].tags.assign(tags.begin(), tags.end());
-    fixture.harness.view().audio_slices.sound_rows[0].tags = fixture.rows[0].tags;
+    fixture.harness.view().audio_slices->sound_rows[0].tags = fixture.rows[0].tags;
     auto& state = worm_ui_nuklear_audio_state();
     std::strcpy(state.properties_name, "Unapplied name");
     std::strcpy(state.new_tag, "Low");
@@ -183,7 +186,7 @@ TEST_CASE("Sounds pan and alignment drag are separate zoom-aware gestures",
     const auto alignment=fixture.harness.frame(alignment_events,SDL_KMOD_SHIFT);
     expect(alignment.get().audio_offset_drag.action==WORM_UI_AUDIO_OFFSET_DRAG_BEGIN);
     const auto scale=state.offset_drag_frames_per_pixel;
-    auto& view=fixture.harness.view().audio_slices;
+    auto& view=*fixture.harness.view().audio_slices;
     view.offset_drag_active=true; view.proposed_offset_denominator=1;
     move.motion.x=x+10;
     const auto preview=fixture.harness.frame({&move,1},SDL_KMOD_SHIFT);
@@ -199,15 +202,15 @@ TEST_CASE("Sounds list yields to text and modal ownership and clears stale pendi
           "[event-harness][sounds-workflow]") {
     fixture_t fixture;
     fixture.focus_list();
-    fixture.harness.view().options.visible=true;
+    fixture.harness.view().options->visible=true;
     expect(fixture.press(SDLK_DOWN,SDL_SCANCODE_DOWN).get().asset_selection.audio_resource_id.value==0);
     expect(!worm_ui_nuklear_audio_state().sound_list_focused);
-    fixture.harness.view().options.visible=false;
+    fixture.harness.view().options->visible=false;
     (void)fixture.harness.frame();
     fixture.focus_list();
     auto& state=worm_ui_nuklear_audio_state();
     expect(worm_ui_nuklear_audio_list_key_command(1,false));
-    ++fixture.harness.view().audio_slices.document_revision;
+    ++fixture.harness.view().audio_slices->document_revision;
     expect(fixture.harness.frame().get().asset_selection.audio_resource_id.value==0);
     expect(state.list_move_pending==0);
     expect(!state.sound_list_focused);
@@ -248,7 +251,7 @@ TEST_CASE("Sounds double click cannot audition through Options",
           "[event-harness][sounds-workflow]") {
     fixture_t fixture;
     const auto snare=fixture.harness.drawn_text_center("Snare  ·  Keysound"); expect(snare);
-    fixture.harness.view().options.visible=true;
+    fixture.harness.view().options->visible=true;
     (void)fixture.harness.frame();
     SDL_Event motion{}; motion.type=SDL_EVENT_MOUSE_MOTION;
     motion.motion.x=snare->first; motion.motion.y=snare->second;
@@ -278,8 +281,8 @@ TEST_CASE("Sounds alignment release commits without a movement threshold",
     const std::array press{key(SDLK_LSHIFT, SDL_SCANCODE_LSHIFT, true), down};
     const auto started = fixture.harness.frame(press, SDL_KMOD_SHIFT);
     expect(started.get().audio_offset_drag.action == WORM_UI_AUDIO_OFFSET_DRAG_BEGIN);
-    fixture.harness.view().audio_slices.offset_drag_active = true;
-    fixture.harness.view().audio_slices.proposed_offset_denominator = 1;
+    fixture.harness.view().audio_slices->offset_drag_active = true;
+    fixture.harness.view().audio_slices->proposed_offset_denominator = 1;
     const auto up = pointer(plus->first, plus->second + 100, false);
     const auto released = fixture.harness.frame(std::span{&up, 1}, SDL_KMOD_SHIFT);
     expect(released.get().audio_offset_drag.action == WORM_UI_AUDIO_OFFSET_DRAG_COMMIT);
@@ -291,7 +294,7 @@ TEST_CASE("Sounds Slice waits for a reviewed plan after the draft changes",
           "[event-harness][sounds-workflow][slicer-ui]") {
     using namespace wormedit::ui;
     fixture_t fixture{1280, 720};
-    auto& view = fixture.harness.view().audio_slices;
+    auto& view = *fixture.harness.view().audio_slices;
     view.slicer.can_slice = true;
     view.slicer.plan_key = audio_slicer_plan_key_t{7};
     view.slicer.draft = {.bpm = "123.456", .division = "4", .offset = "-0.125"};

@@ -4,6 +4,11 @@
 #include "ui/frontend/compose_recipe_form_view.h"
 #include "ui/frontend/compose_semantic_layers_view.h"
 #include "ui/frontend/compose_sounds_view.h"
+#include "ui/frontend/audio_slices_view.h"
+#include "ui/frontend/audio_view_limits.h"
+#include "ui/frontend/metadata_view.h"
+#include "ui/frontend/options_view.h"
+#include "ui/frontend/setup_view.h"
 #include <wormedit/core/bms_program_edit.h>
 #include "sys/project/workspace_view.h"
 #include "sys/resources/catalog_view.h"
@@ -31,6 +36,7 @@
 #include <variant>
 #include <vector>
 #include "ui/frontend/compose_bga_event_view.h"
+#include "ui/frontend/metadata_audio.h"
 
 namespace wormedit::sys {
 namespace {
@@ -209,7 +215,7 @@ void populate_setup_tab(const workspace_projection_context_t& projection, const 
     auto& result = projection.result;
                 result.view.project_title = tab.title.c_str();
                 result.view.artist = tab.artist.c_str();
-                auto& setup = result.view.setup;
+                auto& setup = *result.view.setup;
                 setup.visible = true;
                 setup.chart_count = tab.charts.size();
                 setup.audio_asset_count = tab.audio_asset_count;
@@ -309,7 +315,7 @@ void populate_metadata_summary(const workspace_projection_context_t& projection,
 auto refill_metadata_model_rows(const workspace_projection_context_t& projection,
                                 const workspace_metadata_view_t& tab) -> metadata_model_header_t {
     auto& result = projection.result;
-    auto& metadata = result.view.metadata;
+    auto& metadata = *result.view.metadata;
     ++result.metadata_projection_cache.model_rows_refills;
     populate_metadata_search_tags(result, tab, metadata);
     populate_metadata_format_fields(result, tab, metadata);
@@ -326,7 +332,7 @@ void populate_metadata_tab(const workspace_projection_context_t& projection,
     const auto& source = projection.source;
     result.view.project_title = tab.title.c_str();
     result.view.artist = tab.artist.c_str();
-    auto& metadata = result.view.metadata;
+    auto& metadata = *result.view.metadata;
     metadata.visible = true;
     metadata.document_revision = source.document_revision;
     metadata.title = tab.title.c_str();
@@ -949,7 +955,7 @@ void populate_sound_lane_modes(const workspace_projection_context_t& projection)
         std::tuple{document_stamp_t::from(projection.document), chart->id, projection.result.query_session_generation}, [&] {
             return bmson_lane_mode_resource_bindings(projection.document, chart->id);
         });
-    for (auto& row : projection.result.view.audio_slices.sound_rows) {
+    for (auto& row : projection.result.view.audio_slices->sound_rows) {
         const auto binding = std::ranges::find(bindings, row.resource_id,
                                                &bmson_channel_resource_binding_t::resource);
         row.bmson_channel_id = {};
@@ -965,7 +971,7 @@ void populate_sound_lane_modes(const workspace_projection_context_t& projection)
 
 void populate_sound_rows(const workspace_projection_context_t& projection) {
     auto& result = projection.result;
-    auto& audio = result.view.audio_slices;
+    auto& audio = *result.view.audio_slices;
     const sound_list_request_t request{.row_limit = ui::audio_sound_row_limit};
     const auto& list = result.sound_list_cache.view_for(projection.document, request, result.query_session_generation);
     audio.sound_rows_truncated = list.total_matching > list.rows.size();
@@ -1008,7 +1014,7 @@ void build_sound_usage_position_label(std::string& label, const song_document_t&
 
 void populate_sound_usage(const workspace_projection_context_t& projection) {
     auto& result = projection.result;
-    auto& view = result.view.audio_slices;
+    auto& view = *result.view.audio_slices;
     const auto& request = projection.sound_usage_request;
     view.usage_song_id = projection.document.id;
     view.usage_document_revision = projection.document.revision;
@@ -1048,7 +1054,7 @@ void populate_sound_usage(const workspace_projection_context_t& projection) {
 
 void populate_audio_slices_tab(const workspace_projection_context_t& projection,
                                const workspace_audio_slices_view_t& tab) {
-    auto& audio = projection.result.view.audio_slices;
+    auto& audio = *projection.result.view.audio_slices;
     audio.visible = true;
     populate_sound_rows(projection);
     populate_sound_usage(projection);
@@ -1116,22 +1122,22 @@ void reset_workspace_storage(View& view, Containers&... containers) {
 void frontend_workspace_view_t::reset() {
     projection_feedback.clear();
     summary_size = 0;
-    // Carry Compose through the reset so the temporary already owns its Sounds box.
-    reset_workspace_storage_from(view, ui::workspace_view_t{.compose = std::move(view.compose)},
+    // The temporary adopts Compose and the panel boxes, so the reset allocates nothing.
+    reset_workspace_storage_from(view, ui::workspace_view_t::adopting_panels_of(view),
         view.recent_files, view.menu_commands, view.summary_lines,
         view.recovery_candidates, view.recovery_diagnostics, view.command_menu_rows,
-        view.setup, view.options, view.chart_import, view.notifications,
-        view.metadata, view.audio_slices, view.timing, view.player_preview,
+        view.chart_import, view.notifications,
+        view.timing, view.player_preview,
         view.compare.charts, view.compare.diagnostics,
         view.playback_rates.entries, view.bms_encodings.entries, view.bms_lane_profiles.entries,
         view.sound_kinds.entries);
     view.compose.reset();
-    view.setup.reset();
-    view.options.reset();
+    view.setup->reset();
+    view.options->reset();
     view.chart_import.reset();
     view.notifications.reset();
-    view.metadata.reset();
-    view.audio_slices.reset();
+    view.metadata->reset();
+    view.audio_slices->reset();
     view.timing.reset();
     view.player_preview.reset();
     view.menu_commands.clear();
@@ -1241,8 +1247,8 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
     result.view.compose.timing_lanes.refill(timing_lane_view);
     result.view.compose.timing_lane_captions.refill(timing_caption_view);
     result.view.compose.note_palette.refill(note_palette_view);
-    result.view.setup.output_families.refill(output_family_view);
-    result.view.metadata.format_families.refill(metadata_family_view);
+    result.view.setup->output_families.refill(output_family_view);
+    result.view.metadata->format_families.refill(metadata_family_view);
     result.view.transport_rate_id = audio::playback_rate_id_t::normal;
 
     if (keysound_cache) keysound_cache->bind_session(query_session_generation);
@@ -1251,17 +1257,17 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
         keysound_sort, keysound_request, sound_usage_request, bookmark_chooser_request,
         keysound_cache, bookmark_indices, resource_catalog_cache};
     std::visit(workspace_tab_visitor{projection}, source.tab_view);
-    if (!view.metadata.visible) {
+    if (!view.metadata->visible) {
         metadata_projection_cache.invalidate_rows();
-        view.metadata.output_groups.clear();
-        view.metadata.format_targets.clear();
-        view.metadata.format_fields.clear();
-        view.metadata.search_tags.clear();
-        view.metadata.chart_choices.clear();
-        view.metadata.timing_links.clear();
-        view.metadata.channel_map_lanes.clear();
-        view.metadata.lane_profile_choices.clear();
-        view.metadata.inheritance.clear();
+        view.metadata->output_groups.clear();
+        view.metadata->format_targets.clear();
+        view.metadata->format_fields.clear();
+        view.metadata->search_tags.clear();
+        view.metadata->chart_choices.clear();
+        view.metadata->timing_links.clear();
+        view.metadata->channel_map_lanes.clear();
+        view.metadata->lane_profile_choices.clear();
+        view.metadata->inheritance.clear();
     }
     if (!view.compose.visible) {
         if (!view.compose.stem_waveforms.empty() || !view.compose.stem_cuts.empty() ||
@@ -1312,9 +1318,9 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
         view.compose.sound_picker.rows.clear();
         view.compose.sound_picker.ready = false;
     }
-    if (!view.audio_slices.visible) {
-        view.audio_slices.sound_rows.clear();
-        view.audio_slices.usage_rows.clear();
+    if (!view.audio_slices->visible) {
+        view.audio_slices->sound_rows.clear();
+        view.audio_slices->usage_rows.clear();
     }
     // Export is project UI and must not depend on building a Compose scene.
     const auto* compose_tab = std::get_if<workspace_compose_view_t>(&source.tab_view);
@@ -1326,7 +1332,7 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
     result.view.compose.sounds->stamp = ui::request_stamp_t::of(result.view.compose);
     result.view.compose.bga_catalog->stamp = result.view.compose.sounds->stamp;
     populate_compose_output_groups(projection, selected);
-    result.view.audio_slices.sound_kinds.refill(sound_kind_view);
+    result.view.audio_slices->sound_kinds.refill(sound_kind_view);
     view.summary_lines.resize(summary_size);
 }
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ui/field/field_renderer.h"
-#include "ui/frontend/metadata_audio.h"
+#include "ui/frontend/waveform_row_view.h"
 
 #include <span>
 #include <vector>

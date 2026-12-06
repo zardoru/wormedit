@@ -1,5 +1,6 @@
 #include "nuklear_event_harness.h"
 #include "ui/frontend/runtime.h"
+#include "ui/frontend/options_view.h"
 #include "ui/nuklear/render/interface_scale.h"
 #include <catch2/catch_test_macros.hpp>
 #include <array>
@@ -14,7 +15,7 @@ void check_display(bool value, const std::source_location caller = std::source_l
 
 TEST_CASE("Scaled Appearance controls receive native mouse coordinates", "[event-harness][display-options]") {
     nuklear_event_harness_t harness{1600, 1100};
-    auto& view = harness.view().options;
+    auto& view = *harness.view().options;
     view.visible = true;
     view.category = WORM_UI_OPTIONS_DISPLAY;
     view.revision = 71;
@@ -58,7 +59,7 @@ TEST_CASE("Interface scale is capped to keep the minimum logical layout", "[disp
 
 TEST_CASE("A small window uses the capped scale and Appearance reports it", "[event-harness][display-options]") {
     nuklear_event_harness_t harness{1000, 700};
-    auto& view = harness.view().options;
+    auto& view = *harness.view().options;
     view.visible = true;
     view.category = WORM_UI_OPTIONS_DISPLAY;
     view.ui_scale_percent = 200;

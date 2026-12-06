@@ -1,6 +1,7 @@
 #include "sys/metadata/metadata_view.h"
 
 #include "sys/metadata/metadata_actions.h"
+#include "ui/frontend/metadata_view.h"
 
 #include <wormedit/core/resource_file_copy.h>
 #include <wormedit/core/resource_assignment.h>
@@ -53,7 +54,7 @@ void populate_metadata_music(frontend_workspace_view_t& flattened,
     if (!workspace.transport.audio_asset) return;
     const auto audio = history.document.find_audio_asset(*workspace.transport.audio_asset);
     if (audio == nullptr) return;
-    auto& metadata = flattened.view.metadata;
+    auto& metadata = *flattened.view.metadata;
     metadata.selected_music_asset_id = audio->id;
     metadata.selected_music_resource_count = std::ranges::count(
         history.document.resources, audio->id, &wormedit::resource_entry_t::asset);
@@ -78,7 +79,7 @@ auto metadata_copy_preview_matches(const wormedit::ui::metadata_view_t& metadata
 
 void populate_metadata_chart_resolution(frontend_workspace_view_t& flattened,
                                        const wormedit::document_history_t& history) {
-    auto& metadata = flattened.view.metadata;
+    auto& metadata = *flattened.view.metadata;
     const auto chart = history.read_chart(wormedit::chart_id_t{metadata.chart_id});
     if (chart == nullptr || !metadata.has_chart) return;
     metadata.chart_divisions_per_standard_measure = chart->divisions_per_standard_measure;
@@ -87,7 +88,7 @@ void populate_metadata_chart_resolution(frontend_workspace_view_t& flattened,
 void populate_metadata_copy_preview(frontend_workspace_view_t& flattened,
                                     const wormedit::document_history_t& history,
                                     const runtime::metadata_asset_t& runtime) {
-    auto& metadata = flattened.view.metadata;
+    auto& metadata = *flattened.view.metadata;
     const auto& key = runtime.copy_preview_key();
     if (!key || !metadata_copy_preview_matches(metadata, history, *key)) return;
     metadata.copy_preview_text = runtime.copy_preview_message();
@@ -102,7 +103,7 @@ void populate_metadata_copy_preview(frontend_workspace_view_t& flattened,
 
 void populate_metadata_channel_map_lanes(frontend_workspace_view_t& flattened,
                                         const document_history_t& history) {
-    auto& metadata = flattened.view.metadata;
+    auto& metadata = *flattened.view.metadata;
     const auto* chart = history.read_chart(metadata.chart_id);
     if (!chart || !metadata.has_chart || chart->source_family != format_family_t::bms ||
         chart->lane_layouts.empty()) { metadata.channel_map_lanes.clear(); return; }
@@ -136,7 +137,7 @@ auto channel_map_preview_summary(const wormedit::channel_map_preview_view_t& pre
 
 void populate_metadata_channel_map_preview(frontend_workspace_view_t& flattened,
                                            const metadata_drop_state_t& metadata_drop) {
-    auto& metadata = flattened.view.metadata;
+    auto& metadata = *flattened.view.metadata;
     const auto& outcome = metadata_drop.channel_map_preview;
     if (!outcome) return;
     const auto preview = wormedit::channel_map_preview_view_t::from(*outcome);
@@ -158,7 +159,7 @@ constexpr const char* custom_lane_profile_reason =
 void populate_metadata_lane_profile(frontend_workspace_view_t& flattened,
                                     const wormedit::document_history_t& history,
                                     const metadata_drop_state_t&) {
-    auto& metadata = flattened.view.metadata;
+    auto& metadata = *flattened.view.metadata;
     const auto chart = history.read_chart(wormedit::chart_id_t{metadata.chart_id});
     if (chart == nullptr || !metadata.has_chart) {
         metadata.lane_profile_choices.clear();
@@ -191,7 +192,7 @@ void populate_metadata_lane_profile(frontend_workspace_view_t& flattened,
 
 void populate_metadata_lane_profile_preview(frontend_workspace_view_t& flattened,
                                             const metadata_drop_state_t& metadata_drop) {
-    auto& metadata = flattened.view.metadata;
+    auto& metadata = *flattened.view.metadata;
     if (!metadata_drop.lane_profile_preview)
         return;
     const auto preview =
@@ -215,7 +216,7 @@ void populate_metadata_lane_profile_preview(frontend_workspace_view_t& flattened
 }
 
 void populate_metadata_inheritance(frontend_workspace_view_t& flattened, const document_history_t& history) {
-    auto& metadata = flattened.view.metadata;
+    auto& metadata = *flattened.view.metadata;
     const auto* chart = metadata.has_chart ? history.read_chart(metadata.chart_id) : nullptr;
     if (!chart) { metadata.inheritance.clear(); return; }
     const auto& resolved = flattened.metadata_projection_cache.inheritance.get_or_build(
@@ -234,7 +235,7 @@ void populate_metadata_inheritance(frontend_workspace_view_t& flattened, const d
 
 void populate_metadata_chart_choices(frontend_workspace_view_t& flattened,
                                      const document_history_t& history) {
-    auto& choices = flattened.view.metadata.chart_choices;
+    auto& choices = flattened.view.metadata->chart_choices;
     const auto charts = history.document.read_charts();
     choices.resize(charts.size());
     for (std::size_t i = 0; i < choices.size(); ++i) {
@@ -244,7 +245,7 @@ void populate_metadata_chart_choices(frontend_workspace_view_t& flattened,
 }
 
 void populate_metadata_timing_links(frontend_workspace_view_t& flattened, const document_history_t& history) {
-    auto& metadata = flattened.view.metadata;
+    auto& metadata = *flattened.view.metadata;
     metadata.timing_link_context = {.project = history.document.id, .chart = metadata.chart_id,
         .revision = history.document.revision, .session_generation = flattened.query_session_generation};
     const auto* chart = metadata.has_chart ? history.read_chart(metadata.chart_id) : nullptr;
@@ -282,7 +283,7 @@ auto metadata_output_path_text(frontend_workspace_view_t& flattened,
 void populate_metadata_output_groups(frontend_workspace_view_t& flattened,
                                      const document_history_t& history,
                                      const workspace_controller_t& workspace) {
-    auto& rows = flattened.view.metadata.output_groups;
+    auto& rows = flattened.view.metadata->output_groups;
     if (!workspace.selected_chart) { rows.clear(); return; }
     const auto& groups = history.document.output_groups;
     rows.resize(static_cast<std::size_t>(std::ranges::count_if(groups, [&](const auto& group) {
@@ -303,7 +304,7 @@ void populate_metadata_output_groups(frontend_workspace_view_t& flattened,
 // Keep their existing value-keyed path owners live without rebuilding static rows.
 void populate_metadata_paths(frontend_workspace_view_t& flattened,
                               const document_history_t& history) {
-    auto& metadata = flattened.view.metadata;
+    auto& metadata = *flattened.view.metadata;
     if (const auto* audio = history.document.find_audio_asset(metadata.selected_music_asset_id))
         metadata.selected_music_source = metadata_path_text(
             flattened.metadata_projection_cache.selected_music_source, audio->source_path);
@@ -326,7 +327,7 @@ auto refill_metadata_static_rows(frontend_workspace_view_t& flattened,
                                  const workspace_controller_t& workspace, bool has_directory,
                                  const metadata_drop_state_t& drop) -> metadata_static_header_t {
     ++flattened.metadata_projection_cache.static_rows_refills;
-    auto& metadata = flattened.view.metadata;
+    auto& metadata = *flattened.view.metadata;
     if (has_directory)
         metadata.next_import_asset_id =
             next_resource_asset_id(history.document).value_or(asset_id_t{});
@@ -350,7 +351,7 @@ auto refill_metadata_static_rows(frontend_workspace_view_t& flattened,
 
 void publish_metadata_static_header(frontend_workspace_view_t& flattened,
                                     const metadata_static_header_t& rows) {
-    auto& metadata = flattened.view.metadata;
+    auto& metadata = *flattened.view.metadata;
     metadata.selected_music_asset_id = rows.music_asset;
     metadata.next_import_asset_id = rows.next_import_asset;
     metadata.selected_music_resource_count = rows.resource_count;
@@ -370,10 +371,10 @@ void populate_metadata_view_projection(frontend_workspace_view_t& flattened,
                                        runtime::metadata_asset_t& metadata_asset_runtime) {
     metadata_drop.discard_if_stale(history.document.id.value, history.document.revision,
                                    workspace.selected_chart ? workspace.selected_chart->value : 0);
-    if (!flattened.view.metadata.visible)
+    if (!flattened.view.metadata->visible)
         return;
 
-    auto& metadata = flattened.view.metadata;
+    auto& metadata = *flattened.view.metadata;
     metadata.project_directory =
         metadata_path_text(flattened.metadata_projection_cache.project_directory, asset_base);
     metadata.import_copy_pending = metadata_asset_runtime.import_pending();

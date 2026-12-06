@@ -1,5 +1,9 @@
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/audio/audio_state.h"
+#include "ui/frontend/setup_view.h"
+#include "ui/frontend/metadata_view.h"
+#include "ui/frontend/audio_slices_view.h"
+#include "ui/frontend/metadata_audio.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -58,23 +62,23 @@ void prepare_audio_view(nuklear_event_harness_t& harness, const wormedit::ui::so
                         std::size_t use_count, std::uint64_t selected_resource) {
     auto& workspace = harness.view();
     workspace.active_tab = WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
-    workspace.setup.visible = false;
-    workspace.metadata.visible = false;
+    workspace.setup->visible = false;
+    workspace.metadata->visible = false;
     workspace.timing.visible = false;
     workspace.compose.visible = false;
     workspace.compare.visible = false;
-    workspace.audio_slices.visible = true;
-    workspace.audio_slices.sound_rows.assign(sounds, sounds + sound_count);
-    workspace.audio_slices.selected_resource_id = wormedit::resource_id_t{selected_resource};
-    workspace.audio_slices.has_selected_asset = true;
-    workspace.audio_slices.selected_asset_id = wormedit::asset_id_t{10};
-    workspace.audio_slices.usage_rows.assign(uses, uses + use_count);
-    workspace.audio_slices.usage_total_count = use_count;
-    workspace.audio_slices.usage_valid = true;
-    workspace.audio_slices.usage_song_id = wormedit::song_id_t{workspace.project_id.value};
-    workspace.audio_slices.usage_document_revision = workspace.document_revision;
-    workspace.audio_slices.usage_resource_id = wormedit::resource_id_t{selected_resource};
-    workspace.audio_slices.usage_asset_id = wormedit::asset_id_t{10};
+    workspace.audio_slices->visible = true;
+    workspace.audio_slices->sound_rows.assign(sounds, sounds + sound_count);
+    workspace.audio_slices->selected_resource_id = wormedit::resource_id_t{selected_resource};
+    workspace.audio_slices->has_selected_asset = true;
+    workspace.audio_slices->selected_asset_id = wormedit::asset_id_t{10};
+    workspace.audio_slices->usage_rows.assign(uses, uses + use_count);
+    workspace.audio_slices->usage_total_count = use_count;
+    workspace.audio_slices->usage_valid = true;
+    workspace.audio_slices->usage_song_id = wormedit::song_id_t{workspace.project_id.value};
+    workspace.audio_slices->usage_document_revision = workspace.document_revision;
+    workspace.audio_slices->usage_resource_id = wormedit::resource_id_t{selected_resource};
+    workspace.audio_slices->usage_asset_id = wormedit::asset_id_t{10};
     worm_ui_nuklear_audio_state().selected_project_id = workspace.project_id.value;
     worm_ui_nuklear_audio_state().selected_resource_id = selected_resource;
 }
@@ -205,7 +209,7 @@ TEST_CASE("Find uses activation keeps the resource asset when transport shows an
                                                   .chart_label = "Chart C",
                                                   .position_label = "Measure 2 · row 3"}};
     prepare_audio_view(harness, sounds.data(), sounds.size(), uses.data(), uses.size(), 201);
-    harness.view().audio_slices.usage_asset_id = wormedit::asset_id_t{};
+    harness.view().audio_slices->usage_asset_id = wormedit::asset_id_t{};
     check_sound_usage_ui(harness.ready());
     (void)harness.frame();
     (void)click_text(harness, "Find uses");

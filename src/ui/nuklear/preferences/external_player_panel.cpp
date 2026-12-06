@@ -1,6 +1,6 @@
 #include "ui/nuklear/preferences/external_player_panel.h"
 #include "ui/frontend/options_notification_actions.h"
-#include "ui/frontend/options_notifications.h"
+#include "ui/frontend/options_view.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include <array>
 #include <cstdio>

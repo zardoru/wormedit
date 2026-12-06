@@ -1,5 +1,7 @@
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/metadata/metadata_state.h"
+#include "ui/frontend/metadata_view.h"
+#include "ui/frontend/options_view.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <array>
@@ -38,7 +40,7 @@ struct tag_fixture_t {
         auto& workspace = harness.view();
         workspace.compose.visible = false;
         workspace.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
-        auto& view = workspace.metadata;
+        auto& view = *workspace.metadata;
         view.visible = true;
         view.song_fields_editable = true;
         view.search_tags_editable = true;
@@ -117,14 +119,14 @@ TEST_CASE("Tag grips cancel outside releases and context or focus changes",
             event.type = SDL_EVENT_WINDOW_FOCUS_LOST;
             (void)fixture.harness.frame({&event, 1});
         } else if (transition == 2) {
-            ++fixture.harness.view().metadata.document_revision;
+            ++fixture.harness.view().metadata->document_revision;
             (void)fixture.harness.frame();
         } else if (transition == 3) {
-            fixture.harness.view().metadata.visible = false;
+            fixture.harness.view().metadata->visible = false;
             fixture.harness.view().compose.visible = true;
             (void)fixture.harness.frame();
         } else if (transition == 4) {
-            fixture.harness.view().options.visible = true;
+            fixture.harness.view().options->visible = true;
             (void)fixture.harness.frame();
         } else {
             SDL_Event event{};
@@ -162,7 +164,7 @@ TEST_CASE("Tag remove icon stages removal with a tooltip and read-only grips sta
     (void)fixture.click("Revert");
     expect_tag(state.search_tags.size() == 3);
     const auto grip = fixture.row("1");
-    fixture.harness.view().metadata.search_tags_editable = false;
+    fixture.harness.view().metadata->search_tags_editable = false;
     (void)fixture.harness.frame();
     const std::array events{tag_motion(grip.first, grip.second),
         tag_button(true, grip.first, grip.second)};

@@ -17,6 +17,11 @@
 #include "ui/frontend/actions.h"
 #include "ui/frontend/runtime.h"
 #include "ui/frontend/workspace.h"
+#include "ui/frontend/options_view.h"
+#include "ui/frontend/setup_view.h"
+#include "ui/frontend/metadata_view.h"
+#include "ui/frontend/audio_slices_view.h"
+#include "ui/frontend/audio_view_limits.h"
 #include "ui/nuklear/audio/audio_panel.h"
 #include "ui/nuklear/audio/audio_state.h"
 #include "ui/nuklear/audio/audio_ui_window_of.h"
@@ -149,7 +154,7 @@ static void prepare_workspace_content_scroll(nk_context* context, bool fixed_vie
 
 static void retire_sound_picker(const wormedit::ui::workspace_view_t& view, wormedit::ui::workspace_action_t& action) {
     if (view.active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE && view.compose.visible &&
-        !view.options.visible && !project_modal_active(view)) return;
+        !view.options->visible && !project_modal_active(view)) return;
     auto& state = worm_ui_nuklear_compose_state();
     cancel_compose_sound_picker(state.sound_picker_ui.sound_picker);
     auto compose_window = wormedit::ui::compose_ui_window_of(action);
@@ -170,15 +175,15 @@ static void retire_bookmark_editors(const wormedit::ui::workspace_view_t& view, 
 
 static void render_workspace_content(wormedit::ui::workspace_view_t& view,
                                      wormedit::ui::workspace_action_t& action) {
-    const bool metadata_interactive = window_focused() && view.metadata.visible &&
+    const bool metadata_interactive = window_focused() && view.metadata->visible &&
         !options_owns_content_input(view) && !project_modal_active(view) &&
         !project_dialog_active() && !notification_modal() && !is_menu_open();
     if (!metadata_interactive) worm_ui_nuklear_cancel_metadata_tag_drag();
     const bool fixed_viewport = view.compose.visible ||
-        (view.audio_slices.visible && !view.setup.visible && !view.metadata.visible);
+        (view.audio_slices->visible && !view.setup->visible && !view.metadata->visible);
     prepare_workspace_content_scroll(ui_context(), fixed_viewport);
     // Project and Metadata share the form column and its margins.
-    const bool padded = view.metadata.visible || view.setup.visible;
+    const bool padded = view.metadata->visible || view.setup->visible;
     if (padded) {
         const auto margin = wormedit::ui::layout::form_side_margin(static_cast<float>(last_window_width()));
         nk_style_push_vec2(ui_context(), &ui_context()->style.window.group_padding,
@@ -191,12 +196,12 @@ static void render_workspace_content(wormedit::ui::workspace_view_t& view,
     retire_sound_picker(view, action);
     retire_bookmark_editors(view, action);
     auto audio_window = wormedit::ui::audio_ui_window_of(action);
-    if (view.setup.visible) {
+    if (view.setup->visible) {
         (void)render_recovery_panel(view, action.recovery, action.kind);
-        worm_ui_nuklear_render_setup_panel(ui_context(), &view.setup, &action);
-    } else if (view.metadata.visible) {
+        worm_ui_nuklear_render_setup_panel(ui_context(), &*view.setup, &action);
+    } else if (view.metadata->visible) {
         (void)render_recovery_panel(view, action.recovery, action.kind);
-        worm_ui_nuklear_render_metadata_panel(ui_context(), &view.metadata, &audio_window,
+        worm_ui_nuklear_render_metadata_panel(ui_context(), &*view.metadata, &audio_window,
                                               metadata_interactive);
     } else if (view.compose.visible) {
         const auto clicks = double_clicks();
@@ -206,8 +211,8 @@ static void render_workspace_content(wormedit::ui::workspace_view_t& view,
             ui_context(), &compose, &view.timing, &compose_window, window_focused(),
             ime_composition_active(), clicks.data(), clicks.size(),
             shortcut_event_count());
-    } else if (view.audio_slices.visible) {
-        worm_ui_nuklear_render_audio_slices(ui_context(), &view.audio_slices, &audio_window, true,
+    } else if (view.audio_slices->visible) {
+        worm_ui_nuklear_render_audio_slices(ui_context(), &*view.audio_slices, &audio_window, true,
                                             audio_content_interactive(view));
     } else if (view.compare.visible) {
         worm_ui_nuklear_render_compare_panel(ui_context(), &view.compare, &action.compare, &action.kind);
@@ -242,12 +247,12 @@ static auto workspace_validation_error(const wormedit::ui::workspace_view_t& vie
     if (!view.project_loaded)
         return nullptr;
     if (!workspace_base_view_valid(view)) return "Workspace view data is invalid.";
-    if (!metadata_workspace_view_valid(view.metadata)) return "Metadata view data is invalid.";
+    if (!metadata_workspace_view_valid(*view.metadata)) return "Metadata view data is invalid.";
     if (view.compose.visible &&
         !worm_ui_nuklear_timing_view_valid(&view.timing))
         return "Timing view data is invalid.";
-    if (view.audio_slices.visible &&
-        !worm_ui_nuklear_audio_slices_view_valid(&view.audio_slices))
+    if (view.audio_slices->visible &&
+        !worm_ui_nuklear_audio_slices_view_valid(&*view.audio_slices))
         return "Audio slices view data is invalid.";
     if (!worm_ui_nuklear_player_preview_view_valid(&view.player_preview))
         return "Player preview view data is invalid.";
@@ -348,8 +353,8 @@ static void render_auxiliary_windows(const WorkspaceRenderContext& frame) {
         return;
     }
     render_file_jobs(frame.view.file_jobs, frame.action.file_jobs, frame.height);
-    worm_ui_nuklear_render_setup_dialogs(ui_context(), frame.view.setup, frame.action);
-    render_metadata_timing_link_confirmation(ui_context(), frame.view.metadata, frame.action.timing_link);
+    worm_ui_nuklear_render_setup_dialogs(ui_context(), *frame.view.setup, frame.action);
+    render_metadata_timing_link_confirmation(ui_context(), *frame.view.metadata, frame.action.timing_link);
     render_close_confirmation(frame.view.close_confirmation, frame.view.file_jobs.saving, frame.action,
                               frame.width, frame.height);
     if (frame.view.project_loaded &&
@@ -357,7 +362,7 @@ static void render_auxiliary_windows(const WorkspaceRenderContext& frame) {
                                                    frame.width, frame.height))
         start_project_file_dialog(WORM_UI_WORKSPACE_ACTION_IMPORT_CHART_FILE);
     if (!project_modal_active(frame.view))
-        worm_ui_nuklear_render_options_window(ui_context(), &frame.view.options, &frame.action.options,
+        worm_ui_nuklear_render_options_window(ui_context(), &*frame.view.options, &frame.action.options,
                                                &frame.action.lane_keys);
     if (project_modal_active(frame.view)) {
         worm_ui_nuklear_cancel_options_drag();
@@ -389,7 +394,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     MenuPointerCapture menu_pointer_capture{ui_context()};
     wormedit::ui::nuklear::tooltip::set_viewport(nk_rect(0.0F, 0.0F, 0.0F, 0.0F));
     reset_compose_canvas_viewport_for_testing();
-    worm_ui_nuklear_sync_setup_popups(ui_context(), view ? &view->setup : nullptr);
+    worm_ui_nuklear_sync_setup_popups(ui_context(), view ? &*view->setup : nullptr);
     remember_notification_frame(view);
     remember_keyboard_frame(view);
     remember_context_menu_scope(view);
@@ -401,7 +406,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     action.audio_offset_drag.action = WORM_UI_AUDIO_OFFSET_DRAG_NONE;
     action.compose.kind = WORM_UI_COMPOSE_ACTION_NONE;
     consume_project_file_dialog(action);
-    if (ui_context() && view) synchronize_metadata_timing_links(ui_context(), view->metadata);
+    if (ui_context() && view) synchronize_metadata_timing_links(ui_context(), *view->metadata);
     consume_pending_file_action(view, action);
     if (!ui_context() || (!ui_window() && !headless()) || !view) {
         worm_ui_nuklear_compose_state().layer_editor->layer_creation_request.reset();
@@ -418,7 +423,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
 
     const auto* validation_error = workspace_validation_error(*view);
     prepare_command_menu(view, !validation_error && window_focused() &&
-        !view->options.visible && !project_modal_active(*view) && !project_dialog_active() &&
+        !view->options->visible && !project_modal_active(*view) && !project_dialog_active() &&
         !notification_modal() && !command_menu_dialog_blocked() &&
         !wormedit::ui::chrome::context_menu_keyboard_owned());
     const compose_input_occlusion_scope_t occlusion{view->compose,
@@ -510,7 +515,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     if (view->active_tab == WORM_UI_WORKSPACE_TAB_SETUP && !context_invocation_blocked() &&
         !command_menu_owns_input() && !worm_ui_nuklear_setup_popup_owns_input())
         std::erase_if(action.input.shortcuts.events, [&](const auto& key) {
-            return worm_ui_nuklear_project_chart_shortcut(view->setup, key, action);
+            return worm_ui_nuklear_project_chart_shortcut(*view->setup, key, action);
         });
     worm_ui_nuklear_audio_state().offset_escape_pending = false;
     return action;

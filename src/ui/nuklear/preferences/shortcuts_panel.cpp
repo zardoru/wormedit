@@ -1,6 +1,6 @@
 #include "ui/nuklear/preferences/shortcuts_panel.h"
 #include "ui/frontend/options_notification_actions.h"
-#include "ui/frontend/options_notifications.h"
+#include "ui/frontend/options_view.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "core/text_util.h"
 #include "wormedit/nuklear_config.h"

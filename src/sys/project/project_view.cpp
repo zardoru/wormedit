@@ -1,6 +1,7 @@
 #include "sys/project/project_view.h"
 #include "ui/frontend/file_jobs.h"
 #include "ui/frontend/project.h"
+#include "ui/frontend/setup_view.h"
 #include "sys/project/output_group_export.h"
 #include "core/text_util.h"
 #include "sys/metadata/metadata_commands.h"

@@ -599,7 +599,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         target_include_directories(nuklear_headers INTERFACE "${nuklear_SOURCE_DIR}")
     endif()
 
-    add_library(wormedit_ui_views STATIC src/ui/frontend/compose.cpp)
+    add_library(wormedit_ui_views STATIC src/ui/frontend/compose.cpp src/ui/frontend/workspace.cpp)
     target_include_directories(wormedit_ui_views PRIVATE "${CMAKE_SOURCE_DIR}/include")
     wormedit_enable_warnings(wormedit_ui_views)
 

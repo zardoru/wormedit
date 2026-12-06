@@ -5,6 +5,7 @@
 
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/render/theme.h"
+#include "ui/frontend/metadata_view.h"
 
 #include <algorithm>
 #include <charconv>

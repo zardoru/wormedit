@@ -1,7 +1,6 @@
 #pragma once
 
 #include "ui/nuklear/audio/audio_ui_window.h"
-#include "ui/frontend/metadata_audio.h"
 #include "ui/frontend/metadata_edit.h"
 #include "ui/frontend/timing_links.h"
 #include "ui/nuklear/metadata/metadata_state.h"
@@ -10,6 +9,7 @@
 #include <initializer_list>
 
 struct nk_context;
+namespace wormedit::ui { struct metadata_view_t; }
 struct nk_style_button;
 
 struct metadata_tree_identity_t {

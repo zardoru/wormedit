@@ -1,4 +1,5 @@
 #include "nuklear_event_harness.h"
+#include "ui/frontend/options_view.h"
 #include <wormedit/nuklear_config.h>
 #include <catch2/catch_test_macros.hpp>
 #include <array>
@@ -102,7 +103,7 @@ TEST_CASE("Options owns Escape while the Tap tempo tool is visible", "[tap-timin
     nuklear_event_harness_t harness;
     ready(harness.view().tap_timing);
     settle(harness);
-    harness.view().options.visible = true;
+    harness.view().options->visible = true;
     settle(harness);
     SDL_Event escape{}; escape.type = SDL_EVENT_KEY_DOWN; escape.key.type = SDL_EVENT_KEY_DOWN;
     escape.key.down = true; escape.key.key = SDLK_ESCAPE; escape.key.scancode = SDL_SCANCODE_ESCAPE;

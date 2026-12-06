@@ -1,4 +1,5 @@
 #include "nuklear_event_harness.h"
+#include "ui/frontend/options_view.h"
 #include <catch2/catch_test_macros.hpp>
 #include <array>
 #include <vector>
@@ -9,7 +10,7 @@ struct player_typing_t {
     nuklear_event_harness_t harness{1280, 1000};
     std::string name{"mBMplay"}, path;
     player_typing_t() {
-        harness.view().options = {.visible = true, .revision = 82, .category = WORM_UI_OPTIONS_PLAYERS,
+        *harness.view().options = {.visible = true, .revision = 82, .category = WORM_UI_OPTIONS_PLAYERS,
             .players = {{name, path, "\"<filename>\"", "-s <measure>", "-t"},
                         {"uBMplay", "", "", "", ""}, {"o2play", "", "", "", ""}}};
         (void)harness.frame();
@@ -43,7 +44,7 @@ struct player_typing_t {
         expect_input_options(action.field == field);
         auto& value = field == WORM_UI_OPTIONS_FIELD_PLAYER_NAME ? name : path;
         value = action.text;
-        auto& view = harness.view().options;
+        auto& view = *harness.view().options;
         view.players[0].name = name;
         view.players[0].path = path;
         ++view.revision;
@@ -53,7 +54,7 @@ struct player_typing_t {
 }
 TEST_CASE("Input defaults expose DFJK without accepting preferences", "[event-harness][default-lane-keys]") {
     nuklear_event_harness_t harness{1280, 1000};
-    harness.view().options = {.visible = true, .revision = 81, .category = WORM_UI_OPTIONS_INPUT};
+    *harness.view().options = {.visible = true, .revision = 81, .category = WORM_UI_OPTIONS_INPUT};
     (void)harness.frame();
     const auto heading = harness.drawn_text_center("Default lane keys");
     REQUIRE(heading);
@@ -85,7 +86,7 @@ TEST_CASE("Player fields retain cursor position through successive draft revisio
 TEST_CASE("Shortcut settings filter command names and chords without changing bindings",
           "[event-harness][shortcuts]") {
     nuklear_event_harness_t harness{1280, 1000};
-    harness.view().options = {.visible = true, .revision = 83, .category = WORM_UI_OPTIONS_INPUT,
+    *harness.view().options = {.visible = true, .revision = 83, .category = WORM_UI_OPTIONS_INPUT,
         .shortcut_rows = {{"open", "Open chart", "Ctrl+O", false},
                           {"save", "Save project", "Ctrl+S", false}}};
     (void)harness.frame();

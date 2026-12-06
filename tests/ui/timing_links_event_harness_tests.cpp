@@ -1,5 +1,7 @@
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/metadata/metadata_state.h"
+#include "ui/frontend/setup_view.h"
+#include "ui/frontend/metadata_view.h"
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <source_location>
@@ -25,8 +27,8 @@ struct timing_ui_fixture_t {
         REQUIRE(harness.ready());
         auto& view = harness.view();
         view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
-        view.compose.visible = view.setup.visible = false;
-        auto& metadata = view.metadata;
+        view.compose.visible = view.setup->visible = false;
+        auto& metadata = *view.metadata;
         metadata.visible = metadata.has_chart = metadata.chart_fields_editable = true;
         metadata.chart_id = chart_id_t{52};
         metadata.document_revision = 7;
@@ -72,14 +74,14 @@ TEST_CASE("Cancelling timing replacement preserves the source choice and emits n
 TEST_CASE("Timing confirmations expire across project sessions even with identical chart revisions", "[frontend-state][event-harness][timing-links]") {
     timing_ui_fixture_t fixture;
     fixture.begin_link();
-    ++fixture.harness.view().metadata.timing_link_context.session_generation;
+    ++fixture.harness.view().metadata->timing_link_context.session_generation;
     const auto frame = fixture.harness.frame();
     check_timing_ui(!frame.get().timing_link.requested);
     check_timing_ui(!fixture.harness.drawn_text_center("Replace local timing?"));
 }
 TEST_CASE("Locked timing source controls cannot emit an edit", "[frontend-state][event-harness][timing-links]") {
     timing_ui_fixture_t fixture;
-    fixture.harness.view().metadata.timing_locked = true;
+    fixture.harness.view().metadata->timing_locked = true;
     (void)fixture.harness.frame();
     check_no_timing_action(click_timing_text(fixture.harness, "Link"));
 }
@@ -90,8 +92,8 @@ struct creation_ui_fixture_t {
         REQUIRE(harness.ready());
         auto& view = harness.view();
         view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
-        view.metadata.visible = view.compose.visible = false;
-        view.setup = {.timing_categories = {{.category = timing_category_t::bpm, .label = "BPM"}},
+        view.metadata->visible = view.compose.visible = false;
+        *view.setup = {.timing_categories = {{.category = timing_category_t::bpm, .label = "BPM"}},
             .visible = true, .song_id = song_id_t{42}, .document_revision = 7, .session_generation = 17,
             .charts = {{.chart_id = chart_id_t{91}, .name = "Source", .author = "", .rating = "", .mode = "",
                 .output_groups = "", .length = "", .diagnostic = ""}}, .selected_chart_id = chart_id_t{91}, .chart_count = 1};
@@ -117,7 +119,7 @@ TEST_CASE("New chart dialog carries the explicitly selected timing sources", "[f
 
 TEST_CASE("Read-only timing controls cannot emit a link", "[frontend-state][event-harness][timing-links]") {
     timing_ui_fixture_t fixture;
-    fixture.harness.view().metadata.chart_fields_editable = false;
+    fixture.harness.view().metadata->chart_fields_editable = false;
     (void)fixture.harness.frame();
     check_no_timing_action(click_timing_text(fixture.harness, "Link"));
 }
@@ -128,7 +130,7 @@ TEST_CASE("Cancelling new chart timing choices emits no creation", "[frontend-st
 }
 TEST_CASE("New chart timing choices expire when their document changes", "[frontend-state][event-harness][timing-links]") {
     creation_ui_fixture_t fixture;
-    ++fixture.harness.view().setup.document_revision;
+    ++fixture.harness.view().setup->document_revision;
     const auto frame = fixture.harness.frame();
     check_timing_ui(frame.get().project_chart.kind != WORM_UI_PROJECT_CHART_NEW);
     check_timing_ui(!fixture.harness.drawn_text_center("Create"));

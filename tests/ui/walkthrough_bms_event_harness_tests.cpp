@@ -2,6 +2,8 @@
 #include <wormedit/persistence/recovery_controller.h>
 #include "ui/nuklear/compose/compose_sounds_state.h"
 #include "ui/frontend/compose_sounds_view.h"
+#include "ui/frontend/setup_view.h"
+#include "ui/frontend/metadata_view.h"
 #include "../sys/compose_window_overloads_sound.h"
 #include "../sys/compose_window_overloads_input.h"
 #include "sys/project/workspace_view.h"
@@ -186,9 +188,9 @@ void check_bms_metadata(walkthrough_t& flow) {
                                              workspace_tab_t::metadata);
     require_step(model.value);
     auto metadata = frontend_workspace_view_t::from(*model.value, flow.history.document, "", {}, false);
-    check_step(metadata.view.metadata.has_chart);
-    check_step(metadata.view.metadata.selected_chart_source_family == format_family_t::bms);
-    const auto targets = std::span{metadata.view.metadata.format_targets};
+    check_step(metadata.view.metadata->has_chart);
+    check_step(metadata.view.metadata->selected_chart_source_family == format_family_t::bms);
+    const auto targets = std::span{metadata.view.metadata->format_targets};
     check_step(std::ranges::any_of(targets, [](const auto& target) {
         return target.chart_scoped && target.family == format_family_t::bms;
     }));
@@ -465,15 +467,15 @@ TEST_CASE("BMS walkthrough Project group edit preview and export emit their prod
     auto& view = harness.view();
     view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
     view.compose.visible = false;
-    view.setup.visible = true;
-    view.setup.song_id = wormedit::song_id_t{1};
-    view.setup.document_revision = 1;
+    view.setup->visible = true;
+    view.setup->song_id = wormedit::song_id_t{1};
+    view.setup->document_revision = 1;
     // Group export remains available without a selected chart row.
-    view.setup.project_has_native_path = true;
-    view.setup.selected_chart_id = {};
-    view.setup.charts = {chart};
-    view.setup.chart_count = 1;
-    view.setup.output_groups = {group};
+    view.setup->project_has_native_path = true;
+    view.setup->selected_chart_id = {};
+    view.setup->charts = {chart};
+    view.setup->chart_count = 1;
+    view.setup->output_groups = {group};
     (void)harness.frame();
     (void)click_text(harness, "⋯");
     (void)harness.frame();

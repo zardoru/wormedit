@@ -1,4 +1,5 @@
 #include "nuklear_event_harness.h"
+#include "ui/frontend/audio_slices_view.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -37,7 +38,7 @@ void set_audio_fixture(nuklear_event_harness_t& harness,
     auto& workspace = harness.view();
     workspace.active_tab = WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
     workspace.compose.visible = false;
-    auto& audio = workspace.audio_slices;
+    auto& audio = *workspace.audio_slices;
     audio.visible = true;
     audio.sound_rows.assign(rows, rows + row_count);
     audio.has_selected_asset = row_count != 0;

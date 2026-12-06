@@ -1,5 +1,8 @@
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/project/setup_panel.h"
+#include "ui/frontend/options_view.h"
+#include "ui/frontend/setup_view.h"
+#include "ui/frontend/metadata_view.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -30,12 +33,12 @@ struct chart_actions_fixture_t {
         auto& workspace = harness.view();
         workspace.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
         workspace.compose.visible = false;
-        workspace.metadata.visible = false;
-        workspace.setup = {.visible = true, .song_id = {42}, .document_revision = 53,
+        workspace.metadata->visible = false;
+        *workspace.setup = {.visible = true, .song_id = {42}, .document_revision = 53,
             .session_generation = 17, .chart_count = 3};
         constexpr std::array names{"10", "20", "30"};
         for (std::size_t index = 0; index < names.size(); ++index)
-            workspace.setup.charts.push_back({.chart_id = wormedit::chart_id_t{(index + 1) * 10},
+            workspace.setup->charts.push_back({.chart_id = wormedit::chart_id_t{(index + 1) * 10},
                 .name = names[index], .author = "Author", .rating = "Unset", .mode = "7K",
                 .output_groups = "Unassigned", .length = "2 s", .diagnostic = ""});
         (void)harness.frame();
@@ -81,8 +84,8 @@ TEST_CASE("Project Alt arrows reorder the focused chart with the current stamp",
     check_chart(action.document_revision == 53 && action.session_generation == 17);
     check_chart(frame.get().input.shortcuts.events.empty());
     // Focus follows the stable chart identity after its new order is projected.
-    std::swap(f.harness.view().setup.charts[1], f.harness.view().setup.charts[up ? 0 : 2]);
-    ++f.harness.view().setup.document_revision;
+    std::swap(f.harness.view().setup->charts[1], f.harness.view().setup->charts[up ? 0 : 2]);
+    ++f.harness.view().setup->document_revision;
     check_chart(f.arrow(up, SDL_KMOD_ALT, true).get().project_chart.kind == WORM_UI_PROJECT_CHART_NONE);
     const auto back = f.arrow(!up);
     check_chart(back.get().project_chart.chart_id == wormedit::chart_id_t{20});
@@ -107,7 +110,7 @@ TEST_CASE("Project chart keyboard reorder is blocked by popups and lost row cont
     f.click("20");
     auto& workspace = f.harness.view();
     switch (blocked) {
-    case 0: workspace.options.visible = true; break;
+    case 0: workspace.options->visible = true; break;
     case 1: f.click("Set author…"); break;
     case 2: {
         SDL_Event event{};
@@ -115,9 +118,9 @@ TEST_CASE("Project chart keyboard reorder is blocked by popups and lost row cont
         (void)f.harness.frame(std::array{event});
         break;
     }
-    case 3: ++workspace.setup.session_generation; break;
-    case 4: workspace.setup.charts.erase(workspace.setup.charts.begin() + 1); break;
-    case 5: workspace.active_tab = WORM_UI_WORKSPACE_TAB_METADATA; workspace.setup.visible = false; break;
+    case 3: ++workspace.setup->session_generation; break;
+    case 4: workspace.setup->charts.erase(workspace.setup->charts.begin() + 1); break;
+    case 5: workspace.active_tab = WORM_UI_WORKSPACE_TAB_METADATA; workspace.setup->visible = false; break;
     case 6: f.open_menu(); break;
     }
     (void)f.harness.frame();
@@ -152,7 +155,7 @@ TEST_CASE("Project row keeps Open visible and reveals more actions on hover or f
     (void)f.harness.frame(std::array{away});
     check_chart(f.harness.widget_center("Chart actions") == hovered);
     // A new session clears row focus even if the IDs are reused.
-    ++f.harness.view().setup.session_generation;
+    ++f.harness.view().setup->session_generation;
     (void)f.harness.frame();
     check_hidden_chart_icon(f.harness, "Chart actions");
 }

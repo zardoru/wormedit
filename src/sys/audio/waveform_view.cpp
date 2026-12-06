@@ -8,6 +8,10 @@
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 #include "sys/audio/waveform_analysis_runtime.h"
+#include "ui/frontend/metadata_view.h"
+#include "ui/frontend/audio_slices_view.h"
+#include "ui/frontend/audio_view_limits.h"
+#include "ui/frontend/metadata_audio.h"
 #include <wormedit/audio/aligned_waveform.h>
 
 #include <algorithm>
@@ -635,17 +639,17 @@ void populate_audio_waveform_views(
     int window_width, const wormedit::ui::audio_waveform_viewport_request_t* viewport_request,
     runtime::waveform_analysis_t* waveform_runtime, std::optional<asset_id_t> asset) {
     if (waveform_runtime) waveform_runtime->set_panel_detail_demand(std::nullopt);
-    if (!flattened.view.audio_slices.visible && !flattened.view.metadata.visible)
+    if (!flattened.view.audio_slices->visible && !flattened.view.metadata->visible)
         return;
 
-    auto& audio = flattened.view.audio_slices;
+    auto& audio = *flattened.view.audio_slices;
     audio.analysis_pending = analysis_pending;
-    flattened.view.metadata.audio_waveform_analysis_pending = analysis_pending;
+    flattened.view.metadata->audio_waveform_analysis_pending = analysis_pending;
     if (!analysis || !analysis->waveform)
         return;
 
     const auto& waveform = *analysis->waveform;
-    auto& metadata = flattened.view.metadata;
+    auto& metadata = *flattened.view.metadata;
     const auto viewport = audio_waveform_viewport(waveform, window_width,
         audio.visible ? audio.selected_asset_id : metadata.audio_waveform_selected_asset_id, viewport_request);
     if (!wormedit::audio::is_waveform_viewport_valid(viewport)) return;

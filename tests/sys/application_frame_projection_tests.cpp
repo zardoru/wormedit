@@ -3,6 +3,7 @@
 #include "frame_timing_fixtures.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include "ui/frontend/compose_recipe_form_view.h"
+#include "ui/frontend/metadata_view.h"
 #include "sys/app/application_frame_view.h"
 #include "sys/metadata/metadata_view.h"
 #include <catch2/catch_test_macros.hpp>
@@ -398,15 +399,15 @@ void t275_check_retained_content(const ui::workspace_view_t& cached, const ui::w
     expect_compose_test(cached.compose.sounds->keysound_selection_rows == cold.compose.sounds->keysound_selection_rows);
     expect_compose_test(cached.compose.sounds->keysound_display_rows == cold.compose.sounds->keysound_display_rows);
     expect_compose_test(cached.compose.recipe_form == cold.compose.recipe_form);
-    expect_compose_test(cached.metadata.search_tags == cold.metadata.search_tags);
-    expect_compose_test(cached.metadata.format_fields == cold.metadata.format_fields);
-    expect_compose_test(cached.metadata.format_targets == cold.metadata.format_targets);
-    expect_compose_test(cached.metadata.inheritance == cold.metadata.inheritance);
-    expect_compose_test(cached.metadata.timing_links == cold.metadata.timing_links);
-    expect_compose_test(cached.metadata.chart_choices == cold.metadata.chart_choices);
-    expect_compose_test(cached.metadata.channel_map_lanes == cold.metadata.channel_map_lanes);
-    expect_compose_test(cached.metadata.lane_profile_choices == cold.metadata.lane_profile_choices);
-    expect_compose_test(cached.metadata.output_groups == cold.metadata.output_groups);
+    expect_compose_test(cached.metadata->search_tags == cold.metadata->search_tags);
+    expect_compose_test(cached.metadata->format_fields == cold.metadata->format_fields);
+    expect_compose_test(cached.metadata->format_targets == cold.metadata->format_targets);
+    expect_compose_test(cached.metadata->inheritance == cold.metadata->inheritance);
+    expect_compose_test(cached.metadata->timing_links == cold.metadata->timing_links);
+    expect_compose_test(cached.metadata->chart_choices == cold.metadata->chart_choices);
+    expect_compose_test(cached.metadata->channel_map_lanes == cold.metadata->channel_map_lanes);
+    expect_compose_test(cached.metadata->lane_profile_choices == cold.metadata->lane_profile_choices);
+    expect_compose_test(cached.metadata->output_groups == cold.metadata->output_groups);
 }
 
 void t275_check_cold_equivalence(t275_projection_fixture_t& fixture) {
@@ -470,7 +471,7 @@ TEST_CASE("Metadata projection detects a different same-stamp document owner", "
     second.compose.history.document.charts.front().metadata.name = "Replacement owner";
     second.compose.flattened = std::move(first.compose.flattened);
     second.refill();
-    expect_compose_test(second.compose.flattened.view.metadata.chart_choices.front().name == "Replacement owner");
+    expect_compose_test(second.compose.flattened.view.metadata->chart_choices.front().name == "Replacement owner");
     t275_check_cold_equivalence(second);
 }
 
@@ -483,7 +484,7 @@ TEST_CASE("Metadata jobs and drops refresh at the same document revision without
     drop.chart_id = fixture.compose.binding.value->selected_chart->value;
     drop.music_path = "/tmp/updated-music.wav";
     fixture.refill();
-    expect_compose_test(fixture.compose.flattened.view.metadata.dropped_music_path == drop.music_path);
+    expect_compose_test(fixture.compose.flattened.view.metadata->dropped_music_path == drop.music_path);
     expect_compose_test(fixture.counts()[4] == before[4]);
     t275_check_cold_equivalence(fixture);
 }
@@ -524,7 +525,7 @@ TEST_CASE("Metadata source selection refreshes cached music headers without an e
     const auto before = fixture.counts()[4];
     fixture.compose.binding.value->transport.audio_asset = asset_id_t{2};
     fixture.refill();
-    const auto& metadata = fixture.compose.flattened.view.metadata;
+    const auto& metadata = *fixture.compose.flattened.view.metadata;
     expect_compose_test(metadata.selected_music_asset_id == asset_id_t{2});
     expect_compose_test(metadata.selected_music_source == "sound-1.wav");
     expect_compose_test(metadata.selected_music_resource_count == 1);

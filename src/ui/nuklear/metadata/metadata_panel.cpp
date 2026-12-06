@@ -10,6 +10,7 @@
 #include "ui/nuklear/render/theme.h"
 
 #include "wormedit/nuklear_config.h"
+#include "ui/frontend/metadata_view.h"
 
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_error.h>

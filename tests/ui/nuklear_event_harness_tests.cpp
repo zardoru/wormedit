@@ -61,16 +61,19 @@
 #include "ui/frontend/compose_bga_catalog_view.h"
 #include "ui/nuklear/compose/compose_bga_catalog_state.h"
 #include "ui/frontend/compose_semantic_layers_view.h"
+#include "ui/frontend/options_view.h"
+#include "ui/frontend/setup_view.h"
+#include "ui/frontend/metadata_view.h"
+#include "ui/frontend/audio_slices_view.h"
 #include "ui/nuklear/compose/compose_layers_state.h"
-
 TEST_CASE("Drawn text bounds preserve labels beyond the retired runtime text buffer",
           "[frontend-state][event-harness][runtime]") {
     nuklear_event_harness_t harness{1280, 900};
     auto& view = harness.view();
-    view.setup.visible = false;
-    view.metadata.visible = false;
+    view.setup->visible = false;
+    view.metadata->visible = false;
     view.compose.visible = false;
-    view.audio_slices.visible = false;
+    view.audio_slices->visible = false;
     view.compare.visible = false;
     const std::string label(180, 'i');
     view.summary_lines = {label.c_str()};
@@ -87,7 +90,6 @@ TEST_CASE("Drawn text bounds preserve labels beyond the retired runtime text buf
     const auto labels = harness.drawn_text_bounds();
     CHECK(std::ranges::any_of(labels, [&](const auto& item) { return item.text == drawn_label; }));
 }
-
 TEST_CASE("Sound layer confirmation waits for a choice and rejects stale documents",
           "[unit][frontend-state][event-harness][sound-note-layers]") {
     nuklear_event_harness_t harness{1280, 900};
@@ -108,16 +110,15 @@ TEST_CASE("Sound layer confirmation waits for a choice and rejects stale documen
     CHECK(harness.frame().get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
     CHECK_FALSE(state.sounds->slots.sound_layer_confirmation_open);
 }
-
 TEST_CASE("Compare tab shows its single-difficulty hint without edit actions",
           "[unit][frontend-state][event-harness][compare]") {
     nuklear_event_harness_t harness{1280, 900};
     auto& view = harness.view();
     view.active_tab = WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE;
-    view.setup.visible = false;
-    view.metadata.visible = false;
+    view.setup->visible = false;
+    view.metadata->visible = false;
     view.compose.visible = false;
-    view.audio_slices.visible = false;
+    view.audio_slices->visible = false;
     view.compare.visible = true;
     view.compare.has_two_difficulties = false;
     const auto initial = harness.frame();
@@ -133,7 +134,6 @@ TEST_CASE("Compare tab shows its single-difficulty hint without edit actions",
     CHECK(result.get().kind == WORM_UI_WORKSPACE_ACTION_NONE);
     CHECK(result.get().input.compose_inputs.size() == 0);
 }
-
 namespace {
 
 struct sdl_event_scope_t {
@@ -694,19 +694,19 @@ TEST_CASE("Headless metadata text history survives later compose and frontend sh
         auto& view = harness.view();
         view.compose.visible = false;
         view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
-        view.metadata.visible = true;
-        view.metadata.song_fields_editable = true;
-        view.metadata.search_tags_editable = true;
-        view.metadata.title = "";
-        view.metadata.artist = "Artist";
+        view.metadata->visible = true;
+        view.metadata->song_fields_editable = true;
+        view.metadata->search_tags_editable = true;
+        view.metadata->title = "";
+        view.metadata->artist = "Artist";
 
         static_cast<void>(harness.frame());
         history = edit_metadata_title(harness, "First");
         REQUIRE(std::string{*history[0].get().metadata.title} == "First");
         // Simulate the next projected view, then edit the same frontend buffer.
-        view.metadata.title = "First";
+        view.metadata->title = "First";
 
-        ++view.metadata.document_revision;
+        ++view.metadata->document_revision;
         static_cast<void>(harness.frame());
         const auto later = edit_metadata_title(harness, "Second");
         CHECK(std::string{*later[0].get().metadata.title} == "FirstSecond");
@@ -1915,10 +1915,10 @@ TEST_CASE("Compare fields route wheel input as one shared read-only scroll actio
     REQUIRE(harness.ready());
     auto& workspace = harness.view();
     workspace.active_tab = WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE;
-    workspace.setup.visible = false;
-    workspace.metadata.visible = false;
+    workspace.setup->visible = false;
+    workspace.metadata->visible = false;
     workspace.compose.visible = false;
-    workspace.audio_slices.visible = false;
+    workspace.audio_slices->visible = false;
     auto& compare = workspace.compare;
     wormedit::ui::compose_view_t first{}, second{};
     first.viewport_width_pixels = second.viewport_width_pixels = 640;
@@ -1964,10 +1964,10 @@ void configure_compare_diagnostic_view(nuklear_event_harness_t& harness,
                                        const compare_diagnostic_fixture_t& fixture) {
     auto& workspace = harness.view();
     workspace.active_tab = WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE;
-    workspace.setup.visible = false;
-    workspace.metadata.visible = false;
+    workspace.setup->visible = false;
+    workspace.metadata->visible = false;
     workspace.compose.visible = false;
-    workspace.audio_slices.visible = false;
+    workspace.audio_slices->visible = false;
     auto& compare = workspace.compare;
     compare.visible = true;
     compare.diagnostics.clear();
@@ -2234,7 +2234,7 @@ void select_and_filter_sound(nuklear_event_harness_t& harness) {
     REQUIRE(action != selected.end());
     CHECK(action->get().asset_selection.audio_asset_id.value == 22);
     CHECK(action->get().asset_selection.audio_resource_id.value == 102);
-    auto& audio_view = harness.view().audio_slices;
+    auto& audio_view = *harness.view().audio_slices;
     audio_view.selected_resource_id = wormedit::resource_id_t{action->get().asset_selection.audio_resource_id.value};
     audio_view.has_selected_asset = true;
     audio_view.selected_asset_id = wormedit::asset_id_t{action->get().asset_selection.audio_asset_id.value};
@@ -2249,7 +2249,7 @@ void check_separated_sound_columns(int width) {
     auto& workspace = harness.view();
     workspace.active_tab = WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
     workspace.compose.visible = false;
-    auto& view = workspace.audio_slices;
+    auto& view = *workspace.audio_slices;
     view.visible = true;
     const std::array<wormedit::ui::sound_row_view_t, 2> rows{{
         {.resource_id = wormedit::resource_id_t{101}, .asset_id = wormedit::asset_id_t{11}, .name = "Kick", .kind = static_cast<wormedit::sound_kind_t>(2)},
@@ -3176,7 +3176,7 @@ void check_keysound_edit_action(const wormedit::ui::options_action_t& edited) {
 }
 TEST_CASE("Options Audio exposes and edits the keysound memory field", "[options][budget][event-harness]") {
     nuklear_event_harness_t harness{1280, 900};
-    harness.view().options = {.visible = true, .revision = 91, .category = WORM_UI_OPTIONS_AUDIO,
+    *harness.view().options = {.visible = true, .revision = 91, .category = WORM_UI_OPTIONS_AUDIO,
         .keysound_budget_mib = 512, .theme = "", .shortcut_profile_path = "", .status = ""};
     (void)harness.frame();
     // Memory follows the device/mix controls; scroll the actual Options page to its lower fields.
@@ -3202,7 +3202,7 @@ TEST_CASE("Options Audio exposes and edits the keysound memory field", "[options
 TEST_CASE("Input shortcuts page lists rows and Change requests a capture", "[options][shortcuts][event-harness]") {
     nuklear_event_harness_t harness{1280, 900};
     static const wormedit::ui::shortcut_row_view_t rows[]{{"play", "Play", "Space", false}, {"undo", "Undo", "Ctrl+Z", true}};
-    harness.view().options = {.visible = true, .revision = 33, .category = WORM_UI_OPTIONS_INPUT,
+    *harness.view().options = {.visible = true, .revision = 33, .category = WORM_UI_OPTIONS_INPUT,
         .theme = "", .shortcut_profile_path = "", .status = "",
         .shortcut_rows = {std::begin(rows), std::end(rows)}};
     (void)harness.frame();
@@ -3222,7 +3222,7 @@ TEST_CASE("Input shortcuts page lists rows and Change requests a capture", "[opt
 TEST_CASE("Key presses during a shortcut capture reach the frame's shortcut events", "[options][shortcuts][event-harness]") {
     nuklear_event_harness_t harness{1280, 900};
     static const wormedit::ui::shortcut_row_view_t rows[]{{"play", "Play", "Space", false}};
-    harness.view().options = {.visible = true, .revision = 34, .category = WORM_UI_OPTIONS_INPUT,
+    *harness.view().options = {.visible = true, .revision = 34, .category = WORM_UI_OPTIONS_INPUT,
         .theme = "", .shortcut_profile_path = "", .status = "",
         .shortcut_rows = {std::begin(rows), std::end(rows)}, .shortcut_capturing = true, .shortcut_capture_command_id = "play"};
     (void)harness.frame();
@@ -3503,7 +3503,7 @@ TEST_CASE("Draw rejects Timing focus and cancels a stroke on focus, tab, or occl
         } else if (transition == 1) {
             workspace.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
             workspace.compose.visible = false;
-            workspace.metadata.visible = true;
+            workspace.metadata->visible = true;
             (void)harness.frame();
         } else {
             const wormedit::ui::nuklear::frontend::compose_input_occlusion_scope_t occlusion{workspace.compose};
@@ -4785,7 +4785,7 @@ TEST_CASE("Appearance field colors picker emits the selected scheme as a typed d
     const auto themes=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"assets/themes";
     load(themes);
     nuklear_event_harness_t harness{1280,900};
-    harness.view().options={.visible=true,.revision=92,.category=WORM_UI_OPTIONS_DISPLAY,
+    *harness.view().options={.visible=true,.revision=92,.category=WORM_UI_OPTIONS_DISPLAY,
         .field_scheme="wormedit",.theme="",.shortcut_profile_path="",.status=""};
     (void)harness.frame();
     REQUIRE(harness.drawn_text_center("Default field skin"));
@@ -4968,9 +4968,9 @@ TEST_CASE("Overview tooltip stays hidden under a covering Tap timing window", "[
 namespace {
 // One chart row on the Project tab, with hover actions at its right edge.
 void configure_project_row(nuklear_event_harness_t& harness, wormedit::ui::project_chart_row_view_t* row) {
-    harness.view().setup.visible = true;
-    harness.view().setup.charts = {*row};
-    harness.view().setup.chart_count = 1;
+    harness.view().setup->visible = true;
+    harness.view().setup->charts = {*row};
+    harness.view().setup->chart_count = 1;
 }
 auto project_row_action(nuklear_event_harness_t& harness, const char* tooltip) -> std::pair<float, float> {
     const auto name = harness.drawn_text_center("Chart");
@@ -5260,7 +5260,7 @@ struct external_player_fixture_t {
         {"Beta", "/usr/bin/beta", "", "", ""}}};
     external_player_fixture_t() {
         REQUIRE(harness.ready());
-        harness.view().options = {.visible = true, .revision = 3, .category = WORM_UI_OPTIONS_PLAYERS,
+        *harness.view().options = {.visible = true, .revision = 3, .category = WORM_UI_OPTIONS_PLAYERS,
             .changed = true, .can_apply = true, .players = {players.begin(), players.end()}, .selected_player = 0};
         (void)harness.frame();
         (void)harness.frame();
@@ -5570,9 +5570,9 @@ TEST_CASE("Project tab Import chart button starts the import dialog",
         .mode = "7K", .output_groups = "Unassigned", .length = "2.00 s", .diagnostic = ""};
     nuklear_event_harness_t harness{1280, 720};
     REQUIRE(harness.ready());
-    harness.view().setup.visible = true;
-    harness.view().setup.charts = {row};
-    harness.view().setup.chart_count = 1;
+    harness.view().setup->visible = true;
+    harness.view().setup->charts = {row};
+    harness.view().setup->chart_count = 1;
     (void)harness.frame();
     const auto button = harness.drawn_text_center("Import chart…");
     REQUIRE(button);
@@ -5659,23 +5659,23 @@ TEST_CASE("Project chart popups expire when the tab or project session changes",
     (void)click_at(harness, more.first, more.second);
     (void)harness.frame();
     REQUIRE(worm_ui_nuklear_setup_popup_owns_input());
-    harness.view().setup.visible = false;
+    harness.view().setup->visible = false;
     (void)harness.frame();
     CHECK_FALSE(worm_ui_nuklear_setup_popup_owns_input());
-    harness.view().setup.visible = true;
+    harness.view().setup->visible = true;
     (void)harness.frame();
     const auto again = project_row_action(harness, "Chart actions");
     (void)click_at(harness, again.first, again.second);
     (void)harness.frame();
     REQUIRE(worm_ui_nuklear_setup_popup_owns_input());
-    ++harness.view().setup.session_generation;
+    ++harness.view().setup->session_generation;
     (void)harness.frame();
     CHECK_FALSE(worm_ui_nuklear_setup_popup_owns_input());
 }
 
 TEST_CASE("Appearance scratch dropdown emits a typed independent stage override", "[options][scratch-presentation][event-harness]") {
     nuklear_event_harness_t harness{1280, 900};
-    harness.view().options = {.visible = true, .revision = 93, .category = WORM_UI_OPTIONS_DISPLAY,
+    *harness.view().options = {.visible = true, .revision = 93, .category = WORM_UI_OPTIONS_DISPLAY,
         .p1_scratch_position = 1, .p2_scratch_position = 0,
         .field_scheme = "wormedit", .theme = "", .shortcut_profile_path = "", .status = ""};
     (void)harness.frame();
@@ -5720,7 +5720,7 @@ TEST_CASE("Appearance scratch dropdown emits a typed independent stage override"
 TEST_CASE("Options expands its settings and anchors actions when resized",
           "[options][dialog][resize][event-harness]") {
     nuklear_event_harness_t harness{1600, 1000};
-    harness.view().options = {.visible = true, .revision = 94, .category = WORM_UI_OPTIONS_EDITOR,
+    *harness.view().options = {.visible = true, .revision = 94, .category = WORM_UI_OPTIONS_EDITOR,
         .theme = "", .shortcut_profile_path = "", .status = ""};
     (void)harness.frame();
     (void)harness.frame();
@@ -5786,7 +5786,7 @@ struct chart_reorder_fixture_t {
     nuklear_event_harness_t harness{1280, 900};
     chart_reorder_fixture_t() {
         configure_project_row(harness, rows);
-        auto& view = harness.view().setup;
+        auto& view = *harness.view().setup;
         view.song_id = wormedit::song_id_t{42};
         view.session_generation = 17;
         view.document_revision = 53;
@@ -5824,7 +5824,7 @@ struct chart_reorder_fixture_t {
 TEST_CASE("Project charts with empty imported names remain selectable",
           "[event-harness][project-charts][chart-reorder]") {
     chart_reorder_fixture_t fixture;
-    fixture.harness.view().setup.charts[1].name = "";
+    fixture.harness.view().setup->charts[1].name = "";
     (void)fixture.harness.frame();
     const auto center = fixture.harness.drawn_text_center("Untitled chart");
     REQUIRE(center);
@@ -5854,7 +5854,7 @@ TEST_CASE("Project chart drag cancels on Escape outside release and stale revisi
             const auto escape = key_event(SDL_EVENT_KEY_DOWN, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
             (void)f.harness.frame(std::span{&escape, 1});
         }
-        if (cancellation == 1) ++f.harness.view().setup.document_revision;
+        if (cancellation == 1) ++f.harness.view().setup->document_revision;
         const auto y = cancellation == 2 ? 880.0f : third.y + third.height * 0.5f + 7.0f;
         CHECK(f.release_at(start.first, y).get().project_chart.kind == WORM_UI_PROJECT_CHART_NONE);
     }
@@ -5875,7 +5875,7 @@ void drag_options_header(nuklear_event_harness_t& harness, float dx, float dy) {
 TEST_CASE("Options custom grippy header moves the tool and preserves its close action",
           "[options][dialog][options-drag][event-harness]") {
     nuklear_event_harness_t harness{1600, 1000};
-    harness.view().options = {.visible = true, .revision = 94, .category = WORM_UI_OPTIONS_EDITOR,
+    *harness.view().options = {.visible = true, .revision = 94, .category = WORM_UI_OPTIONS_EDITOR,
         .theme = "", .shortcut_profile_path = "", .status = ""};
     (void)harness.frame();
     (void)harness.frame();
@@ -5903,7 +5903,7 @@ TEST_CASE("Options header movement cancels on focus loss and while hidden",
           "[options][dialog][options-drag][event-harness]") {
     for (const auto lose_focus : {true, false}) {
         nuklear_event_harness_t harness{1600, 1000};
-        harness.view().options = {.visible = true, .revision = 94, .category = WORM_UI_OPTIONS_EDITOR,
+        *harness.view().options = {.visible = true, .revision = 94, .category = WORM_UI_OPTIONS_EDITOR,
             .theme = "", .shortcut_profile_path = "", .status = ""};
         (void)harness.frame();
         (void)harness.frame();
@@ -5921,9 +5921,9 @@ TEST_CASE("Options header movement cancels on focus loss and while hidden",
             gained.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
             (void)harness.frame(std::span{&gained, 1});
         } else {
-            harness.view().options.visible = false;
+            harness.view().options->visible = false;
             (void)harness.frame();
-            harness.view().options.visible = true;
+            harness.view().options->visible = true;
         }
         (void)harness.frame(std::array{mouse_motion(x + 80, y + 45)});
         wormedit::ui::testing_rect_view_t after{};
@@ -5968,7 +5968,7 @@ TEST_CASE("Appearance chooses a layout skin and can restore default inheritance"
     wormedit::ui::theme::load(std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "assets/themes");
     nuklear_event_harness_t harness{1600, 1000};
     const auto lanes = skin_test_lanes(wormedit::make_bms_10k_standard_profile().layout);
-    harness.view().options = {.visible = true, .revision = 97, .category = WORM_UI_OPTIONS_DISPLAY,
+    *harness.view().options = {.visible = true, .revision = 97, .category = WORM_UI_OPTIONS_DISPLAY,
         .field_scheme = "wormedit", .current_field_layout_key = "bms-dp5",
         .current_field_layout_name = "BMS DP5 / 10K", .current_layout_field_scheme = "",
         .current_field_layout_lanes = {lanes.begin(), lanes.end()},
@@ -5978,7 +5978,7 @@ TEST_CASE("Appearance chooses a layout skin and can restore default inheritance"
     click_skin_label(harness, "Use default");
     expect_lane_key(harness.drawn_text().find("MyO2 4K") == std::string::npos);
     expect_skin_choice(harness, "iBMSC · BMSE", "ibmsc-bmse");
-    harness.view().options.current_layout_field_scheme = "ibmsc-bmse";
+    harness.view().options->current_layout_field_scheme = "ibmsc-bmse";
     (void)harness.frame();
     click_skin_label(harness, "iBMSC · BMSE");
     expect_skin_choice(harness, "Use default", "");
@@ -6320,16 +6320,16 @@ TEST_CASE("Shared export dialog opens from non-Compose tabs and stamps the chose
     nuklear_event_harness_t harness{1280, 900};
     auto& view = harness.view();
     view.active_tab = tab;
-    view.setup.visible = tab == WORM_UI_WORKSPACE_TAB_SETUP;
-    view.metadata.visible = tab == WORM_UI_WORKSPACE_TAB_METADATA;
+    view.setup->visible = tab == WORM_UI_WORKSPACE_TAB_SETUP;
+    view.metadata->visible = tab == WORM_UI_WORKSPACE_TAB_METADATA;
     view.compose.visible = tab == WORM_UI_WORKSPACE_TAB_COMPOSE;
-    view.audio_slices.visible = tab == WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
+    view.audio_slices->visible = tab == WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
     view.compare.visible = tab == WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE;
     const wormedit::ui::compose_output_group_view_t group{.document_index = 7, .name = "Project export",
         .relative_output_path = "exports", .relative_asset_directory = "exports"};
     view.compose.output_groups = {group};
     view.compose.output_groups.resize(1);
-    view.setup.chart_count = 1;
+    view.setup->chart_count = 1;
     (void)harness.frame();
     if (tab == WORM_UI_WORKSPACE_TAB_SETUP) {
         require_project_access(harness.drawn_text_center("Export all").has_value());
@@ -6368,10 +6368,10 @@ TEST_CASE("Ask conflict confirmation dispatches replace or cancel without changi
     nuklear_event_harness_t harness{960, 720};
     auto& view = harness.view();
     view.active_tab = tab;
-    view.setup.visible = tab == WORM_UI_WORKSPACE_TAB_SETUP;
-    view.metadata.visible = tab == WORM_UI_WORKSPACE_TAB_METADATA;
+    view.setup->visible = tab == WORM_UI_WORKSPACE_TAB_SETUP;
+    view.metadata->visible = tab == WORM_UI_WORKSPACE_TAB_METADATA;
     view.compose.visible = tab == WORM_UI_WORKSPACE_TAB_COMPOSE;
-    view.audio_slices.visible = tab == WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
+    view.audio_slices->visible = tab == WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
     view.compare.visible = tab == WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE;
     view.compose.export_confirmation_required = true;
     view.compose.export_confirmation_message = "Replace existing files?";
@@ -6394,7 +6394,7 @@ TEST_CASE("Metadata wheel scroll leaves its embedded waveform zoom and audio off
     auto& view = harness.view();
     view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
     view.compose.visible = false;
-    auto& metadata = view.metadata;
+    auto& metadata = *view.metadata;
     metadata.visible = metadata.has_chart = metadata.audio_waveform_has_selected_asset = true;
     metadata.chart_id = wormedit::chart_id_t{1};
     metadata.document_revision = 1;
@@ -6469,17 +6469,17 @@ struct output_group_fixture_t {
         auto& view = harness.view();
         view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
         view.compose.visible = false;
-        view.setup.visible = true;
-        view.setup.project_has_native_path = true;
-        view.setup.song_id = view.project_id;
-        view.setup.document_revision = view.document_revision;
-        view.setup.session_generation = 8;
-        view.setup.selected_chart_id = wormedit::chart_id_t{10};
-        view.setup.charts.assign(charts.begin(), charts.end());
-        view.setup.chart_count = charts.size();
+        view.setup->visible = true;
+        view.setup->project_has_native_path = true;
+        view.setup->song_id = view.project_id;
+        view.setup->document_revision = view.document_revision;
+        view.setup->session_generation = 8;
+        view.setup->selected_chart_id = wormedit::chart_id_t{10};
+        view.setup->charts.assign(charts.begin(), charts.end());
+        view.setup->chart_count = charts.size();
 
-        if (existing) view.setup.output_groups = {group};
-        view.setup.output_suggestions = {suggestion};
+        if (existing) view.setup->output_groups = {group};
+        view.setup->output_suggestions = {suggestion};
         (void)harness.frame();
     }
     auto click(const char* label) {
@@ -6527,7 +6527,7 @@ TEST_CASE("Project Export all button emits a stamped batch export action",
     });
     require_project_access(found != frames.end());
     const auto& action = found->get();
-    const auto& view = f.harness.view().setup;
+    const auto& view = *f.harness.view().setup;
     require_project_access(action.stamp.project_id == view.song_id);
     require_project_access(action.stamp.chart_id == view.selected_chart_id);
     require_project_access(action.stamp.document_revision == view.document_revision);
@@ -6610,8 +6610,8 @@ TEST_CASE("Project chart Exports cell adds compatible membership through the sam
 TEST_CASE("Project target editor disables incompatible charts and keeps their reason visible",
           "[frontend-state][event-harness][output-groups][output-compatibility]") {
     output_group_fixture_t f{true};
-    f.harness.view().setup.charts[1].compatible_output_families &= ~(std::uint32_t{1} << 2);
-    f.harness.view().setup.charts[1].output_incompatibility_reasons[2] =
+    f.harness.view().setup->charts[1].compatible_output_families &= ~(std::uint32_t{1} << 2);
+    f.harness.view().setup->charts[1].output_incompatibility_reasons[2] =
         "No truthful StepMania step type exists for this lane count.";
     (void)f.harness.frame();
     (void)f.click("⋯");
@@ -6744,17 +6744,17 @@ TEST_CASE("Project export target dialogs cancel and retire on stale context",
     (void)f.harness.frame();
     (void)f.click("Edit");
     (void)f.harness.frame();
-    ++f.harness.view().setup.document_revision;
+    ++f.harness.view().setup->document_revision;
     (void)f.harness.frame();
     require_project_access(!f.harness.drawn_text_center("Edit export · SSC release").has_value());
 
-    --f.harness.view().setup.document_revision;
+    --f.harness.view().setup->document_revision;
     (void)f.click("⋯");
     (void)f.harness.frame();
     (void)f.click("Delete…");
     (void)f.harness.frame();
     require_project_access(f.harness.drawn_text_center("Delete export target?").has_value());
-    ++f.harness.view().setup.session_generation;
+    ++f.harness.view().setup->session_generation;
     (void)f.harness.frame();
     require_project_access(!f.harness.drawn_text_center("Delete export target?").has_value());
 }
@@ -8930,7 +8930,7 @@ TEST_CASE("Metadata key-count preview retires when project identity changes with
     auto& view = harness.view();
     view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
     view.compose.visible = false;
-    auto& metadata = view.metadata;
+    auto& metadata = *view.metadata;
     metadata.visible = metadata.has_chart = metadata.chart_fields_editable = true;
     metadata.chart_id = wormedit::chart_id_t{1};
     metadata.document_revision = history.document.revision;
@@ -9492,7 +9492,7 @@ TEST_CASE("Recovery scrolls owned candidates beyond the four visible row budget"
     nuklear_event_harness_t harness{1280, 900};
     REQUIRE(harness.ready());
     auto& view = harness.view();
-    view.setup.visible = false;
+    view.setup->visible = false;
     view.recovery_panel_visible = true;
     view.recovery_has_actionable_candidate = true;
     view.recovery_heading = "Project recovery";
@@ -9587,7 +9587,7 @@ TEST_CASE("Project rating popover explains invalid input and cancels on revision
         expect_lane_key(frame.get().project_chart.kind == WORM_UI_PROJECT_CHART_NONE);
     (void)f.harness.frame();
     expect_lane_key(f.harness.drawn_text_center("Apply").has_value());
-    ++f.harness.view().setup.document_revision;
+    ++f.harness.view().setup->document_revision;
     expect_lane_key(f.harness.frame().get().project_chart.kind == WORM_UI_PROJECT_CHART_NONE);
     (void)f.harness.frame();
     expect_lane_key(!f.harness.drawn_text_center("Apply"));
@@ -9794,7 +9794,7 @@ TEST_CASE("Options dismissal consumes Escape without clearing the canvas selecti
           "[options][event-harness][escape]") {
     nuklear_event_harness_t harness;
     harness.view().compose.selected_note_count = 1;
-    harness.view().options = {.visible = true, .revision = 94, .category = WORM_UI_OPTIONS_EDITOR,
+    *harness.view().options = {.visible = true, .revision = 94, .category = WORM_UI_OPTIONS_EDITOR,
         .theme = "", .shortcut_profile_path = "", .status = ""};
     (void)harness.frame();
     const auto down = key_event(SDL_EVENT_KEY_DOWN, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
@@ -9802,7 +9802,7 @@ TEST_CASE("Options dismissal consumes Escape without clearing the canvas selecti
     CHECK(closed.get().options.kind == WORM_UI_OPTIONS_CLOSE);
     CHECK(closed.get().input.shortcuts.events.empty());
     CHECK(closed.get().input.compose_inputs.empty());
-    harness.view().options.visible = false;
+    harness.view().options->visible = false;
     const auto up = key_event(SDL_EVENT_KEY_UP, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
     const auto released = harness.frame(std::span{&up, 1});
     CHECK(released.get().input.shortcuts.events.empty());
@@ -9817,11 +9817,11 @@ TEST_CASE("Options hides notification toasts until the dialog closes",
         .message = "Unique toast behind Options", .repeat_count = 1}};
     (void)harness.frame();
     CHECK(harness.drawn_text().find("Unique toast behind Options") != std::string::npos);
-    view.options = {.visible = true, .revision = 94, .category = WORM_UI_OPTIONS_EDITOR,
+    *view.options = {.visible = true, .revision = 94, .category = WORM_UI_OPTIONS_EDITOR,
         .theme = "", .shortcut_profile_path = "", .status = ""};
     (void)harness.frame();
     CHECK(harness.drawn_text().find("Unique toast behind Options") == std::string::npos);
-    view.options.visible = false;
+    view.options->visible = false;
     (void)harness.frame();
     CHECK(harness.drawn_text().find("Unique toast behind Options") != std::string::npos);
 }
@@ -9841,7 +9841,7 @@ TEST_CASE("Queued file close and quit reuse the normal workspace lifecycle actio
 TEST_CASE("Unsaved export targets offer Save without publishing an export",
           "[event-harness][output-groups][export-onboarding]") {
     output_group_fixture_t fixture{true};
-    fixture.harness.view().setup.project_has_native_path = false;
+    fixture.harness.view().setup->project_has_native_path = false;
     (void)fixture.harness.frame();
     require_project_access(fixture.harness.drawn_text_center("Save project…").has_value());
     const auto frames = fixture.click("Save project…");
@@ -9875,7 +9875,7 @@ TEST_CASE("Saved export targets expose a stamped Preview beside Export",
 TEST_CASE("Escape cancels shortcut capture before dismissing Options",
           "[options][shortcuts][event-harness][escape]") {
     nuklear_event_harness_t harness{1280, 900};
-    harness.view().options = {.visible = true, .revision = 34, .category = WORM_UI_OPTIONS_INPUT,
+    *harness.view().options = {.visible = true, .revision = 34, .category = WORM_UI_OPTIONS_INPUT,
         .theme = "", .shortcut_profile_path = "", .status = "",
         .shortcut_capturing = true, .shortcut_capture_command_id = "play"};
     (void)harness.frame();
@@ -9884,7 +9884,7 @@ TEST_CASE("Escape cancels shortcut capture before dismissing Options",
     require_project_access(captured.get().input.shortcuts.events.size() == 1);
     require_project_access(captured.get().input.shortcuts.events[0].hid_usage == wormedit::shortcut_key_t::escape);
     require_project_access(captured.get().options.kind == WORM_UI_OPTIONS_NONE);
-    harness.view().options.shortcut_capturing = false;
+    harness.view().options->shortcut_capturing = false;
     const auto repeated = key_event(SDL_EVENT_KEY_DOWN, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE, true);
     const auto held = harness.frame(std::span{&repeated, 1});
     require_project_access(held.get().options.kind == WORM_UI_OPTIONS_NONE);

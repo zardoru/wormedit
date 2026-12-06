@@ -4,6 +4,7 @@
 #include "ui/nuklear/render/theme.h"
 
 #include "wormedit/nuklear_config.h"
+#include "ui/frontend/metadata_view.h"
 
 #include <wormedit/core/format_field_schema.h>
 

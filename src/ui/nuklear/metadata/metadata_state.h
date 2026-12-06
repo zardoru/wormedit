@@ -5,10 +5,11 @@
 #include "ui/nuklear/chrome/popup_lifecycle.h"
 
 #include "ui/frontend/common.h"
-#include "ui/frontend/metadata_audio.h"
+#include "ui/frontend/metadata_drop_target.h"
 #include "ui/frontend/metadata_edit.h"
 #include "ui/frontend/timing_links.h"
 
+#include <wormedit/core/metadata_limits.h>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +18,11 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace wormedit::ui {
+struct metadata_inheritance_field_view_t;
+struct metadata_view_t;
+} // namespace wormedit::ui
 
 struct metadata_inheritance_row_draft_t {
     bool inherit{true};

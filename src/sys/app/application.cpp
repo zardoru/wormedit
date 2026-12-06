@@ -100,6 +100,11 @@
 #include "ui/frontend/actions.h"
 #include "ui/frontend/runtime.h"
 #include "ui/frontend/workspace.h"
+#include "ui/frontend/options_view.h"
+#include "ui/frontend/setup_view.h"
+#include "ui/frontend/metadata_view.h"
+#include "ui/frontend/audio_slices_view.h"
+#include "ui/frontend/metadata_audio.h"
 #include "wormedit/config.h"
 #include "sys/updates/update_service.h"
 #include <wormedit/core/update_check.h>
@@ -1253,7 +1258,7 @@ auto dispatch_tap_panel_action(wormedit::sys::tap_timing_runtime_t& runtime,
 }
 
 auto tap_music_available(const wormedit::song_document_t& document, const wormedit::ui::workspace_view_t& view) -> bool {
-    if (view.tap_timing.source_available || view.metadata.selected_music_asset_id) return true;
+    if (view.tap_timing.source_available || view.metadata->selected_music_asset_id) return true;
     return std::ranges::any_of(document.resources, [&](const wormedit::resource_entry_t& resource) {
         return std::ranges::find(resource.roles, wormedit::resource_role_t::music) != resource.roles.end() &&
             document.find_audio_asset(resource.asset) != nullptr;
@@ -3711,7 +3716,7 @@ struct application_t::implementation_t {
     void complete_frame_view(frontend_workspace_view_t& flattened,
                              const composed_frame_inputs_t& frame) {
         flattened.view.compose.chart_audio_codecs = jobs.rendered_audio_runtime.codecs();
-        auto& audio = flattened.view.audio_slices;
+        auto& audio = *flattened.view.audio_slices;
         jobs.audio_slicer_runtime.populate(audio, can_slice_audio(audio.has_chart));
         flattened.view.file_jobs.preview = views.project_chart_runtime.preview_view();
         const auto export_confirmation = jobs.export_runtime.confirmation_view();
@@ -3734,12 +3739,12 @@ struct application_t::implementation_t {
         flattened.view.transport_keep_pitch_available =
             commands.preferences.transport_keep_pitch_available;
         build_frame_notifications(flattened.view.notifications, frame.notification_now);
-        flattened.view.options.refill(preferences.options_runtime);
+        flattened.view.options->refill(preferences.options_runtime);
         preferences.lane_keys.refresh(session.history.document);
         flattened.view.lane_keys = &preferences.lane_keys.view();
-        flattened.view.options.current_field_layout_lanes.assign(
+        flattened.view.options->current_field_layout_lanes.assign(
             frame.field_skin_lanes.begin(), frame.field_skin_lanes.end());
-        attach_shortcut_rows(flattened.view.options, preferences.options_runtime,
+        attach_shortcut_rows(*flattened.view.options, preferences.options_runtime,
                              preferences.shortcut_editor, command_registry);
         attach_bgm_shortcut(flattened.view.compose, command_registry);
         flattened.view.timing_settings_visible = commands.preferences.timing_settings_visible;
@@ -3750,12 +3755,12 @@ struct application_t::implementation_t {
         flattened.view.metronome_count_in = commands.metronome_settings().count_in;
         flattened.view.chart_import.refill(views.project.chart_import, session.history.document.revision);
         flattened.view.close_confirmation = session.transition.close_view(session.project_identity.has_native_path());
-        flattened.view.setup.selected_chart_id = flattened.view.selected_chart_id;
-        flattened.view.setup.project_has_native_path = session.project_identity.has_native_path();
-        if (flattened.view.setup.visible) {
+        flattened.view.setup->selected_chart_id = flattened.view.selected_chart_id;
+        flattened.view.setup->project_has_native_path = session.project_identity.has_native_path();
+        if (flattened.view.setup->visible) {
             views.project_chart_runtime.prepare_setup(session.history.document);
-            flattened.view.setup.refill(views.project_chart_runtime, session.history.document);
-            flattened.view.setup.settings.refill(session.history.document, preferences.program_preferences.preferences);
+            flattened.view.setup->refill(views.project_chart_runtime, session.history.document);
+            flattened.view.setup->settings.refill(session.history.document, preferences.program_preferences.preferences);
         }
         build_tap_timing_view(views.project.tap_runtime, session.history.document, views.tap_clock,
                            command_registry, flattened.view);
@@ -3764,7 +3769,7 @@ struct application_t::implementation_t {
         if (update_service) {
             update_service->refresh(preferences.program_preferences.preferences);
             update_service->fill_view(flattened.view.updates);
-            flattened.view.options.update_check_available = update_service->is_available();
+            flattened.view.options->update_check_available = update_service->is_available();
         }
         flattened.view.project_loaded = session.project_identity.is_loaded();
         flattened.view.project_has_native_path = session.project_identity.has_native_path();

@@ -3,6 +3,7 @@
 #include "ui/nuklear/compose/compose_layers_state.h"
 #include "ui/nuklear/compose/compose_sounds_state.h"
 #include "ui/frontend/compose_sounds_view.h"
+#include "ui/frontend/setup_view.h"
 #include "ui/field/rect.h"
 
 #include <algorithm>

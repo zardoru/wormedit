@@ -1,6 +1,6 @@
 #include "sys/audio/audio_slicer_runtime.h"
 #include "sys/commands/document_edit_feedback.h"
-#include "ui/frontend/metadata_audio.h"
+#include "ui/frontend/audio_slices_view.h"
 #include <wormedit/core/numeric_text.h>
 #include <chrono>
 #include <algorithm>

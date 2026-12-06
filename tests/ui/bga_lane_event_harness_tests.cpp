@@ -11,7 +11,6 @@
 
 #include <cmath>
 #include <cstdio>
-
 #include <algorithm>
 #include <array>
 #include <ranges>
@@ -20,6 +19,7 @@
 #include <string_view>
 #include <span>
 #include "ui/frontend/compose_bga_catalog_view.h"
+#include "ui/frontend/metadata_view.h"
 
 namespace {
 void check_bga(bool condition, const std::source_location location =
@@ -1200,7 +1200,7 @@ auto source_drop_cancelled(int transition) -> bool {
     } else if (transition == 1) {
         view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
         view.compose.visible = false;
-        view.metadata.visible = true;
+        view.metadata->visible = true;
         (void)fixture.harness.frame();
     } else {
         ++view.compose.document_revision;

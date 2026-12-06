@@ -2,6 +2,7 @@
 #include "ui/frontend/actions.h"
 #include "ui/frontend/project.h"
 #include "ui/frontend/compose.h"
+#include "ui/frontend/setup_view.h"
 #include <wormedit/core/diagnostic.h>
 #include <wormedit/core/metadata_rating.h>
 #include "ui/nuklear/chrome/text_fit.h"

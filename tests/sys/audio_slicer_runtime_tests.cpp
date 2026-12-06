@@ -1,6 +1,6 @@
 #include "sys/audio/audio_slicer_runtime.h"
-#include "ui/frontend/metadata_audio.h"
 #include "../support/temporary_directory.h"
+#include "ui/frontend/audio_slices_view.h"
 #include <wormedit/audio/decoder.h>
 #include <wormedit/formats/osu_mania.h>
 #include <catch2/catch_test_macros.hpp>

@@ -1,6 +1,7 @@
 #include "ui/nuklear/metadata/metadata_inheritance_section.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/tooltip.h"
+#include "ui/frontend/metadata_view.h"
 #include <cstdio>
 
 namespace {

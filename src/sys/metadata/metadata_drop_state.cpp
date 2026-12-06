@@ -1,6 +1,6 @@
 #include "sys/metadata/metadata_drop_state.h"
-#include "ui/frontend/metadata_audio.h"
 #include "ui/frontend/runtime.h"
+#include "ui/frontend/metadata_view.h"
 
 #include <wormedit/core/metadata_editor.h>
 

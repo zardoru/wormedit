@@ -1,5 +1,6 @@
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/compose/compose_state.h"
+#include "ui/frontend/options_view.h"
 #include <catch2/catch_test_macros.hpp>
 #include <array>
 #include <source_location>
@@ -93,7 +94,7 @@ TEST_CASE("Snap popup cancels on Escape outside click stale context focus loss a
         if (cause == 2) ++harness.view().compose.document_revision;
         if (cause == 3) ++harness.view().compose.chart_id.value;
         if (cause == 4) ++harness.view().compose.project_id.value;
-        if (cause == 5) harness.view().options.visible = true;
+        if (cause == 5) harness.view().options->visible = true;
         if (cause == 6) harness.view().compose.paste_active = true;
         if (cause == 7) harness.view().active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
         if (cause == 8) {

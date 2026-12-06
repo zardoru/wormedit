@@ -6,6 +6,8 @@
 #include "ui/nuklear/audio/audio_panel.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/render/theme.h"
+#include "ui/frontend/metadata_view.h"
+#include "ui/frontend/audio_slices_view.h"
 
 #include <wormedit/core/asset_copy_name.h>
 

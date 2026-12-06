@@ -6,6 +6,8 @@
 #include <wormedit/audio/waveform.h>
 #include <wormedit/audio/aligned_waveform.h>
 
+namespace wormedit::ui { struct audio_waveform_viewport_request_t; }
+
 namespace wormedit::sys {
 
 namespace runtime { class waveform_analysis_t; }

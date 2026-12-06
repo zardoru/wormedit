@@ -55,6 +55,7 @@ struct field_submission_fixture_t {
 #include "ui/nuklear/compose/compose_canvas.h"
 #include "ui/nuklear/audio/audio_panel.h"
 #include "ui/nuklear/compose/compose_state.h"
+#include "ui/frontend/audio_slices_view.h"
 namespace {
 void check_clipped_wide_stem_canvas(bool selected) {
     field_submission_fixture_t fixture;

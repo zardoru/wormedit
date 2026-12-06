@@ -3,6 +3,8 @@
 #include "ui/nuklear/app/frontend_platform.h"
 #include "ui/frontend/workspace.h"
 #include "ui/frontend/session_requests.h"
+#include "ui/frontend/setup_view.h"
+#include "ui/frontend/metadata_view.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/scroll_group.h"
 #include "ui/nuklear/chrome/text_input.h"
@@ -198,6 +200,6 @@ auto frontend::render_recovery_panel(const wormedit::ui::workspace_view_t& view,
 // Project and Metadata draw the card at the top of their own column.
 auto frontend::render_recovery_above_content(const wormedit::ui::workspace_view_t& view,
     wormedit::ui::recovery_request_t& request, WormUiWorkspaceActionKind& kind) -> float {
-    if (view.setup.visible || view.metadata.visible) return 0.0f;
+    if (view.setup->visible || view.metadata->visible) return 0.0f;
     return render_recovery_panel(view, request, kind);
 }

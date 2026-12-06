@@ -3,6 +3,7 @@
 #include <wormedit/core/numeric_text.h>
 #include "core/checked_math.h"
 #include "core/text_util.h"
+#include "ui/frontend/metadata_view.h"
 
 #include <algorithm>
 #include <cstdio>

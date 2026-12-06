@@ -11,7 +11,6 @@
 #include "ui/frontend/compose.h"
 #include "ui/frontend/lane_keys.h"
 #include "ui/frontend/workspace.h"
-#include "ui/frontend/options_view.h"
 #include "ui/frontend/setup_view.h"
 #include "ui/frontend/audio_slices_view.h"
 #include "ui/field/rect.h"
@@ -304,7 +303,7 @@ bool frontend::options_owns_content_input(const wormedit::ui::workspace_view_t& 
                              compose.inline_timing.inline_timing_open || compose.dialogs.go_to_measure_open ||
                              compose_popup_owns_input();
     if (notifications_occlude_content(text_active)) return true;
-    if (!view.options->visible || !ui_context()) return false;
+    if (!view.is_options_open() || !ui_context()) return false;
     const auto* window = nk_window_find(ui_context(), "Options");
     const auto bounds = window ? window->bounds : nk_rect(180, 110, 800, 450);
     if (nk_input_is_mouse_hovering_rect(&ui_context()->input, bounds)) return true;
@@ -326,7 +325,7 @@ bool frontend::is_compose_input_occluded_this_frame(const wormedit::ui::workspac
 }
 
 bool frontend::audio_content_interactive(const wormedit::ui::workspace_view_t& view) {
-    return window_focused() && !view.options->visible && !options_owns_content_input(view) &&
+    return window_focused() && !view.is_options_open() && !options_owns_content_input(view) &&
         !project_modal_active(view) && !project_dialog_active() && !notification_modal() &&
         !is_menu_open();
 }
@@ -363,7 +362,7 @@ void frontend::remember_context_menu_scope(const wormedit::ui::workspace_view_t*
     const bool content = view && ((tab == WORM_UI_WORKSPACE_TAB_SETUP && view->setup->visible) ||
         (tab == WORM_UI_WORKSPACE_TAB_COMPOSE && view->compose.visible && !is_compose_input_occluded(view->compose)));
     modal_input_state.context_invocation_allowed = content && view->project_loaded && window_focused() &&
-        !view->options->visible && !project_modal_active(*view) &&
+        !view->is_options_open() && !project_modal_active(*view) &&
         !menu_owns_input();
     if (changed || !modal_input_state.context_invocation_allowed) chrome::context_menu_close_active_keyboard();
     if (changed || !view || !view->audio_slices->visible) {
@@ -375,7 +374,7 @@ void frontend::remember_context_menu_scope(const wormedit::ui::workspace_view_t*
         worm_ui_nuklear_audio_state().waveform_pan_active = false;
     }
     modal_input_state.target = target;
-    modal_input_state.project_export_available = view && view->project_loaded && !view->options->visible &&
+    modal_input_state.project_export_available = view && view->project_loaded && !view->is_options_open() &&
         !project_modal_active(*view);
     modal_input_state.context_tab = tab;
 }

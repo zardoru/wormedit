@@ -14,7 +14,6 @@
 #include "ui/frontend/request_stamp.h"
 #include "ui/frontend/targeted_action.h"
 #include "ui/frontend/workspace.h"
-#include "ui/frontend/options_view.h"
 #include "ui/frontend/metadata_audio.h"
 #include "ui/frontend/metadata_drop_target.h"
 #include "ui/field/rect.h"
@@ -383,7 +382,7 @@ void frontend::consume_layer_creation_request(const wormedit::ui::workspace_view
                                             wormedit::ui::workspace_action_t& action) {
     auto& compose = worm_ui_nuklear_compose_state();
     const auto request = std::exchange(compose.layer_editor->layer_creation_request, std::nullopt);
-    if (!request || !compose_dock_input_available() || !view.project_loaded || view.options->visible ||
+    if (!request || !compose_dock_input_available() || !view.project_loaded || view.is_options_open() ||
         view.compose.timing_focus || view.active_tab != WORM_UI_WORKSPACE_TAB_COMPOSE ||
         !view.compose.visible || !view.compose.scene_available || external_project_modal_active(view) ||
         is_compose_input_occluded(view.compose) || *request != worm_ui_compose_target_t{view.compose.project_id.value, view.compose.chart_id.value,
@@ -409,7 +408,7 @@ void frontend::close_unavailable_inline_offset(const wormedit::ui::workspace_vie
     if (!compose.inline_offset.inline_offset_open) return;
     const bool available = window_focused() && view.project_loaded &&
         view.active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE && view.compose.visible &&
-        view.compose.audio_offset_editable && !view.options->visible && !project_modal_active(view) &&
+        view.compose.audio_offset_editable && !view.is_options_open() && !project_modal_active(view) &&
         (compose.inline_offset.inline_offset_in_inspector ? compose.dock_layout.layout.is_visible(wormedit::dock_panel_t::inspector) && !view.compose.timing_focus
                                             : view.compose.timing_focus) &&
         compose.inline_offset.inline_offset_chart_id == view.compose.chart_id.value &&
@@ -423,15 +422,15 @@ void frontend::close_unavailable_inline_offset(const wormedit::ui::workspace_vie
 // The screen title is centered on the window, not on the room left by the menus.
 
 void frontend::retire_unavailable_layer_actions(const wormedit::ui::workspace_view_t& view) {
-    if (!window_focused() || !view.project_loaded || view.options->visible || external_project_modal_active(view))
+    if (!window_focused() || !view.project_loaded || view.is_options_open() || external_project_modal_active(view))
         worm_ui_nuklear_compose_state().dialogs.export_dialog_open = false;
-    if (!window_focused() || !view.project_loaded || view.options->visible || external_project_modal_active(view))
+    if (!window_focused() || !view.project_loaded || view.is_options_open() || external_project_modal_active(view))
         worm_ui_nuklear_compose_state().preview_audio.open = false;
-    if (!window_focused() || !view.project_loaded || view.options->visible || external_project_modal_active(view))
+    if (!window_focused() || !view.project_loaded || view.is_options_open() || external_project_modal_active(view))
         worm_ui_nuklear_compose_state().chart_audio.open = false;
     if (view.active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE && window_focused() &&
         view.project_loaded && view.compose.visible && !is_compose_input_occluded(view.compose) &&
-        !view.options->visible && !external_project_modal_active(view)) return;
+        !view.is_options_open() && !external_project_modal_active(view)) return;
     auto& state = worm_ui_nuklear_compose_state();
     state.layer_editor->layer_creation_request.reset();
     state.layer_editor->layer_creation_context.reset();

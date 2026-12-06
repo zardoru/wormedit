@@ -9,7 +9,6 @@
 #include "ui/frontend/runtime.h"
 #include "ui/frontend/workspace_types.h"
 #include "ui/frontend/workspace.h"
-#include "ui/frontend/options_view.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/content_layout.h"
 #include "ui/nuklear/chrome/dialog.h"
@@ -709,7 +708,7 @@ void frontend::consume_pending_file_action(const wormedit::ui::workspace_view_t*
     if (pending.kind == WORM_UI_WORKSPACE_ACTION_NONE) return;
     const bool eligible = view && view->project_id.value == pending.project &&
         action.kind == WORM_UI_WORKSPACE_ACTION_NONE && !project_modal_active(*view) &&
-        !view->options->visible && !project_dialog_active() && !project_dialogs_state.new_project_wizard.open;
+        !view->is_options_open() && !project_dialog_active() && !project_dialogs_state.new_project_wizard.open;
     if (!eligible) return;
     const bool needs_project = pending.kind == WORM_UI_WORKSPACE_ACTION_SAVE_PROJECT ||
         pending.kind == WORM_UI_WORKSPACE_ACTION_CLOSE_PROJECT;

@@ -6,7 +6,6 @@
 #include "ui/frontend/options_notification_actions.h"
 #include "ui/frontend/runtime.h"
 #include "ui/frontend/workspace.h"
-#include "ui/frontend/options_view.h"
 #include "ui/field/rect.h"
 #include "ui/nuklear/app/command_menu.h"
 #include "ui/nuklear/app/sdl_backend.h"
@@ -355,7 +354,7 @@ bool frontend::history_owns_content_input(const wormedit::ui::workspace_view_t& 
 void frontend::remember_notification_frame(const wormedit::ui::workspace_view_t* view) {
     notifications_state.notification_view = view ? view->notifications : wormedit::ui::notification_view_t{};
     notifications_state.notification_project_modal = view && project_modal_active(*view);
-    notifications_state.notification_modal = notifications_state.notification_project_modal || (view && view->options->visible);
+    notifications_state.notification_modal = notifications_state.notification_project_modal || (view && view->is_options_open());
 }
 
 static void render_notification_history(const wormedit::ui::notification_view_t& view,

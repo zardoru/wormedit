@@ -11,7 +11,6 @@
 #include "ui/frontend/runtime.h"
 #include "ui/frontend/workspace_types.h"
 #include "ui/frontend/workspace.h"
-#include "ui/frontend/options_view.h"
 #include "ui/workspace_menu.h"
 #include "ui/nuklear/app/manual_location.h"
 #include "ui/nuklear/app/menu_bar.h"
@@ -68,7 +67,7 @@ using MenuAction = wormedit::ui::workspace_menu_action_t;
 
 static void refresh_workspace_menu_model(const wormedit::ui::workspace_view_t& view) {
     menus_state.workspace_menu = wormedit::ui::build_workspace_menu(view,
-        project_modal_active(view) || view.options->visible || project_dialog_active(),
+        project_modal_active(view) || view.is_options_open() || project_dialog_active(),
         nuklear_text_entry_active() || ime_composition_active(), frame_timing_visible());
     const auto& compose = worm_ui_nuklear_compose_state();
     for (auto& item : menus_state.workspace_menu) {

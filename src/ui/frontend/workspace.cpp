@@ -7,6 +7,11 @@
 #include <utility>
 
 namespace wormedit::ui {
+
+auto workspace_view_t::is_options_open() const -> bool {
+    return options->visible;
+}
+
 namespace {
 // Hands over a panel box; a view that was itself moved from gets a fresh one.
 template<class Panel>

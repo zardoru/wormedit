@@ -188,6 +188,21 @@ Measured on fresh configures: `wormedit.dir` has 83 TUs, `wormedit_sys_shared.di
   `compose_sound_selection.cpp`) and `semantic_layer_paint_target_layer` (`compose_input.cpp`). The
   header fan-out ratchet did not change: no baseline row moved and the new header is a leaf.
 
+- **Recipe form boxing.** Same method (1,044 TUs before and after; no `.cpp` was added). The
+  form slice moved into `compose_recipe_form_view.h` and is held as `indirect_t` in
+  `compose_view_t`; `compose.h` only forward-declares it. Workspace resets reuse the box and the
+  slice's own `reset()` keeps the containers and the stored form, as before.
+
+  | Header | Before | After |
+  |---|---:|---:|
+  | `compose_recipe_form_view.h` (the view slice) | 424 (in `compose.h`) | 12 |
+  | `compose.h` | 424 | 424 |
+
+  `timing_recipe_form_t` and its helper types stay in `compose.h`. `compose_requests.h` (360 TUs)
+  and the Nuklear Compose state hold it by value, and splitting it into a leaf header raised the
+  header fan-out of every header that includes both. Boxing it needs the request payload to hold
+  it as `indirect_t` too, which is a separate change. The fan-out baseline did not change.
+
 **Next candidates:**
 - Group the rest of `compose_view_t` by consumer.
 - Compose geometry slices and the marker-value extraction.

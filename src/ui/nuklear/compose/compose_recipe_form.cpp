@@ -1,5 +1,6 @@
 #include "common/file_dialog.h"
 #include "ui/nuklear/compose/compose_recipe_form.h"
+#include "ui/frontend/compose_recipe_form_view.h"
 
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/compose/compose_panel_internal.h"
@@ -138,7 +139,7 @@ void queue(const wormedit::ui::compose_view_t& view, wormedit::ui::compose_ui_wi
     if (action.compose.kind != WORM_UI_COMPOSE_ACTION_NONE) return;
     action.compose.kind = kind;
     action.stamp = wormedit::ui::request_stamp_t::of(view);
-    action.compose.recipe.recipe_id.value = view.recipe_form.recipe_id.value;
+    action.compose.recipe.recipe_id.value = view.recipe_form->recipe_id.value;
     action.compose.recipe.form = state.recipe_editor.recipe_edit_form;
 }
 
@@ -153,7 +154,7 @@ void queue_recipe_input(const wormedit::ui::compose_view_t& view, wormedit::ui::
 
 void queue_command(const ComposeInspectorContext& inspector, recipe_command_t command) {
     const auto& view = *inspector.view;
-    queue_recipe_input(view, *inspector.action, view.recipe_form.recipe_id,
+    queue_recipe_input(view, *inspector.action, view.recipe_form->recipe_id,
                        WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, command);
 }
 
@@ -179,12 +180,12 @@ void render_header(const ComposeInspectorContext& inspector) {
     static constexpr float shares[] = {0.28f, 0.5f, 0.22f};
     nk_layout_row(context, NK_DYNAMIC, row_height, 3, shares);
     render_more_menu(inspector);
-    nk_text(context, view.recipe_form.name.data(), static_cast<int>(view.recipe_form.name.size()), NK_TEXT_LEFT);
+    nk_text(context, view.recipe_form->name.data(), static_cast<int>(view.recipe_form->name.size()), NK_TEXT_LEFT);
     const chrome::Checkbox enabled{.label = "On",
-        .state = view.recipe_form.enabled ? chrome::CheckState::on : chrome::CheckState::off,
+        .state = view.recipe_form->enabled ? chrome::CheckState::on : chrome::CheckState::off,
         .tooltip = "A recipe that is off keeps its settings but writes nothing"};
     if (enabled.render(context)) queue_command(inspector, recipe_command_t::toggle_enabled);
-    if (view.recipe_form.definition_id) {
+    if (view.recipe_form->definition_id) {
         nk_layout_row_dynamic(context, 2 * row_height, 1);
         nk_label_wrap(context, "Shared definition: edits affect every use");
     }
@@ -222,7 +223,7 @@ void render_overlap_order(const ComposeInspectorContext& inspector) {
     int current = 0;
     for (const auto& entry : view.recipe_entries) {
         if (!entry.overlaps_selection) continue;
-        if (entry.id == view.recipe_form.recipe_id) current = static_cast<int>(entries.size());
+        if (entry.id == view.recipe_form->recipe_id) current = static_cast<int>(entries.size());
         names.push_back(entry.label.c_str());
         entries.push_back(&entry);
     }
@@ -591,7 +592,7 @@ void open_module_picker(const wormedit::ui::compose_view_t& view) {
     const auto generation = module_picker.begin();
     if (!generation) return;
     module_picker_origin = {view.project_id.value, view.chart_id.value, view.document_revision,
-                            view.recipe_form.recipe_id.value};
+                            view.recipe_form->recipe_id.value};
     static constexpr SDL_DialogFileFilter filter{"Lua modules", "lua"};
     wormedit::platform::show_open_file_dialog(module_picked, reinterpret_cast<void*>(static_cast<std::uintptr_t>(*generation)),
         SDL_GetKeyboardFocus(), &filter, 1, nullptr, false);
@@ -601,7 +602,7 @@ auto take_picked_module(const wormedit::ui::compose_view_t& view, form_t& form) 
     auto picked = module_picker.take();
     if (!picked || module_picker_origin.project != view.project_id.value ||
         module_picker_origin.chart != view.chart_id.value || module_picker_origin.revision != view.document_revision ||
-        module_picker_origin.recipe != view.recipe_form.recipe_id.value)
+        module_picker_origin.recipe != view.recipe_form->recipe_id.value)
         return {};
     if (!*picked) {
         module_picker_error = picked->error().message;
@@ -709,7 +710,7 @@ auto lua_fields(nk_context* context, const wormedit::ui::compose_view_t& view, f
 // the document moved on after an apply or while nothing was being edited.
 void synchronize_buffers(const wormedit::ui::compose_view_t& view) {
     auto& editor = state.recipe_editor;
-    const auto& stored = view.recipe_form;
+    const auto& stored = *view.recipe_form;
     const bool selection_changed = editor.recipe_edit_id != stored.recipe_id.value;
     const bool revision_changed = editor.recipe_edit_revision != view.document_revision;
     if (selection_changed || (revision_changed && (!editor.recipe_edit_dirty || editor.recipe_edit_apply_pending))) {
@@ -724,7 +725,7 @@ void synchronize_buffers(const wormedit::ui::compose_view_t& view) {
 
 void revert(const ComposeInspectorContext& inspector) {
     auto& editor = state.recipe_editor;
-    editor.recipe_edit_form = inspector.view->recipe_form.form;
+    editor.recipe_edit_form = inspector.view->recipe_form->form;
     editor.recipe_edit_dirty = false;
     editor.recipe_edit_apply_pending = false;
     editor.recipe_edit_commit_pending = false;
@@ -742,7 +743,7 @@ void commit_edit(const ComposeInspectorContext& inspector, edit_t edit) {
         editor.recipe_edit_form.lua_reload = false;
     }
     if (edit.settled && editor.recipe_edit_dirty) editor.recipe_edit_commit_pending = true;
-    if (!editor.recipe_edit_commit_pending || edit.changed || view.recipe_form.evaluation_busy ||
+    if (!editor.recipe_edit_commit_pending || edit.changed || view.recipe_form->evaluation_busy ||
         editor.recipe_number_drag.dragging || inspector.action->compose.kind != WORM_UI_COMPOSE_ACTION_NONE)
         return;
     editor.recipe_edit_commit_pending = false;
@@ -755,14 +756,14 @@ void render_status(const ComposeInspectorContext& inspector) {
     const auto& view = *inspector.view;
     auto* context = inspector.context;
     const auto& editor = state.recipe_editor;
-    const bool rejected = !view.recipe_form.status_text.empty();
-    if (view.recipe_form.evaluation_busy || editor.recipe_edit_commit_pending) {
+    const bool rejected = !view.recipe_form->status_text.empty();
+    if (view.recipe_form->evaluation_busy || editor.recipe_edit_commit_pending) {
         nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
         nk_label_colored(context, editor.recipe_edit_commit_pending ? "Applying…" : "Evaluating…", NK_TEXT_LEFT,
                          chrome::color(chrome::UiColor::text_muted));
     } else if (rejected && editor.recipe_edit_dirty) {
         nk_layout_row_dynamic(context, 36, 1);
-        nk_label_colored_wrap(context, view.recipe_form.status_text.data(), wormedit::ui::chrome::destructive_text());
+        nk_label_colored_wrap(context, view.recipe_form->status_text.data(), wormedit::ui::chrome::destructive_text());
         nk_layout_row_dynamic(context, row_height, 2);
         nk_spacing(context, 1);
         if (chrome::Button{.label = "Revert", .tooltip = "Go back to the stored values"}.render(context))
@@ -775,12 +776,12 @@ void render_status(const ComposeInspectorContext& inspector) {
 }
 
 void render_lua_preview(nk_context* context, const wormedit::ui::compose_view_t& view, bool lua) {
-    if (!lua || view.recipe_form.sampled_points.empty()) return;
+    if (!lua || view.recipe_form->sampled_points.empty()) return;
     nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-    nk_labelf(context, NK_TEXT_LEFT, "%zu points; %zu after combining", view.recipe_form.sampled_points.size(),
-              view.recipe_form.composed_point_count);
+    nk_labelf(context, NK_TEXT_LEFT, "%zu points; %zu after combining", view.recipe_form->sampled_points.size(),
+              view.recipe_form->composed_point_count);
     if (nk_tree_push(context, NK_TREE_TAB, "Sampled points", NK_MINIMIZED)) {
-        for (const auto& point : view.recipe_form.sampled_points) {
+        for (const auto& point : view.recipe_form->sampled_points) {
             nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
             nk_labelf(context, NK_TEXT_LEFT, "Row %llu: %.8g", static_cast<unsigned long long>(point.absolute_row),
                       point.value);
@@ -790,9 +791,9 @@ void render_lua_preview(nk_context* context, const wormedit::ui::compose_view_t&
 }
 
 void render_impulse_preview(nk_context* context, const wormedit::ui::compose_view_t& view) {
-    if (view.recipe_form.impulse_boxes.empty()) return;
+    if (view.recipe_form->impulse_boxes.empty()) return;
     if (nk_tree_push(context, NK_TREE_TAB, "Compiled impulse boxes", NK_MINIMIZED)) {
-        for (const auto& box : view.recipe_form.impulse_boxes) {
+        for (const auto& box : view.recipe_form->impulse_boxes) {
             nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
             nk_labelf(context, NK_TEXT_LEFT, "Rows %llu to %llu (%.6g ms)",
                 static_cast<unsigned long long>(box.entry_row), static_cast<unsigned long long>(box.exit_row),
@@ -808,10 +809,10 @@ auto render_values(const ComposeInspectorContext& inspector, form_t& form) -> ed
     const auto& view = *inspector.view;
     auto* context = inspector.context;
     auto edit = render_output_and_curve(context, form);
-    render_shape(context, view.recipe_form);
+    render_shape(context, *view.recipe_form);
     const bool lua = form.curve == wormedit::sv_recipe_curve_t::lua_expression;
     edit |= lua ? lua_fields(context, view, form) : curve_values(context, form);
-    edit |= points_values(context, view.recipe_form, form);
+    edit |= points_values(context, *view.recipe_form, form);
     edit |= transition_values(context, form);
     edit |= adjust_values(context, form);
     edit |= impulse_values(context, form);
@@ -823,7 +824,7 @@ auto render_values(const ComposeInspectorContext& inspector, form_t& form) -> ed
 void render_compose_recipe_form(const ComposeInspectorContext& inspector) {
     const auto& view = *inspector.view;
     auto* context = inspector.context;
-    if (!view.recipe_form.visible) {
+    if (!view.recipe_form->visible) {
         state.recipe_editor.recipe_edit_id = 0;
         state.recipe_editor.recipe_edit_dirty = false;
         state.recipe_editor.recipe_edit_commit_pending = false;

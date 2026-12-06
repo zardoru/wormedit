@@ -1,5 +1,6 @@
 #include <wormedit/core/bmson_lane_mode.h>
 #include "ui/frontend/compose_bga_catalog_view.h"
+#include "ui/frontend/compose_recipe_form_view.h"
 #include "ui/frontend/compose_semantic_layers_view.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include <wormedit/core/bms_program_edit.h>
@@ -1399,12 +1400,25 @@ void wormedit::ui::compose_semantic_layers_view_t::reset() {
     wormedit::sys::reset_workspace_storage(*this, rows, note_menu.rows, target.name);
 }
 
+// The form keeps its containers' capacity, and the stored form with them, across a reset.
+void wormedit::ui::compose_recipe_form_view_t::reset() {
+    wormedit::sys::reset_workspace_storage(*this,
+        sampled_points,
+        spacing_options,
+        shape_points,
+        impulse_boxes,
+        postprocess_labels,
+        form);
+}
+
 void wormedit::ui::compose_view_t::reset() {
     if (sounds.valueless_after_move()) sounds = {};
     if (semantic_layers.valueless_after_move()) semantic_layers = {};
     if (bga_catalog.valueless_after_move()) bga_catalog = {};
+    if (recipe_form.valueless_after_move()) recipe_form = {};
     wormedit::sys::reset_workspace_storage_from(*this,
-        compose_view_t{std::move(sounds), std::move(semantic_layers), std::move(bga_catalog)},
+        compose_view_t{std::move(sounds), std::move(semantic_layers), std::move(bga_catalog),
+                       std::move(recipe_form)},
         timing_lanes.entries,
         timing_lane_captions.entries, note_palette.entries,
         measure_lane.selected_bar_lines,
@@ -1423,15 +1437,9 @@ void wormedit::ui::compose_view_t::reset() {
         speed_spans,
         recipe_areas,
         recipe_graph_points,
-        recipe_form.impulse_boxes,
         generator.recipes,
         generator.selected_form,
         generator_ghosts,
-        recipe_form.postprocess_labels,
-        recipe_form.sampled_points,
-        recipe_form.spacing_options,
-        recipe_form.shape_points,
-        recipe_form.form,
         sv_graph_points,
         speed_graph_points,
         differences,
@@ -1530,6 +1538,7 @@ void wormedit::ui::compose_view_t::reset() {
     sounds->reset();
     semantic_layers->reset();
     bga_catalog->reset();
+    recipe_form->reset();
     bookmark_chooser.total_count = 0;
     bookmark_chooser.first_row = 0;
     bookmark_chooser.query.clear();

@@ -1,6 +1,7 @@
 // Application frame projection benchmarks, source-clock cuts and projection caches.
 #include "frame_timing_fixtures.h"
 #include "ui/frontend/compose_sounds_view.h"
+#include "ui/frontend/compose_recipe_form_view.h"
 #include "sys/app/application_frame_view.h"
 #include "sys/metadata/metadata_view.h"
 #include <catch2/catch_test_macros.hpp>
@@ -500,7 +501,7 @@ TEST_CASE("Asynchronous recipe publication refreshes retained rows without a doc
     expect_compose_test(preview.has_value() && preview->report());
     const auto generation = preview->publication_generation();
     fixture.refill();
-    const auto first_points = fixture.compose.flattened.view.compose.recipe_form.sampled_points;
+    const auto first_points = fixture.compose.flattened.view.compose.recipe_form->sampled_points;
     const auto before = fixture.counts()[3];
     std::snprintf(form.value_to.text, sizeof(form.value_to.text), "7");
     (void)evaluation.request(history.document, chart, recipe, form, {});
@@ -508,11 +509,11 @@ TEST_CASE("Asynchronous recipe publication refreshes retained rows without a doc
     expect_compose_test(preview->publication_generation() != generation);
     fixture.refill();
     expect_compose_test(fixture.counts()[3] == before + 1);
-    expect_compose_test(fixture.compose.flattened.view.compose.recipe_form.sampled_points != first_points);
+    expect_compose_test(fixture.compose.flattened.view.compose.recipe_form->sampled_points != first_points);
     t275_check_cold_equivalence(fixture);
     preview.reset();
     fixture.refill();
-    expect_compose_test(fixture.compose.flattened.view.compose.recipe_form.sampled_points.empty());
+    expect_compose_test(fixture.compose.flattened.view.compose.recipe_form->sampled_points.empty());
 }
 
 TEST_CASE("Metadata source selection refreshes cached music headers without an edit", "[sys][projection-cache]") {

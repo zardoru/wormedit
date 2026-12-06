@@ -117,6 +117,17 @@ BOXED_SLICES = {
         "tests/ui/selected_sound_layers_menu_tests.cpp",
         "tests/ui/timing_controls_event_harness_tests.cpp",
     },
+    "src/ui/frontend/compose_recipe_form_view.h": {
+        "src/sys/compose/views/compose_marker_view.cpp",
+        "src/sys/project/workspace_view.cpp",
+        "src/ui/frontend/compose.cpp",
+        "src/ui/nuklear/compose/compose_recipe_form.cpp",
+        "tests/sys/application_frame_projection_tests.cpp",
+        "tests/sys/compose_area_span_input_tests.cpp",
+        "tests/sys/compose_refill_allocation_tests.cpp",
+        "tests/ui/nuklear_event_harness_tests.cpp",
+        "tests/ui/recipe_text_event_harness_tests.cpp",
+    },
     "src/ui/nuklear/compose/compose_bga_catalog_state.h": {
         "src/ui/nuklear/app/frontend_compose_bridge.cpp",
         "src/ui/nuklear/app/frontend_events.cpp",

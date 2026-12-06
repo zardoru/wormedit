@@ -126,6 +126,9 @@ forward-declares it.
 - Only the slice's owners include the slice's header and reach `root.slice->field`. Everyone
   else crosses through the named seams above. `check_boxed_slice_users.py` checks direct
   includes against the slice's allowlist.
+- A reference into a boxed slice does not survive move-assigning its root: the move hands over
+  the other root's box, so `auto& form = *view.recipe_form;` dangles after `view = std::move(next)`.
+  Fetch the slice again after the root is replaced. A plain member would have kept its address.
 - Prefer `indirect_t` over `std::unique_ptr`: it copies the value, propagates `const`, compares
   values, and is never null.
 - Box a slice because measured churn calls for it (the fan-in of the root times how often the

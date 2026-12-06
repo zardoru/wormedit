@@ -4,6 +4,7 @@
 #include <wormedit/core/snap.h>
 #include <wormedit/core/song_preview_timing.h>
 #include "sys/compose/views/compose_view_internal.h"
+#include "ui/frontend/compose_recipe_form_view.h"
 namespace wormedit::sys::compose_projection_detail {
 auto populate_compose_audio_bookmark(
     compose_marker_storage_t<wormedit::ui::compose_audio_bookmark_view_t>& storage,
@@ -749,9 +750,9 @@ void populate_compose_recipe_areas(
     const recipe_form_outcome_t* preview) {
     view.recipe_areas.clear();
     view.recipe_graph_points.clear();
-    view.recipe_form.shape_points.clear();
-    view.recipe_form.shape_minimum = view.recipe_form.shape_maximum = 0.0;
-    view.recipe_form.previewing = false;
+    view.recipe_form->shape_points.clear();
+    view.recipe_form->shape_minimum = view.recipe_form->shape_maximum = 0.0;
+    view.recipe_form->previewing = false;
     build_compose_recipe_entries(view, chart);
     if (cache.timing.recipe_areas)
         mark_overlapping_recipe_entries(view, *cache.timing.recipe_areas, selected_recipe);
@@ -778,8 +779,8 @@ void populate_compose_recipe_areas(
         const auto& area = refill_recipe_area_preview(chart, stored_area, report, previewed)
             ? previewed : stored_area;
         if (area.recipe.value == selected_recipe) {
-            build_recipe_shape_view(flattened, area, view.recipe_form);
-            view.recipe_form.previewing = previewing;
+            build_recipe_shape_view(flattened, area, *view.recipe_form);
+            view.recipe_form->previewing = previewing;
         }
         if (area.end_row <= first || area.begin_row >= last)
             continue;
@@ -894,21 +895,21 @@ auto refill_recipe_auxiliary_rows(frontend_workspace_view_t& flattened,
                                   const std::optional<recipe_form_outcome_t>& preview) -> bool {
     auto& view = flattened.view.compose;
     ++flattened.compose.recipe_auxiliary_refills;
-    view.recipe_form.postprocess_labels.clear();
-    view.recipe_form.sampled_points.clear();
-    view.recipe_form.impulse_boxes.clear();
-    build_recipe_spacing_view(chart, snap_denominators, view.recipe_form);
+    view.recipe_form->postprocess_labels.clear();
+    view.recipe_form->sampled_points.clear();
+    view.recipe_form->impulse_boxes.clear();
+    build_recipe_spacing_view(chart, snap_denominators, *view.recipe_form);
     for (const auto& stage : recipe.postprocess)
-        view.recipe_form.postprocess_labels.push_back(stage.label());
+        view.recipe_form->postprocess_labels.push_back(stage.label());
     if (preview && preview->report()) {
         const auto& report = *preview->report();
         for (const auto& prepared : report.prepared) {
             if (prepared.recipe().id != recipe.id)
                 continue;
             for (const auto& point : prepared.samples().points)
-                view.recipe_form.sampled_points.push_back({point.absolute_row, point.value});
+                view.recipe_form->sampled_points.push_back({point.absolute_row, point.value});
             for (const auto& box : prepared.impulse_boxes())
-                view.recipe_form.impulse_boxes.push_back(
+                view.recipe_form->impulse_boxes.push_back(
                     {box.entry_row, box.exit_row, static_cast<double>(box.raw_area),
                      static_cast<double>(box.area), static_cast<double>(box.realized_area),
                      static_cast<double>(box.area_error),
@@ -924,15 +925,15 @@ void populate_compose_recipe_form(frontend_workspace_view_t& flattened,
                                   const application_command_state_t& application_state,
                                   std::span<const std::uint64_t> snap_denominators,
                                   wormedit::ui::compose_view_t& view) {
-    view.recipe_form.visible = false;
-    view.recipe_form.enabled = false;
-    view.recipe_form.recipe_id = {};
-    view.recipe_form.definition_id = {};
-    view.recipe_form.name = {};
-    view.recipe_form.expression_source = {};
-    view.recipe_form.status_text = {};
-    view.recipe_form.composed_point_count = 0;
-    view.recipe_form.evaluation_busy =
+    view.recipe_form->visible = false;
+    view.recipe_form->enabled = false;
+    view.recipe_form->recipe_id = {};
+    view.recipe_form->definition_id = {};
+    view.recipe_form->name = {};
+    view.recipe_form->expression_source = {};
+    view.recipe_form->status_text = {};
+    view.recipe_form->composed_point_count = 0;
+    view.recipe_form->evaluation_busy =
         application_state.project.timing_recipe.evaluation &&
         application_state.project.timing_recipe.evaluation->is_busy();
     const auto recipe = std::ranges::find(
@@ -943,21 +944,21 @@ void populate_compose_recipe_form(frontend_workspace_view_t& flattened,
         recipe == chart.sv_recipes.end()) {
         flattened.compose.recipe_form_source.reset();
         flattened.compose.recipe_rows.invalidate();
-        view.recipe_form.postprocess_labels.clear();
-        view.recipe_form.spacing_options.clear();
-        view.recipe_form.sampled_points.clear();
-        view.recipe_form.impulse_boxes.clear();
-        view.recipe_form.form.lua_parameters.clear();
-        view.recipe_form.form.lua_cycles.clear();
+        view.recipe_form->postprocess_labels.clear();
+        view.recipe_form->spacing_options.clear();
+        view.recipe_form->sampled_points.clear();
+        view.recipe_form->impulse_boxes.clear();
+        view.recipe_form->form.lua_parameters.clear();
+        view.recipe_form->form.lua_cycles.clear();
         return;
     }
-    view.recipe_form.visible = true;
-    view.recipe_form.recipe_id.value = recipe->id.value;
-    view.recipe_form.definition_id = recipe->definition;
-    view.recipe_form.enabled = recipe->enabled;
-    view.recipe_form.name = recipe->name;
-    view.recipe_form.expression_source = recipe->expression_source;
-    view.recipe_form.status_text =
+    view.recipe_form->visible = true;
+    view.recipe_form->recipe_id.value = recipe->id.value;
+    view.recipe_form->definition_id = recipe->definition;
+    view.recipe_form->enabled = recipe->enabled;
+    view.recipe_form->name = recipe->name;
+    view.recipe_form->expression_source = recipe->expression_source;
+    view.recipe_form->status_text =
         application_state.project.timing_recipe.recipe_preview &&
                 !application_state.project.timing_recipe.recipe_preview->diagnostics.empty()
             ? std::string_view{application_state.project.timing_recipe.recipe_preview->diagnostics
@@ -971,12 +972,12 @@ void populate_compose_recipe_form(frontend_workspace_view_t& flattened,
                                    flattened.query_session_generation,
                                    &chart};
     if (flattened.compose.recipe_form_source != source) {
-        view.recipe_form.form.refill(*recipe);
+        view.recipe_form->form.refill(*recipe);
         flattened.compose.recipe_form_source = source;
     }
     const auto& preview = application_state.project.timing_recipe.recipe_preview;
     if (preview && preview->report())
-        view.recipe_form.composed_point_count = preview->report()->composed_points.size();
+        view.recipe_form->composed_point_count = preview->report()->composed_points.size();
     const compose_scene_source_key_t source_identity{
         .document_identity = nullptr,
         .chart_identity = &chart,

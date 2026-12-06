@@ -1,5 +1,6 @@
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/compose/compose_state.h"
+#include "ui/frontend/compose_recipe_form_view.h"
 #include "ui/nuklear/chrome/text_input.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -37,14 +38,14 @@ void click_text(nuklear_event_harness_t& harness, std::string_view text) {
 
 void prepare_recipe(nuklear_event_harness_t& harness) {
     auto& view = harness.view().compose;
-    view.recipe_form.visible = true;
-    view.recipe_form.enabled = true;
-    view.recipe_form.recipe_id = {42};
-    view.recipe_form.name = "Recipe 42";
-    view.recipe_form.form.curve = wormedit::sv_recipe_curve_t::linear;
-    std::snprintf(view.recipe_form.form.value_from.text, sizeof(view.recipe_form.form.value_from.text), "1.2345");
-    std::snprintf(view.recipe_form.form.value_to.text, sizeof(view.recipe_form.form.value_to.text), "0.7");
-    std::snprintf(view.recipe_form.form.fixed_point_count, sizeof(view.recipe_form.form.fixed_point_count), "16");
+    view.recipe_form->visible = true;
+    view.recipe_form->enabled = true;
+    view.recipe_form->recipe_id = {42};
+    view.recipe_form->name = "Recipe 42";
+    view.recipe_form->form.curve = wormedit::sv_recipe_curve_t::linear;
+    std::snprintf(view.recipe_form->form.value_from.text, sizeof(view.recipe_form->form.value_from.text), "1.2345");
+    std::snprintf(view.recipe_form->form.value_to.text, sizeof(view.recipe_form->form.value_to.text), "0.7");
+    std::snprintf(view.recipe_form->form.fixed_point_count, sizeof(view.recipe_form->form.fixed_point_count), "16");
     worm_ui_nuklear_compose_state().dock_layout.layout.activate(wormedit::dock_panel_t::inspector, false);
     (void)harness.frame();
 }

@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 #include "ui/frontend/compose_bga_catalog_view.h"
+#include "ui/frontend/compose_recipe_form_view.h"
 #include "ui/frontend/compose_semantic_layers_view.h"
 
 using namespace wormedit;
@@ -375,7 +376,7 @@ TEST_CASE("Remaining Compose leaf families refill retained text without warmed a
     const auto& view = fixture.flattened.view.compose;
     expect_compose_test(view.beat_bookmarks.size() == 2 && view.audio_sections.size() == 2);
     expect_compose_test(view.semantic_layers->rows.size() == 2 && view.semantic_layers->note_menu.rows.size() == 2);
-    expect_compose_test(view.quantize_presets.size() == 1 && view.recipe_form.visible);
+    expect_compose_test(view.quantize_presets.size() == 1 && view.recipe_form->visible);
     expect_compose_test(view.measure_rows.front().measure_id == stored.measures.front().id);
 }
 
@@ -420,7 +421,7 @@ TEST_CASE("Lua inspector and prepared recipe graph reuse their warmed buffers", 
     fixture.project();
     prepare_lua_recipe_view(fixture);
     refill_lua_recipe_views(fixture);
-    auto& form = fixture.flattened.view.compose.recipe_form.form;
+    auto& form = fixture.flattened.view.compose.recipe_form->form;
     const auto* parameters = form.lua_parameters.data();
     const auto* cycles = form.lua_cycles.data();
     const auto* points = fixture.flattened.compose.timing_geometry.recipe_preview.points.data();
@@ -431,11 +432,12 @@ TEST_CASE("Lua inspector and prepared recipe graph reuse their warmed buffers", 
     check_heap_counter(after.bytes, before.bytes);
     expect_compose_test(form.lua_parameters.data() == parameters && form.lua_cycles.data() == cycles);
     expect_compose_test(fixture.flattened.compose.timing_geometry.recipe_preview.points.data() == points);
-    expect_compose_test(!fixture.flattened.view.compose.recipe_form.sampled_points.empty());
+    expect_compose_test(!fixture.flattened.view.compose.recipe_form->sampled_points.empty());
     fixture.history.document.charts.front().sv_recipes.front().lua->parameters.front().value = {7, 2};
     ++fixture.history.document.revision;
     fixture.project();
-    expect_compose_test(std::strcmp(form.lua_parameters.front().value.text, "3.5") == 0);
+    const auto& projected = fixture.flattened.view.compose.recipe_form->form;
+    expect_compose_test(std::strcmp(projected.lua_parameters.front().value.text, "3.5") == 0);
 }
 
 #if defined(WORMEDIT_HAS_LUA)

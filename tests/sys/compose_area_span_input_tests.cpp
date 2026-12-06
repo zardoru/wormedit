@@ -3,6 +3,7 @@
 #include "../support/stale_action_assertions.h"
 #include "compose_area_dispatch_fixture.h"
 #include "sys/app/application_defaults.h"
+#include "ui/frontend/compose_recipe_form_view.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -439,7 +440,7 @@ TEST_CASE("the selected recipe's form view carries its whole shape and the chart
     compose_test_fixture_t fixture{recipe_test_song()};
     fixture.application.project.timing_recipe.recipe_selected = 7001;
     fixture.project();
-    const auto& form = fixture.flattened.view.compose.recipe_form;
+    const auto& form = *fixture.flattened.view.compose.recipe_form;
     // Three points (1, 2, 3) step across the whole span; the end point lies past it.
     REQUIRE(form.shape_points.size() >= 2);
     CHECK(form.shape_points.front().position == 0.0);
@@ -455,12 +456,12 @@ TEST_CASE("the selected recipe's form and its unapplied preview reach the Compos
           "[sys][recipe-areas][recipe-form]") {
     compose_test_fixture_t fixture{recipe_test_song()};
     fixture.project();
-    CHECK_FALSE(fixture.flattened.view.compose.recipe_form.visible);
+    CHECK_FALSE(fixture.flattened.view.compose.recipe_form->visible);
     CHECK_FALSE(fixture.flattened.view.compose.recipe_areas[0].previewing);
 
     fixture.application.project.timing_recipe.recipe_selected = 7001;
     fixture.project();
-    const auto& form_view = fixture.flattened.view.compose.recipe_form;
+    const auto& form_view = *fixture.flattened.view.compose.recipe_form;
     REQUIRE(form_view.visible);
     CHECK(form_view.recipe_id == recipe_id_t{7001});
     CHECK(std::string(form_view.name) == "rise");
@@ -483,13 +484,13 @@ TEST_CASE("the selected recipe's form and its unapplied preview reach the Compos
     fixture.application.project.timing_recipe.recipe_preview = wormedit::sys::recipe_form_preview_t::propose(
         fixture.history.document, chart, chart.sv_recipes.front(), form);
     fixture.project();
-    REQUIRE(!fixture.flattened.view.compose.recipe_form.status_text.empty());
-    CHECK_FALSE(std::string(fixture.flattened.view.compose.recipe_form.status_text).empty());
+    REQUIRE(!fixture.flattened.view.compose.recipe_form->status_text.empty());
+    CHECK_FALSE(std::string(fixture.flattened.view.compose.recipe_form->status_text).empty());
 
     fixture.application.project.timing_recipe.recipe_selected = 0;
     fixture.project();
     CHECK_FALSE(fixture.application.project.timing_recipe.recipe_preview.has_value());
-    CHECK_FALSE(fixture.flattened.view.compose.recipe_form.visible);
+    CHECK_FALSE(fixture.flattened.view.compose.recipe_form->visible);
 
     fixture.application.project.timing_recipe.recipe_selected = 7001;
     fixture.application.project.timing_recipe.recipe_preview = wormedit::sys::recipe_form_preview_t::propose(

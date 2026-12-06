@@ -1,6 +1,7 @@
 #include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/compose/compose_sounds_state.h"
 #include "ui/frontend/compose_sounds_view.h"
+#include "ui/frontend/compose_recipe_form_view.h"
 #include "sys/compose/actions/compose_audition_requests.h"
 #include "sys/app/semantic_layer_state.h"
 #include "compose_ui_window_overloads.h"
@@ -9726,14 +9727,13 @@ TEST_CASE("Compose recipe inspector duplicates and disables the first order boun
     const auto chart = fixture.history.document.charts.front().id;
     const auto measure = fixture.history.document.charts.front().measures.front().id;
     const editor_interaction_state_t selection{.chart = chart};
-    const auto clipboard = chart_clipboard_t::from(fixture.history.document, selection,
-        fixture.history.document.revision, {}, recipe_id_t{7001});
+    const auto clipboard = chart_clipboard_t::from(fixture.history.document, selection, fixture.history.document.revision, {}, recipe_id_t{7001});
     expect_t422(clipboard.has_value());
     expect_t422(paste_chart_clipboard(fixture.history, chart, *clipboard, {measure, 480}).applied);
     fixture.interaction->clear_object_selection();
     prepare_recipe_inspector(fixture);
     expect_t422(fixture.harness.view().compose.clipboard_copy_available);
-    expect_t422(fixture.harness.view().compose.recipe_form.definition_id == recipe_id_t{7001});
+    expect_t422(fixture.harness.view().compose.recipe_form->definition_id == recipe_id_t{7001});
     CHECK_FALSE(click_recipe(fixture.harness, "Earlier"));
     (void)click_button(fixture.harness, "More");
     (void)fixture.harness.frame();

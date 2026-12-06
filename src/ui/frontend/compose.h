@@ -214,9 +214,6 @@ struct compose_speed_span_view_t {
 };
 } // namespace wormedit::ui
 
-
-
-
 namespace wormedit::ui {
 enum class timing_recipe_fixed_extent_t { point_count, step_rows };
 
@@ -225,9 +222,7 @@ struct timing_recipe_rational_text_t {
     char text[WORM_UI_TIMING_RECIPE_RATIONAL_TEXT_BYTES]{};
     auto operator==(const timing_recipe_rational_text_t&) const -> bool = default;
 };
-} // namespace wormedit::ui
 
-namespace wormedit::ui {
 struct timing_recipe_lua_parameter_form_t {
     char name[129]{};
     timing_recipe_rational_text_t value{};
@@ -276,58 +271,6 @@ struct timing_recipe_form_t {
     auto operator==(const timing_recipe_form_t&) const -> bool = default;
     [[nodiscard]] static auto from(const wormedit::sv_recipe_t&) -> timing_recipe_form_t;
     void refill(const wormedit::sv_recipe_t&);
-};
-} // namespace wormedit::ui
-
-/* The selected SV recipe's editable form, as stored in the document. name and expression_source
-   are valid for the frame; expression_source is the frozen module source of a Lua recipe.
-   status_text carries the last preview or apply diagnostic. */
-namespace wormedit::ui {
-struct compose_recipe_sample_view_t {
-    std::uint64_t absolute_row{};
-    double value{};
-    auto operator==(const compose_recipe_sample_view_t&) const -> bool = default;
-};
-struct compose_recipe_impulse_box_view_t {
-    std::uint64_t entry_row{}, exit_row{};
-    double raw_area{}, area{}, realized_area{}, area_error{}, width_milliseconds{};
-    auto operator==(const compose_recipe_impulse_box_view_t&) const -> bool = default;
-};
-// A whole-note grid the recipe can sample on, as rows between points ("1/16" is 1/16 of a
-// standard measure).
-struct compose_recipe_spacing_view_t {
-    std::uint64_t denominator{};
-    std::uint64_t rows{};
-    auto operator==(const compose_recipe_spacing_view_t&) const -> bool = default;
-};
-// A vertex of the selected recipe's whole-span shape: `position` and `value` both in [0, 1],
-// the value normalized to the span's own range (a flat curve sits at 0.5).
-struct compose_recipe_shape_point_view_t {
-    double position{};
-    double value{};
-    auto operator==(const compose_recipe_shape_point_view_t&) const -> bool = default;
-};
-struct compose_recipe_form_view_t {
-    std::vector<compose_recipe_sample_view_t> sampled_points;
-    std::vector<compose_recipe_spacing_view_t> spacing_options;
-    std::vector<compose_recipe_shape_point_view_t> shape_points;
-    double shape_minimum{};
-    double shape_maximum{};
-    // The shape and lane show the edited candidate rather than the stored recipe.
-    bool previewing{};
-    std::vector<compose_recipe_impulse_box_view_t> impulse_boxes;
-    std::size_t composed_point_count{};
-    bool evaluation_busy{};
-    std::vector<std::string_view> postprocess_labels;
-    bool visible{};
-    bool enabled{};
-    wormedit::recipe_id_t recipe_id{};
-    wormedit::recipe_id_t definition_id{};
-    std::string_view name{};
-    std::string_view expression_source{};
-    std::string_view status_text{};
-    wormedit::ui::timing_recipe_form_t form{};
-    auto operator==(const compose_recipe_form_view_t&) const -> bool = default;
 };
 } // namespace wormedit::ui
 
@@ -1011,6 +954,7 @@ struct compose_sounds_view_t;
 struct compose_bga_event_view_t;
 struct compose_semantic_layers_view_t;
 struct compose_bga_catalog_view_t;
+struct compose_recipe_form_view_t;
 
 // Renderer-neutral frame view. Sys refills retained storage in place; the frontend
 // reads presentation values and stable identities. Coordinates are viewport pixels.
@@ -1253,7 +1197,7 @@ struct compose_view_t {
     std::vector<wormedit::ui::compose_dead_span_view_t> dead_spans;
     std::vector<wormedit::ui::compose_kiai_span_view_t> kiai_spans;
     std::vector<wormedit::ui::compose_speed_span_view_t> speed_spans;
-    wormedit::ui::compose_recipe_form_view_t recipe_form{};
+    indirect_t<compose_recipe_form_view_t> recipe_form;
     wormedit::ui::compose_generator_view_t generator{};
     std::vector<wormedit::ui::compose_paste_ghost_view_t> generator_ghosts;
     std::vector<wormedit::ui::compose_recipe_area_view_t> recipe_areas;
@@ -1413,6 +1357,7 @@ struct compose_view_t {
 private:
     compose_view_t(indirect_t<compose_sounds_view_t>&& retained_sounds,
                    indirect_t<compose_semantic_layers_view_t>&& retained_semantic_layers,
-                   indirect_t<compose_bga_catalog_view_t>&& retained_bga_catalog);
+                   indirect_t<compose_bga_catalog_view_t>&& retained_bga_catalog,
+                   indirect_t<compose_recipe_form_view_t>&& retained_recipe_form);
 };
 } // namespace wormedit::ui

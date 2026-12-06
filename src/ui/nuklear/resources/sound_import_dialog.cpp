@@ -1,4 +1,5 @@
 #include "ui/nuklear/resources/sound_import_dialog.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/dialog.h"
 #include "ui/nuklear/chrome/scroll_group.h"
@@ -317,17 +318,17 @@ void render_manual_group_contents(nk_context* context, const wormedit::ui::compo
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 1);
     const char* destination = "Create new group";
     if (state.target_group_id != 0) {
-        const auto end = view.sounds.compose_sound_groups.end();
-        const auto group = std::ranges::find(view.sounds.compose_sound_groups,
+        const auto end = view.sounds->compose_sound_groups.end();
+        const auto group = std::ranges::find(view.sounds->compose_sound_groups,
             wormedit::sound_group_id_t{state.target_group_id}, &wormedit::ui::compose_sound_group_view_t::group_id);
         if (group != end) destination = group->name.c_str();
     }
     if (!wormedit::ui::chrome::safe_combo_begin_label(context, destination, nk_vec2(280, 250))) return;
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
     if (nk_combo_item_label(context, "Create new group", NK_TEXT_LEFT)) state.target_group_id = 0;
-    for (std::size_t index = 0; index < view.sounds.compose_sound_groups.size(); ++index)
-        if (nk_combo_item_label(context, view.sounds.compose_sound_groups[index].name.c_str(), NK_TEXT_LEFT))
-            state.target_group_id = view.sounds.compose_sound_groups[index].group_id.value;
+    for (std::size_t index = 0; index < view.sounds->compose_sound_groups.size(); ++index)
+        if (nk_combo_item_label(context, view.sounds->compose_sound_groups[index].name.c_str(), NK_TEXT_LEFT))
+            state.target_group_id = view.sounds->compose_sound_groups[index].group_id.value;
     wormedit::ui::chrome::safe_combo_end(context);
 }
 

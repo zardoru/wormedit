@@ -26,6 +26,9 @@ set_tests_properties(tooling.workspace-action-members PROPERTIES LABELS "unit;to
 add_test(NAME tooling.workspace-action-users
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_workspace_action_users.py")
 set_tests_properties(tooling.workspace-action-users PROPERTIES LABELS "unit;tooling")
+add_test(NAME tooling.boxed-slice-users
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_boxed_slice_users.py")
+set_tests_properties(tooling.boxed-slice-users PROPERTIES LABELS "unit;tooling")
 add_test(NAME tooling.raw-scroll-groups
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_raw_scroll_groups.py")
 set_tests_properties(tooling.raw-scroll-groups PROPERTIES LABELS "unit;tooling")
@@ -548,7 +551,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
     )
     target_include_directories(wormedit_options_state_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
     target_link_libraries(wormedit_options_state_tests PRIVATE
-        wormedit::core SDL3::SDL3 nlohmann_json::nlohmann_json Catch2::Catch2WithMain)
+        wormedit::core wormedit_ui_views SDL3::SDL3 nlohmann_json::nlohmann_json Catch2::Catch2WithMain)
     catch_discover_tests(wormedit_options_state_tests
         TEST_PREFIX "frontend-state."
         PROPERTIES LABELS unit LABELS options
@@ -894,7 +897,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
         target_compile_definitions(wormedit_bga_actions_tests PRIVATE WORMEDIT_HAS_IMAGE_DECODER=1
             $<$<CONFIG:Debug>:WORMEDIT_FRAME_ALLOCATION_HOOK=1>)
         target_link_libraries(wormedit_bga_actions_tests PRIVATE
-            wormedit::core wormedit::visual_decoder SDL3::SDL3 Catch2::Catch2WithMain)
+            wormedit::core wormedit::visual_decoder wormedit_ui_views SDL3::SDL3 Catch2::Catch2WithMain)
         catch_discover_tests(wormedit_bga_actions_tests TEST_PREFIX "bga-actions.")
     endif()
 
@@ -1028,7 +1031,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
     target_compile_definitions(wormedit_frame_projection_arena_tests PRIVATE
         $<$<CONFIG:Debug>:WORMEDIT_FRAME_ALLOCATION_HOOK=1>)
     target_link_libraries(wormedit_frame_projection_arena_tests PRIVATE
-        wormedit::core SDL3::SDL3 Catch2::Catch2WithMain)
+        wormedit::core wormedit_ui_views SDL3::SDL3 Catch2::Catch2WithMain)
     if(WORMEDIT_ENABLE_AUDIO_DECODER)
         target_link_libraries(wormedit_frame_projection_arena_tests PRIVATE
             wormedit::audio_decoder)

@@ -1,4 +1,5 @@
 #include <wormedit/core/bmson_lane_mode.h>
+#include "ui/frontend/compose_sounds_view.h"
 #include <wormedit/core/bms_program_edit.h>
 #include "sys/project/workspace_view.h"
 #include "sys/resources/catalog_view.h"
@@ -511,7 +512,7 @@ auto select_compose_keysounds(const workspace_projection_context_t& projection,
 }
 
 void populate_compose_sound_groups(const workspace_projection_context_t& projection) {
-    auto& groups = projection.result.view.compose.sounds.compose_sound_groups;
+    auto& groups = projection.result.view.compose.sounds->compose_sound_groups;
     (void)projection.result.compose.sound_groups.get_or_build(
         std::tuple{&projection.document, document_stamp_t::from(projection.document),
                    projection.result.query_session_generation},
@@ -544,7 +545,7 @@ auto refill_compose_slot_rows(ui::compose_sounds_view_t& view, const sound_slots
 
 void populate_compose_sound_slots(const workspace_projection_context_t& projection,
                                   const chart_document_t* chart) {
-    auto& view = projection.result.view.compose.sounds;
+    auto& view = *projection.result.view.compose.sounds;
     const auto& request = projection.keysound_request;
     view.sound_slots_projected = view.keysound_ids_available && request.slots_mode;
     if (!view.sound_slots_projected) {
@@ -712,7 +713,7 @@ void populate_sound_picker(const workspace_projection_context_t& projection,
 
 auto refill_compose_keysound_rows(frontend_workspace_view_t& result,
                                   const keysound_list_view_t& list) -> bool {
-    auto& view = result.view.compose.sounds;
+    auto& view = *result.view.compose.sounds;
     ++result.compose.keysound_rows_refills;
     refill_keysound_rows(view.keysounds, list.rows);
     refill_keysound_rows(view.keysound_selected_rows, list.selected_rows);
@@ -727,7 +728,7 @@ void populate_compose_keysounds(const workspace_projection_context_t& projection
                                 wormedit::chart_id_t chart_id) {
     auto& result = projection.result;
     auto& compose = result.view.compose;
-    auto& view = compose.sounds;
+    auto& view = *compose.sounds;
     const auto* tab = std::get_if<workspace_compose_view_t>(&projection.source.tab_view);
     const auto* owner = projection.document.find_bms_program(chart_id);
     const auto* chart = owner && tab && tab->authoring_chart
@@ -1095,25 +1096,30 @@ struct workspace_tab_visitor {
 
 namespace {
 template<class View, class... Containers>
-void reset_workspace_storage(View& view, Containers&... containers) {
+void reset_workspace_storage_from(View& view, View&& defaults, Containers&... containers) {
     auto storage = std::tuple{std::move(containers)...};
-    view = {};
+    view = std::move(defaults);
     std::tie(containers...) = std::move(storage);
+}
+
+template<class View, class... Containers>
+void reset_workspace_storage(View& view, Containers&... containers) {
+    reset_workspace_storage_from(view, View{}, containers...);
 }
 } // namespace
 
 void frontend_workspace_view_t::reset() {
     projection_feedback.clear();
     summary_size = 0;
-    reset_workspace_storage(view,
+    // Carry Compose through the reset so the temporary already owns its Sounds box.
+    reset_workspace_storage_from(view, ui::workspace_view_t{.compose = std::move(view.compose)},
         view.recent_files, view.menu_commands, view.summary_lines,
         view.recovery_candidates, view.recovery_diagnostics, view.command_menu_rows,
         view.setup, view.options, view.chart_import, view.notifications,
         view.metadata, view.audio_slices, view.timing, view.player_preview,
         view.compare.charts, view.compare.diagnostics,
         view.playback_rates.entries, view.bms_encodings.entries, view.bms_lane_profiles.entries,
-        view.sound_kinds.entries,
-        view.compose);
+        view.sound_kinds.entries);
     view.compose.reset();
     view.setup.reset();
     view.options.reset();
@@ -1279,7 +1285,7 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
         view.compose.branch_diagnostics.clear();
 
         view.compose.resources.clear();
-        auto& sounds = view.compose.sounds;
+        auto& sounds = *view.compose.sounds;
         sounds.keysounds.clear();
         sounds.keysound_selected_rows.clear();
         sounds.keysound_selection_rows.clear();
@@ -1311,8 +1317,8 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
     result.view.compose.project_id.value = document.id.value;
     result.view.compose.chart_id.value = selected.value;
     result.view.compose.document_revision = document.revision;
-    result.view.compose.sounds.stamp = ui::request_stamp_t::of(result.view.compose);
-    result.view.compose.bga_catalog.stamp = result.view.compose.sounds.stamp;
+    result.view.compose.sounds->stamp = ui::request_stamp_t::of(result.view.compose);
+    result.view.compose.bga_catalog.stamp = result.view.compose.sounds->stamp;
     populate_compose_output_groups(projection, selected);
     result.view.audio_slices.sound_kinds.refill(sound_kind_view);
     view.summary_lines.resize(summary_size);
@@ -1386,7 +1392,8 @@ void wormedit::ui::compose_bga_catalog_view_t::reset() {
 }
 
 void wormedit::ui::compose_view_t::reset() {
-    wormedit::sys::reset_workspace_storage(*this,
+    if (sounds.valueless_after_move()) sounds = {};
+    wormedit::sys::reset_workspace_storage_from(*this, compose_view_t{std::move(sounds)},
         timing_lanes.entries,
         timing_lane_captions.entries, note_palette.entries,
         measure_lane.selected_bar_lines,
@@ -1433,7 +1440,6 @@ void wormedit::ui::compose_view_t::reset() {
         bmson_marker_drafts,
         bga_events,
         resources,
-        sounds,
         bga_catalog,
         sound_picker,
         quantize_presets,
@@ -1514,7 +1520,7 @@ void wormedit::ui::compose_view_t::reset() {
     bgm_bar_bookmarks.clear();
     bmson_marker_drafts.clear();
     bga_events.clear();
-    sounds.reset();
+    sounds->reset();
     bga_catalog.reset();
     bookmark_chooser.total_count = 0;
     bookmark_chooser.first_row = 0;

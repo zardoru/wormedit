@@ -1,4 +1,5 @@
 #include "ui/nuklear/app/frontend_compose_input.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/compose/compose_state.h"
 #include "ui/nuklear/compose/compose_resources.h"
@@ -15,7 +16,7 @@ void check_dock(bool value, std::source_location at = std::source_location::curr
 void require_dock(bool value, std::source_location at = std::source_location::current()) { INFO("caller " << at.line()); REQUIRE(value); }
 void prepare(nuklear_event_harness_t& harness) {
     require_dock(harness.ready());
-    harness.view().compose.sounds.keysounds_available = true;
+    harness.view().compose.sounds->keysounds_available = true;
     static_cast<void>(harness.frame());
 }
 auto registry_for_docks() -> command_registry_t {

@@ -1,4 +1,5 @@
 #include "ui/nuklear/app/frontend_compose_input.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/compose/compose_state.h"
 
@@ -496,7 +497,7 @@ TEST_CASE("BGA event hit testing maps through the visible inspector and Sounds d
     view.viewport_height_pixels = 600;
     view.playable_field_left_pixels = 90;
     view.playable_field_right_pixels = 900;
-    view.sounds.keysounds_available = true;
+    view.sounds->keysounds_available = true;
     view.bga_lane_visible = true;
     view.bga_lane_bounds = {42, 0, 90, 600};
     wormedit::ui::compose_bga_event_view_t event{.event_id = wormedit::object_id_t{81}, .resource_id = wormedit::resource_id_t{91}, .kind = wormedit::visual_event_kind_t::background,
@@ -612,7 +613,6 @@ struct stem_lane_fixture_t {
         view.bgm_lanes.assign(std::begin(lanes), std::end(lanes));
 
         view.bgm_events = {marker};
-
         (void)harness.frame();
     }
     auto at(double x, double y) { return canvas_point(harness, x, y); }
@@ -1133,8 +1133,8 @@ struct dock_stem_fixture_t {
         state.dock_layout.layout.activate(wormedit::dock_panel_t::sounds, false);
         auto& view = harness.view().compose;
         view.scene_available = true;
-        view.sounds.show_bmson_tools = view.bmson_tools_available = true;
-        view.sounds.can_drag_stems = view.note_paint_mode_active = true;
+        view.sounds->show_bmson_tools = view.bmson_tools_available = true;
+        view.sounds->can_drag_stems = view.note_paint_mode_active = true;
         view.project_id.value = 3;
         view.chart_id.value = 7;
         view.document_revision = 11;
@@ -1146,10 +1146,9 @@ struct dock_stem_fixture_t {
 
         view.bgm_events = {marker};
 
-        view.sounds.keysounds_available = true;
-        view.sounds.keysounds = {source};
-        view.sounds.keysounds.resize(1);
-        view.sounds.keysound_total_count = 1;
+        view.sounds->keysounds_available = true;
+        view.sounds->keysounds = {source};
+        view.sounds->keysound_total_count = 1;
         (void)harness.frame();
     }
 

@@ -1,4 +1,6 @@
 #include "ui/nuklear/app/frontend_compose_input.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include <wormedit/core/export_cut_frames.h>
 #include "ui/nuklear/compose/compose_input_queries.h"
 #include "ui/nuklear/compose/compose_gesture_registry.h"
@@ -1508,7 +1510,7 @@ static auto compose_dock_layout(nk_context* context, const wormedit::ui::compose
     const auto notes = wormedit::ui::compose_notes_editable(compose_mode_of(*view));
     const std::array available{
         wormedit::ui::compose_inspector_available(compose_mode_of(*view)),
-        notes && view->sounds.keysounds_available, view->scene_available, notes, notes, view->scene_available,
+        notes && view->sounds->keysounds_available, view->scene_available, notes, notes, view->scene_available,
         view->preview_mix_available, notes && view->scene_available};
     auto branch = state.dock_layout.branch_panel_visible &&
         worm_ui_nuklear_bms_branch_panel_visible(view) &&
@@ -1828,8 +1830,8 @@ void render_dock_bmson_tools(const ComposePanelRenderContext& panel) {
 
 void render_dock_sounds(const ComposePanelRenderContext& panel) {
     using namespace wormedit::ui::nuklear;
-    const auto& view = panel.view->sounds;
-    auto& bmson_tab = state.sounds.dock.sounds_dock_bmson_tab;
+    const auto& view = *panel.view->sounds;
+    auto& bmson_tab = state.sounds->dock.sounds_dock_bmson_tab;
     if (view.show_bmson_tools) render_sounds_dock_tabs(panel.context, bmson_tab);
     else bmson_tab = false;
     if (bmson_tab) {
@@ -1841,7 +1843,7 @@ void render_dock_sounds(const ComposePanelRenderContext& panel) {
     compose_sounds_actions_t actions{action.compose, action.stamp, view.stamp,
                                      action.menu_command_id, action.sound_import};
     compose_sounds_input_t input{state, action};
-    worm_ui_nuklear_render_compose_sounds(panel.context, view, state.sounds, actions, input, input_available);
+    worm_ui_nuklear_render_compose_sounds(panel.context, view, *state.sounds, actions, input, input_available);
 }
 void render_dock_images(const ComposePanelRenderContext& panel) {
     using namespace wormedit::ui::nuklear;
@@ -1946,7 +1948,7 @@ void worm_ui_nuklear_render_compose_panel(struct nk_context* context, const worm
     const auto branch_drawn = dock_layout.branch_drawn;
     const auto branch_width = dock_layout.branch_width;
     const auto side_width = dock_layout.side_width;
-    state.sounds.dock.sound_list_valid = false;
+    state.clear_sound_list_bounds();
     state.bga_catalog.bga_list_valid = false;
     const auto editor_width = compose_body_bounds.w;
     const auto palette_drawn =

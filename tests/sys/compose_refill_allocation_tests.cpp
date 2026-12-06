@@ -1,5 +1,6 @@
 // Warmed Compose view refills without heap allocations.
 #include "frame_timing_fixtures.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "sys/compose/views/generator_view.h"
 #include "sys/compose/generator_runtime.h"
 #include "sys/resources/bga_dock_runtime.h"
@@ -313,17 +314,17 @@ TEST_CASE("Compose fallback paths retain every candidate without warmed allocati
     history.document.resources.push_back({.id = resource_id_t{2}, .asset = asset_id_t{1}, .missing = true});
     frontend_workspace_view_t frame;
     populate_compose_keysound_fallbacks(frame, history, directory->path());
-    REQUIRE(frame.view.compose.sounds.keysound_fallbacks.size() == 1);
-    REQUIRE(frame.view.compose.sounds.keysound_fallbacks.front().candidates.size() == 2);
+    REQUIRE(frame.view.compose.sounds->keysound_fallbacks.size() == 1);
+    REQUIRE(frame.view.compose.sounds->keysound_fallbacks.front().candidates.size() == 2);
     const auto before = frame_heap_allocation_snapshot();
     populate_compose_keysound_fallbacks(frame, history, directory->path());
     const auto after = frame_heap_allocation_snapshot();
     expect_compose_test(after.count == before.count);
     expect_compose_test(after.bytes == before.bytes);
-    expect_compose_test(frame.view.compose.sounds.keysound_fallbacks.front().outcome == audio_fallback_outcome_t::ambiguous);
+    expect_compose_test(frame.view.compose.sounds->keysound_fallbacks.front().outcome == audio_fallback_outcome_t::ambiguous);
     history.document.resources.front().missing = false;
     populate_compose_keysound_fallbacks(frame, history, directory->path());
-    expect_compose_test(frame.view.compose.sounds.keysound_fallbacks.empty());
+    expect_compose_test(frame.view.compose.sounds->keysound_fallbacks.empty());
 }
 
 TEST_CASE("Remaining Compose leaf families refill retained text without warmed allocations",

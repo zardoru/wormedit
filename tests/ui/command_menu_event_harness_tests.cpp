@@ -1,4 +1,6 @@
 #include "ui/nuklear/app/frontend_compose_input.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/app/command_menu.h"
 #include "ui/nuklear/compose/compose_state.h"
@@ -103,14 +105,14 @@ TEST_CASE("Closing the command menu preserves the armed sound for the next paint
           "[frontend-state][event-harness][command-menu]") {
     fixture_t fixture;
     auto& view = fixture.harness.view().compose;
-    view.sounds.keysounds = {{.resource_id = wormedit::resource_id_t{40}, .slot = "0A", .name = "kick.wav"}};
-    view.sounds.keysound_total_count = 1;
-    view.sounds.keysounds_available = true;
+    view.sounds->keysounds = {{.resource_id = wormedit::resource_id_t{40}, .slot = "0A", .name = "kick.wav"}};
+    view.sounds->keysound_total_count = 1;
+    view.sounds->keysounds_available = true;
     view.note_paint_mode_active = true;
     auto& state = worm_ui_nuklear_compose_state();
     state.resource_picker.armed_resource_id = 40;
     state.pointer_capture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {40}};
-    state.sounds.catalog.armed_from_sounds_dock = true;
+    state.sounds->catalog.armed_from_sounds_dock = true;
     (void)fixture.harness.frame();
     fixture.open();
     (void)fixture.press(SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);

@@ -1,4 +1,6 @@
 #include "ui/nuklear/app/frontend_compose_input.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "sys/compose/actions/compose_audition_requests.h"
 #include "compose_ui_window_overloads.h"
 #include "../sys/compose_window_overloads_sound.h"
@@ -85,21 +87,21 @@ TEST_CASE("Sound layer confirmation waits for a choice and rejects stale documen
           "[unit][frontend-state][event-harness][sound-note-layers]") {
     nuklear_event_harness_t harness{1280, 900};
     auto& view = harness.view().compose;
-    view.sounds.keysounds_available = true;
+    view.sounds->keysounds_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
-    state.sounds.slots.sound_layer_confirmation_open = true;
-    state.sounds.slots.sound_layer_confirmation_project = view.project_id.value;
-    state.sounds.slots.sound_layer_confirmation_chart = view.chart_id.value;
-    state.sounds.slots.sound_layer_confirmation_revision = view.document_revision;
-    state.sounds.slots.sound_layer_confirmation_layer = 7;
-    state.sounds.slots.sound_layer_confirmation_resources = {1};
+    state.sounds->slots.sound_layer_confirmation_open = true;
+    state.sounds->slots.sound_layer_confirmation_project = view.project_id.value;
+    state.sounds->slots.sound_layer_confirmation_chart = view.chart_id.value;
+    state.sounds->slots.sound_layer_confirmation_revision = view.document_revision;
+    state.sounds->slots.sound_layer_confirmation_layer = 7;
+    state.sounds->slots.sound_layer_confirmation_resources = {1};
     CHECK(harness.frame().get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
     CHECK(harness.drawn_text().find("Keep existing layers") != std::string::npos);
     CHECK(harness.drawn_text().find("Overwrite") != std::string::npos);
     ++view.document_revision;
     CHECK(harness.frame().get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
-    CHECK_FALSE(state.sounds.slots.sound_layer_confirmation_open);
+    CHECK_FALSE(state.sounds->slots.sound_layer_confirmation_open);
 }
 
 TEST_CASE("Compare tab shows its single-difficulty hint without edit actions",
@@ -201,15 +203,15 @@ using wormedit::test::click_at;
 void check_sound_layer_confirmation_choice(bool overwrite) {
     nuklear_event_harness_t harness{1280, 900};
     auto& view = harness.view().compose;
-    view.sounds.keysounds_available = true;
+    view.sounds->keysounds_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
-    state.sounds.slots.sound_layer_confirmation_open = true;
-    state.sounds.slots.sound_layer_confirmation_project = view.project_id.value;
-    state.sounds.slots.sound_layer_confirmation_chart = view.chart_id.value;
-    state.sounds.slots.sound_layer_confirmation_revision = view.document_revision;
-    state.sounds.slots.sound_layer_confirmation_layer = 7;
-    state.sounds.slots.sound_layer_confirmation_resources = {1, 2};
+    state.sounds->slots.sound_layer_confirmation_open = true;
+    state.sounds->slots.sound_layer_confirmation_project = view.project_id.value;
+    state.sounds->slots.sound_layer_confirmation_chart = view.chart_id.value;
+    state.sounds->slots.sound_layer_confirmation_revision = view.document_revision;
+    state.sounds->slots.sound_layer_confirmation_layer = 7;
+    state.sounds->slots.sound_layer_confirmation_resources = {1, 2};
     (void)harness.frame();
     const auto choice = harness.drawn_text_center(overwrite ? "Overwrite" : "Keep existing layers");
     REQUIRE(choice.has_value());
@@ -222,7 +224,7 @@ void check_sound_layer_confirmation_choice(bool overwrite) {
     CHECK(found->get().compose.layer.id.value == 7);
     CHECK(found->get().compose.resource.sound_resource_ids.size() == 2);
 
-    CHECK_FALSE(state.sounds.slots.sound_layer_confirmation_open);
+    CHECK_FALSE(state.sounds->slots.sound_layer_confirmation_open);
 }
 
 auto check_no_toolbar_document_actions(const std::vector<workspace_action_snapshot_t>& frames)
@@ -1477,8 +1479,8 @@ TEST_CASE("Selecting a sound keeps note painting armed with that sound and prese
     const std::array<wormedit::ui::compose_keysound_row_view_t, 2> rows{{
         {.resource_id = wormedit::resource_id_t{1400}, .slot = "01", .name = "kick.wav"},
         {.resource_id = wormedit::resource_id_t{1500}, .slot = "02", .name = "kick2.wav"}}};
-    view.sounds.keysounds.assign(std::begin(rows), std::end(rows)); view.sounds.keysounds.resize(rows.size());
-    view.sounds.keysounds_available = true;
+    view.sounds->keysounds.assign(std::begin(rows), std::end(rows));
+    view.sounds->keysounds_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, true);
@@ -1494,11 +1496,11 @@ TEST_CASE("Selecting a sound keeps note painting armed with that sound and prese
     CHECK(state.resource_picker.armed_resource_id == 1400);
     check_draw_source(state.pointer_capture.draw_source.is_sound());
     check_draw_source(state.pointer_capture.draw_source.id.value == 1400);
-    CHECK(state.sounds.catalog.armed_from_sounds_dock);
+    CHECK(state.sounds->catalog.armed_from_sounds_dock);
     CHECK(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
     worm_ui_nuklear_advance_resource_picker(1400, 0);
     CHECK(state.resource_picker.armed_resource_id == 1500);
-    CHECK(state.sounds.catalog.keysound_selection.primary == 1500);
+    CHECK(state.sounds->catalog.keysound_selection.primary == 1500);
 }
 
 TEST_CASE("BGA dock reuses list selection and arms resources outside the drawer window", "[frontend-state][event-harness][bga]") {
@@ -1612,23 +1614,23 @@ TEST_CASE("Sounds dock confirms renumbering the selected BMS resources", "[front
     const std::array<wormedit::ui::compose_keysound_row_view_t, 2> rows{{
         {.resource_id = wormedit::resource_id_t{40}, .slot = "0A", .name = "kick2.wav"},
         {.resource_id = wormedit::resource_id_t{50}, .slot = "0B", .name = "kick10.wav"}}};
-    view.sounds.keysounds.assign(std::begin(rows), std::end(rows));
-    view.sounds.keysounds.resize(view.sounds.keysound_total_count = rows.size());
-    view.sounds.keysounds_available = view.sounds.keysound_ids_available = true;
+    view.sounds->keysounds.assign(rows.begin(), rows.end());
+    view.sounds->keysound_total_count = rows.size();
+    view.sounds->keysounds_available = view.sounds->keysound_ids_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
-    state.sounds.catalog.keysound_search = {'k', 'i', 'c', 'k'};
+    state.sounds->catalog.keysound_search = {'k', 'i', 'c', 'k'};
     (void)harness.frame();
     const auto rendered = harness.drawn_text();
     check_sound_renumber(rendered.find("kick2.wav") < rendered.find("kick10.wav"),
                          "filtered natural name order");
-    state.sounds.catalog.keysound_selection.selected = {50};
-    state.sounds.catalog.keysound_selection.primary = 50;
-    state.sounds.slots.keysound_renumber_confirmation_open = true;
-    state.sounds.slots.keysound_renumber_project = view.project_id.value;
-    state.sounds.slots.keysound_renumber_chart = view.chart_id.value;
-    state.sounds.slots.keysound_renumber_revision = view.document_revision;
-    state.sounds.slots.keysound_renumber_resources = {50};
+    state.sounds->catalog.keysound_selection.selected = {50};
+    state.sounds->catalog.keysound_selection.primary = 50;
+    state.sounds->slots.keysound_renumber_confirmation_open = true;
+    state.sounds->slots.keysound_renumber_project = view.project_id.value;
+    state.sounds->slots.keysound_renumber_chart = view.chart_id.value;
+    state.sounds->slots.keysound_renumber_revision = view.document_revision;
+    state.sounds->slots.keysound_renumber_resources = {50};
     (void)harness.frame();
     const auto choice = harness.drawn_text_center("Selected");
     REQUIRE(choice.has_value());
@@ -1643,7 +1645,7 @@ TEST_CASE("Sounds dock confirms renumbering the selected BMS resources", "[front
     check_sound_renumber(found->get().compose.resource.sound_resource_ids[0].value == 50, "selected resource ID");
     check_sound_renumber(!found->get().compose.resource.renumber_all, "selection mode");
     check_sound_renumber(!found->get().compose.resource.renumber_bga, "WAV namespace");
-    check_sound_renumber(!state.sounds.slots.keysound_renumber_confirmation_open, "confirmation closes");
+    check_sound_renumber(!state.sounds->slots.keysound_renumber_confirmation_open, "confirmation closes");
 }
 
 TEST_CASE("Sounds dock cancels stale or dismissed BMS renumber confirmations", "[frontend-state][event-harness][sounds][bms]") {
@@ -1652,51 +1654,51 @@ TEST_CASE("Sounds dock cancels stale or dismissed BMS renumber confirmations", "
     auto& view = harness.view().compose;
     const std::array<wormedit::ui::compose_keysound_row_view_t, 1> rows{{
         {.resource_id = wormedit::resource_id_t{50}, .slot = "0B", .name = "kick10.wav"}}};
-    view.sounds.keysounds.assign(std::begin(rows), std::end(rows));
-    view.sounds.keysounds.resize(view.sounds.keysound_total_count = rows.size());
-    view.sounds.keysounds_available = view.sounds.keysound_ids_available = true;
+    view.sounds->keysounds.assign(std::begin(rows), std::end(rows));
+    view.sounds->keysounds.resize(view.sounds->keysound_total_count = rows.size());
+    view.sounds->keysounds_available = view.sounds->keysound_ids_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
-    state.sounds.slots.keysound_renumber_confirmation_open = true;
-    state.sounds.slots.keysound_renumber_project = view.project_id.value;
-    state.sounds.slots.keysound_renumber_chart = view.chart_id.value;
-    state.sounds.slots.keysound_renumber_revision = view.document_revision;
-    state.sounds.slots.keysound_renumber_resources = {50};
+    state.sounds->slots.keysound_renumber_confirmation_open = true;
+    state.sounds->slots.keysound_renumber_project = view.project_id.value;
+    state.sounds->slots.keysound_renumber_chart = view.chart_id.value;
+    state.sounds->slots.keysound_renumber_revision = view.document_revision;
+    state.sounds->slots.keysound_renumber_resources = {50};
     ++view.document_revision;
     (void)harness.frame();
-    check_sound_renumber(!state.sounds.slots.keysound_renumber_confirmation_open, "stale revision closes popup");
+    check_sound_renumber(!state.sounds->slots.keysound_renumber_confirmation_open, "stale revision closes popup");
     auto frames = click_at(harness, 760, 298);
     check_sound_renumber(!has_sound_renumber_action(frames), "stale revision sends no action");
 
-    state.sounds.slots.keysound_renumber_confirmation_open = true;
-    state.sounds.slots.keysound_renumber_project = view.project_id.value;
-    state.sounds.slots.keysound_renumber_chart = view.chart_id.value;
-    state.sounds.slots.keysound_renumber_revision = view.document_revision;
-    state.sounds.slots.keysound_renumber_resources = {50};
+    state.sounds->slots.keysound_renumber_confirmation_open = true;
+    state.sounds->slots.keysound_renumber_project = view.project_id.value;
+    state.sounds->slots.keysound_renumber_chart = view.chart_id.value;
+    state.sounds->slots.keysound_renumber_revision = view.document_revision;
+    state.sounds->slots.keysound_renumber_resources = {50};
     ++view.chart_id.value;
     (void)harness.frame();
-    check_sound_renumber(!state.sounds.slots.keysound_renumber_confirmation_open, "stale chart closes popup");
+    check_sound_renumber(!state.sounds->slots.keysound_renumber_confirmation_open, "stale chart closes popup");
 
-    state.sounds.slots.keysound_renumber_confirmation_open = true;
-    state.sounds.slots.keysound_renumber_project = view.project_id.value;
-    state.sounds.slots.keysound_renumber_chart = view.chart_id.value;
-    state.sounds.slots.keysound_renumber_revision = view.document_revision;
-    state.sounds.slots.keysound_renumber_resources = {50};
+    state.sounds->slots.keysound_renumber_confirmation_open = true;
+    state.sounds->slots.keysound_renumber_project = view.project_id.value;
+    state.sounds->slots.keysound_renumber_chart = view.chart_id.value;
+    state.sounds->slots.keysound_renumber_revision = view.document_revision;
+    state.sounds->slots.keysound_renumber_resources = {50};
     ++view.project_id.value;
     (void)harness.frame();
-    check_sound_renumber(!state.sounds.slots.keysound_renumber_confirmation_open, "stale project closes popup");
+    check_sound_renumber(!state.sounds->slots.keysound_renumber_confirmation_open, "stale project closes popup");
 
-    state.sounds.slots.keysound_renumber_confirmation_open = true;
-    state.sounds.slots.keysound_renumber_project = view.project_id.value;
-    state.sounds.slots.keysound_renumber_chart = view.chart_id.value;
-    state.sounds.slots.keysound_renumber_revision = view.document_revision;
-    state.sounds.slots.keysound_renumber_resources = {50};
+    state.sounds->slots.keysound_renumber_confirmation_open = true;
+    state.sounds->slots.keysound_renumber_project = view.project_id.value;
+    state.sounds->slots.keysound_renumber_chart = view.chart_id.value;
+    state.sounds->slots.keysound_renumber_revision = view.document_revision;
+    state.sounds->slots.keysound_renumber_resources = {50};
     (void)harness.frame();
     const auto cancel = harness.drawn_text_center("Cancel");
     REQUIRE(cancel.has_value());
     frames = click_at(harness, cancel->first, cancel->second);
     check_sound_renumber(!has_sound_renumber_action(frames), "cancel sends no action");
-    check_sound_renumber(!state.sounds.slots.keysound_renumber_confirmation_open, "cancel closes popup");
+    check_sound_renumber(!state.sounds->slots.keysound_renumber_confirmation_open, "cancel closes popup");
 }
 
 TEST_CASE("Sounds dock renumber release does not audition the covered row",
@@ -1706,16 +1708,16 @@ TEST_CASE("Sounds dock renumber release does not audition the covered row",
     auto& view = harness.view().compose;
     const std::array<wormedit::ui::compose_keysound_row_view_t, 1> rows{{
         {.resource_id = wormedit::resource_id_t{50}, .slot = "0B", .name = "kick.wav"}}};
-    view.sounds.keysounds.assign(std::begin(rows), std::end(rows));
-    view.sounds.keysounds.resize(view.sounds.keysound_total_count = rows.size());
-    view.sounds.keysounds_available = view.sounds.keysound_ids_available = true;
+    view.sounds->keysounds.assign(std::begin(rows), std::end(rows));
+    view.sounds->keysounds.resize(view.sounds->keysound_total_count = rows.size());
+    view.sounds->keysounds_available = view.sounds->keysound_ids_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
-    state.sounds.slots.keysound_renumber_confirmation_open = true;
-    state.sounds.slots.keysound_renumber_project = view.project_id.value;
-    state.sounds.slots.keysound_renumber_chart = view.chart_id.value;
-    state.sounds.slots.keysound_renumber_revision = view.document_revision;
-    state.sounds.slots.keysound_renumber_resources.clear();
+    state.sounds->slots.keysound_renumber_confirmation_open = true;
+    state.sounds->slots.keysound_renumber_project = view.project_id.value;
+    state.sounds->slots.keysound_renumber_chart = view.chart_id.value;
+    state.sounds->slots.keysound_renumber_revision = view.document_revision;
+    state.sounds->slots.keysound_renumber_resources.clear();
     (void)harness.frame();
     const auto choice = harness.drawn_text_center("All sounds");
     REQUIRE(choice.has_value());
@@ -1844,9 +1846,9 @@ TEST_CASE("Note paint carries the Sounds dock sound whichever was picked first",
     const std::array<wormedit::ui::compose_keysound_row_view_t, 2> rows{{
         {.resource_id = wormedit::resource_id_t{40}, .slot = "0A", .name = "kick.wav"},
         {.resource_id = wormedit::resource_id_t{50}, .slot = "0B", .name = "gone.wav", .missing = true}}};
-    view.sounds.keysounds.assign(std::begin(rows), std::end(rows));
-    view.sounds.keysounds.resize(view.sounds.keysound_total_count = rows.size());
-    view.sounds.keysounds_available = true;
+    view.sounds->keysounds.assign(std::begin(rows), std::end(rows));
+    view.sounds->keysounds.resize(view.sounds->keysound_total_count = rows.size());
+    view.sounds->keysounds_available = true;
     (void)harness.frame();
     check_sound_slot_hidden(harness.drawn_text());
     auto& state = worm_ui_nuklear_compose_state();
@@ -1855,7 +1857,7 @@ TEST_CASE("Note paint carries the Sounds dock sound whichever was picked first",
     view.note_paint_mode_active = true;
     state.resource_picker.armed_resource_id = 40;
     state.pointer_capture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {40}};
-    state.sounds.catalog.armed_from_sounds_dock = true;
+    state.sounds->catalog.armed_from_sounds_dock = true;
     state.resource_picker.resource_pointer_mode = worm_ui_nuklear_compose_resource_pointer_mode_t::off;
     (void)harness.frame();
     auto frames = click_at(harness, 300, 400);
@@ -1894,7 +1896,7 @@ TEST_CASE("Note paint carries the Sounds dock sound whichever was picked first",
     REQUIRE(begin != nullptr);
     CHECK(begin->resource_id.value == 40);
     state.resource_picker.armed_resource_id = 40;
-    state.sounds.catalog.armed_from_sounds_dock = false;
+    state.sounds->catalog.armed_from_sounds_dock = false;
     frames = click_at(harness, 300, 400);
     begin = find_compose_input(frames, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN);
     REQUIRE(begin != nullptr);
@@ -2031,24 +2033,22 @@ void check_sound_slots(bool value) { CHECK(value); }
 void configure_sound_slots(nuklear_event_harness_t& harness, const sound_slots_fixture_t& fixture,
                             bool enabled = true) {
     auto& view = harness.view().compose;
-    view.sounds.keysounds.assign(std::begin(fixture.sounds), std::end(fixture.sounds));
-    view.sounds.keysounds.resize(view.sounds.keysound_total_count = fixture.sounds.size());
-    view.sounds.keysounds_available = view.sounds.keysound_ids_available = true;
-    view.sounds.keysound_ids_total = 1295;
-    view.sounds.sound_slots.assign(std::begin(fixture.slots), std::end(fixture.slots));
-    view.sounds.sound_slots.resize(fixture.slots.size());
-    view.sounds.sound_slot_total_matching = 1295;
+    view.sounds->keysounds.assign(fixture.sounds.begin(), fixture.sounds.end());
+    view.sounds->keysound_total_count = fixture.sounds.size();
+    view.sounds->keysounds_available = view.sounds->keysound_ids_available = true;
+    view.sounds->keysound_ids_total = view.sounds->sound_slot_total_matching = 1295;
+    view.sounds->sound_slots.assign(fixture.slots.begin(), fixture.slots.end());
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, true);
-    state.sounds.filters.keysound_slots_mode = enabled;
-    view.sounds.sound_slots_projected = enabled;
+    state.sounds->filters.keysound_slots_mode = enabled;
+    view.sounds->sound_slots_projected = enabled;
     (void)harness.frame();
 }
 void stage_sound_slot(nuklear_event_harness_t& harness, std::uint16_t slot = 2) {
     auto& state = worm_ui_nuklear_compose_state();
     auto& view = harness.view().compose;
-    state.sounds.catalog.keysound_selected_slot = slot;
+    state.sounds->catalog.keysound_selected_slot = slot;
     (void)harness.frame();
     require_sound_slots(worm_ui_frontend_stage_sound_slot_file(
         view.project_id.value, view.chart_id.value, view.document_revision, "/tmp/slot-picked.wav", 1));
@@ -2072,14 +2072,14 @@ TEST_CASE("BMS dock defaults to automatic and switches to its bounded slots view
     wormedit::ui::keysound_dock_request_t request{};
     worm_ui_frontend_keysound_dock_request(&request);
     check_sound_slots(!request.slots_mode);
-    (void)click_at(harness, state.sounds.dock.sound_list_x + 210, state.sounds.dock.sound_list_y + 36);
+    (void)click_at(harness, state.sounds->dock.sound_list_x + 210, state.sounds->dock.sound_list_y + 36);
     worm_ui_frontend_keysound_dock_request(&request);
     check_sound_slots(request.slots_mode);
-    harness.view().compose.sounds.sound_slots_projected = true;
+    harness.view().compose.sounds->sound_slots_projected = true;
     (void)harness.frame();
     check_sound_slots(harness.drawn_text().find("(empty)") != std::string::npos);
     check_sound_slots(request.row_limit <= 128);
-    (void)click_at(harness, state.sounds.dock.sound_list_x + 60, state.sounds.dock.sound_list_y + 36);
+    (void)click_at(harness, state.sounds->dock.sound_list_x + 60, state.sounds->dock.sound_list_y + 36);
     worm_ui_frontend_keysound_dock_request(&request);
     check_sound_slots(!request.slots_mode);
 }
@@ -2104,7 +2104,7 @@ TEST_CASE("Empty slot file assignment sends its exact ID once without automatic 
     check_sound_slots(worm_ui_frontend_stage_sound_slot_file(
         view.project_id.value, view.chart_id.value, view.document_revision, "/tmp/one.wav", 2));
     check_sound_slots(harness.frame().get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
-    check_sound_slots(!worm_ui_nuklear_compose_state().sounds.slots.keysound_slot_feedback.empty());
+    check_sound_slots(!worm_ui_nuklear_compose_state().sounds->slots.keysound_slot_feedback.empty());
 }
 
 TEST_CASE("Occupied slot selection arms its sound and replacement requires explicit confirmation",
@@ -2116,12 +2116,12 @@ TEST_CASE("Occupied slot selection arms its sound and replacement requires expli
     const auto occupied_row = harness.drawn_text_center("02  kick.wav");
     REQUIRE(occupied_row);
     (void)click_at(harness, occupied_row->first, occupied_row->second);
-    check_sound_slots(state.sounds.catalog.keysound_selected_slot == 2);
+    check_sound_slots(state.sounds->catalog.keysound_selected_slot == 2);
     check_sound_slots(state.resource_picker.armed_resource_id == 501);
-    check_sound_slots(state.sounds.catalog.keysound_selection.primary == 501);
+    check_sound_slots(state.sounds->catalog.keysound_selection.primary == 501);
     stage_sound_slot(harness);
     check_sound_slots(harness.frame().get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
-    check_sound_slots(state.sounds.slots.keysound_slot_confirmation_open);
+    check_sound_slots(state.sounds->slots.keysound_slot_confirmation_open);
     check_sound_slots(harness.drawn_text().find("Replace occupied WAV slot 02") != std::string::npos);
     const auto choice = harness.drawn_text_center("Replace");
     REQUIRE(choice.has_value());
@@ -2132,7 +2132,7 @@ TEST_CASE("Occupied slot selection arms its sound and replacement requires expli
     check_sound_slots(action->compose.resource.sound_slot_confirmed);
     check_sound_slots(action->compose.resource.import_paths.size() == 1);
 
-    check_sound_slots(!state.sounds.slots.keysound_slot_confirmation_open);
+    check_sound_slots(!state.sounds->slots.keysound_slot_confirmation_open);
     check_sound_slots(!has_sound_audition_action(frames));
 }
 
@@ -2152,7 +2152,7 @@ TEST_CASE("Slot replacement Escape cancels and does not play or assign audio",
     (void)harness.frame(std::span{&release, 1});
     const auto escape = key_event(SDL_EVENT_KEY_DOWN, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
     const auto action = harness.frame(std::span{&escape, 1});
-    check_sound_slots(!worm_ui_nuklear_compose_state().sounds.slots.keysound_slot_confirmation_open);
+    check_sound_slots(!worm_ui_nuklear_compose_state().sounds->slots.keysound_slot_confirmation_open);
     check_sound_slots(action.get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
     check_sound_slots(action.get().kind != WORM_UI_WORKSPACE_ACTION_TRANSPORT_PLAY_PAUSE);
     check_sound_slots(harness.frame().get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
@@ -2167,11 +2167,11 @@ TEST_CASE("Slot replacement rejects stale revisions and a mode change without fa
     (void)harness.frame();
     ++harness.view().compose.document_revision;
     check_sound_slots(harness.frame().get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
-    check_sound_slots(!worm_ui_nuklear_compose_state().sounds.slots.keysound_slot_confirmation_open);
+    check_sound_slots(!worm_ui_nuklear_compose_state().sounds->slots.keysound_slot_confirmation_open);
     stage_sound_slot(harness, 1);
-    worm_ui_nuklear_compose_state().sounds.filters.keysound_slots_mode = false;
+    worm_ui_nuklear_compose_state().sounds->filters.keysound_slots_mode = false;
     check_sound_slots(harness.frame().get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
-    check_sound_slots(!worm_ui_nuklear_compose_state().sounds.slots.pending_file);
+    check_sound_slots(!worm_ui_nuklear_compose_state().sounds->slots.pending_file);
 }
 
 TEST_CASE("Missing and empty slots disarm painting and non-BMS charts retain automatic mode",
@@ -2184,16 +2184,16 @@ TEST_CASE("Missing and empty slots disarm painting and non-BMS charts retain aut
     const auto missing_row = harness.drawn_text_center("03  missing.wav · missing");
     REQUIRE(missing_row);
     (void)click_at(harness, missing_row->first, missing_row->second);
-    check_sound_slots(state.sounds.catalog.keysound_selected_slot == 3);
+    check_sound_slots(state.sounds->catalog.keysound_selected_slot == 3);
     check_sound_slots(state.resource_picker.armed_resource_id == 0);
     state.resource_picker.armed_resource_id = 501;
     const auto empty_row = harness.drawn_text_center("01  (empty)");
     REQUIRE(empty_row);
     (void)click_at(harness, empty_row->first, empty_row->second);
-    check_sound_slots(state.sounds.catalog.keysound_selected_slot == 1);
+    check_sound_slots(state.sounds->catalog.keysound_selected_slot == 1);
     check_sound_slots(state.resource_picker.armed_resource_id == 0);
-    harness.view().compose.sounds.keysound_ids_available = false;
-    harness.view().compose.sounds.sound_slots_projected = false;
+    harness.view().compose.sounds->keysound_ids_available = false;
+    harness.view().compose.sounds->sound_slots_projected = false;
     (void)harness.frame();
     wormedit::ui::keysound_dock_request_t request{};
     worm_ui_frontend_keysound_dock_request(&request);
@@ -2407,18 +2407,18 @@ TEST_CASE("Sounds clear selection hover remains readable near the application ri
           "[frontend-state][event-harness][tooltip][tooltip-bounds]") {
     nuklear_event_harness_t harness{960, 720};
     REQUIRE(harness.ready());
-    harness.view().compose.sounds.keysounds_available = true;
+    harness.view().compose.sounds->keysounds_available = true;
     static_cast<void>(harness.frame());
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, true);
     state.dock_layout.layout.show(wormedit::dock_panel_t::inspector, false);
     state.dock_layout.layout.show(wormedit::dock_panel_t::layers, false);
     static_cast<void>(harness.frame());
-    REQUIRE(state.sounds.dock.sound_list_valid);
+    REQUIRE(state.sounds->dock.sound_list_valid);
     const auto title = harness.drawn_text_center("Sounds  0  ·  0 selected");
     REQUIRE(title);
     // Clear selection is the eighth 27-pixel toolbar button, separated by two pixels.
-    const auto mouse_x = static_cast<float>(state.sounds.dock.sound_list_x) + 7.0f * 29.0f + 13.0f;
+    const auto mouse_x = static_cast<float>(state.sounds->dock.sound_list_x) + 7.0f * 29.0f + 13.0f;
     const auto mouse_y = title->second + 27.0f;
     hover_at(harness, mouse_x, mouse_y);
     check_tooltip_text(harness, "Clear the selection");
@@ -2446,9 +2446,9 @@ TEST_CASE("Lane keys carry the clicked Sounds dock source and leave selected not
         {.resource_id = wormedit::resource_id_t{1400}, .slot = "01", .name = "kick.wav"},
         {.resource_id = wormedit::resource_id_t{1500}, .slot = "02", .name = "kick2.wav"}}};
     const wormedit::ui::compose_lane_key_binding_t binding{.scancode = SDL_SCANCODE_1, .lane_id = {1}};
-    view.sounds.keysounds.assign(std::begin(rows), std::end(rows));
-    view.sounds.keysounds.resize(view.sounds.keysound_total_count = rows.size());
-    view.sounds.keysounds_available = true;
+    view.sounds->keysounds.assign(std::begin(rows), std::end(rows));
+    view.sounds->keysounds.resize(view.sounds->keysound_total_count = rows.size());
+    view.sounds->keysounds_available = true;
     view.lane_key_bindings = {binding};
     view.lane_key_bindings.resize(1);
     (void)harness.frame();
@@ -2459,7 +2459,7 @@ TEST_CASE("Lane keys carry the clicked Sounds dock source and leave selected not
     require_lane_key_sound(row);
     (void)click_at(harness, row->first, row->second, true);
     require_lane_key_sound(state.resource_picker.armed_resource_id == 1400);
-    require_lane_key_sound(state.sounds.catalog.armed_from_sounds_dock);
+    require_lane_key_sound(state.sounds->catalog.armed_from_sounds_dock);
     (void)harness.frame();
     require_lane_key_sound(harness.drawn_text().find("armed") != std::string::npos);
     // Return the pointer to the field so the dock does not own keyboard input.
@@ -2492,15 +2492,15 @@ TEST_CASE("Selecting a converted BMSON stem arms lane-key entry without a double
     nuklear_event_harness_t harness{1600, 900};
     require_lane_key_sound(harness.ready());
     auto& view = harness.view().compose;
-    view.sounds.can_drag_stems = view.note_paint_mode_active = true;
+    view.sounds->can_drag_stems = view.note_paint_mode_active = true;
     const auto missing = GENERATE(false, true);
     const auto modifiers = GENERATE(SDL_KMOD_NONE, SDL_KMOD_CTRL, SDL_KMOD_SHIFT);
     const wormedit::ui::compose_keysound_row_view_t row{.resource_id = wormedit::resource_id_t{1400}, .slot = "",
         .name = "converted.wav", .missing = missing, .stem_source_lane_id = wormedit::object_id_t{71}};
     const wormedit::ui::compose_lane_key_binding_t binding{.scancode = SDL_SCANCODE_2, .lane_id = {2}};
-    view.sounds.keysounds = {row};
-    view.sounds.keysounds.resize(view.sounds.keysound_total_count = 1);
-    view.sounds.keysounds_available = true;
+    view.sounds->keysounds = {row};
+    view.sounds->keysounds.resize(view.sounds->keysound_total_count = 1);
+    view.sounds->keysounds_available = true;
     view.lane_key_bindings = {binding};
     view.lane_key_bindings.resize(1);
     (void)harness.frame();
@@ -2516,7 +2516,7 @@ TEST_CASE("Selecting a converted BMSON stem arms lane-key entry without a double
     (void)harness.frame(std::span{&up, 1}, modifiers);
     const bool armed = !missing && modifiers == SDL_KMOD_NONE;
     expect_lane_key(state.resource_picker.armed_resource_id == (armed ? 1400 : 0));
-    expect_lane_key(state.sounds.catalog.armed_from_sounds_dock == armed);
+    expect_lane_key(state.sounds->catalog.armed_from_sounds_dock == armed);
     const auto motion = mouse_motion(300, 400);
     (void)harness.frame(std::span{&motion, 1});
     const auto press = key_event(SDL_EVENT_KEY_DOWN, SDLK_2, SDL_SCANCODE_2);
@@ -3239,8 +3239,8 @@ void section_import_require(bool value) { REQUIRE(value); }
 void section_add_emits_picker_kind(std::string_view label, wormedit::ui::sound_import_kind_t kind) {
     nuklear_event_harness_t harness{1280, 900};
     auto& view = harness.view().compose;
-    view.bmson_tools_available = view.sounds.show_bmson_tools = true;
-    view.sounds.keysounds_available = true;
+    view.bmson_tools_available = view.sounds->show_bmson_tools = true;
+    view.sounds->keysounds_available = true;
     (void)harness.frame();
     const auto button = harness.drawn_text_center(label);
     section_import_require(button.has_value());
@@ -3292,8 +3292,8 @@ TEST_CASE("sound_import section controls stay BMSON only and fixed review cancel
           "[event-harness][sound_import]") {
     nuklear_event_harness_t harness{1280, 900};
     auto& view = harness.view();
-    view.compose.bmson_tools_available = view.compose.sounds.show_bmson_tools = false;
-    view.compose.sounds.keysounds_available = true;
+    view.compose.bmson_tools_available = view.compose.sounds->show_bmson_tools = false;
+    view.compose.sounds->keysounds_available = true;
     (void)harness.frame();
     section_import_check(!harness.drawn_text_center("Add stem…").has_value());
     section_import_check(!harness.drawn_text_center("Add keysound…").has_value());
@@ -3357,9 +3357,9 @@ TEST_CASE("Sound dock row sets the Draw source without activating a brush",
     auto& view = harness.view().compose;
     const std::array<wormedit::ui::compose_keysound_row_view_t, 1> rows{{
         {.resource_id = wormedit::resource_id_t{1400}, .slot = "01", .name = "kick.wav"}}};
-    view.sounds.keysounds.assign(std::begin(rows), std::end(rows));
-    view.sounds.keysounds.resize(view.sounds.keysound_total_count = rows.size());
-    view.sounds.keysounds_available = true;
+    view.sounds->keysounds.assign(std::begin(rows), std::end(rows));
+    view.sounds->keysounds.resize(view.sounds->keysound_total_count = rows.size());
+    view.sounds->keysounds_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, true);
@@ -4251,7 +4251,7 @@ struct bgm_draw_fixture_t {
         auto& view = harness.view().compose;
         view.scene_available = true;
         view.note_paint_mode_active = true;
-        view.bmson_tools_available = view.sounds.show_bmson_tools = bmson;
+        view.bmson_tools_available = view.sounds->show_bmson_tools = bmson;
         (void)harness.frame();
         const auto viewport = compose_canvas_viewport_for_testing();
         REQUIRE(viewport.has_value());
@@ -4424,7 +4424,7 @@ struct stem_edge_fixture_t {
         auto& view = harness.view().compose;
         view.visible = true;
         view.scene_available = true;
-        view.bmson_tools_available = view.sounds.show_bmson_tools = true;
+        view.bmson_tools_available = view.sounds->show_bmson_tools = true;
         view.project_id.value = 123;
         view.chart_id.value = 7;
         view.document_revision = 11;
@@ -4711,7 +4711,7 @@ TEST_CASE("Same sound combined clicks route BGM markers and stem cut sources", "
 
     view.stem_cuts = cut ? std::vector{point} : std::vector<wormedit::ui::compose_stem_cut_view_t>{};
 
-    view.bmson_tools_available = view.sounds.show_bmson_tools = true;
+    view.bmson_tools_available = view.sounds->show_bmson_tools = true;
     (void)fixture.harness.frame();
     const auto viewport = compose_canvas_viewport_for_testing();
     REQUIRE(viewport);
@@ -4746,17 +4746,17 @@ TEST_CASE("Same sound add shortcut keeps selection and Sounds dock fallbacks", "
         wormedit::ui::compose_keysound_row_view_t{.resource_id = wormedit::resource_id_t{2}, .slot = "02", .name = "snare"}};
     const std::array<std::uint64_t, 2> resources{1, 2};
     auto& view = fixture.harness.view().compose;
-    view.sounds.keysounds_available = true;
-    view.sounds.keysounds.assign(std::begin(rows), std::end(rows));
-    view.sounds.keysounds.resize(view.sounds.keysound_total_count = rows.size());
-    view.sounds.keysound_all_resource_ids.assign(resources.begin(), resources.end());
-    view.sounds.keysound_listed_resource_ids = view.sounds.keysound_all_resource_ids;
+    view.sounds->keysounds_available = true;
+    view.sounds->keysounds.assign(std::begin(rows), std::end(rows));
+    view.sounds->keysounds.resize(view.sounds->keysound_total_count = rows.size());
+    view.sounds->keysound_all_resource_ids.assign(resources.begin(), resources.end());
+    view.sounds->keysound_listed_resource_ids = view.sounds->keysound_all_resource_ids;
     (void)fixture.harness.frame();
-    ui.sounds.catalog.keysound_selection.selected = {2};
-    ui.sounds.catalog.keysound_selection.primary = 2;
-    expect_lane_key(ui.sounds.dock.sound_list_valid);
-    const std::array motion{mouse_motion(ui.sounds.dock.sound_list_x + ui.sounds.dock.sound_list_width / 2,
-        ui.sounds.dock.sound_list_y + ui.sounds.dock.sound_list_height / 2)};
+    ui.sounds->catalog.keysound_selection.selected = {2};
+    ui.sounds->catalog.keysound_selection.primary = 2;
+    expect_lane_key(ui.sounds->dock.sound_list_valid);
+    const std::array motion{mouse_motion(ui.sounds->dock.sound_list_x + ui.sounds->dock.sound_list_width / 2,
+        ui.sounds->dock.sound_list_y + ui.sounds->dock.sound_list_height / 2)};
     (void)fixture.harness.frame(motion);
     const auto press = key_event(SDL_EVENT_KEY_DOWN, SDLK_A, SDL_SCANCODE_A);
     const auto modifiers = static_cast<SDL_Keymod>(wormedit::test::primary_modifier | SDL_KMOD_SHIFT);
@@ -4820,7 +4820,7 @@ TEST_CASE("Idle Compose hint names BGM movement for the active chart family",
     nuklear_event_harness_t harness{1280, 900};
     auto& view = harness.view().compose;
     view.bms_measure_labels = bms;
-    view.bmson_tools_available = view.sounds.show_bmson_tools = bmson;
+    view.bmson_tools_available = view.sounds->show_bmson_tools = bmson;
     (void)harness.frame();
     const auto text = harness.drawn_text();
     const auto expected = bms ? "drag BMS BGM to move"
@@ -6087,11 +6087,10 @@ TEST_CASE("Lane-less Sounds fallback menu emits the complete captured session", 
     const std::array<wormedit::ui::keysound_fallback_view_t, 1> fallbacks{{
         {.resource_id = wormedit::resource_id_t{1400}, .outcome = wormedit::audio_fallback_outcome_t::ambiguous,
          .candidates = {"missing.ogg", "missing.flac"}}}};
-    view.sounds.keysounds.assign(std::begin(rows), std::end(rows));
-    view.sounds.keysounds.resize(view.sounds.keysound_total_count = rows.size());
-    view.sounds.keysounds_available = true;
-    view.sounds.keysound_fallbacks.assign(std::begin(fallbacks), std::end(fallbacks));
-    view.sounds.keysound_fallbacks.resize(fallbacks.size());
+    view.sounds->keysounds.assign(std::begin(rows), std::end(rows));
+    view.sounds->keysounds.resize(view.sounds->keysound_total_count = rows.size());
+    view.sounds->keysounds_available = true;
+    view.sounds->keysound_fallbacks.assign(fallbacks.begin(), fallbacks.end());
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::inspector, false);
@@ -7330,7 +7329,7 @@ TEST_CASE("Production click-click stem holds retain decoded geometry through rel
     prepare_placement(f);
     auto& ui = worm_ui_nuklear_compose_state();
     ui.resource_picker.armed_resource_id = 1;
-    ui.sounds.catalog.armed_from_sounds_dock = true;
+    ui.sounds->catalog.armed_from_sounds_dock = true;
     seed_stem_geometry_fixture(f.cache.stems.stem_index, chart_stamp_t::from(f.history.document, chart_id_t{1}),
         {{.asset = asset_id_t{1}, .source_sample_rate = 48000,
         .source_frame_count = short_source ? 1000U : 480000U}});
@@ -7779,7 +7778,7 @@ TEST_CASE("Project switches clear dock ownership before selection re-arms a reso
     const wormedit::ui::compose_resource_view_t resource{.resource_id = wormedit::resource_id_t{41}, .asset_id = wormedit::asset_id_t{1},
         .roles = WORM_UI_COMPOSE_RESOURCE_ROLE_SAMPLE, .audio_asset = true,
         .target_index = "02", .name = "new.wav", .source_name = "new.wav"};
-    v.sounds.keysounds = {row}; v.sounds.keysounds.resize(v.sounds.keysound_total_count = 1); v.sounds.keysounds_available = true;
+    v.sounds->keysounds = {row}; v.sounds->keysounds.resize(v.sounds->keysound_total_count = 1); v.sounds->keysounds_available = true;
     v.selected_note_label_note_id.value = 7; v.selected_assigned_resource_id.value = 41;
     v.resources = {resource}; v.resources.resize(v.resource_total_count = 1);
     (void)h.frame();
@@ -7788,12 +7787,12 @@ TEST_CASE("Project switches clear dock ownership before selection re-arms a reso
     const auto center = h.drawn_text_center("arm.wav");
     expect_t422(center.has_value());
     (void)click_at(h, center->first, center->second, true);
-    expect_t422(s.resource_picker.armed_resource_id == 40 && s.sounds.catalog.armed_from_sounds_dock);
+    expect_t422(s.resource_picker.armed_resource_id == 40 && s.sounds->catalog.armed_from_sounds_dock);
     ++h.view().project_id.value; ++v.project_id.value;
     v.selected_note_label_note_id.value = 7; v.selected_assigned_resource_id.value = 41;
     v.resources = {resource}; v.resources.resize(v.resource_total_count = 1);
     (void)h.frame();
-    expect_t422(s.resource_picker.armed_resource_id == 41 && !s.sounds.catalog.armed_from_sounds_dock && !s.bga_catalog.armed_from_bga_dock);
+    expect_t422(s.resource_picker.armed_resource_id == 41 && !s.sounds->catalog.armed_from_sounds_dock && !s.bga_catalog.armed_from_bga_dock);
 }
 
 TEST_CASE("Context replacement shares pointer resource-role rejection",
@@ -7854,7 +7853,7 @@ TEST_CASE("BGA chart switches disarm the complete source even with its dock hidd
     s.dock_layout.layout.show(wormedit::dock_panel_t::images, false);
     ++v.chart_id.value; ++h.view().selected_chart_id.value;
     const auto changed = h.frame();
-    expect_t422(s.resource_picker.armed_resource_id == 0 && !s.bga_catalog.armed_from_bga_dock && !s.sounds.catalog.armed_from_sounds_dock);
+    expect_t422(s.resource_picker.armed_resource_id == 0 && !s.bga_catalog.armed_from_bga_dock && !s.sounds->catalog.armed_from_sounds_dock);
     expect_t422(s.pointer_capture.draw_source.is_none() && s.pointer_capture.draw_source.id.value == 0);
     const std::vector changed_frames{changed};
     const auto* cleared = find_compose_input(changed_frames, WORM_UI_COMPOSE_INPUT_DRAW_SOURCE);
@@ -8816,12 +8815,12 @@ TEST_CASE("WAV slot confirmation retains its first file and rejects another stag
     stage_sound_slot(harness);
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
-    expect_t422(state.sounds.slots.keysound_slot_confirmation_open);
+    expect_t422(state.sounds->slots.keysound_slot_confirmation_open);
     const auto& view = harness.view().compose;
     expect_t422(!worm_ui_frontend_stage_sound_slot_file_at(view.project_id.value, view.chart_id.value,
         view.document_revision, 2, 501, "/tmp/replacement-two.wav"));
     (void)harness.frame();
-    expect_t422(state.sounds.slots.keysound_slot_confirmation_path == "/tmp/slot-picked.wav");
+    expect_t422(state.sounds->slots.keysound_slot_confirmation_path == "/tmp/slot-picked.wav");
 }
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
@@ -8989,20 +8988,20 @@ TEST_CASE("WAV and BMP renumber toolbar gestures share stamped confirmation",
     nuklear_event_harness_t harness{1600, 1100};
     expect_t422(harness.ready());
     auto& view = harness.view().compose;
-    view.sounds.keysounds_available = view.sounds.keysound_ids_available = view.bga_catalog.ids_available = true;
+    view.sounds->keysounds_available = view.sounds->keysound_ids_available = view.bga_catalog.ids_available = true;
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, !bga);
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, bga);
     (void)harness.frame();
-    const auto x = bga ? state.bga_catalog.bga_list_x + 6 * 38 + 17 : state.sounds.dock.sound_list_x + 9 * 29 + 13;
-    const auto y = bga ? state.bga_catalog.bga_list_y + 24 + 13 : state.sounds.dock.sound_list_y + 52 + 13;
+    const auto x = bga ? state.bga_catalog.bga_list_x + 6 * 38 + 17 : state.sounds->dock.sound_list_x + 9 * 29 + 13;
+    const auto y = bga ? state.bga_catalog.bga_list_y + 24 + 13 : state.sounds->dock.sound_list_y + 52 + 13;
     (void)click_at(harness, x, y);
-    expect_t422(bga ? state.bga_catalog.bga_renumber_confirmation_open : state.sounds.slots.keysound_renumber_confirmation_open);
+    expect_t422(bga ? state.bga_catalog.bga_renumber_confirmation_open : state.sounds->slots.keysound_renumber_confirmation_open);
     if (stale) {
         ++view.project_id.value;
         const auto retired = harness.frame();
-        expect_t422(!(bga ? state.bga_catalog.bga_renumber_confirmation_open : state.sounds.slots.keysound_renumber_confirmation_open));
+        expect_t422(!(bga ? state.bga_catalog.bga_renumber_confirmation_open : state.sounds->slots.keysound_renumber_confirmation_open));
         expect_t422(retired.get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
         return;
     }

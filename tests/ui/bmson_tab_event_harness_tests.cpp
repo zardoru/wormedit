@@ -1,4 +1,6 @@
 #include "nuklear_event_harness.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "ui/nuklear/compose/compose_state.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -60,8 +62,8 @@ void seed_bmson_selection(wormedit::ui::compose_view_t& view, bool bmson) {
     view.viewport_height_pixels = 600;
     view.playable_field_left_pixels = 90;
     view.playable_field_right_pixels = 620;
-    view.sounds.keysounds_available = true;
-    view.sounds.show_bmson_tools = view.bmson_tools_available = bmson;
+    view.sounds->keysounds_available = true;
+    view.sounds->show_bmson_tools = view.bmson_tools_available = bmson;
     view.selected_object_count = 1;
     view.selected_bmson_bgm_event_id.value = 5;
     view.selected_bmson_source_lane_id.value = 3;
@@ -97,7 +99,7 @@ TEST_CASE("the razor toggle works from the BMSON tab and the tab falls back on o
     require_tab(tab.has_value());
     click_tab(harness, tab->first, tab->second);
     auto& state = worm_ui_nuklear_compose_state();
-    require_tab(state.sounds.dock.sounds_dock_bmson_tab);
+    require_tab(state.sounds->dock.sounds_dock_bmson_tab);
     require_tab(harness.drawn_text().find("Razor continue") != std::string::npos);
 
     const auto razor = harness.drawn_text_center("Razor continue");
@@ -108,7 +110,7 @@ TEST_CASE("the razor toggle works from the BMSON tab and the tab falls back on o
     // A non-BMSON chart drops the tab and the dock shows Sounds again.
     seed_bmson_selection(harness.view().compose, false);
     (void)harness.frame();
-    check_tab(!state.sounds.dock.sounds_dock_bmson_tab);
+    check_tab(!state.sounds->dock.sounds_dock_bmson_tab);
     check_tab(harness.drawn_text().find("Razor continue") == std::string::npos);
 }
 
@@ -120,7 +122,7 @@ TEST_CASE("razor mode is dropped when another tool activates, even with the BMSO
     seed_bmson_selection(harness.view().compose, true);
     (void)harness.frame();  // A new chart resets Compose state, so arm the razor afterwards.
     auto& state = worm_ui_nuklear_compose_state();
-    state.sounds.dock.sounds_dock_bmson_tab = false;  // The Sounds tab is showing, so the razor toggle is hidden.
+    state.sounds->dock.sounds_dock_bmson_tab = false;  // The Sounds tab is showing, so the razor toggle is hidden.
     state.bmson_input.bmson_razor_mode = worm_ui_nuklear_bmson_razor_mode_t::continuation;
     (void)harness.frame();
     check_tab(state.bmson_input.bmson_razor_mode == worm_ui_nuklear_bmson_razor_mode_t::continuation);
@@ -156,7 +158,7 @@ TEST_CASE("BMSON tab content scrolls to its lower actions when the dock is short
     const auto tab = harness.drawn_text_center("BMSON");
     require_tab(tab.has_value());
     click_tab(harness, tab->first, tab->second);
-    require_tab(worm_ui_nuklear_compose_state().sounds.dock.sounds_dock_bmson_tab);
+    require_tab(worm_ui_nuklear_compose_state().sounds->dock.sounds_dock_bmson_tab);
     const auto before = harness.drawn_text_center("Remove");
     // The staged-region actions sit below the visible part of the short dock.
     check_tab(!before.has_value());

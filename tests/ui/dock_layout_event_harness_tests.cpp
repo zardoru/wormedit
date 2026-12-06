@@ -1,4 +1,6 @@
 #include "nuklear_event_harness.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "ui/nuklear/compose/compose_state.h"
 #include "ui/nuklear/dock.h"
 #include <catch2/catch_test_macros.hpp>
@@ -14,7 +16,7 @@ struct dock_fixture_t {
     nuklear_event_harness_t harness{1280, 1000};
     dock_fixture_t() {
         REQUIRE(harness.ready());
-        harness.view().compose.sounds.keysounds_available = true;
+        harness.view().compose.sounds->keysounds_available = true;
         worm_ui_nuklear_compose_state().dock_layout.layout.activate(dock_panel_t::inspector, false);
         (void)harness.frame();
     }
@@ -124,13 +126,13 @@ TEST_CASE("Minimum width Sounds dock keeps its final toolbar control reachable",
     dock_fixture_t f;
     f.layout().activate(dock_panel_t::sounds, false);
     f.layout().set_width(dock_minimum_width);
-    f.harness.view().compose.sounds.keysound_ids_available = true;
+    f.harness.view().compose.sounds->keysound_ids_available = true;
     (void)f.harness.frame();
     constexpr auto layers_tip = "Layers: give the selected sounds a semantic layer, so notes painted from them join it";
     const auto last = f.harness.widget_center(layers_tip);
     CHECK(last.first < f.harness.widget_center(sounds_tip).first - 16);
     const auto frames = f.harness.click_widget(layers_tip);
-    CHECK(worm_ui_nuklear_compose_state().sounds.dock.sounds_layers_open);
+    CHECK(worm_ui_nuklear_compose_state().sounds->dock.sounds_layers_open);
     CHECK(std::ranges::all_of(frames, [](const auto& frame) {
         return frame.get().kind == WORM_UI_WORKSPACE_ACTION_NONE &&
                frame.get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE;

@@ -1,4 +1,6 @@
 #include "nuklear_event_harness.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "ui/nuklear/compose/compose_state.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -193,9 +195,9 @@ void initialize_chip(nuklear_event_harness_t& harness, wormedit::ui::draw_source
     state.dock_layout.layout.show(wormedit::dock_panel_t::images, false);
     auto& view = harness.view().compose;
     view.note_paint_mode_active = true;
-    view.sounds.keysounds_available = true;
+    view.sounds->keysounds_available = true;
     view.draw_source = source;
-    view.sounds.draw_sound_resource = source.is_sound() ? std::optional{source.id} : std::nullopt;
+    view.sounds->draw_sound_resource = source.is_sound() ? std::optional{source.id} : std::nullopt;
     view.bga_catalog.draw_bga_resource = source.is_bga() ? std::optional{source.id} : std::nullopt;
     view.draw_source_label = label;
 }
@@ -220,43 +222,43 @@ TEST_CASE("Draw chip opens a hidden Sounds dock and waits for the exact unrestri
     initialize_chip(harness, {wormedit::ui::draw_source_kind_t::sound, {179}}, "0A 音楽.wav");
     auto& state = worm_ui_nuklear_compose_state();
     auto& view = harness.view().compose;
-    state.sounds.catalog.keysound_search[0] = 'z';
-    state.sounds.filters.keysound_slots_mode = true;
-    view.sounds.keysound_section_projection_available = true;
-    view.sounds.keysound_projected_primary_resource_id.value = 100;
-    view.sounds.keysound_primary_display_index_valid = true;
-    view.sounds.keysound_primary_display_index = 2;
+    state.sounds->catalog.keysound_search[0] = 'z';
+    state.sounds->filters.keysound_slots_mode = true;
+    view.sounds->keysound_section_projection_available = true;
+    view.sounds->keysound_projected_primary_resource_id.value = 100;
+    view.sounds->keysound_primary_display_index_valid = true;
+    view.sounds->keysound_primary_display_index = 2;
     check_chip_inputs_empty(click_chip(harness, "0A 音楽.wav"));
     (void)harness.frame();
     wormedit::ui::keysound_dock_request_t request{};
     worm_ui_frontend_keysound_dock_request(&request);
-    check_layer_brush(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::sounds) && state.sounds.catalog.keysound_selection.primary == 179);
+    check_layer_brush(state.dock_layout.layout.is_visible(wormedit::dock_panel_t::sounds) && state.sounds->catalog.keysound_selection.primary == 179);
     check_layer_brush(request.primary_resource_id == wormedit::resource_id_t{179} && !request.slots_mode);
     check_layer_brush(request.automatic_search.empty() && !request.group_filter_active);
     check_layer_brush(request.include_ungrouped && request.layer_filter_kind == wormedit::keysound_layer_filter_kind_t::any);
-    check_layer_brush(state.sounds.catalog.chip_reveal && state.sounds.catalog.chip_reveal->resource.value == 179 && state.sounds.catalog.keysound_reveal_primary);
-    view.sounds.keysound_projected_primary_resource_id.value = request.primary_resource_id.value;
-    view.sounds.keysound_projected_filters_unrestricted = true;
-    view.sounds.keysound_primary_display_index = 80;
-    view.sounds.keysound_display_total_count = 81;
+    check_layer_brush(state.sounds->catalog.chip_reveal && state.sounds->catalog.chip_reveal->resource.value == 179 && state.sounds->catalog.keysound_reveal_primary);
+    view.sounds->keysound_projected_primary_resource_id.value = request.primary_resource_id.value;
+    view.sounds->keysound_projected_filters_unrestricted = true;
+    view.sounds->keysound_primary_display_index = 80;
+    view.sounds->keysound_display_total_count = 81;
     (void)harness.frame();
     worm_ui_frontend_keysound_dock_request(&request);
     check_layer_brush(request.automatic_first_row > 8);
-    check_layer_brush(state.sounds.catalog.chip_reveal && state.sounds.catalog.chip_reveal->resource.value == 179 && state.sounds.catalog.keysound_reveal_primary);
+    check_layer_brush(state.sounds->catalog.chip_reveal && state.sounds->catalog.chip_reveal->resource.value == 179 && state.sounds->catalog.keysound_reveal_primary);
     const uint64_t id{179};
     wormedit::ui::compose_keysound_row_view_t row{.resource_id = wormedit::resource_id_t{id}, .slot = "0A", .name = "音楽.wav"};
     wormedit::ui::compose_keysound_display_row_view_t display{.kind = WORM_UI_COMPOSE_KEYSOUND_SOUND_ROW,
                                                .resource_id = wormedit::resource_id_t{id}};
-    view.sounds.keysounds = {row};
-    view.sounds.keysounds.resize(1);
-    view.sounds.keysound_listed_resource_ids = {id};
-    view.sounds.keysound_listed_resource_ids.resize(1);
-    view.sounds.keysound_display_rows = {display};
-    view.sounds.keysound_display_rows.resize(1);
-    view.sounds.keysound_display_first_row = 80;
+    view.sounds->keysounds = {row};
+    view.sounds->keysounds.resize(1);
+    view.sounds->keysound_listed_resource_ids = {id};
+    view.sounds->keysound_listed_resource_ids.resize(1);
+    view.sounds->keysound_display_rows = {display};
+    view.sounds->keysound_display_rows.resize(1);
+    view.sounds->keysound_display_first_row = 80;
     (void)harness.frame();
     check_layer_brush(harness.drawn_text_center("音楽.wav").has_value());
-    check_layer_brush(!state.sounds.catalog.chip_reveal && !state.sounds.catalog.keysound_reveal_primary);
+    check_layer_brush(!state.sounds->catalog.chip_reveal && !state.sounds->catalog.keysound_reveal_primary);
 }
 
 TEST_CASE("Draw chip opens hidden BGA and retains reveal until its exact off-page resource arrives",

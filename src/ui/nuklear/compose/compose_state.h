@@ -11,7 +11,6 @@
 #include "ui/nuklear/compose/compose_drag_capture.h"
 #include "ui/nuklear/compose/compose_bga_catalog_state.h"
 #include "ui/nuklear/compose/compose_layers_state.h"
-#include "ui/nuklear/compose/compose_sounds_state.h"
 #include "ui/nuklear/compose/compose_bookmark_chooser.h"
 #include "ui/nuklear/compose/compose_sound_picker.h"
 #include "ui/nuklear/compose/compose_bookmark_rename.h"
@@ -19,8 +18,10 @@
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/dialog.h"
 #include "ui/nuklear/audio/preview_audio_dialog.h"
+#include "ui/nuklear/resources/keysound_list_state.h"
 
 #include <wormedit/core/export_cut.h>
+#include <wormedit/core/indirect.h>
 #include <array>
 #include <bitset>
 #include <cstddef>
@@ -295,7 +296,22 @@ auto compose_note_base_fill(worm_ui_nuklear_compose_color_view_t color_view,
 auto compose_note_base_fill(worm_ui_nuklear_compose_color_view_t color_view,
                             const wormedit::ui::compose_hold_view_t& hold) -> nk_color;
 
+struct compose_sounds_state_t;
+
 struct worm_ui_nuklear_compose_state_t {
+    worm_ui_nuklear_compose_state_t();
+    ~worm_ui_nuklear_compose_state_t();
+    worm_ui_nuklear_compose_state_t(const worm_ui_nuklear_compose_state_t&);
+    worm_ui_nuklear_compose_state_t(worm_ui_nuklear_compose_state_t&&) noexcept;
+    auto operator=(const worm_ui_nuklear_compose_state_t&) -> worm_ui_nuklear_compose_state_t&;
+    auto operator=(worm_ui_nuklear_compose_state_t&&) noexcept -> worm_ui_nuklear_compose_state_t&;
+
+    void reveal_draw_sound(wormedit::song_id_t project, wormedit::chart_id_t chart,
+                           wormedit::resource_id_t resource);
+    void clear_sound_reveal();
+    void clear_sound_list_bounds();
+    void clear_sound_slot_cursor();
+
     wormedit::ui::preview_audio_dialog_t preview_audio;
     wormedit::ui::chart_audio_dialog_t chart_audio;
     [[nodiscard]] auto has_palette_context_menu() const -> bool;
@@ -718,7 +734,7 @@ struct worm_ui_nuklear_compose_state_t {
         float branch_dock_width_drawn{};
     } dock_layout;
 
-    compose_sounds_state_t sounds;
+    wormedit::indirect_t<compose_sounds_state_t> sounds;
 
     struct bga_interaction_t {
         bool bga_event_move_candidate_active{};
@@ -805,6 +821,7 @@ void worm_ui_nuklear_cancel_stale_stem_lane_resize(worm_ui_nuklear_compose_state
     const wormedit::ui::compose_view_t& view, bool window_focused);
 // True when a window position lies over the keysound listbox drawn this frame.
 [[nodiscard]] auto worm_ui_nuklear_sound_list_contains(float x, float y) -> bool;
+[[nodiscard]] auto worm_ui_nuklear_select_sounds_at(float x, float y) -> bool;
 void worm_ui_nuklear_advance_resource_picker(std::uint64_t placed_resource_id,
                                               std::uint64_t next_resource_id);
 

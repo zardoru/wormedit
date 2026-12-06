@@ -5,7 +5,7 @@
 #include "bms_program.h"
 #include "compose_measure_lane.h"
 #include "compose_semantic_layers_view.h"
-#include "compose_sounds_view.h"
+#include <wormedit/core/indirect.h>
 #include <wormedit/core/shortcut_vocabulary.h>
 #include <wormedit/core/resource_vocabulary.h>
 #include <wormedit/core/preview_mix.h>
@@ -1008,16 +1008,25 @@ struct draw_source_t {
     [[nodiscard]] auto is_bga() const -> bool { return kind == draw_source_kind_t::bga; }
 };
 
+struct compose_sounds_view_t;
+
 // Renderer-neutral frame view. Sys refills retained storage in place; the frontend
 // reads presentation values and stable identities. Coordinates are viewport pixels.
 struct compose_view_t {
+    compose_view_t();
+    ~compose_view_t();
+    compose_view_t(const compose_view_t&);
+    compose_view_t(compose_view_t&&) noexcept;
+    auto operator=(const compose_view_t&) -> compose_view_t&;
+    auto operator=(compose_view_t&&) noexcept -> compose_view_t&;
+
     wormedit::ui::kind_catalog_view_t<wormedit::timing_lane_kind_t> timing_lanes;
     wormedit::ui::kind_catalog_view_t<wormedit::timing_lane_kind_t> timing_lane_captions;
     wormedit::ui::kind_catalog_view_t<wormedit::note_kind_t> note_palette;
     // A modeless program window owns this frame's content input.
     wormedit::note_kind_t armed_note_kind{};
     uint32_t allowed_note_kind_mask{};
-    bool note_kind_palette_visible, lane_key_legend_visible;
+    bool note_kind_palette_visible{}, lane_key_legend_visible{};
     wormedit::ui::hitsound_palette_view_t hitsounds{};
     // Editor preference: whether clicks, placements, and selections play their sound.
     bool audition_on_click{};
@@ -1050,8 +1059,8 @@ struct compose_view_t {
     bool measure_removal_blocked{};
     wormedit::measure_id_t measure_removal_measure_id{};
     std::string measure_removal_message;
-    size_t measure_removal_deleted_notes, measure_removal_deleted_bgm_events;
-    size_t measure_removal_deleted_bga_events, measure_removal_shortened_holds;
+    size_t measure_removal_deleted_notes{}, measure_removal_deleted_bgm_events{};
+    size_t measure_removal_deleted_bga_events{}, measure_removal_shortened_holds{};
     size_t measure_removal_moved_positions{};
     std::vector<std::string> lane_layout_profile_names;
     std::vector<std::string> lane_layout_profile_ids;
@@ -1092,9 +1101,9 @@ struct compose_view_t {
     std::vector<wormedit::ui::compose_measure_row_view_t> measure_rows;
     std::vector<uint64_t> measure_row_ids;
     // Dry-run counts and bounded report for the current request.
-    size_t quantize_preview_moved, quantize_preview_unchanged, quantize_preview_blocked;
+    size_t quantize_preview_moved{}, quantize_preview_unchanged{}, quantize_preview_blocked{};
     size_t quantize_preview_colliding_objects{};
-    size_t quantize_preview_halfway_notes, quantize_preview_holds;
+    size_t quantize_preview_halfway_notes{}, quantize_preview_holds{};
     bool quantize_q_bound{};
     bool quantize_preview_enabled{};
     std::vector<wormedit::ui::compose_quantize_report_row_view_t> quantize_preview_rows;
@@ -1165,7 +1174,7 @@ struct compose_view_t {
     // Exact semantic filter changes invalidate retained static field pixels.
     uint64_t static_scene_style_generation{};
     // Immutable expanded scalar scene; unavailable on truncated/transient windows.
-    const wormedit::ui::compose_view_t* static_scene;
+    const wormedit::ui::compose_view_t* static_scene{};
     uint64_t static_scene_source_generation{};
     double static_scene_world_origin_pixels{};
     double static_scene_covered_begin_pixels{};
@@ -1191,7 +1200,7 @@ struct compose_view_t {
     std::vector<wormedit::ui::compose_bga_event_view_t> bga_events;
     wormedit::ui::compose_rect_t bga_lane_bounds{};
     uint8_t bga_visible_lane_mask{};
-    compose_bga_lane_list_t bga_lanes;
+    compose_bga_lane_list_t bga_lanes{};
     [[nodiscard]] auto bga_lane_at(double x, double y) const -> std::optional<visual_event_kind_t> {
         if (!bga_lane_visible || !std::isfinite(x) || !std::isfinite(y)) return std::nullopt;
         const auto lanes = bga_lanes.entries();
@@ -1251,7 +1260,7 @@ struct compose_view_t {
     std::vector<wormedit::ui::compose_sv_graph_point_view_t> sv_graph_points;
     double sv_graph_minimum{};
     double sv_graph_maximum{};
-    double sv_graph_one_fraction; /* negative when 1.0x is outside the visible range */
+    double sv_graph_one_fraction{}; /* negative when 1.0x is outside the visible range */
     /* Interpolated speed curve; same format as the SV graph, drawn in the speed lane. */
     std::vector<wormedit::ui::compose_sv_graph_point_view_t> speed_graph_points;
     double speed_graph_one_fraction{};
@@ -1267,7 +1276,7 @@ struct compose_view_t {
     wormedit::asset_id_t selected_audio_asset_id{};
     wormedit::asset_id_t selected_visual_asset_id{};
     size_t resource_total_count{};
-    compose_sounds_view_t sounds;
+    indirect_t<compose_sounds_view_t> sounds;
     // Session playback mix; the dock is unavailable without a live preview output.
     wormedit::preview_mix_t preview_mix;
     bool preview_mix_available{};
@@ -1375,7 +1384,7 @@ struct compose_view_t {
     // Lane keys own their physical keys in Compose: a command bound to the same key must not
     // swallow the press (osu! hitsound W/E/R against DP7's left-hand lanes, for example).
     bool lane_keys_unbound{};
-    bms_program_view_t bms_program;
+    bms_program_view_t bms_program{};
     bool branch_outline_available{};
     bool branch_rows_truncated{};
     bool branch_choices_truncated{};
@@ -1398,5 +1407,8 @@ struct compose_view_t {
     size_t move_conflict_count{};
     size_t move_to_bgm_count{}; // Unique moved-note count, before geometry truncation.
     void reset();
+
+private:
+    explicit compose_view_t(indirect_t<compose_sounds_view_t>&& retained_sounds);
 };
 } // namespace wormedit::ui

@@ -1,4 +1,5 @@
 #include "ui/nuklear/app/command_menu.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
 #include "ui/nuklear/compose/compose_resources.h"
 #include "ui/nuklear/resources/sound_import_dialog.h"
 #include "ui/nuklear/app/frontend_compose_input.h"
@@ -444,8 +445,8 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
         render_workspace_error(&action, width, height, validation_error, view->close_confirmation.visible);
         render_close_confirmation(view->close_confirmation, view->file_jobs.saving, action, width, height);
         worm_ui_nuklear_render_keysound_group_review(ui_context(), view->compose, action.compose, action.stamp,
-            worm_ui_nuklear_compose_state().sounds.catalog.keysound_group_review,
-            worm_ui_nuklear_compose_state().sounds.catalog.keysound_group_menu.release_pending, width, height);
+            worm_ui_nuklear_compose_state().sounds->catalog.keysound_group_review,
+            worm_ui_nuklear_compose_state().sounds->catalog.keysound_group_menu.release_pending, width, height);
         render_frame_overlays(*view, action, width, height);
         return action;
     }
@@ -458,7 +459,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     if (!view->project_loaded) {
         worm_ui_nuklear_compose_discard_frame_input();
         worm_ui_nuklear_audio_state().sound_list_valid = false;
-        worm_ui_nuklear_compose_state().sounds.dock.sound_list_valid = false;
+        worm_ui_nuklear_compose_state().clear_sound_list_bounds();
         render_workspace_main_window(WorkspaceRenderContext{*view, action, width, height});
         render_auxiliary_windows(WorkspaceRenderContext{*view, action, width, height});
         render_command_menu(ui_context(), *view, action, width, height);
@@ -478,7 +479,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     clear_inactive_compose_controls(*view, window_focused());
 
     worm_ui_nuklear_audio_state().sound_list_valid = false;
-    worm_ui_nuklear_compose_state().sounds.dock.sound_list_valid = false;
+    worm_ui_nuklear_compose_state().clear_sound_list_bounds();
     render_workspace_main_window(WorkspaceRenderContext{*view, action, width, height});
     render_auxiliary_windows(WorkspaceRenderContext{*view, action, width, height});
     render_command_menu(ui_context(), *view, action, width, height);
@@ -491,11 +492,11 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     worm_ui_nuklear_render_pending_sound_import(ui_context(), *view, action.compose, action.stamp, action.sound_import,
                                                 width, height);
     worm_ui_nuklear_render_sound_slot_batch(ui_context(),
-        worm_ui_nuklear_compose_state().sounds.slots.keysound_slot_batch, view->compose,
+        worm_ui_nuklear_compose_state().sounds->slots.keysound_slot_batch, view->compose,
         action.compose, action.stamp, action.sound_import, width, height);
     worm_ui_nuklear_render_keysound_group_review(ui_context(), view->compose, action.compose, action.stamp,
-        worm_ui_nuklear_compose_state().sounds.catalog.keysound_group_review,
-            worm_ui_nuklear_compose_state().sounds.catalog.keysound_group_menu.release_pending, width, height);
+        worm_ui_nuklear_compose_state().sounds->catalog.keysound_group_review,
+            worm_ui_nuklear_compose_state().sounds->catalog.keysound_group_menu.release_pending, width, height);
     render_frame_overlays(*view, action, width, height);
     const bool compose_lane_focused =
         !worm_ui_nuklear_compose_state().inline_offset.bgm_column_count_edit.input_owned &&

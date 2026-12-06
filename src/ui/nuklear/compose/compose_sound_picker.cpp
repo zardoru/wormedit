@@ -1,10 +1,12 @@
 #include "ui/nuklear/compose/compose_sound_picker.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
 
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/compose/compose_state.h"
 #include "ui/nuklear/compose/compose_resources.h"
 #include "ui/nuklear/chrome/popup_lifecycle.h"
 #include <algorithm>
+#include <array>
 #include <cstring>
 
 namespace {
@@ -17,8 +19,8 @@ void activate(const wormedit::ui::compose_view_t& view, wormedit::ui::compose_ui
         action.input.compose_inputs.size() >= wormedit::ui::compose_input_admission_limit) return;
     const auto id = result.rows[index].resource_id.value;
     if (!id) return;
-    compose.sounds.catalog.keysound_selection.selected = {id};
-    compose.sounds.catalog.keysound_selection.primary = compose.sounds.catalog.keysound_selection.anchor = id;
+    const std::array selected{id};
+    worm_ui_keysound_click(compose.sounds->catalog.keysound_selection, selected, 0, false, false);
     set_armed_resource(compose, id, compose_resource_origin_t::sounds);
     action.stamp = wormedit::ui::request_stamp_t::of(view);
     worm_ui_nuklear_pick_draw_source(compose, action, {wormedit::ui::draw_source_kind_t::sound, {id}});

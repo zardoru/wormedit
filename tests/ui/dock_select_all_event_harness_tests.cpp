@@ -1,4 +1,6 @@
 #include "nuklear_event_harness.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "ui/nuklear/compose/compose_canvas.h"
 #include "ui/nuklear/compose/compose_state.h"
 
@@ -26,16 +28,16 @@ void seed_sound_rows(wormedit::ui::compose_view_t& view) {
         wormedit::ui::compose_keysound_row_view_t{.resource_id = wormedit::resource_id_t{5}, .slot = "01", .name = "Kick"},
         wormedit::ui::compose_keysound_row_view_t{.resource_id = wormedit::resource_id_t{9}, .slot = "02", .name = "Snare"}};
     static const std::array<std::uint64_t, 2> ids{5, 9};
-    view.sounds.keysounds_available = true;
+    view.sounds->keysounds_available = true;
     view.project_id.value = 31;
     view.chart_id.value = 7;
-    view.sounds.keysounds.assign(std::begin(rows), std::end(rows));
-    view.sounds.keysounds.resize(rows.size());
-    view.sounds.keysound_total_count = rows.size();
-    view.sounds.keysound_listed_resource_ids.assign(std::begin(ids), std::end(ids));
-    view.sounds.keysound_listed_resource_ids.resize(ids.size());
-    view.sounds.keysound_all_resource_ids.assign(std::begin(ids), std::end(ids));
-    view.sounds.keysound_all_resource_ids.resize(ids.size());
+    view.sounds->keysounds.assign(std::begin(rows), std::end(rows));
+    view.sounds->keysounds.resize(rows.size());
+    view.sounds->keysound_total_count = rows.size();
+    view.sounds->keysound_listed_resource_ids.assign(std::begin(ids), std::end(ids));
+    view.sounds->keysound_listed_resource_ids.resize(ids.size());
+    view.sounds->keysound_all_resource_ids.assign(std::begin(ids), std::end(ids));
+    view.sounds->keysound_all_resource_ids.resize(ids.size());
 }
 
 void hover(nuklear_event_harness_t& harness, float x, float y) {
@@ -67,12 +69,12 @@ TEST_CASE("Ctrl+A over the Sounds list selects its rows and not chart notes",
     seed_sound_rows(harness.view().compose);
     (void)harness.frame();
     auto& state = worm_ui_nuklear_compose_state();
-    require_select_all(state.sounds.dock.sound_list_valid);
-    require_select_all(state.sounds.catalog.keysound_shown.size() == 2);
-    hover(harness, state.sounds.dock.sound_list_x + state.sounds.dock.sound_list_width * 0.5f,
-          state.sounds.dock.sound_list_y + state.sounds.dock.sound_list_height * 0.5f);
+    require_select_all(state.sounds->dock.sound_list_valid);
+    require_select_all(state.sounds->catalog.keysound_shown.size() == 2);
+    hover(harness, state.sounds->dock.sound_list_x + state.sounds->dock.sound_list_width * 0.5f,
+          state.sounds->dock.sound_list_y + state.sounds->dock.sound_list_height * 0.5f);
     const auto action = press_ctrl_a(harness).get();
-    check_select_all(state.sounds.catalog.keysound_selection.selected == std::vector<std::uint64_t>{5, 9});
+    check_select_all(state.sounds->catalog.keysound_selection.selected == std::vector<std::uint64_t>{5, 9});
     check_select_all(action.input.shortcuts.events.size() == 0);
 }
 
@@ -114,5 +116,5 @@ TEST_CASE("Ctrl+A over the canvas still reaches the select-all shortcut",
     hover(harness, viewport->x + 20.0f, viewport->y + 20.0f);
     const auto action = press_ctrl_a(harness).get();
     check_select_all(action.input.shortcuts.events.size() == 1);
-    check_select_all(worm_ui_nuklear_compose_state().sounds.catalog.keysound_selection.selected.empty());
+    check_select_all(worm_ui_nuklear_compose_state().sounds->catalog.keysound_selection.selected.empty());
 }

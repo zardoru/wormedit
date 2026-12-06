@@ -508,26 +508,12 @@ auto tool_chip(nk_context* context, const wormedit::ui::compose_view_t& view, st
     return chip;
 }
 
-void reveal_chip_sound(const wormedit::ui::compose_view_t& view) {
-    state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, true);
-    state.sounds.dock.sounds_dock_bmson_tab = false;
-    state.sounds.filters.keysound_slots_mode = false;
-    state.sounds.catalog.keysound_search.fill(0);
-    state.sounds.filters.keysound_filters = {};
-    state.sounds.filters.keysound_filters.include_ungrouped = true;
-    state.sounds.catalog.keysound_selection.primary = view.draw_source.id.value;
-    state.sounds.catalog.keysound_selection.selected = {view.draw_source.id.value};
-    state.sounds.catalog.keysound_reveal_primary = true;
-    state.sounds.catalog.chip_reveal = compose_sound_chip_reveal_t{
-        view.project_id, view.chart_id, view.draw_source.id};
-}
-
 void reveal_chip_source(const wormedit::ui::compose_view_t& view, bool layer) {
     if (view.resource_paint_mode_active && !view.resource_paint_has_sample) return;
     state.bga_catalog.chip_reveal.reset();
-    state.sounds.catalog.chip_reveal.reset();
+    state.clear_sound_reveal();
     state.layer_editor.chip_reveal.reset();
-    state.sounds.catalog.keysound_reveal_primary = state.bga_catalog.bga_reveal_primary = false;
+    state.bga_catalog.bga_reveal_primary = false;
     state.pointer_capture.chip_reveal_project = view.project_id.value;
     state.pointer_capture.chip_reveal_chart = view.chart_id.value;
     if (layer) {
@@ -538,7 +524,7 @@ void reveal_chip_source(const wormedit::ui::compose_view_t& view, bool layer) {
         return;
     }
     if (!view.draw_source.id.value || view.draw_source_missing) return;
-    if (view.draw_source.is_sound()) reveal_chip_sound(view);
+    if (view.draw_source.is_sound()) state.reveal_draw_sound(view.project_id, view.chart_id, view.draw_source.id);
     else if (view.draw_source.is_bga()) {
         state.bga_catalog.chip_reveal = compose_bga_chip_reveal_t{view.project_id, view.chart_id, view.draw_source.id};
         state.dock_layout.layout.show(wormedit::dock_panel_t::images, true);

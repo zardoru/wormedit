@@ -138,6 +138,16 @@ Measured on fresh configures: `wormedit.dir` has 83 TUs, `wormedit_sys_shared.di
     `compose_sounds_panel.h` dropped under the fan-out limit.
   - **Core and format leaves (items 9–12).**
   - **BGA/Resources leaf helpers (item 7, first step).**
+- **Sounds boxing.** C++ translation units under `src/` and `tests/` from fresh
+  `-DBUILD_TESTING=ON` configures, measured with `clang-scan-deps -format=make`:
+
+  | Header | Before (1,041 TUs) | After (1,042 TUs) |
+  |---|---:|---:|
+  | `compose_sounds_view.h` | 425 | 34 |
+  | `compose_sounds_state.h` | 99 | 25 |
+  | `compose.h` | 424 | 425 |
+
+  The new `compose.cpp` owns the view's special members and accounts for the extra TU.
 
 **Next candidates:**
 - Give the BGA catalog its own view and state, like Sounds.
@@ -167,7 +177,7 @@ This audit picks targets for the [boxed-slice idiom](../chart-editor-plan/decisi
 | `workspace_action_t` | 312 | 18 | Already split into per-family request headers; most touches predate that |
 | `song_document_t` | 709 | 9 | Spread out; it is the model, so it is narrowed by splitting type headers, not by boxing |
 
-**Today's cost of a Sounds field edit.**
+**Cost of a Sounds field edit before boxing.**
 - `compose_sounds_view.h`: 425 TUs rebuild. About 43 source files use the Sounds view or state.
 - `compose_sounds_state.h`: 99 TUs rebuild.
 

@@ -124,8 +124,8 @@ forward-declares it.
   them in its `.cpp`, which includes the slice's header. The root then loses designated
   initializers; tests set fields after construction.
 - Only the slice's owners include the slice's header and reach `root.slice->field`. Everyone
-  else crosses through the named seams above. A guard test lists the files allowed to include
-  the slice's header.
+  else crosses through the named seams above. `check_boxed_slice_users.py` checks direct
+  includes against the slice's allowlist.
 - Prefer `indirect_t` over `std::unique_ptr`: it copies the value, propagates `const`, compares
   values, and is never null.
 - Box a slice because measured churn calls for it (the fan-in of the root times how often the

@@ -1,4 +1,5 @@
 #include "nuklear_event_harness.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
 #include "compose_ui_window_overloads.h"
 #include "ui/nuklear/compose/compose_state.h"
 #include <catch2/catch_test_macros.hpp>
@@ -65,7 +66,7 @@ TEST_CASE("Go to sound keyboard selection arms through Draw source without short
     const auto& state = worm_ui_nuklear_compose_state();
     check_picker(state.pointer_capture.draw_source.id.value == 42);
     check_picker(state.resource_picker.armed_resource_id == 42);
-    check_picker(state.sounds.catalog.keysound_selection.primary == 42);
+    check_picker(state.sounds->catalog.keysound_selection.primary == 42);
     check_picker(!(state.sound_picker_ui.sound_picker.open));
     check_picker(state.sound_picker_ui.sound_picker.release_pending);
     const auto held = press(harness, SDLK_SPACE, SDL_SCANCODE_SPACE);
@@ -230,10 +231,13 @@ struct sound_picker_host_fixture_t {
     nk_user_font font{};
     nk_context context{};
     worm_ui_nuklear_compose_state_t compose{};
-    wormedit::ui::compose_view_t view{.project_id = {1}, .chart_id = {1}, .document_revision = 1};
+    wormedit::ui::compose_view_t view;
     wormedit::ui::workspace_action_t action{};
 
     sound_picker_host_fixture_t() {
+        view.project_id = {1};
+        view.chart_id = {1};
+        view.document_revision = 1;
         font.height = 15.0f;
         font.width = sound_picker_glyph_width;
         require_picker(nk_init_default(&context, &font));

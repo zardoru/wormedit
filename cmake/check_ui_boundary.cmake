@@ -56,6 +56,7 @@ set(shared_frontend_headers
     wormedit/core/generator_types.h
     wormedit/core/geometry.h
     wormedit/core/id.h
+    wormedit/core/indirect.h # Boxed-slice value wrapper.
     wormedit/core/metadata_inheritance_types.h
     wormedit/core/metadata_limits.h
     wormedit/core/osu_hitsample.h

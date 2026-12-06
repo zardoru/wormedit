@@ -1,4 +1,5 @@
 #include "ui/nuklear/resources/sound_slot_batch.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include <wormedit/core/bms36.h>
 #include "ui/frontend/compose_request.h"
 #include "ui/frontend/sound_requests.h"
@@ -94,7 +95,7 @@ void close_with_reason(worm_ui_sound_slot_batch_t& state, const char* reason) {
 
 auto stale_target(const worm_ui_sound_slot_batch_t& state, const wormedit::ui::compose_view_t& view)
     -> bool {
-    const auto& sounds = view.sounds;
+    const auto& sounds = *view.sounds;
     return !sounds.sound_slots_projected || sounds.stamp.project_id.value != state.project_id ||
            sounds.stamp.chart_id.value != state.chart_id || sounds.stamp.document_revision != state.revision;
 }

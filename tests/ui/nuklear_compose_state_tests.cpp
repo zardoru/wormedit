@@ -1,5 +1,6 @@
 #define NK_IMPLEMENTATION
 #include "ui/nuklear/app/frontend_compose_input.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
 #include "ui/nuklear/compose/compose_state.h"
 #include "ui/nuklear/compose/compose_ui_window_of.h"
 #include "compose_ui_window_overloads.h"
@@ -1277,17 +1278,17 @@ TEST_CASE("Note layer submenu rejects malformed rows and oversized projections",
 TEST_CASE("Sounds dock advance selects its visible successor and rejected placement leaves it alone", "[frontend-state][keysounds]") {
     auto& state = worm_ui_nuklear_compose_state();
     state = {};
-    state.sounds.catalog.armed_from_sounds_dock = true;
+    state.sounds->catalog.armed_from_sounds_dock = true;
     state.resource_picker.auto_increment_on_place = true;
     state.resource_picker.armed_resource_id = 40;
-    state.sounds.catalog.keysound_advance_rows = {{40, false}, {10, true}, {30, false}};
-    state.sounds.catalog.keysound_selection.selected = {40, 50};
+    state.sounds->catalog.keysound_advance_rows = {{40, false}, {10, true}, {30, false}};
+    state.sounds->catalog.keysound_selection.selected = {40, 50};
     worm_ui_nuklear_advance_resource_picker(50, 99);
     CHECK(state.resource_picker.armed_resource_id == 40);
     worm_ui_nuklear_advance_resource_picker(40, 99);
     CHECK(state.resource_picker.armed_resource_id == 30);
-    CHECK(state.sounds.catalog.keysound_selection.selected == std::vector<std::uint64_t>{30});
-    CHECK(state.sounds.catalog.keysound_reveal_primary);
+    CHECK(state.sounds->catalog.keysound_selection.selected == std::vector<std::uint64_t>{30});
+    CHECK(state.sounds->catalog.keysound_reveal_primary);
     worm_ui_nuklear_advance_resource_picker(30, 99);
     CHECK(state.resource_picker.resource_pointer_mode == worm_ui_nuklear_compose_resource_pointer_mode_t::off);
     state = {};

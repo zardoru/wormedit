@@ -599,11 +599,15 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         target_include_directories(nuklear_headers INTERFACE "${nuklear_SOURCE_DIR}")
     endif()
 
+    add_library(wormedit_ui_views STATIC src/ui/frontend/compose.cpp)
+    target_include_directories(wormedit_ui_views PRIVATE "${CMAKE_SOURCE_DIR}/include")
+    wormedit_enable_warnings(wormedit_ui_views)
+
     # Backend headers and compiled support stay at the private frontend boundary.
     # Toolkit types and dependencies do not enter wormedit_core or its public headers.
     add_library(wormedit_ui_frontend INTERFACE)
     add_library(wormedit::ui_frontend ALIAS wormedit_ui_frontend)
-    target_link_libraries(wormedit_ui_frontend INTERFACE nuklear_headers)
+    target_link_libraries(wormedit_ui_frontend INTERFACE wormedit_ui_views nuklear_headers)
 
     # Static archives keep narrow test build closures independent of panels/core.
     # Each source has one compile owner; consumer-specific units stay outside.

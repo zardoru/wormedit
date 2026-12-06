@@ -1,4 +1,5 @@
 #include "sys/project/workspace_view.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "core/text_util.h"
 #include "ui/compose_draw_source_labels.h"
 #include "sys/compose/actions/compose_area_actions.h"
@@ -127,7 +128,7 @@ void populate_draw_source_label(frontend_workspace_view_t& flattened, compose_sc
                              : label.text;
     view.draw_source_missing = label.is_missing;
     if (label.is_missing) {
-        view.sounds.draw_sound_resource.reset();
+        view.sounds->draw_sound_resource.reset();
         view.bga_catalog.draw_bga_resource.reset();
     }
 }
@@ -175,7 +176,7 @@ void populate_draw_stem_sources(frontend_workspace_view_t& flattened, compose_sc
     view.draw_source_is_stem = false;
     view.draw_source_stem_lane_id.value = 0;
     view.draw_source_stem_lane_name = "";
-    for (auto& row : view.sounds.keysounds) {
+    for (auto& row : view.sounds->keysounds) {
         row.stem_source_lane_id = {};
         row.stem_lane_name.clear();
         const auto found = cache.stems.draw_stem_sources.value().resource_lanes.find(row.resource_id.value);
@@ -212,7 +213,7 @@ void populate_draw_stem_sources(frontend_workspace_view_t& flattened, compose_sc
 void populate_compose_keysound_fallbacks(frontend_workspace_view_t& flattened,
                                          const wormedit::document_history_t& history,
                                          const std::filesystem::path& asset_base) {
-    auto& view = flattened.view.compose.sounds;
+    auto& view = *flattened.view.compose.sounds;
     if (asset_base.empty()) { view.keysound_fallbacks.clear(); return; }
     const auto found = build_keysound_fallbacks_view(history.document, asset_base,
                                                   std::numeric_limits<std::size_t>::max(),

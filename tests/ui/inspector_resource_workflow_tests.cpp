@@ -1,4 +1,6 @@
 #include "nuklear_event_harness.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "ui/nuklear/compose/compose_state.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -74,12 +76,12 @@ auto sample_workflow_uses_sounds(nuklear_event_harness_t& harness) -> bool {
         initial_text.find("Link audio as Sample") != std::string::npos)
         return false;
     auto& state = worm_ui_nuklear_compose_state();
-    if (!state.sounds.dock.sound_list_valid) return false;
+    if (!state.sounds->dock.sound_list_valid) return false;
     const auto sound_row = harness.drawn_text_center("kick.wav");
     if (!sound_row) return false;
     (void)click_at(harness, sound_row->first, sound_row->second, true);
-    if (state.sounds.catalog.keysound_selection.primary != 40 || state.resource_picker.armed_resource_id != 40 ||
-        !state.sounds.catalog.armed_from_sounds_dock ||
+    if (state.sounds->catalog.keysound_selection.primary != 40 || state.resource_picker.armed_resource_id != 40 ||
+        !state.sounds->catalog.armed_from_sounds_dock ||
         // The inspector's resource list is retired, so its Disarm is gone. ("Assign selected" is
         // not checked: the semantic-layer section draws "Assign selected objects".)
         harness.drawn_text().find("Disarm") != std::string::npos)
@@ -104,14 +106,14 @@ auto compact_strip_sounds_toggle_status(nuklear_event_harness_t& harness) -> std
     (void)harness.click_widget("Sounds panel (Shift-click to add; drag to reorder)");
     (void)harness.click_widget("Sounds panel (Shift-click to add; drag to reorder)");
     (void)harness.frame();
-    if (state.dock_layout.layout.is_visible(wormedit::dock_panel_t::sounds) || state.sounds.dock.sound_list_valid)
+    if (state.dock_layout.layout.is_visible(wormedit::dock_panel_t::sounds) || state.sounds->dock.sound_list_valid)
         return "click did not hide the Sounds dock";
     (void)harness.hover_widget("Sounds panel (Shift-click to add; drag to reorder)");
     if (harness.drawn_text().find("Sounds panel (Shift-click to add; drag to reorder)") == std::string::npos)
         return "hidden dock did not expose Sounds panel (Shift-click to add; drag to reorder)";
     (void)harness.click_widget("Sounds panel (Shift-click to add; drag to reorder)");
     (void)harness.frame();
-    if (!state.dock_layout.layout.is_visible(wormedit::dock_panel_t::sounds) || !state.sounds.dock.sound_list_valid)
+    if (!state.dock_layout.layout.is_visible(wormedit::dock_panel_t::sounds) || !state.sounds->dock.sound_list_valid)
         return "click did not reopen the Sounds dock hit region";
     return harness.drawn_text().find("Sounds  1") != std::string::npos
         ? std::string_view{} : "reopened dock did not render its Sounds row";
@@ -136,9 +138,9 @@ TEST_CASE("Inspector delegates sample listing and placement to the Sounds dock",
         {.resource_id = wormedit::resource_id_t{40}, .asset_id = wormedit::asset_id_t{400}, .roles = WORM_UI_COMPOSE_RESOURCE_ROLE_SAMPLE,
          .audio_asset = true, .target_index = "0A", .name = "kick.wav",
          .source_name = "kick.wav"}}};
-    view.sounds.keysounds.assign(std::begin(sounds), std::end(sounds));
-    view.sounds.keysounds.resize(view.sounds.keysound_total_count = sounds.size());
-    view.sounds.keysounds_available = true;
+    view.sounds->keysounds.assign(std::begin(sounds), std::end(sounds));
+    view.sounds->keysounds.resize(view.sounds->keysound_total_count = sounds.size());
+    view.sounds->keysounds_available = true;
     view.note_paint_mode_active = true;
     set_resource_fixture(view, resources.data(), resources.size());
     worm_ui_nuklear_compose_state().dock_layout.layout.show(wormedit::dock_panel_t::sounds, true);
@@ -155,9 +157,9 @@ TEST_CASE("Compact and wide Compose layouts keep the chosen Sounds and Layers pa
         nuklear_event_harness_t compact{700, 800};
         REQUIRE(compact.ready());
         auto& view = compact.view().compose;
-        view.sounds.keysounds.assign(std::begin(sounds), std::end(sounds));
-        view.sounds.keysounds.resize(view.sounds.keysound_total_count = sounds.size());
-        view.sounds.keysounds_available = true;
+        view.sounds->keysounds.assign(std::begin(sounds), std::end(sounds));
+        view.sounds->keysounds.resize(view.sounds->keysound_total_count = sounds.size());
+        view.sounds->keysounds_available = true;
         auto& state = worm_ui_nuklear_compose_state();
         state.dock_layout.layout.activate(wormedit::dock_panel_t::sounds, false);
         state.dock_layout.layout.show(wormedit::dock_panel_t::layers, true);
@@ -172,9 +174,9 @@ TEST_CASE("Compact and wide Compose layouts keep the chosen Sounds and Layers pa
         nuklear_event_harness_t wide{1600, 900};
         REQUIRE(wide.ready());
         auto& view = wide.view().compose;
-        view.sounds.keysounds.assign(std::begin(sounds), std::end(sounds));
-        view.sounds.keysounds.resize(view.sounds.keysound_total_count = sounds.size());
-        view.sounds.keysounds_available = true;
+        view.sounds->keysounds.assign(std::begin(sounds), std::end(sounds));
+        view.sounds->keysounds.resize(view.sounds->keysound_total_count = sounds.size());
+        view.sounds->keysounds_available = true;
         worm_ui_nuklear_compose_state().dock_layout.layout.activate(wormedit::dock_panel_t::sounds, false);
         worm_ui_nuklear_compose_state().dock_layout.layout.show(wormedit::dock_panel_t::layers, true);
         (void)wide.frame();

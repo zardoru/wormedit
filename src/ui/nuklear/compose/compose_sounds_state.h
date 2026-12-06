@@ -32,6 +32,8 @@ struct compose_sound_slot_file_t {
 };
 
 struct compose_sounds_state_t {
+    void reveal_slot(wormedit::bms_slot_t slot);
+
     struct keysound_filters_t {
         bool keysound_sort_by_id{};
         bool keysound_slots_mode{};
@@ -70,6 +72,9 @@ struct compose_sounds_state_t {
         [[nodiscard]] auto is_slot_review_active() const -> bool {
             return keysound_slot_confirmation_open || keysound_slot_release_pending ||
                 keysound_slot_batch.open || keysound_slot_batch.commit_pending;
+        }
+        [[nodiscard]] auto has_pending_slot_review() const -> bool {
+            return is_slot_review_active() || pending_file.has_value();
         }
         bool sound_layer_confirmation_open{};
         std::uint64_t sound_layer_confirmation_project{}, sound_layer_confirmation_chart{};

@@ -1,4 +1,6 @@
 #include "sys/resources/bms_catalog_bindings.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "../sys/compose_window_overloads_sound.h"
 #include "../sys/compose_window_overloads_input.h"
 #include "sys/project/workspace_view.h"
@@ -201,14 +203,14 @@ void check_imported_slots(walkthrough_t& flow, resource_id_t sound) {
     auto& ui = worm_ui_nuklear_compose_state();
     ui.dock_layout.layout.activate(wormedit::dock_panel_t::sounds, false);
     (void)flow.harness.frame();
-    check_step(flow.harness.view().compose.sounds.keysound_ids_available);
+    check_step(flow.harness.view().compose.sounds->keysound_ids_available);
     (void)click_text(flow.harness, "BMS slots");
     flow.project();
     (void)flow.harness.frame();
     const auto& view = flow.harness.view().compose;
-    check_step(view.sounds.sound_slots_projected);
-    require_step(view.sounds.sound_slots.size() > 0);
-    check_step(view.sounds.sound_slots[0].resource_id.value == sound.value);
+    check_step(view.sounds->sound_slots_projected);
+    require_step(view.sounds->sound_slots.size() > 0);
+    check_step(view.sounds->sound_slots[0].resource_id.value == sound.value);
     (void)click_text(flow.harness, "Automatic IDs");
     flow.project();
     (void)flow.harness.frame();
@@ -319,13 +321,13 @@ TEST_CASE("BMS walkthrough authors imported sounds with slots BGM and iBMSC past
     flow.application.project.compose_gesture.set_paint_tool(wormedit::sys::paint_tool_t::note);
     flow.project();
     auto& view = flow.harness.view().compose;
-    require_step(view.sounds.keysounds.size() == 1);
-    check_step(std::string_view{view.sounds.keysounds[0].slot.c_str()} == "01");
+    require_step(view.sounds->keysounds.size() == 1);
+    check_step(std::string_view{view.sounds->keysounds[0].slot.c_str()} == "01");
     auto& ui = worm_ui_nuklear_compose_state();
     ui.dock_layout.layout.activate(wormedit::dock_panel_t::sounds, false);
     (void)flow.harness.frame();
     // The dock clips long names; the slot cell is part of the same sound row.
-    const auto armed = click_text(flow.harness, view.sounds.keysounds[0].slot.c_str(), true);
+    const auto armed = click_text(flow.harness, view.sounds->keysounds[0].slot.c_str(), true);
     for (const auto& snapshot : armed) (void)flow.dispatch(snapshot);
     check_step(ui.resource_picker.armed_resource_id == sound.value);
     const auto motion = test::mouse_motion(400, 400);
@@ -511,7 +513,7 @@ void refresh_sound_dock(walkthrough_t& flow) {
 void show_slot_dock(walkthrough_t& flow) {
     auto& ui = worm_ui_nuklear_compose_state();
     ui.dock_layout.layout.activate(wormedit::dock_panel_t::sounds, false);
-    ui.sounds.dock.sounds_preview_on_click = false;
+    ui.sounds->dock.sounds_preview_on_click = false;
     refresh_sound_dock(flow);
     (void)click_text(flow.harness, "BMS slots");
     refresh_sound_dock(flow);
@@ -581,7 +583,7 @@ TEST_CASE("BMS walkthrough imports three picked files starting at an explicitly 
     // The production BMS session factory starts a fresh chart; layout family is T-707.
     walkthrough_t flow{make_initial_document(song_id_t{1})};
     show_slot_dock(flow);
-    check_false_step(worm_ui_nuklear_compose_state().sounds.catalog.keysound_selected_slot_explicit);
+    check_false_step(worm_ui_nuklear_compose_state().sounds->catalog.keysound_selected_slot_explicit);
     select_import_slot(flow, "0A  (empty)");
     const auto picked = flow.harness.click_widget("Choose files for consecutive BMS WAV slots");
     require_step(std::ranges::any_of(picked, [](const auto& frame) {
@@ -590,7 +592,7 @@ TEST_CASE("BMS walkthrough imports three picked files starting at an explicitly 
     const auto paths = slot_import_paths();
     const auto staged = stage_sound_import(flow.history.document, *flow.workspace.value, paths);
     require_step(staged.accepted);
-    check_step(worm_ui_nuklear_compose_state().sounds.slots.keysound_slot_batch.first_slot == 10);
+    check_step(worm_ui_nuklear_compose_state().sounds->slots.keysound_slot_batch.first_slot == 10);
     confirm_sound_review(flow, true);
     const auto slots = sound_slots_view_t::from(flow.history.document, {.first_row = 9, .row_limit = 3}, &flow.chart());
     require_step(slots.rows.size() == 3);
@@ -615,18 +617,18 @@ TEST_CASE("BMS walkthrough arming slot 05 does not redirect automatic picked or 
     require_step(worm_ui_nuklear_compose_state().resource_picker.armed_resource_id == armed.value);
     show_slot_dock(flow);
     // Exercise the production armed-sound reveal sync without clicking its slot.
-    worm_ui_nuklear_compose_state().sounds.catalog.keysound_reveal_primary = true;
+    worm_ui_nuklear_compose_state().sounds->catalog.keysound_reveal_primary = true;
     refresh_sound_dock(flow);
     refresh_sound_dock(flow);
     require_step(sound_drop_origin(flow).first_slot == 5);
-    require_step(!worm_ui_nuklear_compose_state().sounds.catalog.keysound_selected_slot_explicit);
+    require_step(!worm_ui_nuklear_compose_state().sounds->catalog.keysound_selected_slot_explicit);
     const auto all_paths = slot_import_paths();
     const auto paths = std::span{all_paths}.subspan(1, file_count);
     const sound_drop_batch_t batch{.origin = sound_drop_origin(flow), .paths = {paths.begin(), paths.end()}};
     const auto staged = dropped ? stage_dropped_sound_import(flow.history.document, batch)
         : stage_sound_import(flow.history.document, *flow.workspace.value, paths);
     require_step(staged.accepted);
-    check_false_step(worm_ui_nuklear_compose_state().sounds.slots.keysound_slot_batch.open);
+    check_false_step(worm_ui_nuklear_compose_state().sounds->slots.keysound_slot_batch.open);
     confirm_sound_review(flow, false);
     const auto slots = sound_slots_view_t::from(flow.history.document, {.row_limit = 5}, &flow.chart());
     for (std::size_t index = 0; index < file_count; ++index)
@@ -643,7 +645,7 @@ TEST_CASE("BMS walkthrough explicitly selected drop ranges retain occupied-slot 
     const auto paths = slot_import_paths();
     const sound_drop_batch_t batch{.origin = sound_drop_origin(flow), .paths = {paths.begin(), paths.end()}};
     require_step(stage_dropped_sound_import(flow.history.document, batch).accepted);
-    auto& review = worm_ui_nuklear_compose_state().sounds.slots.keysound_slot_batch;
+    auto& review = worm_ui_nuklear_compose_state().sounds->slots.keysound_slot_batch;
     require_step(review.items.size() == 3);
     check_step(review.items[1].occupied_resource_id == occupied.value);
     check_false_step(review.items[1].replace);
@@ -666,15 +668,15 @@ TEST_CASE("BMS walkthrough refuses a selected range beyond ZZ before staging and
     show_slot_dock(flow);
     auto& ui = worm_ui_nuklear_compose_state();
     // Filter the virtual catalog to expose its final two rows, then click the real row.
-    std::snprintf(ui.sounds.catalog.keysound_slots_search.data(),
-                  ui.sounds.catalog.keysound_slots_search.size(), "%s", "ZY");
+    std::snprintf(ui.sounds->catalog.keysound_slots_search.data(),
+                  ui.sounds->catalog.keysound_slots_search.size(), "%s", "ZY");
     refresh_sound_dock(flow);
     select_import_slot(flow, "ZY  (empty)");
     const auto revision = flow.history.document.revision;
     const auto staged = stage_sound_import(flow.history.document, *flow.workspace.value, slot_import_paths());
     check_false_step(staged.accepted);
     check_step(staged.message.find("Remaining WAV slots through ZZ: 2.") != std::string::npos);
-    check_false_step(ui.sounds.slots.keysound_slot_batch.open);
+    check_false_step(ui.sounds->slots.keysound_slot_batch.open);
     check_step(worm_ui_nuklear_pending_sound_import().phase == worm_ui_sound_import_phase_t::closed);
     check_step(flow.history.document.revision == revision);
 }
@@ -699,7 +701,7 @@ TEST_CASE("BMS walkthrough clears explicit slot imports on mode chart and projec
     show_slot_dock(flow);
     select_import_slot(flow, "0A  (empty)");
     worm_ui_frontend_begin_project_session();
-    check_false_step(worm_ui_nuklear_compose_state().sounds.catalog.keysound_selected_slot_explicit);
+    check_false_step(worm_ui_nuklear_compose_state().sounds->catalog.keysound_selected_slot_explicit);
 }
 
 TEST_CASE("BMS walkthrough single-file slot drops retain their exact row target",

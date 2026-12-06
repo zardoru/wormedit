@@ -1,4 +1,6 @@
 #include "ui/nuklear/app/frontend_compose_input.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "ui/field/rect.h"
 
 #include <algorithm>
@@ -39,7 +41,7 @@ auto PopupContextStamp::from(const setup_view_t& view, std::uint64_t chart) -> P
 void reset_armed_resource(worm_ui_nuklear_compose_state_t& state,
                           compose_resource_reset_reason_t reason) {
     state.resource_picker.armed_resource_id = 0;
-    state.sounds.catalog.armed_from_sounds_dock = state.bga_catalog.armed_from_bga_dock = false;
+    state.sounds->catalog.armed_from_sounds_dock = state.bga_catalog.armed_from_bga_dock = false;
     state.pointer_capture.draw_source = {};
     state.resource_picker.resource_pointer_mode = worm_ui_nuklear_compose_resource_pointer_mode_t::off;
     if (reason != compose_resource_reset_reason_t::source_cleared) {
@@ -50,7 +52,7 @@ void reset_armed_resource(worm_ui_nuklear_compose_state_t& state,
 
 auto armed_resource_origin(const worm_ui_nuklear_compose_state_t& state) -> compose_resource_origin_t {
     if (state.bga_catalog.armed_from_bga_dock) return compose_resource_origin_t::bga;
-    return state.sounds.catalog.armed_from_sounds_dock ? compose_resource_origin_t::sounds : compose_resource_origin_t::selection;
+    return state.sounds->catalog.armed_from_sounds_dock ? compose_resource_origin_t::sounds : compose_resource_origin_t::selection;
 }
 
 void set_armed_resource(worm_ui_nuklear_compose_state_t& state, std::uint64_t id,
@@ -60,7 +62,7 @@ void set_armed_resource(worm_ui_nuklear_compose_state_t& state, std::uint64_t id
         return;
     }
     state.resource_picker.armed_resource_id = id;
-    state.sounds.catalog.armed_from_sounds_dock = origin == compose_resource_origin_t::sounds;
+    state.sounds->catalog.armed_from_sounds_dock = origin == compose_resource_origin_t::sounds;
     state.bga_catalog.armed_from_bga_dock = origin == compose_resource_origin_t::bga;
     if (origin == compose_resource_origin_t::sounds)
         state.resource_picker.resource_filter = worm_ui_nuklear_compose_resource_filter_t::sample;
@@ -297,6 +299,15 @@ auto worm_ui_nuklear_compose_file_dialog_open() -> bool {
     return compose_file_dialog_state().open();
 }
 
+worm_ui_nuklear_compose_state_t::worm_ui_nuklear_compose_state_t() = default;
+worm_ui_nuklear_compose_state_t::~worm_ui_nuklear_compose_state_t() = default;
+worm_ui_nuklear_compose_state_t::worm_ui_nuklear_compose_state_t(const worm_ui_nuklear_compose_state_t&) = default;
+worm_ui_nuklear_compose_state_t::worm_ui_nuklear_compose_state_t(worm_ui_nuklear_compose_state_t&&) noexcept = default;
+auto worm_ui_nuklear_compose_state_t::operator=(const worm_ui_nuklear_compose_state_t&)
+    -> worm_ui_nuklear_compose_state_t& = default;
+auto worm_ui_nuklear_compose_state_t::operator=(worm_ui_nuklear_compose_state_t&&) noexcept
+    -> worm_ui_nuklear_compose_state_t& = default;
+
 auto worm_ui_nuklear_compose_state() noexcept -> worm_ui_nuklear_compose_state_t& {
     static worm_ui_nuklear_compose_state_t state;
     return state;
@@ -345,8 +356,8 @@ void worm_ui_nuklear_update_compose_release_latches(
     worm_ui_nuklear_compose_state_t& state, const nk_context* context) {
     using namespace wormedit::ui::chrome;
     (void)popup_update_release_pending(context, state.bga_catalog.bga_renumber_release_pending);
-    (void)popup_update_release_pending(context, state.sounds.slots.keysound_renumber_release_pending);
-    (void)popup_update_release_pending(context, state.sounds.slots.keysound_slot_release_pending);
+    (void)popup_update_release_pending(context, state.sounds->slots.keysound_renumber_release_pending);
+    (void)popup_update_release_pending(context, state.sounds->slots.keysound_slot_release_pending);
     (void)popup_update_release_pending(context, state.bookmark_ui.bookmark_chooser.release_pending, PopupReleaseKeys::all);
     (void)popup_update_release_pending(context, state.sound_picker_ui.sound_picker.release_pending, PopupReleaseKeys::all);
     (void)popup_update_release_pending(context, state.bookmark_ui.bookmark_rename.release_pending, PopupReleaseKeys::text);
@@ -394,13 +405,13 @@ void worm_ui_nuklear_advance_resource_picker(std::uint64_t placed_resource_id,
         return;
     }
     if (!state.resource_picker.auto_increment_on_place) return;
-    if (state.sounds.catalog.armed_from_sounds_dock) {
-        next_resource_id = next_visible_keysound(state.sounds.catalog.keysound_advance_rows, placed_resource_id);
+    if (state.sounds->catalog.armed_from_sounds_dock) {
+        next_resource_id = next_visible_keysound(state.sounds->catalog.keysound_advance_rows, placed_resource_id);
         if (next_resource_id) {
             const std::array next{next_resource_id};
-            worm_ui_keysound_clear(state.sounds.catalog.keysound_selection);
-            worm_ui_keysound_select_all(state.sounds.catalog.keysound_selection, next);
-            state.sounds.catalog.keysound_reveal_primary = true;
+            worm_ui_keysound_clear(state.sounds->catalog.keysound_selection);
+            worm_ui_keysound_select_all(state.sounds->catalog.keysound_selection, next);
+            state.sounds->catalog.keysound_reveal_primary = true;
         }
     }
     if (next_resource_id == 0) {
@@ -414,11 +425,11 @@ void worm_ui_nuklear_advance_resource_picker(std::uint64_t placed_resource_id,
 
 auto worm_ui_nuklear_armed_dock_sound(const worm_ui_nuklear_compose_state_t& state,
                                       const wormedit::ui::compose_view_t& view) -> std::uint64_t {
-    if (state.resource_picker.armed_resource_id == 0 || !state.sounds.catalog.armed_from_sounds_dock) return 0;
+    if (state.resource_picker.armed_resource_id == 0 || !state.sounds->catalog.armed_from_sounds_dock) return 0;
     if (view.draw_source.is_sound() && view.draw_source.id.value == state.resource_picker.armed_resource_id)
         return view.draw_source_missing ? 0 : state.resource_picker.armed_resource_id;
-    for (std::size_t index = 0; index < view.sounds.keysounds.size(); ++index) {
-        const auto& row = view.sounds.keysounds[index];
+    for (std::size_t index = 0; index < view.sounds->keysounds.size(); ++index) {
+        const auto& row = view.sounds->keysounds[index];
         if (row.resource_id.value == state.resource_picker.armed_resource_id) return row.missing ? 0 : row.resource_id.value;
     }
     return 0;
@@ -433,10 +444,56 @@ void worm_ui_nuklear_tag_last_compose_input_sound(const worm_ui_nuklear_compose_
 }
 
 auto worm_ui_nuklear_sound_list_contains(float x, float y) -> bool {
-    const auto& state = worm_ui_nuklear_compose_state();
-    return state.sounds.dock.sound_list_valid && wormedit::ui::is_point_in_rect(
-        {state.sounds.dock.sound_list_x, state.sounds.dock.sound_list_y,
-         state.sounds.dock.sound_list_width, state.sounds.dock.sound_list_height}, x, y);
+    const auto& dock = worm_ui_nuklear_compose_state().sounds->dock;
+    return dock.sound_list_valid && wormedit::ui::is_point_in_rect(
+        {dock.sound_list_x, dock.sound_list_y, dock.sound_list_width, dock.sound_list_height}, x, y);
+}
+
+auto worm_ui_nuklear_select_sounds_at(float x, float y) -> bool {
+    if (!worm_ui_nuklear_sound_list_contains(x, y)) return false;
+    auto& catalog = worm_ui_nuklear_compose_state().sounds->catalog;
+    worm_ui_keysound_select_all(catalog.keysound_selection, catalog.keysound_shown);
+    return true;
+}
+
+void worm_ui_nuklear_compose_state_t::reveal_draw_sound(wormedit::song_id_t project,
+    wormedit::chart_id_t chart, wormedit::resource_id_t resource) {
+    dock_layout.layout.show(wormedit::dock_panel_t::sounds, true);
+    sounds->dock.sounds_dock_bmson_tab = false;
+    sounds->filters.keysound_slots_mode = false;
+    sounds->filters.keysound_filters = {};
+    auto& catalog = sounds->catalog;
+    catalog.keysound_search.fill(0);
+    catalog.keysound_selection.primary = resource.value;
+    catalog.keysound_selection.selected = {resource.value};
+    catalog.keysound_reveal_primary = true;
+    catalog.chip_reveal = compose_sound_chip_reveal_t{project, chart, resource};
+}
+
+void worm_ui_nuklear_compose_state_t::clear_sound_reveal() {
+    sounds->catalog.chip_reveal.reset();
+    sounds->catalog.keysound_reveal_primary = false;
+}
+
+void worm_ui_nuklear_compose_state_t::clear_sound_list_bounds() {
+    sounds->dock.sound_list_valid = false;
+}
+
+void worm_ui_nuklear_compose_state_t::clear_sound_slot_cursor() {
+    sounds->catalog.keysound_selected_slot_explicit = false;
+}
+
+void compose_sounds_state_t::reveal_slot(wormedit::bms_slot_t slot) {
+    dock.sounds_dock_bmson_tab = false;
+    filters.keysound_slots_mode = true;
+    catalog.keysound_slots_search.fill(0);
+    catalog.keysound_selected_slot = static_cast<std::uint16_t>(slot.value());
+    catalog.keysound_selected_slot_explicit = true;
+    catalog.keysound_selected_slot_resource = 0;
+    catalog.keysound_selected_slot_resource_known = false;
+    catalog.keysound_reveal_primary = true;
+    slots.keysound_slot_feedback.clear();
+    worm_ui_keysound_clear(catalog.keysound_selection);
 }
 
 auto worm_ui_nuklear_stem_lane_width(const worm_ui_nuklear_compose_state_t& state,

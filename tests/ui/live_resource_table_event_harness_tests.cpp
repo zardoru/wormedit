@@ -1,4 +1,6 @@
 #include "nuklear_event_harness.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "ui/nuklear/compose/compose_state.h"
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
@@ -67,7 +69,7 @@ void show_dock(nuklear_event_harness_t& harness, bool images) {
     auto& state = worm_ui_nuklear_compose_state();
     state.dock_layout.layout.show(wormedit::dock_panel_t::inspector, false); state.dock_layout.layout.show(wormedit::dock_panel_t::layers, false);
     state.dock_layout.layout.show(wormedit::dock_panel_t::sounds, !images); state.dock_layout.layout.show(wormedit::dock_panel_t::images, images);
-    state.sounds.dock.sounds_preview_on_click = false;
+    state.sounds->dock.sounds_preview_on_click = false;
     (void)harness.frame();
 }
 struct sound_fixture_t {
@@ -79,8 +81,8 @@ struct sound_fixture_t {
     sound_fixture_t() {
         require_resource_table(harness.ready());
         auto& view = harness.view().compose;
-        view.sounds.keysounds.assign(std::begin(rows), std::end(rows)); view.sounds.keysounds.resize(view.sounds.keysound_total_count = rows.size());
-        view.sounds.keysounds_available = view.sounds.keysound_ids_available = true;
+        view.sounds->keysounds.assign(std::begin(rows), std::end(rows)); view.sounds->keysounds.resize(view.sounds->keysound_total_count = rows.size());
+        view.sounds->keysounds_available = view.sounds->keysound_ids_available = true;
         show_dock(harness, false);
     }
 };
@@ -107,15 +109,15 @@ TEST_CASE("Live Sounds table separates selection from arming and keeps filtered 
     sound_fixture_t fixture;
     auto& state = worm_ui_nuklear_compose_state();
     (void)click_text(fixture.harness, "Used.wav");
-    check_resource_table(state.sounds.catalog.keysound_selection.primary == 11);
+    check_resource_table(state.sounds->catalog.keysound_selection.primary == 11);
     check_resource_table(state.resource_picker.armed_resource_id == 0);
     (void)click_text(fixture.harness, "Used.wav", true);
     check_resource_table(state.resource_picker.armed_resource_id == 11);
     (void)click_text(fixture.harness, "Lost.wav", true);
-    check_resource_table(state.sounds.catalog.keysound_selection.primary == 13);
+    check_resource_table(state.sounds->catalog.keysound_selection.primary == 13);
     check_resource_table(state.resource_picker.armed_resource_id == 11);
     (void)click_text(fixture.harness, "Unused");
-    check_resource_table(state.sounds.filters.keysound_filters.use_filter == 2);
+    check_resource_table(state.sounds->filters.keysound_filters.use_filter == 2);
     (void)fixture.harness.frame();
     check_no_resource_table(fixture.harness.drawn_text_center("Used.wav"));
     check_resource_table(fixture.harness.drawn_text_center("Free.wav"));

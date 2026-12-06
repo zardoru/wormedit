@@ -1,4 +1,6 @@
 #include "nuklear_event_harness.h"
+#include "ui/nuklear/compose/compose_sounds_state.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "ui/nuklear/compose/compose_state.h"
 #include "ui/nuklear/compose/compose_sounds_panel.h"
 #include "ui/nuklear/compose/compose_ui_window_of.h"
@@ -9,8 +11,8 @@
 namespace {
 void enable_slots(nuklear_event_harness_t& harness) {
     (void)harness.frame();
-    worm_ui_nuklear_compose_state().sounds.filters.keysound_slots_mode = true;
-    harness.view().compose.sounds.sound_slots_projected = true;
+    worm_ui_nuklear_compose_state().sounds->filters.keysound_slots_mode = true;
+    harness.view().compose.sounds->sound_slots_projected = true;
     (void)harness.frame();
 }
 void stage_batch(nuklear_event_harness_t& harness, const char* reason = "") {
@@ -59,11 +61,11 @@ TEST_CASE("WAV batch review keeps ordered paths and original starting slot throu
     REQUIRE(harness.ready());
     enable_slots(harness);
     stage_batch(harness);
-    worm_ui_nuklear_compose_state().sounds.catalog.keysound_selected_slot = 100;
+    worm_ui_nuklear_compose_state().sounds->catalog.keysound_selected_slot = 100;
     const auto snapshot = click(harness, "Assign files");
     check_confirmed_batch(snapshot.get());
     worm_ui_frontend_sound_slot_batch_result(true, "Imported");
-    CHECK_FALSE(worm_ui_nuklear_compose_state().sounds.slots.keysound_slot_batch.open);
+    CHECK_FALSE(worm_ui_nuklear_compose_state().sounds->slots.keysound_slot_batch.open);
 }
 
 TEST_CASE("Invalid WAV batches stay visible and cannot confirm", "[event-harness][sound-slot-batch]") {
@@ -73,7 +75,7 @@ TEST_CASE("Invalid WAV batches stay visible and cannot confirm", "[event-harness
     stage_batch(harness, "One file cannot be decoded.");
     const auto snapshot = click(harness, "Assign files");
     CHECK(snapshot.get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
-    CHECK(worm_ui_nuklear_compose_state().sounds.slots.keysound_slot_batch.open);
+    CHECK(worm_ui_nuklear_compose_state().sounds->slots.keysound_slot_batch.open);
     CHECK(harness.drawn_text().find("One file cannot be decoded.") != std::string::npos);
 }
 
@@ -87,11 +89,11 @@ TEST_CASE("Escape and a stale document cancel WAV batch review", "[event-harness
     escape.key.key = SDLK_ESCAPE;
     escape.key.down = true;
     (void)harness.frame(std::array{escape});
-    CHECK_FALSE(worm_ui_nuklear_compose_state().sounds.slots.keysound_slot_batch.open);
+    CHECK_FALSE(worm_ui_nuklear_compose_state().sounds->slots.keysound_slot_batch.open);
     stage_batch(harness);
     ++harness.view().compose.document_revision;
     (void)harness.frame();
-    CHECK_FALSE(worm_ui_nuklear_compose_state().sounds.slots.keysound_slot_batch.open);
+    CHECK_FALSE(worm_ui_nuklear_compose_state().sounds->slots.keysound_slot_batch.open);
 }
 
 TEST_CASE("WAV batch dialog Cancel closes it and Enter confirms",
@@ -102,7 +104,7 @@ TEST_CASE("WAV batch dialog Cancel closes it and Enter confirms",
         enable_slots(harness);
         stage_batch(harness);
         (void)click(harness, "Cancel");
-        CHECK_FALSE(worm_ui_nuklear_compose_state().sounds.slots.keysound_slot_batch.open);
+        CHECK_FALSE(worm_ui_nuklear_compose_state().sounds->slots.keysound_slot_batch.open);
     }
     {
         nuklear_event_harness_t harness{960, 720};
@@ -171,5 +173,5 @@ TEST_CASE("Sounds keeps the first Compose request stamp and queues Draw-source i
     input.arm_draw_sound({55});
 
     check_retained_audition(frame, first_stamp);
-    check_queued_draw_source(frame.input, state.sounds);
+    check_queued_draw_source(frame.input, *state.sounds);
 }

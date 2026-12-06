@@ -1,4 +1,5 @@
 #include "sys/resources/bms_catalog_bindings.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include <wormedit/core/bms_program_edit.h>
 #include "sys/resources/catalog_view.h"
 #include <wormedit/core/timing_lane_catalog.h>
@@ -1052,20 +1053,20 @@ TEST_CASE("Compose sound group choices retain names and stable resource membersh
     document.sound_groups.push_back({.id = wormedit::sound_group_id_t{9}, .name = "Piano"});
     document.resources.front().sound_group = wormedit::sound_group_id_t{9};
     auto frame = project_resource_rows(document);
-    REQUIRE(frame.view.compose.sounds.compose_sound_groups.size() == 1);
-    REQUIRE(frame.view.compose.sounds.keysounds.size() == 2);
+    REQUIRE(frame.view.compose.sounds->compose_sound_groups.size() == 1);
+    REQUIRE(frame.view.compose.sounds->keysounds.size() == 2);
     document.sound_groups.front().name = "Changed";
     document.resources.front().sound_group.reset();
     auto moved = std::move(frame);
-    check_frame_storage(moved.view.compose.sounds.compose_sound_groups[0].group_id.value == 9);
-    check_frame_storage(std::strcmp(moved.view.compose.sounds.compose_sound_groups[0].name.c_str(), "Piano") == 0);
-    const auto& rows = moved.view.compose.sounds.keysounds;
+    check_frame_storage(moved.view.compose.sounds->compose_sound_groups[0].group_id.value == 9);
+    check_frame_storage(std::strcmp(moved.view.compose.sounds->compose_sound_groups[0].name.c_str(), "Piano") == 0);
+    const auto& rows = moved.view.compose.sounds->keysounds;
     const auto grouped = rows[0].resource_id.value == 1 ? 0 : 1;
     check_frame_storage(rows[grouped].sound_group_id.value == 9);
     check_frame_storage(rows[1 - grouped].sound_group_id.value == 0);
-    auto current = project_resource_rows(document);
-    check_frame_storage(current.view.compose.sounds.keysounds[grouped].sound_group_id.value == 0);
-    check_frame_storage(std::strcmp(current.view.compose.sounds.compose_sound_groups[0].name.c_str(), "Changed") == 0);
+    const auto current = project_resource_rows(document);
+    check_frame_storage(current.view.compose.sounds->keysounds[grouped].sound_group_id.value == 0 &&
+        current.view.compose.sounds->compose_sound_groups[0].name == "Changed");
 }
 
 TEST_CASE("Windowed sound sections retain arena labels and complete selection orders",
@@ -1089,40 +1090,38 @@ TEST_CASE("Windowed sound sections retain arena labels and complete selection or
     request.automatic_first_row = 2;
     request.automatic_row_limit = 3;
     auto frame = project_resource_rows(document, request);
-    REQUIRE(frame.view.compose.sounds.keysound_display_rows.size() == 3);
-    REQUIRE(frame.view.compose.sounds.keysounds.size() == 1);
-    REQUIRE(frame.view.compose.sounds.keysound_selection_rows.size() == 1);
+    REQUIRE(frame.view.compose.sounds->keysound_display_rows.size() == 3);
+    REQUIRE(frame.view.compose.sounds->keysounds.size() == 1);
+    REQUIRE(frame.view.compose.sounds->keysound_selection_rows.size() == 1);
     document.sound_groups.clear();
     document.resources.clear();
     collapsed[0] = 0;
     selected[0] = 0;
-    auto retained = std::move(frame);
-
-    const auto& view = retained.view.compose;
-    check_frame_storage(view.sounds.keysound_section_projection_available);
-    check_frame_storage(view.sounds.keysound_display_total_count == 6);
-    check_frame_storage(view.sounds.keysound_display_first_row == 2);
-    check_frame_storage(view.sounds.keysound_primary_display_index_valid);
-    check_frame_storage(view.sounds.keysound_primary_display_index == 2);
-    check_frame_storage(view.sounds.keysound_display_rows[0].kind == WORM_UI_COMPOSE_KEYSOUND_SOUND_ROW);
-    check_frame_storage(view.sounds.keysound_display_rows[0].resource_id.value == 4);
-    check_frame_storage(view.sounds.keysound_display_rows[1].group_id.value == 9);
-    check_frame_storage(std::strcmp(view.sounds.keysound_display_rows[1].group_name.c_str(), "Piano") == 0);
-    check_frame_storage(!view.sounds.keysound_display_rows[1].expanded);
-    check_frame_storage(view.sounds.keysound_display_rows[1].group_sound_count == 2);
-    check_frame_storage(std::strcmp(view.sounds.keysound_display_rows[2].group_name.c_str(), "Ungrouped") == 0);
-    check_frame_storage(std::strcmp(view.sounds.keysounds[0].name.c_str(), "Sample 4") == 0);
-    check_frame_storage(view.sounds.keysound_selected_rows.size() == 0);
-    check_frame_storage(view.sounds.keysound_selection_rows[0].resource_id.value == 1);
-    check_frame_storage(view.sounds.keysound_selection_rows[0].group_id.value == 9);
-    check_frame_storage(std::strcmp(view.sounds.keysound_selection_rows[0].slot.c_str(), "01") == 0);
-    check_frame_storage(view.sounds.keysound_all_resource_ids.size() == 5);
-    check_frame_storage(view.sounds.keysound_advance_rows.size() == 5);
-    check_frame_storage(view.sounds.keysound_advance_rows[0].resource_id.value == 3);
-    check_frame_storage(view.sounds.keysound_advance_rows[2].resource_id.value == 1);
-    check_frame_storage(view.sounds.keysound_listed_resource_ids.size() == 3);
-    check_frame_storage(view.sounds.keysound_listed_resource_ids[0] == 3);
-    check_frame_storage(view.sounds.keysound_listed_resource_ids[2] == 5);
+    const auto retained = std::move(frame);
+    const auto& sounds = *retained.view.compose.sounds;
+    check_frame_storage(sounds.keysound_section_projection_available);
+    check_frame_storage(sounds.keysound_display_total_count == 6);
+    check_frame_storage(sounds.keysound_display_first_row == 2);
+    check_frame_storage(sounds.keysound_primary_display_index_valid);
+    check_frame_storage(sounds.keysound_primary_display_index == 2);
+    check_frame_storage(sounds.keysound_display_rows[0].kind == WORM_UI_COMPOSE_KEYSOUND_SOUND_ROW);
+    check_frame_storage(sounds.keysound_display_rows[0].resource_id.value == 4);
+    check_frame_storage(sounds.keysound_display_rows[1].group_id.value == 9);
+    check_frame_storage(std::strcmp(sounds.keysound_display_rows[1].group_name.c_str(), "Piano") == 0);
+    check_frame_storage(!sounds.keysound_display_rows[1].expanded);
+    check_frame_storage(sounds.keysound_display_rows[1].group_sound_count == 2);
+    check_frame_storage(std::strcmp(sounds.keysound_display_rows[2].group_name.c_str(), "Ungrouped") == 0);
+    check_frame_storage(std::strcmp(sounds.keysounds[0].name.c_str(), "Sample 4") == 0);
+    check_frame_storage(sounds.keysound_selected_rows.size() == 0);
+    const auto& selection = sounds.keysound_selection_rows.front();
+    check_frame_storage(selection.resource_id.value == 1 && selection.group_id.value == 9 && selection.slot == "01");
+    check_frame_storage(sounds.keysound_all_resource_ids.size() == 5);
+    check_frame_storage(sounds.keysound_advance_rows.size() == 5);
+    check_frame_storage(sounds.keysound_advance_rows[0].resource_id.value == 3);
+    check_frame_storage(sounds.keysound_advance_rows[2].resource_id.value == 1);
+    check_frame_storage(sounds.keysound_listed_resource_ids.size() == 3);
+    check_frame_storage(sounds.keysound_listed_resource_ids[0] == 3);
+    check_frame_storage(sounds.keysound_listed_resource_ids[2] == 5);
 }
 
 TEST_CASE("Audio sound rows reuse query and text storage until the document changes",
@@ -1244,7 +1243,7 @@ TEST_CASE("Go to sound frame searches beyond dock filters and owns moved display
     request.automatic_first_row = 100;
     request.automatic_row_limit = 1;
     auto frame = project_resource_rows(document, request);
-    check_frame_storage(frame.view.compose.sounds.keysounds.size() == 0);
+    check_frame_storage(frame.view.compose.sounds->keysounds.size() == 0);
     check_frame_storage(frame.view.compose.sound_picker.ready);
     check_frame_storage(frame.view.compose.sound_picker.total_count == 1);
     REQUIRE(frame.view.compose.sound_picker.rows.size() == 1);
@@ -1652,8 +1651,8 @@ TEST_CASE("Compose sound families retain populated row storage without warmed al
     refill();
     REQUIRE(frame.view.compose.resources.size() == 129);
     check_frame_storage(frame.view.compose.resources.back().resource_id == wormedit::resource_id_t{129});
-    REQUIRE_FALSE(frame.view.compose.sounds.keysounds.empty());
-    REQUIRE_FALSE(frame.view.compose.sounds.keysound_display_rows.empty());
+    REQUIRE_FALSE(frame.view.compose.sounds->keysounds.empty());
+    REQUIRE_FALSE(frame.view.compose.sounds->keysound_display_rows.empty());
     REQUIRE(frame.view.compose.sound_picker.rows.size() == 20);
     const auto* rows = frame.view.compose.resources.data();
     const auto before = frame_heap_allocation_snapshot();
@@ -1667,11 +1666,11 @@ TEST_CASE("Compose sound families retain populated row storage without warmed al
     ++frame.query_session_generation;
     refill();
     check_frame_storage(frame.view.compose.resources.front().name == "Reopened resource");
-    check_frame_storage(frame.view.compose.sounds.compose_sound_groups.front().name == "Reopened group");
+    check_frame_storage(frame.view.compose.sounds->compose_sound_groups.front().name == "Reopened group");
     request.slots_mode = true;
     request.row_limit = 64;
     refill();
-    REQUIRE(frame.view.compose.sounds.sound_slots.size() == 64);
+    REQUIRE(frame.view.compose.sounds->sound_slots.size() == 64);
     const auto slots_before = frame_heap_allocation_snapshot();
     refill();
     const auto slots_after = frame_heap_allocation_snapshot();

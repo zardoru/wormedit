@@ -1,4 +1,5 @@
 #include "nuklear_event_harness.h"
+#include "ui/frontend/compose_sounds_view.h"
 #include "sys/resources/catalog_view.h"
 #include <wormedit/core/workspace.h>
 
@@ -112,8 +113,8 @@ auto nuklear_event_harness_t::frame(std::span<const SDL_Event> events, SDL_Keymo
     }
     worm_ui_frontend_end_input();
     const wormedit::ui::testing::icon_widget_recording_scope_t recording{icon_widgets_};
-    view_.compose.sounds.stamp = wormedit::ui::request_stamp_t::of(view_.compose);
-    view_.compose.bga_catalog.stamp = view_.compose.sounds.stamp;
+    view_.compose.sounds->stamp = wormedit::ui::request_stamp_t::of(view_.compose);
+    view_.compose.bga_catalog.stamp = view_.compose.sounds->stamp;
     auto action = worm_ui_frontend_compose(&view_);
     drawn_text_.resize(worm_ui_frontend_copy_drawn_text_for_testing(nullptr, 0));
     (void)worm_ui_frontend_copy_drawn_text_for_testing(drawn_text_.data(), drawn_text_.size());

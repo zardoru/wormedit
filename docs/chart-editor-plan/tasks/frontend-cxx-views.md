@@ -865,7 +865,7 @@ omitted its optional `space` member; use named denominator initializers to retai
 - **Status:** done (2026-10-21)
 - **Outcome:** all four frontend ratchet rows are 0 and their rows are deleted. `common.h` keeps only real bounds and SDL forward declarations. `frame_span` storage for frontend views is gone, along with `rebind_view_pointers` and the side storage in `frontend_workspace_view_t`: what remains is the persistent C++ root view that T-690 introduced, holding only view data. The `ui_codec` naming row and T-653 are retired, and code-style-frontend.md says the migration is finished.
 - **Read first:** this file, `src/sys/project/workspace_view.h`, `src/sys/application_frame_view.*`, code-style.md and code-style-frontend.md ("Frontend boundary", naming table).
-- **Files owned:** `src/ui/frontend/common.h`, `src/ui/frontend.h`, `src/sys/workspace_view.h/.cpp`, `src/sys/application_frame_view.h/.cpp`, `cmake/ceremony_ratchet.txt`, `docs/chart-editor-plan/decisions/code-style.md`, `docs/architecture.md`, T-653's status line in `state-ownership.md`, this card.
+- **Files owned:** `src/ui/frontend/common.h`, the former frontend contract, `src/sys/workspace_view.h/.cpp`, `src/sys/application_frame_view.h/.cpp`, `cmake/ceremony_ratchet.txt`, `docs/chart-editor-plan/decisions/code-style.md`, `docs/architecture.md`, T-653's status line in `state-ownership.md`, this card.
 - **Steps:**
   1. Stale-plan check: all four rows read 0. `grep -rn "frame_span" src` lists only users that are not frontend views (`src/core/arena.cpp`, storyboard preview); record them.
   2. Delete frontend-only frame storage, `rebind_view_pointers` and dead capacities; keep the arena for its remaining users. If `frontend_workspace_view_t` then holds nothing beyond the root view, fold it into that type.
@@ -1019,7 +1019,7 @@ feature/instrumentation definitions.
 Coordinator-approved implementation ownership:
 
 - `src/ui/frontend/workspace_types.h` (new), `src/ui/frontend/workspace.h`,
-  `src/ui/frontend/actions.h`, `src/ui/frontend.h`.
+  `src/ui/frontend/actions.h`, the former frontend contract.
 - `src/sys/project/workspace_view.h`, `src/sys/compose/views/compose_view.h`,
   `src/sys/compose/views/compose_projection_context.h` (new), `src/sys/compose/views/compose_view_internal.h`.
 - Root field consumers `src/ui/nuklear/app/frontend.cpp`, `command_menu.cpp`, `menu_bar.cpp`,

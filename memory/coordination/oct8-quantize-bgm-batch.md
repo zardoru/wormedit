@@ -181,7 +181,7 @@ executor/source-build handoff (not a grant to edit shared feedback files):
 - `src/core/editor_scene.cpp`
 - `tests/core/editor_scene_bgm_layers_tests.cpp`
 - `src/sys/compose_view.cpp`
-- `src/ui/frontend.h`
+- the former frontend contract
 - `src/ui/nuklear/compose_canvas.cpp`
 - `tests/sys/frame_timing_tests.cpp`
 - `tests/ui/nuklear_event_harness_tests.cpp`

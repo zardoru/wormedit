@@ -7,12 +7,12 @@ Root integrates main serially, owns manifests/status and final checks.
   `wormedit-packed-waveforms-oct8`, branch `batch/packed-waveforms-oct8`.
   Own its card paths, with projection tests concretely
   `tests/sys/stem_window_tests.cpp` and `tests/sys/frame_timing_tests.cpp`.
-  Its frontend.h ownership is only waveform-piece identities/fields.
+  Its frontend contract ownership is only waveform-piece identities/fields.
 - T-462 Sol6.1 medium coordinator `/root/budget_recovery_61`: tree
   `wormedit-sound-sections-oct8`, branch `batch/sound-sections-oct8`.
   Own its card paths, with UI tests concretely
   `tests/ui/sound_import_state_tests.cpp` and
-  `tests/ui/nuklear_event_harness_tests.cpp`. Its frontend.h ownership is
+  `tests/ui/nuklear_event_harness_tests.cpp`. Its frontend contract ownership is
   only sound-import requests/actions/items/section fields.
 - One existing Luna medium executor is loaned sequentially with exact exclusive
   file ownership and release; initially the sound-import coordinator may use

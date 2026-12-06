@@ -13,7 +13,7 @@ The four-agent limit means the BGA executor runs first; the stem coordinator
 prepares a brief and reviews existing behavior meanwhile, then starts its Luna
 when the BGA executor releases the slot. No shared edits or build directories.
 
-BGA owns `src/ui/frontend.h` and `src/ui/nuklear/compose_canvas.cpp` first.
+BGA owns the former frontend contract and `src/ui/nuklear/compose_canvas.cpp` first.
 The stem coordinator must not edit those paths until BGA commits, root reviews
 and integrates, and its worker receives the updated main commit. Root then
 transfers those two paths to the stem worker. Both coordinators record exact
@@ -47,7 +47,7 @@ brief and records the fallback; root still independently reviews final diffs.
 
 To avoid an idle stem coordinator while BGA implements its wider card, root
 allows the T-443 Sol coordinator to implement step 1's `stem_key` addition
-ONLY inside `WormUiComposeStemWaveformView` in its isolated frontend.h, plus the
+ONLY inside `WormUiComposeStemWaveformView` in its isolated copy of the frontend contract, plus the
 already owned BMSON projection and tests. BGA does not touch that struct. This
 is an explicit exception to the earlier whole-file wait; root serially merges
 the nonoverlapping contract edits. Compose canvas stays BGA-owned until handoff.

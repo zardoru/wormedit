@@ -55,7 +55,7 @@ subset and positive/negative brief; Sol reviews actual source and evidence.
   exact dynamic diagnostic and call order before claiming global completion.
 - N4 input/actions/projection/dialog: `src/sys/compose_input.h/.cpp`,
   `src/sys/compose_actions.h/.cpp`, `src/sys/compose_view.h/.cpp`,
-  `src/sys/timing_view.h/.cpp`, `src/ui/nuklear/frontend.cpp`, `src/ui/frontend.h`,
+  `src/sys/timing_view.h/.cpp`, `src/ui/nuklear/frontend.cpp`, the former frontend contract,
   plus approved main/dispatch integration, `tests/core/notifications_tests.cpp`,
   `tests/ui/nuklear_notification_state_tests.cpp`, new
   `tests/sys/compose_notification_tests.cpp`, `tests/CMakeLists.txt`.

@@ -53,7 +53,7 @@ Apply the stale-plan check (rule 9) first.
 - **Status:** done (2026-10-09; shared six-menu bar and registry routing verified)
 - **Outcome:** the title bar reads, left to right: app icon, menus (File, Edit, View, Chart, Playback, Help), then the project title (with `*` when dirty), then the window buttons; tab navigation leaves the menu (tabs are already visible).
 - **Read first:** `src/ui/nuklear/app/frontend.cpp` (`render_title_bar`), `src/ui/nuklear/app/menu_bar.cpp`, `src/core/command_registry.cpp` (command ids).
-- **Files owned:** `src/ui/nuklear/app/frontend.cpp`, new `src/ui/nuklear/menu_bar.cpp/.h`, `src/ui/frontend.h`, `CMakeLists.txt`, `src/ui/workspace_menu.h`, `src/sys/app/macos_menu.mm`, `src/sys/app/window.cpp`, `tests/ui/popup_menu_event_harness_tests.cpp`, `tests/ui/menu_bar_event_harness_tests.cpp`, `tests/ui/notification_hit_region_event_harness_tests.cpp`, `tests/CMakeLists.txt`.
+- **Files owned:** `src/ui/nuklear/app/frontend.cpp`, new `src/ui/nuklear/menu_bar.cpp/.h`, the former frontend contract, `CMakeLists.txt`, `src/ui/workspace_menu.h`, `src/sys/app/macos_menu.mm`, `src/sys/app/window.cpp`, `tests/ui/popup_menu_event_harness_tests.cpp`, `tests/ui/menu_bar_event_harness_tests.cpp`, `tests/ui/notification_hit_region_event_harness_tests.cpp`, `tests/CMakeLists.txt`.
 - **Ownership extension (coordinator, 2026-10-09):** shared menu definitions and existing macOS consumer must follow the same menu groups; the SDL title-bar drag exclusion shares the new menu widths so Playback/Help remain clickable; production event-harness coverage verifies routing, dismissal, and preserved actions. Verification exposed retained area-menu capture across frontend reinitialization; the existing area reset now runs at frontend startup alongside the global-menu reset. Stale audit: the left bar exists, but Chart/Playback/Help and several registry actions are missing.
 - **Steps:**
   1. Move menu rendering into `menu_bar.cpp`; layout: static columns for each menu label, then a dynamic title column, then window buttons.
@@ -71,7 +71,7 @@ Apply the stale-plan check (rule 9) first.
 - **Status:** done (2026-10-09; live shortcut, checked and disabled rows verified)
 - **Outcome:** a `chrome::menu_item(label, shortcut_text, checked, enabled)` helper draws label left, shortcut right in muted text, an optional check mark, and the disabled style; all menus use it; shortcut text comes from the registry's current chords (so remapping in T-59 updates menus).
 - **Read first:** `src/ui/nuklear/chrome/chrome.h`, `include/wormedit/core/command_registry.h` (command state, chords), `src/ui/nuklear/app/menu_bar.cpp`.
-- **Files owned:** `src/ui/nuklear/chrome/chrome.h`, `src/ui/nuklear/app/menu_bar.cpp`, `src/ui/frontend.h`, `src/sys/app/main.cpp` (project command state/chord text and share menu dispatch), new `src/sys/menu_command_projection.cpp/.h`, `tests/ui/menu_bar_event_harness_tests.cpp`, `tests/CMakeLists.txt`, `CMakeLists.txt`.
+- **Files owned:** `src/ui/nuklear/chrome/chrome.h`, `src/ui/nuklear/app/menu_bar.cpp`, the former frontend contract, `src/sys/app/main.cpp` (project command state/chord text and share menu dispatch), new `src/sys/menu_command_projection.cpp/.h`, `tests/ui/menu_bar_event_harness_tests.cpp`, `tests/CMakeLists.txt`, `CMakeLists.txt`.
 - **Ownership extension (coordinator, 2026-10-09):** a testable projection unit copies bounded registry state and current shortcuts; build wiring and production event tests verify remaps, disabled items, and checked states. Stale audit: macOS has shortcuts/checks, but in-window rows currently only draw labels.
 - **Steps:** 1. Project `{id, label, chord_text, enabled, checked}` for menu commands into a bounded view array. 2. Helper + use everywhere.
 - **Result (2026-10-09):** a bounded, pointer-free command view carries current registry labels, shortcuts, enabled and checked state. One themed menu-row helper reserves a check gutter, right-aligns muted shortcut text and dims all row content when disabled. Unbound commands leave the shortcut column empty; remaps update on the next frame. Primary resolves to Ctrl or ⌘; Command is included in the native font range. Local panel/tool checks follow their actual visibility. Existing native menu duplicate-key retirement now resolves Primary per platform, and in-window command selections use that shared dispatch too.
@@ -109,7 +109,7 @@ Apply the stale-plan check (rule 9) first.
   historical steps below.
 - **Outcome:** for BMS charts the Sounds panel lists every slot `01`–`ZZ` (or base-62 range when the chart uses it) with its file name or blank, uses count, and missing state; only visible rows are built; double-click arms the slot for placement; Enter/F2 or a file drop assigns a file to the slot (creating or relinking the resource with that exact BMS identifier); a play button auditions it. For formats without slots (BMSON, SM, osu!, Quaver) the panel shows the compact table from T-206.
 - **Read first:** `src/ui/nuklear/compose/compose_resources.cpp`, `src/sys/compose/views/compose_resource_presenter.cpp`, `include/wormedit/core/resource_assignment.h` (`apply_resource_creation` with BMS identifier, `apply_resource_asset_relink`), `docs/references/bms-command-memo.md`.
-- **Files owned:** new `src/ui/nuklear/sounds_panel.cpp/.h`, `src/sys/compose_resource_presenter.cpp/.h`, `src/sys/compose/actions/compose_actions.cpp`, `src/ui/frontend.h`, `tests/core/compose_resource_presenter_tests.cpp`, `CMakeLists.txt`.
+- **Files owned:** new `src/ui/nuklear/sounds_panel.cpp/.h`, `src/sys/compose_resource_presenter.cpp/.h`, `src/sys/compose/actions/compose_actions.cpp`, the former frontend contract, `tests/core/compose_resource_presenter_tests.cpp`, `CMakeLists.txt`.
 - **Steps:**
   1. Presenter: virtualized slot window (first visible slot, count ≤ 64) with slot label, resource id or empty, name, uses, state.
   2. Row rendering with fixed row height; keyboard Up/Down moves the highlighted slot when the panel has focus.
@@ -128,7 +128,7 @@ Apply the stale-plan check (rule 9) first.
   separate future scope; do not execute the historical steps below.
 - **Outcome:** same behavior as T-229 for `#BMP` slots and BGA resources, with thumbnails (T-49) at 32 px.
 - **Read first:** `src/ui/nuklear/sounds_panel.cpp`, `src/ui/nuklear/audio/player_preview_texture.h`, `include/wormedit/visual/image_job.h`.
-- **Files owned:** new `src/ui/nuklear/images_panel.cpp/.h`, `src/sys/compose_resource_presenter.cpp/.h`, `src/ui/frontend.h`, `CMakeLists.txt`.
+- **Files owned:** new `src/ui/nuklear/images_panel.cpp/.h`, `src/sys/compose_resource_presenter.cpp/.h`, the former frontend contract, `CMakeLists.txt`.
 - **Steps:** reuse the T-229 presenter with the image role; thumbnails only for visible rows.
 - **Invariants:** as T-229.
 - **Reject/failure behavior:** as T-229.

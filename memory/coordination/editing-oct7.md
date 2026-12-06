@@ -6,7 +6,7 @@ Coordinator: Sol6.1 medium. Executor: Luna medium. Base: `14f8c25`.
 
 T-454 owns the targeted mixed-selection command in `include/wormedit/core/note_to_bgm.h` and `src/core/note_to_bgm.cpp`, plus `tests/core/note_to_bgm_tests.cpp`, in addition to its original files. These support atomic plain mixed assignment and successive selection behavior; the general verb refactor remains out of scope.
 
-T-448 additionally owns `src/ui/frontend.h` (profile capacity), `src/ui/nuklear/compose_inspector.cpp` (initial unselected choice), and `tests/sys/compose_action_notification_tests.cpp` (production dispatcher tests). Root approved these exact extensions before edits. Root additionally approved `tests/sys/frame_timing_tests.cpp` for production BGM-only projection evidence before edits. Root also approved final review fixes to initial SpecialStyle choices and their distinct production labels. No existing same-count switching or import detection rule changed.
+T-448 additionally owns the former frontend contract (profile capacity), `src/ui/nuklear/compose_inspector.cpp` (initial unselected choice), and `tests/sys/compose_action_notification_tests.cpp` (production dispatcher tests). Root approved these exact extensions before edits. Root additionally approved `tests/sys/frame_timing_tests.cpp` for production BGM-only projection evidence before edits. Root also approved final review fixes to initial SpecialStyle choices and their distinct production labels. No existing same-count switching or import detection rule changed.
 
 ## Review and evidence
 

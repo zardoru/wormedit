@@ -547,7 +547,6 @@ baseline	path	coverage
 6fb21cd	src/ui/field/field_tile_cache.cpp	indexed; family review recorded separately
 6fb21cd	src/ui/field/field_tile_cache.h	indexed; family review recorded separately
 6fb21cd	src/ui/field/rect.h	indexed; family review recorded separately
-6fb21cd	src/ui/frontend.h	indexed; family review recorded separately
 6fb21cd	src/ui/frontend/actions.h	indexed; family review recorded separately
 6fb21cd	src/ui/frontend/catalog.h	indexed; family review recorded separately
 6fb21cd	src/ui/frontend/common.h	indexed; family review recorded separately

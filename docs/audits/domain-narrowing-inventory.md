@@ -15,7 +15,7 @@ Measurement:
 
 | Header | Fan-in | Churn | Product |
 |---|---:|---:|---:|
-| `src/ui/frontend.h` | 89 | 283 | 25,187 |
+| Former frontend umbrella | 89 | 283 | 25,187 |
 | `include/wormedit/core/document.h` | 130 | 93 | 12,090 |
 | `src/ui/frontend/compose.h` | 96 | 50 | 4,800 |
 | `include/wormedit/core/command.h` | 107 | 44 | 4,708 |
@@ -32,11 +32,11 @@ Measurement:
    root. Of the view, it reads 42 member names: 33 for sounds, 3 for the stamp, 4 mode flags and
    2 for the draw source. The target is `compose_sounds_view_t`, a panel-owned
    `compose_sounds_state_t`, and narrow action emission. Size L.
-2. **Frontend umbrella edges.** These headers include `ui/frontend.h` but need much less:
+2. **Frontend umbrella edges.** At the baseline, these headers included the frontend umbrella:
    - `recipe_form.h`, `compose_bgm_bar.h` and `compose_timing_geometry.h`;
    - `timing_preview.h`, which includes `compose.h` for a single marker value.
 
-   Removing the three umbrella edges could drop `frontend.h` from up to 26 TUs. Size S.
+   Removing the three umbrella edges could drop the former umbrella from up to 26 TUs. Size S.
 3. **Storyboard data through `document.h`.** The document stores the model by value, but including
    it pulls in the OSB parser, emitter and evaluator declarations. Split out
    `storyboard_types.h`; about 76 TUs could drop the API header. Size S/M.
@@ -118,7 +118,7 @@ Measured on fresh configures: `wormedit.dir` has 83 TUs, `wormedit_sys_shared.di
 `wormedit_ui_frontend_common.dir` 70.
 
 - **Wave 1:**
-  - **A.** Three Compose headers no longer include `ui/frontend.h`, whose app fan-in went from 49
+  - **A.** Three Compose headers no longer include the former frontend umbrella, whose app fan-in went from 49
     to 42.
   - **B.** `storyboard_types.h` and `storyboard_draw_instance.h` were split out. `storyboard.h`
     went from 58/83 to 1/83 and from 73/73 to 0/73.
@@ -209,6 +209,30 @@ Measured on fresh configures: `wormedit.dir` has 83 TUs, `wormedit_sys_shared.di
 - The playback schedule split (item 6, low measured payoff).
 - Narrow the command, workspace and scene headers only when a consumer demonstrates the need.
 
+### Frontend umbrella retired
+
+Replaced the umbrella at its 59 direct include sites with surface headers and forward
+declarations. The UI boundary check rejects recreating it. The metadata drop target now has
+its own leaf header, and the runtime declarations no longer pull in the workspace action.
+
+Clang 23's `clang-scan-deps -compilation-database <scratch>/compile_commands.json -format=make`
+scanned 1,045 first-party C++ compilation commands under `src/` and `tests/` before and
+after, including sources built into multiple targets. Both scans used an out-of-tree
+`BUILD_TESTING=ON` configure with C++ module scanning, precompiled headers and the SDL
+Wayland backend disabled so the database could be scanned before building generated files.
+
+| Frontend header | Before | After |
+|---|---:|---:|
+| `compose.h` | 426 | 378 |
+| `metadata_audio.h` | 383 | 205 |
+| `options_notifications.h` | 305 | 188 |
+| `project.h` | 373 | 287 |
+| `runtime.h` | 299 | 146 |
+| `timing_preview.h` | 394 | 231 |
+| `actions.h` | 312 | 137 |
+| `workspace.h` | 177 | 177 |
+| Former frontend umbrella | 277 | 0 |
+
 ## Boxed-slice audit (2026-12-06)
 
 This audit picks targets for the [boxed-slice idiom](../chart-editor-plan/decisions/code-style.md#narrowest-domain-owner-2026-12-05)
@@ -258,7 +282,7 @@ This measurement was taken after the Sounds, BGA and semantic-layers boxing. Met
 | Slice | Header fan-in | Commits | Fields | Note |
 |---|---:|---:|---:|---|
 | `compose_recipe_form_view_t` (and `timing_recipe_form_t`) | 424 | 7 (+3) | 13 | Already its own struct in `compose.h`, so it can be boxed as it is. |
-| `options_view_t` | 334 | 11 | 45 | Held in `workspace_view_t`. It is also reached through `actions.h` and the `ui/frontend.h` umbrella. |
+| `options_view_t` | 334 | 11 | 45 | Held in `workspace_view_t`. At the time of the audit, it was also reached through `actions.h` and the former frontend umbrella. |
 | `metadata_view_t` / `audio_slices_view_t` | 435 | 7 / 7 | 76 / 28 | `compose.h` includes `metadata_audio.h` only for `waveform_row_view_t`. |
 | `application_command_state_t::project_t::semantic_layer_state_t` | 151 | 6 | 22 | A nested sys struct; most of its fields changed in the last six weeks. |
 
@@ -270,9 +294,8 @@ they are gone:
 - `compose_requests.h` includes `project.h` only for `WormUiExistingFilesChoice`.
 - `actions.h` includes `options_notifications.h` only for `options_action_t`,
   `notification_action_t` and two enums. Split the action types into a leaf header.
-- The `ui/frontend.h` umbrella is still included by 277 TUs, which keeps every panel view header
-  above 277 whatever the edges above do. Replacing it with direct includes is the large lever
-  behind the panel-view candidates.
+- The former frontend umbrella reached 277 TUs at the time of this audit. See
+  [Frontend umbrella retired](#frontend-umbrella-retired) for the effect of replacing it.
 
 **Not boxing candidates:**
 - **The rest of `compose_view_t`.** Its churn is spread out: no field changed in more than 3

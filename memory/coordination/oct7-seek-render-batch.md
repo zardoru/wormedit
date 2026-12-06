@@ -48,7 +48,7 @@ not be described as live profiler percentages.
 Workers own only their card paths and recorded supporting extensions. Root
 owns build manifests, main integration and status documents. Main's existing
 modifications in `src/sys/frame_timing.cpp/.h`, `src/sys/main.cpp`,
-`src/ui/frontend.h`, `src/ui/nuklear/frontend.cpp` and
+the former frontend contract, `src/ui/nuklear/frontend.cpp` and
 `tests/sys/frame_timing_tests.cpp` belong to other work and are excluded.
 A binary patch of that starting state is retained under durable scratch
 `wormedit-scratch-builds/seek-render-oct7/root/preexisting-main.patch`.

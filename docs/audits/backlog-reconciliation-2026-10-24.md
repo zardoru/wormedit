@@ -33,7 +33,7 @@ was marked complete merely because its panel, cache or source model exists.
 | T-287 | Ready → partial | Per-difficulty scoped program owners and exact authoring targets replace the old one-chart restriction. `prepare_bms_program` retains malformed source read-only; individual repair candidates, explicit apply/reparse and persistent dismissals remain. |
 | T-272 | Deferred → superseded | The existing owner-approved replacement is T-690–T-699. Historical arena steps and measurements remain archived; they are not executable follow-up work. |
 | T-743 | Complete → done | Canonical status spelling only. Its scoped authoring-tree implementation and recorded completion evidence are unchanged. |
-| T-58 | Ready retained | Profile bindings support stage-qualified lanes, but the Compose stage selector and input focus integration remain. Replaced the deleted `src/ui/frontend.h` ownership with current view/action owners. |
+| T-58 | Ready retained | Profile bindings support stage-qualified lanes, but the Compose stage selector and input focus integration remain. Replaced the deleted frontend contract ownership with current view/action owners. |
 | T-293 | Ready retained | Frame pacing exists, but rendering/presentation precedes its delay, VSync is requested, and no application presentation watchdog or explicit Wayland-first driver decision was found. Updated loop/backend ownership paths. Disabling VSync alone is not acceptance evidence for non-blocking acquisition. |
 | T-277 | Blocked retained | Depends on T-275's remaining measured projection work. Removed the implicit dependency on the retired arena approach; current frame pacing is not proof of owner refresh throttling or presentation-time extrapolation. |
 

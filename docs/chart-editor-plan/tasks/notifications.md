@@ -45,8 +45,8 @@ and a history panel. Existing strings migrate in batches without behavior loss.
 
 - **Status:** done
 - **Outcome:** the application owns one `notification_center_t`; the status bar shows the current line and an unread badge; warnings/errors show as toasts with a dismiss button; Escape dismisses the newest toast when no edit gesture or text field has focus.
-- **Read first:** `src/ui/nuklear/app/frontend.cpp` (`render_status_bar`), `src/ui/frontend.h` (`WormUiWorkspaceView::status_text`), `src/sys/workspace_projection.cpp` (`flatten_workspace`).
-- **Files owned:** `src/ui/frontend.h`, `src/ui/nuklear/app/frontend.cpp`, new `src/ui/nuklear/notification_toasts.cpp/.h`, `src/ui/nuklear/sdl_backend.cpp/.h` (isolated overlay context submission), `src/sys/workspace_projection.cpp/.h`, `src/sys/app/main.cpp` (ownership, drain, and view only), `CMakeLists.txt`, `tests/CMakeLists.txt` (user-approved test wiring extension), `tests/ui/nuklear_compose_state_tests.cpp` or a new `tests/ui/nuklear_notification_state_tests.cpp`.
+- **Read first:** `src/ui/nuklear/app/frontend.cpp` (`render_status_bar`), the former frontend contract (`WormUiWorkspaceView::status_text`), `src/sys/workspace_projection.cpp` (`flatten_workspace`).
+- **Files owned:** the former frontend contract, `src/ui/nuklear/app/frontend.cpp`, new `src/ui/nuklear/notification_toasts.cpp/.h`, `src/ui/nuklear/sdl_backend.cpp/.h` (isolated overlay context submission), `src/sys/workspace_projection.cpp/.h`, `src/sys/app/main.cpp` (ownership, drain, and view only), `CMakeLists.txt`, `tests/CMakeLists.txt` (user-approved test wiring extension), `tests/ui/nuklear_compose_state_tests.cpp` or a new `tests/ui/nuklear_notification_state_tests.cpp`.
 - **Steps:**
   1. Scalar view: current line (text, severity), badge counts, up to 3 toasts (id, severity, message, count).
   2. Color by severity from the theme; toasts drawn in a `nk_begin` window anchored bottom-right, above the status bar.
@@ -63,7 +63,7 @@ and a history panel. Existing strings migrate in batches without behavior loss.
 - **Status:** done (bounded modeless history, exact navigation, complete UTF-8 detail/OS clipboard, isolated focus and geometry; full 1162/1162 and actual Xvfb gates passed)
 - **Outcome:** View → Notifications (and command `view.notifications`) opens a modeless panel listing entries newest-first with severity filter, repeat counts, relative time, expandable detail, Copy details (to the OS clipboard), Go to (for targets), Dismiss, and Clear all; opening it marks entries read.
 - **Read first:** `include/wormedit/core/notifications.h`, `src/core/command_registry.cpp`, `src/ui/nuklear/app/frontend.cpp`.
-- **Files owned:** new `src/ui/nuklear/notification_panel.cpp/.h`, `src/ui/nuklear/app/frontend.cpp`, `src/ui/frontend.h`, `src/core/command_registry.cpp`, `src/sys/app/main.cpp` (history ownership, projection, and dispatch), `src/sys/application_commands.h/.cpp`, `src/sys/application_command_dispatch.cpp/.h`, new `src/sys/notification_history_runtime.cpp/.h`, new `tests/sys/notification_history_runtime_tests.cpp`, new `tests/ui/nuklear_notification_panel_tests.cpp`, `tests/core/command_registry_tests.cpp`, `tests/sys/application_commands_tests.cpp`, `CMakeLists.txt`, `tests/CMakeLists.txt`.
+- **Files owned:** new `src/ui/nuklear/notification_panel.cpp/.h`, `src/ui/nuklear/app/frontend.cpp`, the former frontend contract, `src/core/command_registry.cpp`, `src/sys/app/main.cpp` (history ownership, projection, and dispatch), `src/sys/application_commands.h/.cpp`, `src/sys/application_command_dispatch.cpp/.h`, new `src/sys/notification_history_runtime.cpp/.h`, new `tests/sys/notification_history_runtime_tests.cpp`, new `tests/ui/nuklear_notification_panel_tests.cpp`, `tests/core/command_registry_tests.cpp`, `tests/sys/application_commands_tests.cpp`, `CMakeLists.txt`, `tests/CMakeLists.txt`.
 - **Steps:** 1. Bounded view of up to 256 rows. 2. Go to reuses the existing cursor-jump path (chart select + exact position). 3. Register the command with a default chord that does not conflict (check `diagnose_shortcut_conflicts`).
 - **Invariants:** opening the panel does not change tool, selection, or cursor.
 - **Reject/failure behavior:** a Go to target whose chart or object no longer exists shows "Target no longer exists".
@@ -114,7 +114,7 @@ and a history panel. Existing strings migrate in batches without behavior loss.
 - **Status:** done (2026-10-08 audit; see Result and Inventory bullets)
 - **Outcome:** `compose_input_family_result_t` messages, `flattened.compose.status`, the Timing view `status`, and `g_project_dialog_error` post notifications; routine gesture messages ("Compose navigation canceled.", "… move") become `hint`, so they can no longer hide a command result (fixes the precedence half of T-207).
 - **Read first:** `src/sys/compose/input/compose_input.cpp` (`continue_batch` messages), `src/sys/compose/actions/compose_actions.cpp` (`compose_result_status`), `src/sys/compose/views/compose_view.cpp` (`view.status_text` assignments), `src/sys/timing/timing_view.cpp`, `src/ui/nuklear/app/frontend.cpp` (`g_project_dialog_error`).
-- **Files owned:** those files and their headers, `src/ui/frontend.h`.
+- **Files owned:** those files and their headers, the former frontend contract.
 - **Steps:** as T-221, file by file; add a regression test that a command success followed by a navigation-cancel hint in the same frame keeps the success as the current line.
 - **Invariants:** as T-221.
 - **Reject/failure behavior:** none.

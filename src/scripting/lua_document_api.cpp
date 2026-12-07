@@ -1,5 +1,6 @@
 #include "lua_document_api.h"
 #include <wormedit/core/catalogs.h>
+#include <wormedit/core/document.h>
 #include <wormedit/core/rational.h>
 #include <algorithm>
 #include <optional>

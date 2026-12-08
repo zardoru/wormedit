@@ -89,11 +89,8 @@ struct proposal_lifecycle_policy_t {
     std::string_view inactive_apply_message{};
     std::string_view inactive_inspect_message{};
     bool can_echo_inactive_diagnostics{};
-    proposal_status_t locked_status{proposal_status_t::cancelled};
-    proposal_status_t expired_status{proposal_status_t::cancelled};
-    proposal_status_t binding_status{proposal_status_t::cancelled};
+    proposal_status_t invalidated_status{proposal_status_t::cancelled};
     proposal_status_t preparation_failure_status{proposal_status_t::active};
-    proposal_status_t revision_failure_status{proposal_status_t::active};
     proposal_status_t unchanged_status{proposal_status_t::applied};
     proposal_completion_policy_t completion{proposal_completion_policy_t::no_diagnostics};
     auto operator==(const proposal_lifecycle_policy_t&) const -> bool = default;
@@ -114,9 +111,9 @@ public:
     }
     void invalidate(const proposal_lifecycle_policy_t& policy, proposal_application_stage_t stage) noexcept {
         switch (stage) {
-        case proposal_application_stage_t::locked: status_ = policy.locked_status; break;
-        case proposal_application_stage_t::expired: status_ = policy.expired_status; break;
-        case proposal_application_stage_t::binding: status_ = policy.binding_status; break;
+        case proposal_application_stage_t::locked:
+        case proposal_application_stage_t::expired:
+        case proposal_application_stage_t::binding: status_ = policy.invalidated_status; break;
         case proposal_application_stage_t::preflight: status_ = policy.preparation_failure_status; break;
         case proposal_application_stage_t::inactive:
         case proposal_application_stage_t::unchanged:
@@ -141,11 +138,6 @@ public:
             }
             status_ = is_complete ? proposal_status_t::applied : policy.preparation_failure_status;
         } else invalidate(policy, stage);
-    }
-    void finish_revision(const proposal_lifecycle_policy_t& policy, bool has_proposal,
-                         bool has_invalid_target) noexcept {
-        if (has_proposal) return;
-        status_ = has_invalid_target ? policy.binding_status : policy.revision_failure_status;
     }
 private:
     proposal_status_t status_{proposal_status_t::inactive};
@@ -282,7 +274,8 @@ public:
         proposal_revision_scope_t<typename Pending::stamp_type> scope{
             *captured, input.diagnostics, *target};
         const bool is_accepted = pending.payload.revise(scope, std::forward<Arguments>(arguments)...);
-        lifecycle.finish_revision(policy, is_accepted, scope.has_invalid_target());
+        if (!is_accepted && scope.has_invalid_target())
+            lifecycle.invalidate(policy, proposal_application_stage_t::binding);
         return is_accepted;
     }
 

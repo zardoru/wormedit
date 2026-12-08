@@ -315,9 +315,7 @@ struct sv_recipe_range_drag_t {
     static constexpr std::string_view invalid_target_message = "SV recipe range drag target no longer exists";
     static constexpr proposal_lifecycle_policy_t lifecycle_policy{
         .inactive_apply_message = "SV recipe range drag is not active",
-        .locked_status = proposal_status_t::rejected,
-        .expired_status = proposal_status_t::rejected,
-        .binding_status = proposal_status_t::rejected,
+        .invalidated_status = proposal_status_t::rejected,
         .preparation_failure_status = proposal_status_t::rejected,
         .unchanged_status = proposal_status_t::cancelled,
         .completion = proposal_completion_policy_t::applied};

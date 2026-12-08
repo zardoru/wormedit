@@ -22,7 +22,6 @@ struct compose_action_route_t {
     bool rejects_locked_target{};
     compose_action_outcome_t (*resource_operation)(const resource_action_context_t&,
                                                    application_command_state_t*){};
-    bool is_standalone_only{};
     auto operator==(const compose_action_route_t&) const -> bool = default;
     static auto find(WormUiComposeActionKind kind) -> const compose_action_route_t*;
     static auto find(WormUiComposeActionKind kind, std::span<const compose_action_route_t> module)
@@ -32,7 +31,7 @@ struct compose_action_route_t {
     }
     template <class Action, notification_source_t Source,
               resource_route_policy_t Policy = resource_route_policy_t::sound>
-    static constexpr auto from(WormUiComposeActionKind kind, bool is_standalone_only = false)
+    static constexpr auto from(WormUiComposeActionKind kind)
         -> compose_action_route_t;
 };
 
@@ -100,14 +99,13 @@ auto run_routed_resource_action(compose_action_context_t& context) -> compose_ac
 }
 
 template <class Action, notification_source_t Source, resource_route_policy_t Policy>
-constexpr auto compose_action_route_t::from(WormUiComposeActionKind kind, bool is_standalone_only)
+constexpr auto compose_action_route_t::from(WormUiComposeActionKind kind)
     -> compose_action_route_t {
     return {.kind = kind,
             .operation = run_routed_resource_action<Action, Source, Policy>,
             .resource_operation = Policy == resource_route_policy_t::bga_action
                                       ? nullptr
-                                      : run_routed_native_resource_action<Action, Source, Policy>,
-            .is_standalone_only = is_standalone_only};
+                                      : run_routed_native_resource_action<Action, Source, Policy>};
 }
 
 extern const std::span<const compose_action_route_t> compose_local_routes;

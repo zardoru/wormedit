@@ -2585,18 +2585,18 @@ TEST_CASE("Standalone sound edits use shared stale feedback without mutation",
     check_action(fixture.history.undo.empty());
 }
 
-TEST_CASE("Standalone sound-import confirmation shares stale feedback",
+TEST_CASE("Reviewed sound-import confirmation checks expiry before a pending gesture",
           "[compose-action-notifications][sound-import-stamp]") {
     action_notification_fixture_t fixture;
-    const auto kind = GENERATE(0, 1, 2);
+    const auto kind = GENERATE(0, 1, 2, 3);
     auto action = fixture.action(WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_IMPORT);
     action.stamp.project_id = song_id_t{fixture.history.document.id.value + (kind == 0 ? 1 : 0)};
     if (kind == 1) ++action.stamp.chart_id.value;
     if (kind == 2) --action.stamp.document_revision;
-    const auto response = dispatch_compose_sound_action(action, fixture.history, fixture.workspace,
-        fixture.state.chart, fixture.application, fixture.sink);
-    require_action(response.has_value());
-    check_action(*response == stale_action_message("Sound import"));
+    const auto response = confirm_reviewed_sound_import(wormedit::ui::compose_window_of(action),
+        fixture.history, fixture.workspace, fixture.sink, false, true);
+    check_action(response == (kind == 3 ? "Finish or cancel the Compose gesture before importing sounds."
+                                        : "The import target changed. Cancel and choose the files again."));
     const auto entries = fixture.entries();
     require_action(entries.size() == 1);
     check_action(entries.front().severity == notification_severity_t::warning);

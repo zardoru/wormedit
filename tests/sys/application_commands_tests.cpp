@@ -379,6 +379,7 @@ struct SoundSlotBatchDispatchFixture {
         const auto created = workspace_controller_t::from(history);
         wormedit::test::require_workspace_result(created);
         workspace = *created.value;
+        workspace.active_tab = workspace_tab_t::compose;
     }
 
     auto dispatch(const wormedit::ui::sound_import_item_t* items, std::size_t count,
@@ -654,31 +655,6 @@ TEST_CASE("sound_import section producer and dispatch preserve stem and keysound
     section_dispatch_preserves_model(wormedit::ui::sound_import_kind_t::keysound, true);
 }
 
-TEST_CASE("sound_import fixed section confirmation rejects stale revision atomically",
-          "[unit][sys][sounds][import][sound_import]") {
-    SoundImportDispatchFixture fixture;
-    const auto path = sound_fixture_path("keysound-c4.ogg");
-    const wormedit::ui::sound_import_item_t item{path.c_str(), "Section stem", wormedit::sound_kind_t::stem, true};
-    wormedit::ui::workspace_action_t action{};
-    action.compose.kind = WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_IMPORT;
-    action.stamp.project_id = fixture.history.document.id;
-    action.stamp.chart_id.value = fixture.chart.value;
-    action.stamp.document_revision = fixture.history.document.revision;
-    action.sound_import.items = {item};
-
-    action.sound_import.kind = wormedit::ui::sound_import_kind_t::stem;
-    ++fixture.history.document.revision;
-    const auto resources = fixture.history.document.resources.size();
-    const auto channels = fixture.history.document.charts.front().sound_channels.size();
-    const auto result = dispatch_compose_sound_action(action, fixture.history, fixture.workspace,
-        fixture.chart, fixture.application_state, fixture.sink);
-    section_dispatch_require(result.has_value());
-    section_dispatch_check(result->find("changed") != std::string::npos);
-    section_dispatch_check(fixture.history.document.resources.size() == resources);
-    section_dispatch_check(fixture.history.document.charts.front().sound_channels.size() == channels);
-    section_dispatch_check(fixture.history.undo.empty());
-}
-
 TEST_CASE("confirmed sound import dispatches reviewed names and memberships in one undo step",
           "[unit][sys][sounds][import]") {
     CHECK(reviewed_sound_import_dispatch_commits_once());
@@ -737,7 +713,9 @@ TEST_CASE("Direct sound slot actions reject stale chart stamps before payload pr
     const auto response = dispatch_compose_sound_action(action, fixture.history, fixture.workspace,
         fixture.chart, fixture.application_state);
     REQUIRE(response.has_value());
-    wormedit::test::check_stale_action_message(*response, "Sound slot assignment");
+    CHECK(*response == (kind == WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_SLOT_BATCH
+        ? "The WAV slots target changed. Choose the files again."
+        : wormedit::stale_action_message("Sound slot assignment")));
     CHECK(fixture.history.undo.empty());
 }
 

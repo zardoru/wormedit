@@ -1800,7 +1800,7 @@ auto perform_compose_view_action(compose_action_context_t& context) -> compose_a
         return std::move(*blocked);
     if (context.action.compose.kind == WORM_UI_COMPOSE_ACTION_NONE)
         return {.delivery = compose_feedback_delivery_t::none};
-    if (!route || route->is_standalone_only)
+    if (!route)
         return compose_action_outcome_t::blocked(
             compose_result_status(editor_interaction_result_t{}, {}), notification_source_t::input);
     if (route->is_workspace_only) {

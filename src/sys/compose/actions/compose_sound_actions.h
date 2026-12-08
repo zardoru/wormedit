@@ -75,6 +75,10 @@ dispatch_sound_properties_action(const wormedit::ui::compose_window_t& action, d
                                  notification_sink_t notifications = notification_sink_t::muted())
     -> bool;
 
+[[nodiscard]] auto confirm_reviewed_sound_import(
+    const ui::compose_window_t& action, document_history_t& history, workspace_controller_t& workspace,
+    notification_sink_t notifications, bool slots_mode, bool pending_gesture) -> std::string;
+
 // Keysound listbox actions. Returns nullopt for any other action. The status
 // message is always non-empty on success or failure.
 [[nodiscard]] auto

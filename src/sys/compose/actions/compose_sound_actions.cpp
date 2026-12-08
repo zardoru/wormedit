@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <filesystem>
 #include <numeric>
 #include <span>
@@ -385,8 +386,6 @@ struct assign_sound_slot_batch_action_t {
         if (chart == nullptr || chart->source_family != format_family_t::bms)
             return compose_action_outcome_t::blocked(
                 "Direct sound slots are available only for a BMS chart.");
-        if (!request_stamp_current(action.stamp, history.document, chart_id))
-            return compose_action_outcome_t::blocked(stale_action_message("Sound slot assignment"));
         if (action.compose.resource.sound_slot == 0 || action.compose.resource.sound_slot >= bms_slot_count)
             return compose_action_outcome_t::blocked("Choose a sound slot from 01 through ZZ.");
         if (action.sound_import.items.empty() ||
@@ -783,12 +782,9 @@ struct confirm_compose_sound_import_action_t {
     auto operator==(const confirm_compose_sound_import_action_t&) const -> bool = default;
     auto validate(const resource_action_context_t& context)
         -> std::optional<compose_action_outcome_t> {
-        const auto& action = context.action;
         auto& history = context.document.history;
         const auto chart = context.chart;
 
-        if (!request_stamp_current(action.stamp, history.document, chart))
-            return compose_action_outcome_t::blocked(stale_action_message("Sound import"));
         target = history.read_chart(chart);
         if (target == nullptr)
             return compose_action_outcome_t::blocked("Select a difficulty before adding sounds.");
@@ -957,6 +953,32 @@ auto dispatch_sound_properties_action(const wormedit::ui::compose_window_t& acti
     return true;
 }
 
+auto confirm_reviewed_sound_import(const ui::compose_window_t& action,
+                                   document_history_t& history, workspace_controller_t& workspace,
+                                   notification_sink_t notifications, bool slots_mode, bool pending_gesture) -> std::string {
+    const bool slots = action.compose.kind == WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_SLOT_BATCH;
+    assert(slots || action.compose.kind == WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_IMPORT);
+    if ((slots && (!slots_mode || workspace.active_tab != workspace_tab_t::compose)) ||
+        !workspace.selected_chart ||
+        !request_stamp_current(action.stamp, history.document, *workspace.selected_chart)) {
+        const char* message = slots ? "The WAV slots target changed. Choose the files again."
+                                    : "The import target changed. Cancel and choose the files again.";
+        notifications.post(notification_severity_t::warning, notification_source_t::import_, message);
+        return message;
+    }
+    if (pending_gesture) {
+        constexpr auto message = "Finish or cancel the Compose gesture before importing sounds.";
+        notifications.post(notification_severity_t::warning, notification_source_t::import_, message);
+        return message;
+    }
+    const document_edit_inputs_t document{history, workspace, notifications};
+    const resource_action_context_t context{action, document, *workspace.selected_chart};
+    auto outcome = slots ? run_compose_action(assign_sound_slot_batch_action_t{}, context)
+                         : run_compose_action(confirm_compose_sound_import_action_t{}, context);
+    outcome.source = notification_source_t::import_;
+    return finish_compose_action(document, notifications, std::move(outcome)).message;
+}
+
 auto dispatch_compose_sound_action(const wormedit::ui::compose_window_t& action, document_history_t& history,
                                    workspace_controller_t& workspace, chart_id_t chart,
                                    application_command_state_t& application_state,
@@ -978,13 +1000,8 @@ namespace {
 constexpr auto sound_route_entries = std::array{
     compose_action_route_t::from<import_compose_sounds_action_t, notification_source_t::import_>(
         WORM_UI_COMPOSE_ACTION_IMPORT_SOUND_FILES),
-    compose_action_route_t::from<confirm_compose_sound_import_action_t,
-                                 notification_source_t::import_>(
-        WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_IMPORT, true /* standalone only */),
     compose_action_route_t::from<assign_sound_slot_action_t, notification_source_t::import_>(
         WORM_UI_COMPOSE_ACTION_ASSIGN_SOUND_SLOT),
-    compose_action_route_t::from<assign_sound_slot_batch_action_t, notification_source_t::import_>(
-        WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_SLOT_BATCH, true /* standalone only */),
     compose_action_route_t::from<delete_compose_sounds_action_t, notification_source_t::edit>(
         WORM_UI_COMPOSE_ACTION_DELETE_SOUNDS),
     compose_action_route_t::from<group_compose_sounds_action_t, notification_source_t::edit>(

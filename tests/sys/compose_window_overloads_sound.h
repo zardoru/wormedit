@@ -21,6 +21,9 @@ namespace wormedit::sys {
     notification_sink_t notifications = notification_sink_t::muted())
     -> std::optional<std::string> {
     const auto window = wormedit::ui::compose_window_of(action);
+    const bool slots = action.compose.kind == WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_SLOT_BATCH;
+    if (slots || action.compose.kind == WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_IMPORT)
+        return confirm_reviewed_sound_import(window, history, workspace, notifications, slots, false);
     return dispatch_compose_sound_action(window, history, workspace, chart, application_state,
                                          notifications);
 }

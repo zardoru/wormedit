@@ -931,84 +931,63 @@ void import_dropped_resources(bool session_loaded, wormedit::document_history_t&
 }
 
 auto dispatch_reviewed_sound_slot_batch(const wormedit::ui::workspace_action_t& action,
-    wormedit::document_history_t& history, wormedit::workspace_controller_t& workspace,
-    wormedit::sys::application_command_state_t& application,
-    const std::optional<wormedit::editor_interaction_state_t>& interaction,
-    wormedit::notification_sink_t& notifications) -> bool {
+    const wormedit::sys::document_edit_inputs_t& document, bool pending_gesture) -> bool {
     const bool request = action.compose.kind == WORM_UI_COMPOSE_ACTION_STAGE_SOUND_SLOT_BATCH;
     const bool confirm = action.compose.kind == WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_SLOT_BATCH;
     if (!request && !confirm) return false;
-    std::string feedback;
     wormedit::ui::keysound_dock_request_t dock{};
     worm_ui_frontend_keysound_dock_request(&dock);
-    const auto chart = action.stamp.chart_id;
+    auto& history = document.history;
+    auto& workspace = document.workspace;
+    auto& notifications = document.notifications;
+    if (confirm) {
+        const auto before = history.document.revision;
+        const auto feedback = wormedit::sys::confirm_reviewed_sound_import(
+            wormedit::ui::compose_window_of(action), history, workspace, notifications,
+            dock.slots_mode, pending_gesture);
+        worm_ui_frontend_sound_slot_batch_result(history.document.revision != before, feedback.c_str());
+        return true;
+    }
     if (!dock.slots_mode || !workspace.selected_chart ||
         workspace.active_tab != wormedit::workspace_tab_t::compose ||
         !wormedit::sys::request_stamp_current(action.stamp, history.document, *workspace.selected_chart)) {
-        feedback = "The WAV slots target changed. Choose the files again.";
-        notifications.post(wormedit::notification_severity_t::warning, wormedit::notification_source_t::import_, feedback);
-        if (confirm) worm_ui_frontend_sound_slot_batch_result(false, feedback.c_str());
+        notifications.post(wormedit::notification_severity_t::warning, wormedit::notification_source_t::import_,
+                           "The WAV slots target changed. Choose the files again.");
         return true;
     }
-    if (request) {
-        std::vector<std::string> paths;
-        for (std::size_t i = 0; !action.compose.resource.import_paths.empty() && i < action.compose.resource.import_paths.size(); ++i)
-            paths.emplace_back(action.compose.resource.import_paths[i]);
-        feedback = wormedit::sys::finish_compose_action(notifications,
-            wormedit::sys::stage_sound_slot_batch(history.document, chart, action.compose.resource.sound_slot, paths, history.read_chart(chart))).message;
-        return true;
-    }
-    if (interaction && interaction->is_pending()) {
-        feedback = "Finish or cancel the Compose gesture before importing sounds.";
-        notifications.post(wormedit::notification_severity_t::warning, wormedit::notification_source_t::import_, feedback);
-        worm_ui_frontend_sound_slot_batch_result(false, feedback.c_str());
-        return true;
-    }
-    const auto before = history.document.revision;
-    const auto result = wormedit::sys::dispatch_compose_sound_action(wormedit::ui::compose_window_of(action), history, workspace, chart, application, notifications);
-    feedback = result.value_or("The WAV slot import was not handled.");
-    if (!result) notifications.post(wormedit::notification_severity_t::error, wormedit::notification_source_t::import_, feedback);
-    worm_ui_frontend_sound_slot_batch_result(history.document.revision != before, feedback.c_str());
+    const auto chart = *workspace.selected_chart;
+    static_cast<void>(wormedit::sys::finish_compose_action(notifications,
+        wormedit::sys::stage_sound_slot_batch(history.document, chart, action.compose.resource.sound_slot,
+                                             action.compose.resource.import_paths, history.read_chart(chart))));
     return true;
 }
 
 auto dispatch_reviewed_sound_import(const wormedit::ui::workspace_action_t& action,
-    wormedit::document_history_t& history, wormedit::workspace_controller_t& workspace,
-    wormedit::sys::application_command_state_t& application,
-    const std::optional<wormedit::editor_interaction_state_t>& interaction,
-    wormedit::notification_sink_t& notifications) -> bool {
-    const auto request = action.compose.kind == WORM_UI_COMPOSE_ACTION_IMPORT_SOUND_FILES;
-    const auto confirm = action.compose.kind == WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_IMPORT;
-    if (!request && !confirm) return false;
-    std::string feedback;
-    const auto chart = action.stamp.chart_id;
-    if (!workspace.selected_chart || !wormedit::sys::request_stamp_current(action.stamp, history.document, *workspace.selected_chart)) {
-        feedback = "The import target changed. Cancel and choose the files again.";
-        notifications.post(wormedit::notification_severity_t::warning, wormedit::notification_source_t::import_, feedback);
-        if (confirm) worm_ui_frontend_sound_import_result(false, feedback.c_str());
+    const wormedit::sys::document_edit_inputs_t& document, bool pending_gesture) -> bool {
+    auto& history = document.history;
+    auto& workspace = document.workspace;
+    auto& notifications = document.notifications;
+    if (action.compose.kind == WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_IMPORT) {
+        const auto before = history.document.revision;
+        const auto feedback = wormedit::sys::confirm_reviewed_sound_import(
+            wormedit::ui::compose_window_of(action), history, workspace, notifications,
+            false, pending_gesture);
+        worm_ui_frontend_sound_import_result(history.document.revision != before, feedback.c_str());
         return true;
     }
-    if (request) {
-        std::vector<std::string> paths;
-        for (std::size_t index = 0; !action.compose.resource.import_paths.empty() &&
-                                   index < action.compose.resource.import_paths.size(); ++index)
-            if (!action.compose.resource.import_paths[index].empty()) paths.emplace_back(action.compose.resource.import_paths[index]);
-        feedback = wormedit::sys::finish_compose_action(notifications,
-            wormedit::sys::stage_sound_import(history.document, workspace, paths, action.sound_import.kind,
-                workspace.selected_chart ? history.read_chart(*workspace.selected_chart) : nullptr)).message;
+    if (action.compose.kind != WORM_UI_COMPOSE_ACTION_IMPORT_SOUND_FILES) return false;
+    if (!workspace.selected_chart ||
+        !wormedit::sys::request_stamp_current(action.stamp, history.document, *workspace.selected_chart)) {
+        notifications.post(wormedit::notification_severity_t::warning, wormedit::notification_source_t::import_,
+                           "The import target changed. Cancel and choose the files again.");
         return true;
     }
-    if (interaction && interaction->is_pending()) {
-        feedback = "Finish or cancel the Compose gesture before importing sounds.";
-        notifications.post(wormedit::notification_severity_t::warning, wormedit::notification_source_t::import_, feedback);
-        worm_ui_frontend_sound_import_result(false, feedback.c_str());
-        return true;
-    }
-    const auto before = history.document.revision;
-    const auto result = wormedit::sys::dispatch_compose_sound_action(wormedit::ui::compose_window_of(action), history, workspace, chart, application, notifications);
-    feedback = result.value_or("The sound import was not handled.");
-    if (!result) notifications.post(wormedit::notification_severity_t::error, wormedit::notification_source_t::import_, feedback);
-    worm_ui_frontend_sound_import_result(history.document.revision != before, feedback.c_str());
+    std::vector<std::string> paths;
+    for (const auto& path : action.compose.resource.import_paths)
+        if (!path.empty()) paths.emplace_back(path);
+    static_cast<void>(wormedit::sys::finish_compose_action(notifications,
+        wormedit::sys::stage_sound_import(history.document, workspace, paths, action.sound_import.kind,
+                                          history.read_chart(*workspace.selected_chart))));
     return true;
 }
 
@@ -1151,10 +1130,12 @@ auto dispatch_reviewed_sound_edit(const wormedit::ui::workspace_action_t& action
     wormedit::sys::application_command_state_t& application,
     const std::optional<wormedit::editor_interaction_state_t>& interaction,
     wormedit::notification_sink_t& notifications) -> bool {
+    const wormedit::sys::document_edit_inputs_t document{history, workspace, notifications};
+    const bool pending_gesture = interaction && interaction->is_pending();
     return dispatch_audio_sound_audition(action, history, workspace, application, notifications) ||
         wormedit::sys::dispatch_sound_properties_action(wormedit::ui::compose_window_of(action), history, workspace, notifications) ||
-        dispatch_reviewed_sound_slot_batch(action, history, workspace, application, interaction, notifications) ||
-        dispatch_reviewed_sound_import(action, history, workspace, application, interaction, notifications);
+        dispatch_reviewed_sound_slot_batch(action, document, pending_gesture) ||
+        dispatch_reviewed_sound_import(action, document, pending_gesture);
 }
 
 

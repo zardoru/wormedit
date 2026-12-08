@@ -100,70 +100,6 @@ auto find_entry(std::vector<notification_entry_t>& entries, notification_id_t id
                         [id](const notification_entry_t& entry) { return entry.id == id; });
 }
 
-auto diagnostic_target(const diagnostic_t& diagnostic,
-                       const notification_target_resolver_t& resolve_target)
-    -> notification_target_t {
-    if (resolve_target)
-        return resolve_target(diagnostic);
-    if (diagnostic.object)
-        return *diagnostic.object;
-    return std::monostate{};
-}
-
-// Reserved after each listed line so the "and N more" footer always fits.
-constexpr std::size_t collapsed_footer_reserve = 32;
-
-// One "- message" line per diagnostic, stopping before the 4 KiB detail bound.
-auto collapsed_diagnostic_detail(const diagnostic_list_t& diagnostics) -> std::string {
-    std::string detail;
-    std::size_t listed = 0;
-    for (const auto& diagnostic : diagnostics) {
-        const auto line = "- " + diagnostic.message + "\n";
-        if (detail.size() + line.size() + collapsed_footer_reserve > notification_detail_max_bytes)
-            break;
-        detail += line;
-        ++listed;
-    }
-    if (listed < diagnostics.size())
-        return detail + "and " + std::to_string(diagnostics.size() - listed) + " more";
-    if (!detail.empty())
-        detail.pop_back();
-    return detail;
-}
-
-auto collapsed_diagnostic_post(notification_source_t source, const diagnostic_list_t& diagnostics)
-    -> notification_post_t {
-    auto highest = notification_severity_t::info;
-    for (const auto& diagnostic : diagnostics)
-        highest = std::max(highest, to_notification_severity(diagnostic.severity));
-    return notification_post_t{
-        .severity = highest,
-        .source = source,
-        .message = std::to_string(diagnostics.size()) + " diagnostics: " +
-                   diagnostics.front().message,
-        .detail = collapsed_diagnostic_detail(diagnostics),
-        .target = {}};
-}
-
-// The posts one diagnostic call produces, before any sink-specific detail rules.
-auto diagnostic_posts(notification_source_t source, const diagnostic_list_t& diagnostics,
-                      const notification_target_resolver_t& resolve_target)
-    -> std::vector<notification_post_t> {
-    if (diagnostics.size() > notification_diagnostic_burst_limit)
-        return {collapsed_diagnostic_post(source, diagnostics)};
-    std::vector<notification_post_t> posts;
-    posts.reserve(diagnostics.size());
-    for (const auto& diagnostic : diagnostics) {
-        posts.push_back(
-            notification_post_t{.severity = to_notification_severity(diagnostic.severity),
-                                .source = source,
-                                .message = diagnostic.message,
-                                .detail = {},
-                                .target = diagnostic_target(diagnostic, resolve_target)});
-    }
-    return posts;
-}
-
 void add_statistics(notification_statistics_t& total, const notification_statistics_t& part) {
     total.posted += part.posted;
     total.merged += part.merged;
@@ -274,13 +210,6 @@ void notification_center_t::post(notification_severity_t severity, notification_
                              .target = {}});
 }
 
-void notification_center_t::post_diagnostics(notification_source_t source,
-                                             const diagnostic_list_t& diagnostics,
-                                             const notification_target_resolver_t& resolve_target) {
-    for (auto& request : diagnostic_posts(source, diagnostics, resolve_target))
-        post(std::move(request));
-}
-
 void notification_sink_t::post_feedback(notification_severity_t severity,
                                         notification_source_t source,
                                         std::string_view message) const noexcept {
@@ -341,7 +270,8 @@ void notification_sink_t::post_diagnostic(notification_source_t source,
         post(notification_post_t{.severity = to_notification_severity(diagnostic.severity),
                                  .source = source,
                                  .message = diagnostic.message,
-                                 .target = diagnostic_target(diagnostic, {})});
+                                 .target = diagnostic.object ? notification_target_t{*diagnostic.object}
+                                                             : notification_target_t{}});
     } catch (...) {
         // Diagnostic construction shares the sink's noexcept posting contract.
     }
@@ -354,31 +284,6 @@ void notification_sink_t::post_rejection(notification_source_t source,
         post(notification_severity_t::warning, source, fallback);
     else
         post_diagnostic(source, diagnostics.front());
-}
-
-void notification_sink_t::post_diagnostics(notification_source_t source,
-                                           const diagnostic_list_t& diagnostics,
-                                           const notification_target_resolver_t& resolve_target) const noexcept {
-    if (is_muted())
-        return;
-    std::vector<notification_post_t> posts;
-    try {
-        posts = diagnostic_posts(source, diagnostics, resolve_target);
-    } catch (...) {
-        // A throwing resolver or allocation drops this batch without escaping.
-        return;
-    }
-    for (auto& request : posts) {
-        if (request.message.empty())
-            continue;
-        try {
-            if (request.detail.empty() && request.message.size() > notification_message_max_bytes)
-                request.detail = request.message;
-            center_->post(std::move(request));
-        } catch (...) {
-            // Keep attempting later diagnostics if one entry cannot be posted.
-        }
-    }
 }
 
 auto notification_center_t::drain_inbox(notification_time_t now) -> std::size_t {

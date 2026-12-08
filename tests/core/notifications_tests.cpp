@@ -180,42 +180,6 @@ void check_basic_sink_entries(const notification_center_t& center) {
     check_typed_sink_entry(entries[0]);
 }
 
-auto sink_diagnostics_fixture() -> diagnostic_list_t {
-    return {
-        diagnostic_t{.severity = diagnostic_severity_t::error,
-                     .code = diagnostic_code_t::unknown_lane,
-                     .message = "dropped after clock failure",
-                     .object = object_id_t{7}},
-        diagnostic_t{.severity = diagnostic_severity_t::info,
-                     .code = diagnostic_code_t::approximated_feature,
-                     .message = "",
-                     .object = std::nullopt},
-        diagnostic_t{.severity = diagnostic_severity_t::warning,
-                     .code = diagnostic_code_t::dropped_feature,
-                     .message = "retained warning",
-                     .object = object_id_t{42}},
-        diagnostic_t{.severity = diagnostic_severity_t::info,
-                     .code = diagnostic_code_t::approximated_feature,
-                     .message = "retained info",
-                     .object = std::nullopt},
-    };
-}
-
-void check_diagnostic_info_entry(const notification_entry_t& entry) {
-    CHECK(entry.message == "retained info");
-    CHECK(entry.severity == notification_severity_t::info);
-}
-
-void check_diagnostic_sink_entries(const notification_center_t& center) {
-    const auto entries = center.snapshot(10);
-    REQUIRE(entries.size() == 2);
-    CHECK(entries[1].message == "retained warning");
-    CHECK(entries[1].severity == notification_severity_t::warning);
-    CHECK(entries[1].source == notification_source_t::format);
-    CHECK(entries[1].target == notification_target_t{object_id_t{42}});
-    check_diagnostic_info_entry(entries[0]);
-}
-
 TEST_CASE("notification center merges a repeat of the newest entry within two seconds",
           "[notifications]") {
     const manual_clock_t clock;
@@ -537,153 +501,6 @@ TEST_CASE("notification center dismiss_all clears entries and the current line",
     CHECK(accounted(center));
 }
 
-TEST_CASE("notification center posts diagnostics with mapped severities", "[notifications]") {
-    const manual_clock_t clock;
-    notification_center_t center{clock.function()};
-    const diagnostic_list_t diagnostics{
-        diagnostic_t{.severity = diagnostic_severity_t::info,
-                     .code = diagnostic_code_t::approximated_feature,
-                     .message = "Approximated BPM",
-                     .object = std::nullopt},
-        diagnostic_t{.severity = diagnostic_severity_t::warning,
-                     .code = diagnostic_code_t::dropped_feature,
-                     .message = "Dropped mine",
-                     .object = object_id_t{42}},
-        diagnostic_t{.severity = diagnostic_severity_t::error,
-                     .code = diagnostic_code_t::unknown_lane,
-                     .message = "Unknown lane",
-                     .object = std::nullopt},
-    };
-    center.post_diagnostics(notification_source_t::format, diagnostics);
-    REQUIRE(center.drain_inbox(clock.now()) == 3);
-
-    const auto entries = center.snapshot(10);
-    REQUIRE(entries.size() == 3);
-    CHECK(entries[2].severity == notification_severity_t::info);
-    CHECK(entries[1].severity == notification_severity_t::warning);
-    CHECK(entries[0].severity == notification_severity_t::error);
-}
-
-TEST_CASE("notification center posts diagnostic objects as targets", "[notifications]") {
-    const manual_clock_t clock;
-    notification_center_t center{clock.function()};
-    center.post_diagnostics(notification_source_t::format,
-                            diagnostic_list_t{
-                                diagnostic_t{.severity = diagnostic_severity_t::warning,
-                                             .code = diagnostic_code_t::dropped_feature,
-                                             .message = "Dropped mine",
-                                             .object = object_id_t{42}},
-                                diagnostic_t{.severity = diagnostic_severity_t::warning,
-                                             .code = diagnostic_code_t::collision,
-                                             .message = "Collision",
-                                             .object = std::nullopt},
-                            });
-    center.drain_inbox(clock.now());
-
-    const auto entries = center.snapshot(10);
-    REQUIRE(entries.size() == 2);
-    CHECK(entries[1].source == notification_source_t::format);
-    CHECK(std::get<object_id_t>(entries[1].target) == object_id_t{42});
-    CHECK(std::holds_alternative<std::monostate>(entries[0].target));
-}
-
-TEST_CASE("notification diagnostics use a supplied target resolver authoritatively",
-          "[notifications]") {
-    const manual_clock_t clock;
-    notification_center_t center{clock.function()};
-    const diagnostic_list_t diagnostics{
-        diagnostic_t{.severity = diagnostic_severity_t::warning,
-                     .code = diagnostic_code_t::dropped_feature,
-                     .message = "Mapped",
-                     .object = object_id_t{42}},
-        diagnostic_t{.severity = diagnostic_severity_t::error,
-                     .code = diagnostic_code_t::unknown_lane,
-                     .message = "Unresolvable",
-                     .object = object_id_t{43}},
-    };
-    center.post_diagnostics(notification_source_t::format, diagnostics,
-                            [](const diagnostic_t& diagnostic) -> notification_target_t {
-                                if (diagnostic.message == "Mapped") return object_id_t{99};
-                                return std::monostate{};
-                            });
-    center.drain_inbox(clock.now());
-
-    const auto entries = center.snapshot(10);
-    REQUIRE(entries.size() == 2);
-    CHECK(std::get<object_id_t>(entries[1].target) == object_id_t{99});
-    CHECK(std::holds_alternative<std::monostate>(entries[0].target));
-}
-
-// Warnings "Item 0".."Item N-1" with one error at index 5.
-auto numbered_burst(int count) -> diagnostic_list_t {
-    diagnostic_list_t burst;
-    for (int index = 0; index < count; ++index)
-        burst.push_back(diagnostic_t{.severity = index == 5 ? diagnostic_severity_t::error
-                                                            : diagnostic_severity_t::warning,
-                                     .code = diagnostic_code_t::dropped_feature,
-                                     .message = "Item " + std::to_string(index),
-                                     .object = object_id_t{static_cast<std::uint64_t>(index + 1)}});
-    return burst;
-}
-
-void check_numbered_summary(const notification_entry_t& summary) {
-    CHECK(summary.severity == notification_severity_t::error);
-    CHECK(summary.message == "21 diagnostics: Item 0");
-    CHECK(std::holds_alternative<std::monostate>(summary.target));
-    CHECK(summary.detail.starts_with("- Item 0\n"));
-    CHECK(summary.detail.ends_with("- Item 20"));
-}
-
-TEST_CASE("notification diagnostics collapse a burst into one bounded summary",
-          "[notifications]") {
-    const manual_clock_t clock;
-    notification_center_t center{clock.function()};
-    center.post_diagnostics(notification_source_t::format, numbered_burst(21));
-    center.drain_inbox(clock.now());
-
-    const auto entries = center.snapshot(10);
-    REQUIRE(entries.size() == 1);
-    check_numbered_summary(entries[0]);
-}
-
-TEST_CASE("notification diagnostic burst detail keeps the bound and counts omitted lines",
-          "[notifications]") {
-    notification_center_t center{[] { return 0ns; }};
-    const notification_sink_t sink{center};
-    diagnostic_list_t burst;
-    for (int index = 0; index < 30; ++index)
-        burst.push_back(diagnostic_t{.severity = diagnostic_severity_t::warning,
-                                     .code = diagnostic_code_t::dropped_feature,
-                                     .message = std::string(300, static_cast<char>('a' + index % 26)),
-                                     .object = std::nullopt});
-    sink.post_diagnostics(notification_source_t::import_, burst);
-    center.drain_inbox(0ns);
-
-    const auto entries = center.snapshot(10);
-    REQUIRE(entries.size() == 1);
-    CHECK(entries[0].detail.size() <= notification_detail_max_bytes);
-    CHECK(entries[0].detail.find("and ") != std::string::npos);
-    CHECK(entries[0].detail.find(" more") != std::string::npos);
-}
-
-TEST_CASE("notification sink applies resolver targets to diagnostics", "[notifications]") {
-    notification_center_t center{[] { return 0ns; }};
-    const notification_sink_t sink{center};
-    sink.post_diagnostics(notification_source_t::format,
-                          diagnostic_list_t{diagnostic_t{.severity = diagnostic_severity_t::error,
-                                                         .code = diagnostic_code_t::unknown_lane,
-                                                         .message = "Resolved",
-                                                         .object = object_id_t{5}}},
-                          [](const diagnostic_t&) -> notification_target_t {
-                              return object_id_t{77};
-                          });
-    center.drain_inbox(0ns);
-
-    const auto entries = center.snapshot(10);
-    REQUIRE(entries.size() == 1);
-    CHECK(std::get<object_id_t>(entries[0].target) == object_id_t{77});
-}
-
 TEST_CASE("notification sink preserves explicit posts and suppresses empty messages",
           "[notifications]") {
     const manual_clock_t clock;
@@ -748,21 +565,6 @@ TEST_CASE("notification sink contains clock failures and remains usable", "[noti
     const auto entries = center.snapshot(10);
     REQUIRE(entries.size() == 1);
     CHECK(entries[0].message == "still usable");
-}
-
-TEST_CASE("notification sink posts diagnostics independently with mapped severity and target",
-          "[notifications]") {
-    std::atomic<int> calls{0};
-    notification_center_t center{[&calls] {
-        if (calls.fetch_add(1) == 0)
-            throw std::runtime_error{"first diagnostic fails"};
-        return notification_time_t{0};
-    }};
-    const notification_sink_t sink{center};
-    CHECK_NOTHROW(sink.post_diagnostics(notification_source_t::format,
-                                        sink_diagnostics_fixture()));
-    center.drain_inbox(notification_time_t{0});
-    check_diagnostic_sink_entries(center);
 }
 
 TEST_CASE("notification hint does not replace success on the current line", "[notifications]") {
@@ -945,13 +747,6 @@ TEST_CASE("Same-clock durable hint repeat keeps identity and latest delivery ord
     expect_transient(center.statistics().posted == 2 && center.statistics().merged == 1);
 }
 
-namespace {
-auto unexpected_muted_target(const diagnostic_t&) -> notification_target_t {
-    FAIL_CHECK("A muted sink must not evaluate diagnostic target resolvers.");
-    return {};
-}
-} // namespace
-
 TEST_CASE("Feedback sinks route hints transiently and keep other severities durable",
           "[notifications][transient]") {
     notification_center_t center;
@@ -978,7 +773,7 @@ TEST_CASE("Feedback sinks route hints transiently and keep other severities dura
     expect_transient(center.statistics().posted == severities.size());
 }
 
-TEST_CASE("Muted sinks drop every posting form before resolving diagnostics", "[notifications]") {
+TEST_CASE("Muted sinks drop every posting form", "[notifications]") {
     static_assert(sizeof(notification_sink_t) == sizeof(void*));
     const auto sink = notification_sink_t::muted();
     expect_transient(sink.is_muted());
@@ -989,10 +784,8 @@ TEST_CASE("Muted sinks drop every posting form before resolving diagnostics", "[
                        "Dropped warning.");
     sink.post_transient_hint(notification_source_t::input, "Dropped transient.");
     sink.post({.severity = notification_severity_t::error, .message = "Dropped request."});
-    sink.post_diagnostics(
-        notification_source_t::document,
-        {{.severity = diagnostic_severity_t::error, .message = "Dropped diagnostic."}},
-        unexpected_muted_target);
+    sink.post_diagnostic(notification_source_t::document,
+                         {.severity = diagnostic_severity_t::error, .message = "Dropped diagnostic."});
 }
 
 TEST_CASE("Shared notification severity conversion preserves explicit fallback policies",

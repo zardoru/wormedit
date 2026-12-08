@@ -105,8 +105,8 @@ TEST_CASE("migrated long UTF8 messages retain full history and clipboard payload
             .source = notification_source_t::system, .message = message});
     }
     SECTION("diagnostic sink") {
-        sink.post_diagnostics(notification_source_t::system,
-            {{.severity = diagnostic_severity_t::error, .message = message}});
+        sink.post_diagnostic(notification_source_t::system,
+            {.severity = diagnostic_severity_t::error, .message = message});
     }
     center.drain_inbox(0ns);
     notification_history_runtime_t runtime;

@@ -67,8 +67,6 @@ struct editor_views_t {
     inline_preview_cursor_t inline_preview_cursor{};
     std::optional<tap_timing_assist_publication_t> published_assist{};
     std::optional<std::uint64_t> last_tap_event_ns{};
-    std::uint64_t tap_epoch{}, tap_epoch_begin_ns{};
-    std::function<tap_timing_clock_t()> tap_clock;
     // Starts true so the first frame reads the clipboard the application started with.
     bool system_clipboard_changed{true};
     std::uint64_t compose_viewport_last_ticks{};

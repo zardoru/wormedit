@@ -1266,9 +1266,8 @@ auto tap_music_available(const wormedit::song_document_t& document, const wormed
 
 void build_tap_timing_view(wormedit::sys::tap_timing_runtime_t& runtime,
                         const wormedit::song_document_t& document,
-                        const std::function<wormedit::sys::tap_timing_clock_t()>& read_clock,
+                        const wormedit::sys::tap_timing_clock_t& clock,
                         wormedit::command_registry_t& registry, wormedit::ui::workspace_view_t& view) {
-    const auto clock = runtime.visible() ? read_clock() : wormedit::sys::tap_timing_clock_t{};
     if (runtime.visible()) (void)runtime.observe(clock);
     const auto state = runtime.state();
     (void)wormedit::update_command_state(registry, {"timing.tap_assistant"}, true, state.visible);
@@ -1307,10 +1306,10 @@ void build_tap_timing_view(wormedit::sys::tap_timing_runtime_t& runtime,
 }
 
 void prepare_tap_proposal(wormedit::sys::tap_timing_runtime_t& runtime,
-    const std::function<wormedit::sys::tap_timing_clock_t()>& read_clock,
+    const wormedit::sys::tap_timing_clock_t& clock,
     const wormedit::song_document_t& document, bool locked,
     wormedit::sys::compose_scene_cache_t& cache) {
-    if (runtime.visible()) (void)runtime.observe(read_clock());
+    if (runtime.visible()) (void)runtime.observe(clock);
     runtime.prepare_apply(document, locked);
     cache.timing.tap_apply_proposal = runtime.apply_proposal();
 }
@@ -1384,9 +1383,9 @@ auto tap_meter_at(const wormedit::song_document_t& document,
 #endif
 
 struct tap_clock_context_t {
-    std::uint64_t& epoch;
-    std::uint64_t& epoch_begin_ns;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    std::uint64_t epoch{};
+    std::uint64_t epoch_begin_ns{};
     const wormedit::song_document_t& document;
     const wormedit::sys::runtime::chart_preview_t& preview;
     const wormedit::audio::preview_transport_bridge_t& bridge;
@@ -1403,7 +1402,7 @@ auto preview_music_frame(const wormedit::preview_schedule_t& schedule, std::uint
 }
 #endif
 
-auto read_tap_clock(tap_clock_context_t& context) -> wormedit::sys::tap_timing_clock_t {
+auto read_tap_clock([[maybe_unused]] tap_clock_context_t& context) -> wormedit::sys::tap_timing_clock_t {
         wormedit::sys::tap_timing_clock_t clock;
         clock.observed_ns = SDL_GetTicksNS();
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
@@ -1662,13 +1661,11 @@ struct application_t::implementation_t {
 #endif
 
     tap_clock_context_t tap_clock_context{
-        views.tap_epoch,
-        views.tap_epoch_begin_ns,
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        session.history.document,
-        transport.preview_state(),
-        transport.preview_bridge(),
-        transport.preview_output(),
+        .document = session.history.document,
+        .preview = transport.preview_state(),
+        .bridge = transport.preview_bridge(),
+        .output = transport.preview_output(),
 #endif
     };
     std::optional<std::uint64_t>* current_tap_event_{};
@@ -3112,11 +3109,11 @@ struct application_t::implementation_t {
                                                         application_command_state, notifications);
         if (command->kind == wormedit::sys::application_command_kind_t::timing_tap_assistant) {
             views.project.tap_runtime.toggle();
-            (void)views.project.tap_runtime.observe(views.tap_clock());
+            (void)views.project.tap_runtime.observe(read_tap_clock(tap_clock_context));
             return wormedit::dispatch_outcome_t{.value = true};
         }
         if (command->kind == wormedit::sys::application_command_kind_t::timing_tap) {
-            const auto clock = views.tap_clock();
+            const auto clock = read_tap_clock(tap_clock_context);
             const auto result =
                 views.project.tap_runtime.tap(tap_event_ns.value_or(clock.observed_ns), clock);
             const auto state = views.project.tap_runtime.state();
@@ -3361,9 +3358,6 @@ struct application_t::implementation_t {
         transport.bind_commands();
 #endif
         initialize_preferred_transport(preferences.program_preferences.preferences, commands);
-        views.tap_clock = [this]() -> tap_timing_clock_t {
-            return read_tap_clock(tap_clock_context);
-        };
         command_registry = command_registry_t::from(
             command_menu_invoker([this](const command_invocation_context_t& invocation) {
                 return invoke_registry_command(invocation);
@@ -3661,7 +3655,9 @@ struct application_t::implementation_t {
 
     auto prepare_bound_frame_view(const workspace_view_t& model) -> frontend_workspace_view_t& {
         prepare_bound_workspace_frame();
-        prepare_tap_proposal(views.project.tap_runtime, views.tap_clock, session.history.document,
+        const auto clock = views.project.tap_runtime.visible()
+            ? read_tap_clock(tap_clock_context) : tap_timing_clock_t{};
+        prepare_tap_proposal(views.project.tap_runtime, clock, session.history.document,
                              commands.audio_offset_edits_locked(), views.project.compose_scene_cache);
         wormedit::sys::compose_bga_move_preview_input_t bga_move_preview{};
         bga_move_preview.project_id = session.history.document.id.value;
@@ -3757,7 +3753,9 @@ struct application_t::implementation_t {
             flattened.view.setup->refill(views.project_chart_runtime, session.history.document);
             flattened.view.setup->settings.refill(session.history.document, preferences.program_preferences.preferences);
         }
-        build_tap_timing_view(views.project.tap_runtime, session.history.document, views.tap_clock,
+        const auto tap_clock = views.project.tap_runtime.visible()
+            ? read_tap_clock(tap_clock_context) : tap_timing_clock_t{};
+        build_tap_timing_view(views.project.tap_runtime, session.history.document, tap_clock,
                            command_registry, flattened.view);
         publish_tap_assist();
         wormedit::sys::build_recent_files_view(preferences.program_preferences, flattened.view);
@@ -3841,7 +3839,7 @@ struct application_t::implementation_t {
 #endif
         const auto tap_applied =
             dispatch_tap_panel_action(views.project.tap_runtime, action.tap_timing, session.history,
-                                      views.tap_clock(), commands.audio_offset_edits_locked());
+                                      read_tap_clock(tap_clock_context), commands.audio_offset_edits_locked());
         post_tap_apply_feedback(tap_applied, platform.notification_sink);
         wormedit::sys::apply_timing_settings_action(commands, action.timing_settings);
         wormedit::sys::apply_preview_mix_action(commands, action.preview_mix);

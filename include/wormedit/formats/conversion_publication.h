@@ -108,8 +108,6 @@ struct conversion_publication_options_t {
     job_progress_t* progress{};
     // Copied only into private staging; source roots retain their original meaning.
     std::vector<project_asset_copy_request_t> pending_assets;
-    std::uintmax_t maximum_existing_bytes{64ULL * 1024ULL * 1024ULL * 1024ULL};
-    std::size_t maximum_existing_entries{8192};
     std::function<bool(conversion_publication_stage_t)> allow_stage;
     // Called only inside private atomic staging, after all destination preflight.
     std::function<std::optional<std::string>(const std::filesystem::path&)> stage_generated_files;

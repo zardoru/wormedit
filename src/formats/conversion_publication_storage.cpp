@@ -37,6 +37,8 @@ constexpr std::string_view manifest_name = ".wormedit-output-set";
 constexpr std::string_view manifest_header = "wormedit-output-set-v2\n";
 constexpr std::uintmax_t maximum_manifest_bytes = 1024 * 1024;
 constexpr std::size_t maximum_manifest_entries = 8192;
+constexpr std::uintmax_t maximum_existing_bytes = 64ULL * 1024ULL * 1024ULL * 1024ULL;
+constexpr std::size_t maximum_existing_entries = 8192;
 
 struct file_identity_t {
     std::uintmax_t bytes{};
@@ -278,18 +280,18 @@ auto files_equal(const fs::path& left, const fs::path& right) -> bool {
 }
 
 auto copy_existing(const fs::path& source, const fs::path& staging,
-                   const conversion_publication_options_t& options, std::string& failure) -> bool {
+                   std::stop_token stop, std::string& failure) -> bool {
     std::error_code error;
     std::uintmax_t bytes{};
     std::size_t entries{};
     for (fs::recursive_directory_iterator it(source, error), end; it != end && !error;
          it.increment(error)) {
-        if (options.stop.stop_requested()) {
+        if (stop.stop_requested()) {
             failure = "Export cancelled while staging existing files.";
             return false;
         }
         const auto status = it->symlink_status(error);
-        if (error || ++entries > options.maximum_existing_entries || fs::is_symlink(status) ||
+        if (error || ++entries > maximum_existing_entries || fs::is_symlink(status) ||
             (!fs::is_directory(status) && !fs::is_regular_file(status))) {
             failure = "Existing output group exceeds entry limits or contains an unsafe entry.";
             return false;
@@ -302,7 +304,7 @@ auto copy_existing(const fs::path& source, const fs::path& staging,
             }
         } else {
             const auto size = fs::file_size(it->path(), error);
-            if (error || size > options.maximum_existing_bytes - bytes) {
+            if (error || size > maximum_existing_bytes - bytes) {
                 failure = "Existing output group exceeds copy limits.";
                 return false;
             }
@@ -735,8 +737,7 @@ auto create_conversion_group(const fs::path& project_directory, const output_gro
     const auto relative_directory = effective_group.destination_kind == output_destination_kind_t::file
                                         ? group.relative_output_path.parent_path()
                                         : group.relative_output_path;
-    if (relative_directory.empty() || options.maximum_existing_bytes == 0 ||
-        options.maximum_existing_entries == 0) {
+    if (relative_directory.empty()) {
         result.diagnostics.errors.push_back(
             {conversion_publication_code_t::invalid_request,
              "Output group needs a non-root directory and valid copy limits."});
@@ -760,7 +761,7 @@ auto create_conversion_group(const fs::path& project_directory, const output_gro
     std::error_code error;
     std::string failure;
     if (destination_exists && (!is_allowed(options, conversion_publication_stage_t::copy_existing) ||
-                               !copy_existing(destination, staging.path, options, failure))) {
+                               !copy_existing(destination, staging.path, options.stop, failure))) {
         result.diagnostics.errors.push_back(stage_diagnostic(
             std::move(failure), conversion_publication_code_t::staging_failed,
             "Existing-output copy was interrupted."));

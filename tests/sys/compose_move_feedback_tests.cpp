@@ -488,7 +488,7 @@ TEST_CASE("Same sound registered command uses hover selection and dock adds with
         CHECK(fixture.interaction->selected_note_ids() == std::vector<object_id_t>{notes[0].id, notes[1].id});
         const auto status = dispatch_chip_input(fixture,
             {.kind = WORM_UI_COMPOSE_INPUT_SELECT_SAME_SOUND_VISIBLE,
-             .object_id = notes[0].id, .selection_mode = WORM_UI_COMPOSE_SELECTION_REPLACE});
+             .object_id = notes[0].id, .selection_mode = wormedit::editor_area_selection_mode_t::replace});
         expect_compose_test(!status.empty());
         CHECK(fixture.interaction->selected_note_ids() == std::vector{notes[target - 101].id});
     }

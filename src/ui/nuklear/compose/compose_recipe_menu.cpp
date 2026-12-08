@@ -21,8 +21,8 @@ using recipe_command_t = wormedit::ui::compose_recipe_command_t;
 void queue_command(const wormedit::ui::compose_view_t& view, wormedit::ui::compose_ui_window_t& action,
                    recipe_command_t command) {
     append_compose_input(&action, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 0.0, 0.0, 0, false,
-                         WORM_UI_COMPOSE_SELECTION_REPLACE,
-                         WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, menu_recipe, 0, false,
+                         wormedit::editor_area_selection_mode_t::replace,
+                         wormedit::editor_navigation_action_t::cursor_backward, menu_recipe, 0, false,
                          wormedit::timing_lane_kind_t::scroll, view.chart_id.value, view.document_revision);
     if (action.input.compose_inputs.size() != 0)
         action.input.compose_inputs[action.input.compose_inputs.size() - 1].span_edge = static_cast<std::uint8_t>(command);

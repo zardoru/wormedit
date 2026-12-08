@@ -628,19 +628,6 @@ struct compose_input_context_t {
         const auto* found = environment.document.history.read_chart(state.chart);
         return found;
     }
-    auto selection_mode(WormUiComposeSelectionMode mode) const
-        -> std::optional<wormedit::editor_area_selection_mode_t> {
-        using mode_t = wormedit::editor_area_selection_mode_t;
-        switch (mode) {
-        case WORM_UI_COMPOSE_SELECTION_REPLACE:
-            return mode_t::replace;
-        case WORM_UI_COMPOSE_SELECTION_ADD:
-            return mode_t::add;
-        case WORM_UI_COMPOSE_SELECTION_TOGGLE:
-            return mode_t::toggle;
-        }
-        return std::nullopt;
-    }
     auto input_source_y(double y) const -> double {
         return ui::compose_source_y(
             y, state.viewport_height_pixels,
@@ -1204,18 +1191,18 @@ auto dispatch_compose_gesture_input(const wormedit::ui::compose_input_action_t& 
     }
 }
 
-template <typename SelectionMode, typename InputSourceY>
+template <typename InputSourceY>
 auto dispatch_compose_selection_input(
     const wormedit::ui::compose_input_action_t& input, wormedit::document_history_t& history,
     wormedit::editor_interaction_state_t& state, wormedit::editor_interaction_result_t& result,
-    std::string_view& accepted, SelectionMode&& selection_mode, InputSourceY&& input_source_y,
+    std::string_view& accepted, InputSourceY&& input_source_y,
     double field_left_pixels, double field_width_pixels,
     const std::shared_ptr<const wormedit::editor_area_geometry_snapshot_t>& geometry)
     -> compose_input_family_result_t {
     using namespace wormedit;
     switch (input.kind) {
     case WORM_UI_COMPOSE_INPUT_AREA_SELECTION_BEGIN:
-        if (!selection_mode(input.selection_mode).has_value()) {
+        if (!is_editor_area_selection_mode_valid(input.selection_mode)) {
             return compose_input_family_result_t::from(
                 "Compose area selection used an unknown selection mode.");
         }
@@ -1226,7 +1213,7 @@ auto dispatch_compose_selection_input(
                 .y_pixels = input_source_y(input.y_pixels),
                 .field_left_pixels = field_left_pixels,
                 .field_width_pixels = field_width_pixels,
-                .mode = *selection_mode(input.selection_mode),
+                .mode = input.selection_mode,
                 // Bar lines have projected rectangles only while the measure lane shows them.
                 .scope = geometry ? editor_selection_scope_t::every_object()
                                   : editor_selection_scope_t{},
@@ -1252,14 +1239,14 @@ auto dispatch_compose_selection_input(
         break;
     case WORM_UI_COMPOSE_INPUT_SPACE_RANGE_SELECTION:
     case WORM_UI_COMPOSE_INPUT_LATCHED_RANGE_SELECTION:
-        if (!selection_mode(input.selection_mode).has_value()) {
+        if (!is_editor_area_selection_mode_valid(input.selection_mode)) {
             return compose_input_family_result_t::from(
                 "Compose Shift range used an unknown selection mode.");
         }
         result = dispatch_editor_action(
             history, state,
             space_range_selection_action_t{
-                .mode = *selection_mode(input.selection_mode),
+                .mode = input.selection_mode,
                 .minimum_snap_width = input.kind == WORM_UI_COMPOSE_INPUT_LATCHED_RANGE_SELECTION,
                 .latched = input.kind == WORM_UI_COMPOSE_INPUT_LATCHED_RANGE_SELECTION,
             });

@@ -787,8 +787,6 @@ std::optional<wormedit::editor_interaction_view_model_t>
 prepare_compose_interaction(const compose_interaction_population_context_t& input);
 
 
-WormUiComposeSelectionMode
-compose_scalar_selection_mode(wormedit::editor_area_selection_mode_t mode);
 
 std::uint64_t prepare_compose_projection_state(const compose_projection_context_t<wormedit::editor_interaction_view_model_t>& input);
 

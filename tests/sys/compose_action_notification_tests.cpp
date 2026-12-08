@@ -1774,8 +1774,8 @@ TEST_CASE("Lane-key placement and the first snap move survive sharing an input b
         action.input.compose_inputs.clear();
     }
     action.input.compose_inputs.push_back({.kind = WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS,
-        .navigation_action = forward ? WORM_UI_COMPOSE_NAVIGATION_CURSOR_FORWARD
-                                     : WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD});
+        .navigation_action = forward ? wormedit::editor_navigation_action_t::cursor_forward
+                                     : wormedit::editor_navigation_action_t::cursor_backward});
     const auto status = f.dispatch_input(action);
     INFO(status);
     check_action(f.state.cursor == local_position_t{measure_id_t{1}, forward ? 480U : 0U});
@@ -1786,8 +1786,8 @@ TEST_CASE("Lane-key placement and the first snap move survive sharing an input b
     check_action(!note.end);
     check_action(f.history.undo.size() == 1);
     action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_RELEASE);
-    action.input.compose_inputs[0].navigation_action = forward ? WORM_UI_COMPOSE_NAVIGATION_CURSOR_FORWARD
-                                                        : WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD;
+    action.input.compose_inputs[0].navigation_action = forward ? wormedit::editor_navigation_action_t::cursor_forward
+                                                        : wormedit::editor_navigation_action_t::cursor_backward;
     (void)f.dispatch_input(action);
     check_action_false(f.navigation.is_active());
 }
@@ -1819,8 +1819,8 @@ TEST_CASE("Lane-key placement does not consume the first snap move after a viewp
     (void)f.dispatch_input(action);
     require_action(f.history.undo.size() == 1);
     action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS);
-    action.input.compose_inputs[0].navigation_action = forward ? WORM_UI_COMPOSE_NAVIGATION_CURSOR_FORWARD
-                                                        : WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD;
+    action.input.compose_inputs[0].navigation_action = forward ? wormedit::editor_navigation_action_t::cursor_forward
+                                                        : wormedit::editor_navigation_action_t::cursor_backward;
     const auto status = f.dispatch_input(action);
     INFO(status);
     check_action(f.state.cursor == local_position_t{measure_id_t{1}, forward ? 240U : 0U});
@@ -1842,7 +1842,7 @@ TEST_CASE("Playing Compose navigation uses beats while stopped editing retains i
                                               notification_source_t::input);
     };
     auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS);
-    action.input.compose_inputs[0].navigation_action = WORM_UI_COMPOSE_NAVIGATION_CURSOR_FORWARD;
+    action.input.compose_inputs[0].navigation_action = wormedit::editor_navigation_action_t::cursor_forward;
     (void)f.dispatch_input(action);
     check_action(f.application.project.transport.preview_playhead_absolute_row == 480);
     check_action(sought > 0);
@@ -1871,7 +1871,7 @@ TEST_CASE("Compose navigation during area selection moves the stopped cursor or 
                                               notification_source_t::input);
     };
     auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS);
-    action.input.compose_inputs[0].navigation_action = WORM_UI_COMPOSE_NAVIGATION_CURSOR_FORWARD;
+    action.input.compose_inputs[0].navigation_action = wormedit::editor_navigation_action_t::cursor_forward;
     (void)f.dispatch_input(action);
     if (playing) {
         check_action(sought > 0);
@@ -1896,7 +1896,7 @@ TEST_CASE("Tab measure navigation moves cursor immediately and scrolls over seve
     f.state.pixels_per_standard_measure = 600;
     f.state.viewport_scroll_pixels = -100;
     auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP);
-    action.input.compose_inputs[0].navigation_action = WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
+    action.input.compose_inputs[0].navigation_action = wormedit::editor_navigation_action_t::page_forward;
     (void)f.dispatch_input(action);
     check_action((f.state.cursor == local_position_t{measure_id_t{2}, 0}));
     check_action(f.cache.navigation_travel.target.has_value());
@@ -1968,7 +1968,7 @@ TEST_CASE("Interrupted Tab travel settles at the chosen cursor without changing 
     f.state.pixels_per_standard_measure = 600;
     f.state.viewport_scroll_pixels = -100;
     auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP);
-    action.input.compose_inputs[0].navigation_action = WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
+    action.input.compose_inputs[0].navigation_action = wormedit::editor_navigation_action_t::page_forward;
     (void)f.dispatch_input(action);
     require_action(f.cache.navigation_travel.target.has_value());
     const auto destination = *f.cache.navigation_travel.target;
@@ -1987,7 +1987,7 @@ TEST_CASE("An edit during Tab travel finishes at the chosen cursor after advanci
     f.state.pixels_per_standard_measure = 600;
     f.state.viewport_scroll_pixels = -100;
     auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP);
-    action.input.compose_inputs[0].navigation_action = WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
+    action.input.compose_inputs[0].navigation_action = wormedit::editor_navigation_action_t::page_forward;
     (void)f.dispatch_input(action);
     require_action(f.cache.navigation_travel.target.has_value());
     const auto destination = *f.cache.navigation_travel.target;
@@ -2025,7 +2025,7 @@ TEST_CASE("Page navigation distance and minimum match while stopped and playing"
     auto action = f.input(doubled ? WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP
                                   : WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS);
     action.input.compose_inputs[0].navigation_action = doubled
-        ? WORM_UI_COMPOSE_NAVIGATION_DOUBLE_PAGE_FORWARD : WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
+        ? wormedit::editor_navigation_action_t::double_page_forward : wormedit::editor_navigation_action_t::page_forward;
     (void)f.dispatch_input(action);
     const auto index = measure_index_t::from(chart).value();
     const auto expected = short_measures ? (doubled ? 1919 : 1439) : (doubled ? 2879 : 1919);
@@ -2045,7 +2045,7 @@ TEST_CASE("Measure key release freezes the viewport and discards all remaining t
     f.state.viewport_scroll_pixels = -100;
     auto action = f.input(WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP);
     action.input.compose_inputs[0].navigation_action = doubled
-        ? WORM_UI_COMPOSE_NAVIGATION_DOUBLE_PAGE_FORWARD : WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
+        ? wormedit::editor_navigation_action_t::double_page_forward : wormedit::editor_navigation_action_t::page_forward;
     (void)f.dispatch_input(action);
     require_action(f.cache.navigation_travel.target.has_value());
     auto idle = action;

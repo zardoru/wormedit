@@ -154,8 +154,8 @@ static void begin_kiai_drag(const ComposePointerEventContext& input) {
     state.timing_drag.kiai_drag_head_id = target ? target->id : 0;
     if (target) {
         append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_KIAI_SPAN_SELECT, x, y, 0, false,
-                             WORM_UI_COMPOSE_SELECTION_REPLACE,
-                             WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, target->id);
+                             wormedit::editor_area_selection_mode_t::replace,
+                             wormedit::editor_navigation_action_t::cursor_backward, target->id);
     }
     state.timing_drag.kiai_drag_active = begin_span_capture(input, state.timing_drag.span_capture);
     state.timing_drag.kiai_drag_moved = false;
@@ -168,8 +168,8 @@ static void commit_kiai_drag(const ComposePointerEventContext& input) {
                          state.timing_drag.kiai_drag_speed ? WORM_UI_COMPOSE_INPUT_SPEED_SPAN_EDIT
                                                : WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT,
                          input.pointer_started_x, state.timing_drag.kiai_drag_current_y, 0, false,
-                         WORM_UI_COMPOSE_SELECTION_REPLACE,
-                         WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, state.timing_drag.kiai_drag_head_id, 0,
+                         wormedit::editor_area_selection_mode_t::replace,
+                         wormedit::editor_navigation_action_t::cursor_backward, state.timing_drag.kiai_drag_head_id, 0,
                          false,
                          state.timing_drag.kiai_drag_speed ? wormedit::timing_lane_kind_t::speed : wormedit::timing_lane_kind_t::kiai,
                          state.timing_drag.span_capture.chart, state.timing_drag.span_capture.revision);
@@ -308,8 +308,8 @@ static void begin_speed_drag(const ComposePointerEventContext& input) {
     const auto target = compose_span_target_t::from(view, x, y, tolerance);
     if (!target || target->family != compose_span_family_t::speed) return;
     append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_TIMING_MARKER_SELECT, x, y, 0, false,
-                         WORM_UI_COMPOSE_SELECTION_REPLACE,
-                         WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, target->id, 0, false,
+                         wormedit::editor_area_selection_mode_t::replace,
+                         wormedit::editor_navigation_action_t::cursor_backward, target->id, 0, false,
                          wormedit::timing_lane_kind_t::speed, view.chart_id.value, view.document_revision);
     state.timing_drag.kiai_drag_edge = target->edge;
     state.timing_drag.kiai_drag_head_id = target->id;
@@ -363,8 +363,8 @@ static void begin_recipe_drag(const ComposePointerEventContext& input) {
         return;
     }
     append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_RECIPE_SELECT, x, y, 0, false,
-                         WORM_UI_COMPOSE_SELECTION_REPLACE,
-                         WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, press->id);
+                         wormedit::editor_area_selection_mode_t::replace,
+                         wormedit::editor_navigation_action_t::cursor_backward, press->id);
     state.timing_drag.recipe_drag_active = begin_span_capture(input, state.timing_drag.recipe_capture);
     state.timing_drag.recipe_drag_moved = false;
     state.timing_drag.recipe_drag_edge = press->edge;
@@ -376,8 +376,8 @@ static void begin_recipe_drag(const ComposePointerEventContext& input) {
 static void commit_recipe_drag(const ComposePointerEventContext& input) {
     append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT,
                          input.pointer_started_x, state.timing_drag.recipe_drag_current_y, 0, false,
-                         WORM_UI_COMPOSE_SELECTION_REPLACE,
-                         WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, state.timing_drag.recipe_drag_id, 0, false,
+                         wormedit::editor_area_selection_mode_t::replace,
+                         wormedit::editor_navigation_action_t::cursor_backward, state.timing_drag.recipe_drag_id, 0, false,
                          wormedit::timing_lane_kind_t::scroll, state.timing_drag.recipe_capture.chart,
                          state.timing_drag.recipe_capture.revision);
     if (input.action->input.compose_inputs.size() == 0) return;

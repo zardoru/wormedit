@@ -351,8 +351,8 @@ static bool start_compose_fit_drag(const ComposeBeatFitInput& input, bool offset
     state.waveform_drag.beat_fit_chart_row = nearest_row;
     append_compose_input(input.action, offset ? WORM_UI_COMPOSE_INPUT_OFFSET_FIT_BEGIN
                                              : WORM_UI_COMPOSE_INPUT_BEAT_FIT_BEGIN,
-                         0.0, input.pointer_started_y, 0, false, WORM_UI_COMPOSE_SELECTION_REPLACE,
-                         WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, nearest_row);
+                         0.0, input.pointer_started_y, 0, false, wormedit::editor_area_selection_mode_t::replace,
+                         wormedit::editor_navigation_action_t::cursor_backward, nearest_row);
     return true;
 }
 

@@ -1107,19 +1107,6 @@ auto area_bpm_warp_moving_seconds(const wormedit::measure_index_t& measures,
     return seconds;
 }
 
-WormUiComposeSelectionMode compose_scalar_selection_mode(
-    wormedit::editor_area_selection_mode_t mode) {
-    switch (mode) {
-    case wormedit::editor_area_selection_mode_t::replace:
-        return WORM_UI_COMPOSE_SELECTION_REPLACE;
-    case wormedit::editor_area_selection_mode_t::add:
-        return WORM_UI_COMPOSE_SELECTION_ADD;
-    case wormedit::editor_area_selection_mode_t::toggle:
-        return WORM_UI_COMPOSE_SELECTION_TOGGLE;
-    }
-    return WORM_UI_COMPOSE_SELECTION_REPLACE;
-}
-
 std::uint64_t prepare_compose_projection_state(const compose_projection_context_t<wormedit::editor_interaction_view_model_t>& input) {
     auto& flattened = input.frame.flattened;
     const auto& history = input.frame.history;
@@ -1227,11 +1214,15 @@ void populate_compose_pending_previews(const compose_projection_context_t<wormed
     auto& interaction_view = input.scope.interaction_view;
     const auto& measures = input.scope.chart_scope.measures;
     const auto downscroll = input.scope.downscroll;
+    const auto preview_mode = [](wormedit::editor_area_selection_mode_t mode) {
+        return wormedit::is_editor_area_selection_mode_valid(mode)
+            ? mode : wormedit::editor_area_selection_mode_t::replace;
+    };
     if (interaction_view.gesture<wormedit::editor_area_selection_preview_t>()) {
         const auto& preview = *interaction_view.gesture<wormedit::editor_area_selection_preview_t>();
         view.area_selection_preview_visible = true;
         view.area_selection_preview_mode =
-            compose_scalar_selection_mode(retained_state->gesture<wormedit::pending_editor_area_selection_t>()->mode);
+            preview_mode(retained_state->gesture<wormedit::pending_editor_area_selection_t>()->mode);
         view.area_selection_preview_bounds = {
             std::clamp(preview.left_pixels, 0.0, view.viewport_width_pixels),
             std::clamp(downscroll ? view.viewport_height_pixels - preview.bottom_pixels
@@ -1262,7 +1253,7 @@ void populate_compose_pending_previews(const compose_projection_context_t<wormed
             const auto top = std::min(first_y, last_y);
             const auto bottom = std::max(first_y, last_y);
             view.space_range_preview_visible = true;
-            view.space_range_preview_mode = compose_scalar_selection_mode(pending.mode);
+            view.space_range_preview_mode = preview_mode(pending.mode);
             view.space_range_preview_bounds = {
                 0.0,
                 std::clamp(top, 0.0, view.viewport_height_pixels),

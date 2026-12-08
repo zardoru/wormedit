@@ -437,6 +437,11 @@ auto dispatch_compose_keyboard_input(
     }
 }
 
+auto is_compose_navigation_action_valid(wormedit::editor_navigation_action_t action) -> bool {
+    using enum wormedit::editor_navigation_action_t;
+    return action == cursor_backward || action == cursor_forward || navigation_measure_count(action) != 0;
+}
+
 auto dispatch_compose_navigation_input(
     const wormedit::ui::compose_input_action_t& input, wormedit::document_history_t& history,
     wormedit::editor_interaction_state_t& state,
@@ -444,14 +449,14 @@ auto dispatch_compose_navigation_input(
     application_command_state_t& application,
     const wormedit::notification_sink_t* notifications) -> compose_input_family_result_t {
     using namespace wormedit;
+    const auto navigation = input.navigation_action;
     switch (input.kind) {
     case WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP: {
-        const auto navigation = compose_navigation_action(input.navigation_action);
-        if (!navigation || navigation_measure_count(*navigation) == 0)
+        if (navigation_measure_count(navigation) == 0)
             return compose_input_family_result_t::from(
                 "Compose measure navigation step used an unknown action.");
         editor_navigation_action_batch_t batch;
-        batch.actions[batch.count++] = *navigation;
+        batch.actions[batch.count++] = navigation;
         auto dispatched = compose_input_family_result_t::continue_batch(
             dispatch_compose_navigation_actions(batch, history, state, &application,
                                                 notifications));
@@ -460,13 +465,12 @@ auto dispatch_compose_navigation_input(
         return dispatched;
     }
     case WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS: {
-        const auto navigation = compose_navigation_action(input.navigation_action);
-        if (!navigation) {
+        if (!is_compose_navigation_action_valid(navigation)) {
             return compose_input_family_result_t::from(
                 "Compose navigation input used an unknown action.");
         }
         const auto status = dispatch_compose_navigation_actions(
-            navigation_input.press(*navigation, static_cast<std::uint64_t>(SDL_GetTicks())),
+            navigation_input.press(navigation, static_cast<std::uint64_t>(SDL_GetTicks())),
             history, state, &application, notifications);
         auto dispatched = compose_input_family_result_t::continue_batch(status);
         dispatched.outcome.delivery = notifications ? compose_feedback_delivery_t::none
@@ -474,12 +478,11 @@ auto dispatch_compose_navigation_input(
         return dispatched;
     }
     case WORM_UI_COMPOSE_INPUT_NAVIGATION_RELEASE: {
-        const auto navigation = compose_navigation_action(input.navigation_action);
-        if (!navigation) {
+        if (!is_compose_navigation_action_valid(navigation)) {
             return compose_input_family_result_t::from(
                 "Compose navigation release used an unknown action.");
         }
-        navigation_input.release(*navigation);
+        navigation_input.release(navigation);
         return compose_input_family_result_t::continue_batch("Compose navigation key released.");
     }
     case WORM_UI_COMPOSE_INPUT_NAVIGATION_CANCEL:
@@ -1041,14 +1044,14 @@ auto select_compose_bgm_event(const wormedit::ui::compose_input_action_t& input,
     using namespace wormedit;
     if (input.object_id.value == 0)
         return "BGM event click did not identify an event.";
-    const auto mode = context.selection_mode(input.selection_mode);
-    if (!mode)
+    const auto mode = input.selection_mode;
+    if (!is_editor_area_selection_mode_valid(mode))
         return "BGM event click used an unknown selection mode.";
     result = dispatch_editor_action(
         context.environment.document.history, context.state,
         select_editor_objects_action_t{
             .objects = {{editor_selection_object_kind_t::bgm_event, input.object_id}},
-            .mode = *mode,
+            .mode = mode,
             .request_audition = context.environment.commands.preferences.editor_preferences
                                     .audition_on_click});
     accepted = "BGM event selected.";
@@ -1157,12 +1160,12 @@ auto select_compose_same_sound(const wormedit::ui::compose_input_action_t& input
     const auto* chart = context.chart();
     // This private handler is reached after the per-item boundary without an intervening edit.
     if (!chart) return "Sound selection source is stale.";
-    const auto mode = context.selection_mode(input.selection_mode);
-    if (!mode) return "Sound selection mode is invalid.";
+    const auto mode = input.selection_mode;
+    if (!is_editor_area_selection_mode_valid(mode)) return "Sound selection mode is invalid.";
     auto request = compose_same_sound_request(
         context.environment.document.history.document, *chart, context.state,
         context.environment.commands,
-        input.kind == WORM_UI_COMPOSE_INPUT_SELECT_SAME_SOUND_VISIBLE, *mode,
+        input.kind == WORM_UI_COMPOSE_INPUT_SELECT_SAME_SOUND_VISIBLE, mode,
         input.resource_id.value ? std::nullopt : std::optional{input.object_id},
         input.resource_id.value ? std::optional{input.resource_id} : std::nullopt);
     if (const auto* error = std::get_if<std::string>(&request)) return *error;
@@ -1177,17 +1180,17 @@ auto select_compose_pointer_target(const wormedit::ui::compose_input_action_t& i
                                    wormedit::editor_interaction_result_t& result,
                                    std::string_view& accepted) -> std::optional<std::string> {
     using namespace wormedit;
-    const auto mode = context.selection_mode(input.selection_mode);
-    if (!mode) return "Compose pointer selection used an unknown selection mode.";
+    const auto mode = input.selection_mode;
+    if (!is_editor_area_selection_mode_valid(mode)) return "Compose pointer selection used an unknown selection mode.";
     const auto* chart = context.chart();
     const auto view = compose_view_for_state(context.environment.document.history, context.state);
     if (!chart || !view)
         return "The selected chart field is no longer available.";
     const auto target = context.hit_target_at(*chart, *view, input.x_pixels, input.y_pixels);
     if (!target)
-        return select_or_place_virtual_pointer(input, context, *chart, *view, *mode, result, accepted);
+        return select_or_place_virtual_pointer(input, context, *chart, *view, mode, result, accepted);
     const auto places_notes = pointer_click_places_notes(context);
-    if (*mode == editor_area_selection_mode_t::replace && places_notes &&
+    if (mode == editor_area_selection_mode_t::replace && places_notes &&
         finish_virtual_hold_at_authored_row(input, context, *chart, target->position, target->lane,
                                             result, accepted))
         return std::nullopt;
@@ -1195,7 +1198,7 @@ auto select_compose_pointer_target(const wormedit::ui::compose_input_action_t& i
     // transport move it. A placing click names its lane and lets the edit settle the active lane.
     const bool clicked_hold_end = context.state.hold() &&
                                   context.state.hold()->gesture_source == hold_gesture_source_t::unspecified;
-    if (*mode == editor_area_selection_mode_t::replace && places_notes &&
+    if (mode == editor_area_selection_mode_t::replace && places_notes &&
         (!target->note || clicked_hold_end)) {
         place_note_from_pointer(input, context, *target, result, accepted);
         return std::nullopt;
@@ -1205,10 +1208,10 @@ auto select_compose_pointer_target(const wormedit::ui::compose_input_action_t& i
         target->note
             ? select_editor_objects_action_t{{{editor_selection_object_kind_t::note,
                                                *target->note}},
-                                             *mode,
+                                             mode,
                                              context.environment.commands
                                                  .preferences.editor_preferences.audition_on_click}
-            : select_editor_objects_action_t{{}, *mode, false};
+            : select_editor_objects_action_t{{}, mode, false};
     result = dispatch_editor_action(context.environment.document.history, context.state, selection);
     accepted = target->note ? "Note selected." : "Selection cleared.";
     return std::nullopt;
@@ -1220,8 +1223,8 @@ auto select_compose_bga_event(const wormedit::ui::compose_input_action_t& input,
                               std::string_view& accepted) -> std::optional<std::string> {
     using namespace wormedit;
     const auto* chart = context.chart();
-    const auto mode = context.selection_mode(input.selection_mode);
-    if (!chart || !mode || input.object_id.value == 0)
+    const auto mode = input.selection_mode;
+    if (!chart || !is_editor_area_selection_mode_valid(mode) || input.object_id.value == 0)
         return "BGA event selection is stale or invalid.";
     if (!context.is_timing_input_current(input))
         return stale_action_message("BGA event selection");
@@ -1233,7 +1236,7 @@ auto select_compose_bga_event(const wormedit::ui::compose_input_action_t& input,
     result = dispatch_editor_action(
         context.environment.document.history, context.state,
         select_editor_objects_action_t{{{editor_selection_object_kind_t::bga_event, event->id}},
-                                       *mode});
+                                       mode});
     accepted = "BGA event selected.";
     return std::nullopt;
 }
@@ -1371,15 +1374,15 @@ auto select_compose_bar_line(const wormedit::ui::compose_input_action_t& input, 
                              wormedit::editor_interaction_result_t& result,
                              std::string_view& accepted) -> std::optional<std::string> {
     using namespace wormedit;
-    const auto mode = context.selection_mode(input.selection_mode);
-    if (!context.environment.commands.project.compose_view.measure_lane_visible || !mode ||
+    const auto mode = input.selection_mode;
+    if (!context.environment.commands.project.compose_view.measure_lane_visible || !is_editor_area_selection_mode_valid(mode) ||
         input.object_id.value == 0)
         return "Bar line selection is stale or invalid.";
     result = dispatch_editor_action(
         context.environment.document.history, context.state,
         select_editor_objects_action_t{
             .objects = {{editor_selection_object_kind_t::bar_line, input.object_id}},
-            .mode = *mode});
+            .mode = mode});
     accepted = "Bar line selected.";
     return std::nullopt;
 }
@@ -1899,13 +1902,10 @@ auto dispatch_compose_input_families(const wormedit::ui::compose_input_action_t&
         accepted, hit_target, bgm_event_at, position, paint_mode);
     if (gesture.is_handled())
         return gesture;
-    const auto selection_mode = [&context](WormUiComposeSelectionMode mode) {
-        return context.selection_mode(mode);
-    };
     const auto source_y = [&context](double y) { return context.input_source_y(y); };
     auto selection = dispatch_compose_selection_input(
         input, context.environment.document.history, context.state, result, accepted,
-        selection_mode, source_y, context.field_left_pixels, context.field_width_pixels,
+        source_y, context.field_left_pixels, context.field_width_pixels,
         context.environment.controls.cache.scene.area_object_geometry);
     return selection;
 }

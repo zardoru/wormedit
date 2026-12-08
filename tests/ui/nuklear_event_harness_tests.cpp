@@ -4690,7 +4690,7 @@ TEST_CASE("Note menu sends same sound scope and stable source ID", "[frontend-st
             const auto& input = frame.get().input.compose_inputs[i];
             if (input.kind != (visible ? WORM_UI_COMPOSE_INPUT_SELECT_SAME_SOUND_VISIBLE : WORM_UI_COMPOSE_INPUT_SELECT_SAME_SOUND_CHART)) continue;
             expect_lane_key(input.object_id.value == 42);
-            expect_lane_key(input.selection_mode == WORM_UI_COMPOSE_SELECTION_ADD);
+            expect_lane_key(input.selection_mode == wormedit::editor_area_selection_mode_t::add);
             found = true;
         }
     }
@@ -5052,7 +5052,7 @@ TEST_CASE("Tab measure chord routes one immediate step suppresses OS repeat and 
     for (std::size_t i = 0; i < step.get().input.compose_inputs.size(); ++i) {
         const auto& input = step.get().input.compose_inputs[i];
         if (input.kind == WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP) {
-            expect_lane_key(input.navigation_action == WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD);
+            expect_lane_key(input.navigation_action == wormedit::editor_navigation_action_t::page_forward);
             ++pages;
         }
     }
@@ -5093,10 +5093,10 @@ TEST_CASE("Page keys route one measure and Tab doubles their distance in either 
     const auto output = h.frame(std::span{&event, 1});
     const auto forward = downscroll == visual_up;
     const auto expected = tab
-        ? (forward ? WORM_UI_COMPOSE_NAVIGATION_DOUBLE_PAGE_FORWARD
-                   : WORM_UI_COMPOSE_NAVIGATION_DOUBLE_PAGE_BACKWARD)
-        : (forward ? WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD
-                   : WORM_UI_COMPOSE_NAVIGATION_PAGE_BACKWARD);
+        ? (forward ? wormedit::editor_navigation_action_t::double_page_forward
+                   : wormedit::editor_navigation_action_t::double_page_backward)
+        : (forward ? wormedit::editor_navigation_action_t::page_forward
+                   : wormedit::editor_navigation_action_t::page_backward);
     std::size_t count{};
     for (std::size_t i = 0; i < output.get().input.compose_inputs.size(); ++i) {
         const auto& input = output.get().input.compose_inputs[i];
@@ -9372,7 +9372,7 @@ TEST_CASE("The measure lane selects bar lines and places them in Draw mode",
     const auto* select = find_compose_input(selected, WORM_UI_COMPOSE_INPUT_BAR_LINE_SELECT);
     REQUIRE(select != nullptr);
     check_measure_lane(select->object_id.value == 11);
-    check_measure_lane(select->selection_mode == WORM_UI_COMPOSE_SELECTION_REPLACE);
+    check_measure_lane(select->selection_mode == wormedit::editor_area_selection_mode_t::replace);
     check_measure_lane(find_compose_input(selected, WORM_UI_COMPOSE_INPUT_AREA_SELECTION_BEGIN) == nullptr);
     // The chart's first bar line is fixed, and Select mode ignores the empty lane.
     const auto first = fixture.click_rail(100);

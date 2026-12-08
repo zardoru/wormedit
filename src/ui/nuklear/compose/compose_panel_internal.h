@@ -35,7 +35,7 @@ struct ComposeToolbarContext {
 
 void update_compose_pointer_navigation(
     wormedit::ui::compose_ui_window_t* action,
-    std::optional<WormUiComposeNavigationAction> desired_action);
+    std::optional<wormedit::editor_navigation_action_t> desired_action);
 
 struct ComposeInspectorContext {
     nk_context* context;
@@ -47,8 +47,8 @@ struct ComposeInspectorContext {
 void append_compose_input(
     wormedit::ui::compose_ui_window_t* action, WormUiComposeInputKind kind, double x_pixels = 0.0,
     double y_pixels = 0.0, uint64_t lane_id = 0, bool successive = false,
-    WormUiComposeSelectionMode selection_mode = WORM_UI_COMPOSE_SELECTION_REPLACE,
-    WormUiComposeNavigationAction navigation_action = WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD,
+    wormedit::editor_area_selection_mode_t selection_mode = wormedit::editor_area_selection_mode_t::replace,
+    wormedit::editor_navigation_action_t navigation_action = wormedit::editor_navigation_action_t::cursor_backward,
     uint64_t object_id = 0, uint8_t resource_role = 0,
     bool razor_stroke_start = false,
     wormedit::timing_lane_kind_t timing_lane = wormedit::timing_lane_kind_t::bpm,

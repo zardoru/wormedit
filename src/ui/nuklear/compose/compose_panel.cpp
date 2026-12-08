@@ -72,11 +72,6 @@ void worm_ui_nuklear_reset_compose_panel() {
     reset_compose_generator_form();
 }
 
-static bool compose_selection_mode_valid(WormUiComposeSelectionMode mode) {
-    return mode == WORM_UI_COMPOSE_SELECTION_REPLACE || mode == WORM_UI_COMPOSE_SELECTION_ADD ||
-           mode == WORM_UI_COMPOSE_SELECTION_TOGGLE;
-}
-
 static bool compose_bgm_scroll_valid(const wormedit::ui::compose_view_t* view) {
     return std::isfinite(view->bgm_horizontal_scroll_pixels) &&
            std::isfinite(view->bgm_maximum_horizontal_scroll_pixels) &&
@@ -122,10 +117,10 @@ static bool compose_geometry_overlay_valid(const wormedit::ui::compose_view_t* v
          view->playhead_y_pixels <= view->viewport_height_pixels);
     const auto selection_valid = !view->area_selection_preview_visible ||
         (view->area_selection_preview_bounds.is_valid() &&
-         compose_selection_mode_valid(view->area_selection_preview_mode));
+         wormedit::is_editor_area_selection_mode_valid(view->area_selection_preview_mode));
     const auto space_valid = !view->space_range_preview_visible ||
         (view->space_range_preview_bounds.is_valid() &&
-         compose_selection_mode_valid(view->space_range_preview_mode) &&
+         wormedit::is_editor_area_selection_mode_valid(view->space_range_preview_mode) &&
          std::isfinite(view->space_range_anchor_y_pixels) &&
          std::isfinite(view->space_range_tail_y_pixels) &&
          view->space_range_anchor_y_pixels >= 0.0 &&
@@ -1662,7 +1657,7 @@ void compose_sounds_input_t::release_canvas_keyboard_focus() {
 
 void compose_sounds_input_t::select_same_sound_in_chart(resource_id_t resource) {
     append_compose_input(&action_, WORM_UI_COMPOSE_INPUT_SELECT_SAME_SOUND_CHART,
-                         0, 0, 0, false, WORM_UI_COMPOSE_SELECTION_ADD);
+                         0, 0, 0, false, wormedit::editor_area_selection_mode_t::add);
     if (!action_.input.compose_inputs.empty()) action_.input.compose_inputs.back().resource_id = resource;
 }
 

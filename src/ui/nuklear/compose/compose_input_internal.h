@@ -36,6 +36,6 @@ void append_note_paint_begin(const ComposePointerEventContext& input);
 std::uint64_t compose_bgm_event_at(const wormedit::ui::compose_view_t* view, double x, double y);
 std::uint64_t compose_bga_event_at(const wormedit::ui::compose_view_t* view, double x, double y);
 bool compose_point_hits_selected_note(const wormedit::ui::compose_view_t* view, double x, double y);
-WormUiComposeSelectionMode compose_selection_mode(std::uint16_t modifiers);
+wormedit::editor_area_selection_mode_t compose_selection_mode(std::uint16_t modifiers);
 
 bool process_draw_right_pointer(const ComposePointerEventContext& input);

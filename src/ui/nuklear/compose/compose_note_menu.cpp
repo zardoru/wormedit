@@ -206,7 +206,7 @@ void render_sound_selection(nk_context* context, wormedit::ui::compose_ui_window
         if (chrome::context_menu_button(context, visible ? "Select same sound (visible)" : "Select same sound (whole chart)")) {
             append_compose_input(&action, visible ? WORM_UI_COMPOSE_INPUT_SELECT_SAME_SOUND_VISIBLE :
                 WORM_UI_COMPOSE_INPUT_SELECT_SAME_SOUND_CHART, 0, 0, 0, false,
-                WORM_UI_COMPOSE_SELECTION_ADD, WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, menu.note);
+                wormedit::editor_area_selection_mode_t::add, wormedit::editor_navigation_action_t::cursor_backward, menu.note);
             chrome::context_menu_close(menu.popup);
         }
     }

@@ -67,12 +67,6 @@ struct note_paint_target_t {
     auto operator==(const note_paint_target_t&) const -> bool = default;
 };
 
-enum class editor_area_selection_mode_t {
-    replace,
-    add,
-    toggle,
-};
-
 // Track scope is deliberately explicit: the traditional lane-field gesture
 // remains note-only unless the frontend opts into chart-event tracks.
 struct editor_selection_scope_t {

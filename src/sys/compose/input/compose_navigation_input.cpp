@@ -10,26 +10,6 @@ auto compose_result_status(const wormedit::editor_interaction_result_t& result,
                                       : result.diagnostics.front().message;
 }
 
-auto compose_navigation_action(WormUiComposeNavigationAction action)
-    -> std::optional<wormedit::editor_navigation_action_t> {
-    using namespace wormedit;
-    switch (action) {
-    case WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD:
-        return editor_navigation_action_t::cursor_backward;
-    case WORM_UI_COMPOSE_NAVIGATION_CURSOR_FORWARD:
-        return editor_navigation_action_t::cursor_forward;
-    case WORM_UI_COMPOSE_NAVIGATION_PAGE_BACKWARD:
-        return editor_navigation_action_t::page_backward;
-    case WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD:
-        return editor_navigation_action_t::page_forward;
-    case WORM_UI_COMPOSE_NAVIGATION_DOUBLE_PAGE_BACKWARD:
-        return editor_navigation_action_t::double_page_backward;
-    case WORM_UI_COMPOSE_NAVIGATION_DOUBLE_PAGE_FORWARD:
-        return editor_navigation_action_t::double_page_forward;
-    }
-    return std::nullopt;
-}
-
 namespace compose_navigation_input_detail {
 
 auto staged_input_severity(bool staged, wormedit::notification_severity_t fallback)

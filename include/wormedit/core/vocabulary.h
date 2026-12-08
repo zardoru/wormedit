@@ -15,6 +15,30 @@
 #include <string_view>
 
 namespace wormedit {
+// Navigation is intentionally expressed independently from SDL, keyboard
+// repeat settings, and the editor document. The application maps these to
+// cursor actions after checking its current Compose binding.
+enum class editor_navigation_action_t {
+    cursor_backward,
+    cursor_forward,
+    page_backward,
+    page_forward,
+    double_page_backward,
+    double_page_forward,
+};
+
+enum class editor_area_selection_mode_t {
+    replace,
+    add,
+    toggle,
+};
+
+[[nodiscard]] constexpr auto is_editor_area_selection_mode_valid(editor_area_selection_mode_t mode)
+    noexcept -> bool {
+    using enum editor_area_selection_mode_t;
+    return mode == replace || mode == add || mode == toggle;
+}
+
 enum class bookmark_sort_t { custom, position, name };
 
 // Step direction along the chart's source order, independent of the scroll direction.

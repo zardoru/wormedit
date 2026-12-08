@@ -12,15 +12,15 @@ auto select_compose_timing_marker(const wormedit::ui::compose_input_action_t& in
                                   std::string_view& accepted) -> std::optional<std::string> {
     using namespace wormedit;
     const auto identity = wormedit::find_catalog_entry(wormedit::timing_lanes, input.timing_lane);
-    const auto mode = context.selection_mode(input.selection_mode);
-    if (!identity || !mode || input.object_id.value == 0)
+    const auto mode = input.selection_mode;
+    if (!identity || !is_editor_area_selection_mode_valid(mode) || input.object_id.value == 0)
         return "Timing marker selection is stale or invalid.";
     if (!context.is_timing_input_current(input))
         return stale_action_message("Timing marker selection");
     result = dispatch_editor_action(
         context.environment.document.history, context.state,
         select_editor_objects_action_t{
-            .objects = {{identity->selection_kind, input.object_id}}, .mode = *mode});
+            .objects = {{identity->selection_kind, input.object_id}}, .mode = mode});
     accepted = "Timing marker selected.";
     return std::nullopt;
 }

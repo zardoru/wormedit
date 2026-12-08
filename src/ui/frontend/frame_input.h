@@ -127,15 +127,6 @@ typedef enum WormUiComposeInputKind {
     WORM_UI_COMPOSE_INPUT_SET_AUDIO_ONSETS_VISIBLE,
 } WormUiComposeInputKind;
 
-typedef enum WormUiComposeNavigationAction {
-    WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD = 0,
-    WORM_UI_COMPOSE_NAVIGATION_CURSOR_FORWARD,
-    WORM_UI_COMPOSE_NAVIGATION_PAGE_BACKWARD,
-    WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD,
-    WORM_UI_COMPOSE_NAVIGATION_DOUBLE_PAGE_BACKWARD,
-    WORM_UI_COMPOSE_NAVIGATION_DOUBLE_PAGE_FORWARD,
-} WormUiComposeNavigationAction;
-
 namespace wormedit::ui {
 struct bga_lane_miss_t {
     auto operator==(const bga_lane_miss_t&) const -> bool = default;
@@ -164,8 +155,8 @@ struct compose_input_action_t {
     bool note_move_to_bgm;
     /* Move inputs: Ctrl is held, so this frame keeps the dragged objects' rows (a temporary Y-lock). */
     bool move_y_lock_held;
-    WormUiComposeSelectionMode selection_mode;
-    WormUiComposeNavigationAction navigation_action;
+    wormedit::editor_area_selection_mode_t selection_mode;
+    wormedit::editor_navigation_action_t navigation_action;
     double x_pixels;
     double y_pixels;
     double audio_fraction;

@@ -108,13 +108,13 @@ struct worm_ui_nuklear_tab_navigation_t {
     bool tab_down{};
     bool page_key{};
     std::uint32_t direction_scancode{};
-    std::optional<WormUiComposeNavigationAction> direction{};
+    std::optional<wormedit::editor_navigation_action_t> direction{};
     std::uint64_t next_repeat_ms{};
 
-    auto current_action() const noexcept -> std::optional<WormUiComposeNavigationAction> {
+    auto current_action() const noexcept -> std::optional<wormedit::editor_navigation_action_t> {
         if (!page_key || tab_down || !direction) return direction;
-        return *direction == WORM_UI_COMPOSE_NAVIGATION_DOUBLE_PAGE_BACKWARD
-            ? WORM_UI_COMPOSE_NAVIGATION_PAGE_BACKWARD : WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
+        return *direction == wormedit::editor_navigation_action_t::double_page_backward
+            ? wormedit::editor_navigation_action_t::page_backward : wormedit::editor_navigation_action_t::page_forward;
     }
     void release_tab(std::uint64_t now) noexcept {
         if (!page_key) { cancel(); return; }
@@ -126,15 +126,15 @@ struct worm_ui_nuklear_tab_navigation_t {
         next_repeat_ms = now > maximum - delay ? maximum : now + delay;
     }
     auto press_tab(std::uint64_t now) noexcept
-        -> std::optional<WormUiComposeNavigationAction> {
+        -> std::optional<wormedit::editor_navigation_action_t> {
         if (tab_down) return std::nullopt;
         tab_down = true;
         if (direction) schedule(now, 350);
         return direction;
     }
-    auto press_direction(WormUiComposeNavigationAction action,
+    auto press_direction(wormedit::editor_navigation_action_t action,
                          std::uint32_t scancode, std::uint64_t now, bool page = false) noexcept
-        -> std::optional<WormUiComposeNavigationAction> {
+        -> std::optional<wormedit::editor_navigation_action_t> {
         if (direction && direction_scancode == scancode) return std::nullopt;
         direction = action;
         direction_scancode = scancode;
@@ -152,7 +152,7 @@ struct worm_ui_nuklear_tab_navigation_t {
     }
     void cancel() noexcept { *this = {}; }
     auto advance(std::uint64_t now, bool canvas_available) noexcept
-        -> std::optional<WormUiComposeNavigationAction> {
+        -> std::optional<wormedit::editor_navigation_action_t> {
         if (!canvas_available) { cancel(); return std::nullopt; }
         if ((!tab_down && !page_key) || !direction || now < next_repeat_ms ||
             next_repeat_ms == std::numeric_limits<std::uint64_t>::max())
@@ -430,7 +430,7 @@ struct worm_ui_nuklear_compose_state_t {
     struct note_move_t {
         bool note_move_candidate_active{};
         bool note_move_select_on_release{};
-        WormUiComposeSelectionMode selection_mode{WORM_UI_COMPOSE_SELECTION_REPLACE};
+        wormedit::editor_area_selection_mode_t selection_mode{wormedit::editor_area_selection_mode_t::replace};
         bool note_move_active{};
         // Ctrl as of the last move input, so pressing or releasing it re-sends the drag.
         bool note_move_y_lock_held{};
@@ -661,7 +661,7 @@ struct worm_ui_nuklear_compose_state_t {
         double area_selection_anchor_y{};
         float area_selection_anchor_screen_x{};
         float area_selection_anchor_screen_y{};
-        WormUiComposeSelectionMode area_selection_mode{WORM_UI_COMPOSE_SELECTION_REPLACE};
+        wormedit::editor_area_selection_mode_t area_selection_mode{wormedit::editor_area_selection_mode_t::replace};
     } area_selection;
 
     struct keyboard_navigation_t {
@@ -675,10 +675,10 @@ struct worm_ui_nuklear_compose_state_t {
         bool raw_tab_down{};
         bool navigation_key_active{};
         std::uint32_t navigation_keycode{};
-        WormUiComposeNavigationAction navigation_action{WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD};
+        wormedit::editor_navigation_action_t navigation_action{wormedit::editor_navigation_action_t::cursor_backward};
         bool pointer_navigation_active{};
-        WormUiComposeNavigationAction pointer_navigation_action{
-            WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD};
+        wormedit::editor_navigation_action_t pointer_navigation_action{
+            wormedit::editor_navigation_action_t::cursor_backward};
     } keyboard_navigation;
 
     struct document_context_t {

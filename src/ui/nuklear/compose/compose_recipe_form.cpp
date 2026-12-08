@@ -145,8 +145,8 @@ void queue(const wormedit::ui::compose_view_t& view, wormedit::ui::compose_ui_wi
 
 void queue_recipe_input(const wormedit::ui::compose_view_t& view, wormedit::ui::compose_ui_window_t& action,
                         wormedit::recipe_id_t id, WormUiComposeInputKind kind, recipe_command_t command = {}) {
-    append_compose_input(&action, kind, 0.0, 0.0, 0, false, WORM_UI_COMPOSE_SELECTION_REPLACE,
-                         WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, id.value, 0, false,
+    append_compose_input(&action, kind, 0.0, 0.0, 0, false, wormedit::editor_area_selection_mode_t::replace,
+                         wormedit::editor_navigation_action_t::cursor_backward, id.value, 0, false,
                          wormedit::timing_lane_kind_t::scroll, view.chart_id.value, view.document_revision);
     if (!action.input.compose_inputs.empty())
         action.input.compose_inputs.back().span_edge = static_cast<std::uint8_t>(command);

@@ -71,7 +71,7 @@ void worm_ui_nuklear_queue_compose_key(std::uint32_t keycode, std::uint32_t scan
 
 static bool compose_navigation_action_for_key(uint32_t keycode, [[maybe_unused]] uint16_t modifiers,
                                               bool downscroll,
-                                              WormUiComposeNavigationAction* action) {
+                                              wormedit::editor_navigation_action_t* action) {
     if (!action) return false;
     const bool visual_up = keycode == static_cast<uint32_t>(SDLK_UP) ||
                            keycode == static_cast<uint32_t>(SDLK_PAGEUP);
@@ -87,12 +87,12 @@ static bool compose_navigation_action_for_key(uint32_t keycode, [[maybe_unused]]
                                                                                visual_up);
     if (page) {
         *action = direction == wormedit::interaction_direction_t::backward
-                      ? WORM_UI_COMPOSE_NAVIGATION_PAGE_BACKWARD
-                      : WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
+                      ? wormedit::editor_navigation_action_t::page_backward
+                      : wormedit::editor_navigation_action_t::page_forward;
     } else {
         *action = direction == wormedit::interaction_direction_t::backward
-                      ? WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD
-                      : WORM_UI_COMPOSE_NAVIGATION_CURSOR_FORWARD;
+                      ? wormedit::editor_navigation_action_t::cursor_backward
+                      : wormedit::editor_navigation_action_t::cursor_forward;
     }
     return true;
 }
@@ -118,7 +118,7 @@ static bool release_compose_key_hold(const auto& key_event, wormedit::ui::compos
         if (held && (state.keyboard_navigation.tab_navigation.tab_down || state.keyboard_navigation.tab_navigation.page_key) &&
             (tab_release || direction_release))
             append_compose_input(action, WORM_UI_COMPOSE_INPUT_NAVIGATION_RELEASE, 0.0, 0.0,
-                                 0, false, WORM_UI_COMPOSE_SELECTION_REPLACE, *held);
+                                 0, false, wormedit::editor_area_selection_mode_t::replace, *held);
         if (tab_release) {
             state.keyboard_navigation.tab_navigation.release_tab(SDL_GetTicks());
             return true;
@@ -128,7 +128,7 @@ static bool release_compose_key_hold(const auto& key_event, wormedit::ui::compos
     if (!key_event.down && state.keyboard_navigation.navigation_key_active &&
         key_event.scancode == state.keyboard_navigation.navigation_keycode) {
         append_compose_input(action, WORM_UI_COMPOSE_INPUT_NAVIGATION_RELEASE, 0.0, 0.0, 0,
-                             false, WORM_UI_COMPOSE_SELECTION_REPLACE, state.keyboard_navigation.navigation_action);
+                             false, wormedit::editor_area_selection_mode_t::replace, state.keyboard_navigation.navigation_action);
         state.keyboard_navigation.navigation_key_active = false;
         state.keyboard_navigation.navigation_keycode = 0;
         return true;
@@ -163,7 +163,7 @@ static bool release_compose_key_hold(const auto& key_event, wormedit::ui::compos
 }
 
 static void append_measure_navigation_step(wormedit::ui::compose_ui_window_t* action,
-                                       WormUiComposeNavigationAction navigation,
+                                       wormedit::editor_navigation_action_t navigation,
                                        std::uint16_t modifiers, const wormedit::ui::compose_view_t& view,
                                        bool pointer_paint_mode_active) {
     if (!view.paste_active && !pointer_paint_mode_active && !view.space_range_preview_visible &&
@@ -176,21 +176,21 @@ static void append_measure_navigation_step(wormedit::ui::compose_ui_window_t* ac
     state.keyboard_navigation.navigation_keycode = 0;
     state.keyboard_navigation.pointer_navigation_active = false;
     append_compose_input(action, WORM_UI_COMPOSE_INPUT_NAVIGATION_STEP, 0.0, 0.0, 0, false,
-                         WORM_UI_COMPOSE_SELECTION_REPLACE, navigation);
+                         wormedit::editor_area_selection_mode_t::replace, navigation);
     state.keyboard_navigation.tab_navigation_needs_cancel = !state.input_queue.action_overflowed;
     if (!state.input_queue.action_overflowed && state.range_selection.space_range_hold_active)
         state.range_selection.space_range_hold_moved = true;
 }
 
-static auto compose_page_navigation(WormUiComposeNavigationAction action)
-    -> WormUiComposeNavigationAction {
-    if (action == WORM_UI_COMPOSE_NAVIGATION_PAGE_BACKWARD)
-        return WORM_UI_COMPOSE_NAVIGATION_DOUBLE_PAGE_BACKWARD;
-    if (action == WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD)
-        return WORM_UI_COMPOSE_NAVIGATION_DOUBLE_PAGE_FORWARD;
-    return action == WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD
-               ? WORM_UI_COMPOSE_NAVIGATION_PAGE_BACKWARD
-               : WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
+static auto compose_page_navigation(wormedit::editor_navigation_action_t action)
+    -> wormedit::editor_navigation_action_t {
+    if (action == wormedit::editor_navigation_action_t::page_backward)
+        return wormedit::editor_navigation_action_t::double_page_backward;
+    if (action == wormedit::editor_navigation_action_t::page_forward)
+        return wormedit::editor_navigation_action_t::double_page_forward;
+    return action == wormedit::editor_navigation_action_t::cursor_backward
+               ? wormedit::editor_navigation_action_t::page_backward
+               : wormedit::editor_navigation_action_t::page_forward;
 }
 
 static bool process_compose_tab_key(const auto& event, const wormedit::ui::compose_view_t& view,
@@ -210,8 +210,8 @@ static bool process_compose_horizontal_tab_key(const auto& event,
     if (event.keycode != static_cast<std::uint32_t>(SDLK_LEFT) &&
         event.keycode != static_cast<std::uint32_t>(SDLK_RIGHT)) return false;
     const auto navigation = event.keycode == static_cast<std::uint32_t>(SDLK_LEFT)
-                                ? WORM_UI_COMPOSE_NAVIGATION_PAGE_BACKWARD
-                                : WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
+                                ? wormedit::editor_navigation_action_t::page_backward
+                                : wormedit::editor_navigation_action_t::page_forward;
     const auto step = state.keyboard_navigation.tab_navigation.press_direction(navigation, event.scancode,
                                                            SDL_GetTicks());
     if (!state.keyboard_navigation.tab_navigation.tab_down) return false;
@@ -229,7 +229,7 @@ static bool process_compose_navigation_key(const auto& key_event,
         key != static_cast<uint32_t>(SDLK_PAGEUP) &&
         key != static_cast<uint32_t>(SDLK_PAGEDOWN))
         return false;
-    WormUiComposeNavigationAction navigation_action{};
+    wormedit::editor_navigation_action_t navigation_action{};
     if (key == static_cast<uint32_t>(SDLK_UP) || key == static_cast<uint32_t>(SDLK_DOWN)) {
         if (!compose_navigation_action_for_key(key, key_event.modifiers, view->downscroll,
                                                &navigation_action))
@@ -238,8 +238,8 @@ static bool process_compose_navigation_key(const auto& key_event,
         compose_navigation_action_for_key(key, key_event.modifiers, view->downscroll,
                                           &navigation_action);
     }
-    const bool page = navigation_action == WORM_UI_COMPOSE_NAVIGATION_PAGE_BACKWARD ||
-                      navigation_action == WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
+    const bool page = navigation_action == wormedit::editor_navigation_action_t::page_backward ||
+                      navigation_action == wormedit::editor_navigation_action_t::page_forward;
     const auto step = state.keyboard_navigation.tab_navigation.press_direction(
         compose_page_navigation(navigation_action), key_event.scancode, SDL_GetTicks(), page);
     if (state.keyboard_navigation.tab_navigation.tab_down || page) {
@@ -255,7 +255,7 @@ static bool process_compose_navigation_key(const auto& key_event,
     }
     update_compose_pointer_navigation(action, std::nullopt);
     append_compose_input(action, WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS, 0.0, 0.0, 0, false,
-                         WORM_UI_COMPOSE_SELECTION_REPLACE, navigation_action);
+                         wormedit::editor_area_selection_mode_t::replace, navigation_action);
     state.keyboard_navigation.navigation_key_active = !state.input_queue.action_overflowed;
     state.keyboard_navigation.navigation_keycode = key_event.scancode;
     state.keyboard_navigation.navigation_action = navigation_action;

@@ -191,25 +191,25 @@ void render_staged_bmson_regions(const BmsonTab& inspector) {
     const auto selected = static_cast<std::uint64_t>(inspector.state->bmson_input.audition_index);
     if (wormedit::ui::chrome::button_label(context, "Audition staged region"))
         append_compose_input(action, WORM_UI_COMPOSE_INPUT_BMSON_AUDITION_DRAFT,
-                             0.0, 0.0, 0, false, WORM_UI_COMPOSE_SELECTION_REPLACE,
-                             WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, selected);
+                             0.0, 0.0, 0, false, wormedit::editor_area_selection_mode_t::replace,
+                             wormedit::editor_navigation_action_t::cursor_backward, selected);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 2);
     if (wormedit::ui::chrome::button_label(context, "Assign key"))
         append_compose_input(action, WORM_UI_COMPOSE_INPUT_BMSON_ASSIGN_DRAFT_TO_ACTIVE_LANE,
-                             0.0, 0.0, 0, false, WORM_UI_COMPOSE_SELECTION_REPLACE,
-                             WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, selected);
+                             0.0, 0.0, 0, false, wormedit::editor_area_selection_mode_t::replace,
+                             wormedit::editor_navigation_action_t::cursor_backward, selected);
     if (wormedit::ui::chrome::button_label(context, "Assign BGM"))
         append_compose_input(action, WORM_UI_COMPOSE_INPUT_BMSON_ASSIGN_DRAFT_TO_BGM,
-                             0.0, 0.0, 0, false, WORM_UI_COMPOSE_SELECTION_REPLACE,
-                             WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, selected);
+                             0.0, 0.0, 0, false, wormedit::editor_area_selection_mode_t::replace,
+                             wormedit::editor_navigation_action_t::cursor_backward, selected);
     if (wormedit::ui::chrome::button_label(context, "Restart"))
         append_compose_input(action, WORM_UI_COMPOSE_INPUT_BMSON_TOGGLE_DRAFT_RESTART,
-                             0.0, 0.0, 0, false, WORM_UI_COMPOSE_SELECTION_REPLACE,
-                             WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, selected);
+                             0.0, 0.0, 0, false, wormedit::editor_area_selection_mode_t::replace,
+                             wormedit::editor_navigation_action_t::cursor_backward, selected);
     if (wormedit::ui::chrome::button_label(context, "Remove"))
         append_compose_input(action, WORM_UI_COMPOSE_INPUT_BMSON_REMOVE_DRAFT,
-                             0.0, 0.0, 0, false, WORM_UI_COMPOSE_SELECTION_REPLACE,
-                             WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, selected);
+                             0.0, 0.0, 0, false, wormedit::editor_area_selection_mode_t::replace,
+                             wormedit::editor_navigation_action_t::cursor_backward, selected);
     nk_tree_pop(context);
 }
 

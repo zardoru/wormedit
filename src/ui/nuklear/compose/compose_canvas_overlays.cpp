@@ -580,16 +580,16 @@ void draw_compose_area_band(const ComposePaintContext& paint) {
 namespace {
 static void draw_compose_selection_preview(const ComposePaintContext& paint,
                                            const wormedit::ui::compose_rect_t& bounds,
-                                           WormUiComposeSelectionMode mode) {
+                                           wormedit::editor_area_selection_mode_t mode) {
     const auto rect = compose_screen_rect(&bounds, paint.view, paint.viewport);
     if (rect.w <= 0.0f || rect.h <= 0.0f) {
         return;
     }
-    const auto fill = mode == WORM_UI_COMPOSE_SELECTION_ADD ? compose(ComposeColor::selection_add)
-                     : mode == WORM_UI_COMPOSE_SELECTION_TOGGLE ? compose(ComposeColor::selection_toggle)
+    const auto fill = mode == wormedit::editor_area_selection_mode_t::add ? compose(ComposeColor::selection_add)
+                     : mode == wormedit::editor_area_selection_mode_t::toggle ? compose(ComposeColor::selection_toggle)
                                                                : compose(ComposeColor::selection_box);
-    const auto border = mode == WORM_UI_COMPOSE_SELECTION_ADD ? compose(ComposeColor::selection_add_border)
-                        : mode == WORM_UI_COMPOSE_SELECTION_TOGGLE ? compose(ComposeColor::selection_toggle_border)
+    const auto border = mode == wormedit::editor_area_selection_mode_t::add ? compose(ComposeColor::selection_add_border)
+                        : mode == wormedit::editor_area_selection_mode_t::toggle ? compose(ComposeColor::selection_toggle_border)
                                                                   : compose(ComposeColor::selection_box_border);
     field_rect(paint, rect, 0.0f, fill, 5);
     field_stroke_rect(paint, rect, 0.0f, 1.2f, border, 5);

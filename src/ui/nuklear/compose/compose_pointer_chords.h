@@ -39,10 +39,10 @@ inline auto compose_pointer_chord(std::uint16_t modifiers) -> compose_pointer_ch
     return table[bits];
 }
 
-inline auto compose_pointer_selection_mode(std::uint16_t modifiers) -> WormUiComposeSelectionMode {
-    if (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) return WORM_UI_COMPOSE_SELECTION_TOGGLE;
+inline auto compose_pointer_selection_mode(std::uint16_t modifiers) -> wormedit::editor_area_selection_mode_t {
+    if (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) return wormedit::editor_area_selection_mode_t::toggle;
     return (modifiers & SDL_KMOD_SHIFT) != 0
-        ? WORM_UI_COMPOSE_SELECTION_ADD : WORM_UI_COMPOSE_SELECTION_REPLACE;
+        ? wormedit::editor_area_selection_mode_t::add : wormedit::editor_area_selection_mode_t::replace;
 }
 
 inline auto compose_pointer_same_sound(std::uint16_t modifiers) -> bool {

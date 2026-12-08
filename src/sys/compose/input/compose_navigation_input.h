@@ -66,6 +66,4 @@ auto skip_playhead_for_navigation(wormedit::editor_navigation_action_t action,
 namespace wormedit::sys {
 auto compose_result_status(const wormedit::editor_interaction_result_t& result,
                            std::string_view accepted) -> std::string;
-auto compose_navigation_action(WormUiComposeNavigationAction action)
-    -> std::optional<wormedit::editor_navigation_action_t>;
 } // namespace wormedit::sys

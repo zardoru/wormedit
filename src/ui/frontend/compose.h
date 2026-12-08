@@ -488,12 +488,6 @@ struct compose_audio_section_view_t {
 };
 } // namespace wormedit::ui
 
-typedef enum WormUiComposeSelectionMode {
-    WORM_UI_COMPOSE_SELECTION_REPLACE = 0,
-    WORM_UI_COMPOSE_SELECTION_ADD,
-    WORM_UI_COMPOSE_SELECTION_TOGGLE,
-} WormUiComposeSelectionMode;
-
 namespace wormedit::ui {
 struct compose_lane_key_binding_t {
     uint32_t scancode{};
@@ -1218,11 +1212,11 @@ struct compose_view_t {
     std::optional<wormedit::ui::compose_cursor_view_t> cursor;
     bool area_selection_preview_visible{};
     wormedit::ui::compose_rect_t area_selection_preview_bounds{};
-    WormUiComposeSelectionMode area_selection_preview_mode{};
+    wormedit::editor_area_selection_mode_t area_selection_preview_mode{};
     bool inline_playback_active{};
     bool space_range_preview_visible{};
     wormedit::ui::compose_rect_t space_range_preview_bounds{};
-    WormUiComposeSelectionMode space_range_preview_mode{};
+    wormedit::editor_area_selection_mode_t space_range_preview_mode{};
     double space_range_anchor_y_pixels{};
     double space_range_tail_y_pixels{};
     std::vector<wormedit::ui::compose_lane_key_binding_t> lane_key_bindings;

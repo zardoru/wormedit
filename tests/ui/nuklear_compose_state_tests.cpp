@@ -204,9 +204,9 @@ TEST_CASE("Nuklear compose state resets queues gestures editors and authored def
     state.inline_timing.inline_timing_text[0] = '3';
     state.inline_timing.inline_timing_error[0] = 'x';
     state.area_selection.area_selection_active = true;
-    state.area_selection.area_selection_mode = WORM_UI_COMPOSE_SELECTION_TOGGLE;
+    state.area_selection.area_selection_mode = wormedit::editor_area_selection_mode_t::toggle;
     state.keyboard_navigation.navigation_key_active = true;
-    state.keyboard_navigation.navigation_action = WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
+    state.keyboard_navigation.navigation_action = wormedit::editor_navigation_action_t::page_forward;
     state.document_context.last_chart_id = 42;
     state.document_context.last_project_id = 42;
     state.note_label.label_project_id = 42;
@@ -235,9 +235,9 @@ TEST_CASE("Nuklear compose state resets queues gestures editors and authored def
     CHECK_FALSE(state.note_move.note_move_active);
     CHECK_FALSE(state.timing_drag.timing_stage_drag_active);
     CHECK_FALSE(state.area_selection.area_selection_active);
-    CHECK(state.area_selection.area_selection_mode == WORM_UI_COMPOSE_SELECTION_REPLACE);
+    CHECK(state.area_selection.area_selection_mode == wormedit::editor_area_selection_mode_t::replace);
     CHECK_FALSE(state.keyboard_navigation.navigation_key_active);
-    CHECK(state.keyboard_navigation.navigation_action == WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD);
+    CHECK(state.keyboard_navigation.navigation_action == wormedit::editor_navigation_action_t::cursor_backward);
     CHECK(state.document_context.last_chart_id == 0);
     CHECK(state.document_context.last_project_id == 0);
     CHECK(state.note_label.label_project_id == std::numeric_limits<std::uint64_t>::max());
@@ -1021,7 +1021,7 @@ TEST_CASE("SDL Compose wheel unit normalization rejects nonfinite input",
 
 TEST_CASE("Tab chord pauses 350 milliseconds then repeats every 100 milliseconds", "[frontend][tab-repeat]") {
     worm_ui_nuklear_tab_navigation_t held;
-    const auto page = WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
+    const auto page = wormedit::editor_navigation_action_t::page_forward;
     expect_inline(!held.press_tab(100));
     expect_inline(held.press_direction(page, 82, 120) == page);
     expect_inline(!held.press_direction(page, 82, 130));
@@ -1041,7 +1041,7 @@ TEST_CASE("Tab chord pauses 350 milliseconds then repeats every 100 milliseconds
 
 TEST_CASE("Tab chord handles either press order and discards ownership debt", "[frontend][tab-repeat]") {
     worm_ui_nuklear_tab_navigation_t held;
-    const auto page = WORM_UI_COMPOSE_NAVIGATION_PAGE_BACKWARD;
+    const auto page = wormedit::editor_navigation_action_t::page_backward;
     expect_inline(!held.press_direction(page, 81, 100));
     expect_inline(held.press_tab(110) == page);
     expect_inline(!held.press_tab(120));
@@ -1056,8 +1056,8 @@ TEST_CASE("Tab chord handles either press order and discards ownership debt", "[
 
 TEST_CASE("Tab chord direction changes restart cadence without stale pulses", "[frontend][tab-repeat]") {
     worm_ui_nuklear_tab_navigation_t held;
-    const auto forward = WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
-    const auto backward = WORM_UI_COMPOSE_NAVIGATION_PAGE_BACKWARD;
+    const auto forward = wormedit::editor_navigation_action_t::page_forward;
+    const auto backward = wormedit::editor_navigation_action_t::page_backward;
     expect_inline(!held.press_tab(0));
     expect_inline(held.press_direction(forward, 82, 0) == forward);
     expect_inline(held.press_direction(backward, 81, 199) == backward);
@@ -1111,7 +1111,7 @@ TEST_CASE("Tab range release retires the directional repeat before its deadline"
     expect_inline(worm_ui_nuklear_begin_shift_range(state, 3));
     expect_inline(!state.keyboard_navigation.tab_navigation.press_tab(0));
     expect_inline(state.keyboard_navigation.tab_navigation.press_direction(
-        WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD, 82, 0).has_value());
+        wormedit::editor_navigation_action_t::page_forward, 82, 0).has_value());
     state.range_selection.space_range_hold_moved = true;
     expect_inline(!worm_ui_nuklear_release_shift_range(state, 1));
     state.keyboard_navigation.tab_navigation.release_direction(82);
@@ -1430,8 +1430,8 @@ TEST_CASE("Invisible notes retain palette RGB with reduced opacity in every colo
 TEST_CASE("Plain Page uses Tab cadence and changes distance without retaining repeat debt",
           "[frontend][tab-repeat]") {
     worm_ui_nuklear_tab_navigation_t held;
-    const auto one = WORM_UI_COMPOSE_NAVIGATION_PAGE_FORWARD;
-    const auto two = WORM_UI_COMPOSE_NAVIGATION_DOUBLE_PAGE_FORWARD;
+    const auto one = wormedit::editor_navigation_action_t::page_forward;
+    const auto two = wormedit::editor_navigation_action_t::double_page_forward;
     expect_inline(held.press_direction(two, 78, 100, true) == one);
     expect_inline(!held.advance(449, true));
     expect_inline(held.advance(450, true) == one);

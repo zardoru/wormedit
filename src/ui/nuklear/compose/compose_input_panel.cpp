@@ -235,8 +235,8 @@ void reset_waveform_offset_drag() {
 void append_compose_input(
     wormedit::ui::compose_ui_window_t* action, WormUiComposeInputKind kind, double x_pixels,
     double y_pixels, uint64_t lane_id, bool successive,
-    WormUiComposeSelectionMode selection_mode,
-    WormUiComposeNavigationAction navigation_action,
+    wormedit::editor_area_selection_mode_t selection_mode,
+    wormedit::editor_navigation_action_t navigation_action,
     uint64_t object_id, uint8_t resource_role,
     bool razor_stroke_start,
     wormedit::timing_lane_kind_t timing_lane,
@@ -257,8 +257,8 @@ void append_compose_input(
             .resource_role = std::nullopt,
             .successive = false,
             .razor_stroke_start = false,
-            .selection_mode = WORM_UI_COMPOSE_SELECTION_REPLACE,
-            .navigation_action = WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD,
+            .selection_mode = wormedit::editor_area_selection_mode_t::replace,
+            .navigation_action = wormedit::editor_navigation_action_t::cursor_backward,
             .x_pixels = 0.0,
             .y_pixels = 0.0,
             .audio_fraction = 0.0,
@@ -332,25 +332,25 @@ void cancel_offset_fit_drag(wormedit::ui::compose_ui_window_t* action) {
 
 void
 update_compose_pointer_navigation(wormedit::ui::compose_ui_window_t* action,
-                                  std::optional<WormUiComposeNavigationAction> desired_action) {
+                                  std::optional<wormedit::editor_navigation_action_t> desired_action) {
     if (!action) {
         return;
     }
     if (state.keyboard_navigation.pointer_navigation_active &&
         (!desired_action || *desired_action != state.keyboard_navigation.pointer_navigation_action)) {
         append_compose_input(action, WORM_UI_COMPOSE_INPUT_NAVIGATION_RELEASE, 0.0, 0.0, 0, false,
-                             WORM_UI_COMPOSE_SELECTION_REPLACE, state.keyboard_navigation.pointer_navigation_action);
+                             wormedit::editor_area_selection_mode_t::replace, state.keyboard_navigation.pointer_navigation_action);
         state.keyboard_navigation.pointer_navigation_active = false;
     }
     if (desired_action && !state.keyboard_navigation.pointer_navigation_active) {
         if (state.keyboard_navigation.navigation_key_active) {
             append_compose_input(action, WORM_UI_COMPOSE_INPUT_NAVIGATION_RELEASE, 0.0, 0.0, 0,
-                                 false, WORM_UI_COMPOSE_SELECTION_REPLACE, state.keyboard_navigation.navigation_action);
+                                 false, wormedit::editor_area_selection_mode_t::replace, state.keyboard_navigation.navigation_action);
             state.keyboard_navigation.navigation_key_active = false;
             state.keyboard_navigation.navigation_keycode = 0;
         }
         append_compose_input(action, WORM_UI_COMPOSE_INPUT_NAVIGATION_PRESS, 0.0, 0.0, 0, false,
-                             WORM_UI_COMPOSE_SELECTION_REPLACE, *desired_action);
+                             wormedit::editor_area_selection_mode_t::replace, *desired_action);
         state.keyboard_navigation.pointer_navigation_active = !state.input_queue.action_overflowed;
         state.keyboard_navigation.pointer_navigation_action = *desired_action;
     }
@@ -550,7 +550,7 @@ bool compose_shortcut_modifier(uint16_t modifiers) {
     return (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0;
 }
 
-WormUiComposeSelectionMode compose_selection_mode(uint16_t modifiers) {
+wormedit::editor_area_selection_mode_t compose_selection_mode(uint16_t modifiers) {
     return compose_pointer_selection_mode(modifiers);
 }
 
@@ -737,8 +737,8 @@ static bool begin_timing_stage_from_rail_click(const ComposeDoubleClickContext& 
     }
     if (clicked_marker && existing_object_id != 0) {
         append_compose_input(&action, WORM_UI_COMPOSE_INPUT_TIMING_MARKER_SELECT, click_x,
-                             click_y, 0, false, WORM_UI_COMPOSE_SELECTION_REPLACE,
-                             WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, existing_object_id,
+                             click_y, 0, false, wormedit::editor_area_selection_mode_t::replace,
+                             wormedit::editor_navigation_action_t::cursor_backward, existing_object_id,
                              0, false, clicked_marker->lane, view.chart_id.value,
                              view.document_revision);
     }
@@ -852,8 +852,8 @@ static auto update_compose_timing_marker_drag(const ComposePointerEventContext& 
         if (continuation.phase == pointer_drag_phase_t::commit) {
             append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_TIMING_GROUP_MOVE,
                                  input.pointer_x, input.pointer_y, 0, false,
-                                 WORM_UI_COMPOSE_SELECTION_REPLACE,
-                                 WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD,
+                                 wormedit::editor_area_selection_mode_t::replace,
+                                 wormedit::editor_navigation_action_t::cursor_backward,
                                  state.timing_marker.timing_marker_object_id, 0, false,
                                  state.timing_marker.timing_marker_lane, state.timing_drag.timing_marker_capture.chart,
                                  state.timing_drag.timing_marker_capture.revision,
@@ -935,7 +935,7 @@ static auto begin_compose_timing_marker_drag(const ComposePointerEventContext& i
             append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_TIMING_MARKER_SELECT,
                                  input.pointer_started_x, input.pointer_started_y, 0, false,
                                  compose_selection_mode(input.pointer_modifiers),
-                                 WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD,
+                                 wormedit::editor_navigation_action_t::cursor_backward,
                                  marker->object_id.value, 0, false, marker->lane,
                                  input.view->chart_id.value, input.view->document_revision);
         }
@@ -997,8 +997,8 @@ static auto update_bookmark_move_capture(const ComposePointerEventContext& input
     const auto moved = continuation.phase == pointer_drag_phase_t::commit;
     if (moved)
         append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_BOOKMARK_MOVE,
-            input.pointer_x, input.pointer_y, 0, false, WORM_UI_COMPOSE_SELECTION_REPLACE,
-            WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, state.bookmark_ui.bookmark_move_id, 0, false,
+            input.pointer_x, input.pointer_y, 0, false, wormedit::editor_area_selection_mode_t::replace,
+            wormedit::editor_navigation_action_t::cursor_backward, state.bookmark_ui.bookmark_move_id, 0, false,
             wormedit::timing_lane_kind_t::bpm, state.bookmark_ui.bookmark_move_chart_id,
             state.bookmark_ui.bookmark_move_revision);
     reset_bookmark_move_capture();
@@ -1093,8 +1093,8 @@ static void commit_audio_span_drag(const ComposePointerEventContext& input) {
     const auto kind = drag.export_cut_id.value ? WORM_UI_COMPOSE_INPUT_EXPORT_CUT_SPAN_EDIT
                                                : WORM_UI_COMPOSE_INPUT_PREVIEW_SPAN_EDIT;
     append_compose_input(input.action, kind,
-        input.pointer_x, drag.current_y_pixels, 0, false, WORM_UI_COMPOSE_SELECTION_REPLACE,
-        WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, 0, 0, false,
+        input.pointer_x, drag.current_y_pixels, 0, false, wormedit::editor_area_selection_mode_t::replace,
+        wormedit::editor_navigation_action_t::cursor_backward, 0, 0, false,
         wormedit::timing_lane_kind_t::bpm, drag.chart_id, drag.revision);
     if (input.action->input.compose_inputs.size() == 0) return;
     auto& queued = input.action->input.compose_inputs[input.action->input.compose_inputs.size() - 1];
@@ -1273,7 +1273,7 @@ static auto handle_compose_bgm_click(const ComposePointerEventContext& input,
         append_compose_input(action, WORM_UI_COMPOSE_INPUT_BGA_EVENT_CLICK,
             input.pointer_x, input.pointer_y, 0, false,
             compose_selection_mode(input.pointer_modifiers),
-            WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, bga_event_id, 0, false,
+            wormedit::editor_navigation_action_t::cursor_backward, bga_event_id, 0, false,
             wormedit::timing_lane_kind_t::bpm, view.chart_id.value, view.document_revision);
         return true;
     }
@@ -1282,8 +1282,8 @@ static auto handle_compose_bgm_click(const ComposePointerEventContext& input,
         selected_bmson_lane_at(input, input.pointer_x, input.pointer_y) &&
         (input.pointer_modifiers & input.any_pointer_modifier) == 0) {
         append_compose_input(action, bmson_razor_input_kind(), input.pointer_x, input.pointer_y,
-                             0, false, WORM_UI_COMPOSE_SELECTION_REPLACE,
-                             WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD,
+                             0, false, wormedit::editor_area_selection_mode_t::replace,
+                             wormedit::editor_navigation_action_t::cursor_backward,
                              view.selected_bmson_bgm_event_id.value, 0, true);
         return true;
     }
@@ -1300,7 +1300,7 @@ static auto handle_compose_bgm_click(const ComposePointerEventContext& input,
                                                : WORM_UI_COMPOSE_INPUT_BGM_EVENT_CLICK,
                          input.pointer_x, input.pointer_y, 0, false,
                          compose_selection_mode(input.pointer_modifiers),
-                         WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, event_id);
+                         wormedit::editor_navigation_action_t::cursor_backward, event_id);
     return true;
 }
 
@@ -1338,8 +1338,8 @@ static auto update_bga_event_move_capture(const ComposePointerEventContext& inpu
         if (continuation.phase == pointer_drag_phase_t::commit) {
             append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_BGA_EVENT_MOVE,
                 input.pointer_x, input.pointer_y, 0, false,
-                WORM_UI_COMPOSE_SELECTION_REPLACE,
-                WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD,
+                wormedit::editor_area_selection_mode_t::replace,
+                wormedit::editor_navigation_action_t::cursor_backward,
                 state.bga_interaction.bga_event_move_object_id, 0, false, wormedit::timing_lane_kind_t::bpm,
                 state.timing_drag.bga_capture.chart, state.timing_drag.bga_capture.revision,
                 state.bga_interaction.bga_event_move_anchor_row);
@@ -1407,7 +1407,7 @@ auto handle_same_sound_pointer(const ComposePointerEventContext& input) -> bool 
             compose_pointer_chord(input.pointer_modifiers) == compose_pointer_chord_t::same_visible
                 ? WORM_UI_COMPOSE_INPUT_SELECT_SAME_SOUND_VISIBLE :
             WORM_UI_COMPOSE_INPUT_SELECT_SAME_SOUND_CHART, input.pointer_x, input.pointer_y, 0, false,
-            WORM_UI_COMPOSE_SELECTION_TOGGLE, WORM_UI_COMPOSE_NAVIGATION_CURSOR_BACKWARD, object);
+            wormedit::editor_area_selection_mode_t::toggle, wormedit::editor_navigation_action_t::cursor_backward, object);
     return input.left_down || input.left_released || input.pointer_clicked;
 }
 

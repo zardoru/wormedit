@@ -259,7 +259,12 @@ template<class Id> struct id_ceiling_t {
 
     static auto from(const document_history_t& history,
         std::size_t bound = std::numeric_limits<std::size_t>::max()) -> id_ceiling_t {
-        auto result = from(history.document, bound);
+        return from(history, history.document, bound);
+    }
+
+    static auto from(const document_history_t& history, const song_document_t& working,
+        std::size_t bound = std::numeric_limits<std::size_t>::max()) -> id_ceiling_t {
+        auto result = from(working, bound);
         result.maximum = maximum_history_identity(history, result.maximum,
             [](const song_document_t& song) { return from(song).maximum; });
         return result;

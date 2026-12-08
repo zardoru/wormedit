@@ -451,10 +451,9 @@ auto validate_marker_targets(const chart_document_t& chart, const measure_index_
 // Marker reservation also includes source clips, a distinct ID domain. Keep its
 // existing ceiling/cap policy separate from chart object declarations.
 auto chart_object_stats(const chart_document_t& chart) -> id_ceiling_t<object_id_t> {
-    auto stats = id_ceiling_t<object_id_t>::from(chart);
+    auto stats = id_ceiling_t<object_id_t>::from(chart, default_maximum_chart_objects);
     for (const auto& channel : chart.sound_channels) {
-        stats.maximum = std::max(stats.maximum, channel.source_clip.id.value);
-        ++stats.count;
+        if (!stats(object_id_t{channel.source_clip.id.value})) break;
     }
     return stats;
 }
@@ -531,10 +530,8 @@ auto run_insert_bmson_sound_markers(document_command_transaction_t& transaction,
     const auto& occupied = std::get<lane_intervals_t>(occupied_result);
     if (auto failure = validate_marker_targets(*found_chart, index, source.channel,
                                                 markers, occupied, revision)) return *failure;
-    auto stats = chart_object_stats(*found_chart);
-    const auto needed = markers.size() * 2;
-    if (stats.count > default_maximum_chart_objects - needed ||
-        stats.maximum > std::numeric_limits<std::uint64_t>::max() - needed)
+    const auto first_id = chart_object_stats(*found_chart).next(markers.size() * 2);
+    if (!first_id)
         return document_command_transaction_t::rejection(revision, diagnostic_code_t::invalid_id,
                         "BMSON chart object ID space is exhausted");
 
@@ -544,7 +541,7 @@ auto run_insert_bmson_sound_markers(document_command_transaction_t& transaction,
     const auto channel_offset = static_cast<std::size_t>(
         &source.channel - found_chart->sound_channels.data());
     auto& changed_channel = changed_chart.sound_channels[channel_offset];
-    auto largest = stats.maximum;
+    auto largest = first_id->value - 1;
     for (const auto& marker : markers) {
         if (auto failure = append_marker(changed_chart, changed_channel, marker,
                                          source.marker, largest, revision)) return *failure;
@@ -771,16 +768,15 @@ auto ensure_bgm_source_lane(chart_document_t& chart, object_id_t channel, std::s
     const auto found = std::ranges::find_if(chart.bgm_source_lanes,
         [&](const auto& lane) { return lane.source_order == order; });
     if (found != chart.bgm_source_lanes.end()) return found->id;
-    const auto largest = id_ceiling_t<object_id_t>::from(chart).maximum;
-    if (largest == std::numeric_limits<std::uint64_t>::max())
+    const auto id = id_ceiling_t<object_id_t>::from(chart).next();
+    if (!id)
         return document_command_transaction_t::rejection(revision, diagnostic_code_t::invalid_id,
                         "BMSON BGM lane ID space is exhausted");
-    const object_id_t id{largest + 1};
     const auto at = std::ranges::lower_bound(chart.bgm_source_lanes, order, {},
                                               &bgm_source_lane_t::source_order);
-    chart.bgm_source_lanes.insert(at, {.id = id, .name = std::string{channel_name},
+    chart.bgm_source_lanes.insert(at, {.id = *id, .name = std::string{channel_name},
                                        .source_order = order});
-    return id;
+    return *id;
 }
 
 auto update_semantic_assignment(chart_document_t& chart, measure_chunk_t& measure,
@@ -1133,12 +1129,11 @@ auto empty_stem_fallbacks_t::from(const song_document_t& document, const chart_d
 }
 
 
-auto allocate_two_ids(chart_document_t& chart, std::uint64_t& largest,
-                      std::uint64_t count) -> bool {
-    const auto stats = chart_object_stats(chart);
-    if (stats.count > default_maximum_chart_objects - count ||
-        stats.maximum > std::numeric_limits<std::uint64_t>::max() - count) return false;
-    largest = stats.maximum;
+auto reserve_marker_ids(const chart_document_t& chart, std::uint64_t& largest,
+                        std::size_t count) -> bool {
+    const auto first = chart_object_stats(chart).next(count);
+    if (!first) return false;
+    largest = first->value - 1;
     return true;
 }
 
@@ -1272,7 +1267,7 @@ auto insert_bmson_stem_point(document_history_t& history,
     auto& changed_channel = *std::ranges::find(changed.sound_channels, channel_id,
                                                  &sound_channel_t::id);
     std::uint64_t largest{};
-    if (!allocate_two_ids(changed, largest, 2))
+    if (!reserve_marker_ids(changed, largest, 2))
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_id,
                         "BMSON chart object ID space is exhausted");
     const object_id_t source_event{++largest};
@@ -1410,7 +1405,7 @@ auto insert_bmson_packed_one_shot(document_history_t& history, chart_id_t chart_
     auto& changed = proposed.charts[chart_offset];
     std::uint64_t largest{};
     const auto ids_needed = channel == original_chart->sound_channels.end() ? 4U : 2U;
-    if (!allocate_two_ids(changed, largest, ids_needed))
+    if (!reserve_marker_ids(changed, largest, ids_needed))
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_id,
                         "BMSON chart object ID space is exhausted");
     sound_channel_t* destination{};
@@ -1613,7 +1608,7 @@ auto commit_packed_stroke_draw(document_command_transaction_t& transaction, cons
     auto& proposed = transaction.document();
     auto& changed = proposed.charts[context.chart_offset];
     std::uint64_t largest{};
-    if (!allocate_two_ids(changed, largest, cells.size() * 2 + (channel ? 0 : 2)))
+    if (!reserve_marker_ids(changed, largest, cells.size() * 2 + (channel ? 0 : 2)))
         return document_command_transaction_t::rejection(source.revision, diagnostic_code_t::invalid_id,
                         "BMSON chart object ID space is exhausted");
     source_provenance_t provenance;

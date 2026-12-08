@@ -56,10 +56,6 @@ auto resolve_native_target(const song_document_t& document, chart_id_t difficult
     return bms_program_edit_target_t::from(document, difficulty);
 }
 
-auto maximum_program_id(const song_document_t& document) -> std::uint64_t {
-    return id_ceiling_t<object_id_t>::from(document).maximum;
-}
-
 // Declarations also contribute to a projected hold, but are independently
 // editable. Only its authored endpoints determine whether a hold spans owners.
 auto cross_owner_endpoints(const bms_program_document_t& owner, std::optional<branch_id_t> authoring_chart = {})
@@ -1025,15 +1021,7 @@ auto find_scoped_owner_for_edit(const song_document_t& document, chart_id_t diff
 
 auto document_command_transaction_t::next_bms_program_item_id(std::size_t count) const
     -> std::optional<object_id_t> {
-    auto maximum = maximum_program_id(current_document());
-    for (const auto& record : history_.undo) {
-        maximum = std::max({maximum, maximum_program_id(record.before), maximum_program_id(record.after)});
-    }
-    for (const auto& record : history_.redo) {
-        maximum = std::max({maximum, maximum_program_id(record.before), maximum_program_id(record.after)});
-    }
-    if (!count || count > std::numeric_limits<std::uint64_t>::max() - maximum) return std::nullopt;
-    return object_id_t{maximum + 1};
+    return id_ceiling_t<object_id_t>::from(history_, current_document()).next(count);
 }
 
 auto document_command_transaction_t::stage(const bms_program_content_edit_batch_t& edit)

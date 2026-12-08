@@ -17,9 +17,9 @@
 namespace wormedit {
 auto document_command_transaction_t::next_recipe_id(std::size_t count) const -> std::optional<recipe_id_t> {
     auto ceiling = id_ceiling_t<recipe_id_t>::from(history_);
-    ceiling.maximum = std::max(ceiling.maximum, id_ceiling_t<recipe_id_t>::from(current_document()).maximum);
-    if (!count || count > std::numeric_limits<std::uint64_t>::max() - ceiling.maximum) return std::nullopt;
-    return ceiling.next();
+    if (has_copy())
+        ceiling.reserve(recipe_id_t{id_ceiling_t<recipe_id_t>::from(current_document()).maximum});
+    return ceiling.next(count);
 }
 
 auto document_command_transaction_t::stage(chart_id_t id, std::string_view unknown_chart_message,

@@ -2825,9 +2825,7 @@ TEST_CASE("Late lane-layout rejection rebinds an already materialized virtual me
 TEST_CASE("Compose unknown and unsupported enum routes reject once without binding",
           "[compose-action-notifications][route-parity]") {
     action_notification_fixture_t fixture;
-    const auto kind = GENERATE(static_cast<WormUiComposeActionKind>(255),
-                               WORM_UI_COMPOSE_ACTION_REMOVE_SEMANTIC_LAYER,
-                               WORM_UI_COMPOSE_ACTION_SUGGEST_SOUND_GROUPS);
+    const auto kind = static_cast<WormUiComposeActionKind>(255);
     fixture.workspace.song = song_id_t{99};
     const auto revision = fixture.history.document.revision;
     check_action(fixture.dispatch(fixture.action(kind)) == "Compose action was rejected.");

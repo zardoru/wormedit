@@ -353,7 +353,7 @@ TEST_CASE("resident fallback and progress carry audio notification metadata once
     sys::resident_sample_loader_t loader{store, scheduler};
     const auto base = std::filesystem::path{WORMEDIT_FIXTURE_DIR} / "audio";
     check_audio_worker(sys::register_audition_sources(document, base, 1, sources) == 0);
-    loader.start(document, base, 1, sources);
+    loader.start(document, base, sources);
     wait_for_loader(loader);
 
     const auto progress = loader.drain_progress();
@@ -511,7 +511,7 @@ TEST_CASE("Canceled resident loading has no terminal or progress notification",
     audio::resident_sample_store_t store;
     task_scheduler_t scheduler{1, 4};
     sys::resident_sample_loader_t loader{store, scheduler};
-    loader.start(document, std::filesystem::path{WORMEDIT_FIXTURE_DIR} / "audio", 1, sources);
+    loader.start(document, std::filesystem::path{WORMEDIT_FIXTURE_DIR} / "audio", sources);
     loader.cancel();
     check_audio_worker(!loader.drain_progress());
     check_audio_worker(!loader.drain_report());

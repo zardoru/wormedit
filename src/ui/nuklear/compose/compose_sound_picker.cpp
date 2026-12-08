@@ -142,6 +142,5 @@ void render_compose_sound_picker(nk_context* context, const wormedit::ui::compos
             state.focus_pending = true;
     }
     wormedit::ui::chrome::end_form_popup(context, state, popup,
-        wormedit::ui::chrome::retained_popup_edit_focus_t::unfocus_on_close,
-        wormedit::ui::chrome::retained_popup_close_trigger_t::closed);
+        wormedit::ui::chrome::retained_popup_edit_focus_t::unfocus_on_close);
 }

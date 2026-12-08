@@ -362,8 +362,7 @@ void render_project_metadata_popup(nk_context* context, const wormedit::ui::setu
     auto popup = begin_form_popup(context, state, "Project chart metadata",
         NK_WINDOW_NO_SCROLLBAR, state.bounds, retained_popup_begin_failure_t::cancel);
     if (popup.has_contents() && state.open) render_project_metadata_fields(context, view, action);
-    end_form_popup(context, state, popup, retained_popup_edit_focus_t::unfocus_on_close,
-                   retained_popup_close_trigger_t::closed_or_pending);
+    end_form_popup(context, state, popup, retained_popup_edit_focus_t::unfocus_on_close);
 }
 
 void render_project_batch(nk_context* context, const wormedit::ui::setup_view_t& view,

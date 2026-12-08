@@ -307,8 +307,7 @@ auto worm_ui_nuklear_render_compose_bookmark_chooser(
     if (!popup.has_contents()) return popup.owns_input();
     if (!state->open) {
         wormedit::ui::chrome::end_form_popup(context, *state, popup,
-            wormedit::ui::chrome::retained_popup_edit_focus_t::preserve,
-            wormedit::ui::chrome::retained_popup_close_trigger_t::closed_or_pending);
+            wormedit::ui::chrome::retained_popup_edit_focus_t::preserve);
         return true;
     }
     if (state->document_revision != view.document_revision) {
@@ -322,10 +321,9 @@ auto worm_ui_nuklear_render_compose_bookmark_chooser(
     const bool sort_current = render_sort_controls(context, view, *state);
     const bool results_current = search_current && sort_current;
     if (results_current && !state->dragged_bookmark) handle_keyboard(context, view, *compose, *stamp, *state);
-    if (!state->open || state->close_pending) {
+    if (!state->open) {
         wormedit::ui::chrome::end_form_popup(context, *state, popup,
-            wormedit::ui::chrome::retained_popup_edit_focus_t::preserve,
-            wormedit::ui::chrome::retained_popup_close_trigger_t::closed_or_pending);
+            wormedit::ui::chrome::retained_popup_edit_focus_t::preserve);
         return true;
     }
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 1);
@@ -341,8 +339,7 @@ auto worm_ui_nuklear_render_compose_bookmark_chooser(
         nk_label(context, "Searching…", NK_TEXT_LEFT);
     }
     wormedit::ui::chrome::end_form_popup(context, *state, popup,
-        wormedit::ui::chrome::retained_popup_edit_focus_t::preserve,
-        wormedit::ui::chrome::retained_popup_close_trigger_t::closed_or_pending);
+        wormedit::ui::chrome::retained_popup_edit_focus_t::preserve);
     return true;
 }
 

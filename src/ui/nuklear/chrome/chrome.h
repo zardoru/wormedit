@@ -532,9 +532,9 @@ inline auto begin_form_popup(nk_context* context, retained_popup_t& state, const
     return frame;
 }
 inline void end_form_popup(nk_context* context, retained_popup_t& state, retained_popup_frame_t& popup,
-                           retained_popup_edit_focus_t focus, retained_popup_close_trigger_t trigger) {
+                           retained_popup_edit_focus_t focus) {
     const bool began = popup.began;
-    end_retained_popup(context, state, popup, focus, trigger);
+    end_retained_popup(context, state, popup, focus);
     if (began) menu_surface_end(context, form_popup_saved_surface());
 }
 
@@ -545,15 +545,14 @@ inline void end_form_popup(nk_context* context, retained_popup_t& state, retaine
 // the window fills (call nk_popup_close() before it to close). Row heights inside are
 // the caller's; the bounds must include the 2 * menu_padding the surface takes.
 inline auto surface_popup_begin(nk_context* context, const char* name, struct nk_rect bounds,
-                                MenuSurface& saved,
-                                nk_flags flags = NK_WINDOW_NO_SCROLLBAR) -> bool {
+                                MenuSurface& saved) -> bool {
     auto& window = context->style.window;
     const auto padding = window.popup_padding;
     const auto border = window.popup_border;
     window.popup_padding = nk_vec2(menu_padding, menu_padding);
     window.popup_border = 0.0f;
     const auto began = nk_popup_begin(context, NK_POPUP_STATIC, name,
-                                      flags & ~static_cast<nk_flags>(NK_WINDOW_BORDER), bounds) != 0;
+                                      NK_WINDOW_NO_SCROLLBAR, bounds) != 0;
     window.popup_padding = padding;
     window.popup_border = border;
     if (began) saved = menu_surface_begin(context);

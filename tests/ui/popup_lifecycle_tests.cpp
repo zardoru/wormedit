@@ -207,8 +207,7 @@ TEST_CASE("Retained picker begin failures preserve their explicit cancel and ret
             check_lifecycle(fixture.state.release_pending == canceled);
             check_lifecycle(!fixture.state.close_pending);
             end_retained_popup(&fixture.context, fixture.state, popup,
-                               retained_popup_edit_focus_t::unfocus_on_close,
-                               retained_popup_close_trigger_t::closed);
+                               retained_popup_edit_focus_t::unfocus_on_close);
             check_lifecycle(fixture.context.current == fixture.host);
         }
     }
@@ -226,34 +225,13 @@ TEST_CASE("Retained picker terminal frames close and end once with explicit edit
         auto* native_popup = fixture.context.current;
         native_popup->edit.active = 1;
         fixture.state.cancel();
-        end_retained_popup(&fixture.context, fixture.state, popup, focus,
-                           retained_popup_close_trigger_t::closed_or_pending);
+        end_retained_popup(&fixture.context, fixture.state, popup, focus);
         check_lifecycle(fixture.context.current == fixture.host);
         check_lifecycle(!fixture.state.open && fixture.state.release_pending);
         check_lifecycle(!fixture.state.close_pending);
         check_lifecycle(native_popup->edit.active ==
             (focus == retained_popup_edit_focus_t::preserve ? 1 : 0));
-        end_retained_popup(&fixture.context, fixture.state, popup, focus,
-                           retained_popup_close_trigger_t::closed_or_pending);
-        check_lifecycle(fixture.context.current == fixture.host);
-    }
-}
-
-TEST_CASE("Retained picker close triggers distinguish pending native retirement from closed state",
-          "[frontend-state][popup-lifecycle]") {
-    using namespace wormedit::ui::chrome;
-    for (const auto trigger : {retained_popup_close_trigger_t::closed,
-                               retained_popup_close_trigger_t::closed_or_pending}) {
-        retained_popup_fixture_t fixture;
-        auto popup = fixture.begin(retained_popup_begin_failure_t::retain);
-        require_lifecycle(popup.has_contents());
-        fixture.state.close_pending = true;
-        end_retained_popup(&fixture.context, fixture.state, popup,
-                           retained_popup_edit_focus_t::preserve, trigger);
-        const bool closed = trigger == retained_popup_close_trigger_t::closed_or_pending;
-        check_lifecycle(fixture.state.open);
-        check_lifecycle(fixture.state.close_pending == !closed);
-        check_lifecycle((fixture.host->popup.active != 0) == !closed);
+        end_retained_popup(&fixture.context, fixture.state, popup, focus);
         check_lifecycle(fixture.context.current == fixture.host);
     }
 }

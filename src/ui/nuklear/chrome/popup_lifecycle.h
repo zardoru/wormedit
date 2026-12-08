@@ -89,10 +89,9 @@ inline auto popup_screen_bounds(nk_context* context, struct nk_rect local_bounds
 }
 
 inline auto popup_dismiss_requested(const nk_context* context, struct nk_rect screen_bounds,
-                                    bool was_open = true, bool include_escape = true) -> bool {
+                                    bool was_open = true) -> bool {
     if (!context) return false;
-    const auto escape = include_escape &&
-                        nk_input_is_key_pressed(&context->input, NK_KEY_TEXT_RESET_MODE);
+    const auto escape = nk_input_is_key_pressed(&context->input, NK_KEY_TEXT_RESET_MODE);
     return escape || (was_open && popup_outside_press(context, screen_bounds));
 }
 
@@ -139,7 +138,6 @@ inline auto release_retained_popup(const nk_context* context, retained_popup_t& 
 
 enum class retained_popup_begin_failure_t { cancel, retain };
 enum class retained_popup_edit_focus_t { preserve, unfocus_on_close };
-enum class retained_popup_close_trigger_t { closed, closed_or_pending };
 
 struct retained_popup_frame_t {
     bool began{};
@@ -166,11 +164,9 @@ inline auto begin_retained_popup(nk_context* context, retained_popup_t& state,
 
 inline void end_retained_popup(nk_context* context, retained_popup_t& state,
                                retained_popup_frame_t& popup,
-                               retained_popup_edit_focus_t focus,
-                               retained_popup_close_trigger_t trigger) {
+                               retained_popup_edit_focus_t focus) {
     if (!popup.began) return;
-    if (!state.open || (trigger == retained_popup_close_trigger_t::closed_or_pending &&
-                        state.close_pending)) {
+    if (!state.open) {
         if (focus == retained_popup_edit_focus_t::unfocus_on_close) nk_edit_unfocus(context);
         nk_popup_close(context);
         state.close_pending = false;

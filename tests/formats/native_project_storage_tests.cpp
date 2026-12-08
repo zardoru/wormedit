@@ -118,6 +118,30 @@ TEST_CASE("native project storage validates before atomically replacing a primar
     CHECK(read_text(primary) == *wormedit::write_native_project(valid_song(3)).value);
 }
 
+TEST_CASE("Native publication validates same-size changes to reopened bytes",
+          "[unit][format][native-project][storage]") {
+    using namespace wormedit;
+    temporary_directory_t directory;
+    const auto primary = directory.path / "chart.wormedit";
+    REQUIRE(create_native_project_file(primary, valid_song(2)).value);
+    const auto previous = read_text(primary);
+    auto altered = valid_song(3);
+    altered.id = song_id_t{418};
+    const auto replacement = write_native_project(altered).value;
+    const auto requested = write_native_project(valid_song(3)).value;
+    REQUIRE((replacement && requested && replacement->size() == requested->size()));
+
+    const auto result = create_native_project_file(primary, valid_song(3),
+        {.allow_stage = [&](auto stage, const auto& path) {
+            if (stage == native_project_storage_stage_t::reopen_temporary)
+                write_text(path, *replacement);
+            return true;
+        }});
+    CHECK((!result.value && read_text(primary) == previous));
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().code == native_project_storage_diagnostic_code_t::identity_mismatch);
+}
+
 TEST_CASE("temporary native-project files are unique and share the destination directory",
           "[unit][format][native-project][storage]") {
     temporary_directory_t directory;

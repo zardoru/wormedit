@@ -104,8 +104,6 @@ auto stage_failure(native_project_storage_stage_t stage) -> std::string {
         return "injected native-project serialization failure";
     case native_project_storage_stage_t::preflight_validate:
         return "injected native-project preflight validation failure";
-    case native_project_storage_stage_t::checksum:
-        return "injected recovery checksum failure";
     case native_project_storage_stage_t::create_temporary:
         return "injected temporary-file creation failure";
     case native_project_storage_stage_t::write_temporary:
@@ -292,16 +290,9 @@ auto read_journal_position(const json& root) -> std::optional<native_project_jou
 }
 
 auto recovery_envelope(const song_document_t& song, std::string_view payload,
-                       const native_project_recovery_metadata_t& metadata,
-                       const native_project_storage_options_t& options,
+                       const native_project_recovery_metadata_t& metadata, std::size_t maximum_payload_bytes,
                        std::vector<native_project_storage_diagnostic_t>& diagnostics)
     -> std::optional<std::string> {
-    if (!is_stage_allowed(options, native_project_storage_stage_t::checksum, {})) {
-        push_diagnostic(diagnostics, make_storage_diagnostic(
-                                         native_project_storage_diagnostic_code_t::checksum_failure,
-                                         stage_failure(native_project_storage_stage_t::checksum)));
-        return std::nullopt;
-    }
     const auto original_path = path_to_utf8(metadata.original_source_path);
     const auto intended_path = path_to_utf8(metadata.intended_project_path);
     if (original_path.size() > maximum_recovery_path_bytes ||
@@ -335,7 +326,7 @@ auto recovery_envelope(const song_document_t& song, std::string_view payload,
         auto bytes = root.dump(2);
         bytes.push_back('\n');
         const auto maximum_bytes =
-            maximum_recovery_envelope_bytes(options.codec_limits.maximum_source_bytes);
+            maximum_recovery_envelope_bytes(maximum_payload_bytes);
         if (bytes.size() > maximum_bytes) {
             push_diagnostic(
                 diagnostics,
@@ -2466,7 +2457,8 @@ auto create_native_project_recovery_file(const std::filesystem::path& destinatio
         return result;
     }
     auto envelope =
-        recovery_envelope(song, *serialized.value, metadata, options, result.diagnostics);
+        recovery_envelope(song, *serialized.value, metadata, options.codec_limits.maximum_source_bytes,
+                          result.diagnostics);
     if (!envelope.has_value()) {
         return result;
     }

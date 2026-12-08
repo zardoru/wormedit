@@ -231,7 +231,6 @@ TEST_CASE("failed recovery publication preserves primary and last-known-good bac
 
     constexpr std::array failure_stages{
         wormedit::native_project_storage_stage_t::serialize,
-        wormedit::native_project_storage_stage_t::checksum,
         wormedit::native_project_storage_stage_t::create_temporary,
         wormedit::native_project_storage_stage_t::write_temporary,
         wormedit::native_project_storage_stage_t::flush_temporary,

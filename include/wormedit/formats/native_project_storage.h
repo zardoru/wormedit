@@ -22,7 +22,6 @@ enum class native_project_storage_diagnostic_code_t {
     serialization_failure,
     validation_failure,
     identity_mismatch,
-    checksum_failure,
     checksum_mismatch,
     resource_limit,
     invalid_interval,
@@ -46,7 +45,6 @@ using native_project_storage_diagnostic_t = path_diagnostic_t<
 enum class native_project_storage_stage_t {
     serialize,
     preflight_validate,
-    checksum,
     create_temporary,
     write_temporary,
     flush_temporary,

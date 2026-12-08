@@ -57,7 +57,7 @@ tests/sys/application_dispatch_fixture.h 248
 tests/sys/compose_area_dispatch_fixture.h 173
 tests/sys/compose_scene_cache_fixture.h 173
 tests/sys/compose_window_overloads_input.h 196
-tests/sys/compose_window_overloads_sound.h 191
+tests/sys/compose_window_overloads_sound.h 190
 tests/sys/compose_window_overloads_view.h 211
 tests/sys/frame_timing_fixtures.h 288
 tests/sys/session_window_overloads.h 167

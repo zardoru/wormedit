@@ -1,4 +1,4 @@
-#include "compose_window_overloads_sound.h"
+#include "sys/compose/actions/compose_bga_actions.h"
 #include <wormedit/core/resource_assignment.h>
 #include <catch2/catch_test_macros.hpp>
 #include <source_location>
@@ -70,37 +70,4 @@ TEST_CASE("BGA batch skips unreadable images and imports readable images in one 
     check_bga(fixture.history.document.resources.size() == 2);
     require_bga(static_cast<bool>(undo_document_command(fixture.history)));
     check_bga(fixture.history.document.resources.empty());
-}
-TEST_CASE("BGA remove unused keeps referenced resources and rejects stale actions", "[bga][remove]") {
-    notification_center_t center;
-    notification_sink_t sink{center};
-    Fixture fixture;
-    const std::array paths{fixture.image("a.ppm"), fixture.image("b.ppm")};
-    (void)import_bga_files(fixture.history, fixture.workspace, chart_id_t{1}, paths);
-    require_bga(static_cast<bool>(fixture.history.document.resources.size() == 2));
-    const auto kept = fixture.history.document.resources.front().id;
-    fixture.history.document.charts.front().bga_events.push_back(
-        {.id = object_id_t{12}, .position = {measure_id_t{1}, 0}, .resource = kept});
-    wormedit::ui::workspace_action_t action{};
-    action.compose.kind = WORM_UI_COMPOSE_ACTION_REMOVE_UNUSED_BGA;
-    action.stamp.document_revision = 0;
-    require_bga(static_cast<bool>(dispatch_compose_bga_action(action, fixture.history, fixture.workspace, chart_id_t{1}, sink)));
-    check_bga(fixture.history.document.resources.size() == 2);
-    center.drain_inbox(notification_time_t{0});
-    auto entries = center.snapshot(notification_capacity);
-    require_bga(entries.size() == 1);
-    check_bga(entries[0].severity == notification_severity_t::warning);
-    check_bga(entries[0].source == notification_source_t::edit);
-    action.stamp.document_revision = fixture.history.document.revision;
-    const auto before = fixture.history.undo.size();
-    require_bga(static_cast<bool>(dispatch_compose_bga_action(action, fixture.history, fixture.workspace, chart_id_t{1}, sink)));
-    require_bga(static_cast<bool>(fixture.history.document.resources.size() == 1));
-    check_bga(fixture.history.document.resources.front().id == kept);
-    check_bga(fixture.history.undo.size() == before + 1);
-    center.drain_inbox(notification_time_t{0});
-    entries = center.snapshot(notification_capacity);
-    require_bga(entries.size() == 2);
-    check_bga(entries[0].severity == notification_severity_t::success);
-    require_bga(static_cast<bool>(undo_document_command(fixture.history)));
-    check_bga(fixture.history.document.resources.size() == 2);
 }

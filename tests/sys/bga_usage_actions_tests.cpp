@@ -1,7 +1,12 @@
 #include "sys/resources/bga_usage_actions.h"
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+#include "compose_window_overloads_view.h"
+#include "sys/app/application_command_state.h"
+#endif
 #include "ui/frontend/actions.h"
 #include "sys/resources/bga_usage_view.h"
 #include "../support/bga_usage_fixture.h"
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 using namespace wormedit;
@@ -94,3 +99,42 @@ TEST_CASE("BGA video usage activates through the base event lane", "[sys][bga-us
     CHECK(f.interaction->selected_object_ids().front().id == object_id_t{34});
     CHECK(f.history.document.revision == 4);
 }
+
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+namespace {
+void check_bga_cleanup(bool value) { CHECK(value); }
+void require_bga_cleanup(bool value) { REQUIRE(value); }
+} // namespace
+
+TEST_CASE("Compose BGA cleanup keeps referenced resources and rejects stale actions", "[sys][bga][remove]") {
+    usage_fixture_t fixture;
+    notification_center_t center;
+    notification_sink_t sink{center};
+    application_command_state_t application;
+    fixture.interaction.emplace();
+    fixture.interaction->chart = *fixture.workspace.selected_chart;
+    const compose_action_inputs_t inputs{{fixture.history, fixture.workspace, sink},
+                                         {application, fixture.interaction}};
+    ui::workspace_action_t action{};
+    action.compose.kind = WORM_UI_COMPOSE_ACTION_REMOVE_UNUSED_BGA;
+    action.stamp.chart_id = fixture.interaction->chart;
+    require_bga_cleanup(dispatch_compose_view_action(action, inputs, *fixture.interaction, 800, false) ==
+            stale_action_message("Compose view action"));
+    check_bga_cleanup(fixture.history.undo.empty());
+    check_bga_cleanup(std::ranges::contains(fixture.history.document.resources, resource_id_t{23}, &resource_entry_t::id));
+    center.drain_inbox(notification_time_t{0});
+    const auto entries = center.snapshot(notification_capacity);
+    require_bga_cleanup(entries.size() == 1);
+    check_bga_cleanup(entries.front().severity == notification_severity_t::warning);
+    check_bga_cleanup(entries.front().source == notification_source_t::edit);
+
+    action.stamp.document_revision = fixture.history.document.revision;
+    check_bga_cleanup(dispatch_compose_view_action(action, inputs, *fixture.interaction, 800, false) ==
+          "Removed 1 unused BGA resources.");
+    check_bga_cleanup(fixture.history.document.resources.size() == 3);
+    check_bga_cleanup(std::ranges::contains(fixture.history.document.resources, resource_id_t{20}, &resource_entry_t::id));
+    require_bga_cleanup(fixture.history.undo.size() == 1);
+    require_bga_cleanup(undo_document_command(fixture.history));
+    check_bga_cleanup(std::ranges::contains(fixture.history.document.resources, resource_id_t{23}, &resource_entry_t::id));
+}
+#endif

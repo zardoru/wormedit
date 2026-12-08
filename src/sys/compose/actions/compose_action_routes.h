@@ -66,11 +66,6 @@ template <class Action, notification_source_t Source, resource_route_policy_t Po
 auto run_routed_native_resource_action(const resource_action_context_t& context,
                                        application_command_state_t* application)
     -> compose_action_outcome_t {
-    if constexpr (Policy == resource_route_policy_t::bga_action) {
-        if (context.document.history.document.revision !=
-            context.action.stamp.document_revision)
-            return compose_action_outcome_t::blocked(stale_action_message("BGA action"), Source);
-    }
     if constexpr (Policy == resource_route_policy_t::sound_layer_edit) {
         if (auto rejected = metadata_command_detail::stale_rejection(
                 context.document.history, context.action.stamp.document_revision,
@@ -109,7 +104,9 @@ constexpr auto compose_action_route_t::from(WormUiComposeActionKind kind, bool i
     -> compose_action_route_t {
     return {.kind = kind,
             .operation = run_routed_resource_action<Action, Source, Policy>,
-            .resource_operation = run_routed_native_resource_action<Action, Source, Policy>,
+            .resource_operation = Policy == resource_route_policy_t::bga_action
+                                      ? nullptr
+                                      : run_routed_native_resource_action<Action, Source, Policy>,
             .is_standalone_only = is_standalone_only};
 }
 

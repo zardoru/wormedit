@@ -176,20 +176,6 @@ auto import_bga_files(document_history_t& history, workspace_controller_t& works
     auto finished = finish_compose_action(document, notifications, std::move(outcome));
     return std::move(finished.message);
 }
-auto dispatch_compose_bga_action(const wormedit::ui::compose_window_t& action, document_history_t& history,
-                                 workspace_controller_t& workspace, chart_id_t chart,
-                                 notification_sink_t notifications) -> std::optional<std::string> {
-    const document_edit_inputs_t document{history, workspace, notifications};
-    const resource_action_context_t context{action, document, chart};
-    const auto* route = compose_action_detail::compose_action_route_t::find(
-        action.compose.kind, compose_action_detail::compose_bga_routes);
-    if (!route)
-        return std::nullopt;
-    auto finished =
-        finish_compose_action(document, notifications, route->resource_operation(context, nullptr));
-    return std::move(finished.message);
-}
-
 namespace compose_action_detail {
 namespace {
 constexpr auto bga_route_entries = std::array{

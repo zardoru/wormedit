@@ -29,7 +29,6 @@ enum class failure_code_t : std::uint8_t {
     invalid_geometry,
     arithmetic_overflow,
     out_of_memory,
-    dependency_failed,
     task_failed,
     task_threw,
     scheduler_stopped,

@@ -5,14 +5,14 @@
 #include <exception>
 #include <limits>
 #include <mutex>
-#include <ranges>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace wormedit {
 namespace detail {
 
-enum class node_status_t : std::uint8_t { blocked, queued, running, succeeded, failed, cancelled };
+enum class node_status_t : std::uint8_t { queued, running, terminal };
 
 struct work_item_t {
     std::shared_ptr<struct graph_state_t> graph;
@@ -21,17 +21,12 @@ struct work_item_t {
 
 struct node_state_t {
     task_function_t function;
-    std::vector<std::uint32_t> dependencies;
-    std::vector<std::uint32_t> dependents;
-    std::vector<task_outcome_t> inputs;
-    std::size_t dependencies_left{};
-    node_status_t status{node_status_t::blocked};
+    node_status_t status{node_status_t::queued};
     task_outcome_t result;
 };
 
 struct graph_state_t {
     std::vector<node_state_t> nodes;
-    std::vector<std::uint32_t> propagation;
     std::stop_source stop_source;
     std::size_t remaining{};
 };
@@ -61,17 +56,12 @@ struct scheduler_state_t {
 } // namespace detail
 
 struct task_graph_t::impl_t {
-    struct node_definition_t {
-        task_function_t function;
-        std::vector<std::uint32_t> dependencies;
-    };
-
     explicit impl_t(std::size_t cap) : maximum_tasks(cap) {
         nodes.reserve(cap);
     }
 
     std::size_t maximum_tasks{};
-    std::vector<node_definition_t> nodes;
+    std::vector<task_function_t> nodes;
 };
 
 struct task_graph_handle_t::impl_t {
@@ -86,11 +76,6 @@ using detail::node_status_t;
 using detail::scheduler_state_t;
 using detail::work_item_t;
 
-auto is_terminal(node_status_t status) noexcept -> bool {
-    return status == node_status_t::succeeded || status == node_status_t::failed ||
-           status == node_status_t::cancelled;
-}
-
 void enqueue_locked(scheduler_state_t& scheduler, const std::shared_ptr<graph_state_t>& graph,
                     std::uint32_t task) {
     if (scheduler.queue.empty() || scheduler.queue_size >= scheduler.queue.size()) {
@@ -99,7 +84,6 @@ void enqueue_locked(scheduler_state_t& scheduler, const std::shared_ptr<graph_st
     scheduler.queue[scheduler.queue_tail] = {graph, task};
     scheduler.queue_tail = (scheduler.queue_tail + 1) % scheduler.queue.size();
     ++scheduler.queue_size;
-    graph->nodes[task].status = node_status_t::queued;
 }
 
 void remove_graph_from_queue_locked(scheduler_state_t& scheduler,
@@ -126,18 +110,11 @@ void remove_graph_from_queue_locked(scheduler_state_t& scheduler,
 void mark_terminal_locked(scheduler_state_t& scheduler, graph_state_t& graph, std::uint32_t task,
                           task_outcome_t result) {
     auto& node = graph.nodes[task];
-    if (is_terminal(node.status)) {
+    if (node.status == node_status_t::terminal) {
         return;
     }
     node.result = std::move(result);
-    node.status =
-        node.result.has_value()
-            ? node_status_t::succeeded
-            : (node.result.error().cause.code == failure_code_t::cancelled ||
-                       node.result.error().cause.code == failure_code_t::scheduler_stopped ||
-                       node.result.error().cause.code == failure_code_t::dependency_failed
-                   ? node_status_t::cancelled
-                   : node_status_t::failed);
+    node.status = node_status_t::terminal;
     --graph.remaining;
     --scheduler.outstanding;
     if (scheduler.on_terminal) {
@@ -163,22 +140,12 @@ void cancel_graph_locked(scheduler_state_t& scheduler, const std::shared_ptr<gra
     remove_graph_from_queue_locked(scheduler, graph);
     for (std::uint32_t task = 0; task < graph->nodes.size(); ++task) {
         auto& node = graph->nodes[task];
-        if (node.status == node_status_t::blocked || node.status == node_status_t::queued) {
+        if (node.status == node_status_t::queued) {
             mark_terminal_locked(scheduler, *graph, task,
                                  std::unexpected(task_failure_t::from(code, reason)));
         }
     }
     prune_graphs_locked(scheduler);
-}
-
-void push_ready_dependents(graph_state_t& graph, std::uint32_t task) {
-    for (const auto dependent : graph.nodes[task].dependents) {
-        auto& child = graph.nodes[dependent];
-        if (!is_terminal(child.status) && child.dependencies_left > 0 &&
-            --child.dependencies_left == 0) {
-            graph.propagation.push_back(dependent);
-        }
-    }
 }
 
 void complete_locked(scheduler_state_t& scheduler, const std::shared_ptr<graph_state_t>& graph,
@@ -192,41 +159,6 @@ void complete_locked(scheduler_state_t& scheduler, const std::shared_ptr<graph_s
     }
 
     mark_terminal_locked(scheduler, *graph, task, std::move(result));
-    graph->propagation.clear();
-    push_ready_dependents(*graph, task);
-
-    while (!graph->propagation.empty()) {
-        const auto ready = graph->propagation.back();
-        graph->propagation.pop_back();
-        auto& node = graph->nodes[ready];
-        if (is_terminal(node.status) || node.status == node_status_t::running) {
-            continue;
-        }
-
-        if (graph->stop_source.stop_requested() || scheduler.stopping) {
-            const auto code = scheduler.stopping ? failure_code_t::scheduler_stopped
-                                                 : failure_code_t::cancelled;
-            const auto* reason =
-                scheduler.stopping ? "scheduler is shutting down" : "task graph was cancelled";
-            mark_terminal_locked(scheduler, *graph, ready,
-                                 std::unexpected(task_failure_t::from(code, reason)));
-            push_ready_dependents(*graph, ready);
-        } else if (const auto failed_dependency =
-                       std::ranges::find_if(node.dependencies,
-                                            [&graph](const auto dependency) {
-                                                return !graph->nodes[dependency].result.has_value();
-                                            });
-                   failed_dependency != node.dependencies.end()) {
-            const auto& error = graph->nodes[*failed_dependency].result.error().cause;
-            mark_terminal_locked(
-                scheduler, *graph, ready,
-                std::unexpected(task_failure_t::from(failure_code_t::dependency_failed,
-                                                     "dependency failed: " + error.message)));
-            push_ready_dependents(*graph, ready);
-        } else {
-            enqueue_locked(scheduler, graph, ready);
-        }
-    }
     prune_graphs_locked(scheduler);
     scheduler.changed.notify_all();
 }
@@ -277,18 +209,13 @@ void worker_loop(const std::shared_ptr<scheduler_state_t>& scheduler, std::stop_
                 continue;
             }
             node.status = node_status_t::running;
-            node.inputs.clear();
-            for (const auto dependency : node.dependencies) {
-                node.inputs.push_back(work.graph->nodes[dependency].result);
-            }
         }
 
         task_outcome_t result = std::unexpected(
             task_failure_t::from(failure_code_t::task_failed, "task did not return a result"));
         try {
             auto& node = work.graph->nodes[work.task];
-            result = node.function(std::span<const task_outcome_t>(node.inputs),
-                                   work.graph->stop_source.get_token());
+            result = node.function(work.graph->stop_source.get_token());
         } catch (const std::exception& exception) {
             result = std::unexpected(
                 task_failure_t::from(failure_code_t::task_threw, exception.what()));
@@ -297,7 +224,6 @@ void worker_loop(const std::shared_ptr<scheduler_state_t>& scheduler, std::stop_
                                                           "task threw a non-standard exception"));
         }
 
-        work.graph->nodes[work.task].inputs.clear();
         {
             std::lock_guard lock(scheduler->mutex);
             complete_locked(*scheduler, work.graph, work.task, std::move(result));
@@ -314,7 +240,7 @@ task_graph_t::task_graph_t(task_graph_t&&) noexcept = default;
 auto task_graph_t::operator=(task_graph_t&&) noexcept -> task_graph_t& = default;
 task_graph_t::~task_graph_t() = default;
 
-auto task_graph_t::create_task(std::span<const task_id_t> dependencies, task_function_t function)
+auto task_graph_t::create_task(task_function_t function)
     -> result_t<task_id_t, error_t<failure_code_t>> {
     if (!impl_ || !function) {
         return std::unexpected(
@@ -326,17 +252,7 @@ auto task_graph_t::create_task(std::span<const task_id_t> dependencies, task_fun
                                                           "task graph capacity exceeded"});
     }
     const auto next = static_cast<std::uint32_t>(impl_->nodes.size());
-    impl_t::node_definition_t node{.function = std::move(function)};
-    node.dependencies.reserve(dependencies.size());
-    for (const auto dependency : dependencies) {
-        if (dependency.index >= next ||
-            std::ranges::find(node.dependencies, dependency.index) != node.dependencies.end()) {
-            return std::unexpected(error_t<failure_code_t>{
-                failure_code_t::invalid_request, "dependency must be unique and already added"});
-        }
-        node.dependencies.push_back(dependency.index);
-    }
-    impl_->nodes.push_back(std::move(node));
+    impl_->nodes.push_back(std::move(function));
     return task_id_t{next};
 }
 
@@ -374,7 +290,7 @@ auto task_graph_handle_t::outcome(task_id_t task) const -> std::optional<task_ou
     }
     std::lock_guard lock(impl_->scheduler->mutex);
     const auto& node = impl_->graph->nodes[task.index];
-    if (!is_terminal(node.status)) {
+    if (node.status != node_status_t::terminal) {
         return std::nullopt;
     }
     return node.result;
@@ -436,18 +352,8 @@ auto task_scheduler_t::begin(task_graph_t graph) -> result_t<task_graph_handle_t
     auto state = impl_->state;
     auto runtime_graph = std::make_shared<graph_state_t>();
     runtime_graph->nodes.reserve(graph.impl_->nodes.size());
-    runtime_graph->propagation.reserve(graph.impl_->nodes.size());
-    for (auto& definition : graph.impl_->nodes) {
-        detail::node_state_t node{.function = std::move(definition.function),
-                                  .dependencies = std::move(definition.dependencies)};
-        node.dependencies_left = node.dependencies.size();
-        node.inputs.reserve(node.dependencies.size());
-        runtime_graph->nodes.push_back(std::move(node));
-    }
-    for (std::uint32_t task = 0; task < runtime_graph->nodes.size(); ++task) {
-        for (const auto dependency : runtime_graph->nodes[task].dependencies) {
-            runtime_graph->nodes[dependency].dependents.push_back(task);
-        }
+    for (auto& function : graph.impl_->nodes) {
+        runtime_graph->nodes.push_back({.function = std::move(function)});
     }
     runtime_graph->remaining = runtime_graph->nodes.size();
 
@@ -464,10 +370,7 @@ auto task_scheduler_t::begin(task_graph_t graph) -> result_t<task_graph_handle_t
     prune_graphs_locked(*state);
     state->graphs.push_back(runtime_graph);
     for (std::uint32_t task = 0; task < runtime_graph->nodes.size(); ++task) {
-        auto& node = runtime_graph->nodes[task];
-        if (node.dependencies.empty()) {
-            enqueue_locked(*state, runtime_graph, task);
-        }
+        enqueue_locked(*state, runtime_graph, task);
     }
 
     auto handle = std::make_shared<task_graph_handle_t::impl_t>();
@@ -497,7 +400,7 @@ void task_scheduler_t::shutdown() {
                 state->stop_scratch[stop_count++] = graph;
                 for (std::uint32_t task = 0; task < graph->nodes.size(); ++task) {
                     const auto status = graph->nodes[task].status;
-                    if (status == node_status_t::blocked || status == node_status_t::queued) {
+                    if (status == node_status_t::queued) {
                         mark_terminal_locked(*state, *graph, task,
                                              std::unexpected(task_failure_t::from(failure_code_t::scheduler_stopped,
                                                                                 "scheduler is shutting down")));

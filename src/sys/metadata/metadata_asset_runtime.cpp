@@ -553,9 +553,7 @@ auto metadata_asset_t::start_import_copy(
     const project_asset_copy_request_t copy_request{
         .project_directory = asset_base, .source_path = normalized_source, .asset = *reserved,
         .relative_directory = history.document.settings.audio_directory()};
-    const auto added = graph.create_task({}, [copy_request, output_path,
-                                           export_copy](std::span<const task_outcome_t>,
-                                                        std::stop_token stop) {
+    const auto added = graph.create_task([copy_request, output_path, export_copy](std::stop_token stop) {
         return copy_and_decode_metadata_audio(copy_request, output_path, export_copy, stop);
     });
     if (!added)

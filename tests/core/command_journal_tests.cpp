@@ -550,7 +550,7 @@ TEST_CASE("Ordinary edits do not wait for an in-flight recovery write", "[core][
     loop.observe(history, target);
     std::latch worker_started{1}, release_worker{1};
     task_graph_t graph{1};
-    REQUIRE(graph.create_task({}, [&](std::span<const task_outcome_t>, std::stop_token) -> task_outcome_t {
+    REQUIRE(graph.create_task([&](std::stop_token) -> task_outcome_t {
         worker_started.count_down();
         release_worker.wait();
         return task_value_t{};
@@ -988,7 +988,7 @@ namespace {
 void run_overflow_edits(document_history_t& history, task_scheduler_t& scheduler) {
     std::latch started{1}, release{1};
     task_graph_t graph{1};
-    REQUIRE(graph.create_task({}, [&](std::span<const task_outcome_t>, std::stop_token) -> task_outcome_t {
+    REQUIRE(graph.create_task([&](std::stop_token) -> task_outcome_t {
         started.count_down();
         release.wait();
         return task_value_t{};

@@ -7,12 +7,10 @@
 #include <functional>
 #include <memory>
 #include <optional>
-#include <span>
 #include <stop_token>
 #include <string>
 #include <typeinfo>
 #include <utility>
-#include <vector>
 
 namespace wormedit {
 
@@ -21,9 +19,8 @@ struct task_id_t {
     auto operator==(const task_id_t&) const -> bool = default;
 };
 
-// Values are immutable, runtime-type-checked shared payloads so fan-in can pass
-// large render/export buffers without copying. Keep the payload alive for as
-// long as its graph handle.
+// Values are immutable, runtime-type-checked shared payloads. The graph handle
+// keeps them alive without copying large render/export buffers.
 struct task_value_t {
     template <typename value_t>
     [[nodiscard]] static auto from(std::shared_ptr<const value_t> value) -> task_value_t {
@@ -64,14 +61,12 @@ template <typename value_t>
     return result->as<value_t>();
 }
 
-using task_function_t =
-    std::function<task_outcome_t(std::span<const task_outcome_t>, std::stop_token)>;
+using task_function_t = std::function<task_outcome_t(std::stop_token)>;
 
 class task_graph_handle_t;
 class task_scheduler_t;
 
-// A bounded, immutable-on-submit DAG. Dependencies must refer to tasks already
-// added, which makes cycles impossible and keeps fan-in bookkeeping compact.
+// A bounded, immutable-on-submit batch of independent tasks.
 class task_graph_t {
   public:
     explicit task_graph_t(std::size_t maximum_tasks);
@@ -82,8 +77,7 @@ class task_graph_t {
     task_graph_t(const task_graph_t&) = delete;
     auto operator=(const task_graph_t&) -> task_graph_t& = delete;
 
-    [[nodiscard]] auto create_task(std::span<const task_id_t> dependencies,
-                                   task_function_t function) -> result_t<task_id_t, error_t<failure_code_t>>;
+    [[nodiscard]] auto create_task(task_function_t function) -> result_t<task_id_t, error_t<failure_code_t>>;
     [[nodiscard]] auto size() const noexcept -> std::size_t;
 
   private:
@@ -110,8 +104,8 @@ class task_graph_handle_t {
     friend class task_scheduler_t;
 };
 
-// Fixed jthread pool with a preallocated ring queue. The capacity covers queued,
-// running, and dependency-blocked nodes across submitted graphs. It does not bound
+// Fixed jthread pool with a preallocated ring queue. The capacity covers queued
+// and running tasks across submitted batches. It does not bound
 // memory allocated by user callbacks or their result payloads. No std::async is used.
 struct task_scheduler_options_t {
     // Runs once on each worker thread before it takes work (for example to lower its

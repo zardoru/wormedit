@@ -139,9 +139,8 @@ template <class Request, class Payload, class Identity> class async_job_t {
                 failure_code_t::capacity_exceeded, std::string(capacity_message_)});
         task_graph_t graph{1};
         auto task =
-            graph.create_task({}, [request = std::invoke(std::forward<Capture>(capture)),
-                                   work](std::span<const task_outcome_t>, std::stop_token stop)
-                -> task_outcome_t {
+            graph.create_task([request = std::invoke(std::forward<Capture>(capture)),
+                               work](std::stop_token stop) -> task_outcome_t {
                 auto result = work(request, stop);
                 if (!result)
                     return std::unexpected(task_failure_t::from(

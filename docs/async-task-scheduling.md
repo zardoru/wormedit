@@ -1,40 +1,30 @@
 # Bounded asynchronous task scheduling
 
-The core task graph is a C++20 standard-library foundation for work such as RMS
-waveform generation, storyboard evaluation, rendering, and heavy exports. It uses a
-fixed `std::jthread` worker pool and does not expose `std::async`. A graph is built
-before submission; dependencies may only name earlier tasks, so the graph is acyclic
-and its fan-in order is explicit. Outstanding capacity is clamped to at least one
-when zero is supplied. The requested worker count is also at least one. When
+The core scheduler runs bounded batches of independent stop-token callbacks on
+a fixed `std::jthread` pool. A graph is assembled before submission. The scheduler
+admits the complete graph or rejects it when capacity is insufficient. Outstanding
+capacity and the requested worker count are clamped to at least one. When
 `std::thread::hardware_concurrency()` reports `H > 0`, each pool is capped at
 `max(1, H - 2)` workers; an unknown count (`H == 0`) does not cap the request.
 This is a per-pool limit, not a shared process-wide budget: several pools and any
 auxiliary threads can together exceed it. It does not reserve two physical cores.
 
-The scheduler has a fixed ring queue and a maximum outstanding-node count. That count
-includes tasks that are waiting on dependencies, queued, or running across all graphs.
-Submission beyond the bound returns a capacity error. The bound covers scheduler
-bookkeeping and queue entries, not memory that a callback allocates or keeps in its
-result. Results use immutable, runtime-type-checked shared payloads so fan-in can pass
-large buffers without copying them; a mismatched payload cast returns empty.
+The scheduler has a fixed ring queue and counts queued and running tasks across
+all submitted graphs. The bound covers scheduler bookkeeping and queue entries.
+Callbacks own the memory they allocate for work and results. Results use immutable,
+runtime-type-checked shared payloads so callers can retrieve large buffers without
+copying them. A mismatched payload cast returns empty.
 
-Callbacks return a success value or a typed error. The worker boundary catches thrown
-exceptions and converts them to `task_threw`; exceptions do not escape into worker
-threads. A failed dependency prevents its descendants from running and reports
-`dependency_failed`. Graph cancellation stops queued and dependency-blocked work and
-requests a stop token from active callbacks. Shutdown does the same for every graph
-and joins all workers.
+Callbacks return a success value or a typed error. The worker boundary converts
+thrown exceptions to `task_threw`. Graph cancellation completes queued tasks and
+requests stop from active callbacks. Shutdown requests cancellation for every
+graph and joins all workers.
 
-Cancellation is cooperative: callbacks must check their `std::stop_token` and return
-promptly. A callback blocked in non-interruptible I/O can delay shutdown. The
-generation guard serializes a short publication action against generation changes;
-use it for actions such as swapping a completed frame or export result into the active
-document. It does not cancel obsolete work by itself, and its publication callback
-must not call `begin_generation()` recursively.
-
-Callbacks must not synchronously wait on a graph handle or destroy the scheduler
-that is executing them. Dependencies express continuation order; scheduler lifetime
-belongs to the owning application or service thread.
+Cancellation is cooperative. Callbacks must check their `std::stop_token` and
+return promptly. A callback blocked in non-interruptible I/O can delay shutdown.
+The owning application or service thread controls scheduler lifetime. Callbacks
+must avoid synchronous waits on graph handles and leave scheduler destruction
+to the owner.
 
 An optional `task_scheduler_options_t::on_worker_start` hook runs once on each
 actual worker before it takes tasks. A throwing hook is ignored and the worker

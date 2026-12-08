@@ -213,7 +213,7 @@ TEST_CASE("player preview links a late video frame diagnostic to its event",
 
     task_graph_t blocker_graph{1};
     const auto blocker_task = blocker_graph.create_task(
-        {}, [&](std::span<const task_outcome_t>, std::stop_token) -> task_outcome_t {
+        [&](std::stop_token) -> task_outcome_t {
             release_blocker.wait();
             return task_outcome_t{};
         });

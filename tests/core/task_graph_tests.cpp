@@ -5,132 +5,70 @@
 
 #include <atomic>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <thread>
-#include <vector>
 
 using namespace wormedit;
 
-TEST_CASE("task graph waits for fan-in dependencies and preserves input order",
-          "[unit][core][task-graph]") {
-    task_scheduler_t scheduler(1, 8);
-    task_graph_t graph(4);
-    std::vector<int> execution_order;
-    std::mutex order_mutex;
+namespace {
 
-    const auto first = graph.create_task({}, [&](std::span<const task_outcome_t>, std::stop_token) {
-        std::lock_guard lock(order_mutex);
-        execution_order.push_back(1);
-        return task_value_t::from(std::make_shared<const int>(17));
-    });
-    const auto second = graph.create_task({}, [&](std::span<const task_outcome_t>, std::stop_token) {
-        std::lock_guard lock(order_mutex);
-        execution_order.push_back(2);
-        return task_value_t::from(std::make_shared<const int>(25));
-    });
-    REQUIRE(first);
-    REQUIRE(second);
-    const task_id_t dependencies[] = {*first, *second};
-    const auto joined = graph.create_task(dependencies, [&](std::span<const task_outcome_t> inputs,
-                                                         std::stop_token) -> task_outcome_t {
-        if (inputs.size() != 2) {
-            return std::unexpected(task_failure_t::from(failure_code_t::task_failed,
-                                          "fan-in did not receive both inputs"));
-        }
-        const auto left = task_value_cast<int>(inputs[0]);
-        const auto right = task_value_cast<int>(inputs[1]);
-        if (!left || !right) {
-            return std::unexpected(task_failure_t::from(failure_code_t::task_failed,
-                                          "fan-in received an invalid payload"));
-        }
-        std::lock_guard lock(order_mutex);
-        execution_order.push_back(3);
-        return task_value_t::from(std::make_shared<const int>(*left + *right));
-    });
-    REQUIRE(joined);
-
-    auto submitted = scheduler.begin(std::move(graph));
-    REQUIRE(submitted);
-    REQUIRE(submitted.value().wait());
-    const auto result = submitted.value().outcome(*joined);
-    REQUIRE(result.has_value());
-    REQUIRE(result->has_value());
-    CHECK(*task_value_cast<int>(*result) == 42);
-    CHECK_FALSE(task_value_cast<std::string>(*result));
-    CHECK(execution_order == std::vector<int>{1, 2, 3});
+void check_task_graph(bool value, std::source_location where = std::source_location::current()) {
+    INFO("check at line " << where.line()); CHECK(value);
+}
+void require_task_graph(bool value, std::source_location where = std::source_location::current()) {
+    INFO("check at line " << where.line()); REQUIRE(value);
 }
 
-TEST_CASE("task errors and cancellation propagate through dependent continuations",
+auto was_cancelled(const task_graph_handle_t& handle, task_id_t task) -> bool {
+    const auto outcome = handle.outcome(task);
+    return outcome && !*outcome && outcome->error().cause.code == failure_code_t::cancelled;
+}
+
+} // namespace
+
+TEST_CASE("task cancellation completes running and queued siblings",
           "[unit][core][task-graph]") {
     task_scheduler_t scheduler(1, 8);
-    task_graph_t failed_graph(3);
-    std::atomic_int dependent_runs{};
-    const auto root =
-        failed_graph.create_task({}, [](std::span<const task_outcome_t>, std::stop_token) {
-            return std::unexpected(task_failure_t::from(failure_code_t::task_failed, "decode failed"));
-        });
-    REQUIRE(root);
-    const task_id_t root_dependency[] = {*root};
-    const auto child = failed_graph.create_task(root_dependency,
-                                             [&](std::span<const task_outcome_t>, std::stop_token) {
-                                                 ++dependent_runs;
-                                                 return task_outcome_t{};
-                                             });
-    REQUIRE(child);
-    const task_id_t child_dependency[] = {*child};
-    const auto grandchild = failed_graph.create_task(
-        child_dependency, [&](std::span<const task_outcome_t>, std::stop_token) {
-            ++dependent_runs;
-            return task_outcome_t{};
-        });
-    REQUIRE(grandchild);
-
-    auto failed = scheduler.begin(std::move(failed_graph));
-    REQUIRE(failed);
-    REQUIRE(failed.value().wait());
-    CHECK(failed.value().outcome(*root)->error().cause.code == failure_code_t::task_failed);
-    CHECK(failed.value().outcome(*child)->error().cause.code == failure_code_t::dependency_failed);
-    CHECK(failed.value().outcome(*grandchild)->error().cause.code == failure_code_t::dependency_failed);
-    CHECK(dependent_runs == 0);
-
     task_graph_t cancellable_graph(2);
     std::atomic_bool started{};
     const auto running =
-        cancellable_graph.create_task({}, [&](std::span<const task_outcome_t>, std::stop_token stop) {
+        cancellable_graph.create_task([&](std::stop_token stop) {
             started.store(true, std::memory_order_release);
             while (!stop.stop_requested()) {
                 std::this_thread::yield();
             }
             return task_outcome_t{};
         });
-    REQUIRE(running);
-    const task_id_t running_dependency[] = {*running};
+    require_task_graph(running.has_value());
+    std::atomic_bool waiting_ran{};
     const auto waiting = cancellable_graph.create_task(
-        running_dependency,
-        [](std::span<const task_outcome_t>, std::stop_token) { return task_outcome_t{}; });
-    REQUIRE(waiting);
+        [&](std::stop_token) {
+            waiting_ran = true;
+            return task_outcome_t{};
+        });
+    require_task_graph(waiting.has_value());
     auto cancelled = scheduler.begin(std::move(cancellable_graph));
-    REQUIRE(cancelled);
+    require_task_graph(cancelled.has_value());
     while (!started.load(std::memory_order_acquire)) {
         std::this_thread::yield();
     }
     cancelled.value().cancel();
-    REQUIRE(cancelled.value().wait());
-    CHECK(cancelled.value().outcome(*running)->error().cause.code == failure_code_t::cancelled);
-    CHECK(cancelled.value().outcome(*waiting)->error().cause.code == failure_code_t::cancelled);
+    require_task_graph(cancelled->wait());
+    CHECK(was_cancelled(*cancelled, *running));
+    CHECK(was_cancelled(*cancelled, *waiting));
+    CHECK_FALSE(waiting_ran.load());
 }
 
 TEST_CASE("task scheduler rejects graphs beyond its outstanding capacity",
           "[unit][core][task-graph]") {
     task_scheduler_t scheduler(2, 1);
     task_graph_t oversized(2);
-    REQUIRE(oversized.create_task({}, [](std::span<const task_outcome_t>, std::stop_token) {
+    REQUIRE(oversized.create_task([](std::stop_token) {
         return task_outcome_t{};
     }));
-    REQUIRE(oversized.create_task({}, [](std::span<const task_outcome_t>, std::stop_token) {
+    REQUIRE(oversized.create_task([](std::stop_token) {
         return task_outcome_t{};
     }));
 
@@ -144,7 +82,7 @@ TEST_CASE("task scheduler rejects graphs beyond its outstanding capacity",
     task_graph_t active_graph(1);
     std::atomic_bool started{};
     const auto active_task =
-        active_graph.create_task({}, [&](std::span<const task_outcome_t>, std::stop_token stop) {
+        active_graph.create_task([&](std::stop_token stop) {
             started.store(true, std::memory_order_release);
             while (!stop.stop_requested()) {
                 std::this_thread::yield();
@@ -158,7 +96,7 @@ TEST_CASE("task scheduler rejects graphs beyond its outstanding capacity",
         std::this_thread::yield();
     }
     task_graph_t second_graph(1);
-    REQUIRE(second_graph.create_task({}, [](std::span<const task_outcome_t>, std::stop_token) {
+    REQUIRE(second_graph.create_task([](std::stop_token) {
         return task_outcome_t{};
     }));
     const auto second = one_slot_scheduler.begin(std::move(second_graph));
@@ -173,7 +111,7 @@ TEST_CASE("task callback exceptions become typed task errors", "[unit][core][tas
     task_scheduler_t scheduler(1, 2);
     task_graph_t graph(1);
     const auto task =
-        graph.create_task({}, [](std::span<const task_outcome_t>, std::stop_token) -> task_outcome_t {
+        graph.create_task([](std::stop_token) -> task_outcome_t {
             throw std::runtime_error("unexpected decode error");
         });
     REQUIRE(task);
@@ -193,7 +131,7 @@ TEST_CASE("scheduler shutdown requests cancellation and completes waiting graph 
     task_graph_t graph(2);
     std::atomic_bool started{};
     const auto active =
-        graph.create_task({}, [&](std::span<const task_outcome_t>, std::stop_token stop) {
+        graph.create_task([&](std::stop_token stop) {
             started.store(true, std::memory_order_release);
             while (!stop.stop_requested()) {
                 std::this_thread::yield();
@@ -201,9 +139,8 @@ TEST_CASE("scheduler shutdown requests cancellation and completes waiting graph 
             return task_outcome_t{};
         });
     REQUIRE(active);
-    const task_id_t active_dependency[] = {*active};
     const auto blocked =
-        graph.create_task(active_dependency, [](std::span<const task_outcome_t>, std::stop_token) {
+        graph.create_task([](std::stop_token) {
             return task_outcome_t{};
         });
     REQUIRE(blocked);
@@ -242,7 +179,7 @@ TEST_CASE("task scheduler runs the worker start hook once per worker and survive
     task_scheduler_t throwing(1, 2,
                               {.on_worker_start = [] { throw std::runtime_error("denied"); }});
     task_graph_t graph(1);
-    const auto added = graph.create_task({}, [](std::span<const task_outcome_t>, std::stop_token) {
+    const auto added = graph.create_task([](std::stop_token) {
         return task_value_t::from(std::make_shared<const int>(7));
     });
     REQUIRE(added);
@@ -252,24 +189,16 @@ TEST_CASE("task scheduler runs the worker start hook once per worker and survive
     CHECK(*task_value_cast<int>(*submitted.value().outcome(*added)) == 7);
 }
 
-void check_task_graph(bool value, std::source_location where = std::source_location::current()) {
-    INFO("check at line " << where.line()); CHECK(value);
-}
-void require_task_graph(bool value, std::source_location where = std::source_location::current()) {
-    INFO("check at line " << where.line()); REQUIRE(value);
-}
-
 TEST_CASE("task scheduler signals every terminal task and survives a throwing signal",
           "[core][task-graph]") {
     std::atomic<int> terminal{0};
     task_scheduler_t scheduler(1, 4, {.on_task_terminal = [&] { ++terminal; }});
     task_graph_t graph(2);
-    const auto first = graph.create_task({}, [](std::span<const task_outcome_t>, std::stop_token) {
+    const auto first = graph.create_task([](std::stop_token) {
         return task_value_t::from(std::make_shared<const int>(1));
     });
     require_task_graph(static_cast<bool>(first));
-    const task_id_t dependencies[] = {*first};
-    const auto second = graph.create_task(dependencies, [](std::span<const task_outcome_t>, std::stop_token) {
+    const auto second = graph.create_task([](std::stop_token) {
         return task_value_t::from(std::make_shared<const int>(2));
     });
     require_task_graph(static_cast<bool>(second));
@@ -280,7 +209,7 @@ TEST_CASE("task scheduler signals every terminal task and survives a throwing si
 
     task_scheduler_t throwing(1, 2, {.on_task_terminal = [] { throw std::runtime_error("denied"); }});
     task_graph_t other(1);
-    const auto added = other.create_task({}, [](std::span<const task_outcome_t>, std::stop_token) {
+    const auto added = other.create_task([](std::stop_token) {
         return task_value_t::from(std::make_shared<const int>(9));
     });
     require_task_graph(static_cast<bool>(added));
@@ -294,7 +223,7 @@ TEST_CASE("task outcomes retain failure payloads through callbacks",
           "[unit][core][task-graph][result]") {
     const auto value = std::make_shared<const int>(91);
     task_graph_t graph{1};
-    const auto task = graph.create_task({}, [value](std::span<const task_outcome_t>, std::stop_token) {
+    const auto task = graph.create_task([value](std::stop_token) {
         return task_outcome_t{std::unexpect, task_failure_t::from(
             failure_code_t::task_failed, "failed with payload", task_value_t::from(value))};
     });

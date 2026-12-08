@@ -523,7 +523,7 @@ TEST_CASE("Project preview session reset releases queued work without cancellati
     task_scheduler_t scheduler{1, 2};
     task_graph_t blocker{1};
     const auto task = blocker.create_task(
-        {}, [&started, &release](std::span<const task_outcome_t>, std::stop_token) {
+        [&started, &release](std::stop_token) {
             started.count_down();
             release.wait();
             return task_outcome_t{};

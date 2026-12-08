@@ -185,11 +185,9 @@ auto native_project_autosave_loop_t::tick(const song_document_t& song, bool dirt
     const auto journal_position = journal_.position();
     task_graph_t graph(1);
     const auto added = graph.create_task(
-        {},
         [coordinator = std::move(coordinator), snapshot = std::move(snapshot), now, backup_path, asset_base,
          original_source_path = std::move(original_source_path),
-         intended_project_path = std::move(intended_project_path), options = std::move(options), journal_position](
-            std::span<const task_outcome_t>, std::stop_token) mutable -> task_outcome_t {
+         intended_project_path = std::move(intended_project_path), options = std::move(options), journal_position](std::stop_token) mutable -> task_outcome_t {
             anchor_recovery_asset_paths(snapshot, asset_base);
             auto result = coordinator.create_autosave(
                 snapshot, now, backup_path, std::move(original_source_path),

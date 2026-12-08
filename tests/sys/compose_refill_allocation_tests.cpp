@@ -1,6 +1,7 @@
 // Warmed Compose view refills without heap allocations.
 #include "frame_timing_fixtures.h"
 #include "ui/frontend/compose_sounds_view.h"
+#include "sys/compose/views/compose_layer_view.h"
 #include "sys/compose/views/generator_view.h"
 #include "sys/app/semantic_layer_state.h"
 #include "sys/compose/generator_runtime.h"
@@ -355,10 +356,12 @@ TEST_CASE("Remaining Compose leaf families refill retained text without warmed a
             fixture.flattened, stored, measures, view);
         const auto sections = compose_projection_detail::populate_compose_section_storage(
             fixture.flattened, stored, measures, view);
-        const auto layers = compose_projection_detail::populate_semantic_layer_palette(
-            fixture.flattened, stored, fixture.cache, fixture.history, fixture.application);
-        compose_projection_detail::populate_note_layer_menu(fixture.flattened, stored,
-            fixture.history.document.revision, fixture.application);
+        const auto layers = refill_compose_semantic_layers(
+            stored, *view.semantic_layers, fixture.history.document.revision,
+            fixture.flattened.query_session_generation, app, *fixture.flattened.semantic_layer_queries,
+            *fixture.cache.frame.semantic_layer_membership,
+            fixture.cache.is_scene_key_current(fixture.history.document, stored),
+            fixture.application.metronome_settings().available && fixture.application.has_transport());
         compose_projection_detail::populate_quantize_preview(fixture.cache, fixture.history.document,
             stored, fixture.history.document.revision, *fixture.interaction, fixture.application, view);
         compose_projection_detail::populate_compose_recipe_form(fixture.flattened, stored,

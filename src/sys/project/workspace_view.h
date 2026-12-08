@@ -1,6 +1,6 @@
 #pragma once
+#include <wormedit/core/indirect.h>
 #include "sys/compose/compose_source_key.h"
-#include <wormedit/core/semantic_layer_editor.h>
 #include "sys/bookmarks/bookmark_chooser_view.h"
 #include "sys/compose/compose_dead_spans.h"
 #include "sys/compose/compose_sv_graph.h"
@@ -42,6 +42,7 @@ namespace wormedit { struct native_project_recovery_controller_view_t; }
 namespace wormedit::sys {
 
 struct application_frame_projection_context_t;
+struct semantic_layer_query_caches_t;
 
 struct compose_recipe_rows_query_t {
     compose_scene_source_key_t source;
@@ -71,6 +72,13 @@ struct compose_recipe_rows_key_t {
 };
 
 struct frontend_workspace_view_t {
+    frontend_workspace_view_t();
+    ~frontend_workspace_view_t();
+    frontend_workspace_view_t(const frontend_workspace_view_t&);
+    frontend_workspace_view_t(frontend_workspace_view_t&&) noexcept;
+    auto operator=(const frontend_workspace_view_t&) -> frontend_workspace_view_t&;
+    auto operator=(frontend_workspace_view_t&&) noexcept -> frontend_workspace_view_t&;
+
     wormedit::ui::workspace_view_t view{};
     std::vector<projection_feedback_t> projection_feedback;
 
@@ -123,12 +131,7 @@ struct frontend_workspace_view_t {
         bookmark_chooser_view_t> bookmark_chooser_cache;
     keyed_cache_t<std::tuple<const song_document_t*, document_stamp_t, chart_id_t,
         std::uint64_t, bool>, bool> output_group_binding;
-    using semantic_window_cache_t = keyed_cache_t<std::tuple<const chart_document_t*, chart_id_t,
-        std::uint64_t, std::uint64_t, std::size_t, std::size_t, std::string>, std::optional<semantic_layer_palette_window_t>>;
-    semantic_window_cache_t semantic_window_cache, note_layer_window_cache;
-    // The "Unlink small layers" preview for one threshold of one chart revision.
-    keyed_cache_t<std::tuple<const chart_document_t*, chart_id_t, std::uint64_t, std::uint64_t, std::size_t>,
-        small_semantic_layers_t> unlink_preview_cache;
+    indirect_t<semantic_layer_query_caches_t> semantic_layer_queries;
     wormedit::ui::keysound_dock_request_t keysound_request;
     std::uint64_t query_session_generation{};
     keyed_cache_t<std::tuple<document_stamp_t, chart_id_t, std::uint64_t>,

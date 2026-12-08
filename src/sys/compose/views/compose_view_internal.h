@@ -282,23 +282,6 @@ bool initialize_compose_view_state(
     const std::optional<wormedit::editor_interaction_state_t>& retained_state,
     const application_command_state_t& application_state);
 
-auto layer_assist_enabled(const application_command_state_t& app, wormedit::chart_id_t chart,
-                          wormedit::layer_id_t layer) -> bool;
-
-
-void populate_semantic_membership_counts(compose_scene_cache_t& cache,
-                                         const wormedit::chart_document_t& chart);
-
-void populate_note_layer_menu(frontend_workspace_view_t& flattened,
-                              const wormedit::chart_document_t& chart, std::uint64_t revision,
-                              application_command_state_t& app);
-
-bool populate_semantic_layer_palette(frontend_workspace_view_t& flattened,
-                                     const wormedit::chart_document_t& chart,
-                                     compose_scene_cache_t& cache,
-                                     const wormedit::document_history_t& history,
-                                     application_command_state_t& application_state);
-
 template <class T> struct compose_marker_storage_t {
     frontend_workspace_view_t& flattened;
     std::vector<T>& rows;

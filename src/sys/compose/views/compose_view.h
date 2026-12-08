@@ -1,4 +1,5 @@
 #pragma once
+#include <wormedit/core/indirect.h>
 #include "sys/app/application_command_state.h"
 #include <wormedit/core/export_cut_frames.h>
 #include "sys/bms_program_runtime.h"
@@ -67,6 +68,7 @@
 #include <vector>
 
 namespace wormedit::sys {
+struct semantic_layer_membership_counts_t;
 class generator_runtime_t;
 struct frontend_workspace_view_t;
 struct bmson_projection_cache_t;
@@ -209,6 +211,13 @@ struct compose_static_source_key_t {
 };
 
 struct compose_scene_cache_t {
+    compose_scene_cache_t();
+    ~compose_scene_cache_t();
+    compose_scene_cache_t(const compose_scene_cache_t&);
+    compose_scene_cache_t(compose_scene_cache_t&&) noexcept;
+    auto operator=(const compose_scene_cache_t&) -> compose_scene_cache_t&;
+    auto operator=(compose_scene_cache_t&&) noexcept -> compose_scene_cache_t&;
+
     wormedit::lane_key_profile_cache_t lane_keys;
     auto stamp() const -> wormedit::chart_stamp_t {
         return scene.index.key() ? scene.index.key()->stamp : wormedit::chart_stamp_t{};
@@ -500,9 +509,7 @@ struct compose_scene_cache_t {
         wormedit::editor_field_scene_request_t preview_scene_request;
         std::optional<wormedit::editor_object_hover_state_t> hover;
         std::optional<std::pair<double, double>> paint_pointer;
-        std::unordered_map<std::uint64_t, std::size_t> semantic_layer_membership_counts;
-        std::unordered_map<std::uint64_t, std::size_t> semantic_layer_bgm_membership_counts;
-        std::unordered_map<std::uint64_t, std::size_t> semantic_layer_bgm_sound_counts;
+        indirect_t<semantic_layer_membership_counts_t> semantic_layer_membership;
         std::vector<std::uint64_t> muted_bgm_lanes;
         bool focus_note_label_editor{};
         // The song has audio (decided last frame; the surface height is needed before the

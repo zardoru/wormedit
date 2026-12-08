@@ -20,12 +20,16 @@ struct semantic_layer_command_state_t {
     [[nodiscard]] auto effective_solo_layer(const wormedit::chart_document_t& chart) const
         -> std::optional<wormedit::layer_id_t>;
 
+    [[nodiscard]] auto has_assist_tick(chart_id_t chart, layer_id_t layer) const -> bool;
     std::optional<wormedit::chart_id_t> layer_assist_chart;
     std::vector<wormedit::layer_id_t> layer_assist_layers;
     // IDs are chart-local, so filters are stamped to their owning chart.
     std::optional<wormedit::chart_id_t> semantic_layer_filter_chart;
     std::vector<wormedit::layer_id_t> required_semantic_layer_filters;
     std::vector<wormedit::layer_id_t> excluded_semantic_layer_filters;
+    void select_palette_chart(wormedit::chart_id_t chart);
+    void select_shortcut_palette_chart(wormedit::chart_id_t chart);
+
     std::optional<wormedit::chart_id_t> semantic_layer_palette_chart;
     std::size_t semantic_layer_palette_page{};
     std::size_t semantic_layer_first_row{};

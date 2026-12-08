@@ -1,8 +1,8 @@
 # header first-party-headers-it-pulls-in (>= 60); may only go down (see check_header_fanout.py)
 src/sys/app/application_command_state.h 140
-src/sys/app/application_editor_views.h 229
+src/sys/app/application_editor_views.h 228
 src/sys/app/application_frame_services.h 82
-src/sys/app/application_frame_view.h 224
+src/sys/app/application_frame_view.h 223
 src/sys/app/application_timing_stage.h 173
 src/sys/audio/audio_offset_actions.h 64
 src/sys/audio/audio_transport_frame.h 63
@@ -29,18 +29,18 @@ src/sys/compose/input/compose_minimap_navigation.h 173
 src/sys/compose/input/compose_navigation.h 174
 src/sys/compose/input/compose_navigation_input.h 228
 src/sys/compose/views/compose_draw_source_view.h 173
-src/sys/compose/views/compose_projection_context.h 197
+src/sys/compose/views/compose_projection_context.h 196
 src/sys/compose/views/compose_view.h 172
 src/sys/compose/views/compose_view_internal.h 212
 src/sys/compose/views/compose_waveform_overlays.h 173
-src/sys/compose/views/generator_view.h 197
+src/sys/compose/views/generator_view.h 196
 src/sys/metadata/metadata_actions.h 72
-src/sys/metadata/metadata_view.h 122
+src/sys/metadata/metadata_view.h 121
 src/sys/project/compare_view.h 174
-src/sys/project/workspace_frame_view.h 123
-src/sys/project/workspace_view.h 106
+src/sys/project/workspace_frame_view.h 122
+src/sys/project/workspace_view.h 105
 src/sys/resources/resource_action_context.h 67
-src/sys/timing/timing_view.h 116
+src/sys/timing/timing_view.h 115
 src/ui/nuklear/compose/compose_bmson_tab.h 71
 src/ui/nuklear/compose/compose_input_internal.h 76
 src/ui/nuklear/compose/compose_input_panel.h 79
@@ -53,7 +53,7 @@ src/ui/nuklear/compose/compose_resources.h 71
 src/ui/nuklear/compose/compose_state.h 70
 src/ui/nuklear/compose/compose_timing_input.h 75
 src/ui/nuklear/compose/compose_viewport_input.h 75
-tests/sys/application_dispatch_fixture.h 249
+tests/sys/application_dispatch_fixture.h 248
 tests/sys/compose_area_dispatch_fixture.h 173
 tests/sys/compose_scene_cache_fixture.h 173
 tests/sys/compose_window_overloads_input.h 196

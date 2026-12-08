@@ -87,6 +87,7 @@ BOXED_SLICES = {
         "tests/ui/nuklear_event_harness_tests.cpp",
     },
     "src/ui/frontend/compose_semantic_layers_view.h": {
+        "src/sys/compose/views/compose_layer_view.cpp",
         "src/sys/compose/views/compose_scene_view.cpp",
         "src/sys/compose/views/compose_view.cpp",
         "src/sys/project/workspace_view.cpp",
@@ -287,8 +288,10 @@ BOXED_SLICES = {
         "src/sys/app/application_transport.cpp",
         "src/sys/commands/application_command_dispatch.cpp",
         "src/sys/compose/actions/compose_actions.cpp",
+        "src/sys/compose/actions/compose_layer_actions.cpp",
         "src/sys/compose/compose_sound_selection.cpp",
         "src/sys/compose/input/compose_input.cpp",
+        "src/sys/compose/views/compose_layer_view.cpp",
         "src/sys/compose/views/compose_scene_view.cpp",
         "src/sys/compose/views/compose_view.cpp",
         "tests/sys/application_commands_tests.cpp",
@@ -302,6 +305,11 @@ BOXED_SLICES = {
         "tests/sys/compose_session_state_tests.cpp",
         "tests/sys/frame_projection_retention_tests.cpp",
         "tests/ui/nuklear_event_harness_tests.cpp",
+    },
+    "src/sys/compose/views/compose_layer_caches.h": {
+        "src/sys/compose/views/compose_layer_view.cpp",
+        "src/sys/compose/views/compose_view.cpp",
+        "src/sys/project/workspace_view.cpp",
     },
 }
 

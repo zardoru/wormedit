@@ -1,4 +1,5 @@
 #include <wormedit/core/bmson_lane_mode.h>
+#include "sys/compose/views/compose_layer_caches.h"
 #include <wormedit/persistence/recovery_controller.h>
 #include "ui/frontend/compose_bga_catalog_view.h"
 #include "ui/frontend/compose_recipe_form_view.h"
@@ -1119,7 +1120,15 @@ void reset_workspace_storage(View& view, Containers&... containers) {
 }
 } // namespace
 
+frontend_workspace_view_t::frontend_workspace_view_t() = default;
+frontend_workspace_view_t::~frontend_workspace_view_t() = default;
+frontend_workspace_view_t::frontend_workspace_view_t(const frontend_workspace_view_t&) = default;
+frontend_workspace_view_t::frontend_workspace_view_t(frontend_workspace_view_t&&) noexcept = default;
+auto frontend_workspace_view_t::operator=(const frontend_workspace_view_t&) -> frontend_workspace_view_t& = default;
+auto frontend_workspace_view_t::operator=(frontend_workspace_view_t&&) noexcept -> frontend_workspace_view_t& = default;
+
 void frontend_workspace_view_t::reset() {
+    if (semantic_layer_queries.valueless_after_move()) semantic_layer_queries = {};
     projection_feedback.clear();
     summary_size = 0;
     // The temporary adopts Compose and the panel boxes, so the reset allocates nothing.

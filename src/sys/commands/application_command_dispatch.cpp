@@ -1389,10 +1389,7 @@ auto semantic_layer_slot_command(command_context_t& context) -> command_result_t
             "That semantic-layer slot is unavailable.", notification_severity_t::warning,
             notification_source_t::edit, diagnostic_code_t::unsupported_feature);
     auto& app = context.environment.editor.commands;
-    if (app.project.semantic_layer->semantic_layer_palette_chart != chart->id) {
-        app.project.semantic_layer->semantic_layer_palette_chart = chart->id;
-        app.project.semantic_layer->semantic_layer_palette_page = 0;
-    }
+    app.project.semantic_layer->select_shortcut_palette_chart(chart->id);
     const auto palette = wormedit::semantic_layer_palette_window_t::from(
         *chart, app.project.semantic_layer->semantic_layer_target,
         app.project.semantic_layer->semantic_layer_palette_page, false,

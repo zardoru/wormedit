@@ -36,11 +36,11 @@ auto has_single_music(const output_group_export_request_t& input) -> bool {
 auto prepare_output_assets(const output_group_export_request_t& input,
                            conversion_request_t& request, std::stop_token stop)
     -> result_t<std::vector<project_asset_copy_request_t>, std::string> {
-    const auto discovered = discover_staged_export_assets(input.document, input.plan.group,
+    auto discovered = discover_staged_export_assets(input.document, input.plan.group,
                                                          input.asset_base, stop);
-    if (!discovered) return std::unexpected(discovered.errors.front());
+    if (!discovered) return std::unexpected(std::move(discovered.error()));
     if (!has_single_music(input)) return std::unexpected("The output has more than one music resource.");
-    request.staged_assets = discovered.mappings;
+    request.staged_assets = std::move(*discovered);
     // Every chart format copies the sounds and images its charts reference (osu! hitsounds
     // and StepMania keysounds included), not only the music.
     auto pending = input.plan.group.family == format_family_t::native_project
@@ -100,24 +100,25 @@ void report_output_conversion_losses(const wormedit::conversion_result_t& conver
     completed.severity = wormedit::notification_severity_t::warning;
 }
 
-void complete_output_publication(const wormedit::conversion_publication_result_t& published,
+void complete_output_publication(const wormedit::conversion_publication_outcome_t& published,
                                  const wormedit::conversion_result_t& converted,
                                  std::stop_token stop, output_group_export_task_result_t& completed) {
     using namespace wormedit;
-    completed.published = published.published;
-    completed.message = published.published ? "Output target published from the selected revision."
-                        : published.errors.empty() ? "Output target publication failed."
-                                                   : published.errors.front().message;
-    completed.severity = !published.published && stop.stop_requested() ? notification_severity_t::info
-                         : !published.published          ? notification_severity_t::error
-                         : !published.warnings.empty() ? notification_severity_t::warning
-                                                       : notification_severity_t::success;
-    if (!published.published && stop.stop_requested())
+    const auto& [errors, warnings] = published.diagnostics;
+    completed.published = published.value.published;
+    completed.message = completed.published ? "Output target published from the selected revision."
+                        : errors.empty()    ? "Output target publication failed."
+                                            : errors.front().message;
+    completed.severity = !completed.published && stop.stop_requested() ? notification_severity_t::info
+                         : !completed.published ? notification_severity_t::error
+                         : !warnings.empty()    ? notification_severity_t::warning
+                                                : notification_severity_t::success;
+    if (!completed.published && stop.stop_requested())
         completed.message = "Export cancelled before publication.";
-    if (published.published && !published.warnings.empty())
-        completed.message += " " + published.warnings.front().message;
-    if (published.published) {
-        for (const auto& warning : published.warnings)
+    if (completed.published && !warnings.empty())
+        completed.message += " " + warnings.front().message;
+    if (completed.published) {
+        for (const auto& warning : warnings)
             completed.detail += warning.message + "\n";
         report_output_conversion_losses(converted, completed);
     }
@@ -258,7 +259,7 @@ auto publish_prepared_output(const output_group_export_request_t& input,
     }
 #endif
     const auto published =
-        publish_conversion_group_atomic(input.asset_base, input.plan.group, prepared.request,
+        create_conversion_group(input.asset_base, input.plan.group, prepared.request,
                                         prepared.converted, std::move(publication));
     output_group_export_task_result_t completed;
     complete_output_publication(published, prepared.converted, stop, completed);
@@ -396,7 +397,7 @@ auto output_group_export_preparation_t::from(const output_group_export_request_t
     auto publication = conversion_publication_plan_payload_t::from(
         input.asset_base, input.plan.group, planning_request, prepared.converted,
         prepared.pending_assets);
-    if (!publication) return std::unexpected(publication.error().message);
+    if (!publication) return std::unexpected(std::move(publication.error()));
     prepared.publication = std::move(*publication);
     auto conflicts = existing_publication_files(input.asset_base, prepared.publication);
     if (!conflicts)

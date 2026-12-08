@@ -25,8 +25,6 @@ struct conversion_publication_asset_t {
     auto operator==(const conversion_publication_asset_t&) const -> bool = default;
 };
 
-struct conversion_publication_plan_error_t;
-
 // Resolves the complete converted output set against one selected output group.
 // This is a read-only preflight: it checks the already-staged asset files and
 // destination paths, but it does not reserve names or publish chart bytes.
@@ -35,48 +33,14 @@ struct conversion_publication_plan_payload_t {
         const output_group_t& group, const conversion_request_t& request,
         const conversion_result_t& converted,
         std::span<const project_asset_copy_request_t> pending_assets = {})
-        -> result_t<conversion_publication_plan_payload_t, conversion_publication_plan_error_t>;
+        -> result_t<conversion_publication_plan_payload_t, std::string>;
     std::vector<conversion_publication_file_t> files;
     std::vector<conversion_publication_asset_t> assets;
     std::vector<std::filesystem::path> generated_files;
     auto operator==(const conversion_publication_plan_payload_t&) const -> bool = default;
 };
-struct conversion_publication_plan_error_t {
-    conversion_publication_plan_payload_t plan;
-    std::string message;
-    [[nodiscard]] static auto from(conversion_publication_plan_payload_t&& plan,
-        std::string message) -> conversion_publication_plan_error_t {
-        plan.files.clear();
-        plan.assets.clear();
-        plan.generated_files.clear();
-        return {.plan = std::move(plan), .message = std::move(message)};
-    }
-    auto operator==(const conversion_publication_plan_error_t&) const -> bool = default;
-};
-
-struct staged_asset_discovery_error_t {
-    std::vector<conversion_request_t::staged_asset_t> mappings;
-    std::string message;
-    [[nodiscard]] static auto from(std::vector<conversion_request_t::staged_asset_t>&& mappings,
-        std::string message) -> staged_asset_discovery_error_t {
-        mappings.clear();
-        return {.mappings = std::move(mappings), .message = std::move(message)};
-    }
-    auto operator==(const staged_asset_discovery_error_t&) const -> bool = default;
-};
 using staged_asset_discovery_outcome_t =
-    result_t<std::vector<conversion_request_t::staged_asset_t>, staged_asset_discovery_error_t>;
-struct staged_asset_discovery_t {
-    [[nodiscard]] static auto from(const song_document_t& song, const output_group_t& group,
-        const std::filesystem::path& project_directory, std::stop_token stop = {}) -> staged_asset_discovery_outcome_t;
-    [[nodiscard]] static auto from(staged_asset_discovery_outcome_t&& outcome) -> staged_asset_discovery_t;
-    std::vector<conversion_request_t::staged_asset_t> mappings;
-    std::vector<std::string> errors;
-
-    [[nodiscard]] explicit operator bool() const noexcept {
-        return errors.empty();
-    }
-};
+    result_t<std::vector<conversion_request_t::staged_asset_t>, std::string>;
 
 // Rebuilds chart-relative asset mappings from byte-identical copies already
 // present beside the output group. Reads resource and selected sound-channel assets; missing
@@ -85,7 +49,7 @@ struct staged_asset_discovery_t {
                                                  const output_group_t& group,
                                                  const std::filesystem::path& project_directory,
                                                  std::stop_token stop = {})
-    -> staged_asset_discovery_t;
+    -> staged_asset_discovery_outcome_t;
 
 
 // Plans copies for the same declared assets as discovery, excluding verified
@@ -146,19 +110,6 @@ struct conversion_publication_payload_t {
     auto operator==(const conversion_publication_payload_t&) const -> bool = default;
 };
 using conversion_publication_outcome_t = diagnosed_t<conversion_publication_payload_t, conversion_publication_diagnostics_t>;
-struct conversion_publication_result_t {
-    [[nodiscard]] static auto from(conversion_publication_outcome_t&& outcome) -> conversion_publication_result_t;
-    bool published{};
-    std::size_t pruned_files{};
-    std::vector<conversion_publication_diagnostic_t> errors;
-    std::vector<conversion_publication_diagnostic_t> warnings;
-};
-
-[[nodiscard]] auto create_conversion_group(const std::filesystem::path& project_directory,
-    const output_group_t& group, const conversion_request_t& request,
-    const conversion_result_t& converted, conversion_publication_options_t options = {})
-    -> conversion_publication_outcome_t;
-
 // Replans at execution time, builds a complete sibling directory, then makes
 // it visible in one rename/exchange. A bounded in-directory ownership manifest
 // tracks generated chart names for safe stale-file pruning on later exports.
@@ -166,11 +117,11 @@ struct conversion_publication_result_t {
 // requires Linux renameat2 or macOS renameatx_np; unsupported platforms fail
 // before changing the destination. The output group must have a non-root
 // directory with an existing parent.
-[[nodiscard]] auto publish_conversion_group_atomic(const std::filesystem::path& project_directory,
+[[nodiscard]] auto create_conversion_group(const std::filesystem::path& project_directory,
                                                    const output_group_t& group,
                                                    const conversion_request_t& request,
                                                    const conversion_result_t& converted,
                                                    conversion_publication_options_t options = {})
-    -> conversion_publication_result_t;
+    -> conversion_publication_outcome_t;
 
 } // namespace wormedit

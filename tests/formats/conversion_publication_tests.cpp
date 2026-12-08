@@ -27,9 +27,9 @@ void check_changed_export_source_keeps_other_verified_mapping(
     const auto changed =
         wormedit::discover_staged_export_assets(song, group, project_directory);
     REQUIRE(changed);
-    REQUIRE(changed.mappings.size() == 1);
-    CHECK(changed.mappings.front().asset == wormedit::asset_id_t{6});
-    CHECK(changed.mappings.front().relative_path == "assets/bgm.wav");
+    REQUIRE(changed->size() == 1);
+    CHECK(changed->front().asset == wormedit::asset_id_t{6});
+    CHECK(changed->front().relative_path == "assets/bgm.wav");
 }
 
 struct temporary_directory_t {
@@ -147,7 +147,7 @@ TEST_CASE("export asset discovery recovers verified resource copies after sessio
                                          .relative_output_path = "exports/chart.bmson"};
     const auto absent = wormedit::discover_staged_export_assets(song, group, temporary.path);
     REQUIRE(absent);
-    CHECK(absent.mappings.empty());
+    CHECK(absent->empty());
     const auto copied = wormedit::create_export_asset_copy(
         {.project_directory = temporary.path,
          .source_path = "tone.wav",
@@ -157,9 +157,9 @@ TEST_CASE("export asset discovery recovers verified resource copies after sessio
     REQUIRE(copied);
     const auto recovered = wormedit::discover_staged_export_assets(song, group, temporary.path);
     REQUIRE(recovered);
-    REQUIRE(recovered.mappings.size() == 1);
-    CHECK(recovered.mappings.front().asset == wormedit::asset_id_t{5});
-    CHECK(recovered.mappings.front().relative_path == "assets/tone.wav");
+    REQUIRE(recovered->size() == 1);
+    CHECK(recovered->front().asset == wormedit::asset_id_t{5});
+    CHECK(recovered->front().relative_path == "assets/tone.wav");
     REQUIRE(wormedit::create_export_asset_copy(
         {.project_directory = temporary.path,
          .source_path = "bgm.wav",
@@ -168,8 +168,8 @@ TEST_CASE("export asset discovery recovers verified resource copies after sessio
          .asset = wormedit::asset_id_t{6}}));
     const auto both = wormedit::discover_staged_export_assets(song, group, temporary.path);
     REQUIRE(both);
-    REQUIRE(both.mappings.size() == 2);
-    CHECK(both.mappings.back().relative_path == "assets/bgm.wav");
+    REQUIRE(both->size() == 2);
+    CHECK(both->back().relative_path == "assets/bgm.wav");
     check_changed_export_source_keeps_other_verified_mapping(song, group, temporary.path);
 }
 
@@ -197,8 +197,8 @@ TEST_CASE("StepMania output discovery maps a staged music file beside the chart"
          .asset = wormedit::asset_id_t{5}}));
     const auto discovered = wormedit::discover_staged_export_assets(song, group, temporary.path);
     REQUIRE(discovered);
-    REQUIRE(discovered.mappings.size() == 1);
-    CHECK(discovered.mappings.front().relative_path == "assets/music.ogg");
+    REQUIRE(discovered->size() == 1);
+    CHECK(discovered->front().relative_path == "assets/music.ogg");
 }
 
 TEST_CASE("new audio project imports places saves and publishes a background for osu SM and SSC",
@@ -234,11 +234,11 @@ TEST_CASE("new audio project imports places saves and publishes a background for
         const auto staged =
             wormedit::discover_staged_export_assets(song, group, temporary.path);
         require_publication(static_cast<bool>(staged));
-        require_publication(staged.mappings.size() == 2);
+        require_publication(staged->size() == 2);
         wormedit::conversion_request_t request;
         request.target = group.family;
         request.charts = group.charts;
-        request.staged_assets = staged.mappings;
+        request.staged_assets = *staged;
         if (group.family == wormedit::format_family_t::stepmania) {
             request.stepmania = group.stepmania;
         }
@@ -248,9 +248,9 @@ TEST_CASE("new audio project imports places saves and publishes a background for
             diagnostics += diagnostic.message + "\n";
         INFO(group.name << ": " << diagnostics);
         require_publication(static_cast<bool>(converted));
-        const auto published = wormedit::publish_conversion_group_atomic(
+        const auto published = wormedit::create_conversion_group(
             temporary.path, group, request, converted);
-        require_publication(published.published);
+        require_publication(published.value.published);
         const auto chart_path = group.destination_kind == wormedit::output_destination_kind_t::file
                                     ? group.relative_output_path
                                     : group.relative_output_path /
@@ -325,9 +325,9 @@ TEST_CASE("conversion publication installs a new complete output directory",
                                          .relative_output_path = "exports"};
     const wormedit::conversion_request_t request{.target = wormedit::format_family_t::bmson};
     const auto result =
-        wormedit::publish_conversion_group_atomic(temporary.path, group, request, converted());
-    INFO((result.errors.empty() ? "" : result.errors.front().message));
-    REQUIRE(result.published);
+        wormedit::create_conversion_group(temporary.path, group, request, converted());
+    INFO((result.diagnostics.errors.empty() ? "" : result.diagnostics.errors.front().message));
+    REQUIRE(result.value.published);
     CHECK(read(temporary.path / "exports/song.bmson") == "{}");
 }
 
@@ -351,9 +351,9 @@ TEST_CASE("conversion publication replaces a set and retains staged assets and u
                                .bytes = "second",
                                .reimport_validated = true});
     const auto result =
-        wormedit::publish_conversion_group_atomic(temporary.path, group, request, outputs);
-    INFO((result.errors.empty() ? "" : result.errors.front().message));
-    REQUIRE(result.published);
+        wormedit::create_conversion_group(temporary.path, group, request, outputs);
+    INFO((result.diagnostics.errors.empty() ? "" : result.diagnostics.errors.front().message));
+    REQUIRE(result.value.published);
     CHECK(read(temporary.path / "exports/song.bmson") == "{}");
     CHECK(read(temporary.path / "exports/second.bmson") == "second");
     CHECK(read(temporary.path / "exports/other.txt") == "keep");
@@ -376,9 +376,9 @@ TEST_CASE("conversion publication fault stages preserve the previous output set"
                              wormedit::conversion_publication_stage_t::exchange_directory}) {
         wormedit::conversion_publication_options_t options;
         options.allow_stage = [stage](auto candidate) { return candidate != stage; };
-        const auto result = wormedit::publish_conversion_group_atomic(
+        const auto result = wormedit::create_conversion_group(
             temporary.path, group, request, converted(), options);
-        CHECK_FALSE(result.published);
+        CHECK_FALSE(result.value.published);
         CHECK(read(temporary.path / "exports/song.bmson") == "old");
     }
 }
@@ -404,8 +404,8 @@ TEST_CASE("conversion publication leaves old charts intact after a later chart w
         return stage != wormedit::conversion_publication_stage_t::write_output || ++writes < 2;
     };
     const auto result =
-        wormedit::publish_conversion_group_atomic(temporary.path, group, request, outputs, options);
-    CHECK_FALSE(result.published);
+        wormedit::create_conversion_group(temporary.path, group, request, outputs, options);
+    CHECK_FALSE(result.value.published);
     CHECK(read(temporary.path / "exports/song.bmson") == "old");
     CHECK_FALSE(std::filesystem::exists(temporary.path / "exports/second.bmson"));
 }
@@ -425,8 +425,8 @@ TEST_CASE("conversion publication rejects symlinks in the existing output tree",
     const wormedit::conversion_request_t request{.target = wormedit::format_family_t::bmson,
                                                  .overwrite = true};
     const auto result =
-        wormedit::publish_conversion_group_atomic(temporary.path, group, request, converted());
-    CHECK_FALSE(result.published);
+        wormedit::create_conversion_group(temporary.path, group, request, converted());
+    CHECK_FALSE(result.value.published);
     CHECK(read(temporary.path / "exports/song.bmson") == "old");
 }
 
@@ -441,25 +441,25 @@ TEST_CASE("conversion publication prunes only earlier charts owned by its group"
     const wormedit::conversion_request_t first_request{
         .target = wormedit::format_family_t::bmson,
         .staged_assets = {{wormedit::asset_id_t{5}, "assets/5-tone.wav"}}};
-    REQUIRE(wormedit::publish_conversion_group_atomic(temporary.path, group, first_request,
+    REQUIRE(wormedit::create_conversion_group(temporary.path, group, first_request,
                                                       converted("old.bmson"))
-                .published);
+                .value.published);
     REQUIRE(std::filesystem::exists(temporary.path / "exports/old.bmson"));
     const auto previous_manifest = read(temporary.path / "exports/.wormedit-output-set");
     wormedit::conversion_publication_options_t fault;
     fault.allow_stage = [](auto stage) {
         return stage != wormedit::conversion_publication_stage_t::update_manifest;
     };
-    const auto interrupted = wormedit::publish_conversion_group_atomic(
+    const auto interrupted = wormedit::create_conversion_group(
         temporary.path, group, first_request, converted("new.bmson"), fault);
-    CHECK_FALSE(interrupted.published);
+    CHECK_FALSE(interrupted.value.published);
     CHECK(read(temporary.path / "exports/old.bmson") == "{}");
     CHECK_FALSE(std::filesystem::exists(temporary.path / "exports/new.bmson"));
     CHECK(read(temporary.path / "exports/.wormedit-output-set") == previous_manifest);
-    const auto second = wormedit::publish_conversion_group_atomic(
+    const auto second = wormedit::create_conversion_group(
         temporary.path, group, first_request, converted("new.bmson"));
-    INFO((second.errors.empty() ? "" : second.errors.front().message));
-    REQUIRE(second.published);
+    INFO((second.diagnostics.errors.empty() ? "" : second.diagnostics.errors.front().message));
+    REQUIRE(second.value.published);
     CHECK(second.pruned_files == 1);
     CHECK_FALSE(std::filesystem::exists(temporary.path / "exports/old.bmson"));
     CHECK(read(temporary.path / "exports/new.bmson") == "{}");
@@ -475,15 +475,15 @@ TEST_CASE("conversion publication protects another group's generated filename",
     const wormedit::output_group_t first{.family = wormedit::format_family_t::bmson,
                                          .relative_output_path = "exports"};
     const wormedit::conversion_request_t create{.target = wormedit::format_family_t::bmson};
-    REQUIRE(wormedit::publish_conversion_group_atomic(temporary.path, first, create, converted())
-                .published);
+    REQUIRE(wormedit::create_conversion_group(temporary.path, first, create, converted())
+                .value.published);
     const wormedit::output_group_t second{.family = wormedit::format_family_t::bmson,
                                           .relative_output_path = "exports/song.bmson"};
     const wormedit::conversion_request_t replace{.target = wormedit::format_family_t::bmson,
                                                  .overwrite = true};
-    const auto rejected = wormedit::publish_conversion_group_atomic(temporary.path, second, replace,
+    const auto rejected = wormedit::create_conversion_group(temporary.path, second, replace,
                                                                     converted("different.bmson"));
-    CHECK_FALSE(rejected.published);
+    CHECK_FALSE(rejected.value.published);
     CHECK(read(temporary.path / "exports/song.bmson") == "{}");
 }
 
@@ -499,8 +499,8 @@ TEST_CASE("conversion publication rejects a tampered ownership manifest",
     const wormedit::conversion_request_t request{.target = wormedit::format_family_t::bmson,
                                                  .overwrite = true};
     const auto rejected =
-        wormedit::publish_conversion_group_atomic(temporary.path, group, request, converted());
-    CHECK_FALSE(rejected.published);
+        wormedit::create_conversion_group(temporary.path, group, request, converted());
+    CHECK_FALSE(rejected.value.published);
     CHECK(read(temporary.path / "exports/song.bmson") == "old");
 }
 
@@ -511,20 +511,20 @@ TEST_CASE(
     const wormedit::output_group_t group{.family = wormedit::format_family_t::bmson,
                                          .relative_output_path = "exports"};
     const wormedit::conversion_request_t create{.target = wormedit::format_family_t::bmson};
-    REQUIRE(wormedit::publish_conversion_group_atomic(temporary.path, group, create,
+    REQUIRE(wormedit::create_conversion_group(temporary.path, group, create,
                                                       converted("old.bmson"))
-                .published);
+                .value.published);
     std::ofstream(temporary.path / "exports/old.bmson") << "hand edited";
     const wormedit::conversion_request_t replace{.target = wormedit::format_family_t::bmson,
                                                  .overwrite = true};
-    const auto rejected = wormedit::publish_conversion_group_atomic(temporary.path, group, replace,
+    const auto rejected = wormedit::create_conversion_group(temporary.path, group, replace,
                                                                     converted("old.bmson"));
-    CHECK_FALSE(rejected.published);
+    CHECK_FALSE(rejected.value.published);
     CHECK(read(temporary.path / "exports/old.bmson") == "hand edited");
-    const auto renamed = wormedit::publish_conversion_group_atomic(temporary.path, group, replace,
+    const auto renamed = wormedit::create_conversion_group(temporary.path, group, replace,
                                                                    converted("new.bmson"));
-    INFO((renamed.errors.empty() ? "" : renamed.errors.front().message));
-    REQUIRE(renamed.published);
+    INFO((renamed.diagnostics.errors.empty() ? "" : renamed.diagnostics.errors.front().message));
+    REQUIRE(renamed.value.published);
     CHECK(renamed.pruned_files == 0);
     CHECK(read(temporary.path / "exports/old.bmson") == "hand edited");
     CHECK(read(temporary.path / "exports/new.bmson") == "{}");
@@ -557,14 +557,14 @@ TEST_CASE("generated conversion audio is staged atomically with chart ownership"
     const wormedit::output_group_t group{.family = wormedit::format_family_t::bmson,
                                        .relative_output_path = "exports"};
     const wormedit::conversion_request_t request{.target = wormedit::format_family_t::bmson};
-    const auto failed = wormedit::publish_conversion_group_atomic(temporary.path, group, request,
+    const auto failed = wormedit::create_conversion_group(temporary.path, group, request,
         sliced_publication(), generated_audio_options(true));
-    CHECK_FALSE(failed.published);
+    CHECK_FALSE(failed.value.published);
     CHECK_FALSE(std::filesystem::exists(temporary.path / "exports/song.bmson"));
     CHECK_FALSE(std::filesystem::exists(temporary.path / "exports/slice.wav"));
     check_publication(read(temporary.path / "exports/manual.txt") == "keep");
-    require_publication(wormedit::publish_conversion_group_atomic(temporary.path, group, request,
-        sliced_publication(), generated_audio_options()).published);
+    require_publication(wormedit::create_conversion_group(temporary.path, group, request,
+        sliced_publication(), generated_audio_options()).value.published);
     check_publication(read(temporary.path / "exports/slice.wav") == "generated pcm");
     check_publication(read(temporary.path / "exports/.wormedit-output-set").find("slice.wav") != std::string::npos);
 }
@@ -575,17 +575,17 @@ TEST_CASE("generated audio replacement protects edits and preserves unowned file
     const wormedit::output_group_t group{.family = wormedit::format_family_t::bmson,
                                        .relative_output_path = "exports"};
     wormedit::conversion_request_t request{.target = wormedit::format_family_t::bmson};
-    require_publication(wormedit::publish_conversion_group_atomic(temporary.path, group, request,
-        sliced_publication(), generated_audio_options()).published);
+    require_publication(wormedit::create_conversion_group(temporary.path, group, request,
+        sliced_publication(), generated_audio_options()).value.published);
     std::ofstream(temporary.path / "exports/manual.txt") << "keep";
     request.overwrite = true;
-    require_publication(wormedit::publish_conversion_group_atomic(temporary.path, group, request,
-        sliced_publication(), generated_audio_options()).published);
+    require_publication(wormedit::create_conversion_group(temporary.path, group, request,
+        sliced_publication(), generated_audio_options()).value.published);
     check_publication(read(temporary.path / "exports/manual.txt") == "keep");
     std::ofstream(temporary.path / "exports/slice.wav") << "edited";
-    const auto rejected = wormedit::publish_conversion_group_atomic(temporary.path, group, request,
+    const auto rejected = wormedit::create_conversion_group(temporary.path, group, request,
         sliced_publication(), generated_audio_options());
-    CHECK_FALSE(rejected.published);
+    CHECK_FALSE(rejected.value.published);
     check_publication(read(temporary.path / "exports/slice.wav") == "edited");
     check_publication(read(temporary.path / "exports/song.bmson") == "{}");
 }
@@ -596,16 +596,16 @@ TEST_CASE("generated audio rejects missing staging and isolates a dotted directo
     const wormedit::output_group_t group{.family = wormedit::format_family_t::bmson,
                                        .relative_output_path = "exports"};
     wormedit::conversion_request_t request{.target = wormedit::format_family_t::bmson};
-    CHECK_FALSE(wormedit::publish_conversion_group_atomic(temporary.path, group, request,
-        sliced_publication()).published);
+    CHECK_FALSE(wormedit::create_conversion_group(temporary.path, group, request,
+        sliced_publication()).value.published);
     CHECK_FALSE(std::filesystem::exists(temporary.path / "exports"));
-    require_publication(wormedit::publish_conversion_group_atomic(temporary.path, group, request,
-        sliced_publication(), generated_audio_options()).published);
+    require_publication(wormedit::create_conversion_group(temporary.path, group, request,
+        sliced_publication(), generated_audio_options()).value.published);
     request.overwrite = true;
     const wormedit::output_group_t other{.family = wormedit::format_family_t::bmson,
                                        .relative_output_path = "exports/other.bmson"};
-    CHECK(wormedit::publish_conversion_group_atomic(temporary.path, other, request,
-        sliced_publication(), generated_audio_options()).published);
+    CHECK(wormedit::create_conversion_group(temporary.path, other, request,
+        sliced_publication(), generated_audio_options()).value.published);
     check_publication(read(temporary.path / "exports/slice.wav") == "generated pcm");
     check_publication(read(temporary.path / "exports/other.bmson/slice.wav") ==
                       "generated pcm");
@@ -625,9 +625,9 @@ TEST_CASE("retained assets cannot collide with generated span filenames",
         invoked = true;
         return std::nullopt;
     };
-    const auto rejected = wormedit::publish_conversion_group_atomic(temporary.path, group, request,
+    const auto rejected = wormedit::create_conversion_group(temporary.path, group, request,
         result, options);
-    CHECK_FALSE(rejected.published);
+    CHECK_FALSE(rejected.value.published);
     CHECK_FALSE(invoked);
     CHECK_FALSE(std::filesystem::exists(temporary.path / "exports"));
 }
@@ -644,9 +644,9 @@ TEST_CASE("generated audio staging rejects symlinks without touching the source"
         std::filesystem::create_symlink(temporary.path / "source.wav", staging / "slice.wav");
         return std::nullopt;
     };
-    const auto rejected = wormedit::publish_conversion_group_atomic(temporary.path, group, request,
+    const auto rejected = wormedit::create_conversion_group(temporary.path, group, request,
         sliced_publication(), options);
-    CHECK_FALSE(rejected.published);
+    CHECK_FALSE(rejected.value.published);
     CHECK_FALSE(std::filesystem::exists(temporary.path / "exports"));
     check_publication(read(temporary.path / "source.wav") == "source");
 }
@@ -667,36 +667,12 @@ TEST_CASE("conversion publication distinguishes dotted directories from chart fi
     const auto directory_plan = wormedit::conversion_publication_plan_payload_t::from(temporary.path, group, request, result);
     require_publication(static_cast<bool>(directory_plan));
     check_publication(directory_plan.value().files.front().project_relative_path == "kick-v1.2/first.bmson");
-    const auto published = wormedit::publish_conversion_group_atomic(temporary.path, group, request,
+    const auto published = wormedit::create_conversion_group(temporary.path, group, request,
         result, {.destination_is_directory = true});
-    require_publication(published.published);
+    require_publication(published.value.published);
     check_publication(read(temporary.path / "kick-v1.2/first.bmson") == "{}");
     check_publication(read(temporary.path / "kick-v1.2/second.bmson") == "{}");
     check_publication(!std::filesystem::exists(temporary.path / "first.bmson"));
-}
-
-TEST_CASE("conversion publication expected failure preserves an empty error", "[unit][publication][results]") {
-    wormedit::conversion_publication_plan_payload_t payload{};
-    payload.files.reserve(2);
-    wormedit::result_t<wormedit::conversion_publication_plan_payload_t,
-                       wormedit::conversion_publication_plan_error_t> outcome =
-        std::unexpected(wormedit::conversion_publication_plan_error_t::from(std::move(payload), {}));
-    require_publication(!outcome.has_value());
-    check_publication(outcome.error().message.empty());
-    const auto& retained = outcome.error().plan;
-    check_publication(retained.files.empty() && retained.assets.empty() && retained.generated_files.empty());
-    check_publication(retained.files.capacity() >= 2);
-}
-
-TEST_CASE("staged discovery expected failure preserves an empty error", "[unit][publication][results]") {
-    std::vector<wormedit::conversion_request_t::staged_asset_t> mappings;
-    mappings.reserve(2);
-    wormedit::staged_asset_discovery_outcome_t outcome = std::unexpected(wormedit::staged_asset_discovery_error_t::from(std::move(mappings), {}));
-    const auto legacy = wormedit::staged_asset_discovery_t::from(std::move(outcome));
-    check_publication(!static_cast<bool>(legacy));
-    require_publication(legacy.errors.size() == 1);
-    check_publication(legacy.errors.front().empty() && legacy.mappings.empty());
-    check_publication(legacy.mappings.capacity() >= 2);
 }
 
 TEST_CASE("conversion primary publication preflight returns complete paths", "[unit][publication][results]") {
@@ -744,35 +720,9 @@ TEST_CASE("conversion plan keeps two same-basename assets as distinct copy desti
 }
 
 TEST_CASE("staged primary discovery accepts a quiet unsupported output family", "[unit][publication][results]") {
-    const auto outcome = wormedit::staged_asset_discovery_t::from({}, {.family = wormedit::format_family_t::native_project}, {});
+    const auto outcome = wormedit::discover_staged_export_assets({}, {.family = wormedit::format_family_t::native_project}, {});
     require_publication(outcome.has_value());
     check_publication(outcome->empty());
-}
-
-TEST_CASE("conversion publication diagnostics retain flags counts and warnings", "[unit][publication][results]") {
-    wormedit::conversion_publication_outcome_t outcome{.value = {.published = true, .pruned_files = 3}};
-    outcome.diagnostics.warnings.push_back(
-        {wormedit::conversion_publication_code_t::parent_sync_failed, "sync"});
-    check_publication(outcome.ok());
-    const auto legacy = wormedit::conversion_publication_result_t::from(std::move(outcome));
-    check_publication(legacy.published && legacy.pruned_files == 3);
-    check_publication(legacy.errors.empty());
-    require_publication(legacy.warnings.size() == 1);
-    check_publication(legacy.warnings.front().code == wormedit::conversion_publication_code_t::parent_sync_failed);
-    check_publication(legacy.warnings.front().message == "sync");
-}
-
-TEST_CASE("conversion publication failed report retains warning metadata", "[unit][publication][results]") {
-    wormedit::conversion_publication_outcome_t outcome{};
-    outcome.diagnostics.errors.emplace_back();
-    outcome.diagnostics.warnings.push_back(
-        {wormedit::conversion_publication_code_t::old_files_not_removed, "warning"});
-    check_publication(!outcome.ok());
-    const auto legacy = wormedit::conversion_publication_result_t::from(std::move(outcome));
-    check_publication(!legacy.published && legacy.pruned_files == 0);
-    require_publication(legacy.errors.size() == 1);
-    check_publication(legacy.errors.front().message.empty());
-    check_publication(legacy.warnings.front().message == "warning");
 }
 
 TEST_CASE("conversion primary publication installs real output bytes", "[unit][publication][results]") {
@@ -797,12 +747,12 @@ TEST_CASE("publication refused at the validation stage reports a cancelled code"
     options.allow_stage = [](auto stage) {
         return stage != wormedit::conversion_publication_stage_t::validate_staging;
     };
-    const auto published = wormedit::publish_conversion_group_atomic(
+    const auto published = wormedit::create_conversion_group(
         temporary.path, group, request, converted("song.bmson"), std::move(options));
-    require_publication(!published.published);
-    require_publication(published.errors.size() == 1);
-    check_publication(published.errors.front().code == wormedit::conversion_publication_code_t::cancelled);
-    check_publication(published.errors.front().message == "Staging validation was interrupted.");
+    require_publication(!published.value.published);
+    require_publication(published.diagnostics.errors.size() == 1);
+    check_publication(published.diagnostics.errors.front().code == wormedit::conversion_publication_code_t::cancelled);
+    check_publication(published.diagnostics.errors.front().message == "Staging validation was interrupted.");
     check_publication(!std::filesystem::exists(temporary.path / "exports/song.bmson"));
 }
 
@@ -834,10 +784,10 @@ TEST_CASE("Cancelling atomic publication between artifacts preserves the destina
                 stop.request_stop();
             return true;
         };
-        const auto published = wormedit::publish_conversion_group_atomic(
+        const auto published = wormedit::create_conversion_group(
             temporary.path, group, request, outputs, std::move(options));
-        require_publication(!static_cast<bool>(published.published));
-        require_publication(!static_cast<bool>(published.errors.empty()));
+        require_publication(!static_cast<bool>(published.value.published));
+        require_publication(!static_cast<bool>(published.diagnostics.errors.empty()));
         require_publication(static_cast<bool>(read(temporary.path / "exports/keep.txt") == "original"));
         require_publication(!static_cast<bool>(std::filesystem::exists(temporary.path / "exports/first.bmson")));
         require_publication(static_cast<bool>(progress.completed.load() == (stage == wormedit::conversion_publication_stage_t::write_output ? 1 : 2)));
@@ -864,18 +814,18 @@ TEST_CASE("Automatic export music is copied only inside atomic staging", "[unit]
         if (stage == wormedit::conversion_publication_stage_t::exchange_directory) stop.request_stop();
         return true;
     };
-    const auto cancelled = wormedit::publish_conversion_group_atomic(
+    const auto cancelled = wormedit::create_conversion_group(
         temporary.path, group, request, outputs, options);
-    require_publication(!static_cast<bool>(cancelled.published));
+    require_publication(!static_cast<bool>(cancelled.value.published));
     require_publication(!static_cast<bool>(std::filesystem::exists(temporary.path / "exports")));
     require_publication(static_cast<bool>(read(temporary.path / "music.wav") == "audio"));
     require_publication(static_cast<bool>(std::distance(std::filesystem::directory_iterator(temporary.path),
                           std::filesystem::directory_iterator{}) == 1));
     options.stop = {};
     options.allow_stage = {};
-    const auto published = wormedit::publish_conversion_group_atomic(
+    const auto published = wormedit::create_conversion_group(
         temporary.path, group, request, outputs, options);
-    require_publication(static_cast<bool>(published.published));
+    require_publication(static_cast<bool>(published.value.published));
     require_publication(static_cast<bool>(read(temporary.path / "exports/assets/music.wav") == "audio"));
     require_publication(static_cast<bool>(read(temporary.path / "exports/song.bmson") == "{}"));
 }

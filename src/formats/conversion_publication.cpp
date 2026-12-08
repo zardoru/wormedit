@@ -234,7 +234,7 @@ auto append_discovered_asset(const song_document_t& song, const output_group_t& 
 
 } // namespace
 
-auto staged_asset_discovery_t::from(const song_document_t& song, const output_group_t& group,
+auto discover_staged_export_assets(const song_document_t& song, const output_group_t& group,
     const std::filesystem::path& project_directory, std::stop_token stop) -> staged_asset_discovery_outcome_t {
     std::vector<conversion_request_t::staged_asset_t> mappings;
     if (group.family != format_family_t::bms && group.family != format_family_t::bmson &&
@@ -242,14 +242,14 @@ auto staged_asset_discovery_t::from(const song_document_t& song, const output_gr
         return mappings;
     if (!project_directory.is_absolute() ||
         !export_asset_directory(group.relative_output_path, group.destination_kind))
-        return std::unexpected(staged_asset_discovery_error_t::from(std::move(mappings), "Export asset directory is invalid."));
+        return std::unexpected("Export asset directory is invalid.");
     auto referenced = referenced_export_assets(song, group);
-    if (!referenced) return std::unexpected(staged_asset_discovery_error_t::from(std::move(mappings), std::move(referenced.error())));
+    if (!referenced) return std::unexpected(std::move(referenced.error()));
     for (const auto asset : *referenced) {
         if (stop.stop_requested())
-            return std::unexpected(staged_asset_discovery_error_t::from(std::move(mappings), "Export asset discovery was cancelled."));
+            return std::unexpected("Export asset discovery was cancelled.");
         auto appended = append_discovered_asset(song, group, project_directory, asset, stop, mappings);
-        if (!appended) return std::unexpected(staged_asset_discovery_error_t::from(std::move(mappings), std::move(appended.error())));
+        if (!appended) return std::unexpected(std::move(appended.error()));
     }
     return mappings;
 }
@@ -284,57 +284,41 @@ auto conversion_publication_plan_payload_t::from(const std::filesystem::path& pr
                                  const output_group_t& group, const conversion_request_t& request,
                                  const conversion_result_t& converted,
                                  std::span<const project_asset_copy_request_t> pending_assets)
-    -> result_t<conversion_publication_plan_payload_t, conversion_publication_plan_error_t> {
+    -> result_t<conversion_publication_plan_payload_t, std::string> {
     namespace fs = std::filesystem;
     conversion_publication_plan_payload_t plan{};
     if (!project_directory.is_absolute() || !is_safe_relative_path(group.relative_output_path) ||
         group.family != request.target || !converted || converted.outputs.empty()) {
-        return std::unexpected(conversion_publication_plan_error_t::from(std::move(plan), "Project, output group, or conversion result is invalid."));
+        return std::unexpected("Project, output group, or conversion result is invalid.");
     }
     if (group.destination_kind == output_destination_kind_t::file && converted.outputs.size() != 1) {
-        return std::unexpected(conversion_publication_plan_error_t::from(std::move(plan), "A single chart filename cannot hold multiple outputs."));
+        return std::unexpected("A single chart filename cannot hold multiple outputs.");
     }
     const auto asset_directory = group.destination_kind == output_destination_kind_t::directory
         ? std::optional{group.relative_output_path / "assets"}
         : export_asset_directory(group.relative_output_path, group.destination_kind);
     if (!asset_directory)
-        return std::unexpected(conversion_publication_plan_error_t::from(
-            std::move(plan), "Output asset directory is invalid."));
+        return std::unexpected("Output asset directory is invalid.");
     auto planned_assets = plan_project_asset_copies(pending_assets, *asset_directory);
     if (!planned_assets)
-        return std::unexpected(conversion_publication_plan_error_t::from(
-            std::move(plan), planned_assets.error().message));
+        return std::unexpected(planned_assets.error().message);
     std::set<fs::path> destinations;
     if (auto error = append_conversion_files(project_directory, group, request, converted, plan,
                                              destinations);
         error.has_value()) {
-        return std::unexpected(conversion_publication_plan_error_t::from(std::move(plan), std::move(*error)));
+        return std::unexpected(std::move(*error));
     }
     if (auto error = append_generated_files(project_directory, group, request, converted, plan, destinations);
         error.has_value()) {
-        return std::unexpected(conversion_publication_plan_error_t::from(std::move(plan), std::move(*error)));
+        return std::unexpected(std::move(*error));
     }
     if (auto error = validate_pending_assets(request, *planned_assets))
-        return std::unexpected(conversion_publication_plan_error_t::from(std::move(plan), *error));
+        return std::unexpected(*error);
     if (auto error = append_staged_assets(project_directory, group, request, plan, destinations, *planned_assets);
         error.has_value()) {
-        return std::unexpected(conversion_publication_plan_error_t::from(std::move(plan), std::move(*error)));
+        return std::unexpected(std::move(*error));
     }
     return plan;
-}
-
-auto staged_asset_discovery_t::from(staged_asset_discovery_outcome_t&& outcome) -> staged_asset_discovery_t {
-    if (!outcome) {
-        staged_asset_discovery_t result{.mappings = std::move(outcome.error().mappings), .errors = {}};
-        result.errors.push_back(std::move(outcome.error().message));
-        return result;
-    }
-    return {.mappings = std::move(*outcome), .errors = {}};
-}
-
-auto discover_staged_export_assets(const song_document_t& song, const output_group_t& group,
-    const std::filesystem::path& project_directory, std::stop_token stop) -> staged_asset_discovery_t {
-    return staged_asset_discovery_t::from(staged_asset_discovery_t::from(song, group, project_directory, stop));
 }
 
 } // namespace wormedit

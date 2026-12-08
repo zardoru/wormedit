@@ -720,7 +720,7 @@ auto create_conversion_group(const fs::path& project_directory, const output_gro
         project_directory, effective_group, request, converted, options.pending_assets);
     if (!planned) {
         result.diagnostics.errors.push_back(
-            {conversion_publication_code_t::plan_rejected, std::move(planned.error().message)});
+            {conversion_publication_code_t::plan_rejected, std::move(planned.error())});
         return result;
     }
     const auto& plan = *planned;
@@ -805,17 +805,6 @@ auto create_conversion_group(const fs::path& project_directory, const output_gro
         result.value.pruned_files = pruned_files;
     }
     return result;
-}
-
-auto conversion_publication_result_t::from(conversion_publication_outcome_t&& outcome) -> conversion_publication_result_t {
-    return {.published = outcome.value.published, .pruned_files = outcome.value.pruned_files,
-        .errors = std::move(outcome.diagnostics.errors), .warnings = std::move(outcome.diagnostics.warnings)};
-}
-
-auto publish_conversion_group_atomic(const fs::path& project_directory, const output_group_t& group,
-    const conversion_request_t& request, const conversion_result_t& converted,
-    conversion_publication_options_t options) -> conversion_publication_result_t {
-    return conversion_publication_result_t::from(create_conversion_group(project_directory, group, request, converted, std::move(options)));
 }
 
 } // namespace wormedit

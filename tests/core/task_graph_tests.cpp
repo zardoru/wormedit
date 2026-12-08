@@ -187,21 +187,6 @@ TEST_CASE("task callback exceptions become typed task errors", "[unit][core][tas
     CHECK(result->error().cause.message == "unexpected decode error");
 }
 
-TEST_CASE("generation guard rejects stale async publication", "[unit][core][task-graph]") {
-    generation_guard_t guard;
-    auto published = 0;
-    CHECK_FALSE(guard.is_current(0));
-    CHECK_FALSE(guard.publish_if_current(0, [&] { published = -1; }));
-    const auto old_generation = guard.begin_generation();
-    const auto current_generation = guard.begin_generation();
-
-    CHECK_FALSE(guard.is_current(old_generation));
-    CHECK(guard.is_current(current_generation));
-    CHECK_FALSE(guard.publish_if_current(old_generation, [&] { published = 1; }));
-    CHECK(guard.publish_if_current(current_generation, [&] { published = 2; }));
-    CHECK(published == 2);
-}
-
 TEST_CASE("scheduler shutdown requests cancellation and completes waiting graph handles",
           "[unit][core][task-graph]") {
     task_scheduler_t scheduler(1, 4);

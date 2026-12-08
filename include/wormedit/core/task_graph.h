@@ -2,12 +2,10 @@
 
 #include <wormedit/core/result.h>
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -155,30 +153,6 @@ class task_scheduler_t {
   private:
     struct impl_t;
     std::unique_ptr<impl_t> impl_;
-};
-
-// Use one guard per publication target. begin_generation() invalidates older work;
-// publish_if_current() serializes a short publication (typically a pointer swap)
-// against generation changes. Do not call begin_generation() from its callback.
-class generation_guard_t {
-  public:
-    [[nodiscard]] auto begin_generation() -> std::uint64_t;
-    [[nodiscard]] auto current_generation() const noexcept -> std::uint64_t;
-    [[nodiscard]] auto is_current(std::uint64_t generation) const noexcept -> bool;
-
-    template <typename callback_t>
-    [[nodiscard]] auto publish_if_current(std::uint64_t generation, callback_t&& publish) -> bool {
-        std::lock_guard lock(mutex_);
-        if (generation == 0 || generation_.load(std::memory_order_relaxed) != generation) {
-            return false;
-        }
-        std::invoke(std::forward<callback_t>(publish));
-        return true;
-    }
-
-  private:
-    mutable std::mutex mutex_;
-    std::atomic<std::uint64_t> generation_{0};
 };
 
 } // namespace wormedit

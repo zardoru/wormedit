@@ -535,22 +535,4 @@ auto task_scheduler_t::maximum_outstanding_tasks() const noexcept -> std::size_t
     return impl_ ? impl_->state->maximum_outstanding : 0;
 }
 
-auto generation_guard_t::begin_generation() -> std::uint64_t {
-    std::lock_guard lock(mutex_);
-    auto next = generation_.load(std::memory_order_relaxed) + 1;
-    if (next == 0) {
-        next = 1;
-    }
-    generation_.store(next, std::memory_order_release);
-    return next;
-}
-
-auto generation_guard_t::current_generation() const noexcept -> std::uint64_t {
-    return generation_.load(std::memory_order_acquire);
-}
-
-auto generation_guard_t::is_current(std::uint64_t generation) const noexcept -> bool {
-    return generation != 0 && current_generation() == generation;
-}
-
 } // namespace wormedit

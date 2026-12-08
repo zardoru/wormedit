@@ -32,6 +32,14 @@ it in new code even before the card lands.
   when construction cannot fail; a static `T::from` returning a result over a private constructor
   only when it can fail (core code does not throw). A class never needs a `from` that always succeeds.
   Types with many factories (lane profiles) belong in a catalog instead.
+- **Prove invariants by construction (owner, 2026-12-08).** When a fact must hold for code to be
+  correct, make a type that cannot exist unless the fact holds. For example, a checked subrange
+  can only be built when `p >= src` and `p + size <= src + src_size`. Check the fact once, in
+  `T::from` or a constructor with private members, and pass the type inward. Code that receives
+  the type does not re-check the fact; an `assert` is the most it adds. A proof lasts only as long
+  as its source stays unchanged. Hold the proven value by value, or borrow it for a scope in
+  which the source cannot change, such as one transaction stage. A revision stamp does not prove
+  that a reference survives an in-transaction change or a projection switch.
 - **Name the members you set (owner, 2026-10-17).** Build aggregates with designated initializers
   and leave the rest to their default member initializers (`{.diagnostics = d}`); the build does not
   warn about the omitted members. A positional brace list (`{a, b}`) must set every member; warnings
@@ -274,6 +282,11 @@ Brief for a program-wide pass: [domain-narrowing-pass.md](../../audits/domain-na
 
 ## Tests (owner, 2026-10-15)
 
+- **Regression tests are the bar, not coverage (owner, 2026-12-08).** The editor is not
+  safety-critical. Add a test that pins behavior a change could break, and a regression test
+  for each bug fixed. Untested branches are not a defect by themselves, and coverage is not a
+  target. The owner's daily use exercises features that no test or status note records.
+
 - **Review test value in bounded checkpoints** (owner, 2026-10-18). Name the family/shared owner,
   baseline, reviewed scope, evidence and remaining work. Distinguish bodies reviewed from tests
   merely indexed or retained conservatively. Limit conclusions to the reviewed cases; passing
@@ -315,4 +328,4 @@ them before touching `src/ui/` or any frontend view or action type.
 vocabularies translated by hand? 4. A query that should be a member? 5. A local outcome or result
 type, or a failure builder? 6. State with no owner? 7. A fact written in two places, or a list
 position crossing the frontend boundary? 8. A context unpacked and rebuilt? 9. A name breaking the table above?
-10. Hand-rolled code a dependency provides? 11. Background work with its own generation, in-flight or poll/wait plumbing instead of the async shell? 12. A third copy of a skeleton instead of a shared runner? 13. A scaffold without a removal card? 14. A ratchet count raised? 15. A core edit or command surrounded by lifecycle, stamp, transaction or result plumbing that a shared runner should own, or a change to a runner without updating `docs/architecture.md`? 16. A frontend-boundary violation (a `WormUi*` C struct, core types in a view, a per-frame `from` instead of `refill`; see [the frontend rules](code-style-frontend.md))? 17. A migration left half done with no ratchet row holding the old form's count? 18. Snap step or divisibility math outside `snap.h`, or a bare denominator where a `snap_grid_t` belongs? 19. A function wider than its domain (see Narrowest domain): taking a container when it needs one value, a raw primitive where a domain type exists, a root view, context or state when it uses one slice, reads and writes mixed in one parameter, logic sitting above the layer whose vocabulary it uses, a leaf including a layer above it, or a frequently changing slice held by value in a widely included root (see Box a churning slice)?
+10. Hand-rolled code a dependency provides? 11. Background work with its own generation, in-flight or poll/wait plumbing instead of the async shell? 12. A third copy of a skeleton instead of a shared runner? 13. A scaffold without a removal card? 14. A ratchet count raised? 15. A core edit or command surrounded by lifecycle, stamp, transaction or result plumbing that a shared runner should own, or a change to a runner without updating `docs/architecture.md`? 16. A frontend-boundary violation (a `WormUi*` C struct, core types in a view, a per-frame `from` instead of `refill`; see [the frontend rules](code-style-frontend.md))? 17. A migration left half done with no ratchet row holding the old form's count? 18. Snap step or divisibility math outside `snap.h`, or a bare denominator where a `snap_grid_t` belongs? 19. A function wider than its domain (see Narrowest domain): taking a container when it needs one value, a raw primitive where a domain type exists, a root view, context or state when it uses one slice, reads and writes mixed in one parameter, logic sitting above the layer whose vocabulary it uses, a leaf including a layer above it, or a frequently changing slice held by value in a widely included root (see Box a churning slice)? 20. A fact re-checked in code that received a type proving it, or a fact that every caller checks by convention instead of a type that guarantees it (see Prove invariants by construction)?

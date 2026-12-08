@@ -131,6 +131,25 @@ TEST_CASE("Editor edit finisher applies no-op effects without an undo record",
     CHECK(fixture.state.cursor == local_position_t{measure_id_t{1}, 240});
 }
 
+TEST_CASE("An immediate editor edit rejects no-op effects after a failed stage",
+          "[core][edit-commit]") {
+    auto fixture = edit_fixture_t::from();
+    auto context = fixture.context();
+    const auto result = run_editor_edit(context, [](document_command_transaction_t& transaction)
+        -> attempt_t<editor_edit_effect_t> {
+        (void)transaction.stage([](song_document_t&) -> attempt_t<document_edit_effect_t> {
+            return {.diagnostics = {error(diagnostic_code_t::invalid_binding, "Stage rejected")}};
+        });
+        return {.value = editor_edit_effect_t{.has_document_changes = false,
+                                              .selection = std::vector{object_id_t{101}}}};
+    });
+    CHECK_FALSE(result);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().code == diagnostic_code_t::invalid_binding);
+    CHECK(fixture.state.selected_note_ids().empty());
+    CHECK(fixture.history.undo.empty());
+}
+
 TEST_CASE("Editor edit finisher restamps a surviving capture", "[core][edit-commit]") {
     auto fixture = edit_fixture_t::from();
     auto context = fixture.context();

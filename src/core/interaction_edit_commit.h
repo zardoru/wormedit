@@ -144,37 +144,51 @@ struct prepared_editor_edit_t {
     editor_edit_effect_t effect;
 };
 
-template <class Stage>
-[[nodiscard]] auto prepare_editor_edit(editor_edit_context_t& context, Stage stage)
-    -> attempt_t<prepared_editor_edit_t> {
+inline auto make_editor_edit_transaction(const editor_edit_context_t& context)
+    -> document_command_transaction_t {
     auto stamp = context.gesture_capture.value_or(chart_stamp_t::from(context.history, context.state.chart).document);
     if (context.state.active_gesture)
         std::visit([&](const auto& gesture) { stamp = gesture.stamp; }, *context.state.active_gesture);
     const auto identity = stamp.bms_target && stamp.project ? document_identity_policy_t::project_and_revision
         : document_identity_policy_t::revision_only;
-    auto transaction = document_command_transaction_t(context.history, stamp, "Editor gesture", identity);
+    return document_command_transaction_t(context.history, stamp, "Editor gesture", identity);
+}
+
+template <class Stage>
+[[nodiscard]] auto stage_editor_edit(document_command_transaction_t& transaction, Stage& stage)
+    -> attempt_t<editor_edit_effect_t> {
     auto staged = stage(transaction);
     if (!staged.value || !staged.ok())
+        return {.diagnostics = std::move(staged.diagnostics)};
+    if (!transaction.is_ready())
+        return {.diagnostics = std::move(transaction.finish_without_commit().diagnostics)};
+    return staged;
+}
+
+template <class Stage>
+[[nodiscard]] auto prepare_editor_edit(editor_edit_context_t& context, Stage stage)
+    -> attempt_t<prepared_editor_edit_t> {
+    auto transaction = make_editor_edit_transaction(context);
+    auto staged = stage_editor_edit(transaction, stage);
+    if (!staged.value)
         return {.diagnostics = std::move(staged.diagnostics)};
     prepared_editor_edit_t prepared{.effect = std::move(*staged.value)};
     if (transaction.has_copy())
         prepared.document = std::move(transaction.document());
-    auto outcome = transaction.finish_without_commit();
-    if (diagnostic_queries::has_errors(outcome.diagnostics))
-        return {.diagnostics = std::move(outcome.diagnostics)};
+    (void)transaction.finish_without_commit();
     return {.value = std::move(prepared), .diagnostics = std::move(staged.diagnostics)};
 }
 
 template <class Stage, class SelectionEffect = preserve_editor_selection_t>
 [[nodiscard]] auto run_editor_edit(editor_edit_context_t& context, Stage stage,
                                    SelectionEffect select = {}) -> editor_interaction_result_t {
-    auto prepared = prepare_editor_edit(context, std::move(stage));
-    if (!prepared.value || !prepared.ok())
-        return {.diagnostics = std::move(prepared.diagnostics)};
-    auto transaction = document_command_transaction_t(context.history);
-    if (prepared.value->document)
-        transaction.adopt_document(std::move(*prepared.value->document));
-    return commit_editor_edit(context, transaction, std::move(prepared.value->effect),
+    auto transaction = make_editor_edit_transaction(context);
+    auto staged = stage_editor_edit(transaction, stage);
+    if (!staged.value)
+        return {.diagnostics = std::move(staged.diagnostics)};
+    // Editor feedback comes from publication. Staging warnings belong to the detached result.
+    transaction.outcome().diagnostics.clear();
+    return commit_editor_edit(context, transaction, std::move(*staged.value),
                               std::move(select));
 }
 

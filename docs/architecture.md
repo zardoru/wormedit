@@ -681,7 +681,8 @@ not add unused mutation modes.
 `document_edit_effect_t` carries a command's changed flag and Undo label;
 `finish_execution` applies the command's explicit no-op policy and commits once. Editor edits
 retain `editor_edit_effect_t`; their existing finisher publishes selection/cursor effects only
-after the outer document commit succeeds. `stage_move_notes_to_bgm`,
+after the outer document commit succeeds. Immediate editor edits commit in the transaction
+that staged them. Stage-only callers can take a detached snapshot and effect. `stage_move_notes_to_bgm`,
 `stage_move_bgm_events_to_lane` and `stage_assign_note_lanes` compose through this executor.
 
 Do not create a scratch history, invoke committing commands on it, then adopt its document

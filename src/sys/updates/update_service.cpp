@@ -43,11 +43,6 @@ void update_service_t::fill_view(ui::updates_view_t& view) const {
     view.checking = checker_ && checker_->is_busy();
     view.update_available = checker_ && !view.checking &&
         checker_->status().phase == update_status_t::phase_t::available;
-    if (!view.update_available) return;
-    const auto& latest = checker_->status().latest;
-    view.latest_version = latest.version;
-    view.download_url = latest.url;
-    view.notes_url = latest.notes_url;
 }
 
 void update_service_t::handle(const ui::updates_request_t& request, program_preferences_runtime_t& runtime,

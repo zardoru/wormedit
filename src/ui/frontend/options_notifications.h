@@ -28,9 +28,6 @@ struct updates_view_t {
     bool check_available{}; // This build can reach the network at all.
     bool checking{};
     bool update_available{};
-    std::string_view latest_version;
-    std::string_view download_url;
-    std::string_view notes_url;
 };
 } // namespace wormedit::ui
 

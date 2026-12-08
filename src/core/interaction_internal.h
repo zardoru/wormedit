@@ -236,51 +236,6 @@ inline auto absolute_row_at_y_pixels(const chart_document_t& chart, const measur
     return nearest;
 }
 
-struct view_geometry_t {
-    const chart_document_t* chart{};
-    std::unique_ptr<measure_index_t> owned_index;
-    const measure_index_t& index;
-    std::uint64_t absolute_row{};
-    std::uint64_t canvas_rows{};
-    local_position_t lane_position;
-    const lane_definition_t* lane{};
-};
-
-struct canvas_cursor_t {
-    std::uint64_t absolute_row{};
-    std::uint64_t canvas_rows{};
-};
-
-auto resolve_canvas_cursor(const chart_document_t& chart, const measure_index_t& index,
-                           const editor_interaction_state_t& state)
-    -> std::variant<canvas_cursor_t, diagnostic_list_t>;
-
-auto is_valid_view_snap(const chart_document_t& chart, const editor_interaction_state_t& state)
-    -> bool;
-
-auto is_valid_viewport(const chart_document_t& chart, const measure_index_t& index,
-                    const editor_interaction_state_t& state) -> bool;
-
-auto resolve_view_geometry(const document_history_t& history,
-                           const editor_interaction_state_t& state,
-                           const measure_index_t* retained = nullptr)
-    -> std::variant<view_geometry_t, diagnostic_list_t>;
-
-auto space_range_objects(const chart_document_t& chart, const editor_hit_test_index_t& index,
-                         std::uint64_t first, std::uint64_t last, editor_selection_scope_t scope)
-    -> std::variant<std::vector<editor_selection_object_t>, diagnostic_list_t>;
-
-auto space_range_bounds(const pending_space_range_selection_t& pending, std::uint64_t cursor_row,
-                        std::uint64_t canvas_rows) -> canvas_row_span_t;
-
-auto make_space_range_preview(const document_history_t& history,
-                              const editor_interaction_state_t& state,
-                              const view_geometry_t& geometry)
-    -> std::variant<std::optional<space_range_selection_preview_t>, diagnostic_list_t>;
-
-auto is_valid_retained_canvas_range(const editor_interaction_state_t& state, std::uint64_t canvas_rows)
-    -> bool;
-
 auto area_selection_anchor_y(const pending_editor_area_selection_t& pending, double viewport_scroll)
     -> double;
 
@@ -917,7 +872,6 @@ auto proposed_playhead_cursor(const document_history_t& history, const chart_doc
 } // namespace interaction_detail
 using interaction_detail::active_duration_collision_t;
 using interaction_detail::active_move_intervals_t;
-using interaction_detail::canvas_cursor_t;
 using interaction_detail::duration_collision_sweep_t;
 using interaction_detail::duration_resize_context_t;
 using interaction_detail::duration_resize_plan_t;
@@ -939,7 +893,6 @@ using interaction_detail::paint_row_t;
 using interaction_detail::resize_parameters_t;
 using interaction_detail::resized_note_t;
 using interaction_detail::shifted_move_row_t;
-using interaction_detail::view_geometry_t;
 auto cancel_pointer_gesture(editor_edit_context_t& context) -> editor_interaction_result_t;
 auto make_duration_plan(editor_edit_context_t& context, std::vector<object_id_t> targets,
                         object_id_t reference, local_position_t end, bool exact_end = false)

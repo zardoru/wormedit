@@ -674,21 +674,21 @@ auto thin_grid_candidates(editor_grid_build_context_t& context) -> void {
 auto editor_grid_t::from(const chart_document_t& chart, const editor_grid_request_t& request)
     -> diagnosed_t<editor_grid_t> {
     diagnosed_t<editor_grid_t> result;
-    const auto built_index = measure_index_t::from(chart);
+    auto built_index = measure_index_t::from(chart);
     if (!built_index) {
         result.diagnostics = built_index.error();
         return result;
     }
-    const auto& measure_index = *built_index;
     std::optional<virtual_canvas_t> virtual_canvas;
     if (request.include_virtual_bms_tail && has_chart_virtual_tail(chart)) {
-        auto built_canvas = build_virtual_canvas(chart);
+        auto built_canvas = virtual_canvas_t::from(chart, std::move(*built_index));
         if (const auto* diagnostics = std::get_if<diagnostic_list_t>(&built_canvas)) {
             result.diagnostics = *diagnostics;
             return result;
         }
         virtual_canvas = std::get<virtual_canvas_t>(std::move(built_canvas));
     }
+    const auto& measure_index = virtual_canvas ? virtual_canvas->authored_index : *built_index;
     const auto total_rows = virtual_canvas ? virtual_canvas->total_rows : measure_index.total_rows;
     result.diagnostics = error_if_invalid(chart, request, total_rows);
     if (!result.diagnostics.empty())

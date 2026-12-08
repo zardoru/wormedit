@@ -172,8 +172,22 @@ auto transition_lane(const chart_document_t& chart, const measure_index_t& index
 
 
 
+enum class view_measure_source_t { authored, retained };
+
+struct canvas_cursor_t {
+    std::uint64_t absolute_row{};
+    std::uint64_t canvas_rows{};
+};
+
+struct view_geometry_t {
+    chart_scope_t scope;
+    std::uint64_t absolute_row{};
+    std::uint64_t canvas_rows{};
+    const lane_definition_t& lane;
+};
+
 auto resolve_canvas_cursor(const chart_document_t& chart, const measure_index_t& index,
-                           const editor_interaction_state_t& state)
+                           const editor_interaction_state_t& state, view_measure_source_t measure_source)
     -> std::variant<canvas_cursor_t, diagnostic_list_t> {
     auto absolute = index.row_of(state.cursor);
     if (!absolute)
@@ -181,13 +195,17 @@ auto resolve_canvas_cursor(const chart_document_t& chart, const measure_index_t&
                                        "editor cursor lies outside chart geometry")};
     auto rows = index.total_rows;
     if (has_chart_virtual_tail(chart)) {
-        const auto canvas = build_virtual_canvas(chart);
-        if (const auto* diagnostics = std::get_if<diagnostic_list_t>(&canvas)) return *diagnostics;
-        const auto& built = std::get<virtual_canvas_t>(canvas);
-        rows = built.total_rows;
+        auto authored_rows = index.total_rows;
+        if (measure_source == view_measure_source_t::retained) {
+            auto authored = measure_index_t::from(chart);
+            if (!authored) return std::move(authored.error());
+            authored_rows = authored->total_rows;
+        }
+        auto extent = virtual_canvas_t::row_extent(chart, authored_rows);
+        if (!extent) return std::move(extent.error());
+        rows = *extent;
         if (state.virtual_bms_cursor_row) {
-            const auto measure = built.measure_containing(*state.virtual_bms_cursor_row);
-            if (!measure || measure->authored)
+            if (*state.virtual_bms_cursor_row < authored_rows || *state.virtual_bms_cursor_row >= rows)
                 return diagnostic_list_t{error(diagnostic_code_t::row_out_of_range,
                                                "virtual cursor lies outside the BMS tail")};
             absolute = *state.virtual_bms_cursor_row;
@@ -206,10 +224,11 @@ auto is_valid_view_snap(const chart_document_t& chart,
         snap_step(chart, active_snap_grid(state), 0).has_value();
 }
 
-auto is_valid_viewport(const chart_document_t& chart, const measure_index_t& index,
+auto is_valid_viewport(std::uint64_t divisions, std::uint64_t canvas_rows,
                     const editor_interaction_state_t& state) -> bool {
     const auto maximum = maximum_viewport_scroll(
-        chart, index, state.pixels_per_standard_measure, state.viewport_height_pixels, state.viewport_end_margin_fraction, state.cut_axis.get());
+        divisions, canvas_rows, state.pixels_per_standard_measure, state.viewport_height_pixels,
+        state.viewport_end_margin_fraction, state.cut_axis.get());
     if (!std::isfinite(state.pixels_per_standard_measure) ||
         state.pixels_per_standard_measure < minimum_pixels_per_standard_measure ||
         state.pixels_per_standard_measure > maximum_pixels_per_standard_measure ||
@@ -227,52 +246,38 @@ auto is_valid_viewport(const chart_document_t& chart, const measure_index_t& ind
     return true;
 }
 
-auto resolve_view_geometry(const document_history_t& history,
-                           const editor_interaction_state_t& state, const measure_index_t* retained)
+auto unknown_editor_chart() -> diagnostic_list_t {
+    return {error(diagnostic_code_t::invalid_id, "editor interaction refers to an unknown chart")};
+}
+
+auto resolve_view_geometry(const chart_scope_t& scope, const editor_interaction_state_t& state,
+                           view_measure_source_t measure_source)
     -> std::variant<view_geometry_t, diagnostic_list_t> {
-    const auto* chart = history.read_chart(state.chart);
-    if (!chart)
-        return diagnostic_list_t{
-            error(diagnostic_code_t::invalid_id, "editor interaction refers to an unknown chart")};
-    // A heap-stable owner keeps the reference valid when the result variant
-    // moves. Retained geometry is borrowed only for this synchronous inspection
-    // call.
-    std::unique_ptr<measure_index_t> owned;
-    if (!retained) {
-        auto built = measure_index_t::from(*chart);
-        if (!built)
-            return built.error();
-        owned = std::make_unique<measure_index_t>(std::move(built).value());
-        retained = owned.get();
-    }
-    const auto& index = *retained;
-    const auto canvas = resolve_canvas_cursor(*chart, index, state);
+    const auto& [chart, index] = scope;
+    const auto canvas = resolve_canvas_cursor(chart, index, state, measure_source);
     if (const auto* diagnostics = std::get_if<diagnostic_list_t>(&canvas))
         return *diagnostics;
     const auto cursor = std::get<canvas_cursor_t>(canvas);
     if (state.selected_canvas_measure &&
-        (!has_chart_virtual_tail(*chart) ||
-         *state.selected_canvas_measure >= virtual_tail_measure_limit(*chart)))
+        (!has_chart_virtual_tail(chart) ||
+         *state.selected_canvas_measure >= virtual_tail_measure_limit(chart)))
         return diagnostic_list_t{error(diagnostic_code_t::row_out_of_range,
                                        "selected BMS measure is outside #000-#999")};
     const auto lane_position = state.lane_position(index);
-    const auto* lane = find_active_lane(*chart, index, lane_position, state.active_lane);
+    const auto* lane = find_active_lane(chart, index, lane_position, state.active_lane);
     if (!lane)
         return diagnostic_list_t{error(diagnostic_code_t::unknown_lane,
                                        "active editor lane is unavailable at the cursor")};
-    if (!is_valid_view_snap(*chart, state))
+    if (!is_valid_view_snap(chart, state))
         return diagnostic_list_t{error(diagnostic_code_t::invalid_resolution,
                                        "active editor snap is invalid for this chart")};
-    if (!is_valid_viewport(*chart, index, state))
+    if (!is_valid_viewport(chart.divisions_per_standard_measure, cursor.canvas_rows, state))
         return diagnostic_list_t{
             error(diagnostic_code_t::invalid_resolution, "editor viewport geometry is invalid")};
-    return view_geometry_t{.chart = chart,
-                           .owned_index = std::move(owned),
-                           .index = index,
+    return view_geometry_t{.scope = scope,
                            .absolute_row = cursor.absolute_row,
                            .canvas_rows = cursor.canvas_rows,
-                           .lane_position = lane_position,
-                           .lane = lane};
+                           .lane = *lane};
 }
 
 auto space_range_objects(const chart_document_t& chart, const editor_hit_test_index_t& index,
@@ -305,14 +310,14 @@ auto make_space_range_preview(const document_history_t& history,
                                        "Space range selection is stale after a document edit")};
     if (!stamp.is_revision_current(history.document.revision) ||
         pending.hit_index->document_revision != history.document.revision ||
-        pending.hit_index->chart != geometry.chart->id)
+        pending.hit_index->chart != geometry.scope.chart.id)
         return diagnostic_list_t{error(diagnostic_code_t::invalid_hold,
                                        stale_action_message("Editor gesture"))};
     if (pending.anchor_canvas_row >= geometry.canvas_rows)
         return diagnostic_list_t{error(diagnostic_code_t::row_out_of_range,
                                        "Space range anchor lies outside chart geometry")};
     const auto [first, last] = space_range_bounds(pending, geometry.absolute_row, geometry.canvas_rows);
-    auto queried = space_range_objects(*geometry.chart, *pending.hit_index, first, last,
+    auto queried = space_range_objects(geometry.scope.chart, *pending.hit_index, first, last,
                                       pending.scope, state.solo_semantic_layer);
     if (const auto* diagnostics = std::get_if<diagnostic_list_t>(&queried)) return *diagnostics;
     auto combined = combine_editor_area_selection(state,
@@ -347,32 +352,28 @@ auto area_selection_anchor_y(const pending_editor_area_selection_t& pending,
            viewport_scroll;
 }
 
-auto make_view(const document_history_t& history, const editor_interaction_state_t& state,
-               const measure_index_t* retained)
-    -> std::variant<editor_interaction_view_model_t, diagnostic_list_t> {
-    auto resolved = resolve_view_geometry(history, state, retained);
-    if (const auto* diagnostics = std::get_if<diagnostic_list_t>(&resolved))
-        return *diagnostics;
-    auto geometry = std::get<view_geometry_t>(std::move(resolved));
+auto build_geometry_view(const document_history_t& history, const editor_interaction_state_t& state,
+                         const view_geometry_t& geometry)
+    -> editor_initial_view_t {
     auto range_preview = make_space_range_preview(history, state, geometry);
     if (const auto* diagnostics = std::get_if<diagnostic_list_t>(&range_preview))
         return *diagnostics;
     auto retained_selection_range =
         state.retained_selection_range
-            ? normalized_position_span(geometry.index, state.retained_selection_range->begin,
+            ? normalized_position_span(geometry.scope.measures, state.retained_selection_range->begin,
                                        state.retained_selection_range->end)
             : std::optional<position_span_t>{};
     if (!is_valid_retained_canvas_range(state, geometry.canvas_rows))
         return diagnostic_list_t{error(diagnostic_code_t::row_out_of_range,
                                        "retained canvas range lies outside chart geometry")};
     auto keyboard_previews = canvas_keyboard_hold_previews(
-        *geometry.chart, geometry.index, geometry.canvas_rows, history.document.revision, state);
+        geometry.scope.chart, geometry.scope.measures, geometry.canvas_rows, history.document.revision, state);
     if (const auto* diagnostics = std::get_if<diagnostic_list_t>(&keyboard_previews))
         return *diagnostics;
     auto space_preview =
         std::get<std::optional<space_range_selection_preview_t>>(std::move(range_preview));
     const auto has_grid_row = [&](bool forward) {
-        return adjacent_snap_canvas_row(*geometry.chart, geometry.index, geometry.absolute_row,
+        return adjacent_snap_canvas_row(geometry.scope.chart, geometry.scope.measures, geometry.absolute_row,
                                         active_snap_grid(state), geometry.canvas_rows, forward)
             .has_value();
     };
@@ -381,7 +382,7 @@ auto make_view(const document_history_t& history, const editor_interaction_state
         .active_lane = state.active_lane,
         .scratch_on_right = state.scratch_on_right,
         .solo_semantic_layer = state.solo_semantic_layer,
-        .active_lane_name = geometry.lane->name,
+        .active_lane_name = geometry.lane.name,
         .cursor = state.cursor,
         .virtual_bms_cursor_row = state.virtual_bms_cursor_row,
         .cursor_subrow = state.cursor_subrow,
@@ -416,6 +417,23 @@ auto make_view(const document_history_t& history, const editor_interaction_state
         .can_move_backward = has_grid_row(false),
         .can_move_forward = has_grid_row(true),
     };
+}
+
+auto make_view(const document_history_t& history, const editor_interaction_state_t& state,
+               const measure_index_t* retained) -> editor_initial_view_t {
+    const auto* chart = history.read_chart(state.chart);
+    if (!chart) return unknown_editor_chart();
+    std::optional<measure_index_t> owned_index;
+    if (!retained) {
+        auto index = measure_index_t::from(*chart);
+        if (!index) return std::move(index.error());
+        owned_index = std::move(*index);
+        retained = &*owned_index;
+    }
+    const auto measure_source = owned_index ? view_measure_source_t::authored : view_measure_source_t::retained;
+    const auto resolved = resolve_view_geometry({*chart, *retained}, state, measure_source);
+    if (const auto* diagnostics = std::get_if<diagnostic_list_t>(&resolved)) return *diagnostics;
+    return build_geometry_view(history, state, std::get<view_geometry_t>(resolved));
 }
 
 // Geometry and lane resolution is independent of pointer hit bands and materialization.
@@ -1764,17 +1782,22 @@ struct editor_action_dispatch_t {
                 .diagnostics = {error(diagnostic_code_t::row_out_of_range,
                                       "this edit requires a materialized cursor measure")}};
         const auto* chart = history.read_chart(state.chart);
-        if (chart && !is_note_kind_allowed(*chart, state.armed_note_kind))
+        if (!chart) return result_type{.diagnostics = unknown_editor_chart()};
+        if (!is_note_kind_allowed(*chart, state.armed_note_kind))
             state.armed_note_kind = note_kind_t::tap;
-        const auto initial_view = make_view(history, state);
+        const auto built_index = measure_index_t::from(*chart);
+        if (!built_index) return result_type{.diagnostics = built_index.error()};
+        const auto resolved = resolve_view_geometry({*chart, *built_index}, state, view_measure_source_t::authored);
+        if (const auto* diagnostics = std::get_if<diagnostic_list_t>(&resolved))
+            return result_type{.diagnostics = *diagnostics};
+        const auto& geometry = std::get<view_geometry_t>(resolved);
+        const auto initial_view = build_geometry_view(history, state, geometry);
         if (const auto* diagnostics = std::get_if<diagnostic_list_t>(&initial_view))
             return result_type{.diagnostics = *diagnostics};
-        const auto built_index = measure_index_t::from(*chart);
-        const auto& index = built_index.value();
         editor_action_context_t context{
-            {history, state, {*chart, index},
+            {history, state, geometry.scope,
              &std::get<editor_interaction_view_model_t>(initial_view), history.document.revision},
-            *state.cursor_canvas_row(index)};
+            geometry.absolute_row};
         context.edit.edit_cursor = editor_action_handler_t<Action>::edit_cursor;
         return perform(context);
     }
@@ -1791,11 +1814,11 @@ namespace {
 // Back to the kept canvas row when bar lines moved under the cursor's address, or when measures
 // were authored over its virtual row; the fractional row offset stays.
 // Whether `row`, past the authored measures, is still on the chart's virtual tail.
-auto is_virtual_tail_row(const chart_document_t& chart, std::uint64_t row) -> bool {
+auto is_virtual_tail_row(const chart_document_t& chart, const measure_index_t& index,
+                         std::uint64_t row) -> bool {
     if (!has_chart_virtual_tail(chart)) return false;
-    const auto canvas = build_virtual_canvas(chart);
-    const auto* built = std::get_if<virtual_canvas_t>(&canvas);
-    return built && row < built->total_rows;
+    const auto extent = virtual_canvas_t::row_extent(chart, index.total_rows);
+    return extent && row < *extent;
 }
 
 void relocate_kept_cursor(const chart_document_t& chart, const measure_index_t& index,
@@ -1803,12 +1826,12 @@ void relocate_kept_cursor(const chart_document_t& chart, const measure_index_t& 
     if (!kept.row) return;
     const bool authored_over = state.virtual_bms_cursor_row && *kept.row < index.total_rows;
     // A virtual cursor's authored fallback can fall outside a measure the edit shortened.
-    const bool fallback_valid = index.row_of(state.cursor).has_value();
-    if (!authored_over && fallback_valid && (state.virtual_bms_cursor_row || index.row_of(state.cursor) == kept.row))
+    const auto fallback_row = index.row_of(state.cursor);
+    if (!authored_over && fallback_row && (state.virtual_bms_cursor_row || fallback_row == kept.row))
         return;
     // A row past the new authored end stays virtual if the tail still has it; its authored
     // address falls back to the last authored row, as a virtual cursor's does.
-    const auto is_virtual = *kept.row >= index.total_rows && is_virtual_tail_row(chart, *kept.row);
+    const auto is_virtual = *kept.row >= index.total_rows && is_virtual_tail_row(chart, index, *kept.row);
     const auto position = index.position_at(std::min(*kept.row, index.total_rows - 1));
     if (!position) return;
     auto pose = capture_cursor_pose(state);

@@ -955,16 +955,12 @@ auto timing_position_query_result_t::into_outcome() && -> timing_coordinate_outc
         std::move(absolute_row), {.inside_warp = inside_warp, .diagnostic = std::move(error)});
 }
 
-auto timing_index_t::from(const chart_document_t& chart, timing_build_options_t options)
+namespace {
+
+auto build_timing(const chart_document_t& chart, timing_build_options_t options,
+                  const result_t<measure_index_t, diagnostic_list_t>& built_measures)
     -> timing_build_outcome_t {
     timing_build_outcome_t result{};
-    if (options.discontinuity_profile &&
-        !is_valid_timing_discontinuity_profile(*options.discontinuity_profile)) {
-        result.diagnostics.push_back(error(timing_error_code_t::invalid_document,
-                                           "timing discontinuity profile is not recognized"));
-        return result;
-    }
-    const auto built_measures = measure_index_t::from(chart);
     if (!built_measures) {
         result.diagnostics.push_back(
             error(timing_error_code_t::invalid_document, "chart measure geometry is invalid"));
@@ -1021,8 +1017,22 @@ auto timing_index_t::from(const chart_document_t& chart, timing_build_options_t 
     return result;
 }
 
+} // namespace
+
+auto timing_index_t::from(const chart_document_t& chart, timing_build_options_t options)
+    -> timing_build_outcome_t {
+    if (options.discontinuity_profile &&
+        !is_valid_timing_discontinuity_profile(*options.discontinuity_profile)) {
+        return {.diagnostics = {error(timing_error_code_t::invalid_document,
+                                     "timing discontinuity profile is not recognized")}};
+    }
+    return build_timing(chart, options, measure_index_t::from(chart));
+}
+
 auto chart_indices_t::from(const chart_document_t& chart) -> chart_indices_t {
-    return {.measures = measure_index_t::from(chart), .timing = timing_index_t::from(chart)};
+    auto measures = measure_index_t::from(chart);
+    auto timing = build_timing(chart, {}, measures);
+    return {.measures = std::move(measures), .timing = std::move(timing)};
 }
 
 namespace {

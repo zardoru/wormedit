@@ -70,27 +70,44 @@ void sync_virtual_tails(song_document_t& document) {
     }
 }
 
+namespace {
+
+auto canvas_measure_count(const chart_document_t& chart) -> std::size_t {
+    return std::max(chart.measures.size(), virtual_tail_measure_limit(chart));
+}
+
+} // namespace
+
+auto virtual_canvas_t::row_extent(const chart_document_t& chart, std::uint64_t authored_rows)
+    -> result_t<std::uint64_t, diagnostic_list_t> {
+    const auto tail = canvas_measure_count(chart) - chart.measures.size();
+    const auto default_rows = chart.divisions_per_standard_measure;
+    if (default_rows == 0 ||
+        tail > (std::numeric_limits<std::uint64_t>::max() - authored_rows) / default_rows) {
+        return std::unexpected(diagnostic_list_t{{.severity = diagnostic_severity_t::error,
+                                  .code = diagnostic_code_t::invalid_measure,
+                                  .message = "virtual canvas row extent overflows",
+                                  .object = std::nullopt}});
+    }
+    return authored_rows + tail * default_rows;
+}
+
+auto virtual_canvas_t::from(const chart_document_t& chart, measure_index_t authored_index)
+    -> std::variant<virtual_canvas_t, diagnostic_list_t> {
+    auto extent = row_extent(chart, authored_index.total_rows);
+    if (!extent) return std::move(extent.error());
+    return virtual_canvas_t{.authored_index = std::move(authored_index),
+                            .measure_count = canvas_measure_count(chart),
+                            .total_rows = *extent,
+                            .default_measure_rows = chart.divisions_per_standard_measure};
+}
+
 auto build_virtual_canvas(const chart_document_t& chart)
     -> std::variant<virtual_canvas_t, diagnostic_list_t> {
     auto built = measure_index_t::from(chart);
     if (!built)
         return std::move(built.error());
-    auto index = std::move(*built);
-    const auto count = std::max(chart.measures.size(), virtual_tail_measure_limit(chart));
-    const auto tail = count - index.entries.size();
-    const auto default_rows = chart.divisions_per_standard_measure;
-    if (default_rows == 0 ||
-        tail > (std::numeric_limits<std::uint64_t>::max() - index.total_rows) / default_rows) {
-        return diagnostic_list_t{{.severity = diagnostic_severity_t::error,
-                                  .code = diagnostic_code_t::invalid_measure,
-                                  .message = "virtual canvas row extent overflows",
-                                  .object = std::nullopt}};
-    }
-    const auto authored_rows = index.total_rows;
-    return virtual_canvas_t{.authored_index = std::move(index),
-                            .measure_count = count,
-                            .total_rows = authored_rows + tail * default_rows,
-                            .default_measure_rows = default_rows};
+    return virtual_canvas_t::from(chart, std::move(*built));
 }
 
 } // namespace wormedit

@@ -20,6 +20,13 @@ struct virtual_canvas_measure_t {
 // arithmetic default span, so opening an empty #000-#999 canvas does not add
 // buckets or IDs to the chart.
 struct virtual_canvas_t {
+    // These entry points use geometry already built from the chart's authored measures.
+    [[nodiscard]] static auto from(const chart_document_t& chart, measure_index_t authored_index)
+        -> std::variant<virtual_canvas_t, diagnostic_list_t>;
+    [[nodiscard]] static auto row_extent(const chart_document_t& chart, std::uint64_t authored_rows)
+        -> result_t<std::uint64_t, diagnostic_list_t>;
+
+
     measure_index_t authored_index;
     std::size_t measure_count{};
     std::uint64_t total_rows{};

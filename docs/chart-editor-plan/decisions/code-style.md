@@ -32,8 +32,9 @@ it in new code even before the card lands.
   when construction cannot fail; a static `T::from` returning a result over a private constructor
   only when it can fail (core code does not throw). A class never needs a `from` that always succeeds.
   Types with many factories (lane profiles) belong in a catalog instead.
-- **Name what a tuple means (owner, 2026-12-08).** If a reader can't tell what each member
-  means at the place it is used, use a named aggregate with `operator== = default` instead of a
+- **Name what a tuple means (owner, 2026-12-08).** The test: if knowing what each member
+  means takes more than a quick read of the surrounding lines, the tuple is too vague. Use a
+  named aggregate with `operator== = default` instead of a
   `std::tuple` or `std::pair`. This applies to cache keys, records, source bindings, return
   values, container elements and parameters. Examples: `pair<string, string>` labels,
   `pair<double, double>` points, and a key reached through `std::get<N>`. A tuple that outlives

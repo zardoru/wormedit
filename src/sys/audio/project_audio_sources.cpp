@@ -99,8 +99,8 @@ auto reconcile_in_place(audition_source_reconciliation_context_t& context,
         start_audition_source_probes(context.owner.sources, *context.owner.probe_scheduler);
     }
     if (context.owner.resident_loader != nullptr && context.owner.probe_scheduler != nullptr) {
-        context.owner.resident_loader->start(context.document, context.owner.asset_base, context.owner.generation,
-                                       context.owner.sources);
+        context.owner.resident_loader->start(context.document, context.owner.asset_base,
+                                            context.owner.sources);
     }
     return unavailable;
 }
@@ -133,8 +133,8 @@ auto project_audio_sources_t::reconcile(
         start_audition_source_probes(context.owner.sources, *context.owner.probe_scheduler);
     }
     if (context.owner.resident_loader != nullptr && context.owner.probe_scheduler != nullptr) {
-        context.owner.resident_loader->start(context.document, context.owner.asset_base, context.owner.generation,
-                                       context.owner.sources);
+        context.owner.resident_loader->start(context.document, context.owner.asset_base,
+                                            context.owner.sources);
     }
     context.owner.source_project = context.document.id;
     context.owner.asset_inventory = std::move(next_inventory);

@@ -444,10 +444,10 @@ TEST_CASE("long sources get their head decoded into the block cache instead of g
     wormedit::audio::decoded_block_cache_t head_cache;
     wormedit::task_scheduler_t scheduler(2, 4);
     wormedit::sys::resident_sample_loader_t loader{store, scheduler};
-    loader.set_head_cache(&head_cache, 441'000);
+    loader.set_head_cache(&head_cache);
     REQUIRE(wormedit::sys::register_audition_sources_deferred(document, chart_directory, 1,
                                                               sources) == 0);
-    loader.start(document, chart_directory, 1, sources);
+    loader.start(document, chart_directory, sources);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (loader.progress().running && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -461,8 +461,8 @@ TEST_CASE("long sources get their head decoded into the block cache instead of g
     CHECK(store.stats().decode_count == 0);
 }
 
-TEST_CASE("prioritized assets load before the remaining first-use order",
-          "[integration][sys][audio-source-registration][resident]") {
+namespace {
+auto resident_samples_load_in_order() -> bool {
     wormedit::song_document_t document;
     document.id = wormedit::song_id_t{78};
     document.audio_assets.push_back({.id = wormedit::asset_id_t{1}, .source_path = "keysound-c4.ogg"});
@@ -487,23 +487,25 @@ TEST_CASE("prioritized assets load before the remaining first-use order",
     });
     wormedit::task_scheduler_t scheduler(2, 4);
     wormedit::sys::resident_sample_loader_t loader{store, scheduler};
-    REQUIRE(wormedit::sys::register_audition_sources_deferred(document, chart_directory, 1,
-                                                              sources) == 0);
+    if (wormedit::sys::register_audition_sources_deferred(document, chart_directory, 1, sources) != 0)
+        return false;
     sources.await_pending();
-    loader.prioritize({wormedit::asset_id_t{3}});
-    loader.start(document, chart_directory, 1, sources);
+    loader.start(document, chart_directory, sources);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (loader.progress().running && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    REQUIRE_FALSE(loader.progress().running);
-    CHECK(store.snapshot()->size() == 3);
-    CHECK(loader.progress().done == 3);
+    const auto progress = loader.progress();
+    if (progress.running) return false;
     const std::scoped_lock lock(order_mutex);
-    REQUIRE(load_order.size() == 3);
-    CHECK(load_order.front() == wormedit::asset_id_t{3});
-    CHECK(load_order[1] == wormedit::asset_id_t{1});
-    CHECK(load_order[2] == wormedit::asset_id_t{2});
+    return store.snapshot()->size() == 3 && progress.done == 3 &&
+           load_order == wormedit::sys::first_use_asset_order(document);
+}
+} // namespace
+
+TEST_CASE("resident samples load in first-use order",
+          "[integration][sys][audio-source-registration][resident]") {
+    CHECK(resident_samples_load_in_order());
 }
 namespace {
 struct budget_loader_fixture_t {
@@ -519,7 +521,7 @@ struct budget_loader_fixture_t {
         document.audio_assets.push_back({.id = wormedit::asset_id_t{2}, .source_path = std::move(second)});
         expect_registration(wormedit::sys::register_audition_sources(document, directory, 1, sources) == 0);
     }
-    void start() { loader.start(document, directory, 1, sources); }
+    void start() { loader.start(document, directory, sources); }
     void wait() {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while ((loader.progress().running || scheduler.outstanding_tasks() != 0) &&

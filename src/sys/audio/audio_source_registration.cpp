@@ -109,8 +109,9 @@ auto register_audition_sources_deferred(
 }
 
 void start_audition_source_probes(audio::decoded_source_registry_t& sources,
-                                  task_scheduler_t& scheduler, std::size_t parallelism) {
-    const auto tasks = std::min(parallelism, sources.pending_count());
+                                  task_scheduler_t& scheduler) {
+    constexpr std::size_t probe_workers = 2;
+    const auto tasks = std::min(probe_workers, sources.pending_count());
     if (tasks == 0) return;
     task_graph_t graph{tasks};
     for (std::size_t index = 0; index < tasks; ++index) {
@@ -181,8 +182,6 @@ struct resident_sample_loader_t::run_state_t {
     std::atomic<std::size_t> over_budget{};
     std::atomic<std::size_t> failed{};
     std::atomic<bool> reported{};
-    std::mutex priority_mutex;
-    std::vector<asset_id_t> priority;
 };
 
 namespace {
@@ -228,25 +227,6 @@ auto resident_requests(const std::vector<resident_candidate_t>& candidates,
     return wanted;
 }
 
-// Picks the next unloaded request: the earliest asset in the priority list that is
-// still pending, otherwise the next one in first-use order.
-auto next_pending_index(const std::vector<resident_wanted_t>& wanted,
-                        const std::vector<std::size_t>& missing, std::vector<bool>& taken,
-                        const std::vector<asset_id_t>& priority) -> std::optional<std::size_t> {
-    for (const auto asset : priority) {
-        for (std::size_t slot = 0; slot < missing.size(); ++slot) {
-            if (!taken[slot] && wanted[missing[slot]].asset == asset) {
-                taken[slot] = true;
-                return missing[slot];
-            }
-        }
-    }
-    const auto free = std::ranges::find(taken, false);
-    if (free == taken.end()) return std::nullopt;
-    *free = true;
-    return missing[static_cast<std::size_t>(free - taken.begin())];
-}
-
 void count_resident_status(operation_state_t<audio::resident_load_phase_t> status,
                            std::atomic<std::size_t>& over_budget,
                            std::atomic<std::size_t>& failed) {
@@ -261,9 +241,10 @@ namespace {
 void preload_long_source_heads(const std::vector<resident_candidate_t>& candidates,
                                audio::decoded_source_registry_t& sources,
                                const audio::resident_sample_options_t& options,
-                               audio::decoded_block_cache_t& cache, std::uint64_t head_frames,
+                               audio::decoded_block_cache_t& cache,
                                std::stop_token stop) {
     constexpr std::size_t maximum_heads = 4;
+    constexpr std::uint64_t head_frames = 441'000;
     std::size_t started{};
     for (const auto& candidate : candidates) {
         if (stop.stop_requested() || started == maximum_heads) return;
@@ -284,20 +265,12 @@ void run_resident_loads(const std::vector<resident_wanted_t>& wanted,
     if (stop.stop_requested()) return;
     const auto missing = store.reconcile(requests);
     state.total = missing.size();
-    std::vector<bool> taken(missing.size(), false);
-    while (!stop.stop_requested()) {
-        std::vector<asset_id_t> priority;
-        {
-            const std::scoped_lock lock(state.priority_mutex);
-            priority = state.priority;
-        }
-        const auto next = next_pending_index(wanted, missing, taken, priority);
-        if (!next) break;
-        const auto status =
-            sources.load_resident(wanted[*next].asset, store, requests[*next], stop);
+    for (const auto index : missing) {
+        if (stop.stop_requested()) break;
+        const auto status = sources.load_resident(wanted[index].asset, store, requests[index], stop);
         count_resident_status(status, state.over_budget, state.failed);
         if (status == wormedit::failure_code_t::capacity_exceeded)
-            state.skipped.emplace_back(wanted[*next].asset, requests[*next]);
+            state.skipped.emplace_back(wanted[index].asset, requests[index]);
         ++state.done;
     }
     static_cast<void>(store.compact_if_needed());
@@ -376,13 +349,6 @@ void resident_sample_loader_t::set_budget_bytes(std::size_t bytes) {
     if (!added || !scheduler_.begin(std::move(graph))) state->running = false;
 }
 
-void resident_sample_loader_t::prioritize(std::vector<asset_id_t> assets) {
-    priority_hint_ = assets;
-    if (!state_) return;
-    const std::scoped_lock lock(state_->priority_mutex);
-    state_->priority = std::move(assets);
-}
-
 namespace {
 
 auto grouped_count(std::size_t value) -> std::string {
@@ -439,11 +405,10 @@ auto resident_sample_loader_t::drain_report() -> std::optional<notification_post
 
 void resident_sample_loader_t::start(const song_document_t& document,
                                      const std::filesystem::path& asset_base,
-                                     std::uint64_t, audio::decoded_source_registry_t& sources) {
+                                     audio::decoded_source_registry_t& sources) {
     cancel();
     stop_ = std::stop_source{};
     state_ = std::make_shared<run_state_t>();
-    state_->priority = priority_hint_;
     state_->sources = &sources;
     std::vector<resident_candidate_t> candidates;
     for (const auto asset : first_use_asset_order(document)) {
@@ -458,7 +423,7 @@ void resident_sample_loader_t::start(const song_document_t& document,
     task_graph_t graph{1};
     const auto added = graph.create_task(
         {}, [&store = store_, state, stop, candidates = std::move(candidates),
-             &sources, head_cache = head_cache_, head_frames = head_frames_, pass = pass_mutex_](
+             &sources, head_cache = head_cache_, pass = pass_mutex_](
                 std::span<const task_outcome_t>, std::stop_token) {
             const std::scoped_lock pass_lock(*pass);
             if (stop.stop_requested())
@@ -466,8 +431,7 @@ void resident_sample_loader_t::start(const song_document_t& document,
             const auto wanted = resident_requests(candidates, sources, store.options(), stop);
             // The song head comes first so playback can start before any keysound loads.
             if (head_cache != nullptr) {
-                preload_long_source_heads(candidates, sources, store.options(), *head_cache,
-                                          head_frames, stop);
+                preload_long_source_heads(candidates, sources, store.options(), *head_cache, stop);
             }
             run_resident_loads(wanted, sources, store, *state, stop);
             finish_resident_pass(store, *state, stop, false);

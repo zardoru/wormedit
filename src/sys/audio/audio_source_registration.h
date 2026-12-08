@@ -35,11 +35,11 @@ namespace wormedit::sys {
     std::uint64_t generation, audio::decoded_source_registry_t& sources)
     -> std::size_t;
 
-// Submits at most `parallelism` background tasks that probe pending sources in
+// Submits at most two background tasks that probe pending sources in
 // registration order. Failure to submit is harmless: a decode or analysis request
 // probes its own source on demand.
 void start_audition_source_probes(audio::decoded_source_registry_t& sources,
-                                  task_scheduler_t& scheduler, std::size_t parallelism = 2);
+                                  task_scheduler_t& scheduler);
 
 // Drains finished probe failures (each asset is reported once) into one status line;
 // returns nullopt when there is nothing new to report.
@@ -64,20 +64,13 @@ class resident_sample_loader_t {
     auto operator=(const resident_sample_loader_t&) -> resident_sample_loader_t& = delete;
 
     void start(const song_document_t& document, const std::filesystem::path& asset_base,
-               std::uint64_t generation, audio::decoded_source_registry_t& sources);
+               audio::decoded_source_registry_t& sources);
     void cancel();
     // Applies a future-load cap and retries only this project's budget-skipped loads.
     void set_budget_bytes(std::size_t bytes);
     // Long sources (the song) cannot be resident; their first seconds are decoded
     // into this cache before the keysounds so playback can start at once.
-    void set_head_cache(audio::decoded_block_cache_t* cache, std::uint64_t head_frames = 441'000) {
-        head_cache_ = cache;
-        head_frames_ = head_frames;
-    }
-    // Moves these assets to the front of the remaining load queue (for example the
-    // sounds near the cursor after a far jump). Safe to call while a run is active;
-    // a hint given before start() applies to that run.
-    void prioritize(std::vector<asset_id_t> assets);
+    void set_head_cache(audio::decoded_block_cache_t* cache) { head_cache_ = cache; }
 
     struct progress_t {
         std::size_t total{};
@@ -100,9 +93,7 @@ class resident_sample_loader_t {
     std::stop_source stop_;
     std::shared_ptr<run_state_t> state_;
     std::shared_ptr<std::mutex> pass_mutex_{std::make_shared<std::mutex>()};
-    std::vector<asset_id_t> priority_hint_;
     audio::decoded_block_cache_t* head_cache_{};
-    std::uint64_t head_frames_{};
     std::size_t last_progress_{static_cast<std::size_t>(-1)};
 };
 

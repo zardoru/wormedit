@@ -48,7 +48,7 @@ struct application_command_services_t {
     std::function<bool(worm_ui_targeted_action_t, worm_ui_compose_target_t)> run_targeted_ui_action;
     std::function<int()> compose_left_dock_pixels;
     std::function<double(std::uint64_t, std::uint64_t, std::uint64_t)> compose_bgm_lane_width;
-    std::function<std::string(external_player_action_t)> external_player;
+    std::function<void(external_player_action_t)> external_player;
     // Current system clipboard text, or empty when unavailable.
     std::function<std::string()> system_clipboard_text;
 };

@@ -1091,12 +1091,17 @@ TEST_CASE("semantic command success remains current after a navigation hint",
     check_success_current_line(*fixture.center.current_line());
 }
 
-TEST_CASE("application command does not post an empty producer callback result",
+TEST_CASE("external player command dispatches once and leaves feedback to the producer",
           "[unit][sys][application_commands][notifications]") {
     TimingInsertFixture fixture;
-    fixture.application_state.services.external_player = [](external_player_action_t) { return std::string{}; };
+    int dispatched{};
+    fixture.application_state.services.external_player = [&](external_player_action_t action) {
+        CHECK(action == external_player_action_t::play_start);
+        ++dispatched;
+    };
     const auto result = fixture.invoke(application_command_kind_t::transport_external_play_start);
     REQUIRE(result.value);
+    CHECK(dispatched == 1);
     fixture.center.drain_inbox(wormedit::notification_time_t{0});
     CHECK(fixture.center.size() == 0);
 }

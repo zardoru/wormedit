@@ -504,11 +504,11 @@ auto dispatch_external_player_action(wormedit::sys::options_runtime_t& options,
     if (action.kind == wormedit::ui::external_player_action_kind_t::open)
         wormedit::sys::open_options_category(options, preferences, WORM_UI_OPTIONS_PLAYERS);
     else if (action.kind == wormedit::ui::external_player_action_kind_t::play_start && state.services.external_player)
-        (void)state.services.external_player(external_player_action_t::play_start);
+        state.services.external_player(external_player_action_t::play_start);
     else if (action.kind == wormedit::ui::external_player_action_kind_t::play_here && state.services.external_player)
-        (void)state.services.external_player(external_player_action_t::play_here);
+        state.services.external_player(external_player_action_t::play_here);
     else if (action.kind == wormedit::ui::external_player_action_kind_t::stop && state.services.external_player)
-        (void)state.services.external_player(external_player_action_t::stop);
+        state.services.external_player(external_player_action_t::stop);
     else return false;
     return true;
 }
@@ -2069,41 +2069,38 @@ struct application_t::implementation_t {
         return std::move(finished.message);
     }
 
-    auto launch_external_player(wormedit::sys::external_player_action_t action) -> std::string {
+    void launch_external_player(wormedit::sys::external_player_action_t action) {
         using namespace wormedit::sys;
         const auto& asset_base = session.project_identity.asset_base;
         const auto& configured = preferences.program_preferences.preferences.players;
         if (configured.selected >= configured.players.size()) {
             wormedit::sys::open_options_category(preferences.options_runtime,
                 preferences.program_preferences.preferences, WORM_UI_OPTIONS_PLAYERS);
-            return post_callback_feedback(platform.notification_sink,
-                                          wormedit::notification_severity_t::warning,
-                                          wormedit::notification_source_t::audio,
-                                          "Choose a player in Options → External players.");
+            return platform.notification_sink.post_feedback(
+                wormedit::notification_severity_t::warning, wormedit::notification_source_t::audio,
+                "Choose a player in Options → External players.");
         }
         const auto& player = configured.players[configured.selected];
         if (player.path.empty()) {
             wormedit::sys::open_options_category(preferences.options_runtime,
                 preferences.program_preferences.preferences, WORM_UI_OPTIONS_PLAYERS);
-            return post_callback_feedback(platform.notification_sink,
-                                          wormedit::notification_severity_t::warning,
-                                          wormedit::notification_source_t::audio,
-                                          "Choose a player in Options → External players.");
+            return platform.notification_sink.post_feedback(
+                wormedit::notification_severity_t::warning, wormedit::notification_source_t::audio,
+                "Choose a player in Options → External players.");
         }
         const auto* chart = selected_chart(session.history, session.workspace);
         if (action != external_player_action_t::stop &&
             (!chart || chart->source_family != wormedit::format_family_t::bms))
-            return post_callback_feedback(platform.notification_sink,
-                                          wormedit::notification_severity_t::warning,
-                                          wormedit::notification_source_t::audio,
-                                          "External preview requires a selected BMS chart.");
+            return platform.notification_sink.post_feedback(
+                wormedit::notification_severity_t::warning, wormedit::notification_source_t::audio,
+                "External preview requires a selected BMS chart.");
         std::uint64_t measure{};
         if (action == external_player_action_t::play_here) {
             const auto source_measure =
                 external_source_measure(*chart, views.project.compose_interaction_state);
             if (!source_measure)
-                return post_callback_feedback(
-                    platform.notification_sink, wormedit::notification_severity_t::hint,
+                return platform.notification_sink.post_feedback(
+                    wormedit::notification_severity_t::hint,
                     wormedit::notification_source_t::audio,
                     "Place the Compose cursor before playing externally from here.");
             measure = *source_measure;
@@ -2124,8 +2121,7 @@ struct application_t::implementation_t {
         if (launch.open_preferences)
             wormedit::sys::open_options_category(preferences.options_runtime,
                 preferences.program_preferences.preferences, WORM_UI_OPTIONS_PLAYERS);
-        return post_callback_feedback(
-            platform.notification_sink,
+        platform.notification_sink.post_feedback(
             launch.is_success() ? wormedit::notification_severity_t::success
                             : (launch.open_preferences ? wormedit::notification_severity_t::warning
                                                        : wormedit::notification_severity_t::error),
@@ -3358,8 +3354,8 @@ struct application_t::implementation_t {
 #endif
         (void)session.autosave_loop().set_interval(std::chrono::minutes{
             preferences.program_preferences.preferences.general.autosave_minutes});
-        commands.services.external_player = [this](external_player_action_t action) -> std::string {
-            return launch_external_player(action);
+        commands.services.external_player = [this](external_player_action_t action) {
+            launch_external_player(action);
         };
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         transport.bind_commands();

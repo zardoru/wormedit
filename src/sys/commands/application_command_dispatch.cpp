@@ -529,7 +529,7 @@ auto external_player_command(command_context_t& context) -> command_result_t {
         return compose_action_outcome_t::from(
             "External player is unavailable.", notification_severity_t::warning,
             notification_source_t::audio, diagnostic_code_t::unsupported_feature);
-    static_cast<void>(context.environment.editor.commands.services.external_player(action));
+    context.environment.editor.commands.services.external_player(action);
     return command_result_t{.delivery = compose_feedback_delivery_t::none};
 }
 

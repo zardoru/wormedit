@@ -131,7 +131,7 @@ struct frontend_workspace_view_t {
         bookmark_chooser_view_t> bookmark_chooser_cache;
     keyed_cache_t<std::tuple<const song_document_t*, document_stamp_t, chart_id_t,
         std::uint64_t, bool>, bool> output_group_binding;
-    indirect_t<semantic_layer_query_caches_t> semantic_layer_queries;
+    auto semantic_layer_queries() -> semantic_layer_query_caches_t&;
     wormedit::ui::keysound_dock_request_t keysound_request;
     std::uint64_t query_session_generation{};
     keyed_cache_t<std::tuple<document_stamp_t, chart_id_t, std::uint64_t>,
@@ -171,6 +171,9 @@ struct frontend_workspace_view_t {
                                    compose_resource_catalog_cache_t* resource_catalog_cache = nullptr);
 
     void refill(const application_frame_projection_context_t& context);
+
+  private:
+    indirect_t<semantic_layer_query_caches_t> semantic_layer_queries_;
 };
 
 } // namespace wormedit::sys

@@ -916,7 +916,7 @@ const wormedit::measure_index_t* prepare_compose_chart_view(
     view.bga_catalog->stamp = view.sounds->stamp;
     if (!refill_compose_semantic_layers(
             chart, *view.semantic_layers, history.document.revision, flattened.query_session_generation,
-            *application_state.project.semantic_layer, *flattened.semantic_layer_queries,
+            *application_state.project.semantic_layer, flattened.semantic_layer_queries(),
             *cache.frame.semantic_layer_membership, cache.is_scene_key_current(history.document, chart),
             application_state.metronome_settings().available && application_state.has_transport())) {
         report_compose_projection(flattened, projection_feedback_kind_t::layer_palette,

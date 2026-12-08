@@ -1119,8 +1119,12 @@ frontend_workspace_view_t::frontend_workspace_view_t(frontend_workspace_view_t&&
 auto frontend_workspace_view_t::operator=(const frontend_workspace_view_t&) -> frontend_workspace_view_t& = default;
 auto frontend_workspace_view_t::operator=(frontend_workspace_view_t&&) noexcept -> frontend_workspace_view_t& = default;
 
+auto frontend_workspace_view_t::semantic_layer_queries() -> semantic_layer_query_caches_t& {
+    if (semantic_layer_queries_.valueless_after_move()) semantic_layer_queries_ = {};
+    return *semantic_layer_queries_;
+}
+
 void frontend_workspace_view_t::reset() {
-    if (semantic_layer_queries.valueless_after_move()) semantic_layer_queries = {};
     projection_feedback.clear();
     summary_size = 0;
     // The temporary adopts Compose and the panel boxes, so the reset allocates nothing.

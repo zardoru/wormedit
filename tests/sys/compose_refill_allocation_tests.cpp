@@ -358,7 +358,7 @@ TEST_CASE("Remaining Compose leaf families refill retained text without warmed a
             fixture.flattened, stored, measures, view);
         const auto layers = refill_compose_semantic_layers(
             stored, *view.semantic_layers, fixture.history.document.revision,
-            fixture.flattened.query_session_generation, app, *fixture.flattened.semantic_layer_queries,
+            fixture.flattened.query_session_generation, app, fixture.flattened.semantic_layer_queries(),
             *fixture.cache.frame.semantic_layer_membership,
             fixture.cache.is_scene_key_current(fixture.history.document, stored),
             fixture.application.metronome_settings().available && fixture.application.has_transport());

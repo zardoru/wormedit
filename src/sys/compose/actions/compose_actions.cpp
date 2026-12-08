@@ -1860,13 +1860,11 @@ auto temporary_compose_interaction_expired_message(bool initial_layout_action, b
 auto dispatch_compose_view_action(const wormedit::ui::compose_window_t& action,
                                   const compose_action_inputs_t& environment,
                                   wormedit::editor_interaction_state_t& state,
-                                  double viewport_height, bool external_file_job_busy,
-                                  bool post_notifications) -> std::string {
+                                  double viewport_height, bool external_file_job_busy) -> std::string {
     auto& history = environment.document.history;
     auto& workspace = environment.document.workspace;
     auto& application_state = environment.editor.commands;
-    const notification_sink_t notifications =
-        post_notifications ? environment.document.notifications : notification_sink_t::muted();
+    const auto& notifications = environment.document.notifications;
 
     using namespace wormedit;
     if (action.compose.kind == WORM_UI_COMPOSE_ACTION_NONE &&
@@ -1991,7 +1989,7 @@ auto dispatch_compose_workspace_action_with_resources(const wormedit::ui::compos
         wormedit::editor_interaction_state_t chart_interaction;
         chart_interaction.chart = *workspace.selected_chart;
         const auto status = dispatch_compose_view_action(
-            action, environment, chart_interaction, viewport_height, external_file_job_busy, true);
+            action, environment, chart_interaction, viewport_height, external_file_job_busy);
         static_cast<void>(status);
         return true;
     }
@@ -2007,7 +2005,7 @@ auto dispatch_compose_workspace_action_with_resources(const wormedit::ui::compos
         }
         const auto status = dispatch_compose_view_action(
             action, environment, metadata_path_action ? metadata_interaction : *interaction_state,
-            viewport_height, external_file_job_busy, true);
+            viewport_height, external_file_job_busy);
         static_cast<void>(status);
         if (workspace.active_tab == wormedit::workspace_tab_t::metadata &&
             (action.compose.kind == WORM_UI_COMPOSE_ACTION_IMPORT_RESOURCE_ASSET ||

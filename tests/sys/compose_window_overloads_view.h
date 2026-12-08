@@ -10,11 +10,10 @@ namespace wormedit::sys {
 inline auto dispatch_compose_view_action(const wormedit::ui::workspace_action_t& action,
                                          const compose_action_inputs_t& environment,
                                          wormedit::editor_interaction_state_t& state,
-                                         double viewport_height, bool external_file_job_busy,
-                                         bool post_notifications = true) -> std::string {
+                                         double viewport_height, bool external_file_job_busy) -> std::string {
     const auto window = wormedit::ui::compose_window_of(action);
     return dispatch_compose_view_action(window, environment, state, viewport_height,
-                                        external_file_job_busy, post_notifications);
+                                        external_file_job_busy);
 }
 
 inline auto dispatch_compose_workspace_action(const wormedit::ui::workspace_action_t& action,

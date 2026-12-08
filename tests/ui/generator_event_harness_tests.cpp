@@ -96,7 +96,7 @@ struct generator_ui_fixture_t {
         require_generator_ui(interaction.has_value());
         const compose_action_inputs_t environment{{history, workspace, sink}, {commands, interaction},
             compose_resource_inputs_t{base, {scheduler, copy, exporter}, {drop, metadata}}};
-        (void)dispatch_compose_view_action(action.get(), environment, *interaction, 1200, false, false);
+        (void)dispatch_compose_view_action(action.get(), environment, *interaction, 1200, false);
     }
     void run() {
         type_path();

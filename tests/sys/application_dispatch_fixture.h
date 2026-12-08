@@ -77,8 +77,7 @@ inline auto dispatch_compose_view_action(
     const std::filesystem::path& asset_base, wormedit::task_scheduler_t& resource_copy_scheduler,
     runtime::resource_copy_t& resource_copy_runtime, runtime::output_group_export_t& export_runtime,
     bool external_file_job_busy,
-    wormedit::notification_sink_t notifications = wormedit::notification_sink_t::muted(),
-    bool post_notifications = true) -> std::string {
+    wormedit::notification_sink_t notifications = wormedit::notification_sink_t::muted()) -> std::string {
     test_dispatch::defaults_t defaults;
     defaults.project_identity.asset_base = asset_base;
     auto& sink = notifications;
@@ -89,7 +88,7 @@ inline auto dispatch_compose_view_action(
                                   .jobs = {resource_copy_scheduler, resource_copy_runtime, export_runtime},
                                   .metadata = {defaults.metadata_drop, defaults.metadata_asset_runtime}}};
     return dispatch_compose_view_action(action, environment, state, viewport_height,
-                                        external_file_job_busy, post_notifications);
+                                        external_file_job_busy);
 }
 
 inline auto dispatch_compose_workspace_action(

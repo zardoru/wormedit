@@ -108,7 +108,7 @@ struct action_notification_fixture_t {
         -> std::string {
         return dispatch_compose_view_action(value, history, workspace, state, 800, application,
                                             asset_base, scheduler, resource_copy, export_runtime,
-                                            false, sink, post_notifications);
+                                            false, post_notifications ? sink : notification_sink_t::muted());
     }
     auto dispatch_workspace(const wormedit::ui::workspace_action_t& value,
                             std::optional<editor_interaction_state_t>& interaction) -> bool {

@@ -361,9 +361,9 @@ void renderer_t::invalidate_envelopes() noexcept {
 auto renderer_t::envelope(std::size_t slot, layer_t layer, std::span<const envelope_row_t> rows,
                           SDL_FRect bounds, double origin, std::uint64_t generation,
                           envelope_style_t style, float y_scale, envelope_axis_t axis) -> bool {
-    // Slots zero and one are reserved; legacy stem indices use the channel pool.
-    const envelope_key_t key = slot < 2 ? envelope_key_t{waveform_piece_kind_t::reserved, slot} : envelope_key_t{waveform_piece_kind_t::stem, slot - 2};
-    return envelope_for_key(key, layer, rows, bounds, origin, generation, style, y_scale, axis);
+    return slot < 2 &&
+        envelope_for_key({waveform_piece_kind_t::reserved, slot}, layer, rows, bounds,
+                         origin, generation, style, y_scale, axis);
 }
 auto renderer_t::envelope_dimensions(SDL_FRect bounds, float y_scale) const
     -> std::optional<std::pair<int, int>> {
@@ -381,33 +381,6 @@ auto renderer_t::reserve_envelope(std::size_t slot, SDL_FRect bounds, float y_sc
     const auto dimensions = envelope_dimensions(bounds, y_scale);
     return slot < 2 && dimensions &&
         prepare_envelope_cache({waveform_piece_kind_t::reserved, slot}, dimensions->first, dimensions->second);
-}
-namespace {
-auto stem_piece_keys(std::span<const std::uint64_t> keys) -> std::vector<waveform_piece_key_t> {
-    std::vector<waveform_piece_key_t> result;
-    result.reserve(keys.size());
-    for (const auto key : keys) result.emplace_back(waveform_piece_kind_t::stem, key);
-    return result;
-}
-}
-void renderer_t::pin_stem_envelopes(std::span<const std::uint64_t> keys) {
-    pin_piece_envelopes(stem_piece_keys(keys));
-}
-void renderer_t::prepare_stem_zoom(double zoom, std::span<const std::uint64_t> keys,
-                                  std::size_t budget) {
-    prepare_piece_zoom(zoom, stem_piece_keys(keys), budget);
-}
-auto renderer_t::retain_stem_envelope(std::uint64_t key, layer_t layer, SDL_FRect bounds,
-    double origin, std::uint64_t generation, envelope_style_t style, float y_scale,
-    SDL_FRect& coverage) -> bool {
-    return retain_piece_envelope({waveform_piece_kind_t::stem, key}, layer, bounds,
-                                origin, generation, style, y_scale, coverage);
-}
-auto renderer_t::stem_envelope(std::uint64_t key, layer_t layer, std::span<const envelope_row_t> rows,
-    SDL_FRect bounds, double origin, std::uint64_t generation,
-    envelope_style_t style, float y_scale) -> bool {
-    return piece_envelope({waveform_piece_kind_t::stem, key}, layer, rows, bounds,
-                          origin, generation, style, y_scale);
 }
 void renderer_t::pin_piece_envelopes(std::span<const waveform_piece_key_t> keys) {
     pinned_stems_.clear();

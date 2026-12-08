@@ -640,15 +640,22 @@ TEST_CASE("SDL target reset recreates waveform rings before drawing current pixe
 }
 
 namespace {
+constexpr auto stem_piece(std::uint64_t id) -> waveform_piece_key_t {
+    return {waveform_piece_kind_t::stem, id};
+}
+constexpr auto stem_pieces(auto... ids) {
+    return std::array{stem_piece(ids)...};
+}
+
 constexpr std::size_t pool_texture_bytes = 100U * 66U * 4U;
 void begin_stem_pool(field_submission_fixture_t& fixture, renderer_t& pool,
-                     std::span<const std::uint64_t> keys) {
+                     std::span<const waveform_piece_key_t> keys) {
     pool.begin({0, 0, 128, 128}, {1, 1}, {}, fixture.renderer);
-    pool.pin_stem_envelopes(keys);
+    pool.pin_piece_envelopes(keys);
 }
-auto pool_stem(renderer_t& pool, std::uint64_t key, float width = 100) -> bool {
+auto pool_stem(renderer_t& pool, waveform_piece_key_t key, float width = 100) -> bool {
     const auto rows = envelope_test_rows(-2, 68);
-    return pool.stem_envelope(key, 6, rows, {14, 0, width, 64}, 0, 1,
+    return pool.piece_envelope(key, 6, rows, {14, 0, width, 64}, 0, 1,
                               {{57,137,167,96}, {114,222,239,142}, true});
 }
 void pool_reserved(renderer_t& pool) {
@@ -658,13 +665,13 @@ void pool_reserved(renderer_t& pool) {
                                    {{57,137,167,96}, {114,222,239,142}, true}));
 }
 auto draw_pool_set(field_submission_fixture_t& fixture, renderer_t& pool,
-                    std::span<const std::uint64_t> keys, std::uint64_t observed) -> SDL_Texture* {
+                    std::span<const waveform_piece_key_t> keys, std::uint64_t observed) -> SDL_Texture* {
     begin_stem_pool(fixture, pool, keys);
     SDL_Texture* texture{};
     for (const auto key : keys) {
         expect_field(pool_stem(pool, key));
         expect_field(pool.batches().back().texture != nullptr);
-        if (key == observed) texture = pool.batches().back().texture;
+        if (key.second == observed) texture = pool.batches().back().texture;
     }
     expect_field(pool.submit(fixture.renderer));
     return texture;
@@ -673,15 +680,15 @@ auto draw_pool_set(field_submission_fixture_t& fixture, renderer_t& pool,
 TEST_CASE("A fitting viewport submits 300 stable stem textures without budget fallbacks", "[ui][field][stem-pool]") {
     field_submission_fixture_t fixture;
     renderer_t pool;
-    std::vector<std::uint64_t> keys;
-    for (std::uint64_t key = 0; key < 300; ++key) keys.push_back(key);
+    std::vector<waveform_piece_key_t> keys;
+    for (std::uint64_t key = 0; key < 300; ++key) keys.push_back(stem_piece(key));
     const auto retained = draw_pool_set(fixture, pool, keys, 150);
     expect_field(retained != nullptr);
     expect_field(pool.envelope_work().cached_stems == 300);
     expect_field(pool.envelope_work().resident_bytes == 300 * pool_texture_bytes);
     expect_field(pool.envelope_work().budget_fallbacks == 0);
     keys.erase(keys.begin());
-    keys.push_back(900);
+    keys.push_back(stem_piece(900));
     std::ranges::reverse(keys);
     expect_field(draw_pool_set(fixture, pool, keys, 150) == retained);
     expect_field(pool.envelope_work().regenerated_rows == 66);
@@ -690,16 +697,16 @@ TEST_CASE("A fitting viewport submits 300 stable stem textures without budget fa
 TEST_CASE("Stem pool pins the complete visible set before evicting the oldest offscreen texture", "[ui][field][stem-pool]") {
     field_submission_fixture_t fixture;
     renderer_t pool{3 * pool_texture_bytes};
-    const std::array<std::uint64_t, 3> initial{10, 20, 30};
+    const auto initial = stem_pieces(10, 20, 30);
     const auto retained = draw_pool_set(fixture, pool, initial, 10);
-    const std::array<std::uint64_t, 2> shifted{40, 10};
+    const auto shifted = stem_pieces(40, 10);
     expect_field(draw_pool_set(fixture, pool, shifted, 10) == retained);
     expect_field(pool.envelope_work().evictions == 1);
     expect_field(pool.envelope_work().resident_bytes == 3 * pool_texture_bytes);
-    const std::array<std::uint64_t, 1> oldest_survivor{30};
+    const auto oldest_survivor = stem_pieces(30);
     (void)draw_pool_set(fixture, pool, oldest_survivor, 30);
     expect_field(pool.envelope_work().regenerated_rows == 0);
-    const std::array<std::uint64_t, 1> evicted{20};
+    const auto evicted = stem_pieces(20);
     (void)draw_pool_set(fixture, pool, evicted, 20);
     expect_field(pool.envelope_work().regenerated_rows == 66);
     expect_field(pool.envelope_work().evictions == 2);
@@ -707,11 +714,11 @@ TEST_CASE("Stem pool pins the complete visible set before evicting the oldest of
 TEST_CASE("Reserved envelopes remain distinct from stem keys zero and one under visible pressure", "[ui][field][stem-pool]") {
     field_submission_fixture_t fixture;
     renderer_t pool{3 * pool_texture_bytes};
-    const std::array<std::uint64_t, 2> keys{0, 1};
+    const auto keys = stem_pieces(0, 1);
     begin_stem_pool(fixture, pool, keys);
     pool_reserved(pool);
-    expect_field(pool_stem(pool, 0));
-    expect_field(!pool_stem(pool, 1));
+    expect_field(pool_stem(pool, stem_piece(0)));
+    expect_field(!pool_stem(pool, stem_piece(1)));
     pool.hline(6, 14, 114, 70, 1, {114,222,239,142});
     expect_field(pool.submit(fixture.renderer));
     expect_field(pool.envelope_work().resident_bytes == 3 * pool_texture_bytes);
@@ -724,11 +731,11 @@ TEST_CASE("Reserved envelopes remain distinct from stem keys zero and one under 
 TEST_CASE("Stem texture rejection keeps queued batches and byte accounting coherent", "[ui][field][stem-pool]") {
     field_submission_fixture_t fixture;
     renderer_t pool{pool_texture_bytes};
-    const std::array<std::uint64_t, 1> keys{42};
+    const auto keys = stem_pieces(42);
     begin_stem_pool(fixture, pool, keys);
-    expect_field(pool_stem(pool, 42));
+    expect_field(pool_stem(pool, stem_piece(42)));
     const auto queued = pool.batches().back().texture;
-    expect_field(!pool_stem(pool, 42, 99));
+    expect_field(!pool_stem(pool, stem_piece(42), 99));
     expect_field(pool.batches().back().texture == queued);
     expect_field(pool.envelope_work().resident_bytes == pool_texture_bytes);
     expect_field(pool.submit(fixture.renderer));
@@ -736,26 +743,26 @@ TEST_CASE("Stem texture rejection keeps queued batches and byte accounting coher
     expect_field(pool.batches().empty());
     expect_field(pool.envelope_work().resident_bytes == 0);
     begin_stem_pool(fixture, pool, keys);
-    expect_field(!pool_stem(pool, 42, 0));
+    expect_field(!pool_stem(pool, stem_piece(42), 0));
     expect_field(pool.envelope_work().budget_fallbacks == 0);
 }
 
 TEST_CASE("Stem texture replacements reserve transient bytes before allocating under pressure", "[ui][field][stem-pool]") {
     field_submission_fixture_t fixture;
     renderer_t pool{2 * pool_texture_bytes};
-    const std::array<std::uint64_t, 2> both{42, 43};
+    const auto both = stem_pieces(42, 43);
     const auto previous = draw_pool_set(fixture, pool, both, 42);
     begin_stem_pool(fixture, pool, both);
-    expect_field(!pool_stem(pool, 42, 99));
+    expect_field(!pool_stem(pool, stem_piece(42), 99));
     expect_field(pool.envelope_work().resident_bytes == 2 * pool_texture_bytes);
     expect_field(pool.envelope_work().budget_fallbacks == 1);
-    expect_field(pool_stem(pool, 42));
+    expect_field(pool_stem(pool, stem_piece(42)));
     expect_field(pool.batches().back().texture == previous);
-    expect_field(pool_stem(pool, 43));
+    expect_field(pool_stem(pool, stem_piece(43)));
     expect_field(pool.submit(fixture.renderer));
-    const std::array<std::uint64_t, 1> visible{42};
+    const auto visible = stem_pieces(42);
     begin_stem_pool(fixture, pool, visible);
-    expect_field(pool_stem(pool, 42, 99));
+    expect_field(pool_stem(pool, stem_piece(42), 99));
     expect_field(pool.batches().back().texture != previous);
     expect_field(pool.envelope_work().evictions == 1);
     expect_field(pool.envelope_work().resident_bytes == 99U * 66U * 4U);
@@ -767,15 +774,15 @@ TEST_CASE("A newly selected reserved envelope admits before a full visible stem 
           "[ui][field][stem-pool]") {
     field_submission_fixture_t fixture;
     renderer_t pool{2 * pool_texture_bytes};
-    const std::array<std::uint64_t, 2> keys{10, 20};
+    const auto keys = stem_pieces(10, 20);
     (void)draw_pool_set(fixture, pool, keys, 10);
     begin_stem_pool(fixture, pool, keys);
     expect_field(pool.reserve_envelope(1, {14, 0, 100, 64}));
     expect_field(pool.batches().empty());
     expect_field(pool.envelope_work().budget_fallbacks == 0);
-    expect_field(pool_stem(pool, 20));
+    expect_field(pool_stem(pool, stem_piece(20)));
     const auto stem_texture = pool.batches().back().texture;
-    expect_field(!pool_stem(pool, 10));
+    expect_field(!pool_stem(pool, stem_piece(10)));
     const auto rows = envelope_test_rows(-2, 68);
     expect_field(pool.envelope(1, 6, rows, {14, 0, 100, 64}, 0, 1,
                                {{57,137,167,96}, {114,222,239,142}, true}));
@@ -790,12 +797,12 @@ TEST_CASE("Reserved preflight preserves the selected waveform overlay on a share
           "[ui][field][stem-pool]") {
     field_submission_fixture_t fixture;
     renderer_t pool;
-    const std::array<std::uint64_t, 1> keys{10};
+    const auto keys = stem_pieces(10);
     begin_stem_pool(fixture, pool, keys);
     const SDL_FRect bounds{14, 0, 100, 64};
     expect_field(pool.reserve_envelope(1, bounds));
     const auto rows = envelope_test_rows(-2, 68);
-    expect_field(pool.stem_envelope(10, 6, rows, bounds, 0, 1,
+    expect_field(pool.piece_envelope(stem_piece(10), 6, rows, bounds, 0, 1,
         {{255,0,0,255}, {255,0,0,255}, true}));
     expect_field(pool.envelope(1, 6, rows, bounds, 0, 1,
         {{0,255,0,255}, {0,255,0,255}, true}));
@@ -812,13 +819,13 @@ struct t469_frame_sample_t {
 };
 
 auto submit_t469_benchmark_frame(field_submission_fixture_t& fixture, renderer_t& pool,
-    std::span<const std::uint64_t> keys, std::span<const envelope_row_t> rows,
+    std::span<const waveform_piece_key_t> keys, std::span<const envelope_row_t> rows,
     std::uint64_t generation) -> std::optional<t469_frame_sample_t> {
     const auto collect_start = std::chrono::steady_clock::now();
     pool.begin({0, 0, 128, 128}, {1, 1}, {}, fixture.renderer);
-    pool.pin_stem_envelopes(keys);
+    pool.pin_piece_envelopes(keys);
     for (const auto key : keys) {
-        if (!pool.stem_envelope(key, 6, rows, {14, 0, 100, 128}, 0, generation,
+        if (!pool.piece_envelope(key, 6, rows, {14, 0, 100, 128}, 0, generation,
             {{57,137,167,96}, {114,222,239,142}, true})) return std::nullopt;
     }
     const auto collect_end = std::chrono::steady_clock::now();
@@ -879,9 +886,9 @@ auto report_t469_benchmark(std::span<const t469_frame_sample_t> samples,
 auto t469_benchmark_succeeds_and_reports_metrics() -> bool {
     field_submission_fixture_t fixture;
     renderer_t pool;
-    std::vector<std::uint64_t> keys;
+    std::vector<waveform_piece_key_t> keys;
     keys.reserve(300);
-    for (std::uint64_t key = 1; key <= 300; ++key) keys.push_back(key);
+    for (std::uint64_t key = 1; key <= 300; ++key) keys.push_back(stem_piece(key));
     const auto rows = envelope_test_rows(-2, 132);
     const auto warm = submit_t469_benchmark_frame(fixture, pool, keys, rows, 0);
     if (!warm || !valid_t469_frame(*warm, keys.size()) ||
@@ -919,7 +926,7 @@ TEST_CASE("T469 cached stem envelope zoom and settle workload reports collect an
 namespace {
 struct t469_zoom_frame_t {
     envelope_work_t work;
-    std::vector<std::uint64_t> refilled_keys;
+    std::vector<waveform_piece_key_t> refilled_keys;
     bool submitted{};
 };
 
@@ -942,7 +949,7 @@ auto t469_zoom_rows(std::uint64_t key, bool changed) -> std::vector<envelope_row
 }
 
 auto t469_draw_zoom_frame(field_submission_fixture_t& fixture, renderer_t& pool,
-                          std::span<const std::uint64_t> keys, double zoom, double origin,
+                          std::span<const waveform_piece_key_t> keys, double zoom, double origin,
                           SDL_FRect bounds, std::uint64_t generation, std::size_t budget,
                           bool changed = false,
                           envelope_style_t style = t469_test_style(),
@@ -950,14 +957,14 @@ auto t469_draw_zoom_frame(field_submission_fixture_t& fixture, renderer_t& pool,
     expect_field(SDL_SetRenderDrawColor(fixture.renderer, 0, 0, 0, 255));
     expect_field(SDL_RenderClear(fixture.renderer));
     pool.begin({0, 0, 128, 128}, {1, 1}, {}, fixture.renderer);
-    pool.pin_stem_envelopes(keys);
-    pool.prepare_stem_zoom(zoom, keys, budget);
+    pool.pin_piece_envelopes(keys);
+    pool.prepare_piece_zoom(zoom, keys, budget);
     t469_zoom_frame_t result;
     for (const auto key : keys) {
         const auto before = pool.envelope_work().collected_stem_rows;
-        auto rows = t469_zoom_rows(key, changed);
+        auto rows = t469_zoom_rows(key.second, changed);
         for (auto& row : rows) row.world_y += row_origin;
-        if (!pool.stem_envelope(key, 6, rows, bounds, origin, generation, style))
+        if (!pool.piece_envelope(key, 6, rows, bounds, origin, generation, style))
             return result;
         if (pool.envelope_work().collected_stem_rows > before)
             result.refilled_keys.push_back(key);
@@ -987,8 +994,8 @@ auto t469_surface_matches(const field_submission_fixture_t& fixture,
     return true;
 }
 
-auto t469_zoom_keys() -> std::array<std::uint64_t, 12> {
-    return {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+auto t469_zoom_keys() {
+    return stem_pieces(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
 }
 
 auto t469_refill_budget_and_settle_pixels() -> bool {
@@ -1001,8 +1008,8 @@ auto t469_refill_budget_and_settle_pixels() -> bool {
     const auto zoom_four = t469_draw_zoom_frame(fixture, pool, keys, 4, 0, bounds, 1, 3);
     const auto first_stable = t469_draw_zoom_frame(fixture, pool, keys, 4, 0, bounds, 1, 3);
     const auto repeated = t469_draw_zoom_frame(fixture, pool, keys, 4, 0, bounds, 1, 3);
-    const auto expected_first = std::array<std::uint64_t, 3>{1, 2, 3};
-    const auto expected_second = std::array<std::uint64_t, 3>{4, 5, 6};
+    const auto expected_first = stem_pieces(1, 2, 3);
+    const auto expected_second = stem_pieces(4, 5, 6);
     if (!initial.submitted || !zoom_two.submitted || !zoom_four.submitted ||
         !first_stable.submitted || !repeated.submitted) return false;
     if (initial.work.regenerated_rows != 12U * 130U ||
@@ -1098,7 +1105,7 @@ auto t469_incompatible_stem_identity_refills() -> bool {
 auto t469_invalid_zoom_and_missing_stem_fallbacks() -> bool {
     field_submission_fixture_t fixture;
     renderer_t pool;
-    const std::array<std::uint64_t, 1> known{1};
+    const auto known = stem_pieces(1);
     const SDL_FRect bounds{14, 0, 100, 128};
     const auto initial = t469_draw_zoom_frame(fixture, pool, known, 1, 0, bounds, 1, 1);
     const auto invalid = t469_draw_zoom_frame(fixture, pool, known, 0, 0, bounds, 1, 1);
@@ -1107,25 +1114,25 @@ auto t469_invalid_zoom_and_missing_stem_fallbacks() -> bool {
         invalid.work.budget_fallbacks != 0)
         return false;
 
-    const std::array<std::uint64_t, 2> with_missing{1, 99};
+    const auto with_missing = stem_pieces(1, 99);
     expect_field(SDL_SetRenderDrawColor(fixture.renderer, 0, 0, 0, 255));
     expect_field(SDL_RenderClear(fixture.renderer));
     pool.begin({0, 0, 128, 128}, {1, 1}, {}, fixture.renderer);
-    pool.pin_stem_envelopes(with_missing);
-    pool.prepare_stem_zoom(2, with_missing, 0);
+    pool.pin_piece_envelopes(with_missing);
+    pool.prepare_piece_zoom(2, with_missing, 0);
     const auto rows = t469_zoom_rows(1, false);
-    if (pool.stem_envelope(1, 6, {}, bounds, 0, 1, t469_test_style())) return false;
-    if (!pool.stem_envelope(1, 6, rows, bounds, 0, 1, t469_test_style())) return false;
-    if (pool.stem_envelope(99, 6, rows, bounds, 0, 1, t469_test_style())) return false;
+    if (pool.piece_envelope(stem_piece(1), 6, {}, bounds, 0, 1, t469_test_style())) return false;
+    if (!pool.piece_envelope(stem_piece(1), 6, rows, bounds, 0, 1, t469_test_style())) return false;
+    if (pool.piece_envelope(stem_piece(99), 6, rows, bounds, 0, 1, t469_test_style())) return false;
     pool.hline(6, 20, 108, 50, 1, {255, 0, 0, 255});
     if (!pool.submit(fixture.renderer) || !SDL_RenderPresent(fixture.renderer)) return false;
     const auto work = pool.envelope_work();
     const auto fallback_pixel = fixture.pixel(64, 50);
 
     pool.begin({0, 0, 128, 128}, {1, 1}, {}, fixture.renderer);
-    pool.prepare_stem_zoom(std::numeric_limits<double>::quiet_NaN(), with_missing, 0);
+    pool.prepare_piece_zoom(std::numeric_limits<double>::quiet_NaN(), with_missing, 0);
     const auto bytes_before = pool.envelope_work().resident_bytes;
-    const auto rejected = pool.stem_envelope(100, 6, rows, {14, 0, 0, 128}, 0, 1,
+    const auto rejected = pool.piece_envelope(stem_piece(100), 6, rows, {14, 0, 0, 128}, 0, 1,
                                              t469_test_style());
     return !rejected && work.stem_fallbacks > 0 && work.budget_fallbacks == 0 &&
         fallback_pixel.r > 200 && fallback_pixel.g < 100 &&
@@ -1135,7 +1142,7 @@ auto t469_invalid_zoom_and_missing_stem_fallbacks() -> bool {
 auto t469_incompatible_retained_textures_are_rejected() -> bool {
     field_submission_fixture_t fixture;
     renderer_t pool;
-    const std::array<std::uint64_t, 4> keys{1, 2, 3, 4};
+    const auto keys = stem_pieces(1, 2, 3, 4);
     const SDL_FRect bounds{14, 0, 100, 128};
     const auto initial = t469_draw_zoom_frame(fixture, pool, keys, 1, 0, bounds, 1, 4);
     if (!initial.submitted) return false;
@@ -1143,18 +1150,18 @@ auto t469_incompatible_retained_textures_are_rejected() -> bool {
     expect_field(SDL_SetRenderDrawColor(fixture.renderer, 0, 0, 0, 255));
     expect_field(SDL_RenderClear(fixture.renderer));
     pool.begin({0, 0, 128, 128}, {1, 1}, {}, fixture.renderer);
-    pool.pin_stem_envelopes(keys);
-    pool.prepare_stem_zoom(2, keys, 0);
+    pool.pin_piece_envelopes(keys);
+    pool.prepare_piece_zoom(2, keys, 0);
     const auto rows = t469_zoom_rows(1, false);
     const envelope_style_t alternate{{35, 200, 80, 255}, {220, 220, 20, 255}, true};
     const SDL_FRect wider{14, 0, 101, 128};
     const SDL_FRect subpixel{14.25f, 0, 100, 128};
-    const auto generation_reused = pool.stem_envelope(1, 6, rows, bounds, 0, 2,
+    const auto generation_reused = pool.piece_envelope(stem_piece(1), 6, rows, bounds, 0, 2,
                                                        t469_test_style());
-    const auto style_reused = pool.stem_envelope(2, 6, rows, bounds, 0, 1, alternate);
-    const auto width_reused = pool.stem_envelope(3, 6, rows, wider, 0, 1,
+    const auto style_reused = pool.piece_envelope(stem_piece(2), 6, rows, bounds, 0, 1, alternate);
+    const auto width_reused = pool.piece_envelope(stem_piece(3), 6, rows, wider, 0, 1,
                                                   t469_test_style());
-    const auto subpixel_reused = pool.stem_envelope(4, 6, rows, subpixel, 0, 1,
+    const auto subpixel_reused = pool.piece_envelope(stem_piece(4), 6, rows, subpixel, 0, 1,
                                                      t469_test_style());
     const auto work = pool.envelope_work();
     return !generation_reused && !style_reused && !width_reused && !subpixel_reused &&

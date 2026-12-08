@@ -99,26 +99,13 @@ class renderer_t {
                   SDL_FRect bounds, double world_origin, std::uint64_t generation,
                   envelope_style_t style, float y_scale = 1,
                   envelope_axis_t axis = envelope_axis_t::vertical) -> bool;
-    // Pin the complete next visible set before any stem admission or drawing.
     auto reserve_envelope(std::size_t slot, SDL_FRect bounds, float y_scale = 1) -> bool;
-    void pin_stem_envelopes(std::span<const std::uint64_t> keys);
-    // Keys describe viewport order. Changed zooms refresh a rotating, bounded
-    // window; the first stable zoom refreshes every outstanding stem.
-    void prepare_stem_zoom(double zoom, std::span<const std::uint64_t> keys,
-                           std::size_t refill_budget = 8);
-    // Before converting projected rows, try a compatible ready texture. The
-    // caller draws current line fallbacks outside the returned screen coverage.
-    auto retain_stem_envelope(std::uint64_t key, layer_t layer, SDL_FRect bounds,
-                              double origin, std::uint64_t generation,
-                              envelope_style_t style, float y_scale,
-                              SDL_FRect& coverage) -> bool;
-    // Each channel may enqueue one envelope per frame; repeated draws fall back safely.
-    auto stem_envelope(std::uint64_t key, layer_t layer, std::span<const envelope_row_t> rows,
-                       SDL_FRect bounds, double world_origin, std::uint64_t generation,
-                       envelope_style_t style, float y_scale = 1) -> bool;
+    // Pin the complete next visible set before admitting or drawing a waveform piece.
     void pin_piece_envelopes(std::span<const waveform_piece_key_t> keys);
+    // During zoom, refresh a rotating subset in viewport order. At a stable zoom, refresh all.
     void prepare_piece_zoom(double zoom, std::span<const waveform_piece_key_t> keys,
                             std::size_t refill_budget = 8);
+    // Retain a ready texture and return its coverage before the caller converts projected rows.
     auto retain_piece_envelope(waveform_piece_key_t key, layer_t layer, SDL_FRect bounds,
                               double origin, std::uint64_t generation,
                               envelope_style_t style, float y_scale, SDL_FRect& coverage) -> bool;

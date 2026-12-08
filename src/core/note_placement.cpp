@@ -280,9 +280,9 @@ auto resolve_note_paint_targets(const chart_document_t& chart, std::span<const n
     std::vector<note_paint_target_t> resolved;
     resolved.reserve(targets.size());
     for (const auto& target : targets) {
-        const auto position = target.canvas_row ? position_at(*index, *target.canvas_row)
-            : std::optional{target.position};
-        if (!position || !index->row_of(*position)) return {.diagnostics = {error(diagnostic_code_t::row_out_of_range,
+        const auto position = target.canvas_row ? index->position_at(*target.canvas_row)
+            : index->row_of(target.position) ? std::optional{target.position} : std::nullopt;
+        if (!position) return {.diagnostics = {error(diagnostic_code_t::row_out_of_range,
             "paint target is outside materialized chart geometry")}};
         resolved.push_back({.lane = target.lane, .position = *position});
     }

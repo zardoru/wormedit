@@ -192,21 +192,20 @@ auto set_bmson_sound_channel_restart(document_history_t& history, chart_id_t cha
 namespace {
 
 auto translate_hold_end(const measure_index_t& index, local_position_t start,
-                        std::optional<local_position_t> end, local_position_t target,
+                        std::optional<local_position_t> end, std::uint64_t target_row,
                         std::uint64_t revision)
     -> std::variant<std::optional<local_position_t>, document_command_result_t> {
     if (!end) return std::optional<local_position_t>{};
     const auto start_row = index.row_of(start);
     const auto end_row = index.row_of(*end);
-    const auto target_row = index.row_of(target);
-    if (!start_row || !end_row || !target_row || *end_row <= *start_row)
+    if (!start_row || !end_row || *end_row <= *start_row)
         return document_command_transaction_t::rejection(revision, diagnostic_code_t::row_out_of_range,
                         "BMSON marker hold has invalid span geometry");
     const auto length = *end_row - *start_row;
-    if (length > std::numeric_limits<std::uint64_t>::max() - *target_row)
+    if (length > std::numeric_limits<std::uint64_t>::max() - target_row)
         return document_command_transaction_t::rejection(revision, diagnostic_code_t::row_out_of_range,
                         "BMSON marker hold exceeds exact chart geometry");
-    const auto translated = index.position_at(*target_row + length);
+    const auto translated = index.position_at(target_row + length);
     if (!translated)
         return document_command_transaction_t::rejection(revision, diagnostic_code_t::row_out_of_range,
                         "BMSON marker hold cannot be translated within chart geometry");
@@ -248,7 +247,8 @@ auto move_bmson_bgm_marker(document_history_t& history,
                         "BMSON marker move requires a known chart and BGM event");
     }
     const auto measures = measure_index_t::from(*found_chart);
-    if (!measures || !measures->row_of(target)) {
+    const auto target_row = measures ? measures->row_of(target) : std::nullopt;
+    if (!target_row) {
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::row_out_of_range,
                         "BMSON marker target is outside exact chart geometry");
     }
@@ -276,7 +276,7 @@ auto move_bmson_bgm_marker(document_history_t& history,
                         "BGM marker and retained source event disagree");
     }
     const auto translated = translate_hold_end(*measures,
-        semantic->position, semantic->end, target, history.document.revision);
+        semantic->position, semantic->end, *target_row, history.document.revision);
     if (const auto* failure = std::get_if<document_command_result_t>(&translated)) return *failure;
     const auto translated_end = std::get<std::optional<local_position_t>>(translated);
     if (source.end != semantic->end)

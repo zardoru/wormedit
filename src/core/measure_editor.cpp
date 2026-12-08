@@ -594,16 +594,17 @@ auto set_measure_starts(chart_document_t& chart, const measure_index_t& before,
 // that already start a measure, or end the chart, need no split.
 auto plan_bar_line_splits(const measure_index_t& index, std::span<const std::uint64_t> rows)
     -> std::optional<std::vector<local_position_t>> {
+    std::vector<std::uint64_t> descending(rows.begin(), rows.end());
+    std::ranges::sort(descending, std::ranges::greater{});
+    const auto repeated = std::ranges::unique(descending);
+    descending.erase(repeated.begin(), repeated.end());
     std::vector<local_position_t> splits;
-    for (const auto row : rows) {
+    for (const auto row : descending) {
         if (row == index.total_rows) continue;
         const auto position = index.position_at(row);
         if (!position) return std::nullopt;
         if (position->row != 0) splits.push_back(*position);
     }
-    std::ranges::sort(splits, std::ranges::greater{}, [&](const auto& position) { return *index.row_of(position); });
-    const auto repeated = std::ranges::unique(splits);
-    splits.erase(repeated.begin(), repeated.end());
     return splits;
 }
 

@@ -226,9 +226,8 @@ auto snap_canvas_row_or_exact(const chart_document_t& chart, const measure_index
 auto snap_position_or_exact(const chart_document_t& chart, const measure_index_t& index,
                             local_position_t position, snap_grid_t grid)
     -> std::optional<local_position_t> {
-    if (!index.row_of(position)) return std::nullopt;
-    if (!grid.denominator) return position;
-    return snap_position(chart, index, position, grid);
+    if (grid.denominator) return snap_position(chart, index, position, grid);
+    return index.row_of(position) ? std::optional{position} : std::nullopt;
 }
 
 auto snap_span_position(const chart_document_t& chart, const measure_index_t& index,

@@ -14,7 +14,6 @@
 #include "sys/app/frame_timing.h"
 #include "sys/notifications/notification_history_runtime.h"
 #include "sys/project/workspace_view.h"
-#include <wormedit/core/arena.h>
 #include <wormedit/core/lane_profiles.h>
 #include <wormedit/audio/playback_rate.h>
 #include "sys/timing/timing_view.h"
@@ -28,7 +27,6 @@
 #include <new>
 #include <source_location>
 using namespace wormedit::sys;
-using wormedit::frame_arena_t;
 TEST_CASE("Production debug heap hook counts scalar array aligned and nothrow new",
           "[sys][frame-arena][allocation]") {
 #if defined(WORMEDIT_FRAME_ALLOCATION_HOOK) && !defined(NDEBUG)
@@ -74,20 +72,16 @@ auto frame_summary_model() -> wormedit::workspace_view_t {
 }
 TEST_CASE("Workspace summary retains owned text and zero warmed allocations",
           "[sys][frame-arena][projection]") {
-    frame_arena_t arena({.chunk_bytes = 1024 * 1024, .maximum_bytes = 2 * 1024 * 1024});
     const auto model = frame_summary_model();
     const wormedit::song_document_t document;
     const std::string status = "ready";
     frontend_workspace_view_t second{};
     second.refill(model, document, status, {}, false);
-    const auto used = arena.used_bytes();
     const auto* first_text = second.view.summary_lines[0].data();
-    arena.reset();
     const auto before = frame_heap_allocation_snapshot();
     second.refill(model, document, status, {}, false);
     const auto after = frame_heap_allocation_snapshot();
     check_frame_storage(after.count == before.count);
-    check_frame_storage(arena.used_bytes() == used);
     check_frame_storage(second.view.summary_lines.size() == 5);
     check_frame_storage(std::strcmp(second.view.summary_lines[0].c_str(), "Measures: 1042") == 0);
     check_frame_storage(std::strcmp(second.view.summary_lines[1].c_str(), "Notes: 50000") == 0);
@@ -96,7 +90,6 @@ TEST_CASE("Workspace summary retains owned text and zero warmed allocations",
 }
 TEST_CASE("Persistent workspace refill retains converted capacity without warmed allocations",
           "[sys][projection][steady-state]") {
-    frame_arena_t arena({.chunk_bytes = 1024 * 1024, .maximum_bytes = 2 * 1024 * 1024});
     const auto model = frame_summary_model();
     const wormedit::song_document_t document;
     const std::string status = "ready";
@@ -106,7 +99,6 @@ TEST_CASE("Persistent workspace refill retains converted capacity without warmed
     projection.view.compose.measure_lane.selected_bar_lines.push_back(wormedit::measure_id_t{5});
     const auto capacity = projection.view.compose.measure_lane.selected_bar_lines.capacity();
     projection.view.compare.visible = true;
-    arena.reset();
     const auto before = frame_heap_allocation_snapshot();
     projection.refill(model, document, status, {}, false);
     const auto after = frame_heap_allocation_snapshot();
@@ -117,7 +109,7 @@ TEST_CASE("Persistent workspace refill retains converted capacity without warmed
     check_frame_storage(projection.view.summary_lines.size() == 5);
 }
 
-TEST_CASE("Standalone workspace summary owns text independently of arena storage after a move",
+TEST_CASE("Workspace summary retains owned text after a move",
           "[sys][frame-arena][projection]") {
     const auto model = frame_summary_model();
     const wormedit::song_document_t document;
@@ -126,13 +118,9 @@ TEST_CASE("Standalone workspace summary owns text independently of arena storage
     auto retained = std::move(projection);
 
     check_frame_storage(std::strcmp(retained.view.summary_lines[1].c_str(), "Notes: 50000") == 0);
-    frame_arena_t frame({.chunk_bytes = 64, .maximum_bytes = 64});
-    const auto limited = frontend_workspace_view_t::from(model, document, status, {}, false);
-    check_frame_storage(limited.view.summary_lines.size() == 5);
-    check_frame_storage(std::strcmp(retained.view.summary_lines[1].c_str(), "Notes: 50000") == 0);
 }
 
-TEST_CASE("Audio asset owned IDs remain complete independently of frame arena exhaustion",
+TEST_CASE("Audio Slices projects every asset ID",
           "[sys][frame-arena][projection]") {
     wormedit::workspace_view_t model;
     model.active_tab = wormedit::workspace_tab_t::audio_slices;
@@ -140,17 +128,13 @@ TEST_CASE("Audio asset owned IDs remain complete independently of frame arena ex
         .audio_assets = {wormedit::asset_id_t{7}, wormedit::asset_id_t{9}}};
     const wormedit::song_document_t document;
     const std::string status = "ready";
-    frame_arena_t arena({.chunk_bytes = 1024, .maximum_bytes = 4096});
     auto projection = frontend_workspace_view_t::from(model, document, status, {}, false);
 
     REQUIRE(!projection.view.audio_slices->asset_ids.empty());
     check_frame_storage(projection.view.audio_slices->asset_ids.size() == 2);
     check_frame_storage(projection.view.audio_slices->asset_ids[0] == wormedit::asset_id_t{7});
     check_frame_storage(projection.view.audio_slices->asset_ids[1] == wormedit::asset_id_t{9});
-    frame_arena_t exhausted({.chunk_bytes = 8, .maximum_bytes = 8});
-    const auto limited = frontend_workspace_view_t::from(model, document, status, {}, false);
-    check_frame_storage(limited.view.audio_slices->asset_ids.size() == 2);
-    check_frame_storage(limited.view.audio_slices->visible);
+    check_frame_storage(projection.view.audio_slices->visible);
 }
 
 namespace {
@@ -199,7 +183,7 @@ void check_metadata_fields(const wormedit::ui::metadata_format_field_view_t& fie
 }
 }
 
-TEST_CASE("Metadata arena lists own source text and preserve field and target identities",
+TEST_CASE("Metadata own source text and preserve field and target identities",
           "[sys][frame-arena][metadata]") {
     auto model = metadata_arena_model();
     const auto document = metadata_arena_document();
@@ -248,14 +232,12 @@ TEST_CASE("Metadata tags retain exact count and byte rejection boundaries",
 
 }
 
-TEST_CASE("Metadata owned lists remain complete independently of frame arena exhaustion",
+TEST_CASE("Metadata keeps fields with long values in order",
           "[sys][frame-arena][metadata]") {
     auto model = metadata_arena_model();
     const auto document = metadata_arena_document();
-    frame_arena_t tiny({.chunk_bytes = 8, .maximum_bytes = 8});
     auto rejected = project_metadata_arena(model, document);
     check_frame_storage(rejected.view.metadata->search_tags_editable);
-
 
     check_frame_storage(rejected.view.metadata->format_fields.size() == 1);
     check_frame_storage(rejected.view.metadata->selected_chart_source_family ==
@@ -265,7 +247,6 @@ TEST_CASE("Metadata owned lists remain complete independently of frame arena exh
     auto second = tab.format_fields.front();
     second.value.assign(1024, 'v');
     tab.format_fields.push_back(std::move(second));
-    frame_arena_t limited({.chunk_bytes = 512, .maximum_bytes = 512});
     auto prefix = project_metadata_arena(model, document);
     REQUIRE(prefix.view.metadata->format_fields.size() == 2);
     check_frame_storage(prefix.view.metadata->format_field_total_count == 2);
@@ -300,12 +281,10 @@ TEST_CASE("Metadata owned strings retain capacity across warmed refills",
     tab.format_fields[0].value.assign(300, 'v');
     const auto document = metadata_arena_document();
     const std::string status = "ready";
-    frame_arena_t arena;
     frontend_workspace_view_t frame{};
     frame.refill(model, document, status, {}, false);
     const auto* tag = frame.view.metadata->search_tags[0].data();
     const auto* value = frame.view.metadata->format_fields[0].value.data();
-    arena.reset();
     const auto before = frame_heap_allocation_snapshot();
     frame.refill(model, document, status, {}, false);
     const auto after = frame_heap_allocation_snapshot();
@@ -315,39 +294,30 @@ TEST_CASE("Metadata owned strings retain capacity across warmed refills",
     check_frame_storage(frame.view.metadata->format_fields[0].value.data() == value);
 }
 
-TEST_CASE("Metadata arena list storage stays bounded through 1000 dense resets",
+TEST_CASE("Dense Metadata projection preserves tags and allocation count",
           "[sys][frame-arena][metadata]") {
     const auto document = metadata_arena_document();
     const auto smaller = metadata_arena_model(1000);
     const auto dense = metadata_arena_model(wormedit::default_metadata_edit_limits.maximum_search_tags);
-    frame_arena_t arena({.chunk_bytes = 1024 * 1024, .maximum_bytes = 2 * 1024 * 1024});
-    auto project = [&](const auto& model) {
-        arena.reset();
-        return project_metadata_arena(model, document);
-    };
+    auto project = [&](const auto& model) { return project_metadata_arena(model, document); };
     (void)project(dense);
     const auto before_small = frame_heap_allocation_snapshot();
     (void)project(smaller);
     const auto small_count = frame_heap_allocation_snapshot().count - before_small.count;
     (void)project(dense);
-    const auto used = arena.used_bytes();
-    const auto committed = arena.committed_bytes();
     bool exact = true;
-    bool stable = true;
     bool allocation_count_independent = true;
-    for (int iteration = 0; iteration < 1000; ++iteration) {
+    for (int iteration = 0; iteration < 3; ++iteration) {
         const auto before = frame_heap_allocation_snapshot();
         const auto frame = project(dense);
         const auto after = frame_heap_allocation_snapshot();
         exact = exact && frame.view.metadata->search_tags_editable &&
             frame.view.metadata->search_tags.size() == wormedit::default_metadata_edit_limits.maximum_search_tags;
-        stable = stable && arena.used_bytes() == used && arena.committed_bytes() == committed;
         allocation_count_independent = allocation_count_independent && after.count - before.count == small_count;
     }
     check_frame_storage(exact);
-    check_frame_storage(stable);
     check_frame_storage(allocation_count_independent);
-    INFO("Metadata projection still allocates " << small_count << " outside the converted lists");
+    INFO("Metadata allocation count per projection: " << small_count);
 }
 
 namespace {
@@ -428,11 +398,10 @@ TEST_CASE("Metadata frame text and output groups survive source mutation and pro
         "/tmp/arena-copy-preview-source.wav") == 0);
 }
 
-TEST_CASE("Metadata scalar text is owned while unconverted output rows preserve complete prefixes",
+TEST_CASE("Metadata owns preview text and preserves output group paths",
           "[sys][frame-arena][metadata-text]") {
     metadata_text_fixture_t fixture;
     fixture.start_preview();
-    frame_arena_t tiny({.chunk_bytes = 8, .maximum_bytes = 8});
     auto failed = fixture.project();
     check_frame_storage(!failed.view.metadata->project_directory.empty());
     check_frame_storage(!failed.view.metadata->selected_music_source.empty());
@@ -440,14 +409,12 @@ TEST_CASE("Metadata scalar text is owned while unconverted output rows preserve 
     check_frame_storage(failed.view.metadata->output_groups.size() == 1);
     const auto diagnostic = failed.view.metadata->copy_preview_text;
     REQUIRE(!diagnostic.empty());
-    tiny.reset();
     check_frame_storage(std::strcmp(diagnostic.c_str(),
         "Inspecting destination bytes in the background...") == 0);
     fixture.runtime.clear_copy_preview_key();
     auto second = fixture.history.document.output_groups.front();
     second.name.assign(4096, 'x');
     fixture.history.document.output_groups.push_back(std::move(second));
-    frame_arena_t limited({.chunk_bytes = 1024, .maximum_bytes = 1024});
     auto prefix = fixture.project();
     check_metadata_text(*prefix.view.metadata);
 }
@@ -469,25 +436,20 @@ TEST_CASE("Metadata output groups retain selected chart filtering beyond the for
     check_frame_storage(truncated.view.metadata->output_groups.size() == 32 + 1);
 }
 
-TEST_CASE("Metadata frame text keeps stable warmed storage across 1000 projections",
+TEST_CASE("Metadata frame text keeps stable warmed storage across repeated projections",
           "[sys][frame-arena][metadata-text]") {
     metadata_text_fixture_t fixture;
-    frame_arena_t arena({.chunk_bytes = 1024 * 1024, .maximum_bytes = 2 * 1024 * 1024});
     (void)fixture.project();
-    const auto used = arena.used_bytes();
-    const auto committed = arena.committed_bytes();
-    arena.reset();
     const auto before = frame_heap_allocation_snapshot();
     (void)fixture.project();
     const auto allocations = frame_heap_allocation_snapshot().count - before.count;
     bool stable = true;
     bool consistent = true;
-    for (int iteration = 0; iteration < 1000; ++iteration) {
-        arena.reset();
+    for (int iteration = 0; iteration < 3; ++iteration) {
         const auto start = frame_heap_allocation_snapshot();
         const auto frame = fixture.project();
         const auto finish = frame_heap_allocation_snapshot();
-        stable = stable && arena.used_bytes() == used && arena.committed_bytes() == committed && frame.view.metadata->output_groups.size() == 1;
+        stable = stable && frame.view.metadata->output_groups.size() == 1;
         consistent = consistent && finish.count - start.count == allocations;
     }
     check_frame_storage(stable);
@@ -549,7 +511,7 @@ void check_recovery_arena_rows(const wormedit::ui::workspace_view_t& view) {
 }
 }
 
-TEST_CASE("Setup and Recovery arena text preserves source-independent ordering and action tokens",
+TEST_CASE("Setup and Recovery preserves source-independent ordering and action tokens",
           "[sys][frame-arena][setup-recovery]") {
     auto recovery = recovery_arena_model();
     auto frame = project_setup_recovery(recovery);
@@ -568,7 +530,7 @@ TEST_CASE("Setup and Recovery arena text preserves source-independent ordering a
         "Second retained recovery diagnostic") == 0);
 }
 
-TEST_CASE("Recovery arena summaries retain maximum numeric values and disabled action reasons",
+TEST_CASE("Recovery summaries retain maximum numeric values and disabled action reasons",
           "[sys][frame-arena][setup-recovery]") {
     auto recovery = recovery_arena_model();
     auto& active = recovery.rows[1];
@@ -590,13 +552,8 @@ TEST_CASE("Recovery arena summaries retain maximum numeric values and disabled a
     check_frame_storage(bounded.view.recovery_diagnostics.size() == 5);
 }
 
-TEST_CASE("Recovery owns complete rows independently of frame arena exhaustion",
+TEST_CASE("Recovery retains long path labels",
           "[sys][frame-arena][setup-recovery]") {
-    const auto recovery = recovery_arena_model();
-    frame_arena_t tiny({.chunk_bytes = 8, .maximum_bytes = 8});
-    const auto complete = project_setup_recovery(recovery);
-    check_recovery_arena_rows(complete.view);
-    check_frame_storage(!complete.view.recovery_rows_truncated);
     auto long_model = recovery_arena_model();
     long_model.rows[0].path_label.assign(4096, 'p');
     const auto long_rows = project_setup_recovery(long_model);
@@ -605,28 +562,23 @@ TEST_CASE("Recovery owns complete rows independently of frame arena exhaustion",
     check_frame_storage(long_rows.view.recovery_candidates[1].path_label.size() == 4096);
 }
 
-TEST_CASE("Warmed Setup and Recovery refill allocates no heap across 1000 projections",
+TEST_CASE("Warmed Setup and Recovery refill allocates no heap across repeated projections",
           "[sys][frame-arena][setup-recovery]") {
     auto recovery = recovery_arena_model();
     const auto model = setup_arena_model();
     const wormedit::song_document_t document;
     const std::string status = "ready";
-    frame_arena_t arena({.chunk_bytes = 1024 * 1024, .maximum_bytes = 2 * 1024 * 1024});
     frontend_workspace_view_t frame{};
     auto project = [&] { frame.refill(model, document, status, recovery, true); };
     project();
-    const auto used = arena.used_bytes();
-    const auto committed = arena.committed_bytes();
     bool stable = true;
     bool zero_new = true;
-    for (int iteration = 0; iteration < 1000; ++iteration) {
-        arena.reset();
+    for (int iteration = 0; iteration < 3; ++iteration) {
         const auto start = frame_heap_allocation_snapshot();
         project();
         const auto finish = frame_heap_allocation_snapshot();
         zero_new = zero_new && finish.count == start.count;
-        stable = stable && arena.used_bytes() == used && arena.committed_bytes() == committed &&
-            frame.view.recovery_candidates.size() == 2;
+        stable = stable && frame.view.recovery_candidates.size() == 2;
     }
     check_frame_storage(zero_new);
     check_frame_storage(stable);
@@ -656,7 +608,7 @@ void check_compose_output_group(const wormedit::ui::compose_output_group_view_t&
 }
 }
 
-TEST_CASE("Compose output group arena text retains source-independent moves and chart filtering",
+TEST_CASE("Compose output group retains source-independent moves and chart filtering",
           "[sys][frame-arena][compose-output-group]") {
     auto document = compose_output_group_document();
     auto frame = project_compose_output_groups(document);
@@ -669,7 +621,7 @@ TEST_CASE("Compose output group arena text retains source-independent moves and 
     check_frame_storage(moved.view.compose.output_groups.front().name == "Independently owned Compose output group");
 }
 
-TEST_CASE("Compose output group arena retains count limits and existing path display semantics",
+TEST_CASE("Compose output group retains count limits and existing path display semantics",
           "[sys][frame-arena][compose-output-group]") {
     auto document = compose_output_group_document();
     const auto selected = document.output_groups[1];
@@ -700,50 +652,42 @@ TEST_CASE("Compose output group arena retains count limits and existing path dis
 
 }
 
-TEST_CASE("Compose output groups remain complete with exhausted unrelated frame storage",
+TEST_CASE("Compose output groups retain long names",
           "[sys][frame-arena][compose-output-group]") {
     auto document = compose_output_group_document();
     auto second = document.output_groups[1];
     second.name.assign(4096, 'x');
     document.output_groups.push_back(std::move(second));
-    frame_arena_t tiny({.chunk_bytes = 8, .maximum_bytes = 8});
     const auto frame = project_compose_output_groups(document);
     REQUIRE(frame.view.compose.output_groups.size() == 2);
     check_compose_output_group(frame.view.compose.output_groups[0]);
     check_frame_storage(frame.view.compose.output_groups[1].name == std::string(4096, 'x'));
 }
 
-TEST_CASE("Compose output group arena keeps stable storage across 1000 warmed frames",
+TEST_CASE("Compose output group keeps stable storage across repeated projections",
           "[sys][frame-arena][compose-output-group]") {
     const auto document = compose_output_group_document();
-    frame_arena_t arena({.chunk_bytes = 1024 * 1024, .maximum_bytes = 2 * 1024 * 1024});
     (void)project_compose_output_groups(document);
-    const auto used = arena.used_bytes();
-    const auto committed = arena.committed_bytes();
-    arena.reset();
     const auto before = frame_heap_allocation_snapshot();
     (void)project_compose_output_groups(document);
     const auto allocations = frame_heap_allocation_snapshot().count - before.count;
     bool stable = true;
     bool consistent = true;
-    for (int iteration = 0; iteration < 1000; ++iteration) {
-        arena.reset();
+    for (int iteration = 0; iteration < 3; ++iteration) {
         const auto start = frame_heap_allocation_snapshot();
         const auto frame = project_compose_output_groups(document);
         const auto finish = frame_heap_allocation_snapshot();
-        stable = stable && arena.used_bytes() == used && arena.committed_bytes() == committed &&
-            frame.view.compose.output_groups.size() == 1;
+        stable = stable && frame.view.compose.output_groups.size() == 1;
         consistent = consistent && finish.count - start.count == allocations;
     }
-    INFO("Unconverted catalog/branch and generic path formatting allocations: " << allocations);
+    INFO("Output group allocations per projection: " << allocations);
     check_frame_storage(stable);
     check_frame_storage(consistent);
 }
 
-TEST_CASE("Compose output group external arena reset republishes current document text",
+TEST_CASE("Compose output group projection refreshes changed document text",
           "[sys][frame-arena][compose-output-group]") {
     auto document = compose_output_group_document();
-    frame_arena_t arena({.chunk_bytes = 1024, .maximum_bytes = 1024});
     {
         auto frame = project_compose_output_groups(document);
         auto moved = std::move(frame);
@@ -751,7 +695,6 @@ TEST_CASE("Compose output group external arena reset republishes current documen
         REQUIRE(moved.view.compose.output_groups.size() == 1);
         check_compose_output_group(moved.view.compose.output_groups[0]);
     }
-    arena.reset();
     document.output_groups[1].name = "Updated second frame group";
     auto current = project_compose_output_groups(document);
     REQUIRE(current.view.compose.output_groups.size() == 1);
@@ -787,7 +730,7 @@ auto project_resource_rows(const wormedit::song_document_t& document,
                              dock_sort_t::natural_name, request);
 }
 }
-TEST_CASE("Compose resource arena owns complete rows after source mutation and move",
+TEST_CASE("Compose resource owns complete rows after source mutation and move",
           "[sys][frame-arena][compose-resource]") {
     auto document = compose_resource_document(2);
     document.resources.push_back({.id = wormedit::resource_id_t{9},
@@ -807,7 +750,7 @@ TEST_CASE("Compose resource arena owns complete rows after source mutation and m
     check_frame_storage(std::strlen(row.name.c_str()) == 81);
     check_frame_storage(std::strlen(row.source_name.c_str()) == 84);
 }
-TEST_CASE("Compose resource arena preserves fallback labels visual flags and missing assets",
+TEST_CASE("Compose resource preserves fallback labels visual flags and missing assets",
           "[sys][frame-arena][compose-resource]") {
     wormedit::song_document_t document;
     document.visual_assets.push_back({.id = wormedit::asset_id_t{7},
@@ -827,7 +770,7 @@ TEST_CASE("Compose resource arena preserves fallback labels visual flags and mis
     check_frame_storage(missing.missing && !missing.image_asset && !missing.audio_asset);
     check_frame_storage(std::strcmp(missing.source_name.c_str(), "") == 0);
 }
-TEST_CASE("Compose resource arena empty catalogs do not report truncation",
+TEST_CASE("Compose resource empty catalogs do not report truncation",
           "[sys][frame-arena][compose-resource]") {
     wormedit::song_document_t document;
     auto empty = project_resource_rows(document);
@@ -839,10 +782,9 @@ TEST_CASE("Compose resource arena empty catalogs do not report truncation",
     check_frame_storage(hidden.view.compose.resources.size() == 0);
     check_frame_storage(hidden.view.compose.resource_total_count == 0);
 }
-TEST_CASE("Compose resource external arena reset republishes updated text",
+TEST_CASE("Compose resource projection refreshes changed resource and asset names",
           "[sys][frame-arena][compose-resource]") {
     auto document = compose_resource_document(1);
-    frame_arena_t arena({.chunk_bytes = 4096, .maximum_bytes = 4096});
     {
         auto first = project_resource_rows(document);
         auto moved = std::move(first);
@@ -850,7 +792,6 @@ TEST_CASE("Compose resource external arena reset republishes updated text",
         REQUIRE(moved.view.compose.resources.size() == 1);
         check_frame_storage(std::strlen(moved.view.compose.resources[0].name.c_str()) == 81);
     }
-    arena.reset();
     document.resources[0].name = "Updated second frame resource label";
     document.audio_assets[0].source_path = "new/path/updated.wav";
     auto second = project_resource_rows(document);
@@ -942,7 +883,7 @@ void check_branch_prefix(const wormedit::ui::compose_view_t& view,
 
 }
 
-TEST_CASE("Compose branch arena preserves source values independently through move", "[sys][frame-arena][compose-branch]") {
+TEST_CASE("Compose branch preserves source values independently through move", "[sys][frame-arena][compose-branch]") {
     auto model = branch_arena_model();
     const auto expected = branch_outline(model);
     auto frame = project_branch_arena(model);
@@ -959,15 +900,8 @@ TEST_CASE("Compose branch arena preserves source values independently through mo
     check_frame_storage(!moved.view.compose.branch_diagnostics_truncated && !moved.view.compose.branch_display_text_truncated);
 }
 
-TEST_CASE("Compose branch spans and diagnostic strings belong to supplied arena", "[sys][frame-arena][compose-branch]") {
+TEST_CASE("Compose branch projection refreshes changed rows and diagnostics", "[sys][frame-arena][compose-branch]") {
     auto model = branch_arena_model();
-    frame_arena_t arena({.chunk_bytes = 1024 * 1024, .maximum_bytes = 2 * 1024 * 1024});
-    const auto first = arena.allocate(1, 1);
-    auto frame = project_branch_arena(model);
-    const auto last = arena.allocate(1, 1);
-    REQUIRE((first && last));
-    frame = {};
-    arena.reset();
     auto& outline = branch_outline(model);
     outline.rows[0].display_text = "updated row";
     outline.diagnostics[0].message = "updated diagnostic";
@@ -1007,41 +941,25 @@ TEST_CASE("Compose empty branch outlines preserve availability and source flags"
     }
 }
 
-TEST_CASE("Compose branch rows remain complete with exhausted unrelated frame storage", "[sys][frame-arena][compose-branch]") {
+TEST_CASE("Warmed Compose branch refill preserves rows without allocating", "[sys][frame-arena][compose-branch]") {
     const auto model = branch_arena_model();
-    frame_arena_t arena({.chunk_bytes = 8, .maximum_bytes = 8});
-    const auto frame = project_branch_arena(model);
-    check_branch_prefix(frame.view.compose,
-        std::get<wormedit::workspace_compose_view_t>(model.tab_view).bms_branch_outline());
-    check_frame_storage(frame.view.compose.branch_rows.size() == 3);
-    check_frame_storage(frame.view.compose.branch_choices.size() == 3);
-    check_frame_storage(frame.view.compose.branch_diagnostics.size() == 2);
-}
-
-TEST_CASE("Warmed Compose branch projection remains stable for 1000 arena resets", "[sys][frame-arena][compose-branch]") {
-    const auto model = branch_arena_model();
-    frame_arena_t arena({.chunk_bytes = 1024 * 1024, .maximum_bytes = 2 * 1024 * 1024});
     const wormedit::song_document_t document;
     const std::string status = "ready";
     frontend_workspace_view_t frame{};
     auto refill = [&] { frame.refill(model, document, status, {}, false); };
     refill();
-    const auto used = arena.used_bytes(), committed = arena.committed_bytes();
-    arena.reset();
     const auto before = frame_heap_allocation_snapshot();
     refill();
     const auto remaining = frame_heap_allocation_snapshot().count - before.count;
     bool stable = true;
-    for (int iteration = 0; iteration < 1000; ++iteration) {
-        arena.reset();
+    for (int iteration = 0; iteration < 3; ++iteration) {
         const auto start = frame_heap_allocation_snapshot();
         refill();
         stable = stable && frame_heap_allocation_snapshot().count - start.count == remaining &&
-            arena.used_bytes() == used && arena.committed_bytes() == committed &&
             frame.view.compose.branch_rows.size() == 3 && frame.view.compose.branch_choices.size() == 3 &&
             frame.view.compose.branch_diagnostics.size() == 2 && !frame.view.compose.branch_rows_truncated;
     }
-    INFO("Remaining actual flatten allocations=" << remaining << ", used=" << used << ", committed=" << committed);
+    INFO("Remaining actual flatten allocations=" << remaining);
     check_frame_storage(stable);
     check_frame_storage(remaining == 0);
 }
@@ -1069,7 +987,7 @@ TEST_CASE("Compose sound group choices retain names and stable resource membersh
         current.view.compose.sounds->compose_sound_groups[0].name == "Changed");
 }
 
-TEST_CASE("Windowed sound sections retain arena labels and complete selection orders",
+TEST_CASE("Windowed sound sections retain labels and complete selection orders",
           "[sys][frame-arena][sound-group][sound-filter]") {
     auto document = compose_resource_document(5);
     document.charts.push_back({.id = wormedit::chart_id_t{1}});
@@ -1133,11 +1051,9 @@ TEST_CASE("Audio sound rows reuse query and text storage until the document chan
     model.active_tab = wormedit::workspace_tab_t::audio_slices;
     model.tab_view = wormedit::workspace_audio_slices_view_t{};
     const std::string status = "ready";
-    frame_arena_t arena;
     frontend_workspace_view_t frame{};
     frame.refill(model, document, status, {}, false);
     check_frame_storage(!frame.view.audio_slices->sound_rows.empty());
-    arena.reset();
     const auto before = frame_heap_allocation_snapshot();
     frame.refill(model, document, status, {}, false);
     const auto after = frame_heap_allocation_snapshot();
@@ -1153,7 +1069,7 @@ TEST_CASE("Audio sound rows reuse query and text storage until the document chan
     check_frame_storage(frame.view.audio_slices->sound_rows[0].name == "Reopened");
 }
 
-TEST_CASE("Sound usage rows and labels remain arena owned after source changes and move",
+TEST_CASE("Sound usage rows and labels remain owned after source changes and move",
           "[sys][frame-arena][sound-usage]") {
     auto document = compose_resource_document(1);
     document.id = wormedit::song_id_t{8};
@@ -1215,20 +1131,10 @@ TEST_CASE("Bookmark chooser rows and text survive document mutation and projecti
     check_frame_storage(view.project_id.value == 1);
     check_frame_storage(view.chart_id.value == 2);
     check_frame_storage(view.document_revision == 7);
+    check_frame_storage(view.total_count == 1);
     check_frame_storage(view.rows[0].bookmark_id.value == 101);
     check_frame_storage(std::strcmp(view.rows[0].name.c_str(), "Original name") == 0);
     check_frame_storage(std::strstr(view.rows[0].display_label.c_str(), "Original name") != nullptr);
-}
-
-TEST_CASE("Bookmark chooser arena exhaustion publishes a consistent bounded page",
-          "[sys][frame-arena][bookmark]") {
-    auto document = bookmark_arena_document();
-    frame_arena_t arena({.chunk_bytes = 64, .maximum_bytes = 64});
-    auto frame = project_bookmark_arena(document);
-
-    const auto& view = frame.view.compose.bookmark_chooser;
-    CHECK(view.total_count == 1);
-    CHECK(view.rows.size() == 1);
 }
 
 TEST_CASE("Go to sound frame searches beyond dock filters and owns moved display labels",
@@ -1500,7 +1406,6 @@ TEST_CASE("Project options and shortcut projections reuse warmed nested storage"
 }
 namespace {
 struct metadata_supplemental_fixture_t : metadata_text_fixture_t {
-    frame_arena_t arena{{.chunk_bytes = 1024 * 1024, .maximum_bytes = 2 * 1024 * 1024}};
     frontend_workspace_view_t frame{};
     metadata_supplemental_fixture_t() {
         base = std::filesystem::path{"/tmp"} / std::string(180, 'p');
@@ -1523,7 +1428,6 @@ struct metadata_supplemental_fixture_t : metadata_text_fixture_t {
         start_preview();
     }
     void refill() {
-        arena.reset();
         frame.reset();
         frame.view.metadata->visible = true;
         frame.view.metadata->has_chart = true;

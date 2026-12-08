@@ -136,7 +136,6 @@ struct metadata_view_t {
     size_t selected_music_resource_count{};
     size_t selected_music_channel_count{};
     std::vector<wormedit::ui::compose_output_group_view_t> output_groups;
-    // Temporary: T-698 converts the nested Compose row text away from frame-arena storage.
     std::string dropped_music_path;
     wormedit::ui::metadata_drop_target_t dropped_music_target;
     std::string dropped_output_relative_path;

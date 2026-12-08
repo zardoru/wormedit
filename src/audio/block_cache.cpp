@@ -7,16 +7,6 @@
 namespace wormedit::audio {
 namespace {
 
-auto block_bytes(std::size_t frames) -> std::optional<std::size_t> {
-    constexpr auto samples_per_frame = static_cast<std::size_t>(output_channel_count);
-    if (frames > std::numeric_limits<std::size_t>::max() / samples_per_frame ||
-        frames * samples_per_frame >
-            std::numeric_limits<std::size_t>::max() / sizeof(float)) {
-        return std::nullopt;
-    }
-    return frames * samples_per_frame * sizeof(float);
-}
-
 auto publish_status(block_decode_phase_t success_status,
                     operation_state_t<session_publish_phase_t> publish_result)
     -> operation_state_t<block_decode_phase_t> {
@@ -82,22 +72,22 @@ auto decoded_block_cache_t::has_block(const audio_block_key_t& key) -> bool {
 auto decoded_block_cache_t::store(const audio_block_key_t& key, std::size_t frame_count,
                                   std::span<const float> interleaved_stereo)
     -> result_t<void, failure_code_t> {
-    const auto required_bytes = block_bytes(frame_count);
     if (!key.source.is_valid()) {
         std::scoped_lock lock(mutex_);
         ++stats_.rejected_stores;
         return std::unexpected(failure_code_t::invalid_request);
     }
-    if (!required_bytes.has_value() || frame_count == 0 ||
+    if (frame_count == 0 ||
         frame_count > maximum_read_frames ||
         interleaved_stereo.size() != frame_count * output_channel_count) {
         std::scoped_lock lock(mutex_);
         ++stats_.rejected_stores;
         return std::unexpected(failure_code_t::invalid_data);
     }
-    if (frame_count > limits_.maximum_frames || *required_bytes > limits_.maximum_bytes ||
+    const auto required_bytes = interleaved_stereo.size_bytes();
+    if (frame_count > limits_.maximum_frames || required_bytes > limits_.maximum_bytes ||
         frame_count > limits_.maximum_frames_per_asset ||
-        *required_bytes > limits_.maximum_bytes_per_asset) {
+        required_bytes > limits_.maximum_bytes_per_asset) {
         std::scoped_lock lock(mutex_);
         ++stats_.rejected_stores;
         return std::unexpected(failure_code_t::capacity_exceeded);
@@ -119,10 +109,10 @@ auto decoded_block_cache_t::store(const audio_block_key_t& key, std::size_t fram
         const auto [asset_frames, asset_bytes] = asset_usage(key.source.asset_identity);
         const auto asset_over_capacity =
             asset_frames > limits_.maximum_frames_per_asset - frame_count ||
-            asset_bytes > limits_.maximum_bytes_per_asset - *required_bytes;
+            asset_bytes > limits_.maximum_bytes_per_asset - required_bytes;
         const auto global_over_capacity =
             stats_.cached_frames > limits_.maximum_frames - frame_count ||
-            stats_.cached_bytes > limits_.maximum_bytes - *required_bytes;
+            stats_.cached_bytes > limits_.maximum_bytes - required_bytes;
         if (!asset_over_capacity && !global_over_capacity) {
             break;
         }
@@ -150,7 +140,7 @@ auto decoded_block_cache_t::store(const audio_block_key_t& key, std::size_t fram
     ++mutation_revision_;
     ++stats_.entries;
     stats_.cached_frames += frame_count;
-    stats_.cached_bytes += *required_bytes;
+    stats_.cached_bytes += required_bytes;
     return {};
 }
 

@@ -24,6 +24,25 @@ constexpr auto bmson_assignment_target_message =
 constexpr auto bmson_deletion_target_message =
     "BMSON marker deletion requires a known chart and BGM event";
 
+class linked_sound_source_t {
+  public:
+    const sound_channel_t& channel;
+    const sound_channel_event_t& event;
+
+    [[nodiscard]] static auto from(std::span<const sound_channel_t> channels, object_id_t id)
+        -> std::optional<linked_sound_source_t> {
+        for (const auto& channel : channels) {
+            const auto event = std::ranges::find(channel.events, id, &sound_channel_event_t::id);
+            if (event != channel.events.end()) return linked_sound_source_t(channel, *event);
+        }
+        return std::nullopt;
+    }
+
+  private:
+    linked_sound_source_t(const sound_channel_t& owner, const sound_channel_event_t& source)
+        : channel(owner), event(source) {}
+};
+
 struct bmson_restart_target_t {
     std::size_t chart_offset;
     std::size_t channel_offset;
@@ -39,26 +58,19 @@ auto resolve_bmson_restart_target(document_history_t& history, chart_id_t chart,
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_id,
                         "BMSON restart edit requires a known BMSON chart and source event");
     }
-    const auto channel_index = std::ranges::find_if(found_chart->sound_channels,
-        [&](const auto& channel) {
-            return std::ranges::any_of(channel.events, [&](const auto& event) {
-                return event.id == sound_channel_event;
-            });
-        });
-    if (channel_index == found_chart->sound_channels.end()) {
+    const auto source = linked_sound_source_t::from(found_chart->sound_channels, sound_channel_event);
+    if (!source) {
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_id,
                         "BMSON source event is not in the selected chart");
     }
-    const auto target = std::ranges::find(channel_index->events, sound_channel_event,
-                                           &sound_channel_event_t::id);
-    if (target == channel_index->events.end() || target->playable) {
+    if (source->event.playable) {
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_id,
                         "BMSON restart edit requires a non-playable sound event");
     }
     return bmson_restart_target_t{
         static_cast<std::size_t>(found_chart - history.document.charts.data()),
-        static_cast<std::size_t>(channel_index - found_chart->sound_channels.begin()),
-        target->position};
+        static_cast<std::size_t>(&source->channel - found_chart->sound_channels.data()),
+        source->event.position};
 }
 
 auto apply_bmson_restart_state(document_history_t& history,
@@ -253,20 +265,13 @@ auto move_bmson_bgm_marker(document_history_t& history,
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::collision,
                         "Another event occupies the target row in that packed column");
     }
-    const auto channel = std::ranges::find_if(found_chart->sound_channels,
-        [&](const auto& candidate) {
-            return std::ranges::any_of(candidate.events, [&](const auto& event) {
-                return event.id == *semantic->sound_channel_event;
-            });
-        });
-    if (channel == found_chart->sound_channels.end()) {
+    const auto linked = linked_sound_source_t::from(found_chart->sound_channels, *semantic->sound_channel_event);
+    if (!linked) {
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_id,
                         "BGM marker source event is unavailable");
     }
-    const auto source = std::ranges::find(channel->events, *semantic->sound_channel_event,
-                                           &sound_channel_event_t::id);
-    if (source == channel->events.end() || source->playable ||
-        source->position != semantic->position) {
+    const auto& [channel, source] = *linked;
+    if (source.playable || source.position != semantic->position) {
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_id,
                         "BGM marker and retained source event disagree");
     }
@@ -274,11 +279,11 @@ auto move_bmson_bgm_marker(document_history_t& history,
         semantic->position, semantic->end, target, history.document.revision);
     if (const auto* failure = std::get_if<document_command_result_t>(&translated)) return *failure;
     const auto translated_end = std::get<std::optional<local_position_t>>(translated);
-    if (source->end != semantic->end)
+    if (source.end != semantic->end)
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_id,
                         "BGM marker and retained source hold ends disagree");
-    if (std::ranges::any_of(channel->events, [&](const auto& event) {
-            return event.id != source->id && event.position == target;
+    if (std::ranges::any_of(channel.events, [&](const auto& event) {
+            return event.id != source.id && event.position == target;
         })) {
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::collision,
                         "Another event in this BMSON sound channel occupies the target row");
@@ -287,8 +292,8 @@ auto move_bmson_bgm_marker(document_history_t& history,
     auto& proposed = transaction.document();
     const auto chart_offset = static_cast<std::size_t>(found_chart - history.document.charts.data());
     auto& changed_chart = proposed.charts[chart_offset];
-    const auto channel_offset = static_cast<std::size_t>(channel - found_chart->sound_channels.begin());
-    const auto source_offset = static_cast<std::size_t>(source - channel->events.begin());
+    const auto channel_offset = static_cast<std::size_t>(&channel - found_chart->sound_channels.data());
+    const auto source_offset = static_cast<std::size_t>(&source - channel.events.data());
     changed_chart.sound_channels[channel_offset].events[source_offset].position = target;
     changed_chart.sound_channels[channel_offset].events[source_offset].end = translated_end;
     for (auto& measure : changed_chart.measures) {
@@ -334,12 +339,9 @@ using lane_intervals_t =
     std::unordered_map<std::uint64_t, std::vector<std::pair<std::uint64_t, std::uint64_t>>>;
 
 struct marker_source_t {
-    const bgm_event_t* marker{};
-    const sound_channel_t* channel{};
-    const sound_channel_event_t* source{};
+    const bgm_event_t& marker;
+    const sound_channel_t& channel;
 };
-
-
 
 auto resolve_marker_source(const chart_document_t& chart, object_id_t id,
                            std::uint64_t revision)
@@ -348,20 +350,14 @@ auto resolve_marker_source(const chart_document_t& chart, object_id_t id,
     if (!marker || !marker->sound_channel_event || !marker->sound)
         return document_command_transaction_t::rejection(revision, diagnostic_code_t::invalid_id,
                        "Reference BGM marker has no retained BMSON sound event");
-    const auto channel = std::ranges::find_if(chart.sound_channels, [&](const auto& candidate) {
-        return std::ranges::any_of(candidate.events, [&](const auto& event) {
-            return event.id == *marker->sound_channel_event;
-        });
-    });
-    if (channel == chart.sound_channels.end())
+    const auto linked = linked_sound_source_t::from(chart.sound_channels, *marker->sound_channel_event);
+    if (!linked)
         return document_command_transaction_t::rejection(revision, diagnostic_code_t::invalid_id,
                        "Reference BGM source event is unavailable");
-    const auto source = std::ranges::find(channel->events, *marker->sound_channel_event,
-                                          &sound_channel_event_t::id);
-    if (source == channel->events.end() || source->playable || source->position != marker->position)
+    if (linked->event.playable || linked->event.position != marker->position)
         return document_command_transaction_t::rejection(revision, diagnostic_code_t::invalid_id,
                        "Reference BGM marker and retained source event disagree");
-    return marker_source_t{marker, &*channel, &*source};
+    return marker_source_t{.marker = *marker, .channel = linked->channel};
 }
 
 auto validate_marker_batch_geometry(const measure_index_t& index,
@@ -533,7 +529,7 @@ auto run_insert_bmson_sound_markers(document_command_transaction_t& transaction,
     if (const auto* failure = std::get_if<document_command_result_t>(&occupied_result))
         return *failure;
     const auto& occupied = std::get<lane_intervals_t>(occupied_result);
-    if (auto failure = validate_marker_targets(*found_chart, index, *source.channel,
+    if (auto failure = validate_marker_targets(*found_chart, index, source.channel,
                                                 markers, occupied, revision)) return *failure;
     auto stats = chart_object_stats(*found_chart);
     const auto needed = markers.size() * 2;
@@ -546,12 +542,12 @@ auto run_insert_bmson_sound_markers(document_command_transaction_t& transaction,
     const auto chart_offset = static_cast<std::size_t>(found_chart - source_document.charts.data());
     auto& changed_chart = proposed.charts[chart_offset];
     const auto channel_offset = static_cast<std::size_t>(
-        source.channel - found_chart->sound_channels.data());
+        &source.channel - found_chart->sound_channels.data());
     auto& changed_channel = changed_chart.sound_channels[channel_offset];
     auto largest = stats.maximum;
     for (const auto& marker : markers) {
         if (auto failure = append_marker(changed_chart, changed_channel, marker,
-                                         *source.marker, largest, revision)) return *failure;
+                                         source.marker, largest, revision)) return *failure;
     }
     if (auto failure = validate_channel_slices(proposed, changed_chart, changed_channel, revision))
         return *failure;
@@ -592,25 +588,18 @@ auto stage_delete_bmson_bgm_marker(document_command_transaction_t& transaction, 
                     .diagnostics = {error(diagnostic_code_t::invalid_id,
                                           "BGM marker has no retained BMSON sound-channel event")}};
             }
-            const auto channel =
-                std::ranges::find_if(changed_chart.sound_channels, [&](const auto& candidate) {
-                    return std::ranges::any_of(candidate.events, [&](const auto& event) {
-                        return event.id == *semantic->sound_channel_event;
-                    });
-                });
-            if (channel == changed_chart.sound_channels.end()) {
+            const auto linked = linked_sound_source_t::from(changed_chart.sound_channels,
+                                                            *semantic->sound_channel_event);
+            if (!linked) {
                 return {.diagnostics = {error(diagnostic_code_t::invalid_id,
                                               "BGM marker source event is unavailable")}};
             }
-            const auto source = std::ranges::find(channel->events, *semantic->sound_channel_event,
-                                                  &sound_channel_event_t::id);
-            if (source == channel->events.end() || source->playable ||
-                source->position != semantic->position) {
+            if (linked->event.playable || linked->event.position != semantic->position) {
                 return {.diagnostics = {error(diagnostic_code_t::invalid_id,
                                               "BGM marker and retained source event disagree")}};
             }
             const auto channel_offset =
-                static_cast<std::size_t>(channel - changed_chart.sound_channels.begin());
+                static_cast<std::size_t>(&linked->channel - changed_chart.sound_channels.data());
             std::erase_if(changed_chart.sound_channels[channel_offset].events,
                           [id = *semantic->sound_channel_event](const auto& event) {
                               return event.id == id;
@@ -647,11 +636,6 @@ namespace {
 struct semantic_event_refs_t {
     const note_t* note{};
     const bgm_event_t* bgm{};
-};
-
-struct linked_sound_source_t {
-    const sound_channel_t* channel{};
-    const sound_channel_event_t* event{};
 };
 
 auto find_semantic_event(const chart_document_t& chart, object_id_t id)
@@ -758,28 +742,24 @@ auto find_linked_sound_source(const chart_document_t& chart, object_id_t source_
                               local_position_t position, const semantic_event_refs_t& refs,
                               std::uint64_t revision)
     -> std::variant<linked_sound_source_t, document_command_result_t> {
-    const auto channel = std::ranges::find_if(chart.sound_channels, [&](const auto& candidate) {
-        return std::ranges::any_of(candidate.events,
-                                   [&](const auto& event) { return event.id == source_id; });
-    });
-    if (channel == chart.sound_channels.end())
+    const auto linked = linked_sound_source_t::from(chart.sound_channels, source_id);
+    if (!linked)
         return document_command_transaction_t::rejection(revision, diagnostic_code_t::invalid_id,
                         "BMSON sound assignment source event is unavailable");
-    const auto source = std::ranges::find(channel->events, source_id,
-                                           &sound_channel_event_t::id);
+    const auto& [channel, source] = *linked;
     const auto semantic_end = refs.note ? refs.note->end : refs.bgm->end;
-    if (source == channel->events.end() || source->position != position ||
-        source->end != semantic_end ||
-        source->playable != (refs.note != nullptr) ||
-        (refs.note && source->lane != refs.note->lane) || (refs.bgm && source->lane))
+    if (source.position != position ||
+        source.end != semantic_end ||
+        source.playable != (refs.note != nullptr) ||
+        (refs.note && source.lane != refs.note->lane) || (refs.bgm && source.lane))
         return document_command_transaction_t::rejection(revision, diagnostic_code_t::invalid_id,
                         "BMSON semantic event and retained source disagree");
-    if (std::ranges::any_of(channel->events, [&](const auto& other) {
+    if (std::ranges::any_of(channel.events, [&](const auto& other) {
             return other.id != source_id && other.position == position;
         }))
         return document_command_transaction_t::rejection(revision, diagnostic_code_t::collision,
                         "Another event shares this BMSON source pulse");
-    return linked_sound_source_t{&*channel, &*source};
+    return *linked;
 }
 
 auto ensure_bgm_source_lane(chart_document_t& chart, object_id_t channel, std::size_t order,
@@ -891,9 +871,9 @@ auto stage_bmson_sound_assignment(chart_document_t& changed_chart, song_document
         return {.diagnostics = failure->diagnostics};
     const auto source = std::get<linked_sound_source_t>(source_result);
     const auto channel_offset =
-        static_cast<std::size_t>(source.channel - changed_chart.sound_channels.data());
+        static_cast<std::size_t>(&source.channel - changed_chart.sound_channels.data());
     const auto source_offset =
-        static_cast<std::size_t>(source.event - source.channel->events.data());
+        static_cast<std::size_t>(&source.event - source.channel.events.data());
     auto& changed_source = changed_chart.sound_channels[channel_offset].events[source_offset];
     changed_source.playable = playable_lane.has_value();
     changed_source.lane = playable_lane.value_or(lane_id_t{});
@@ -905,7 +885,7 @@ auto stage_bmson_sound_assignment(chart_document_t& changed_chart, song_document
     auto& changed_measure = *destination;
     if (auto failure = update_semantic_assignment(changed_chart, changed_measure, refs,
                                                   semantic_event, source_id, playable_lane,
-                                                  channel_offset, source.channel->name, revision))
+                                                  channel_offset, source.channel.name, revision))
         return {.diagnostics = failure->diagnostics};
     if (auto failure = validate_channel_slices(
             proposed, changed_chart, changed_chart.sound_channels[channel_offset], revision))

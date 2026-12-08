@@ -321,6 +321,7 @@ namespace {
 
 
 struct assign_sound_slot_action_t {
+    std::optional<bms_slot_t> slot;
     auto operator==(const assign_sound_slot_action_t&) const -> bool = default;
     auto validate(const resource_action_context_t& context)
         -> std::optional<compose_action_outcome_t> {
@@ -334,7 +335,8 @@ struct assign_sound_slot_action_t {
                 "Direct sound slots are available only for a BMS chart.");
         if (!request_stamp_current(action.stamp, history.document, chart_id))
             return compose_action_outcome_t::blocked(stale_action_message("Sound slot assignment"));
-        if (action.compose.resource.sound_slot == 0 || action.compose.resource.sound_slot >= bms_slot_count)
+        slot = bms_slot_t::from(action.compose.resource.sound_slot);
+        if (!slot || slot->is_zero())
             return compose_action_outcome_t::blocked("Choose a sound slot from 01 through ZZ.");
         if (action.compose.resource.import_paths.size() != 1 || action.compose.resource.import_paths[0].empty())
             return compose_action_outcome_t::blocked(
@@ -351,7 +353,7 @@ struct assign_sound_slot_action_t {
         const auto stream = probe_audio(path);
         if (!stream)
             return compose_action_outcome_t::blocked("The selected file is not decodable audio.");
-        const auto identifier = bms_slot_t::from(action.compose.resource.sound_slot)->to_text();
+        const auto identifier = slot->to_text();
         auto name = path.filename().generic_string();
         if (name.size() > 255)
             name.clear();
@@ -375,6 +377,7 @@ struct assign_sound_slot_action_t {
 static_assert(compose_action<assign_sound_slot_action_t, const resource_action_context_t>);
 
 struct assign_sound_slot_batch_action_t {
+    std::optional<bms_slot_t> slot;
     auto operator==(const assign_sound_slot_batch_action_t&) const -> bool = default;
     auto validate(const resource_action_context_t& context)
         -> std::optional<compose_action_outcome_t> {
@@ -386,7 +389,8 @@ struct assign_sound_slot_batch_action_t {
         if (chart == nullptr || chart->source_family != format_family_t::bms)
             return compose_action_outcome_t::blocked(
                 "Direct sound slots are available only for a BMS chart.");
-        if (action.compose.resource.sound_slot == 0 || action.compose.resource.sound_slot >= bms_slot_count)
+        slot = bms_slot_t::from(action.compose.resource.sound_slot);
+        if (!slot || slot->is_zero())
             return compose_action_outcome_t::blocked("Choose a sound slot from 01 through ZZ.");
         if (action.sound_import.items.empty() ||
             action.sound_import.items.size() > maximum_bulk_sound_import)
@@ -424,7 +428,7 @@ struct assign_sound_slot_batch_action_t {
                              .name = name,
                              .audio_stream = stream});
         }
-        const auto identifier = bms_slot_t::from(action.compose.resource.sound_slot)->to_text();
+        const auto identifier = slot->to_text();
         auto applied = apply_bms_wav_slot_batch_assignment(
             history, {.first_identifier = identifier,
                       .imported_files = std::move(files),
@@ -872,10 +876,10 @@ auto prepare_sound_slot_batch(const song_document_t& document, chart_id_t chart,
     const auto bindings = bms_catalog_bindings_t(document, target);
     if (target == nullptr || target->source_family != format_family_t::bms)
         set_first_error(prepared.reason, "Direct sound slots are available only for a BMS chart.");
-    if (first_slot == 0 || first_slot > bms_max_slot)
+    const auto slot = bms_slot_t::from(first_slot);
+    if (!slot || slot->is_zero())
         set_first_error(prepared.reason, "Choose a sound slot from 01 through ZZ.");
-    if (first_slot > 0 && first_slot <= bms_max_slot && !paths.empty() &&
-        paths.size() > static_cast<std::size_t>(bms_slot_count - first_slot)) {
+    else if (paths.size() > bms_slot_count - slot->value()) {
         set_first_error(prepared.reason,
             "Remaining WAV slots through ZZ: " + std::to_string(bms_slot_count - first_slot) +
             ". Choose fewer files or an earlier starting slot.");

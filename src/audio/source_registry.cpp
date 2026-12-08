@@ -492,14 +492,7 @@ auto decoded_source_registry_t::decode_block_into(decoded_block_cache_t& block_c
     }
     const auto lease = acquire_lease(entry);
     if (!lease) return false;
-    // A private session: nothing is published to any transport.
-    decode_session_t session;
-    const auto token = session.start();
-    if (!token) return false;
-    const auto result = decode_and_cache_block(lease.decoder(), block_cache, session, *token, std::move(key));
-    static_cast<void>(session.take_ready(*token));
-    return result.status == block_decode_phase_t::decoded ||
-           result.status == block_decode_phase_t::cache_hit;
+    return decode_and_cache_block(lease.decoder(), block_cache, key).is_success();
 }
 
 auto decoded_source_registry_t::preload_head(asset_id_t asset, decoded_block_cache_t& block_cache,
@@ -514,22 +507,16 @@ auto decoded_source_registry_t::preload_head(asset_id_t asset, decoded_block_cac
     const auto info = lease.decoder().info();
     if (!info)
         return 0;
-    // A private session: nothing is published to any transport.
-    decode_session_t session;
-    const auto token = session.start();
-    if (!token) return 0;
     const auto limit = std::min(frames, info->output_frame_count);
     const auto blocks = (limit + maximum_read_frames - 1) / maximum_read_frames;
     std::size_t cached{};
     for (std::uint64_t block = 0; block < blocks && !stop.stop_requested(); ++block) {
-        const auto result = decode_and_cache_block(lease.decoder(), block_cache, session, *token,
+        const auto result = decode_and_cache_block(lease.decoder(), block_cache,
                                                    {.source = entry->source, .block_index = block});
-        if (result.status != block_decode_phase_t::decoded &&
-            result.status != block_decode_phase_t::cache_hit) {
+        if (!result.is_success()) {
             break;
         }
         ++cached;
-        static_cast<void>(session.take_ready(*token));
     }
     return cached;
 }

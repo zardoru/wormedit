@@ -138,27 +138,13 @@ struct session_token_t {
     auto operator==(const session_token_t&) const -> bool = default;
 };
 
-enum class session_publish_phase_t { accepted, already_pending };
-
-// A headless Stop/session boundary for decoded-block publications. Workers may
-// publish only block keys, never PCM ownership into a live transport queue.
-// Stop invalidates all prior tokens and clears pending keys. Consumers should
-// use with_current() while enqueuing audio so Stop and handoff serialize on the
-// same generation lock. A real transport must separately flush its scheduled
-// events, voices, and decoder/ring buffers; this session object does not own
-// those buffers or the persistent decoded-block cache.
+// Serializes the transport's final handoff with Stop. The generation read is
+// available without taking the lock, even while a handoff is in progress.
 class decode_session_t {
   public:
-    explicit decode_session_t(std::size_t maximum_pending_blocks = 4);
-
     [[nodiscard]] auto start() -> std::optional<session_token_t>;
     void stop() noexcept;
     [[nodiscard]] auto is_current(session_token_t token) const noexcept -> bool;
-    [[nodiscard]] auto publish_if_current(session_token_t token, const audio_block_key_t& key)
-        -> operation_state_t<session_publish_phase_t>;
-    [[nodiscard]] auto take_ready(session_token_t token) -> std::vector<audio_block_key_t>;
-    [[nodiscard]] auto pending_count() const -> std::size_t;
-
     template <typename callable_t>
     [[nodiscard]] auto with_current(session_token_t token, callable_t&& operation) -> bool {
         const std::scoped_lock lock(mutex_);
@@ -175,9 +161,6 @@ class decode_session_t {
     std::atomic<std::uint64_t> current_generation_{};
     std::uint64_t generation_{};
     bool active_{};
-    std::size_t maximum_pending_blocks_{};
-    // Stop invalidates this queue immediately. Start or the worker reclaims it.
-    std::list<audio_block_key_t> ready_;
 };
 
 enum class block_decode_phase_t { cache_hit, decoded };
@@ -195,16 +178,10 @@ struct block_decode_result_t {
     auto operator==(const block_decode_result_t&) const -> bool = default;
 };
 
-[[nodiscard]] auto decode_cached_block(decoder_t& decoder, decoded_block_cache_t& cache,
-                                     decode_session_t& session, session_token_t token,
-                                     audio_block_key_t key) -> block_decode_result_t;
-
-// Decodes at most one maximum_read_frames block. A completed block is retained
-// in the cache and its key is published only if the supplied session generation
-// remains live. Late completions can neither repopulate a stopped session's
-// ready queue nor return a decoded payload to its caller.
+// Decodes at most one block into the source-versioned PCM cache. A transport
+// fill can test its generation after decoding and before admitting the PCM.
 [[nodiscard]] auto decode_and_cache_block(decoder_t& decoder, decoded_block_cache_t& cache,
-                                          decode_session_t& session, session_token_t token,
-                                          audio_block_key_t key) -> block_decode_result_t;
+                                         const audio_block_key_t& key,
+                                         const std::function<bool()>& is_current = {}) -> block_decode_result_t;
 
 } // namespace wormedit::audio

@@ -200,7 +200,6 @@ struct transport_t::mix_operation_t {
 
 transport_t::transport_t(decoded_block_cache_t& block_cache, std::size_t maximum_scheduled_voices)
     : block_cache_(block_cache),
-      decode_session_(std::max<std::size_t>(maximum_scheduled_voices, 1)),
       maximum_scheduled_voices_(maximum_scheduled_voices) {
     scheduled_voices_.resize(maximum_scheduled_voices_);
     bus_gains_.fill(1.0F);
@@ -298,11 +297,13 @@ auto transport_t::is_current(session_token_t token) const noexcept -> bool {
 
 auto transport_t::decode_source_block(decoder_t& decoder, session_token_t token, audio_block_key_t key)
     -> block_decode_result_t {
-    auto result =
-        decode_cached_block(decoder, block_cache_, decode_session_, token, std::move(key));
-    // Publication is only a generation handoff. The mixer addresses immutable
-    // scheduled ranges and can now find the block directly in the shared LRU.
-    static_cast<void>(decode_session_.take_ready(token));
+    if (!is_current(token))
+        return block_decode_result_t::from(failure_code_t::stale_generation);
+    auto result = decode_and_cache_block(decoder, block_cache_, key, [this, token] { return is_current(token); });
+    // A block can finish in the shared cache after Stop. Successful handoff to
+    // the caller still has to serialize with Stop.
+    if (result.is_success() && !decode_session_.with_current(token, [] {}))
+        result.status = failure_code_t::stale_generation;
     return result;
 }
 

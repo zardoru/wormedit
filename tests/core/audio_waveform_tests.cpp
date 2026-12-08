@@ -140,15 +140,12 @@ TEST_CASE("waveform analysis cache is stable across later PCM seeks",
     REQUIRE(wormedit::audio::waveform_analysis_t::find_waveform(generated) != nullptr);
     const auto expected = *wormedit::audio::waveform_analysis_t::find_waveform(generated);
 
-    wormedit::audio::decode_session_t session;
-    const auto token = session.start();
-    REQUIRE(token.has_value());
     const wormedit::audio::audio_block_key_t sought{
         .source = fixture_source(),
         .block_index = 12,
     };
     const auto decoded =
-        wormedit::audio::decode_and_cache_block(decoder, blocks, session, *token, sought);
+        wormedit::audio::decode_and_cache_block(decoder, blocks, sought);
     CHECK((decoded.status == wormedit::audio::block_decode_phase_t::decoded ||
            decoded.status == wormedit::audio::block_decode_phase_t::cache_hit));
 

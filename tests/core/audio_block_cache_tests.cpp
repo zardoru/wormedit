@@ -1,4 +1,5 @@
 #include <wormedit/audio/block_cache.h>
+#include <wormedit/audio/transport.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -223,46 +224,6 @@ TEST_CASE("zero-capacity block cache rejects storage without retaining PCM",
     CHECK(cache.stats().cached_bytes == 0);
 }
 
-TEST_CASE("Stop invalidates stale generations and clears only the session queue",
-          "[unit][audio][session]") {
-    wormedit::audio::decoded_block_cache_t cache;
-    wormedit::audio::decode_session_t session(1);
-    const auto source_key = key("asset-a", "source-v1", 0);
-    const auto block = samples(1, 0.25F);
-    REQUIRE(cache.store(source_key, 1, block).has_value());
-
-    const auto first_session = session.start();
-    REQUIRE(first_session.has_value());
-    CHECK(session.publish_if_current(*first_session, source_key) ==
-          wormedit::audio::session_publish_phase_t::accepted);
-    CHECK(session.publish_if_current(*first_session, source_key) ==
-          wormedit::audio::session_publish_phase_t::already_pending);
-    CHECK(session.pending_count() == 1);
-    CHECK(session.publish_if_current(*first_session, key("asset-b", "source-v1", 0)) ==
-          wormedit::failure_code_t::capacity_exceeded);
-
-    session.stop();
-    CHECK(session.pending_count() == 0);
-    CHECK_FALSE(session.is_current(*first_session));
-    CHECK(session.take_ready(*first_session).empty());
-    CHECK(session.publish_if_current(*first_session, source_key) ==
-          wormedit::failure_code_t::stale_generation);
-    auto revived = false;
-    CHECK_FALSE(session.with_current(*first_session, [&] { revived = true; }));
-    CHECK_FALSE(revived);
-
-    // Stop cancels pending transport work, while source PCM remains a reusable
-    // derived cache entry and cannot itself start playback.
-    CHECK(cache.has_block(source_key));
-    CHECK(cache.stats().entries == 1);
-    const auto next_session = session.start();
-    REQUIRE(next_session.has_value());
-    CHECK(next_session->generation != first_session->generation);
-    CHECK(session.publish_if_current(*first_session, source_key) ==
-          wormedit::failure_code_t::stale_generation);
-    CHECK(session.is_current(*next_session));
-}
-
 TEST_CASE("fixture block decode is bounded, cached, and session-gated",
           "[unit][audio][cache][fixture]") {
     wormedit::audio::decoder_t decoder;
@@ -276,13 +237,13 @@ TEST_CASE("fixture block decode is bounded, cached, and session-gated",
         .maximum_bytes_per_asset = 2U * wormedit::audio::maximum_read_frames * 2U * sizeof(float),
         .maximum_frames_per_asset = 2U * wormedit::audio::maximum_read_frames,
     });
-    wormedit::audio::decode_session_t session;
-    const auto token = session.start();
+    wormedit::audio::transport_t transport{cache};
+    const auto token = transport.start();
     REQUIRE(token.has_value());
     const auto block_key = key("fixture:sliced-seek", "ogg:generated-v1", 0);
 
     const auto first =
-        wormedit::audio::decode_and_cache_block(decoder, cache, session, *token, block_key);
+        transport.decode_source_block(decoder, *token, block_key);
     CHECK(first.status == wormedit::audio::block_decode_phase_t::decoded);
     CHECK(first.frames == wormedit::audio::maximum_read_frames);
     CHECK(cache.stats().cached_frames == wormedit::audio::maximum_read_frames);
@@ -295,21 +256,17 @@ TEST_CASE("fixture block decode is bounded, cached, and session-gated",
     const auto expected_samples = cached->interleaved_stereo;
 
     const auto second =
-        wormedit::audio::decode_and_cache_block(decoder, cache, session, *token, block_key);
+        transport.decode_source_block(decoder, *token, block_key);
     CHECK(second.status == wormedit::audio::block_decode_phase_t::cache_hit);
     CHECK(second.decoder_status == wormedit::audio::read_phase_t::success);
     CHECK(cache.stats().hits == 2);
-    const auto ready = session.take_ready(*token);
-    REQUIRE(ready.size() == 1);
-    CHECK(ready.front() == block_key);
     const auto cached_again = cache.find(block_key);
     REQUIRE(cached_again.has_value());
     CHECK(cached_again->interleaved_stereo == expected_samples);
 
-    session.stop();
-    CHECK(wormedit::audio::decode_and_cache_block(decoder, cache, session, *token, block_key)
+    static_cast<void>(transport.stop());
+    CHECK(transport.decode_source_block(decoder, *token, block_key)
               .status == wormedit::failure_code_t::stale_generation);
-    CHECK(session.pending_count() == 0);
     CHECK(cache.has_block(block_key));
 }
 
@@ -335,45 +292,17 @@ auto current_read_while_handoff_locked(wormedit::audio::decode_session_t& sessio
 }
 }
 
-TEST_CASE("current generation reads remain available during queue handoff",
+TEST_CASE("current generation reads remain available during transport handoff",
           "[unit][audio][cache]") {
     wormedit::audio::decode_session_t session;
     const auto first = session.start();
     verify_cache_condition(first.has_value());
     verify_cache_condition(current_read_while_handoff_locked(session, *first));
-    verify_cache_condition(session.publish_if_current(*first, key("asset", "source", 0)) ==
-          wormedit::audio::session_publish_phase_t::accepted);
     session.stop();
     verify_cache_condition(!session.is_current(*first));
-    verify_cache_condition(session.pending_count() == 0);
     const auto second = session.start();
     verify_cache_condition(second.has_value());
     verify_cache_condition(session.is_current(*second));
     verify_cache_condition(!session.is_current(*first));
-    verify_cache_condition(session.publish_if_current(*first, key("asset", "source", 1)) ==
-          wormedit::failure_code_t::stale_generation);
-}
-
-namespace {
-auto expected_block_failure_keeps_decoded_frames_and_cached_pcm() -> bool {
-    using namespace wormedit::audio;
-    decoder_t decoder;
-    const std::vector<float> pcm{0.25F, 0.5F, 0.75F, 1.0F};
-    if (!decoder.open_pcm(pcm)) return false;
-    decoded_block_cache_t cache;
-    decode_session_t session{0};
-    const auto token = session.start();
-    if (!token) return false;
-    const auto block_key = key("fixture:pcm", "generated:v1", 0);
-    const auto decoded = decode_cached_block(decoder, cache, session, *token, block_key);
-    if (decoded.is_success()) return false;
-    return decoded.status == wormedit::failure_code_t::capacity_exceeded &&
-           decoded.frames == 2 && decoded.decoder_status == read_phase_t::success &&
-           cache.has_block(block_key) && session.pending_count() == 0;
-}
-} // namespace
-
-TEST_CASE("block decode publication errors retain frames and cached PCM",
-          "[unit][audio][cache][result][publication]") {
-    CHECK(expected_block_failure_keeps_decoded_frames_and_cached_pcm());
+    verify_cache_condition(!session.with_current(*first, [] { FAIL("Stale handoff ran"); }));
 }

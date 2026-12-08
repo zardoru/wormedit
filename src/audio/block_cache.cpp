@@ -5,18 +5,6 @@
 #include <utility>
 
 namespace wormedit::audio {
-namespace {
-
-auto publish_status(block_decode_phase_t success_status,
-                    operation_state_t<session_publish_phase_t> publish_result)
-    -> operation_state_t<block_decode_phase_t> {
-    if (publish_result.has_failure())
-        return std::get<failure_code_t>(publish_result.value());
-    return success_status;
-}
-
-} // namespace
-
 auto block_decode_result_t::from(operation_state_t<block_decode_phase_t> status, std::size_t frames,
                                  operation_state_t<read_phase_t> decoder_status) -> block_decode_result_t {
     return {.status = status, .frames = frames, .decoder_status = decoder_status};
@@ -204,13 +192,8 @@ auto decoded_block_cache_t::stats() const -> block_cache_stats_t {
     return stats_;
 }
 
-decode_session_t::decode_session_t(std::size_t maximum_pending_blocks)
-    : maximum_pending_blocks_(maximum_pending_blocks) {}
-
 auto decode_session_t::start() -> std::optional<session_token_t> {
-    decltype(ready_) retired;
     std::scoped_lock lock(mutex_);
-    retired.splice(retired.end(), ready_);
     if (generation_ == std::numeric_limits<std::uint64_t>::max()) {
         active_ = false;
         current_generation_.store(0, std::memory_order_release);
@@ -237,59 +220,16 @@ auto decode_session_t::is_current(session_token_t token) const noexcept -> bool 
         && token.generation == current_generation_.load(std::memory_order_acquire);
 }
 
-auto decode_session_t::publish_if_current(session_token_t token,
-                                          const audio_block_key_t& key)
-    -> operation_state_t<session_publish_phase_t> {
-    if (!key.source.is_valid()) {
-        return wormedit::failure_code_t::invalid_request;
-    }
-    decltype(ready_) pending;
-    pending.push_back(key);
-    std::scoped_lock lock(mutex_);
-    if (!active_ || token.generation != generation_) {
-        return wormedit::failure_code_t::stale_generation;
-    }
-    if (std::ranges::find(ready_, key) != ready_.end()) {
-        return session_publish_phase_t::already_pending;
-    }
-    if (ready_.size() >= maximum_pending_blocks_) {
-        return wormedit::failure_code_t::capacity_exceeded;
-    }
-    ready_.splice(ready_.end(), pending);
-    return session_publish_phase_t::accepted;
-}
-
-auto decode_session_t::take_ready(session_token_t token) -> std::vector<audio_block_key_t> {
-    decltype(ready_) ready;
-    {
-        std::scoped_lock lock(mutex_);
-        if (!active_ || token.generation != generation_) {
-            return {};
-        }
-        ready.splice(ready.end(), ready_);
-    }
-    return {std::make_move_iterator(ready.begin()), std::make_move_iterator(ready.end())};
-}
-
-auto decode_session_t::pending_count() const -> std::size_t {
-    std::scoped_lock lock(mutex_);
-    return active_ ? ready_.size() : 0;
-}
-
-auto decode_cached_block(decoder_t& decoder, decoded_block_cache_t& cache,
-                         decode_session_t& session, session_token_t token, audio_block_key_t key)
-    -> block_decode_result_t {
-    if (!session.is_current(token)) {
-        return block_decode_result_t::from(wormedit::failure_code_t::stale_generation);
-    }
+auto decode_and_cache_block(decoder_t& decoder, decoded_block_cache_t& cache,
+                            const audio_block_key_t& key,
+                            const std::function<bool()>& is_current) -> block_decode_result_t {
     if (!key.source.is_valid()) {
         return block_decode_result_t::from(wormedit::failure_code_t::invalid_request);
     }
 
     if (const auto frame_count = cache.cached_frame_count(key); frame_count.has_value()) {
-        return block_decode_result_t::from(publish_status(block_decode_phase_t::cache_hit,
-                                                          session.publish_if_current(token, key)),
-                                           *frame_count, read_phase_t::success);
+        return block_decode_result_t::from(block_decode_phase_t::cache_hit, *frame_count,
+                                           read_phase_t::success);
     }
 
     const auto stream_info = decoder.info();
@@ -321,10 +261,8 @@ auto decode_cached_block(decoder_t& decoder, decoded_block_cache_t& cache,
     if (read.frames_read == 0) {
         return block_decode_result_t::from(wormedit::failure_code_t::not_found, 0, read.status);
     }
-    if (!session.is_current(token)) {
-        return block_decode_result_t::from(wormedit::failure_code_t::stale_generation,
-                                           read.frames_read, read.status);
-    }
+    if (is_current && !is_current())
+        return block_decode_result_t::from(failure_code_t::stale_generation, read.frames_read, read.status);
 
     const auto sample_count = read.frames_read * output_channel_count;
     const auto stored =
@@ -333,15 +271,7 @@ auto decode_cached_block(decoder_t& decoder, decoded_block_cache_t& cache,
         return block_decode_result_t::from(wormedit::failure_code_t::allocation_failed,
                                            read.frames_read, read.status);
     }
-    return block_decode_result_t::from(
-        publish_status(block_decode_phase_t::decoded, session.publish_if_current(token, key)),
-        read.frames_read, read.status);
-}
-
-auto decode_and_cache_block(decoder_t& decoder, decoded_block_cache_t& cache,
-                            decode_session_t& session, session_token_t token, audio_block_key_t key)
-    -> block_decode_result_t {
-    return decode_cached_block(decoder, cache, session, token, std::move(key));
+    return block_decode_result_t::from(block_decode_phase_t::decoded, read.frames_read, read.status);
 }
 
 } // namespace wormedit::audio

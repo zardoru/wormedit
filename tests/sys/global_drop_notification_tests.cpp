@@ -159,11 +159,11 @@ TEST_CASE("frontend notification bridge posts typed errors and unregisters safel
     require_drop_notification(frontend.ready());
     {
         frontend_notification_sink_t bridge{sink};
-        worm_ui_frontend_notify(WORM_UI_NOTIFICATION_ERROR, WORM_UI_NOTIFICATION_PRODUCER_SYSTEM, "File picker failed.");
-        worm_ui_frontend_notify(WORM_UI_NOTIFICATION_WARNING, WORM_UI_NOTIFICATION_PRODUCER_INPUT, "Selected project path is too long.");
-        worm_ui_frontend_notify(WORM_UI_NOTIFICATION_ERROR, WORM_UI_NOTIFICATION_PRODUCER_SYSTEM, "");
+        worm_ui_frontend_notify(notification_severity_t::error, WORM_UI_NOTIFICATION_PRODUCER_SYSTEM, "File picker failed.");
+        worm_ui_frontend_notify(notification_severity_t::warning, WORM_UI_NOTIFICATION_PRODUCER_INPUT, "Selected project path is too long.");
+        worm_ui_frontend_notify(notification_severity_t::error, WORM_UI_NOTIFICATION_PRODUCER_SYSTEM, "");
     }
-    worm_ui_frontend_notify(WORM_UI_NOTIFICATION_ERROR, WORM_UI_NOTIFICATION_PRODUCER_SYSTEM, "Detached callback.");
+    worm_ui_frontend_notify(notification_severity_t::error, WORM_UI_NOTIFICATION_PRODUCER_SYSTEM, "Detached callback.");
     center.drain_inbox(notification_time_t{0});
     const auto entries = center.snapshot(notification_capacity);
     require_drop_notification(entries.size() == 2);
@@ -225,7 +225,7 @@ TEST_CASE("real picker cancellation stale callback and shutdown stay quiet", "[e
     check_drop_notification(accepted.kind == WORM_UI_WORKSPACE_ACTION_OPEN_FILE);
     check_drop_notification(std::string_view{accepted.project_open.path} == "/current.wormedit");
     worm_ui_frontend_shutdown();
-    worm_ui_frontend_notify(WORM_UI_NOTIFICATION_ERROR, WORM_UI_NOTIFICATION_PRODUCER_SYSTEM, "Detached after shutdown.");
+    worm_ui_frontend_notify(notification_severity_t::error, WORM_UI_NOTIFICATION_PRODUCER_SYSTEM, "Detached after shutdown.");
     center.drain_inbox(notification_time_t{0});
     check_drop_notification(center.snapshot(notification_capacity).empty());
 }

@@ -7,12 +7,12 @@ namespace wormedit::sys {
 
 class frontend_notification_sink_t {
     notification_sink_t sink_;
-    static void post(void* context, WormUiNotificationSeverity severity,
+    static void post(void* context, notification_severity_t severity,
                      WormUiNotificationProducerSource source, const char* message) noexcept {
         const auto producer = source == WORM_UI_NOTIFICATION_PRODUCER_INPUT
             ? notification_source_t::input : notification_source_t::system;
         auto& self = *static_cast<frontend_notification_sink_t*>(context);
-        self.sink_.post(static_cast<notification_severity_t>(severity), producer, message);
+        self.sink_.post(severity, producer, message);
     }
 public:
     explicit frontend_notification_sink_t(notification_sink_t sink) noexcept : sink_(sink) {

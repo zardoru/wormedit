@@ -15,7 +15,7 @@ auto origin() -> wormedit::sys::sound_drop_origin_t {
     return {.project_id = 10,
             .chart_id = 20,
             .revision = 30,
-            .tab = WORM_UI_WORKSPACE_TAB_COMPOSE,
+            .tab = wormedit::workspace_tab_t::compose,
             .window_id = 40,
             .slots_mode = true,
             .first_slot = 17};
@@ -115,7 +115,7 @@ auto rejects_every_origin_change() -> bool {
     auto revision = origin();
     ++revision.revision;
     auto tab = origin();
-    tab.tab = WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
+    tab.tab = wormedit::workspace_tab_t::audio_slices;
     auto mode = origin();
     mode.slots_mode = false;
     const wormedit::sys::sound_drop_origin_t changed[]{project, chart, revision, tab, mode};

@@ -605,9 +605,9 @@ void consume_menu_shortcut(wormedit::ui::workspace_action_t& action,
     if (modifiers & primary) {
         modifiers &= ~primary;
 #if defined(__APPLE__)
-        modifiers |= WORM_UI_SHORTCUT_MODIFIER_META;
+        modifiers = modifiers | wormedit::shortcut_modifier_t::meta;
 #else
-        modifiers |= WORM_UI_SHORTCUT_MODIFIER_CONTROL;
+        modifiers = modifiers | wormedit::shortcut_modifier_t::control;
 #endif
     }
     std::size_t retained = 0;
@@ -729,8 +729,7 @@ auto dispatch_workspace_selection_action(const wormedit::ui::workspace_action_t&
     case WORM_UI_WORKSPACE_ACTION_SWITCH_TAB: {
         const auto applied = wormedit::apply_workspace_action(
             workspace, history.document,
-            wormedit::workspace_switch_tab_action_t{
-                static_cast<wormedit::workspace_tab_t>(action.tab)});
+            wormedit::workspace_switch_tab_action_t{.tab = action.tab});
         return post_workspace_selection_feedback(notifications, applied,
             "Workspace tab changed", "Workspace action rejected");
     }
@@ -916,7 +915,7 @@ void import_dropped_resources(bool session_loaded, wormedit::document_history_t&
         if (!session_loaded || !workspace.selected_chart ||
             origin.project_id != history.document.id.value ||
             origin.chart_id != workspace.selected_chart->value || origin.revision != history.document.revision ||
-            origin.tab != static_cast<WormUiWorkspaceTab>(workspace.active_tab) ||
+            origin.tab != workspace.active_tab ||
             (origin.target != wormedit::sys::resource_drop_target_t::bga && origin.slots_mode != slots_mode)) {
             notifications.post(wormedit::notification_severity_t::warning, wormedit::notification_source_t::import_,
                 "The resource drop target changed; drop the files again.");
@@ -2931,7 +2930,7 @@ struct application_t::implementation_t {
              action.stamp.chart_id.value !=
                  (session.workspace.selected_chart ? session.workspace.selected_chart->value : 0) ||
              action.stamp.document_revision != session.history.document.revision ||
-             static_cast<int>(action.tab) != static_cast<int>(session.workspace.active_tab)))
+             action.tab != session.workspace.active_tab))
             return;
         if (!wormedit::sys::compose_menu_command_is_current(
                 action.compose, action.input.shortcuts, action.stamp, session.history,

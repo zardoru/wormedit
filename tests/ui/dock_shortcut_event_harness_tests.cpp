@@ -125,7 +125,7 @@ TEST_CASE("Queued layer creation is discarded on stale contexts focus loss and m
         if (cause == 0) ++harness.view().compose.document_revision;
         if (cause == 1) ++harness.view().compose.chart_id.value;
         if (cause == 2) ++harness.view().compose.project_id.value;
-        if (cause == 3) harness.view().active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+        if (cause == 3) harness.view().active_tab = wormedit::workspace_tab_t::metadata;
         if (cause == 4) harness.view().close_confirmation.visible = true;
         const compose_input_occlusion_scope_t occlusion{harness.view().compose, cause == 5};
         if (cause == 6) {
@@ -297,7 +297,7 @@ TEST_CASE("Open compose dialogs cancel on context changes and external modals",
         if (cause == 0) ++harness.view().compose.document_revision;
         if (cause == 1) ++harness.view().compose.chart_id.value;
         if (cause == 2) ++harness.view().compose.project_id.value;
-        if (cause == 3) harness.view().active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+        if (cause == 3) harness.view().active_tab = wormedit::workspace_tab_t::metadata;
         if (cause == 4) {
             harness.view().close_confirmation.visible = true;
             // Enter exercises close confirmation without opening an OS Save As dialog.

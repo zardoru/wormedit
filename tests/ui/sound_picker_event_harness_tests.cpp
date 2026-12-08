@@ -127,7 +127,7 @@ TEST_CASE("Go to sound Escape and context loss leave the armed source unchanged"
             action = harness.frame(std::span{&event, 1});
         }
         if (cause == 4) {
-            harness.view().active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+            harness.view().active_tab = wormedit::workspace_tab_t::metadata;
             action = harness.frame();
         }
         check_picker(!(state.sound_picker_ui.sound_picker.open));

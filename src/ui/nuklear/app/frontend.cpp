@@ -55,6 +55,7 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <string>
+#include <utility>
 #include "ui/nuklear/compose/compose_layers_state.h"
 
 namespace frontend = wormedit::ui::nuklear::frontend;
@@ -83,7 +84,7 @@ static void render_workspace_error(wormedit::ui::workspace_action_t* action, int
         nk_layout_row_dynamic(ui_context(), wormedit::ui::metrics::control_primary, 2);
         if (wormedit::ui::chrome::button_label(ui_context(), "Project")) {
             action->kind = WORM_UI_WORKSPACE_ACTION_SWITCH_TAB;
-            action->tab = WORM_UI_WORKSPACE_TAB_SETUP;
+            action->tab = wormedit::workspace_tab_t::setup;
         }
         if (wormedit::ui::chrome::button_label(ui_context(), "Quit")) {
             action->kind = WORM_UI_WORKSPACE_ACTION_QUIT;
@@ -101,7 +102,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_workspace_error(
     wormedit::ui::workspace_action_t action{};
     action.kind = WORM_UI_WORKSPACE_ACTION_NONE;
     consume_project_file_dialog(action);
-    action.tab = WORM_UI_WORKSPACE_TAB_SETUP;
+    action.tab = wormedit::workspace_tab_t::setup;
     action.audio_offset_drag.action = WORM_UI_AUDIO_OFFSET_DRAG_NONE;
     action.compose.kind = WORM_UI_COMPOSE_ACTION_NONE;
     if (!ui_context() || (!ui_window() && !headless())) {
@@ -125,10 +126,10 @@ static void render_workspace_tabs(const wormedit::ui::workspace_view_t* view,
     int visible_tabs = 0;
     for (const auto& item : view->tabs) visible_tabs += !item.label.empty();
     nk_layout_row_dynamic(ui_context(), wormedit::ui::metrics::control_primary, visible_tabs);
-    for (int tab = 0; tab < WORM_UI_WORKSPACE_TAB_COUNT; ++tab) {
+    for (std::size_t tab = 0; tab < view->tabs.size(); ++tab) {
         const auto& item = view->tabs[tab];
         if (item.label.empty()) continue;
-        const bool selected = tab == static_cast<int>(view->active_tab);
+        const bool selected = tab == std::to_underlying(view->active_tab);
         const auto* font = ui_context()->style.font;
         const auto label_width = font->width(font->userdata, font->height, item.label.data(),
                                              static_cast<int>(item.label.size()));
@@ -138,7 +139,7 @@ static void render_workspace_tabs(const wormedit::ui::workspace_view_t* view,
         if (clicked && item.enabled && !selected &&
             action->kind == WORM_UI_WORKSPACE_ACTION_NONE) {
             action->kind = WORM_UI_WORKSPACE_ACTION_SWITCH_TAB;
-            action->tab = static_cast<WormUiWorkspaceTab>(item.id);
+            action->tab = item.id;
         }
     }
 }
@@ -153,7 +154,7 @@ static void prepare_workspace_content_scroll(nk_context* context, bool fixed_vie
 }
 
 static void retire_sound_picker(const wormedit::ui::workspace_view_t& view, wormedit::ui::workspace_action_t& action) {
-    if (view.active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE && view.compose.visible &&
+    if (view.active_tab == wormedit::workspace_tab_t::compose && view.compose.visible &&
         !view.options->visible && !project_modal_active(view)) return;
     auto& state = worm_ui_nuklear_compose_state();
     cancel_compose_sound_picker(state.sound_picker_ui.sound_picker);
@@ -162,7 +163,7 @@ static void retire_sound_picker(const wormedit::ui::workspace_view_t& view, worm
 }
 
 static void retire_bookmark_editors(const wormedit::ui::workspace_view_t& view, wormedit::ui::workspace_action_t& action) {
-    if (view.active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE && view.compose.visible) return;
+    if (view.active_tab == wormedit::workspace_tab_t::compose && view.compose.visible) return;
     auto& state = worm_ui_nuklear_compose_state();
     worm_ui_nuklear_bookmark_chooser_cancel(ui_context(), state.bookmark_ui.bookmark_chooser);
     cancel_compose_bookmark_rename(state.bookmark_ui.bookmark_rename);
@@ -227,8 +228,7 @@ static void render_workspace_content(wormedit::ui::workspace_view_t& view,
 }
 
 static auto workspace_base_view_valid(const wormedit::ui::workspace_view_t& view) -> bool {
-    return view.active_tab >= WORM_UI_WORKSPACE_TAB_SETUP &&
-           view.active_tab <= WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE;
+    return std::to_underlying(view.active_tab) < view.tabs.size();
 }
 
 static auto metadata_workspace_view_valid(const wormedit::ui::metadata_view_t& metadata) -> bool {
@@ -402,7 +402,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     worm_ui_nuklear_begin_image_quad_frame();
     wormedit::ui::workspace_action_t action{};
     action.kind = WORM_UI_WORKSPACE_ACTION_NONE;
-    action.tab = WORM_UI_WORKSPACE_TAB_SETUP;
+    action.tab = wormedit::workspace_tab_t::setup;
     action.audio_offset_drag.action = WORM_UI_AUDIO_OFFSET_DRAG_NONE;
     action.compose.kind = WORM_UI_COMPOSE_ACTION_NONE;
     consume_project_file_dialog(action);
@@ -476,7 +476,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
         return action;
     }
 
-    const bool compose_tab_active = view->active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE;
+    const bool compose_tab_active = view->active_tab == wormedit::workspace_tab_t::compose;
     set_compose_area_shortcuts_active(compose_tab_active && view->compose.visible &&
         !project_modal_active(*view) && !command_menu_owns_input());
     auto compose_window = wormedit::ui::compose_ui_window_of(action);
@@ -512,7 +512,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     else discard_compose_text_hotkeys();
     expose_shortcut_input(&action, compose_lane_focused,
                           compose_lane_focused ? view->compose.cursor->lane_id.value : 0);
-    if (view->active_tab == WORM_UI_WORKSPACE_TAB_SETUP && !context_invocation_blocked() &&
+    if (view->active_tab == wormedit::workspace_tab_t::setup && !context_invocation_blocked() &&
         !command_menu_owns_input() && !worm_ui_nuklear_setup_popup_owns_input())
         std::erase_if(action.input.shortcuts.events, [&](const auto& key) {
             return worm_ui_nuklear_project_chart_shortcut(*view->setup, key, action);

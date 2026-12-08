@@ -65,7 +65,7 @@ struct workspace_action_t {
     asset_selection_request_t asset_selection;
     audio_offset_drag_request_t audio_offset_drag;
     compare_request_t compare;
-    WormUiWorkspaceTab tab;
+    wormedit::workspace_tab_t tab;
     std::optional<audio_slicer_action_t> audio_slicer;
     wormedit::ui::bga_usage_activation_t bga_usage;
     wormedit::ui::sound_usage_locate_request_t sound_usage;

@@ -41,7 +41,7 @@ struct fixture_t {
     std::size_t release_shortcuts{}, release_compose_inputs{};
     explicit fixture_t(int width = 1280, int height = 900) : harness{width, height} {
         auto& workspace = harness.view();
-        workspace.active_tab = WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
+        workspace.active_tab = wormedit::workspace_tab_t::audio_slices;
         workspace.compose.visible = false;
         auto& view = *workspace.audio_slices;
         view.visible = true; view.usage_song_id=workspace.project_id;

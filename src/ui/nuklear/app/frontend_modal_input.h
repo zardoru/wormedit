@@ -10,7 +10,7 @@ struct nk_rect;
 
 namespace wormedit::ui::nuklear::frontend {
 
-auto context_tab() -> WormUiWorkspaceTab;
+auto context_tab() -> wormedit::workspace_tab_t;
 bool project_export_available();
 auto frame_target() -> worm_ui_compose_target_t;
 void reset_context_invocation();

@@ -72,7 +72,7 @@ void worm_ui_frontend_set_notification_sink(void* context, WormUiNotificationPos
     notifications_state.notification_post = callback;
 }
 
-void worm_ui_frontend_notify(WormUiNotificationSeverity severity,
+void worm_ui_frontend_notify(wormedit::notification_severity_t severity,
     WormUiNotificationProducerSource source, const char* message) {
     if (notifications_state.notification_post && message && message[0])
         notifications_state.notification_post(notifications_state.notification_sink_context, severity, source, message);

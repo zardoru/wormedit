@@ -42,14 +42,6 @@
 namespace wormedit::sys {
 namespace {
 
-static_assert(static_cast<unsigned>(workspace_tab_t::setup) == WORM_UI_WORKSPACE_TAB_SETUP);
-static_assert(static_cast<unsigned>(workspace_tab_t::metadata) == WORM_UI_WORKSPACE_TAB_METADATA);
-static_assert(static_cast<unsigned>(workspace_tab_t::timing) == WORM_UI_WORKSPACE_TAB_TIMING);
-static_assert(static_cast<unsigned>(workspace_tab_t::compose) == WORM_UI_WORKSPACE_TAB_COMPOSE);
-static_assert(static_cast<unsigned>(workspace_tab_t::storyboard) == WORM_UI_WORKSPACE_TAB_STORYBOARD);
-static_assert(static_cast<unsigned>(workspace_tab_t::audio_slices) == WORM_UI_WORKSPACE_TAB_AUDIO_SLICES);
-static_assert(static_cast<unsigned>(workspace_tab_t::compare_validate) == WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE);
-
 auto recovery_status_name(wormedit::native_project_recovery_candidate_status_t status)
     -> std::string_view {
     using status_t = wormedit::native_project_recovery_candidate_status_t;
@@ -1231,13 +1223,12 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
                                           : "No difficulty";
     result.view.status_text = status.c_str();
     result.view.git_hash = WORMEDIT_GIT_HASH;
-    result.view.active_tab = static_cast<WormUiWorkspaceTab>(source.active_tab);
+    result.view.active_tab = source.active_tab;
     result.view.history_available = source.history.available;
     result.view.dirty = source.history.dirty;
     result.view.undo_depth = source.history.undo_depth;
     result.view.redo_depth = source.history.redo_depth;
     populate_recovery_view(result, recovery, recovery_scan_configured);
-    static_assert(workspace_tab_count == WORM_UI_WORKSPACE_TAB_COUNT);
     for (const auto& tab : workspace_tabs) {
         const auto index = static_cast<std::size_t>(tab.kind);
         result.view.tabs[index] = {

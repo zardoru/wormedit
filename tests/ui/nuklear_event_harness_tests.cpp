@@ -114,7 +114,7 @@ TEST_CASE("Compare tab shows its single-difficulty hint without edit actions",
           "[unit][frontend-state][event-harness][compare]") {
     nuklear_event_harness_t harness{1280, 900};
     auto& view = harness.view();
-    view.active_tab = WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE;
+    view.active_tab = wormedit::workspace_tab_t::compare_validate;
     view.setup->visible = false;
     view.metadata->visible = false;
     view.compose.visible = false;
@@ -305,7 +305,7 @@ TEST_CASE("Headless frontend captures Ctrl+S as a registered shortcut",
     const auto pressed = harness.frame(std::span{&save, 1}, SDL_KMOD_CTRL);
     REQUIRE(pressed.get().input.shortcuts.events.size() == 1);
     CHECK(pressed.get().input.shortcuts.events[0].hid_usage == static_cast<wormedit::shortcut_key_t>(SDL_SCANCODE_S));
-    CHECK(pressed.get().input.shortcuts.events[0].modifiers == WORM_UI_SHORTCUT_MODIFIER_CONTROL);
+    CHECK(pressed.get().input.shortcuts.events[0].modifiers == std::to_underlying(wormedit::shortcut_modifier_t::control));
     CHECK_FALSE(pressed.get().input.shortcuts.events[0].repeat);
 }
 
@@ -423,7 +423,7 @@ TEST_CASE("Headless frontend tab click emits a workspace tab action",
 
     REQUIRE(actions.size() == script.size());
     CHECK(actions[0].get().kind == WORM_UI_WORKSPACE_ACTION_SWITCH_TAB);
-    CHECK(actions[0].get().tab == WORM_UI_WORKSPACE_TAB_SETUP);
+    CHECK(actions[0].get().tab == wormedit::workspace_tab_t::setup);
 }
 
 TEST_CASE("Headless frontend suppresses Delete shortcut while new-project wizard is open",
@@ -693,7 +693,7 @@ TEST_CASE("Headless metadata text history survives later compose and frontend sh
         REQUIRE(harness.ready());
         auto& view = harness.view();
         view.compose.visible = false;
-        view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+        view.active_tab = wormedit::workspace_tab_t::metadata;
         view.metadata->visible = true;
         view.metadata->song_fields_editable = true;
         view.metadata->search_tags_editable = true;
@@ -1914,7 +1914,7 @@ TEST_CASE("Compare fields route wheel input as one shared read-only scroll actio
     nuklear_event_harness_t harness{1280, 900};
     REQUIRE(harness.ready());
     auto& workspace = harness.view();
-    workspace.active_tab = WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE;
+    workspace.active_tab = wormedit::workspace_tab_t::compare_validate;
     workspace.setup->visible = false;
     workspace.metadata->visible = false;
     workspace.compose.visible = false;
@@ -1963,7 +1963,7 @@ struct compare_diagnostic_fixture_t {
 void configure_compare_diagnostic_view(nuklear_event_harness_t& harness,
                                        const compare_diagnostic_fixture_t& fixture) {
     auto& workspace = harness.view();
-    workspace.active_tab = WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE;
+    workspace.active_tab = wormedit::workspace_tab_t::compare_validate;
     workspace.setup->visible = false;
     workspace.metadata->visible = false;
     workspace.compose.visible = false;
@@ -2247,7 +2247,7 @@ void select_and_filter_sound(nuklear_event_harness_t& harness) {
 void check_separated_sound_columns(int width) {
     nuklear_event_harness_t harness{width, 720};
     auto& workspace = harness.view();
-    workspace.active_tab = WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
+    workspace.active_tab = wormedit::workspace_tab_t::audio_slices;
     workspace.compose.visible = false;
     auto& view = *workspace.audio_slices;
     view.visible = true;
@@ -2650,7 +2650,7 @@ struct t422_fixture_t {
             UNSCOPED_INFO(feedback.message);
         expect_t422(interaction.has_value());
         expect_t422(flattened.view.compose.scene_available);
-        harness.view().active_tab = WORM_UI_WORKSPACE_TAB_COMPOSE;
+        harness.view().active_tab = wormedit::workspace_tab_t::compose;
         harness.view().project_loaded = true;
         harness.view().project_id.value = history.document.id.value;
         harness.view().selected_chart_id = chart_id_t{1};
@@ -3501,7 +3501,7 @@ TEST_CASE("Draw rejects Timing focus and cancels a stroke on focus, tab, or occl
             lost.window.type = SDL_EVENT_WINDOW_FOCUS_LOST;
             (void)harness.frame(std::span{&lost, 1});
         } else if (transition == 1) {
-            workspace.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+            workspace.active_tab = wormedit::workspace_tab_t::metadata;
             workspace.compose.visible = false;
             workspace.metadata->visible = true;
             (void)harness.frame();
@@ -3575,7 +3575,7 @@ auto route_harness_shortcut(const wormedit::ui::workspace_action_t& action,
 auto harness_tool_chord(const wormedit::ui::workspace_action_t& action, SDL_Scancode scancode) -> bool {
     return action.input.shortcuts.events.size() == 1 &&
            action.input.shortcuts.events[0].hid_usage == static_cast<wormedit::shortcut_key_t>(static_cast<std::uint16_t>(scancode)) &&
-           action.input.shortcuts.events[0].modifiers == WORM_UI_SHORTCUT_MODIFIER_ALT &&
+           action.input.shortcuts.events[0].modifiers == std::to_underlying(wormedit::shortcut_modifier_t::alt) &&
            !action.input.shortcuts.events[0].repeat && action.input.shortcuts.window_focused &&
            !action.input.shortcuts.text_entry_active && !action.input.shortcuts.ime_composition_active;
 }
@@ -3759,11 +3759,11 @@ void check_quantize_ghost_visibility(nuklear_event_harness_t& harness,
     inspector_state.dock_layout.layout.show(wormedit::dock_panel_t::inspector, true);
     (void)harness.frame();
     expect_draw(compose_quantize_ghosts_drawn_for_testing());
-    harness.view().active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+    harness.view().active_tab = wormedit::workspace_tab_t::metadata;
     view.visible = false;
     (void)harness.frame();
     expect_draw(!compose_quantize_ghosts_drawn_for_testing());
-    harness.view().active_tab = WORM_UI_WORKSPACE_TAB_COMPOSE;
+    harness.view().active_tab = wormedit::workspace_tab_t::compose;
     view.visible = true;
     (void)harness.frame();
     expect_draw(compose_quantize_ghosts_drawn_for_testing());
@@ -4035,7 +4035,7 @@ TEST_CASE("Quantize popups close for a hidden inspector tab switch and lost focu
         worm_ui_nuklear_compose_state().dock_layout.layout.show(wormedit::dock_panel_t::inspector, false);
     }
     SECTION("tab switch") {
-        harness.view().active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+        harness.view().active_tab = wormedit::workspace_tab_t::metadata;
         harness.view().compose.visible = false;
     }
     SECTION("lost focus") {
@@ -6313,27 +6313,27 @@ void require_project_access(bool condition, std::source_location source = std::s
 
 TEST_CASE("Shared export dialog opens from non-Compose tabs and stamps the chosen project group",
           "[unit][frontend-state][event-harness][project-access]") {
-    const auto tab = GENERATE(WORM_UI_WORKSPACE_TAB_SETUP, WORM_UI_WORKSPACE_TAB_METADATA,
-        WORM_UI_WORKSPACE_TAB_COMPOSE, WORM_UI_WORKSPACE_TAB_AUDIO_SLICES,
-        WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE);
-    INFO("Project tab " << tab);
+    const auto tab = GENERATE(wormedit::workspace_tab_t::setup, wormedit::workspace_tab_t::metadata,
+        wormedit::workspace_tab_t::compose, wormedit::workspace_tab_t::audio_slices,
+        wormedit::workspace_tab_t::compare_validate);
+    INFO("Project tab " << static_cast<unsigned>(tab));
     nuklear_event_harness_t harness{1280, 900};
     auto& view = harness.view();
     view.active_tab = tab;
-    view.setup->visible = tab == WORM_UI_WORKSPACE_TAB_SETUP;
-    view.metadata->visible = tab == WORM_UI_WORKSPACE_TAB_METADATA;
-    view.compose.visible = tab == WORM_UI_WORKSPACE_TAB_COMPOSE;
-    view.audio_slices->visible = tab == WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
-    view.compare.visible = tab == WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE;
+    view.setup->visible = tab == wormedit::workspace_tab_t::setup;
+    view.metadata->visible = tab == wormedit::workspace_tab_t::metadata;
+    view.compose.visible = tab == wormedit::workspace_tab_t::compose;
+    view.audio_slices->visible = tab == wormedit::workspace_tab_t::audio_slices;
+    view.compare.visible = tab == wormedit::workspace_tab_t::compare_validate;
     const wormedit::ui::compose_output_group_view_t group{.document_index = 7, .name = "Project export",
         .relative_output_path = "exports", .relative_asset_directory = "exports"};
     view.compose.output_groups = {group};
     view.compose.output_groups.resize(1);
     view.setup->chart_count = 1;
     (void)harness.frame();
-    if (tab == WORM_UI_WORKSPACE_TAB_SETUP) {
+    if (tab == wormedit::workspace_tab_t::setup) {
         require_project_access(harness.drawn_text_center("Export all").has_value());
-    } else if (tab == WORM_UI_WORKSPACE_TAB_COMPOSE) {
+    } else if (tab == wormedit::workspace_tab_t::compose) {
         require_project_access(harness.drawn_text().find("Export…") == std::string::npos);
     }
     require_project_access(!worm_ui_frontend_run_targeted_action(worm_ui_targeted_action_t::project_export,
@@ -6360,19 +6360,19 @@ TEST_CASE("Shared export dialog opens from non-Compose tabs and stamps the chose
 
 TEST_CASE("Ask conflict confirmation dispatches replace or cancel without changing target policy",
           "[unit][frontend-state][event-harness][project-access]") {
-    const auto tab = GENERATE(WORM_UI_WORKSPACE_TAB_SETUP, WORM_UI_WORKSPACE_TAB_METADATA,
-        WORM_UI_WORKSPACE_TAB_COMPOSE, WORM_UI_WORKSPACE_TAB_AUDIO_SLICES,
-        WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE);
+    const auto tab = GENERATE(wormedit::workspace_tab_t::setup, wormedit::workspace_tab_t::metadata,
+        wormedit::workspace_tab_t::compose, wormedit::workspace_tab_t::audio_slices,
+        wormedit::workspace_tab_t::compare_validate);
     const auto choice = GENERATE(std::pair{"Replace", WORM_UI_COMPOSE_ACTION_CONFIRM_OUTPUT_EXPORT},
                                  std::pair{"Cancel", WORM_UI_COMPOSE_ACTION_CANCEL_OUTPUT_EXPORT});
     nuklear_event_harness_t harness{960, 720};
     auto& view = harness.view();
     view.active_tab = tab;
-    view.setup->visible = tab == WORM_UI_WORKSPACE_TAB_SETUP;
-    view.metadata->visible = tab == WORM_UI_WORKSPACE_TAB_METADATA;
-    view.compose.visible = tab == WORM_UI_WORKSPACE_TAB_COMPOSE;
-    view.audio_slices->visible = tab == WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
-    view.compare.visible = tab == WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE;
+    view.setup->visible = tab == wormedit::workspace_tab_t::setup;
+    view.metadata->visible = tab == wormedit::workspace_tab_t::metadata;
+    view.compose.visible = tab == wormedit::workspace_tab_t::compose;
+    view.audio_slices->visible = tab == wormedit::workspace_tab_t::audio_slices;
+    view.compare.visible = tab == wormedit::workspace_tab_t::compare_validate;
     view.compose.export_confirmation_required = true;
     view.compose.export_confirmation_message = "Replace existing files?";
     view.compose.export_confirmation_detail = "BMS: exports/chart.bms";
@@ -6392,7 +6392,7 @@ TEST_CASE("Metadata wheel scroll leaves its embedded waveform zoom and audio off
           "[unit][frontend-state][event-harness][project-access]") {
     nuklear_event_harness_t harness{1280, 900};
     auto& view = harness.view();
-    view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+    view.active_tab = wormedit::workspace_tab_t::metadata;
     view.compose.visible = false;
     auto& metadata = *view.metadata;
     metadata.visible = metadata.has_chart = metadata.audio_waveform_has_selected_asset = true;
@@ -6467,7 +6467,7 @@ struct output_group_fixture_t {
     explicit output_group_fixture_t(bool existing) {
         for (auto& chart : charts) chart.compatible_output_families = 0x1f;
         auto& view = harness.view();
-        view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
+        view.active_tab = wormedit::workspace_tab_t::setup;
         view.compose.visible = false;
         view.setup->visible = true;
         view.setup->project_has_native_path = true;
@@ -8779,7 +8779,7 @@ TEST_CASE("BGA file drops share retained POSITION and reject changed origins",
     expect_t422(state.bga_catalog->bga_list_valid);
     sound_drop_transaction_t transaction;
     sound_drop_origin_t origin{.project_id = {1}, .chart_id = {1}, .revision = 1,
-        .tab = WORM_UI_WORKSPACE_TAB_COMPOSE};
+        .tab = wormedit::workspace_tab_t::compose};
     SDL_Event event{};
     event.type = SDL_EVENT_DROP_BEGIN;
     expect_t422(!handle_resource_drop(event, origin, transaction).consumed);
@@ -8928,7 +8928,7 @@ TEST_CASE("Metadata key-count preview retires when project identity changes with
     nuklear_event_harness_t harness{1280, 1400};
     expect_t422(harness.ready());
     auto& view = harness.view();
-    view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+    view.active_tab = wormedit::workspace_tab_t::metadata;
     view.compose.visible = false;
     auto& metadata = *view.metadata;
     metadata.visible = metadata.has_chart = metadata.chart_fields_editable = true;
@@ -9082,7 +9082,7 @@ TEST_CASE("Search popup release guards retire while Compose is hidden",
     (void)harness.frame(std::span{&escape, 1});
     expect_t422(pending);
     view.compose.visible = false;
-    view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+    view.active_tab = wormedit::workspace_tab_t::metadata;
     auto release = escape;
     release.type = release.key.type = SDL_EVENT_KEY_UP;
     release.key.down = false;
@@ -9194,13 +9194,13 @@ TEST_CASE("New project wizard reads view labels and emits a PMS catalog identity
                                         .game = "osu!mania",
                                         .lane_shape = "Seven keys",
                                         .variant = "Standard",
-                                        .preview_lane_roles = {new_project_lane_role_t::playable}},
+                                        .preview_lane_roles = {wormedit::lane_role_t::playable}},
         new_project_layout_entry_view_t{.id = "pms-bme-style-18button",
                                         .label = "Catalog PMS eighteen",
                                         .game = "PMS",
                                         .lane_shape = "Eighteen buttons",
                                         .variant = "BME-style",
-                                        .preview_lane_roles = {new_project_lane_role_t::playable}}};
+                                        .preview_lane_roles = {wormedit::lane_role_t::playable}}};
     harness.view().new_project_layouts = {.entries = entries};
     REQUIRE(worm_ui_frontend_request_new_project());
     static_cast<void>(harness.frame());
@@ -9279,7 +9279,7 @@ TEST_CASE("New project picker disables creation when the selected stable identit
         .game = "PMS",
         .lane_shape = "Five buttons",
         .variant = "Standard",
-        .preview_lane_roles = {new_project_lane_role_t::playable}}};
+        .preview_lane_roles = {wormedit::lane_role_t::playable}}};
     harness.view().new_project_layouts = {.entries = entries};
     REQUIRE(worm_ui_frontend_request_new_project());
     (void)harness.frame();

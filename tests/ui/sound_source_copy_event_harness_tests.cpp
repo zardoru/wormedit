@@ -36,7 +36,7 @@ auto click_at(nuklear_event_harness_t& harness, float x, float y)
 void set_audio_fixture(nuklear_event_harness_t& harness,
                        wormedit::ui::sound_row_view_t* rows, std::size_t row_count) {
     auto& workspace = harness.view();
-    workspace.active_tab = WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
+    workspace.active_tab = wormedit::workspace_tab_t::audio_slices;
     workspace.compose.visible = false;
     auto& audio = *workspace.audio_slices;
     audio.visible = true;

@@ -1279,7 +1279,7 @@ TEST_CASE("Workspace projection uses the canonical Audio Slices tab label", "[sy
     wormedit::workspace_view_t model;
     model.active_tab = wormedit::workspace_tab_t::audio_slices;
     auto frame = frontend_workspace_view_t::from(model, {}, "ready", {}, false);
-    CHECK(std::string_view{frame.view.tabs[WORM_UI_WORKSPACE_TAB_AUDIO_SLICES].label} == "Audio Slices");
+    CHECK(frame.view.tabs[static_cast<std::size_t>(wormedit::workspace_tab_t::audio_slices)].label == "Audio Slices");
     CHECK(std::string_view{frame.view.tab_heading} == "Audio Slices");
 }
 

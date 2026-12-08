@@ -9,14 +9,8 @@
 #include <wormedit/audio/playback_rate.h>
 #include <vector>
 #include <wormedit/core/lane_profiles.h>
-#include <utility>
 
 namespace wormedit::sys {
-
-static_assert(static_cast<int>(lane_role_t::playable) ==
-              static_cast<int>(new_project_lane_role_t::playable));
-static_assert(static_cast<int>(lane_role_t::foot_pedal) ==
-              static_cast<int>(new_project_lane_role_t::foot_pedal));
 
 consteval auto build_sound_kind_catalog_view()
     -> std::array<wormedit::ui::kind_descriptor_view_t<sound_kind_t>, sound_kind_count> {
@@ -36,17 +30,12 @@ inline auto build_new_project_layout_catalog_view()
     std::vector<new_project_layout_entry_view_t> result;
     result.reserve(new_project_layouts().size());
     for (const auto& layout : new_project_layouts()) {
-        const auto preview = layout.preview_lane_roles();
-        std::vector<new_project_lane_role_t> roles;
-        roles.reserve(preview.size());
-        for (const auto role : preview)
-            roles.push_back(static_cast<new_project_lane_role_t>(role));
         result.push_back({.id = layout.id,
                           .label = layout.label,
                           .game = layout.game,
                           .lane_shape = layout.lane_shape,
                           .variant = layout.variant,
-                          .preview_lane_roles = std::move(roles)});
+                          .preview_lane_roles = layout.preview_lane_roles()});
     }
     return result;
 }

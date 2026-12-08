@@ -237,7 +237,7 @@ static void render_metronome_toggle(const wormedit::ui::workspace_view_t& view,
 static bool snap_badge_available(const wormedit::ui::workspace_view_t& view) {
     const auto own = wormedit::ui::chrome::context_menu_owns_input(
         worm_ui_nuklear_compose_state().snap_grid.snap_grid_menu);
-    return window_focused() && view.active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE &&
+    return window_focused() && view.active_tab == wormedit::workspace_tab_t::compose &&
         view.compose.scene_available && !is_compose_input_occluded(view.compose) && !view.is_options_open() &&
         !project_modal_active(view) && !notification_modal() && !project_dialog_active() &&
         !nuklear_text_entry_active() && !ime_composition_active() &&

@@ -378,7 +378,7 @@ TEST_CASE("Project chart keyboard menu opens the focused row and respects Option
     wormedit::ui::project_chart_row_view_t row{.chart_id = wormedit::chart_id_t{10}, .name = "Keyboard chart", .author = "Author", .rating = "Unset",
         .mode = "7K", .output_groups = "Unassigned", .length = "2.00 s", .diagnostic = ""};
     auto& workspace = harness.view();
-    workspace.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
+    workspace.active_tab = wormedit::workspace_tab_t::setup;
     workspace.compose.visible = false;
     auto& setup = *workspace.setup;
     setup.visible = true;

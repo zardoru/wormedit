@@ -50,7 +50,7 @@ void initialize_compose_view(wormedit::ui::workspace_view_t& workspace, int widt
     workspace.selected_difficulty = "Normal";
     workspace.status_text = "Ready";
     workspace.git_hash = "test";
-    workspace.active_tab = WORM_UI_WORKSPACE_TAB_COMPOSE;
+    workspace.active_tab = wormedit::workspace_tab_t::compose;
     workspace.tab_heading = "Compose";
     for (const auto& tab : wormedit::workspace_tabs) {
         const auto index = static_cast<std::size_t>(tab.kind);
@@ -84,7 +84,7 @@ void initialize_compose_view(wormedit::ui::workspace_view_t& workspace, int widt
 }
 
 auto workspace_view_valid(const wormedit::ui::workspace_view_t& view) -> bool {
-    return view.active_tab <= WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE &&
+    return view.active_tab <= wormedit::workspace_tab_t::compare_validate &&
         worm_ui_nuklear_timing_view_valid(&view.timing) &&
         worm_ui_nuklear_compose_view_valid(&view.compose) &&
         worm_ui_nuklear_player_preview_view_valid(&view.player_preview);

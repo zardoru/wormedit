@@ -40,7 +40,7 @@ struct frontend_modal_input_state_t {
     bool context_invocation_allowed{};
     worm_ui_compose_target_t target{};
     bool project_export_available{};
-    WormUiWorkspaceTab context_tab{WORM_UI_WORKSPACE_TAB_METADATA};
+    wormedit::workspace_tab_t context_tab{wormedit::workspace_tab_t::metadata};
 };
 frontend_modal_input_state_t modal_input_state;
 } // namespace
@@ -48,7 +48,7 @@ frontend_modal_input_state_t modal_input_state;
 void frontend::reset_context_invocation() { modal_input_state.context_invocation_allowed = false; }
 auto frontend::frame_target() -> worm_ui_compose_target_t { return modal_input_state.target; }
 bool frontend::project_export_available() { return modal_input_state.project_export_available; }
-auto frontend::context_tab() -> WormUiWorkspaceTab { return modal_input_state.context_tab; }
+auto frontend::context_tab() -> wormedit::workspace_tab_t { return modal_input_state.context_tab; }
 
 namespace wormedit::ui::nuklear::frontend {
 namespace {
@@ -355,12 +355,12 @@ void frontend::remember_context_menu_scope(const wormedit::ui::workspace_view_t*
     const auto target = view
         ? worm_ui_compose_target_t{view->project_id.value, view->compose.chart_id.value, view->document_revision}
         : worm_ui_compose_target_t{};
-    const auto tab = view ? view->active_tab : WORM_UI_WORKSPACE_TAB_METADATA;
+    const auto tab = view ? view->active_tab : wormedit::workspace_tab_t::metadata;
     const auto& previous = modal_input_state.target;
     const bool changed = target.project != previous.project || target.chart != previous.chart ||
         tab != modal_input_state.context_tab;
-    const bool content = view && ((tab == WORM_UI_WORKSPACE_TAB_SETUP && view->setup->visible) ||
-        (tab == WORM_UI_WORKSPACE_TAB_COMPOSE && view->compose.visible && !is_compose_input_occluded(view->compose)));
+    const bool content = view && ((tab == wormedit::workspace_tab_t::setup && view->setup->visible) ||
+        (tab == wormedit::workspace_tab_t::compose && view->compose.visible && !is_compose_input_occluded(view->compose)));
     modal_input_state.context_invocation_allowed = content && view->project_loaded && window_focused() &&
         !view->is_options_open() && !project_modal_active(*view) &&
         !menu_owns_input();

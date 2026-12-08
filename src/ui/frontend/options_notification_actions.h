@@ -1,4 +1,5 @@
 #pragma once
+#include <wormedit/core/vocabulary.h>
 #include <cstdint>
 #include <string>
 
@@ -73,20 +74,12 @@ struct options_action_t {
 };
 } // namespace wormedit::ui
 
-typedef enum WormUiNotificationSeverity {
-    WORM_UI_NOTIFICATION_HINT = 0,
-    WORM_UI_NOTIFICATION_INFO,
-    WORM_UI_NOTIFICATION_SUCCESS,
-    WORM_UI_NOTIFICATION_WARNING,
-    WORM_UI_NOTIFICATION_ERROR
-} WormUiNotificationSeverity;
-
 typedef enum WormUiNotificationProducerSource {
     WORM_UI_NOTIFICATION_PRODUCER_INPUT,
     WORM_UI_NOTIFICATION_PRODUCER_SYSTEM
 } WormUiNotificationProducerSource;
 
-typedef void (*WormUiNotificationPostCallback)(void* context, WormUiNotificationSeverity severity,
+typedef void (*WormUiNotificationPostCallback)(void* context, wormedit::notification_severity_t severity,
     WormUiNotificationProducerSource source, const char* message);
 
 typedef enum WormUiNotificationTargetAvailability {
@@ -117,5 +110,5 @@ struct notification_action_t {
 // Called by frontend producers on the UI thread; the callback copies text before
 // returning and must not throw. Shutdown clears the non-owning callback.
 void worm_ui_frontend_set_notification_sink(void* context, WormUiNotificationPostCallback callback);
-void worm_ui_frontend_notify(WormUiNotificationSeverity severity,
+void worm_ui_frontend_notify(wormedit::notification_severity_t severity,
     WormUiNotificationProducerSource source, const char* message);

@@ -61,7 +61,7 @@ void prepare_audio_view(nuklear_event_harness_t& harness, const wormedit::ui::so
                         std::size_t sound_count, const wormedit::ui::sound_usage_row_view_t* uses,
                         std::size_t use_count, std::uint64_t selected_resource) {
     auto& workspace = harness.view();
-    workspace.active_tab = WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
+    workspace.active_tab = wormedit::workspace_tab_t::audio_slices;
     workspace.setup->visible = false;
     workspace.metadata->visible = false;
     workspace.timing.visible = false;

@@ -266,7 +266,7 @@ TEST_CASE("Osu StepMania walkthrough creates the chosen audio project and stages
     (void)harness.frame();
     auto& view = harness.view();
     view.pending_new_project_audio_path = "";
-    view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+    view.active_tab = wormedit::workspace_tab_t::metadata;
     view.compose.visible = false;
     view.metadata->visible = view.metadata->has_chart = true;
     view.metadata->chart_id = view.selected_chart_id;
@@ -395,7 +395,7 @@ TEST_CASE("Osu StepMania walkthrough palette searches registry labels and previe
     const wormedit::ui::project_output_group_view_t group{.name = "osu!mania", .path = "osu",
         .chart_ids = {chart}, .preview_status = status.c_str()};
     auto& setup = *harness.view().setup;
-    harness.view().active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
+    harness.view().active_tab = wormedit::workspace_tab_t::setup;
     harness.view().compose.visible = false;
     setup.visible = true;
     setup.output_groups = {group};
@@ -553,7 +553,7 @@ TEST_CASE("Export preview lists a scoped BME chart without spurious geometry war
     expect(harness.ready());
     const wormedit::ui::project_output_group_view_t group{.name = "BMS", .path = "bms",
         .preview_status = status.c_str()};
-    harness.view().active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
+    harness.view().active_tab = wormedit::workspace_tab_t::setup;
     harness.view().compose.visible = false;
     harness.view().setup->visible = true;
     harness.view().setup->output_groups = {group};
@@ -570,7 +570,7 @@ void export_tutorial_from_compose(charting_t& flow, const std::filesystem::path&
     // Let the closed Setup dialog release its captured input before changing tabs.
     (void)flow.harness.frame();
     (void)flow.harness.frame();
-    flow.harness.view().active_tab = WORM_UI_WORKSPACE_TAB_COMPOSE;
+    flow.harness.view().active_tab = wormedit::workspace_tab_t::compose;
     flow.harness.view().setup->visible = false;
     expect(rebind_workspace(flow.workspace, flow.history.document).value);
     flow.project();
@@ -639,7 +639,7 @@ TEST_CASE("Tutorial BMS flattening is saved from Setup and publishes osu mania t
     project_chart_runtime_t runtime;
     task_scheduler_t scheduler{1, 1};
     auto& view = flow.harness.view();
-    view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
+    view.active_tab = wormedit::workspace_tab_t::setup;
     view.project_id = flow.history.document.id;
     view.document_revision = flow.history.document.revision;
     view.selected_chart_id = chart_id_t{2};
@@ -724,7 +724,7 @@ TEST_CASE("Setup shows an invalid legacy export policy alongside usable export t
     nuklear_event_harness_t harness{1600, 1100};
     expect(harness.ready());
     auto& view = harness.view();
-    view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
+    view.active_tab = wormedit::workspace_tab_t::setup;
     view.compose.visible = false;
     view.setup->visible = true;
     runtime.collect_output_preview(song);

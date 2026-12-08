@@ -1,7 +1,7 @@
 # header first-party-headers-it-pulls-in (>= 60); may only go down (see check_header_fanout.py)
 src/sys/app/application_command_state.h 140
 src/sys/app/application_editor_views.h 228
-src/sys/app/application_frame_services.h 82
+src/sys/app/application_frame_services.h 80
 src/sys/app/application_frame_view.h 223
 src/sys/app/application_timing_stage.h 173
 src/sys/audio/audio_offset_actions.h 64

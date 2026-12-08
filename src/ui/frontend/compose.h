@@ -503,11 +503,11 @@ struct compose_lane_key_binding_t {
 } // namespace wormedit::ui
 
 // Shortcut keys cross the frontend boundary as USB HID Keyboard/Keypad
-// usages. Modifier bits match shortcut_modifier_t's actual modifiers.
+// usages with physical shortcut modifiers.
 namespace wormedit::ui {
 struct shortcut_event_t {
     wormedit::shortcut_key_t hid_usage{};
-    uint8_t modifiers{};
+    shortcut_modifiers_t modifiers{};
     bool repeat{};
     uint64_t timestamp_ns{};
     bool tap_timing_space{};
@@ -518,13 +518,6 @@ struct shortcut_event_t {
     auto operator==(const shortcut_event_t&) const -> bool = default;
 };
 } // namespace wormedit::ui
-
-typedef enum WormUiShortcutModifier {
-    WORM_UI_SHORTCUT_MODIFIER_SHIFT = 1 << 0,
-    WORM_UI_SHORTCUT_MODIFIER_CONTROL = 1 << 1,
-    WORM_UI_SHORTCUT_MODIFIER_ALT = 1 << 2,
-    WORM_UI_SHORTCUT_MODIFIER_META = 1 << 3,
-} WormUiShortcutModifier;
 
 namespace wormedit::ui {
 enum class compose_waveform_piece_kind_t { stem = 0, packed_event = 2 };

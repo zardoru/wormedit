@@ -303,6 +303,8 @@ struct stepmania_export_policy_t {
     auto operator==(const stepmania_export_policy_t&) const -> bool = default;
 };
 
+// UI-independent tabs for the song workspace. Storyboard is intentionally
+// present in the navigation model while its editor is not implemented yet.
 enum class workspace_tab_t : std::uint8_t {
     setup,
     metadata,
@@ -312,6 +314,8 @@ enum class workspace_tab_t : std::uint8_t {
     audio_slices,
     compare_validate,
 };
+
+inline constexpr std::size_t workspace_tab_count = 7;
 
 enum class notification_severity_t : std::uint8_t {
     hint,

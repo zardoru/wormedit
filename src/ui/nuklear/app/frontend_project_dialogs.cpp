@@ -48,7 +48,7 @@ struct ProjectDialogState {
     bool ready{};
     std::string path;
     std::string error;
-    WormUiNotificationSeverity severity{WORM_UI_NOTIFICATION_ERROR};
+    wormedit::notification_severity_t severity{wormedit::notification_severity_t::error};
     WormUiNotificationProducerSource source{WORM_UI_NOTIFICATION_PRODUCER_SYSTEM};
 };
 struct NewProjectWizardState {
@@ -144,7 +144,7 @@ static void SDLCALL project_file_dialog_callback(void* userdata,
     if (!generation) return;
     std::string path;
     std::string error;
-    auto severity = WORM_UI_NOTIFICATION_ERROR;
+    auto severity = wormedit::notification_severity_t::error;
     auto source = WORM_UI_NOTIFICATION_PRODUCER_SYSTEM;
     if (!files) {
         const auto* sdl_error = SDL_GetError();
@@ -154,7 +154,7 @@ static void SDLCALL project_file_dialog_callback(void* userdata,
         while (length <= wormedit::maximum_project_path_bytes && files[0][length]) ++length;
         if (length > wormedit::maximum_project_path_bytes) {
             error = "Selected project path is too long.";
-            severity = WORM_UI_NOTIFICATION_WARNING;
+            severity = wormedit::notification_severity_t::warning;
             source = WORM_UI_NOTIFICATION_PRODUCER_INPUT;
         } else
             path.assign(files[0], length);
@@ -185,7 +185,7 @@ void frontend::start_project_file_dialog(WormUiWorkspaceActionKind kind) {
     if (!token) {
         reset_project_dialog();
         project_dialogs_state.project_dialog_error = "File picker could not allocate callback state.";
-        worm_ui_frontend_notify(WORM_UI_NOTIFICATION_ERROR, WORM_UI_NOTIFICATION_PRODUCER_SYSTEM,
+        worm_ui_frontend_notify(wormedit::notification_severity_t::error, WORM_UI_NOTIFICATION_PRODUCER_SYSTEM,
                                project_dialogs_state.project_dialog_error.c_str());
         return;
     }
@@ -521,9 +521,9 @@ static void render_new_project_variants(const new_project_layout_catalog_view_t&
     }
 }
 
-static auto new_project_lane_color(new_project_lane_role_t role) -> nk_color {
+static auto new_project_lane_color(wormedit::lane_role_t role) -> nk_color {
     using wormedit::ui::theme::UiColor;
-    using enum new_project_lane_role_t;
+    using enum wormedit::lane_role_t;
     if (role == scratch)
         return nk_rgb(139, 50, 37);
     if (role == foot_pedal)

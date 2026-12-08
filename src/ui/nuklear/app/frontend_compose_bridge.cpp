@@ -201,7 +201,7 @@ bool worm_ui_frontend_sound_list_contains(uint32_t window_id, float x, float y) 
         !std::isfinite(y))
         return false;
     const auto& audio = worm_ui_nuklear_audio_state();
-    if (context_tab() == WORM_UI_WORKSPACE_TAB_AUDIO_SLICES) {
+    if (context_tab() == wormedit::workspace_tab_t::audio_slices) {
         return !notification_modal() && !project_dialog_active() &&
             !worm_ui_nuklear_sound_import_active() && !menu_owns_input() && audio.import_drop_valid &&
             wormedit::ui::is_point_in_rect({audio.import_drop_x, audio.import_drop_y,
@@ -383,7 +383,7 @@ void frontend::consume_layer_creation_request(const wormedit::ui::workspace_view
     auto& compose = worm_ui_nuklear_compose_state();
     const auto request = std::exchange(compose.layer_editor->layer_creation_request, std::nullopt);
     if (!request || !compose_dock_input_available() || !view.project_loaded || view.is_options_open() ||
-        view.compose.timing_focus || view.active_tab != WORM_UI_WORKSPACE_TAB_COMPOSE ||
+        view.compose.timing_focus || view.active_tab != wormedit::workspace_tab_t::compose ||
         !view.compose.visible || !view.compose.scene_available || external_project_modal_active(view) ||
         is_compose_input_occluded(view.compose) || *request != worm_ui_compose_target_t{view.compose.project_id.value, view.compose.chart_id.value,
                                               view.compose.document_revision} ||
@@ -407,7 +407,7 @@ void frontend::close_unavailable_inline_offset(const wormedit::ui::workspace_vie
     auto& compose = worm_ui_nuklear_compose_state();
     if (!compose.inline_offset.inline_offset_open) return;
     const bool available = window_focused() && view.project_loaded &&
-        view.active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE && view.compose.visible &&
+        view.active_tab == wormedit::workspace_tab_t::compose && view.compose.visible &&
         view.compose.audio_offset_editable && !view.is_options_open() && !project_modal_active(view) &&
         (compose.inline_offset.inline_offset_in_inspector ? compose.dock_layout.layout.is_visible(wormedit::dock_panel_t::inspector) && !view.compose.timing_focus
                                             : view.compose.timing_focus) &&
@@ -428,7 +428,7 @@ void frontend::retire_unavailable_layer_actions(const wormedit::ui::workspace_vi
         worm_ui_nuklear_compose_state().preview_audio.open = false;
     if (!window_focused() || !view.project_loaded || view.is_options_open() || external_project_modal_active(view))
         worm_ui_nuklear_compose_state().chart_audio.open = false;
-    if (view.active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE && window_focused() &&
+    if (view.active_tab == wormedit::workspace_tab_t::compose && window_focused() &&
         view.project_loaded && view.compose.visible && !is_compose_input_occluded(view.compose) &&
         !view.is_options_open() && !external_project_modal_active(view)) return;
     auto& state = worm_ui_nuklear_compose_state();

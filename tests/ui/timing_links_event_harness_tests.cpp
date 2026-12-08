@@ -26,7 +26,7 @@ struct timing_ui_fixture_t {
     timing_ui_fixture_t() {
         REQUIRE(harness.ready());
         auto& view = harness.view();
-        view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+        view.active_tab = wormedit::workspace_tab_t::metadata;
         view.compose.visible = view.setup->visible = false;
         auto& metadata = *view.metadata;
         metadata.visible = metadata.has_chart = metadata.chart_fields_editable = true;
@@ -91,7 +91,7 @@ struct creation_ui_fixture_t {
     creation_ui_fixture_t() {
         REQUIRE(harness.ready());
         auto& view = harness.view();
-        view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
+        view.active_tab = wormedit::workspace_tab_t::setup;
         view.metadata->visible = view.compose.visible = false;
         *view.setup = {.timing_categories = {{.category = timing_category_t::bpm, .label = "BPM"}},
             .visible = true, .song_id = song_id_t{42}, .document_revision = 7, .session_generation = 17,

@@ -22,7 +22,7 @@ struct export_menu_fixture_t {
     export_menu_fixture_t() {
         REQUIRE(harness.ready());
         auto& view = harness.view();
-        view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
+        view.active_tab = wormedit::workspace_tab_t::setup;
         view.compose.visible = false;
         view.setup->visible = true;
         view.setup->song_id = wormedit::song_id_t{1};

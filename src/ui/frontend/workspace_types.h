@@ -47,30 +47,10 @@ typedef enum WormUiWorkspaceActionKind {
     WORM_UI_WORKSPACE_ACTION_IMPORT_CHART_FILE,
 } WormUiWorkspaceActionKind;
 
-typedef enum WormUiWorkspaceTab {
-    WORM_UI_WORKSPACE_TAB_SETUP = 0,
-    WORM_UI_WORKSPACE_TAB_METADATA,
-    WORM_UI_WORKSPACE_TAB_TIMING,
-    WORM_UI_WORKSPACE_TAB_COMPOSE,
-    WORM_UI_WORKSPACE_TAB_STORYBOARD,
-    WORM_UI_WORKSPACE_TAB_AUDIO_SLICES,
-    WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE,
-} WormUiWorkspaceTab;
-
 namespace wormedit::ui {
 struct compose_view_t;
 struct workspace_view_t;
 }
-
-enum class new_project_lane_role_t {
-    playable,
-    scratch,
-    autoplay,
-    invisible,
-    mine,
-    free_zone,
-    foot_pedal,
-};
 
 struct new_project_layout_entry_view_t {
     std::string_view id;
@@ -78,7 +58,7 @@ struct new_project_layout_entry_view_t {
     std::string_view game;
     std::string_view lane_shape;
     std::string_view variant;
-    std::vector<new_project_lane_role_t> preview_lane_roles;
+    std::vector<wormedit::lane_role_t> preview_lane_roles;
 };
 
 struct new_project_layout_catalog_view_t {

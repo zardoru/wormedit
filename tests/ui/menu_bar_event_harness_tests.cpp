@@ -27,7 +27,7 @@ void require_menu(bool condition, const std::source_location location = std::sou
 
 auto click_menu(nuklear_event_harness_t& harness, std::string_view text)
     -> std::array<workspace_action_snapshot_t, 2> {
-    INFO("Menu label " << text << ", tab " << harness.view().active_tab);
+    INFO("Menu label " << text << ", tab " << static_cast<unsigned>(harness.view().active_tab));
     const auto location = harness.drawn_text_center(text);
     require_menu(location.has_value());
     SDL_Event motion{};
@@ -57,13 +57,13 @@ auto item(const wormedit::ui::workspace_menu_t& model, wormedit::ui::workspace_m
 }
 
 void check_dispatch(std::string_view menu, std::string_view label, std::string_view command,
-                    WormUiWorkspaceTab tab = WORM_UI_WORKSPACE_TAB_COMPOSE) {
+                    wormedit::workspace_tab_t tab = wormedit::workspace_tab_t::compose) {
     nuklear_event_harness_t harness{1280, 900};
     require_menu(harness.ready());
     harness.view().active_tab = tab;
-    harness.view().compose.visible = tab == WORM_UI_WORKSPACE_TAB_COMPOSE;
-    harness.view().setup->visible = tab == WORM_UI_WORKSPACE_TAB_SETUP;
-    harness.view().metadata->visible = tab == WORM_UI_WORKSPACE_TAB_METADATA;
+    harness.view().compose.visible = tab == wormedit::workspace_tab_t::compose;
+    harness.view().setup->visible = tab == wormedit::workspace_tab_t::setup;
+    harness.view().metadata->visible = tab == wormedit::workspace_tab_t::metadata;
     int invocations = 0;
     const auto registry = wormedit::command_registry_t::from([&](const auto& invocation) {
         check_menu(invocation.command.value == command);
@@ -86,8 +86,8 @@ void check_dispatch(std::string_view menu, std::string_view label, std::string_v
         check_menu(action.clipboard == WORM_UI_CLIPBOARD_NONE);
         check_menu(action.compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
         const auto dispatched = wormedit::invoke_command(registry, {action.menu_command_id},
-            {.workspace_active = true, .active_tab = static_cast<wormedit::workspace_tab_t>(tab),
-             .visible_tabs = {static_cast<wormedit::workspace_tab_t>(tab)}});
+            {.workspace_active = true, .active_tab = tab,
+             .visible_tabs = {tab}});
         check_menu(dispatched.value.status == wormedit::command_dispatch_status_t::invoked);
     }
     check_menu(invocations == 1);
@@ -309,7 +309,7 @@ TEST_CASE("Menu dismissal captures the held pointer and release above a Project 
         .rating = "Unset", .mode = "7K", .output_groups = "Unassigned", .length = "2 s", .diagnostic = ""};
     auto& view = harness.view();
     view.compose.visible = false;
-    view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
+    view.active_tab = wormedit::workspace_tab_t::setup;
     *view.setup = {.visible = true, .song_id = wormedit::song_id_t{1}, .document_revision = 1, .session_generation = 1,
         .charts = {row}, .chart_count = 1};
     (void)harness.frame();
@@ -461,9 +461,9 @@ TEST_CASE("File recent history scrolls within a small window and opens the last 
 }
 
 TEST_CASE("File Export dispatches the shared command", "[frontend-state][event-harness][menu-bar]") {
-    const auto tab = GENERATE(WORM_UI_WORKSPACE_TAB_SETUP, WORM_UI_WORKSPACE_TAB_METADATA,
-        WORM_UI_WORKSPACE_TAB_COMPOSE, WORM_UI_WORKSPACE_TAB_AUDIO_SLICES,
-        WORM_UI_WORKSPACE_TAB_COMPARE_VALIDATE);
+    const auto tab = GENERATE(wormedit::workspace_tab_t::setup, wormedit::workspace_tab_t::metadata,
+        wormedit::workspace_tab_t::compose, wormedit::workspace_tab_t::audio_slices,
+        wormedit::workspace_tab_t::compare_validate);
     check_dispatch("File", "Export…", "document.export_output_group", tab);
 }
 

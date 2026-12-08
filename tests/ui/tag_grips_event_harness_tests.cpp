@@ -39,7 +39,7 @@ struct tag_fixture_t {
     tag_fixture_t() {
         auto& workspace = harness.view();
         workspace.compose.visible = false;
-        workspace.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+        workspace.active_tab = wormedit::workspace_tab_t::metadata;
         auto& view = *workspace.metadata;
         view.visible = true;
         view.song_fields_editable = true;

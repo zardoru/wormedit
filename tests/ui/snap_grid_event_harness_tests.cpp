@@ -96,7 +96,7 @@ TEST_CASE("Snap popup cancels on Escape outside click stale context focus loss a
         if (cause == 4) ++harness.view().compose.project_id.value;
         if (cause == 5) harness.view().options->visible = true;
         if (cause == 6) harness.view().compose.paste_active = true;
-        if (cause == 7) harness.view().active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+        if (cause == 7) harness.view().active_tab = wormedit::workspace_tab_t::metadata;
         if (cause == 8) {
             SDL_Event lost{};
             lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;

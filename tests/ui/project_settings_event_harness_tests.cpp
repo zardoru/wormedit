@@ -16,7 +16,7 @@ TEST_CASE("Project settings inheritance emits a stamped document action", "[fron
     nuklear_event_harness_t harness{1280, 1000};
     REQUIRE(harness.ready());
     auto& view = harness.view();
-    view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
+    view.active_tab = wormedit::workspace_tab_t::setup;
     view.compose.visible = false;
     view.metadata->visible = false;
     *view.setup = {.visible = true, .song_id = {42}, .document_revision = 53, .session_generation = 17};

@@ -23,7 +23,7 @@ constexpr const char* window_id = "Command menu";
 constexpr std::size_t maximum_visible_matches = 20;
 struct context_t {
     std::uint64_t project{}, chart{}, revision{};
-    WormUiWorkspaceTab tab{};
+    wormedit::workspace_tab_t tab{};
     auto operator==(const context_t&) const -> bool = default;
 };
 struct menu_state_t {

@@ -18,12 +18,6 @@
 
 namespace wormedit {
 
-
-// UI-independent tabs for the song workspace. Storyboard is intentionally
-// present in the navigation model while its editor is not implemented yet.
-
-inline constexpr std::size_t workspace_tab_count = 7;
-
 struct workspace_tab_descriptor_t {
     workspace_tab_t kind;
     std::string_view id;

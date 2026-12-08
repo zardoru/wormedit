@@ -10,7 +10,7 @@ struct metadata_inheritance_fixture_t {
     explicit metadata_inheritance_fixture_t(bool editable = true) {
         REQUIRE(harness.ready());
         auto& view = harness.view();
-        view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+        view.active_tab = wormedit::workspace_tab_t::metadata;
         view.compose.visible = false;
         auto& metadata = *view.metadata;
         metadata.visible = metadata.has_chart = true;

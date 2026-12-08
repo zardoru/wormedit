@@ -969,12 +969,12 @@ TEST_CASE("stem lane resize cancels on focus loss, hidden Compose, tab switch, a
     f.harness.view().compose.visible = true;
     (void)f.harness.frame();
     start_resizing(f);
-    f.harness.view().active_tab = WORM_UI_WORKSPACE_TAB_STORYBOARD;
+    f.harness.view().active_tab = wormedit::workspace_tab_t::storyboard;
     (void)f.harness.frame();
     check_cancelled();
     release_inactive_stem_pointer(f);
 
-    f.harness.view().active_tab = WORM_UI_WORKSPACE_TAB_COMPOSE;
+    f.harness.view().active_tab = wormedit::workspace_tab_t::compose;
     (void)f.harness.frame();
     start_resizing(f);
     {
@@ -1198,7 +1198,7 @@ auto source_drop_cancelled(int transition) -> bool {
         lost.window.type = SDL_EVENT_WINDOW_FOCUS_LOST;
         (void)fixture.harness.frame(std::span{&lost, 1});
     } else if (transition == 1) {
-        view.active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+        view.active_tab = wormedit::workspace_tab_t::metadata;
         view.compose.visible = false;
         view.metadata->visible = true;
         (void)fixture.harness.frame();

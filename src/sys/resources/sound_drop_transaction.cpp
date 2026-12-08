@@ -16,10 +16,10 @@ auto event_window_matches(std::uint32_t event_window,
     return event_window == 0 || event_window == origin.window_id;
 }
 
-auto accepts_resource_target(WormUiWorkspaceTab tab, resource_drop_target_t target) -> bool {
-    if (target == resource_drop_target_t::bga) return tab == WORM_UI_WORKSPACE_TAB_COMPOSE;
+auto accepts_resource_target(workspace_tab_t tab, resource_drop_target_t target) -> bool {
+    if (target == resource_drop_target_t::bga) return tab == workspace_tab_t::compose;
     return target == resource_drop_target_t::sounds &&
-        (tab == WORM_UI_WORKSPACE_TAB_COMPOSE || tab == WORM_UI_WORKSPACE_TAB_AUDIO_SLICES);
+        (tab == workspace_tab_t::compose || tab == workspace_tab_t::audio_slices);
 }
 
 } // namespace

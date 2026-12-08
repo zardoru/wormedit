@@ -341,7 +341,7 @@ auto interrupt_lifecycle(lifecycle_fixture_t& f, int transition) -> workspace_ac
     }
     if (transition == 2) { ++h.view().compose.document_revision; return h.frame({}, f.modifiers); }
     if (transition == 4) {
-        h.view().active_tab = WORM_UI_WORKSPACE_TAB_METADATA;
+        h.view().active_tab = wormedit::workspace_tab_t::metadata;
         h.view().compose.visible = false;
         return h.frame();
     }

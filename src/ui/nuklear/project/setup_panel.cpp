@@ -1435,7 +1435,7 @@ bool worm_ui_nuklear_project_chart_shortcut(const wormedit::ui::setup_view_t& vi
     using namespace wormedit;
     namespace chrome = ui::chrome;
     const bool up = key.hid_usage == shortcut_key_t::up;
-    if (!view.visible || key.modifiers != WORM_UI_SHORTCUT_MODIFIER_ALT ||
+    if (!view.visible || key.modifiers != std::to_underlying(shortcut_modifier_t::alt) ||
         (!up && key.hid_usage != shortcut_key_t::down) || project_state.drag.source ||
         chrome::context_menu_focused_target() != chrome::KeyboardContextTarget::charts)
         return false;

@@ -124,7 +124,7 @@ void frontend::queue_shortcut_key_event(const SDL_KeyboardEvent* event, bool tap
     const auto transport_escape = worm_ui_nuklear_compose_state().range_selection.space_range_latched &&
         events_state.compose_inline_playback_active;
     if (!tap_capture && event->key == SDLK_ESCAPE &&
-        context_tab() == WORM_UI_WORKSPACE_TAB_COMPOSE && has_compose_gesture_capture() &&
+        context_tab() == wormedit::workspace_tab_t::compose && has_compose_gesture_capture() &&
         (!transport_escape || event->repeat)) return;
 
     if (!tap_capture && compose_area_consumes_shortcut({events_state.compose_area_shortcuts_active, events_state.window_focused,
@@ -155,18 +155,18 @@ void frontend::queue_shortcut_key_event(const SDL_KeyboardEvent* event, bool tap
         return;
     }
 
-    uint8_t modifiers{};
+    wormedit::shortcut_modifiers_t modifiers{};
     if ((event->mod & SDL_KMOD_SHIFT) != 0) {
-        modifiers |= WORM_UI_SHORTCUT_MODIFIER_SHIFT;
+        modifiers = modifiers | wormedit::shortcut_modifier_t::shift;
     }
     if ((event->mod & SDL_KMOD_CTRL) != 0) {
-        modifiers |= WORM_UI_SHORTCUT_MODIFIER_CONTROL;
+        modifiers = modifiers | wormedit::shortcut_modifier_t::control;
     }
     if ((event->mod & SDL_KMOD_ALT) != 0) {
-        modifiers |= WORM_UI_SHORTCUT_MODIFIER_ALT;
+        modifiers = modifiers | wormedit::shortcut_modifier_t::alt;
     }
     if ((event->mod & SDL_KMOD_GUI) != 0) {
-        modifiers |= WORM_UI_SHORTCUT_MODIFIER_META;
+        modifiers = modifiers | wormedit::shortcut_modifier_t::meta;
     }
 
     events_state.shortcut_events[events_state.shortcut_event_count++] = {
@@ -330,7 +330,7 @@ static bool capture_tap_timing_key(const SDL_KeyboardEvent& event) {
 
 static bool capture_audio_list_key(const SDL_KeyboardEvent& event) {
     if (!frontend_event_window_matches(event.windowID) || !events_state.window_focused ||
-        context_tab() != WORM_UI_WORKSPACE_TAB_AUDIO_SLICES ||
+        context_tab() != wormedit::workspace_tab_t::audio_slices ||
         notification_modal() || project_dialog_active() || command_menu_dialog_blocked() ||
         nuklear_text_entry_active() || events_state.ime_composition_active ||
         (event.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
@@ -610,7 +610,7 @@ void frontend::render_tap_timing_tool(const WorkspaceRenderContext& frame) {
 void frontend::remember_keyboard_frame(const workspace_view_t* view) {
     events_state.options_keyboard.shortcut_capturing = view && view->options->visible && view->options->shortcut_capturing;
     events_state.compose_inline_playback_active = view && view->compose.inline_playback_active;
-    events_state.compose_escape_has_selection = view && view->active_tab == WORM_UI_WORKSPACE_TAB_COMPOSE &&
+    events_state.compose_escape_has_selection = view && view->active_tab == wormedit::workspace_tab_t::compose &&
         (view->compose.selected_note_count != 0 || view->compose.selected_object_count != 0 ||
          view->compose.selected_bgm_event_count != 0 || view->compose.area_range_available);
 }

@@ -31,7 +31,7 @@ struct chart_actions_fixture_t {
     chart_actions_fixture_t() {
         require_chart(harness.ready());
         auto& workspace = harness.view();
-        workspace.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
+        workspace.active_tab = wormedit::workspace_tab_t::setup;
         workspace.compose.visible = false;
         workspace.metadata->visible = false;
         *workspace.setup = {.visible = true, .song_id = {42}, .document_revision = 53,
@@ -120,7 +120,7 @@ TEST_CASE("Project chart keyboard reorder is blocked by popups and lost row cont
     }
     case 3: ++workspace.setup->session_generation; break;
     case 4: workspace.setup->charts.erase(workspace.setup->charts.begin() + 1); break;
-    case 5: workspace.active_tab = WORM_UI_WORKSPACE_TAB_METADATA; workspace.setup->visible = false; break;
+    case 5: workspace.active_tab = wormedit::workspace_tab_t::metadata; workspace.setup->visible = false; break;
     case 6: f.open_menu(); break;
     }
     (void)f.harness.frame();

@@ -280,13 +280,13 @@ TEST_CASE("BMS walkthrough wizard creates BME and BMSON charts with their source
           .game = "osu!mania",
           .lane_shape = "7 keys",
           .variant = "Standard",
-          .preview_lane_roles = {new_project_lane_role_t::playable}},
+          .preview_lane_roles = {wormedit::lane_role_t::playable}},
          {.id = bmson ? "bmson-generic-24keys" : "bme-7k-outside-scratch",
           .label = bmson ? "BMSON generic 24K" : "BME 7K (outside scratch)",
           .game = bmson ? "BMSON" : "BMS / BME",
           .lane_shape = bmson ? "24 keys" : "BME 7K",
           .variant = bmson ? "Generic" : "Outside scratch",
-          .preview_lane_roles = {new_project_lane_role_t::playable}}}};
+          .preview_lane_roles = {wormedit::lane_role_t::playable}}}};
     harness.view().new_project_layouts = {.entries = entries};
     (void)harness.frame();
     require_step(worm_ui_frontend_request_new_project());
@@ -465,7 +465,7 @@ TEST_CASE("BMS walkthrough Project group edit preview and export emit their prod
         .path = "song/normal.bme", .chart_ids = {wormedit::chart_id_t{chart_id}},
         .preview_status = "Preview not run"};
     auto& view = harness.view();
-    view.active_tab = WORM_UI_WORKSPACE_TAB_SETUP;
+    view.active_tab = wormedit::workspace_tab_t::setup;
     view.compose.visible = false;
     view.setup->visible = true;
     view.setup->song_id = wormedit::song_id_t{1};
@@ -575,7 +575,7 @@ auto sound_drop_origin(walkthrough_t& flow) -> sound_drop_origin_t {
     worm_ui_frontend_keysound_dock_request(&dock);
     return {.project_id = flow.history.document.id.value,
         .chart_id = flow.workspace.value->selected_chart->value,
-        .revision = flow.history.document.revision, .tab = WORM_UI_WORKSPACE_TAB_COMPOSE,
+        .revision = flow.history.document.revision, .tab = wormedit::workspace_tab_t::compose,
         .slots_mode = dock.slots_mode, .first_slot = dock.selected_slot,
         .slot_explicit = dock.selected_slot_explicit, .target = resource_drop_target_t::sounds};
 }

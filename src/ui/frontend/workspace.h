@@ -70,8 +70,8 @@ struct workspace_view_t {
     std::string_view selected_difficulty;
     std::string_view status_text;
     std::string_view git_hash;
-    WormUiWorkspaceTab active_tab{};
-    std::array<wormedit::ui::workspace_tab_item_view_t, WORM_UI_WORKSPACE_TAB_COUNT> tabs{};
+    wormedit::workspace_tab_t active_tab{};
+    std::array<wormedit::ui::workspace_tab_item_view_t, wormedit::workspace_tab_count> tabs{};
     std::string_view tab_heading;
     bool transport_available{};
     bool transport_playing{};

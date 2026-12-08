@@ -1,7 +1,6 @@
 #pragma once
 
-#include "ui/frontend/workspace_types.h"
-#include <wormedit/core/result.h>
+#include <wormedit/core/vocabulary.h>
 
 #include <SDL3/SDL_events.h>
 
@@ -19,7 +18,7 @@ struct sound_drop_origin_t {
     std::uint64_t project_id{};
     std::uint64_t chart_id{};
     std::uint64_t revision{};
-    WormUiWorkspaceTab tab{WORM_UI_WORKSPACE_TAB_SETUP};
+    workspace_tab_t tab{workspace_tab_t::setup};
     std::uint32_t window_id{};
     bool slots_mode{};
     std::uint16_t first_slot{};

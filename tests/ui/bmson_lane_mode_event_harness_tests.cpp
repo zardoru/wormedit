@@ -45,7 +45,7 @@ void check_emitted(const std::array<workspace_action_snapshot_t, 2>& frames,
 }
 void audio_fixture(nuklear_event_harness_t& harness, wormedit::ui::sound_row_view_t& row) {
     auto& workspace = harness.view();
-    workspace.active_tab = WORM_UI_WORKSPACE_TAB_AUDIO_SLICES;
+    workspace.active_tab = wormedit::workspace_tab_t::audio_slices;
     workspace.compose.visible = false;
     auto& audio = *workspace.audio_slices;
     audio.visible = true; audio.has_chart = true; audio.chart_id = wormedit::chart_id_t{7}; audio.document_revision = 91;

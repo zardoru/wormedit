@@ -265,12 +265,18 @@ TEST_CASE("player preview publishes an event-linked video decoder failure",
 }
 
 namespace {
+void check_green_pixels(const wormedit::ui::player_preview_visual_layer_view_t& layer);
+
 // The fixture movie's second frame is green, drawn as the only base-lane video layer.
 void check_green_base_video_layer(const wormedit::ui::player_preview_visual_layer_view_t& layer) {
     CHECK(layer.object_id == object_id_t{4});
     CHECK(layer.kind == visual_event_kind_t::video);
     CHECK(layer.video_frame);
     CHECK(layer.draw_order == 0);
+    check_green_pixels(layer);
+}
+
+void check_green_pixels(const wormedit::ui::player_preview_visual_layer_view_t& layer) {
     REQUIRE(layer.rgba_pixels.size() == 16U * 16U * 4U);
     CHECK(layer.rgba_pixels[0] < 16);
     CHECK(layer.rgba_pixels[1] > 240);

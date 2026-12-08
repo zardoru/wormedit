@@ -118,6 +118,18 @@ TEST_CASE("native project storage validates before atomically replacing a primar
     CHECK(read_text(primary) == *wormedit::write_native_project(valid_song(3)).value);
 }
 
+namespace {
+// Bytes of the same song under another project ID, the same length as the song's own bytes.
+auto same_size_foreign_project_bytes(const wormedit::song_document_t& song) -> std::string {
+    auto altered = song;
+    altered.id = wormedit::song_id_t{418};
+    const auto replacement = wormedit::write_native_project(altered).value;
+    const auto requested = wormedit::write_native_project(song).value;
+    REQUIRE((replacement && requested && replacement->size() == requested->size()));
+    return *replacement;
+}
+} // namespace
+
 TEST_CASE("Native publication validates same-size changes to reopened bytes",
           "[unit][format][native-project][storage]") {
     using namespace wormedit;
@@ -125,18 +137,12 @@ TEST_CASE("Native publication validates same-size changes to reopened bytes",
     const auto primary = directory.path / "chart.wormedit";
     REQUIRE(create_native_project_file(primary, valid_song(2)).value);
     const auto previous = read_text(primary);
-    auto altered = valid_song(3);
-    altered.id = song_id_t{418};
-    const auto replacement = write_native_project(altered).value;
-    const auto requested = write_native_project(valid_song(3)).value;
-    REQUIRE(replacement);
-    REQUIRE(requested);
-    REQUIRE(replacement->size() == requested->size());
+    const auto replacement = same_size_foreign_project_bytes(valid_song(3));
 
     const auto result = create_native_project_file(primary, valid_song(3),
         {.allow_stage = [&](auto stage, const auto& path) {
             if (stage == native_project_storage_stage_t::reopen_temporary)
-                write_text(path, *replacement);
+                write_text(path, replacement);
             return true;
         }});
     CHECK_FALSE(result.value);

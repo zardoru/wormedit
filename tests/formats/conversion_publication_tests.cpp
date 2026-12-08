@@ -314,8 +314,8 @@ TEST_CASE("conversion publication returns no partial plan on a late failure",
     const auto plan =
         wormedit::conversion_publication_plan_payload_t::from(temporary.path, group, request, converted());
     REQUIRE_FALSE(plan);
-    CHECK(plan.error().plan.files.empty());
-    CHECK(plan.error().plan.assets.empty());
+    // The failure carries only its message, so no partial plan can escape.
+    CHECK_FALSE(plan.error().empty());
 }
 
 TEST_CASE("conversion publication installs a new complete output directory",
@@ -460,7 +460,7 @@ TEST_CASE("conversion publication prunes only earlier charts owned by its group"
         temporary.path, group, first_request, converted("new.bmson"));
     INFO((second.diagnostics.errors.empty() ? "" : second.diagnostics.errors.front().message));
     REQUIRE(second.value.published);
-    CHECK(second.pruned_files == 1);
+    CHECK(second.value.pruned_files == 1);
     CHECK_FALSE(std::filesystem::exists(temporary.path / "exports/old.bmson"));
     CHECK(read(temporary.path / "exports/new.bmson") == "{}");
     CHECK(read(temporary.path / "exports/manual.txt") == "keep");
@@ -525,7 +525,7 @@ TEST_CASE(
                                                                    converted("new.bmson"));
     INFO((renamed.diagnostics.errors.empty() ? "" : renamed.diagnostics.errors.front().message));
     REQUIRE(renamed.value.published);
-    CHECK(renamed.pruned_files == 0);
+    CHECK(renamed.value.pruned_files == 0);
     CHECK(read(temporary.path / "exports/old.bmson") == "hand edited");
     CHECK(read(temporary.path / "exports/new.bmson") == "{}");
 }

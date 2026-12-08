@@ -129,7 +129,9 @@ TEST_CASE("Native publication validates same-size changes to reopened bytes",
     altered.id = song_id_t{418};
     const auto replacement = write_native_project(altered).value;
     const auto requested = write_native_project(valid_song(3)).value;
-    REQUIRE((replacement && requested && replacement->size() == requested->size()));
+    REQUIRE(replacement);
+    REQUIRE(requested);
+    REQUIRE(replacement->size() == requested->size());
 
     const auto result = create_native_project_file(primary, valid_song(3),
         {.allow_stage = [&](auto stage, const auto& path) {
@@ -137,7 +139,8 @@ TEST_CASE("Native publication validates same-size changes to reopened bytes",
                 write_text(path, *replacement);
             return true;
         }});
-    CHECK((!result.value && read_text(primary) == previous));
+    CHECK_FALSE(result.value);
+    CHECK(read_text(primary) == previous);
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().code == native_project_storage_diagnostic_code_t::identity_mismatch);
 }

@@ -1110,6 +1110,15 @@ auto reserve_temporary_file(const std::filesystem::path& destination,
     return false;
 }
 
+// Identical bytes carry the preflight result. Preserve each format's
+// validation and diagnostics if the reopened bytes differ.
+template <class Validator>
+auto is_reopened_valid(std::string_view reopened, std::string_view preflighted, Validator& validate,
+                       std::vector<native_project_storage_diagnostic_t>& diagnostics,
+                       const std::filesystem::path& path) -> bool {
+    return reopened == preflighted || validate(reopened, diagnostics, path);
+}
+
 template <typename validator_t>
 auto publish_prevalidated_bytes(const std::filesystem::path& destination, std::string_view bytes,
                                 const native_project_storage_options_t& options,
@@ -1234,10 +1243,7 @@ auto publish_prevalidated_bytes(const std::filesystem::path& destination, std::s
                             temporary.path));
         return result;
     }
-    // Identical bytes carry the preflight result. Preserve each format's
-    // validation and diagnostics if the reopened bytes differ.
-    if (reopened_bytes != bytes &&
-        !validate_reopened(reopened_bytes, result.diagnostics, temporary.path)) {
+    if (!is_reopened_valid(reopened_bytes, bytes, validate_reopened, result.diagnostics, temporary.path)) {
         return result;
     }
 

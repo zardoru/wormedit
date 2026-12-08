@@ -264,6 +264,27 @@ TEST_CASE("player preview publishes an event-linked video decoder failure",
           std::string_view::npos);
 }
 
+namespace {
+// The fixture movie's second frame is green, drawn as the only base-lane video layer.
+void check_green_base_video_layer(const wormedit::ui::player_preview_visual_layer_view_t& layer) {
+    CHECK(layer.object_id == object_id_t{4});
+    CHECK(layer.kind == visual_event_kind_t::video);
+    CHECK(layer.video_frame);
+    CHECK(layer.draw_order == 0);
+    REQUIRE(layer.rgba_pixels.size() == 16U * 16U * 4U);
+    CHECK(layer.rgba_pixels[0] < 16);
+    CHECK(layer.rgba_pixels[1] > 240);
+}
+
+// The previously delivered frame stays drawn, without a diagnostic, until the next one arrives.
+void check_held_frame(const wormedit::ui::player_preview_view_t& view, std::uint64_t content_id) {
+    REQUIRE(view.visual_layers.size() == 1);
+    CHECK(view.visual_layers[0].image_ready);
+    CHECK(view.visual_layers[0].image_content_id == content_id);
+    CHECK(view.visual_layers[0].diagnostic == wormedit::ui::player_preview_visual_diagnostic_t::none);
+}
+} // namespace
+
 TEST_CASE("player preview plays a movie assigned to the BGA base lane as video",
           "[integration][visual][video][player-preview][bms-video]") {
     // BMS has no video channel: #BMP01 movie.mpg on channel 04 is a background event.
@@ -280,14 +301,7 @@ TEST_CASE("player preview plays a movie assigned to the BGA base lane as video",
     wormedit::ui::player_preview_view_t view{};
 
     REQUIRE(wait_for_frame(presenter, view, history, image_job, video_job, 72'000));
-    const auto& layer = view.visual_layers[0];
-    CHECK(layer.object_id == object_id_t{4});
-    CHECK(layer.kind == visual_event_kind_t::video);
-    CHECK(layer.video_frame);
-    CHECK(layer.draw_order == 0);
-    REQUIRE(layer.rgba_pixels.size() == 16U * 16U * 4U);
-    CHECK(layer.rgba_pixels[0] < 16);
-    CHECK(layer.rgba_pixels[1] > 240);
+    check_green_base_video_layer(view.visual_layers[0]);
 }
 
 TEST_CASE("player preview keeps the last video frame up while the next one decodes",
@@ -308,10 +322,7 @@ TEST_CASE("player preview keeps the last video frame up while the next one decod
     presenter.populate(view, history, chart_id_t{7}, true, player_preview_skin_t::mania, 72'000,
                        48'000, std::filesystem::path{WORMEDIT_FIXTURE_DIR} / "video", image_job,
                        video_job);
-    REQUIRE(view.visual_layers.size() == 1);
-    CHECK(view.visual_layers[0].image_ready);
-    CHECK(view.visual_layers[0].image_content_id == red_content_id);
-    CHECK(view.visual_layers[0].diagnostic == wormedit::ui::player_preview_visual_diagnostic_t::none);
+    check_held_frame(view, red_content_id);
     REQUIRE(wait_for_frame(presenter, view, history, image_job, video_job, 72'000, red_content_id));
     CHECK(view.visual_layers[0].rgba_pixels[1] > 240);
 }

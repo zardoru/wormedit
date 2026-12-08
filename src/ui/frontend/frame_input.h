@@ -106,7 +106,7 @@ typedef enum WormUiComposeInputKind {
     WORM_UI_COMPOSE_INPUT_BGM_BAR_RESET,
     // Toolbar toggle: show or hide the whole bar row to win vertical space.
     WORM_UI_COMPOSE_INPUT_BGM_BAR_TOGGLE,
-    // Speed span drag; admission resolves span_edge before moving the Speed event identified by object_id.
+    // Speed span drag for the event identified by object_id.
     WORM_UI_COMPOSE_INPUT_SPEED_SPAN_EDIT,
     WORM_UI_COMPOSE_INPUT_LATCHED_RANGE_SELECTION,
     WORM_UI_COMPOSE_INPUT_BGA_LANE_REVEAL,
@@ -140,6 +140,16 @@ using bga_lane_target_t = std::variant<std::monostate, visual_event_kind_t, bga_
     return bga_lane_miss_t{};
 }
 
+enum class compose_recipe_command_t : std::uint8_t {
+    toggle_enabled, materialize, remove, duplicate, earlier, later
+};
+
+struct kiai_span_create_t {
+    auto operator==(const kiai_span_create_t&) const -> bool = default;
+};
+
+using compose_span_selector_t = std::variant<span_handle_t, kiai_span_create_t, compose_recipe_command_t>;
+
 struct compose_input_action_t {
     WormUiComposeInputKind kind;
     note_kind_t note_kind;
@@ -166,10 +176,8 @@ struct compose_input_action_t {
     bool beat_fit_onset_snap_held;
     int64_t beat_fit_snap_step_numerator;
     uint64_t beat_fit_snap_step_denominator;
-    /* Raw Compose transport selector. Admission maps RECIPE_COMMAND to compose_recipe_command_t;
-       span edits to their bounded handle type before the handler runs. object_id names the recipe
-       or span head; Kiai create uses zero. */
-    uint8_t span_edge;
+    // object_id names the existing recipe or span head. Kiai creation uses zero.
+    compose_span_selector_t span_selector{};
     double span_anchor_y_pixels;
     /* NOTE_PAINT_BEGIN: sample resource written into every note of the stroke; 0 paints silent notes. */
     wormedit::resource_id_t resource_id;
@@ -188,15 +196,6 @@ struct compose_input_action_t {
     auto operator==(const compose_input_action_t&) const -> bool = default;
 };
 } // namespace wormedit::ui
-
-/* Legacy wire values for span selectors. The sys input boundary maps these to family-specific
-   handles before dispatch. CREATE only applies to Kiai. */
-typedef enum WormUiSpanHandle {
-    WORM_UI_SPAN_HANDLE_BEGIN = 0,
-    WORM_UI_SPAN_HANDLE_END = 1,
-    WORM_UI_SPAN_HANDLE_BODY = 2,
-    WORM_UI_SPAN_HANDLE_CREATE = 3,
-} WormUiSpanHandle;
 
 typedef enum WormUiComposeViewportInputKind {
     WORM_UI_COMPOSE_VIEWPORT_INPUT_COARSE_WHEEL = 0,

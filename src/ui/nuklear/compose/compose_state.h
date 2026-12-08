@@ -461,14 +461,15 @@ struct worm_ui_nuklear_compose_state_t {
         // Kiai.
         bool kiai_drag_speed{};
         bool kiai_drag_moved{};
-        std::uint8_t kiai_drag_edge{};
+        // An active Kiai drag without an existing handle creates a new span.
+        std::optional<wormedit::span_handle_t> kiai_drag_edge{};
         std::uint64_t kiai_drag_head_id{};
         double kiai_drag_anchor_y{};
         double kiai_drag_current_y{};
-        // SV recipe edge or whole-span drag; edge 0 is the begin edge, 1 the end edge, 2 the body.
+        // SV recipe edge or whole-span drag.
         bool recipe_drag_active{};
         bool recipe_drag_moved{};
-        std::uint8_t recipe_drag_edge{};
+        wormedit::span_handle_t recipe_drag_edge{};
         std::uint64_t recipe_drag_id{};
         double recipe_drag_anchor_y{};
         double recipe_drag_current_y{};
@@ -556,7 +557,7 @@ struct worm_ui_nuklear_compose_state_t {
         wormedit::object_id_t export_cut_id{};
         bool candidate_active{};
         bool active{};
-        std::uint8_t edge{};
+        wormedit::span_handle_t edge{};
         std::uint64_t chart_id{};
         std::uint64_t revision{};
         double anchor_y_pixels{};

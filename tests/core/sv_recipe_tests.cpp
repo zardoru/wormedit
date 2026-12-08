@@ -66,7 +66,7 @@ auto make_recipe_song() -> song_document_t {
     return song;
 }
 
-auto make_range_proposal(const document_history_t& history, sv_recipe_range_handle_t handle,
+auto make_range_proposal(const document_history_t& history, span_handle_t handle,
                           local_position_t pointer) -> proposal_outcome_t<sv_recipe_range_drag_t> {
     auto proposal = sv_recipe_range_drag_t::propose(history, chart_id_t{10}, recipe_id_t{20},
         handle, pointer, {4}, false);
@@ -382,7 +382,7 @@ TEST_CASE("SV recipe range drag snaps, previews without mutation, and commits on
     auto history = document_history_t::from(std::move(song));
     const auto revision = history.document.revision;
 
-    auto drag = make_range_proposal(history, sv_recipe_range_handle_t::begin, {measure_id_t{11}, 17});
+    auto drag = make_range_proposal(history, span_handle_t::begin, {measure_id_t{11}, 17});
     REQUIRE(drag.value->payload.lifecycle.status() == proposal_status_t::active);
     const auto drag_revised = drag.value->revise(history, {}, local_position_t{measure_id_t{11}, 370});
     REQUIRE(drag_revised.value);
@@ -406,7 +406,7 @@ TEST_CASE("SV recipe endpoint crossing normalizes while whole-span drag preserve
         make_linear_recipe(recipe_id_t{20}, measure_id_t{11}, measure_id_t{12}, {1, 1}, {2, 1}));
     auto history = document_history_t::from(std::move(song));
 
-    auto endpoint = make_range_proposal(history, sv_recipe_range_handle_t::begin, {measure_id_t{11}, 0});
+    auto endpoint = make_range_proposal(history, span_handle_t::begin, {measure_id_t{11}, 0});
     const auto endpoint_revised = endpoint.value->revise(history, {}, local_position_t{measure_id_t{12}, 481});
     REQUIRE(endpoint_revised.value);
     CHECK((endpoint.value->payload.preview_range.begin == local_position_t{measure_id_t{12}, 0}));
@@ -415,13 +415,13 @@ TEST_CASE("SV recipe endpoint crossing normalizes while whole-span drag preserve
     CHECK(endpoint.value->payload.lifecycle.status() == proposal_status_t::cancelled);
 
     auto chart_end =
-        make_range_proposal(history, sv_recipe_range_handle_t::end, {measure_id_t{12}, 0});
+        make_range_proposal(history, span_handle_t::end, {measure_id_t{12}, 0});
     const auto chart_end_revised = chart_end.value->revise(history, {}, local_position_t{measure_id_t{12}, 959});
     REQUIRE(chart_end_revised.value);
     CHECK((chart_end.value->payload.preview_range.end == local_position_t{measure_id_t{12}, 960}));
     chart_end.value->payload.lifecycle.cancel();
 
-    auto whole = make_range_proposal(history, sv_recipe_range_handle_t::whole_span, {measure_id_t{11}, 0});
+    auto whole = make_range_proposal(history, span_handle_t::body, {measure_id_t{11}, 0});
     const auto whole_revised = whole.value->revise(history, {}, local_position_t{measure_id_t{11}, 370});
     REQUIRE(whole_revised.value);
     CHECK((whole.value->payload.preview_range.begin == local_position_t{measure_id_t{11}, 480}));
@@ -437,7 +437,7 @@ TEST_CASE("SV recipe range drag rejects zero spans, locks, and stale revisions a
     auto history = document_history_t::from(std::move(song));
     const auto original = history.document.charts.front().sv_recipes.front().range;
 
-    auto zero = make_range_proposal(history, sv_recipe_range_handle_t::begin, {measure_id_t{11}, 0});
+    auto zero = make_range_proposal(history, span_handle_t::begin, {measure_id_t{11}, 0});
     const auto zero_revised = zero.value->revise(history, {}, local_position_t{measure_id_t{12}, 0});
     CHECK_FALSE(zero_revised.value);
     CHECK(zero.value->payload.preview_range == original);
@@ -445,11 +445,11 @@ TEST_CASE("SV recipe range drag rejects zero spans, locks, and stale revisions a
 
     auto locked =
         sv_recipe_range_drag_t::propose(history, chart_id_t{10}, recipe_id_t{20},
-                                   sv_recipe_range_handle_t::end, {measure_id_t{12}, 0}, {4}, true);
+                                   span_handle_t::end, {measure_id_t{12}, 0}, {4}, true);
     check_locked_range(locked);
 
     auto stale =
-        make_range_proposal(history, sv_recipe_range_handle_t::end, {measure_id_t{12}, 0});
+        make_range_proposal(history, span_handle_t::end, {measure_id_t{12}, 0});
     auto proposed = history.document;
     proposed.metadata.title = "revision change";
     REQUIRE(commit_document_command(history, std::move(proposed), "Unrelated edit"));
@@ -782,7 +782,7 @@ TEST_CASE("SV range stamps keep equal-revision project replacement draggable",
     song.charts.front().sv_recipes.push_back(
         make_linear_recipe(recipe_id_t{20}, measure_id_t{11}, measure_id_t{12}, {1, 1}, {2, 1}));
     auto history = document_history_t::from(std::move(song));
-    auto drag = make_range_proposal(history, sv_recipe_range_handle_t::begin, {measure_id_t{11}, 17});
+    auto drag = make_range_proposal(history, span_handle_t::begin, {measure_id_t{11}, 17});
     CHECK(drag.value->stamp == chart_stamp_t::from(history.document, chart_id_t{10}));
     history.document.id = song_id_t{99};
     const auto drag_revised = drag.value->revise(history, {}, local_position_t{measure_id_t{11}, 370});
@@ -812,7 +812,7 @@ TEST_CASE("SV range Apply keeps captured-stale binding diagnostics",
     song.charts.front().sv_recipes.push_back(
         make_linear_recipe(recipe_id_t{20}, measure_id_t{11}, measure_id_t{12}, {1, 1}, {2, 1}));
     auto history = document_history_t::from(std::move(song));
-    auto drag = make_range_proposal(history, sv_recipe_range_handle_t::begin, {measure_id_t{11}, 17});
+    auto drag = make_range_proposal(history, span_handle_t::begin, {measure_id_t{11}, 17});
     ++history.document.revision;
     const auto result = apply_proposal(history, *drag.value);
     REQUIRE(result.diagnostics.size() == 1);
@@ -828,7 +828,7 @@ TEST_CASE("SV range failed revisions retain the last valid applicable range",
     song.charts.front().sv_recipes.push_back(
         make_linear_recipe(recipe_id_t{20}, measure_id_t{11}, measure_id_t{12}, {1, 1}, {2, 1}));
     auto history = document_history_t::from(std::move(song));
-    auto drag = make_range_proposal(history, sv_recipe_range_handle_t::begin, {measure_id_t{11}, 0});
+    auto drag = make_range_proposal(history, span_handle_t::begin, {measure_id_t{11}, 0});
     const auto valid = drag.value->revise(history, {}, local_position_t{measure_id_t{11}, 370});
     REQUIRE(valid.value);
     const auto retained = drag.value->payload.preview_range;
@@ -995,7 +995,7 @@ TEST_CASE("SV range unchanged captures cancel before target validation", "[unit]
     song.charts.front().sv_recipes.push_back(
         make_linear_recipe(recipe_id_t{20}, measure_id_t{11}, measure_id_t{12}, {1, 1}, {2, 1}));
     auto history = document_history_t::from(std::move(song));
-    auto pending = make_range_proposal(history, sv_recipe_range_handle_t::end, {measure_id_t{12}, 0});
+    auto pending = make_range_proposal(history, span_handle_t::end, {measure_id_t{12}, 0});
     history.document.charts.clear();
     const auto result = apply_proposal(history, *pending.value);
     CHECK_FALSE(result.applied);
@@ -1009,7 +1009,7 @@ TEST_CASE("SV range changed captures reject a numeric no-op", "[unit][sv-recipe]
     song.charts.front().sv_recipes.push_back(
         make_linear_recipe(recipe_id_t{20}, measure_id_t{11}, measure_id_t{12}, {1, 1}, {2, 1}));
     auto history = document_history_t::from(std::move(song));
-    auto pending = make_range_proposal(history, sv_recipe_range_handle_t::end, {measure_id_t{12}, 0});
+    auto pending = make_range_proposal(history, span_handle_t::end, {measure_id_t{12}, 0});
     auto revised = pending.value->revise(history, {}, local_position_t{measure_id_t{12}, 240});
     REQUIRE(revised.value);
     pending = std::move(revised);

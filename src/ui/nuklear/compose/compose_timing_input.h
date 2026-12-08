@@ -14,7 +14,7 @@ enum class compose_span_family_t { kiai, recipe, speed };
 struct compose_span_target_t {
     compose_span_family_t family{};
     std::uint64_t id{};
-    std::uint8_t edge{};
+    wormedit::span_handle_t edge{};
     static auto from(const wormedit::ui::compose_view_t&, double x, double y, double tolerance)
         -> std::optional<compose_span_target_t>;
     auto operator==(const compose_span_target_t&) const -> bool = default;

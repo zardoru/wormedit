@@ -410,7 +410,7 @@ inline auto invoke_compose_registered_command(compose_test_fixture_t& fixture,
 }
 
 inline auto kiai_input(compose_test_fixture_t& fixture, WormUiComposeInputKind kind, std::uint64_t head,
-                       std::uint8_t edge = WORM_UI_SPAN_HANDLE_BEGIN, double y = 0.0,
+                       wormedit::ui::compose_span_selector_t selector = wormedit::span_handle_t::begin, double y = 0.0,
                        double anchor_y = 0.0) -> wormedit::ui::workspace_action_t {
     const auto& chart = fixture.history.document.charts.front();
     wormedit::ui::workspace_action_t action{};
@@ -420,7 +420,7 @@ inline auto kiai_input(compose_test_fixture_t& fixture, WormUiComposeInputKind k
     action.input.compose_inputs.resize(std::max(action.input.compose_inputs.size(), std::size_t{1}));
     action.input.compose_inputs[0] = {.kind = kind, .object_id = {head}, .timing_chart_id = {chart.id.value},
                                 .timing_document_revision = fixture.history.document.revision,
-                                .y_pixels = y, .span_edge = edge,
+                                .y_pixels = y, .span_selector = selector,
                                 .span_anchor_y_pixels = anchor_y};
     action.input.compose_inputs.resize(1);
     return action;

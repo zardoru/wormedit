@@ -74,6 +74,21 @@ TEST_CASE("Compose inner timing stamps reject stale selection and move requests"
     expect_compose_test(fixture.history.undo.empty());
 }
 
+TEST_CASE("Typed span selectors reject mismatched Compose actions", "[sys][compose-input][admission]") {
+    const auto kind = GENERATE(WORM_UI_COMPOSE_INPUT_SPEED_SPAN_EDIT,
+                               WORM_UI_COMPOSE_INPUT_PREVIEW_SPAN_EDIT,
+                               WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT);
+    const auto selector = GENERATE(ui::compose_span_selector_t{ui::kiai_span_create_t{}},
+                                   ui::compose_span_selector_t{ui::compose_recipe_command_t::duplicate});
+    compose_test_fixture_t fixture{kiai_test_song()};
+    fixture.project();
+    const auto revision = fixture.history.document.revision;
+    auto action = kiai_input(fixture, kind, 9001, selector);
+    CHECK(dispatch_paste_action(fixture, action) == "Unsupported Compose input.");
+    CHECK(fixture.history.document.revision == revision);
+    CHECK(fixture.history.undo.empty());
+}
+
 TEST_CASE("Kiai edge drags edit the area, Delete removes the selected area and stale input is rejected",
           "[sys][kiai-spans]") {
     compose_test_fixture_t fixture{kiai_test_song()};
@@ -82,19 +97,19 @@ TEST_CASE("Kiai edge drags edit the area, Delete removes the selected area and s
     fixture.project();
     REQUIRE(kiai_areas(fixture).size() == 1);
 
-    auto stale = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT, 9001, 1,
+    auto stale = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT, 9001, span_handle_t::end,
                             kiai_screen_y(fixture, 480));
     stale.input.compose_inputs[0].timing_document_revision += 1;
     test::check_stale_action_message(dispatch_paste_action(fixture, stale), "Kiai edit");
     CHECK(fixture.history.undo.empty());
 
     fixture.application.project.timing_recipe.timing_locked = true;
-    auto locked = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT, 9001, 1,
+    auto locked = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT, 9001, span_handle_t::end,
                              kiai_screen_y(fixture, 480));
     CHECK(dispatch_paste_action(fixture, locked) == "Timing is locked.");
     fixture.application.project.timing_recipe.timing_locked = false;
 
-    auto tail_drag = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT, 9001, 1,
+    auto tail_drag = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT, 9001, span_handle_t::end,
                                 kiai_screen_y(fixture, 480), kiai_screen_y(fixture, 720));
     CHECK(dispatch_paste_action(fixture, tail_drag) == "Kiai area edited.");
     auto areas = kiai_areas(fixture);
@@ -106,7 +121,7 @@ TEST_CASE("Kiai edge drags edit the area, Delete removes the selected area and s
 
     // Dragging the head past the fixed tail swaps the edges.
     fixture.project();
-    auto head_drag = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT, 9001, 0,
+    auto head_drag = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT, 9001, span_handle_t::begin,
                                 kiai_screen_y(fixture, 600), kiai_screen_y(fixture, 240));
     CHECK(dispatch_paste_action(fixture, head_drag) == "Kiai area edited.");
     areas = kiai_areas(fixture);
@@ -132,7 +147,7 @@ auto preview_test_song(std::optional<std::int64_t> length) -> song_document_t {
     return song;
 }
 
-auto preview_drag(compose_test_fixture_t& fixture, std::uint8_t edge, std::uint64_t from_row,
+auto preview_drag(compose_test_fixture_t& fixture, wormedit::span_handle_t edge, std::uint64_t from_row,
                   std::uint64_t to_row) -> std::string {
     auto action = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_PREVIEW_SPAN_EDIT, 0, edge,
                              kiai_screen_y(fixture, to_row), kiai_screen_y(fixture, from_row));
@@ -144,7 +159,7 @@ TEST_CASE("A preview end drag snaps the length and is one undo step", "[sys][son
     compose_test_fixture_t fixture{preview_test_song(500)};
     project_with_eighth_snap(fixture);
     expect_compose_test(fixture.flattened.view.compose.preview_span.available);
-    expect_compose_test(preview_drag(fixture, WORM_UI_SPAN_HANDLE_END, 480, 700) == "Preview edited.");
+    expect_compose_test(preview_drag(fixture, wormedit::span_handle_t::end, 480, 700) == "Preview edited.");
     expect_compose_test(fixture.history.document.metadata.preview ==
                         song_preview_t{.start_milliseconds = 500, .length_milliseconds = 1000});
     expect_compose_test(fixture.history.undo.size() == 1);
@@ -155,14 +170,14 @@ TEST_CASE("Dragging a point-only preview start moves the point without inventing
     compose_test_fixture_t fixture{preview_test_song(std::nullopt)};
     project_with_eighth_snap(fixture);
     expect_compose_test(!fixture.flattened.view.compose.preview_span.has_length);
-    preview_drag(fixture, WORM_UI_SPAN_HANDLE_BEGIN, 240, 470);
+    preview_drag(fixture, wormedit::span_handle_t::begin, 240, 470);
     expect_compose_test(fixture.history.document.metadata.preview == song_preview_t{.start_milliseconds = 1000});
 }
 
 TEST_CASE("A stale preview drag publishes nothing", "[sys][song-preview]") {
     compose_test_fixture_t fixture{preview_test_song(500)};
     project_with_eighth_snap(fixture);
-    auto action = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_PREVIEW_SPAN_EDIT, 0, WORM_UI_SPAN_HANDLE_END,
+    auto action = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_PREVIEW_SPAN_EDIT, 0, wormedit::span_handle_t::end,
                              kiai_screen_y(fixture, 700), kiai_screen_y(fixture, 480));
     ++action.input.compose_inputs[0].timing_document_revision;
     test::check_stale_action_message(dispatch_paste_action(fixture, action), "Preview edit");
@@ -175,7 +190,7 @@ TEST_CASE("A Kiai creation drag adds a merged area and is one undo step", "[sys]
         fixture.history.document.charts.front().id.value, 8);
     fixture.project();
     auto create = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT, 0,
-                             WORM_UI_SPAN_HANDLE_CREATE, kiai_screen_y(fixture, 120),
+                             ui::kiai_span_create_t{}, kiai_screen_y(fixture, 120),
                              kiai_screen_y(fixture, 360));
     CHECK(dispatch_paste_action(fixture, create) == "Kiai area edited.");
     // 120..360 overlaps the existing 240..720 area: one merged area.
@@ -207,13 +222,13 @@ TEST_CASE("SV recipe inputs select, resize and move the span, run commands and r
     fixture.project();
     CHECK(fixture.flattened.view.compose.recipe_areas[0].selected);
 
-    auto stale = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT, 7001, 1,
+    auto stale = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT, 7001, span_handle_t::end,
                             kiai_screen_y(fixture, 480));
     stale.input.compose_inputs[0].timing_document_revision += 1;
     test::check_stale_action_message(dispatch_paste_action(fixture, stale), "SV recipe edit");
 
     // End edge dragged to row 480; the span stays ordered when an edge crosses the other.
-    auto end_drag = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT, 7001, 1,
+    auto end_drag = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT, 7001, span_handle_t::end,
                                kiai_screen_y(fixture, 480));
     end_drag.input.compose_inputs[0].span_anchor_y_pixels = kiai_screen_y(fixture, 720);
     CHECK(dispatch_paste_action(fixture, end_drag) == "SV recipe moved.");
@@ -221,7 +236,7 @@ TEST_CASE("SV recipe inputs select, resize and move the span, run commands and r
     CHECK(fixture.history.undo.size() == 1);
 
     fixture.project();
-    auto cross = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT, 7001, 0,
+    auto cross = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT, 7001, span_handle_t::begin,
                             kiai_screen_y(fixture, 720));
     cross.input.compose_inputs[0].span_anchor_y_pixels = kiai_screen_y(fixture, 240);
     CHECK(dispatch_paste_action(fixture, cross) == "SV recipe moved.");
@@ -229,7 +244,7 @@ TEST_CASE("SV recipe inputs select, resize and move the span, run commands and r
 
     // The body dragged by the pointer travel moves the whole span, keeping its length.
     fixture.project();
-    auto body = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT, 7001, 2,
+    auto body = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT, 7001, span_handle_t::body,
                            kiai_screen_y(fixture, 240));
     body.input.compose_inputs[0].span_anchor_y_pixels = kiai_screen_y(fixture, 480);
     CHECK(dispatch_paste_action(fixture, body) == "SV recipe moved.");
@@ -239,26 +254,30 @@ TEST_CASE("SV recipe inputs select, resize and move the span, run commands and r
     fixture.project();
     fixture.application.project.timing_recipe.timing_locked = true;
     const auto revision = fixture.history.document.revision;
-    auto locked_edit = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT, 7001, 1,
+    auto locked_edit = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT, 7001, span_handle_t::end,
                                   kiai_screen_y(fixture, 720));
     locked_edit.input.compose_inputs[0].span_anchor_y_pixels = kiai_screen_y(fixture, 480);
     CHECK(dispatch_paste_action(fixture, locked_edit) != "SV recipe moved.");
-    auto locked_command = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001, 0);
+    auto locked_command = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001,
+        ui::compose_recipe_command_t::toggle_enabled);
     CHECK(dispatch_paste_action(fixture, locked_command) == "Timing is locked.");
     CHECK(fixture.history.document.revision == revision);
     fixture.application.project.timing_recipe.timing_locked = false;
 
-    auto toggle = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001, 0);
+    auto toggle = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001,
+        ui::compose_recipe_command_t::toggle_enabled);
     CHECK(dispatch_paste_action(fixture, toggle) == "SV recipe disabled.");
     CHECK_FALSE(fixture.history.document.charts.front().sv_recipes.front().enabled);
 
     fixture.project();
-    auto materialize = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001, 1);
+    auto materialize = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001,
+        ui::compose_recipe_command_t::materialize);
     CHECK(dispatch_paste_action(fixture, materialize) == "SV recipe materialized into events.");
     CHECK(fixture.history.document.charts.front().sv_recipes.empty());
     CHECK_FALSE(fixture.history.document.charts.front().scrolls.empty());
     CHECK(fixture.application.project.timing_recipe.recipe_selected == 0);
-    auto missing = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001, 2);
+    auto missing = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001,
+        ui::compose_recipe_command_t::remove);
     CHECK(dispatch_paste_action(fixture, missing) == "The SV recipe no longer exists.");
 }
 
@@ -267,7 +286,7 @@ TEST_CASE("Recipe duplication input publishes one adjacent copy and inspector en
     compose_test_fixture_t fixture{recipe_test_song()};
     fixture.project();
     auto duplicate = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001,
-        static_cast<std::uint8_t>(ui::compose_recipe_command_t::duplicate));
+        ui::compose_recipe_command_t::duplicate);
     CHECK(dispatch_paste_action(fixture, duplicate) == "SV recipe duplicated.");
     REQUIRE(fixture.history.undo.size() == 1);
     fixture.project();
@@ -287,7 +306,7 @@ TEST_CASE("Recipe order inputs project stored order and undo restores it",
     compose_test_fixture_t fixture{std::move(song)};
     fixture.project();
     auto earlier = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7002,
-        static_cast<std::uint8_t>(ui::compose_recipe_command_t::earlier));
+        ui::compose_recipe_command_t::earlier);
     CHECK(dispatch_paste_action(fixture, earlier) == "SV recipe reordered.");
     fixture.project();
     const auto& entries = fixture.flattened.view.compose.recipe_entries;
@@ -302,9 +321,10 @@ TEST_CASE("Recipe boundary and unknown inputs preserve the stored recipe list",
     compose_test_fixture_t fixture{recipe_test_song()};
     fixture.project();
     auto boundary = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001,
-        static_cast<std::uint8_t>(ui::compose_recipe_command_t::earlier));
+        ui::compose_recipe_command_t::earlier);
     CHECK(dispatch_paste_action(fixture, boundary) == "SV recipe is already at the order boundary.");
-    auto unknown = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001, 255);
+    auto unknown = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001,
+        static_cast<ui::compose_recipe_command_t>(255));
     CHECK(dispatch_paste_action(fixture, unknown) == "Unknown SV recipe command.");
     CHECK(fixture.history.undo.empty());
 }

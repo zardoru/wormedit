@@ -1097,7 +1097,7 @@ TEST_CASE("Compose selector admission rejects invalid paint and span values befo
                             WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT,
                             WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND}) {
         auto invalid = fixture.input(kind);
-        invalid.input.compose_inputs[0].span_edge = 255;
+        invalid.input.compose_inputs[0].span_selector = static_cast<wormedit::span_handle_t>(255);
         check_action(rejected(invalid));
     }
 

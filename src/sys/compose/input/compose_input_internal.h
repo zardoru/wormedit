@@ -602,6 +602,11 @@ struct compose_input_context_t {
         return admitted_selector ? std::get_if<Admitted>(&*admitted_selector) : nullptr;
     }
 
+    template <typename Admitted>
+    [[nodiscard]] auto require_admitted() const -> const Admitted& {
+        return std::get<Admitted>(admitted_selector.value());
+    }
+
     auto is_input_current(const wormedit::chart_stamp_t& stamp) const -> bool {
         return stamp.is_current(environment.document.history.document, state.chart) &&
                environment.document.workspace.active_tab == wormedit::workspace_tab_t::compose &&
@@ -1351,11 +1356,6 @@ auto move_compose_timing_selection(const wormedit::ui::compose_input_action_t& i
                                    compose_input_context_t& context,
                                    wormedit::editor_interaction_result_t& result,
                                    std::string_view& accepted) -> std::optional<std::string>;
-
-auto kiai_manipulated_rows(const wormedit::kiai_span_t* span, admitted_kiai_handle_t edge,
-                           std::uint64_t anchor_row, std::uint64_t pointer_row,
-                           std::uint64_t total_rows)
-    -> std::optional<std::pair<std::uint64_t, std::uint64_t>>;
 
 auto edit_compose_kiai_span(const wormedit::ui::compose_input_action_t& input, compose_input_context_t& context,
                             wormedit::editor_interaction_result_t& result,

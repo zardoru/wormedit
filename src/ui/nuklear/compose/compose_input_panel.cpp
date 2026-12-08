@@ -1045,7 +1045,7 @@ static auto begin_bookmark_move_capture(const ComposePointerEventContext& input,
 // line, or the label zone above the begin line, which drags the whole span.
 static auto compose_audio_span_handle_at(const wormedit::ui::compose_view_t& view,
     const wormedit::ui::compose_audio_span_view_t& span, double x, double y)
-    -> std::optional<std::uint8_t> {
+    -> std::optional<wormedit::span_handle_t> {
     if (!span.available || x < 0.0 || x > view.viewport_width_pixels) return std::nullopt;
     const auto hits = [y](bool visible, double line_y, bool labelled) {
         const wormedit::ui::bookmark_rename_line_t line{.y = line_y, .labelled = labelled};
@@ -1055,26 +1055,27 @@ static auto compose_audio_span_handle_at(const wormedit::ui::compose_view_t& vie
     if (span.has_length && span.begin_projection_visible && span.end_projection_visible &&
         std::abs(span.projected_begin_y_pixels - span.projected_end_y_pixels) < 4 &&
         hits(true, span.projected_begin_y_pixels, false))
-        return x < view.viewport_width_pixels / 2 ? WORM_UI_SPAN_HANDLE_BEGIN : WORM_UI_SPAN_HANDLE_END;
-    if (hits(span.begin_projection_visible, span.projected_begin_y_pixels, false)) return WORM_UI_SPAN_HANDLE_BEGIN;
-    if (hits(span.end_projection_visible, span.projected_end_y_pixels, false)) return WORM_UI_SPAN_HANDLE_END;
-    if (hits(span.begin_projection_visible, span.projected_begin_y_pixels, true)) return WORM_UI_SPAN_HANDLE_BODY;
+        return x < view.viewport_width_pixels / 2 ? wormedit::span_handle_t::begin : wormedit::span_handle_t::end;
+    if (hits(span.begin_projection_visible, span.projected_begin_y_pixels, false)) return wormedit::span_handle_t::begin;
+    if (hits(span.end_projection_visible, span.projected_end_y_pixels, false)) return wormedit::span_handle_t::end;
+    if (hits(span.begin_projection_visible, span.projected_begin_y_pixels, true)) return wormedit::span_handle_t::body;
     return std::nullopt;
 }
 
 static auto compose_export_cut_handle_at(const wormedit::ui::compose_view_t& view, double x, double y)
-    -> std::optional<std::pair<wormedit::object_id_t, std::uint8_t>> {
+    -> std::optional<std::pair<wormedit::object_id_t, wormedit::span_handle_t>> {
     if (!wormedit::ui::compose_export_cuts_visible(compose_mode_of(view))) return std::nullopt;
+    // Only the begin and end handles capture an Export Cut drag.
     const auto selected = state.export_cut_editor.selected;
     const auto current = std::ranges::find(view.export_cuts, selected, &wormedit::ui::compose_export_cut_view_t::id);
     if (current != view.export_cuts.end()) {
         const auto handle = compose_audio_span_handle_at(view, current->span, x, y);
-        if (handle && *handle != WORM_UI_SPAN_HANDLE_BODY) return std::pair{current->id, *handle};
+        if (handle && *handle != wormedit::span_handle_t::body) return std::pair{current->id, *handle};
     }
     for (const auto& cut : view.export_cuts) {
         if (cut.id == selected) continue;
         const auto handle = compose_audio_span_handle_at(view, cut.span, x, y);
-        if (handle && *handle != WORM_UI_SPAN_HANDLE_BODY) return std::pair{cut.id, *handle};
+        if (handle && *handle != wormedit::span_handle_t::body) return std::pair{cut.id, *handle};
     }
     return std::nullopt;
 }
@@ -1099,7 +1100,7 @@ static void commit_audio_span_drag(const ComposePointerEventContext& input) {
     if (input.action->input.compose_inputs.size() == 0) return;
     auto& queued = input.action->input.compose_inputs[input.action->input.compose_inputs.size() - 1];
     queued.object_id = drag.export_cut_id;
-    queued.span_edge = drag.edge;
+    queued.span_selector = drag.edge;
     queued.span_anchor_y_pixels = drag.anchor_y_pixels;
 }
 

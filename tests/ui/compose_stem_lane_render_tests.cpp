@@ -1103,7 +1103,7 @@ TEST_CASE("Export cut edge grips paint visible labels outside their hatched band
     without_grips.export_cuts.front().span.end_projection_visible = false;
     const auto baseline = render_static_pixels(fixture, without_grips);
     const auto pixels = render_static_pixels(fixture, view);
-    for (const auto edge : {WORM_UI_SPAN_HANDLE_BEGIN, WORM_UI_SPAN_HANDLE_END}) {
+    for (const auto edge : {wormedit::span_handle_t::begin, wormedit::span_handle_t::end}) {
         const auto grip = ui::compose_export_cut_handle_t::from(view, view.export_cuts.front(), edge);
         expect_field(grip.has_value());
         std::size_t label_pixels{};
@@ -1256,10 +1256,10 @@ void check_span_endpoint_feedback(wormedit::timing_lane_kind_t lane, bool downsc
     drag.kiai_drag_active = lane != wormedit::timing_lane_kind_t::scroll;
     drag.kiai_drag_speed = lane == wormedit::timing_lane_kind_t::speed;
     drag.kiai_drag_head_id = drag.kiai_drag_speed ? 30 : 10;
-    drag.kiai_drag_edge = WORM_UI_SPAN_HANDLE_END;
+    drag.kiai_drag_edge = wormedit::span_handle_t::end;
     drag.recipe_drag_active = lane == wormedit::timing_lane_kind_t::scroll;
     drag.recipe_drag_id = 20;
-    drag.recipe_drag_edge = WORM_UI_SPAN_HANDLE_END;
+    drag.recipe_drag_edge = wormedit::span_handle_t::end;
     const auto pressed = render_static_pixels(fixture, view);
     expect_field(span_grip_pixels(pressed, tail_sample) != span_grip_pixels(idle, tail_sample));
     expect_field(span_grip_pixels(pressed, head_sample) == span_grip_pixels(idle, head_sample));

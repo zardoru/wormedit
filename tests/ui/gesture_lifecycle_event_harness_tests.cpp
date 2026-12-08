@@ -740,7 +740,7 @@ TEST_CASE("A song preview start-line drag emits one span edit with its edge and 
     const auto result = f.harness.frame(std::span{&release, 1});
     const auto* edit = last_input(result.get(), WORM_UI_COMPOSE_INPUT_PREVIEW_SPAN_EDIT);
     lifecycle_require(edit != nullptr);
-    lifecycle_check(edit->span_edge == WORM_UI_SPAN_HANDLE_BEGIN);
+    lifecycle_check(edit->span_selector == wormedit::ui::compose_span_selector_t{wormedit::span_handle_t::begin});
     lifecycle_check(std::abs(edit->span_anchor_y_pixels - 300.0) < 0.5 && edit->y_pixels > 310.0);
     lifecycle_check(!f.active());
 }
@@ -752,7 +752,7 @@ TEST_CASE("A song preview label click replays painting without editing the previ
     const auto label_y = f.screen_y(300 - 8);
     const std::array press{lifecycle_motion(f.x, label_y), lifecycle_button(f.x, label_y, true)};
     (void)f.harness.frame(press);
-    lifecycle_check(worm_ui_nuklear_compose_state().audio_span_drag.edge == WORM_UI_SPAN_HANDLE_BODY);
+    lifecycle_check(worm_ui_nuklear_compose_state().audio_span_drag.edge == wormedit::span_handle_t::body);
     const auto release = lifecycle_button(f.x, label_y, false);
     const auto result = f.harness.frame(std::span{&release, 1});
     lifecycle_check(lifecycle_has(result.get(), WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN));

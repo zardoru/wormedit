@@ -218,7 +218,7 @@ TEST_CASE("Span release uses the captured stamp and a screen pixel threshold",
     verify_fit_event((edit != nullptr) == (distance >= 4));
     if (edit) {
         verify_fit_event(edit->timing_chart_id.value == 1 && edit->timing_document_revision == 1);
-        verify_fit_event(edit->span_edge == WORM_UI_SPAN_HANDLE_END);
+        verify_fit_event(edit->span_selector == wormedit::ui::compose_span_selector_t{wormedit::span_handle_t::end});
     }
     const auto& s = worm_ui_nuklear_compose_state();
     verify_fit_event(!s.timing_drag.span_capture.active && !s.timing_drag.recipe_capture.active);
@@ -394,21 +394,33 @@ TEST_CASE("Empty timing lanes preserve their distinct creation and selection ver
     const auto& s = worm_ui_nuklear_compose_state();
     verify_fit_event(s.timing_drag.kiai_drag_active == (lane == wormedit::timing_lane_kind_t::kiai));
     verify_fit_event(!s.timing_drag.recipe_drag_active);
-    if (s.timing_drag.kiai_drag_active) verify_fit_event(s.timing_drag.kiai_drag_edge == WORM_UI_SPAN_HANDLE_CREATE);
+    if (s.timing_drag.kiai_drag_active) verify_fit_event(!s.timing_drag.kiai_drag_edge);
     const auto end = f.h.frame(std::array{fit_button(p.first, p.second, false)});
     verify_fit_event(!find_fit_input(end.get(), WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT));
     verify_fit_event(!find_fit_input(end.get(), WORM_UI_COMPOSE_INPUT_SPEED_SPAN_EDIT));
     verify_fit_event(!find_fit_input(end.get(), WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT));
 }
 
+TEST_CASE("Dragging empty Kiai space emits a distinct creation selector",
+          "[frontend-state][event-harness][span-affordance]") {
+    timing_drag_fixture_t fixture;
+    const auto [x, y] = fixture.press(wormedit::timing_lane_kind_t::kiai, 500);
+    const auto released = fixture.h.frame(std::array{fit_motion(x, y + 20), fit_button(x, y + 20, false)});
+    const auto* edit = find_fit_input(released.get(), WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT);
+    REQUIRE(edit);
+    CHECK(std::holds_alternative<wormedit::ui::kiai_span_create_t>(edit->span_selector));
+    CHECK_FALSE(edit->object_id);
+    CHECK_FALSE(worm_ui_nuklear_compose_state().timing_drag.span_capture.active);
+}
+
 TEST_CASE("Timing span endpoint presses select the span while capturing the chosen edge",
           "[frontend-state][event-harness][span-affordance]") {
     const auto lane = GENERATE(wormedit::timing_lane_kind_t::kiai, wormedit::timing_lane_kind_t::speed);
     const auto downscroll = GENERATE(false, true);
-    const auto edge = GENERATE(WORM_UI_SPAN_HANDLE_BEGIN, WORM_UI_SPAN_HANDLE_END);
+    const auto edge = GENERATE(wormedit::span_handle_t::begin, wormedit::span_handle_t::end);
     timing_drag_fixture_t f;
     f.h.view().compose.downscroll = downscroll;
-    const bool top = (edge == WORM_UI_SPAN_HANDLE_BEGIN) != downscroll;
+    const bool top = (edge == wormedit::span_handle_t::begin) != downscroll;
     const auto [x, y] = f.point(lane, top ? 200 : 400);
     const auto action = f.h.frame(std::array{fit_motion(x, y), fit_button(x, y, true)});
     const auto* selected = find_fit_input(action.get(), lane == wormedit::timing_lane_kind_t::kiai

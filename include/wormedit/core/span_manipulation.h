@@ -1,18 +1,11 @@
 #pragma once
 
+#include <wormedit/core/vocabulary.h>
+
 #include <cstdint>
 #include <optional>
 
 namespace wormedit {
-
-// The one geometry of dragging a span (a Kiai area, a Speed transition, an SV recipe): grab the
-// begin edge, the end edge or the body. Rows are absolute chart rows. Callers snap the rows first
-// (see snap.h) and apply the result in their own object model.
-enum class span_handle_t {
-    begin,
-    end,
-    body,
-};
 
 struct span_rows_t {
     std::uint64_t begin{};

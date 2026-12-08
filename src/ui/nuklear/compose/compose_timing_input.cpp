@@ -150,7 +150,7 @@ static void begin_kiai_drag(const ComposePointerEventContext& input) {
         compose_timing_marker_at(view, x, y) != nullptr) return;
     const auto tolerance = wormedit::ui::screen_length_to_view(span_edge_tolerance_pixels, view.viewport_height_pixels, input.viewport.h);
     const auto target = compose_span_target_t::from(view, x, y, tolerance);
-    state.timing_drag.kiai_drag_edge = target ? target->edge : static_cast<std::uint8_t>(WORM_UI_SPAN_HANDLE_CREATE);
+    state.timing_drag.kiai_drag_edge = target ? std::optional{target->edge} : std::nullopt;
     state.timing_drag.kiai_drag_head_id = target ? target->id : 0;
     if (target) {
         append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_KIAI_SPAN_SELECT, x, y, 0, false,
@@ -164,6 +164,8 @@ static void begin_kiai_drag(const ComposePointerEventContext& input) {
 }
 
 static void commit_kiai_drag(const ComposePointerEventContext& input) {
+    const auto edge = state.timing_drag.kiai_drag_edge;
+    if (state.timing_drag.kiai_drag_speed && !edge) return;
     append_compose_input(input.action,
                          state.timing_drag.kiai_drag_speed ? WORM_UI_COMPOSE_INPUT_SPEED_SPAN_EDIT
                                                : WORM_UI_COMPOSE_INPUT_KIAI_SPAN_EDIT,
@@ -175,7 +177,8 @@ static void commit_kiai_drag(const ComposePointerEventContext& input) {
                          state.timing_drag.span_capture.chart, state.timing_drag.span_capture.revision);
     if (input.action->input.compose_inputs.size() == 0) return;
     auto& queued = input.action->input.compose_inputs[input.action->input.compose_inputs.size() - 1];
-    queued.span_edge = state.timing_drag.kiai_drag_edge;
+    if (edge) queued.span_selector = *edge;
+    else queued.span_selector = wormedit::ui::kiai_span_create_t{};
     queued.span_anchor_y_pixels = state.timing_drag.kiai_drag_anchor_y;
 }
 
@@ -231,13 +234,13 @@ static auto recipe_press_at(const wormedit::ui::compose_view_t& view, double x, 
         const auto end_y = view.downscroll ? area.bounds.top : area.bounds.bottom;
         if (area.begin_visible && std::abs(y - begin_y) <= tolerance)
             return compose_span_target_t{.family = compose_span_family_t::recipe,
-                .id = area.recipe_id.value, .edge = WORM_UI_SPAN_HANDLE_BEGIN};
+                .id = area.recipe_id.value, .edge = wormedit::span_handle_t::begin};
         if (area.end_visible && std::abs(y - end_y) <= tolerance)
             return compose_span_target_t{.family = compose_span_family_t::recipe,
-                .id = area.recipe_id.value, .edge = WORM_UI_SPAN_HANDLE_END};
+                .id = area.recipe_id.value, .edge = wormedit::span_handle_t::end};
         if (!body && y > area.bounds.top && y < area.bounds.bottom)
             body = compose_span_target_t{.family = compose_span_family_t::recipe,
-                .id = area.recipe_id.value, .edge = WORM_UI_SPAN_HANDLE_BODY};
+                .id = area.recipe_id.value, .edge = wormedit::span_handle_t::body};
     }
     return body;
 }
@@ -250,13 +253,13 @@ static auto kiai_target_at(const wormedit::ui::compose_view_t& view, double y, d
         const auto tail_y = view.downscroll ? span.bounds.top : span.bounds.bottom;
         if (span.head_visible && std::abs(y - head_y) <= tolerance)
             return compose_span_target_t{.family = compose_span_family_t::kiai,
-                .id = span.head_object_id.value, .edge = WORM_UI_SPAN_HANDLE_BEGIN};
+                .id = span.head_object_id.value, .edge = wormedit::span_handle_t::begin};
         if (span.tail_visible && std::abs(y - tail_y) <= tolerance)
             return compose_span_target_t{.family = compose_span_family_t::kiai,
-                .id = span.head_object_id.value, .edge = WORM_UI_SPAN_HANDLE_END};
+                .id = span.head_object_id.value, .edge = wormedit::span_handle_t::end};
         if (y > span.bounds.top && y < span.bounds.bottom)
             body = compose_span_target_t{.family = compose_span_family_t::kiai,
-                .id = span.head_object_id.value, .edge = WORM_UI_SPAN_HANDLE_BODY};
+                .id = span.head_object_id.value, .edge = wormedit::span_handle_t::body};
     }
     return body;
 }
@@ -269,13 +272,13 @@ static auto speed_target_at(const wormedit::ui::compose_view_t& view, double y, 
         // An instant Speed grows from its end edge.
         if (std::abs(y - end_y) <= tolerance)
             return compose_span_target_t{.family = compose_span_family_t::speed,
-                .id = span.object_id.value, .edge = WORM_UI_SPAN_HANDLE_END};
+                .id = span.object_id.value, .edge = wormedit::span_handle_t::end};
         if (std::abs(y - begin_y) <= tolerance)
             return compose_span_target_t{.family = compose_span_family_t::speed,
-                .id = span.object_id.value, .edge = WORM_UI_SPAN_HANDLE_BEGIN};
+                .id = span.object_id.value, .edge = wormedit::span_handle_t::begin};
         if (y > span.bounds.top && y < span.bounds.bottom)
             return compose_span_target_t{.family = compose_span_family_t::speed,
-                .id = span.object_id.value, .edge = WORM_UI_SPAN_HANDLE_BODY};
+                .id = span.object_id.value, .edge = wormedit::span_handle_t::body};
     }
     return std::nullopt;
 }
@@ -336,7 +339,7 @@ static void begin_speed_stretch(const ComposePointerEventContext& input) {
     if (!marker || marker->lane != wormedit::timing_lane_kind_t::speed || marker->object_id.value == 0 ||
         marker->fixed_initial)
         return;
-    state.timing_drag.kiai_drag_edge = WORM_UI_SPAN_HANDLE_END;
+    state.timing_drag.kiai_drag_edge = wormedit::span_handle_t::end;
     state.timing_drag.kiai_drag_head_id = marker->object_id.value;
     state.timing_drag.kiai_drag_speed = true;
     state.timing_drag.kiai_drag_active = begin_span_capture(input, state.timing_drag.span_capture);
@@ -382,7 +385,7 @@ static void commit_recipe_drag(const ComposePointerEventContext& input) {
                          state.timing_drag.recipe_capture.revision);
     if (input.action->input.compose_inputs.size() == 0) return;
     auto& queued = input.action->input.compose_inputs[input.action->input.compose_inputs.size() - 1];
-    queued.span_edge = state.timing_drag.recipe_drag_edge;
+    queued.span_selector = state.timing_drag.recipe_drag_edge;
     queued.span_anchor_y_pixels = state.timing_drag.recipe_drag_anchor_y;
 }
 

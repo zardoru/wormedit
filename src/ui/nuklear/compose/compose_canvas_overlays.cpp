@@ -124,7 +124,7 @@ static void draw_compose_export_cut_handle(const ComposePaintContext& paint,
     for (const auto offset : {-2.0f, 2.0f})
         field_line(paint, rect.x + 4, rect.y + rect.h / 2 + offset,
             rect.x + 12, rect.y + rect.h / 2 + offset, 1.0f, color, 10);
-    const auto begin = handle.edge == WORM_UI_SPAN_HANDLE_BEGIN;
+    const auto begin = handle.edge == wormedit::span_handle_t::begin;
     const auto label = begin ? "Cut start" : "Cut end";
     field_text(paint, nk_rect(rect.x + 17, rect.y + 1, std::max(0.0f, rect.w - 19), rect.h - 2),
         label, static_cast<int>(std::strlen(label)), paint.context->style.font, {}, color, 10);
@@ -148,7 +148,7 @@ void draw_compose_export_cuts(const ComposePaintContext& paint) {
                                                                    : std::string_view{cut.label});
     }
     for (const auto& cut : paint.view->export_cuts)
-        for (const auto edge : {WORM_UI_SPAN_HANDLE_BEGIN, WORM_UI_SPAN_HANDLE_END})
+        for (const auto edge : {wormedit::span_handle_t::begin, wormedit::span_handle_t::end})
             if (const auto handle = wormedit::ui::compose_export_cut_handle_t::from(*paint.view, cut, edge))
                 draw_compose_export_cut_handle(paint, *handle);
     if (state.audio_span_drag.export_cut_id.value) draw_compose_audio_span_drag_ghost(paint);

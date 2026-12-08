@@ -15,7 +15,6 @@ namespace chrome = wormedit::ui::chrome;
 chrome::ContextMenu menu{.title = "SV recipe actions"};
 std::uint64_t menu_recipe{};
 
-// Command ids carried in ui::compose_input_action_t::span_edge by RECIPE_COMMAND.
 using recipe_command_t = wormedit::ui::compose_recipe_command_t;
 
 void queue_command(const wormedit::ui::compose_view_t& view, wormedit::ui::compose_ui_window_t& action,
@@ -25,7 +24,7 @@ void queue_command(const wormedit::ui::compose_view_t& view, wormedit::ui::compo
                          wormedit::editor_navigation_action_t::cursor_backward, menu_recipe, 0, false,
                          wormedit::timing_lane_kind_t::scroll, view.chart_id.value, view.document_revision);
     if (action.input.compose_inputs.size() != 0)
-        action.input.compose_inputs[action.input.compose_inputs.size() - 1].span_edge = static_cast<std::uint8_t>(command);
+        action.input.compose_inputs[action.input.compose_inputs.size() - 1].span_selector = command;
 }
 
 void menu_entry(nk_context* context, const char* title, const char* disabled_reason,

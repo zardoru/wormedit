@@ -152,10 +152,6 @@ struct compose_sv_graph_point_view_t {
    continuous line normalized to the visible range: graph_count vertices starting at graph_first
    in the view's recipe_graph_points. */
 namespace wormedit::ui {
-enum class compose_recipe_command_t : std::uint8_t {
-    toggle_enabled, materialize, remove, duplicate, earlier, later
-};
-
 struct compose_recipe_entry_view_t {
     wormedit::recipe_id_t id{};
     std::string label;

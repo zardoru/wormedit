@@ -9,12 +9,12 @@ namespace wormedit::ui {
 // both edges occupy the same screen row or sit at a viewport boundary.
 struct compose_export_cut_handle_t {
     object_id_t cut;
-    std::uint8_t edge{};
+    wormedit::span_handle_t edge{};
     compose_rect_t bounds;
     double y_pixels{};
 
     [[nodiscard]] static auto from(const compose_view_t& view,
-        const compose_export_cut_view_t& cut, std::uint8_t edge)
+        const compose_export_cut_view_t& cut, wormedit::span_handle_t edge)
         -> std::optional<compose_export_cut_handle_t>;
     [[nodiscard]] static auto at(const compose_view_t& view, double x, double y,
         object_id_t preferred = {}) -> std::optional<compose_export_cut_handle_t>;

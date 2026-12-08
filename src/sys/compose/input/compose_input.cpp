@@ -1542,11 +1542,9 @@ auto dispatch_timing_lane_area_input(const wormedit::ui::compose_input_action_t&
             return compose_input_rejection(*error, result);
         return compose_input_family_result_t::continue_with_result();
     case WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND: {
-        const auto* command = context.admitted<admitted_recipe_command_t>();
-        if (!command)
-            return compose_input_rejection(std::string{unsupported_compose_selector_message}, result);
+        const auto command = context.require_admitted<wormedit::ui::compose_recipe_command_t>();
         if (const auto error = run_compose_recipe_command(
-                input.object_id.value, command->command, context, result, accepted))
+                input.object_id.value, command, context, result, accepted))
             return compose_input_rejection(*error, result);
         return compose_input_family_result_t::continue_with_result();
     }

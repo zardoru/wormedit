@@ -28,7 +28,7 @@ void project_cut_timing(compose_test_fixture_t& fixture, bool snapped = true) {
     project_with_eighth_snap(fixture);
 }
 
-auto export_cut_drag_action(compose_test_fixture_t& fixture, std::uint8_t edge,
+auto export_cut_drag_action(compose_test_fixture_t& fixture, wormedit::span_handle_t edge,
     std::uint64_t from_row, std::uint64_t to_row) -> wormedit::ui::workspace_action_t {
     return kiai_input(fixture, WORM_UI_COMPOSE_INPUT_EXPORT_CUT_SPAN_EDIT, 9001, edge,
         kiai_screen_y(fixture, to_row), kiai_screen_y(fixture, from_row));
@@ -166,7 +166,7 @@ TEST_CASE("Timing-focus cut begin drags respect snap and retain the untouched mi
     const auto snapped = GENERATE(false, true);
     project_cut_timing(fixture, snapped);
     const auto original = fixture.history.document.export_cuts;
-    auto action = export_cut_drag_action(fixture, WORM_UI_SPAN_HANDLE_BEGIN, 240, 470);
+    auto action = export_cut_drag_action(fixture, wormedit::span_handle_t::begin, 240, 470);
     expect_compose_test(dispatch_paste_action(fixture, action) == "Export cut edited.");
     const auto& cut = fixture.history.document.export_cuts.front();
     expect_compose_test(cut.begin_milliseconds == (snapped ? 1000 : 979));
@@ -181,7 +181,7 @@ TEST_CASE("Timing-focus cut end drags preserve an off-grid source-song start", "
     compose_test_fixture_t fixture{export_cut_drag_song()};
     const auto snapped = GENERATE(false, true);
     project_cut_timing(fixture, snapped);
-    auto action = export_cut_drag_action(fixture, WORM_UI_SPAN_HANDLE_END, 720, 850);
+    auto action = export_cut_drag_action(fixture, wormedit::span_handle_t::end, 720, 850);
     expect_compose_test(dispatch_paste_action(fixture, action) == "Export cut edited.");
     expect_compose_test(fixture.history.document.export_cuts.front().begin_milliseconds == 501);
     expect_compose_test(fixture.history.document.export_cuts.front().end_milliseconds == (snapped ? 1750 : 1770));
@@ -191,7 +191,7 @@ TEST_CASE("Timing-focus cut end drags preserve an off-grid source-song start", "
 TEST_CASE("Cut body drags translate both exact endpoints by one source-time delta", "[sys][export-cut][cut-drag]") {
     compose_test_fixture_t fixture{export_cut_drag_song()};
     project_cut_timing(fixture);
-    auto action = export_cut_drag_action(fixture, WORM_UI_SPAN_HANDLE_BODY, 240, 360);
+    auto action = export_cut_drag_action(fixture, wormedit::span_handle_t::body, 240, 360);
     expect_compose_test(dispatch_paste_action(fixture, action) == "Export cut edited.");
     expect_compose_test(fixture.history.document.export_cuts.front().begin_milliseconds == 751);
     expect_compose_test(fixture.history.document.export_cuts.front().end_milliseconds == 1751);
@@ -202,7 +202,7 @@ TEST_CASE("Stale cut edge input rejects before mutating song cuts", "[sys][expor
     compose_test_fixture_t fixture{export_cut_drag_song()};
     project_cut_timing(fixture);
     const auto original = fixture.history.document.export_cuts;
-    auto action = export_cut_drag_action(fixture, WORM_UI_SPAN_HANDLE_END, 720, 850);
+    auto action = export_cut_drag_action(fixture, wormedit::span_handle_t::end, 720, 850);
     ++action.input.compose_inputs.front().timing_document_revision;
     test::check_stale_action_message(dispatch_paste_action(fixture, action), "Export cut edit");
     expect_compose_test(fixture.history.document.export_cuts == original);
@@ -223,13 +223,13 @@ TEST_CASE("Cut edge drags reject inverted intervals and unknown handles", "[sys]
     compose_test_fixture_t fixture{export_cut_drag_song()};
     project_cut_timing(fixture);
     const auto original = fixture.history.document.export_cuts;
-    auto action = export_cut_drag_action(fixture, WORM_UI_SPAN_HANDLE_BEGIN, 240, 850);
+    auto action = export_cut_drag_action(fixture, wormedit::span_handle_t::begin, 240, 850);
     SECTION("begin cannot cross the retained end") {
         expect_compose_test(dispatch_paste_action(fixture, action) ==
             "Keep the export cut start nonnegative and before its end.");
     }
-    SECTION("unknown handle") {
-        action.input.compose_inputs.front().span_edge = WORM_UI_SPAN_HANDLE_CREATE;
+    SECTION("Kiai creation cannot edit an export cut") {
+        action.input.compose_inputs.front().span_selector = ui::kiai_span_create_t{};
         expect_compose_test(dispatch_paste_action(fixture, action) == "The export cut handle is stale.");
     }
     expect_compose_test(fixture.history.document.export_cuts == original);
@@ -240,7 +240,7 @@ TEST_CASE("Missing export cuts and invalid pointer clocks reject without publica
     compose_test_fixture_t fixture{export_cut_drag_song()};
     project_cut_timing(fixture);
     const auto original = fixture.history.document.export_cuts;
-    auto action = export_cut_drag_action(fixture, WORM_UI_SPAN_HANDLE_END, 720, 850);
+    auto action = export_cut_drag_action(fixture, wormedit::span_handle_t::end, 720, 850);
     SECTION("missing cut") {
         action.input.compose_inputs.front().object_id = object_id_t{9999};
         expect_compose_test(dispatch_paste_action(fixture, action) == "The export cut or its chart timing is no longer available.");

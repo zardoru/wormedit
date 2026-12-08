@@ -39,6 +39,13 @@ enum class editor_area_selection_mode_t {
     return mode == replace || mode == add || mode == toggle;
 }
 
+// The geometry handles of an existing span.
+enum class span_handle_t {
+    begin,
+    end,
+    body,
+};
+
 enum class bookmark_sort_t { custom, position, name };
 
 // Step direction along the chart's source order, independent of the scroll direction.

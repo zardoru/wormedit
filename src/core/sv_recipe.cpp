@@ -1847,7 +1847,7 @@ auto bake_sv_recipes_for_export(const chart_document_t& chart) -> sv_recipe_expo
 }
 
 auto sv_recipe_range_drag_t::propose(const document_history_t& history, chart_id_t chart_id,
-    recipe_id_t recipe_id, sv_recipe_range_handle_t handle, local_position_t pointer_position,
+    recipe_id_t recipe_id, span_handle_t handle, local_position_t pointer_position,
     snap_grid_t snap, bool timing_locked)
     -> proposal_outcome_t<sv_recipe_range_drag_t> {
     proposal_outcome_t<sv_recipe_range_drag_t> outcome;
@@ -1908,10 +1908,7 @@ auto prepare_sv_recipe_range(const chart_document_t& chart, const sv_recipe_t& r
             "SV recipe range drag is outside the chart grid"));
         return outcome;
     }
-    const auto handle = drag.handle == sv_recipe_range_handle_t::begin ? span_handle_t::begin
-                        : drag.handle == sv_recipe_range_handle_t::end ? span_handle_t::end
-                                                                      : span_handle_t::body;
-    const auto manipulated = manipulate_span({*original_begin, *original_end}, handle, *anchor,
+    const auto manipulated = manipulate_span({*original_begin, *original_end}, drag.handle, *anchor,
                                              *target, index.total_rows);
     if (!manipulated) {
         outcome.diagnostics.push_back(error(diagnostic_code_t::invalid_hold,

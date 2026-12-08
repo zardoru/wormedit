@@ -271,7 +271,7 @@ static void draw_compose_kiai_drag_preview(const ComposePaintContext& paint,
                                            const std::pair<double, double>& extent) {
     if (!state.timing_drag.kiai_drag_active || !state.timing_drag.kiai_drag_moved || state.timing_drag.kiai_drag_speed) return;
     double fixed_y = state.timing_drag.kiai_drag_anchor_y;
-    if (state.timing_drag.kiai_drag_edge == WORM_UI_SPAN_HANDLE_BODY) {
+    if (state.timing_drag.kiai_drag_edge == wormedit::span_handle_t::body) {
         // The whole area follows the pointer's travel.
         const std::span spans(paint.view->kiai_spans);
         const auto found = std::ranges::find_if(
@@ -286,14 +286,14 @@ static void draw_compose_kiai_drag_preview(const ComposePaintContext& paint,
         field_stroke_rect(paint, rect, 0.0f, 1.5f, nk_rgb(255, 236, 170), 10);
         return;
     }
-    if (state.timing_drag.kiai_drag_edge != WORM_UI_SPAN_HANDLE_CREATE) {
+    if (state.timing_drag.kiai_drag_edge) {
         const std::span spans(paint.view->kiai_spans);
         const auto found = std::ranges::find_if(
             spans, [](const auto& value) { return value.head_object_id.value == state.timing_drag.kiai_drag_head_id; });
         if (found == spans.end()) return;
         const auto* span = &*found;
         const bool head_is_top = !paint.view->downscroll;
-        const bool fixed_is_top = state.timing_drag.kiai_drag_edge == WORM_UI_SPAN_HANDLE_BEGIN ? !head_is_top : head_is_top;
+        const bool fixed_is_top = state.timing_drag.kiai_drag_edge == wormedit::span_handle_t::begin ? !head_is_top : head_is_top;
         fixed_y = fixed_is_top ? span->bounds.top : span->bounds.bottom;
     }
     const wormedit::ui::compose_rect_t bounds{extent.first, std::min(fixed_y, state.timing_drag.kiai_drag_current_y),
@@ -310,10 +310,12 @@ static auto compose_span_feedback_target(const ComposePaintContext& paint)
     if (state.timing_drag.recipe_drag_active)
         return compose_span_target_t{.family = compose_span_family_t::recipe,
             .id = state.timing_drag.recipe_drag_id, .edge = state.timing_drag.recipe_drag_edge};
-    if (state.timing_drag.kiai_drag_active)
+    if (state.timing_drag.kiai_drag_active) {
+        if (!state.timing_drag.kiai_drag_edge) return std::nullopt;
         return compose_span_target_t{.family = state.timing_drag.kiai_drag_speed
                 ? compose_span_family_t::speed : compose_span_family_t::kiai,
-            .id = state.timing_drag.kiai_drag_head_id, .edge = state.timing_drag.kiai_drag_edge};
+            .id = state.timing_drag.kiai_drag_head_id, .edge = *state.timing_drag.kiai_drag_edge};
+    }
     const auto& view = *paint.view;
     if (wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) || view.y_lock || view.waveform_timing_locked ||
         state.inline_timing.inline_timing_open || view.timing_stage_active ||
@@ -329,7 +331,7 @@ static auto compose_span_feedback_target(const ComposePaintContext& paint)
 }  // namespace
 struct compose_span_feedback_t {
     bool selected{};
-    std::optional<std::uint8_t> hot_edge;
+    std::optional<wormedit::span_handle_t> hot_edge;
 
     static auto from(compose_span_family_t family, std::uint64_t id, bool selected,
                      const std::optional<compose_span_target_t>& target) -> compose_span_feedback_t {
@@ -345,7 +347,7 @@ namespace {
 // A broad edge with a small contrasting grip reads as a resize target before it is grabbed.
 static void draw_compose_span_handle(const ComposePaintContext& paint, struct nk_rect rect, float y,
                                      nk_color base, const compose_span_feedback_t& feedback, bool begin) {
-    const auto edge = begin ? WORM_UI_SPAN_HANDLE_BEGIN : WORM_UI_SPAN_HANDLE_END;
+    const auto edge = begin ? wormedit::span_handle_t::begin : wormedit::span_handle_t::end;
     const bool hot = feedback.hot_edge == edge;
     const bool selected = feedback.selected;
     const auto color = hot ? compose(ComposeColor::timing_hover)
@@ -399,12 +401,12 @@ static void draw_compose_recipe_drag_preview(const ComposePaintContext& paint) {
     if (!extent) return;
     double top = found->bounds.top, bottom = found->bounds.bottom;
     const bool begin_is_top = !paint.view->downscroll;
-    if (state.timing_drag.recipe_drag_edge == 2) {
+    if (state.timing_drag.recipe_drag_edge == wormedit::span_handle_t::body) {
         const auto travel = state.timing_drag.recipe_drag_current_y - state.timing_drag.recipe_drag_anchor_y;
         top += travel;
         bottom += travel;
     } else {
-        const bool moving_top = (state.timing_drag.recipe_drag_edge == 0) == begin_is_top;
+        const bool moving_top = (state.timing_drag.recipe_drag_edge == wormedit::span_handle_t::begin) == begin_is_top;
         const auto fixed = moving_top ? bottom : top;
         top = std::min(fixed, state.timing_drag.recipe_drag_current_y);
         bottom = std::max(fixed, state.timing_drag.recipe_drag_current_y);
@@ -479,7 +481,7 @@ static void draw_compose_speed_drag_preview(const ComposePaintContext& paint,
     const auto found = std::ranges::find_if(
         spans, [](const auto& value) { return value.object_id.value == state.timing_drag.kiai_drag_head_id; });
     if (found == spans.end()) return;
-    if (state.timing_drag.kiai_drag_edge == WORM_UI_SPAN_HANDLE_BODY) {
+    if (state.timing_drag.kiai_drag_edge == wormedit::span_handle_t::body) {
         // The whole span follows the pointer's travel.
         const auto travel = state.timing_drag.kiai_drag_current_y - state.timing_drag.kiai_drag_anchor_y;
         const wormedit::ui::compose_rect_t moved{extent.first, found->bounds.top + travel, extent.second,
@@ -492,7 +494,7 @@ static void draw_compose_speed_drag_preview(const ComposePaintContext& paint,
     }
     // The edge that is not dragged stays; an instant Speed grows from its single edge.
     const bool head_is_top = !paint.view->downscroll;
-    const bool fixed_is_top = state.timing_drag.kiai_drag_edge == WORM_UI_SPAN_HANDLE_BEGIN ? !head_is_top : head_is_top;
+    const bool fixed_is_top = state.timing_drag.kiai_drag_edge == wormedit::span_handle_t::begin ? !head_is_top : head_is_top;
     const auto fixed_y = fixed_is_top ? found->bounds.top : found->bounds.bottom;
     const wormedit::ui::compose_rect_t bounds{extent.first, std::min(fixed_y, state.timing_drag.kiai_drag_current_y),
                                    extent.second, std::max(fixed_y, state.timing_drag.kiai_drag_current_y)};

@@ -2,6 +2,7 @@
 
 #include <wormedit/core/proposal.h>
 #include <wormedit/core/snap.h>
+#include <wormedit/core/vocabulary.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -303,12 +304,6 @@ struct move_sv_recipe_range_action_t {
     position_span_t range;
 };
 
-enum class sv_recipe_range_handle_t {
-    begin,
-    end,
-    whole_span,
-};
-
 // Renderer-neutral state for clicking and dragging a recipe's start, end, or
 // whole interval. Only preview_range changes during the gesture; the document
 // is published once by apply_proposal.
@@ -333,7 +328,7 @@ struct sv_recipe_range_drag_t {
         const proposal_application_input_t& = {}) -> diagnosed_t<std::optional<std::string>>;
     // The pointer is an unsnapped chart hit; the snap denominator must divide the chart resolution.
     [[nodiscard]] static auto propose(const document_history_t& history, chart_id_t chart,
-        recipe_id_t recipe, sv_recipe_range_handle_t handle, local_position_t pointer_position,
+        recipe_id_t recipe, span_handle_t handle, local_position_t pointer_position,
         snap_grid_t snap, bool timing_locked)
         -> proposal_outcome_t<sv_recipe_range_drag_t>;
     // Failed pointer updates leave the previous valid range available. Fatal errors
@@ -342,7 +337,7 @@ struct sv_recipe_range_drag_t {
 
     proposal_lifecycle_t lifecycle;
     recipe_id_t recipe;
-    sv_recipe_range_handle_t handle{sv_recipe_range_handle_t::begin};
+    span_handle_t handle{span_handle_t::begin};
     position_span_t original_range;
     position_span_t preview_range;
     local_position_t snapped_pointer_anchor;
@@ -351,7 +346,7 @@ struct sv_recipe_range_drag_t {
 };
 
 static_assert(staged_proposal<sv_recipe_range_drag_t,
-    std::tuple<const document_history_t&, chart_id_t, recipe_id_t, sv_recipe_range_handle_t,
+    std::tuple<const document_history_t&, chart_id_t, recipe_id_t, span_handle_t,
                local_position_t, snap_grid_t, bool>,
     std::tuple<proposal_revision_scope_t<chart_stamp_t>&, local_position_t>>);
 

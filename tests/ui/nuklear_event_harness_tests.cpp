@@ -8184,7 +8184,7 @@ TEST_CASE("Stopped arrow steps align with the projected snap grid across rounded
 TEST_CASE("Drawn export cut grips resize through production input with one Undo",
           "[frontend-state][event-harness][export-cut][cut-grip-workflow]") {
     const auto downscroll = GENERATE(false, true);
-    const auto edge = GENERATE(WORM_UI_SPAN_HANDLE_BEGIN, WORM_UI_SPAN_HANDLE_END);
+    const auto edge = GENERATE(wormedit::span_handle_t::begin, wormedit::span_handle_t::end);
     auto song = t422_song();
     song.export_cuts = {{.id = object_id_t{9001}, .begin_milliseconds = 500, .end_milliseconds = 1500}};
     t422_fixture_t f{std::move(song)};
@@ -8212,8 +8212,8 @@ TEST_CASE("Drawn export cut grips resize through production input with one Undo"
     const auto release = mouse_button(false, x, destination);
     (void)f.dispatch(f.harness.frame(std::span{&release, 1}));
     const auto cut = f.history.document.export_cuts.front();
-    expect_t422(cut.begin_milliseconds == (edge == WORM_UI_SPAN_HANDLE_BEGIN ? 750 : 500));
-    expect_t422(cut.end_milliseconds == (edge == WORM_UI_SPAN_HANDLE_END ? 1750 : 1500));
+    expect_t422(cut.begin_milliseconds == (edge == wormedit::span_handle_t::begin ? 750 : 500));
+    expect_t422(cut.end_milliseconds == (edge == wormedit::span_handle_t::end ? 1750 : 1500));
     expect_t422(f.history.undo.size() == 1);
     expect_t422(!worm_ui_nuklear_compose_state().audio_span_drag.candidate_active);
     expect_t422(static_cast<bool>(undo_document_command(f.history)));

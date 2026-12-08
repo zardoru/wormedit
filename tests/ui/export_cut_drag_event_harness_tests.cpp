@@ -57,14 +57,14 @@ struct cut_drag_fixture_t {
     auto y(double source_y) -> float {
         return viewport.y + static_cast<float>(source_y * viewport.height / harness.view().compose.viewport_height_pixels);
     }
-    void press(std::uint8_t edge) {
-        source_anchor_y = edge == WORM_UI_SPAN_HANDLE_END ? 500 : 300;
+    void press(wormedit::span_handle_t edge) {
+        source_anchor_y = edge == wormedit::span_handle_t::end ? 500 : 300;
         const auto pointer_x = x();
         const auto pointer_y = y(source_anchor_y);
         (void)harness.frame(std::array{test::mouse_motion(pointer_x, pointer_y),
             test::mouse_button(true, pointer_x, pointer_y)});
     }
-    void begin(std::uint8_t edge) {
+    void begin(wormedit::span_handle_t edge) {
         press(edge);
         REQUIRE(worm_ui_nuklear_compose_state().audio_span_drag.candidate_active);
         const auto motion = test::mouse_motion(x(), y(source_anchor_y + 30));
@@ -78,12 +78,12 @@ struct cut_drag_fixture_t {
 };
 
 void check_cut_drag_stamp(const ui::workspace_action_t& action, const ui::compose_input_action_t& input,
-    std::uint8_t edge, double anchor) {
+    wormedit::span_handle_t edge, double anchor) {
     CHECK(input.object_id == object_id_t{31});
     CHECK(input.timing_chart_id == chart_id_t{7});
     CHECK(input.timing_document_revision == 12);
     CHECK(action.stamp.project_id == song_id_t{3});
-    CHECK(input.span_edge == edge);
+    CHECK(input.span_selector == wormedit::ui::compose_span_selector_t{edge});
     CHECK(std::abs(input.span_anchor_y_pixels - anchor) < 0.5);
 }
 
@@ -111,7 +111,7 @@ auto interrupt_cut_drag(cut_drag_fixture_t& fixture, int transition) -> workspac
 
 TEST_CASE("Timing-focus export-cut edge drags retain cut identity and captured stamps", "[event-harness][export-cut][cut-drag]") {
     cut_drag_fixture_t fixture;
-    const auto edge = GENERATE(WORM_UI_SPAN_HANDLE_BEGIN, WORM_UI_SPAN_HANDLE_END);
+    const auto edge = GENERATE(wormedit::span_handle_t::begin, wormedit::span_handle_t::end);
     fixture.begin(edge);
     const auto emitted = fixture.release();
     const auto* input = cut_drag_input(emitted.get(), WORM_UI_COMPOSE_INPUT_EXPORT_CUT_SPAN_EDIT);
@@ -123,7 +123,7 @@ TEST_CASE("Timing-focus export-cut edge drags retain cut identity and captured s
 
 TEST_CASE("Interrupted export-cut captures cannot commit after a late release", "[event-harness][export-cut][cut-drag]") {
     cut_drag_fixture_t fixture;
-    fixture.begin(WORM_UI_SPAN_HANDLE_BEGIN);
+    fixture.begin(wormedit::span_handle_t::begin);
     const auto interrupted = interrupt_cut_drag(fixture, GENERATE(0, 1, 2, 3, 4, 5));
     CHECK_FALSE(worm_ui_nuklear_compose_state().audio_span_drag.candidate_active);
     CHECK_FALSE(cut_drag_input(interrupted.get(), WORM_UI_COMPOSE_INPUT_EXPORT_CUT_SPAN_EDIT));
@@ -133,7 +133,7 @@ TEST_CASE("Interrupted export-cut captures cannot commit after a late release", 
 
 TEST_CASE("Ordinary Compose does not admit export-cut drags even with retained edge geometry", "[event-harness][export-cut][cut-drag]") {
     cut_drag_fixture_t fixture{false};
-    fixture.press(WORM_UI_SPAN_HANDLE_BEGIN);
+    fixture.press(wormedit::span_handle_t::begin);
     CHECK_FALSE(worm_ui_nuklear_compose_state().audio_span_drag.candidate_active);
     const auto motion = test::mouse_motion(fixture.x(), fixture.y(330));
     (void)fixture.harness.frame(std::span{&motion, 1});
@@ -147,7 +147,7 @@ TEST_CASE("Shared audio-span capture retains the preview input kind", "[event-ha
     view.preview_span = view.export_cuts.front().span;
     view.export_cuts.clear();
     (void)fixture.harness.frame();
-    fixture.begin(WORM_UI_SPAN_HANDLE_BEGIN);
+    fixture.begin(wormedit::span_handle_t::begin);
     const auto released = fixture.release();
     const auto* preview = cut_drag_input(released.get(), WORM_UI_COMPOSE_INPUT_PREVIEW_SPAN_EDIT);
     REQUIRE(preview);
@@ -162,7 +162,7 @@ TEST_CASE("Overlapping export-cut handles prefer the selected song cut", "[event
     fixture.harness.view().compose.export_cuts.push_back(cut);
     worm_ui_nuklear_compose_state().export_cut_editor.selected = cut.id;
     (void)fixture.harness.frame();
-    fixture.begin(WORM_UI_SPAN_HANDLE_BEGIN);
+    fixture.begin(wormedit::span_handle_t::begin);
     const auto released = fixture.release();
     const auto* input = cut_drag_input(released.get(), WORM_UI_COMPOSE_INPUT_EXPORT_CUT_SPAN_EDIT);
     REQUIRE(input);
@@ -172,7 +172,7 @@ TEST_CASE("Overlapping export-cut handles prefer the selected song cut", "[event
 TEST_CASE("Visible cut grips take priority over coincident notes and bookmark lines",
           "[event-harness][export-cut][cut-grip]") {
     cut_drag_fixture_t fixture;
-    const auto edge = GENERATE(WORM_UI_SPAN_HANDLE_BEGIN, WORM_UI_SPAN_HANDLE_END);
+    const auto edge = GENERATE(wormedit::span_handle_t::begin, wormedit::span_handle_t::end);
     auto& view = fixture.harness.view().compose;
     const auto grip = ui::compose_export_cut_handle_t::from(view, view.export_cuts.front(), edge);
     check_cut_grip(grip.has_value());
@@ -199,7 +199,7 @@ TEST_CASE("Visible cut grips take priority over coincident notes and bookmark li
     const auto emitted = fixture.harness.frame(std::span{&release, 1});
     const auto* input = cut_drag_input(emitted.get(), WORM_UI_COMPOSE_INPUT_EXPORT_CUT_SPAN_EDIT);
     check_cut_grip(input != nullptr);
-    check_cut_grip(input->span_edge == edge);
+    check_cut_grip(input->span_selector == wormedit::ui::compose_span_selector_t{edge});
     check_cut_grip(input->object_id == grip->cut);
     check_cut_grip(std::abs(input->y_pixels - grip->y_pixels - 30) <
         view.viewport_height_pixels / fixture.viewport.height + 0.001);
@@ -211,10 +211,11 @@ TEST_CASE("Short cuts and viewport edges retain separate visible grips",
     cut_drag_fixture_t fixture;
     auto& view = fixture.harness.view().compose;
     auto& cut = view.export_cuts.front();
+    CHECK_FALSE(ui::compose_export_cut_handle_t::from(view, cut, span_handle_t::body));
     const auto y = GENERATE(0.0, 300.0, 900.0);
     cut.span.projected_begin_y_pixels = y;
     cut.span.projected_end_y_pixels = std::min(view.viewport_height_pixels, y + 1);
-    for (const auto edge : {WORM_UI_SPAN_HANDLE_BEGIN, WORM_UI_SPAN_HANDLE_END}) {
+    for (const auto edge : {wormedit::span_handle_t::begin, wormedit::span_handle_t::end}) {
         const auto grip = ui::compose_export_cut_handle_t::from(view, cut, edge);
         check_cut_grip(grip.has_value());
         check_cut_grip(grip->bounds.top >= 0);

@@ -297,23 +297,32 @@ auto add_semantic_layer_action_t::perform(compose_action_context_t& context) con
         "Semantic layer added, but workspace rebinding failed.");
 }
 
+enum class catalog_layer_selection_error_t { no_selection, unavailable_layer };
+
 auto selected_catalog_layer(compose_action_context_t& context)
-    -> std::pair<const wormedit::chart_document_t*, const wormedit::semantic_layer_t*> {
+    -> result_t<resolved_catalog_layer_t, catalog_layer_selection_error_t> {
+    if (auto captured = std::exchange(context.captured_layer, std::nullopt))
+        return *captured;
     const auto* chart =
         selected_chart(context.environment.document.history, context.environment.document.workspace);
-    if (!chart || !context.environment.editor.commands.project.semantic_layer->semantic_layer_target)
-        return {chart, nullptr};
-    return {chart,
-            catalog_semantic_layer_by_id(
-                *chart, *context.environment.editor.commands.project.semantic_layer->semantic_layer_target)};
+    const auto target = context.environment.editor.commands.project.semantic_layer->semantic_layer_target;
+    if (!chart || !target)
+        return std::unexpected(catalog_layer_selection_error_t::no_selection);
+    if (const auto resolved = resolved_catalog_layer_t::from(chart, *target))
+        return *resolved;
+    return std::unexpected(catalog_layer_selection_error_t::unavailable_layer);
+}
+
+auto make_semantic_layer_color(color_rgba_t color) -> semantic_layer_rgba_t {
+    return {color.red / 255.0, color.green / 255.0, color.blue / 255.0, color.alpha / 255.0};
 }
 
 struct update_semantic_layer_catalog_entry_action_t {
-    std::pair<const chart_document_t*, const semantic_layer_t*> target{};
+    update_edit_t<semantic_layer_edit_value_t> edit;
     bool recolor{};
     auto operator==(const update_semantic_layer_catalog_entry_action_t&) const -> bool = default;
     auto validate(compose_action_context_t& context) -> std::optional<compose_action_outcome_t>;
-    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
+    auto perform(compose_action_context_t& context) -> compose_action_outcome_t;
 };
 static_assert(compose_action<update_semantic_layer_catalog_entry_action_t, compose_action_context_t>);
 
@@ -329,11 +338,9 @@ auto update_semantic_layer_catalog_entry_action_t::validate(compose_action_conte
         blocked->source = notification_source_t::edit;
         return std::move(*blocked);
     }
-    target = selected_catalog_layer(context);
-    const auto& [chart, layer] = target;
-    if (!chart || !layer)
-        return !chart || !context.environment.editor.commands.project.semantic_layer
-                              ->semantic_layer_target
+    const auto target = selected_catalog_layer(context);
+    if (!target)
+        return target.error() == catalog_layer_selection_error_t::no_selection
                    ? compose_action_outcome_t::blocked(
                          recolor ? "Choose a visible semantic layer before recoloring it."
                                  : "Choose a visible semantic layer before renaming it.",
@@ -341,30 +348,21 @@ auto update_semantic_layer_catalog_entry_action_t::validate(compose_action_conte
                    : compose_action_outcome_t::blocked(
                          "The selected semantic layer is no longer visible.",
                          notification_source_t::edit);
+    const auto& layer = target->layer();
+    const auto& requested = context.action.compose.layer;
+    edit = {.chart = context.state.chart,
+            .id = layer.id,
+            .value = {.name = recolor ? layer.name : requested.name,
+                      .color = make_semantic_layer_color(recolor ? color_rgba_t{
+                          requested.red, requested.green, requested.blue, requested.alpha} : layer.color),
+                      .visible = layer.visible, .locked = layer.locked}};
     return std::nullopt;
 }
 
-auto update_semantic_layer_catalog_entry_action_t::perform(compose_action_context_t& context) const
+auto update_semantic_layer_catalog_entry_action_t::perform(compose_action_context_t& context)
     -> compose_action_outcome_t {
-    using namespace wormedit;
-    const auto& [chart, layer] = target;
-    const auto color = recolor
-        ? semantic_layer_rgba_t{static_cast<double>(context.action.compose.layer.red) / 255.0,
-                                static_cast<double>(context.action.compose.layer.green) / 255.0,
-                                static_cast<double>(context.action.compose.layer.blue) / 255.0,
-                                static_cast<double>(context.action.compose.layer.alpha) / 255.0}
-        : semantic_layer_rgba_t{static_cast<double>(layer->color.red) / 255.0,
-                                static_cast<double>(layer->color.green) / 255.0,
-                                static_cast<double>(layer->color.blue) / 255.0,
-                                static_cast<double>(layer->color.alpha) / 255.0};
-    const auto name = recolor ? layer->name : context.action.compose.layer.name;
     return semantic_layer_edit_status(
-        context,
-        wormedit::update_edit_t<wormedit::semantic_layer_edit_value_t>{
-            .chart = context.state.chart,
-            .id = layer->id,
-            .value =
-                {.name = name, .color = color, .visible = layer->visible, .locked = layer->locked}},
+        context, std::move(edit),
         recolor ? "Semantic-layer color changed." : "Semantic layer renamed.",
         recolor ? "Semantic-layer color was unchanged." : "Semantic-layer name was unchanged.",
         recolor ? "Semantic-layer color changed, but workspace rebinding failed."
@@ -372,7 +370,7 @@ auto update_semantic_layer_catalog_entry_action_t::perform(compose_action_contex
 }
 
 struct delete_semantic_layer_catalog_entry_action_t {
-    std::pair<const chart_document_t*, const semantic_layer_t*> target{};
+    layer_id_t id{};
     auto operator==(const delete_semantic_layer_catalog_entry_action_t&) const -> bool = default;
     auto validate(compose_action_context_t& context) -> std::optional<compose_action_outcome_t>;
     auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
@@ -387,24 +385,22 @@ auto delete_semantic_layer_catalog_entry_action_t::validate(compose_action_conte
         blocked->source = notification_source_t::edit;
         return std::move(*blocked);
     }
-    target = selected_catalog_layer(context);
-    const auto& [chart, layer] = target;
-    if (!chart || !context.environment.editor.commands.project.semantic_layer->semantic_layer_target)
+    const auto target = selected_catalog_layer(context);
+    if (!target && target.error() == catalog_layer_selection_error_t::no_selection)
         return compose_action_outcome_t::blocked(
             "Choose a visible semantic layer before deleting it.", notification_source_t::edit);
-    if (!layer)
+    if (!target)
         return compose_action_outcome_t::blocked(
             "The selected semantic layer is no longer visible.", notification_source_t::edit);
+    id = target->layer().id;
     return std::nullopt;
 }
 
 auto delete_semantic_layer_catalog_entry_action_t::perform(compose_action_context_t& context) const
     -> compose_action_outcome_t {
     using namespace wormedit;
-    const auto* layer = target.second;
     constexpr std::string_view rebind_failure =
         "Semantic layer deleted, but workspace rebinding failed.";
-    const auto id = layer->id;
     auto applied = apply_semantic_layer_edit(
         context.environment.document.history,
         wormedit::delete_edit_t<wormedit::semantic_layer_edit_value_t>{
@@ -438,7 +434,7 @@ auto delete_semantic_layer_catalog_entry_action_t::perform(compose_action_contex
 }
 
 struct delete_semantic_layer_notes_action_t {
-    std::pair<const chart_document_t*, const semantic_layer_t*> target{};
+    layer_id_t id{};
     auto operator==(const delete_semantic_layer_notes_action_t&) const -> bool = default;
     auto validate(compose_action_context_t& context) -> std::optional<compose_action_outcome_t>;
     auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
@@ -453,10 +449,11 @@ auto delete_semantic_layer_notes_action_t::validate(compose_action_context_t& co
         blocked->source = notification_source_t::edit;
         return std::move(*blocked);
     }
-    target = selected_catalog_layer(context);
-    if (!target.first || !target.second)
+    const auto target = selected_catalog_layer(context);
+    if (!target)
         return compose_action_outcome_t::blocked("The selected semantic layer is no longer visible.",
                                                  notification_source_t::edit);
+    id = target->layer().id;
     return std::nullopt;
 }
 
@@ -465,7 +462,7 @@ auto delete_semantic_layer_notes_action_t::perform(compose_action_context_t& con
     using namespace wormedit;
     auto result = delete_semantic_layer_members(
         context.environment.document.history, context.state,
-        {.chart = context.state.chart, .layer = target.second->id});
+        {.chart = context.state.chart, .layer = id});
     if (result.accepted && !result.document_changed)
         return compose_action_outcome_t::from("The layer has no notes to delete.",
                                               notification_severity_t::info,
@@ -662,12 +659,10 @@ auto merge_layers_compose_action_t::perform(compose_action_context_t& context) c
 }
 
 struct move_semantic_layer_catalog_entry_action_t {
-    std::pair<const chart_document_t*, const semantic_layer_t*> target{};
-    std::size_t index{};
-    bool up{};
+    std::vector<layer_id_t> order;
     auto operator==(const move_semantic_layer_catalog_entry_action_t&) const -> bool = default;
     auto validate(compose_action_context_t& context) -> std::optional<compose_action_outcome_t>;
-    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
+    auto perform(compose_action_context_t& context) -> compose_action_outcome_t;
 };
 static_assert(compose_action<move_semantic_layer_catalog_entry_action_t, compose_action_context_t>);
 
@@ -679,35 +674,30 @@ auto move_semantic_layer_catalog_entry_action_t::validate(compose_action_context
         blocked->source = notification_source_t::edit;
         return std::move(*blocked);
     }
-    target = selected_catalog_layer(context);
-    const auto& [chart, layer] = target;
-    if (!chart || !layer)
-        return !chart || !context.environment.editor.commands.project.semantic_layer
-                              ->semantic_layer_target
+    const auto target = selected_catalog_layer(context);
+    if (!target)
+        return target.error() == catalog_layer_selection_error_t::no_selection
                    ? compose_action_outcome_t::blocked(
                          "Choose a visible semantic layer before reordering it.",
                          notification_source_t::edit)
                    : compose_action_outcome_t::blocked(
                          "The selected semantic layer is no longer available.",
                          notification_source_t::edit);
-    const auto found = std::ranges::find(chart->semantic_layers, layer->id, &semantic_layer_t::id);
-    index = static_cast<std::size_t>(std::distance(chart->semantic_layers.begin(), found));
-    up = context.action.compose.kind == WORM_UI_COMPOSE_ACTION_MOVE_SEMANTIC_LAYER_UP;
-    if ((up && index == 0) || (!up && index + 1 == chart->semantic_layers.size()))
+    const auto& layers = target->chart().semantic_layers;
+    const auto index = static_cast<std::size_t>(&target->layer() - layers.data());
+    const bool up = context.action.compose.kind == WORM_UI_COMPOSE_ACTION_MOVE_SEMANTIC_LAYER_UP;
+    if ((up && index == 0) || (!up && index + 1 == layers.size()))
         return compose_action_outcome_t::from("Semantic layer is already at that palette boundary.",
                                               notification_severity_t::info,
                                               notification_source_t::edit);
+    order.reserve(layers.size());
+    for (const auto& layer : layers) order.push_back(layer.id);
+    std::swap(order[index], order[up ? index - 1 : index + 1]);
     return std::nullopt;
 }
 
-auto move_semantic_layer_catalog_entry_action_t::perform(compose_action_context_t& context) const
+auto move_semantic_layer_catalog_entry_action_t::perform(compose_action_context_t& context)
     -> compose_action_outcome_t {
-    using namespace wormedit;
-    const auto* chart = target.first;
-    std::vector<layer_id_t> order;
-    order.reserve(chart->semantic_layers.size());
-    for (const auto& item : chart->semantic_layers) order.push_back(item.id);
-    std::swap(order[index], order[up ? index - 1 : index + 1]);
     return semantic_layer_edit_status(
         context, reorder_semantic_layers_action_t{context.state.chart, std::move(order)},
         "Semantic-layer order updated.", "Semantic-layer order was unchanged.",
@@ -722,38 +712,6 @@ void clear_semantic_layer_selection(application_command_state_t& app, bool clear
     app.project.semantic_layer->semantic_layer_solo_active = false;
 }
 
-auto target_semantic_layer_action_row(compose_action_context_t& context) -> bool {
-    using namespace wormedit;
-    if (context.action.compose.layer.id.value == 0) return true;
-    const auto* chart =
-        selected_chart(context.environment.document.history, context.environment.document.workspace);
-    const auto* layer = chart ? catalog_semantic_layer_by_id(
-        *chart, context.action.compose.layer.id) : nullptr;
-    if (!layer) return false;
-    context.environment.editor.commands.project.semantic_layer->semantic_layer_target = layer->id;
-    context.environment.editor.commands.project.semantic_layer->semantic_layer_target_none = false;
-    return true;
-}
-
-auto missing_semantic_layer_toggle_target(compose_action_context_t& context, bool toggle_lock)
-    -> std::optional<compose_action_outcome_t> {
-    const auto [chart, layer] = selected_catalog_layer(context);
-    if (!chart || !context.environment.editor.commands.project.semantic_layer->semantic_layer_target)
-        return toggle_lock ? compose_action_outcome_t::blocked(
-                                 "Choose a semantic layer before changing its lock state.",
-                                 notification_source_t::edit)
-                           : compose_action_outcome_t::blocked(
-                                 "Choose a semantic layer before changing its visibility.",
-                                 notification_source_t::edit);
-    if (!layer) {
-        clear_semantic_layer_selection(context.environment.editor.commands,
-                                       toggle_lock);
-        return compose_action_outcome_t::blocked(
-            "The selected semantic layer is no longer available.", notification_source_t::edit);
-    }
-    return std::nullopt;
-}
-
 auto semantic_layer_toggle_status(bool toggle_lock, bool previous) -> std::string {
     if (toggle_lock) return previous ? "Semantic layer unlocked." : "Semantic layer locked.";
     return previous ? "Semantic layer hidden." : "Semantic layer shown.";
@@ -761,13 +719,15 @@ auto semantic_layer_toggle_status(bool toggle_lock, bool previous) -> std::strin
 
 struct toggle_semantic_layer_visibility_or_lock_action_t {
     bool toggle_lock{};
+    bool previous{};
+    update_edit_t<semantic_layer_edit_value_t> edit;
     auto operator==(const toggle_semantic_layer_visibility_or_lock_action_t&) const -> bool = default;
-    auto validate(compose_action_context_t& context) const -> std::optional<compose_action_outcome_t>;
-    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
+    auto validate(compose_action_context_t& context) -> std::optional<compose_action_outcome_t>;
+    auto perform(compose_action_context_t& context) -> compose_action_outcome_t;
 };
 static_assert(compose_action<toggle_semantic_layer_visibility_or_lock_action_t, compose_action_context_t>);
 
-auto toggle_semantic_layer_visibility_or_lock_action_t::validate(compose_action_context_t& context) const
+auto toggle_semantic_layer_visibility_or_lock_action_t::validate(compose_action_context_t& context)
     -> std::optional<compose_action_outcome_t> {
     using namespace wormedit;
     if (auto blocked = context.require_no_gesture(
@@ -778,36 +738,37 @@ auto toggle_semantic_layer_visibility_or_lock_action_t::validate(compose_action_
         blocked->source = notification_source_t::edit;
         return std::move(*blocked);
     }
-    return std::nullopt;
+    const auto target = selected_catalog_layer(context);
+    if (target) {
+        const auto& layer = target->layer();
+        previous = toggle_lock ? layer.locked : layer.visible;
+        edit = {.chart = context.state.chart,
+                .id = layer.id,
+                .value = {.name = layer.name,
+                          .color = make_semantic_layer_color(layer.color),
+                          .visible = toggle_lock ? layer.visible : !previous,
+                          .locked = toggle_lock ? !previous : layer.locked}};
+        return std::nullopt;
+    }
+    if (target.error() == catalog_layer_selection_error_t::no_selection)
+        return toggle_lock ? compose_action_outcome_t::blocked(
+                                 "Choose a semantic layer before changing its lock state.",
+                                 notification_source_t::edit)
+                           : compose_action_outcome_t::blocked(
+                                 "Choose a semantic layer before changing its visibility.",
+                                 notification_source_t::edit);
+    clear_semantic_layer_selection(context.environment.editor.commands, toggle_lock);
+    return compose_action_outcome_t::blocked(
+        "The selected semantic layer is no longer available.", notification_source_t::edit);
 }
 
-auto toggle_semantic_layer_visibility_or_lock_action_t::perform(compose_action_context_t& context) const
+auto toggle_semantic_layer_visibility_or_lock_action_t::perform(compose_action_context_t& context)
     -> compose_action_outcome_t {
     using namespace wormedit;
     auto& app = context.environment.editor.commands;
     constexpr std::string_view rebind_failure =
         "Semantic-layer state changed, but workspace rebinding failed.";
-    if (!target_semantic_layer_action_row(context))
-        return compose_action_outcome_t::blocked(
-            "The selected semantic layer is no longer available.", notification_source_t::edit);
-    if (auto missing = missing_semantic_layer_toggle_target(context, toggle_lock))
-        return std::move(*missing);
-    const auto [chart, layer] = selected_catalog_layer(context);
-    const bool previous = toggle_lock ? layer->locked : layer->visible;
-    const auto color = semantic_layer_rgba_t{
-        static_cast<double>(layer->color.red) / 255.0,
-        static_cast<double>(layer->color.green) / 255.0,
-        static_cast<double>(layer->color.blue) / 255.0,
-        static_cast<double>(layer->color.alpha) / 255.0};
-    auto applied = apply_semantic_layer_edit(
-        context.environment.document.history,
-        wormedit::update_edit_t<wormedit::semantic_layer_edit_value_t>{
-            .chart = context.state.chart,
-            .id = layer->id,
-            .value = {.name = layer->name,
-                      .color = color,
-                      .visible = toggle_lock ? layer->visible : !previous,
-                      .locked = toggle_lock ? !previous : layer->locked}});
+    auto applied = apply_semantic_layer_edit(context.environment.document.history, std::move(edit));
     if (!applied.applied)
         return applied.diagnostics.empty()
                    ? compose_action_outcome_t::from("Semantic-layer state was unchanged.",
@@ -831,7 +792,8 @@ auto toggle_semantic_layer_visibility_or_lock_action_t::perform(compose_action_c
 }
 
 struct toggle_semantic_layer_filter_action_t {
-    std::pair<const chart_document_t*, const semantic_layer_t*> target{};
+    chart_id_t chart{};
+    layer_id_t layer{};
     auto operator==(const toggle_semantic_layer_filter_action_t&) const -> bool = default;
     auto validate(compose_action_context_t& context) -> std::optional<compose_action_outcome_t>;
     auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
@@ -841,21 +803,21 @@ static_assert(compose_action<toggle_semantic_layer_filter_action_t, compose_acti
 auto toggle_semantic_layer_filter_action_t::validate(compose_action_context_t& context)
     -> std::optional<compose_action_outcome_t> {
     using namespace wormedit;
-    target = selected_catalog_layer(context);
-    const auto& [chart, layer] = target;
-    if (!chart || !layer)
+    const auto target = selected_catalog_layer(context);
+    if (!target)
         return compose_action_outcome_t::blocked(
             "Choose a visible semantic layer before filtering by it.", notification_source_t::edit);
+    chart = target->chart().id;
+    layer = target->layer().id;
     return std::nullopt;
 }
 
 auto toggle_semantic_layer_filter_action_t::perform(compose_action_context_t& context) const
     -> compose_action_outcome_t {
     using namespace wormedit;
-    const auto& [chart, layer] = target;
     auto& app = context.environment.editor.commands;
-    if (app.project.semantic_layer->semantic_layer_filter_chart != chart->id) {
-        app.project.semantic_layer->semantic_layer_filter_chart = chart->id;
+    if (app.project.semantic_layer->semantic_layer_filter_chart != chart) {
+        app.project.semantic_layer->semantic_layer_filter_chart = chart;
         app.project.semantic_layer->required_semantic_layer_filters.clear();
         app.project.semantic_layer->excluded_semantic_layer_filters.clear();
     }
@@ -863,15 +825,15 @@ auto toggle_semantic_layer_filter_action_t::perform(compose_action_context_t& co
         context.action.compose.kind == WORM_UI_COMPOSE_ACTION_TOGGLE_SEMANTIC_LAYER_REQUIRE_FILTER;
     auto& enabled = require ? app.project.semantic_layer->required_semantic_layer_filters : app.project.semantic_layer->excluded_semantic_layer_filters;
     auto& opposite = require ? app.project.semantic_layer->excluded_semantic_layer_filters : app.project.semantic_layer->required_semantic_layer_filters;
-    if (const auto found = std::ranges::find(enabled, layer->id); found != enabled.end()) {
+    if (const auto found = std::ranges::find(enabled, layer); found != enabled.end()) {
         enabled.erase(found);
         return compose_action_outcome_t::from(require ? "Required semantic-layer filter removed."
                                                       : "Excluded semantic-layer filter removed.",
                                               notification_severity_t::info,
                                               notification_source_t::input);
     }
-    std::erase(opposite, layer->id);
-    enabled.push_back(layer->id);
+    std::erase(opposite, layer);
+    enabled.push_back(layer);
     return compose_action_outcome_t::from(require ? "Semantic layer required in the view filter."
                                                   : "Semantic layer excluded from the view filter.",
                                           notification_severity_t::info,
@@ -901,8 +863,11 @@ auto toggle_semantic_layer_paint_mode_action_t::perform(compose_action_context_t
         if (!result.accepted)
             return compose_action_outcome_t::from(std::move(result), "Compose gesture canceled.");
     }
-    const auto [chart, layer] = selected_catalog_layer(context);
-    if (!chart || (!app.project.semantic_layer->semantic_layer_target_none && (!layer || layer->locked))) {
+    const auto* chart = selected_chart(context.environment.document.history, context.environment.document.workspace);
+    const auto& palette = *app.project.semantic_layer;
+    const auto target = palette.semantic_layer_target;
+    const auto layer = target ? resolved_catalog_layer_t::from(chart, *target) : std::nullopt;
+    if (!chart || (!palette.semantic_layer_target_none && (!layer || layer->layer().locked))) {
         app.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
         return compose_action_outcome_t::blocked(
             "Choose an unlocked visible semantic layer before painting note membership.",
@@ -919,33 +884,27 @@ auto toggle_semantic_layer_paint_mode_action_t::perform(compose_action_context_t
 }
 
 struct toggle_semantic_layer_solo_action_t {
-    std::pair<const chart_document_t*, const semantic_layer_t*> target{};
     auto operator==(const toggle_semantic_layer_solo_action_t&) const -> bool = default;
     auto validate(compose_action_context_t& context) -> std::optional<compose_action_outcome_t>;
-    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
+    auto perform(compose_action_context_t& context) -> compose_action_outcome_t;
 };
 static_assert(compose_action<toggle_semantic_layer_solo_action_t, compose_action_context_t>);
 
 auto toggle_semantic_layer_solo_action_t::validate(compose_action_context_t& context)
     -> std::optional<compose_action_outcome_t> {
     using namespace wormedit;
-    target = selected_catalog_layer(context);
-    const auto& [chart, layer] = target;
-    if (!chart || !context.environment.editor.commands.project.semantic_layer->semantic_layer_target)
+    const auto target = selected_catalog_layer(context);
+    if (target) return std::nullopt;
+    if (target.error() == catalog_layer_selection_error_t::no_selection)
         return compose_action_outcome_t::blocked(
             "Choose a visible semantic layer before soloing it.", notification_source_t::edit);
-    return std::nullopt;
+    context.environment.editor.commands.project.semantic_layer->semantic_layer_solo_active = false;
+    return compose_action_outcome_t::blocked(
+        "The selected semantic layer is no longer visible.", notification_source_t::edit);
 }
 
-auto toggle_semantic_layer_solo_action_t::perform(compose_action_context_t& context) const
+auto toggle_semantic_layer_solo_action_t::perform(compose_action_context_t& context)
     -> compose_action_outcome_t {
-    using namespace wormedit;
-    const auto* layer = target.second;
-    if (!layer) {
-        context.environment.editor.commands.project.semantic_layer->semantic_layer_solo_active = false;
-        return compose_action_outcome_t::blocked(
-            "The selected semantic layer is no longer visible.", notification_source_t::edit);
-    }
     auto& solo = context.environment.editor.commands.project.semantic_layer->semantic_layer_solo_active;
     solo = !solo;
     return compose_action_outcome_t::from(
@@ -954,10 +913,10 @@ auto toggle_semantic_layer_solo_action_t::perform(compose_action_context_t& cont
 }
 
 struct select_semantic_layer_notes_action_t {
-    std::pair<const chart_document_t*, const semantic_layer_t*> target{};
+    std::vector<object_id_t> notes;
     auto operator==(const select_semantic_layer_notes_action_t&) const -> bool = default;
     auto validate(compose_action_context_t& context) -> std::optional<compose_action_outcome_t>;
-    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
+    auto perform(compose_action_context_t& context) -> compose_action_outcome_t;
 };
 static_assert(compose_action<select_semantic_layer_notes_action_t, compose_action_context_t>);
 
@@ -969,32 +928,24 @@ auto select_semantic_layer_notes_action_t::validate(compose_action_context_t& co
         blocked->source = notification_source_t::edit;
         return std::move(*blocked);
     }
-    target = selected_catalog_layer(context);
-    const auto& [chart, layer] = target;
-    if (!chart || !context.environment.editor.commands.project.semantic_layer->semantic_layer_target)
-        return compose_action_outcome_t::blocked(
-            "Choose a visible semantic layer before selecting its notes.",
-            notification_source_t::edit);
-    return std::nullopt;
-}
-
-auto select_semantic_layer_notes_action_t::perform(compose_action_context_t& context) const
-    -> compose_action_outcome_t {
-    using namespace wormedit;
-    const auto& [chart, layer] = target;
-    if (!layer) {
-        context.environment.editor.commands.project.semantic_layer->semantic_layer_target.reset();
-        context.environment.editor.commands.project.semantic_layer->semantic_layer_target_none = false;
-        context.environment.editor.commands.project.compose_gesture.clear_paint_tool(paint_tool_t::semantic_layer);
-        context.environment.editor.commands.project.semantic_layer->semantic_layer_solo_active = false;
+    const auto target = selected_catalog_layer(context);
+    if (!target) {
+        if (target.error() == catalog_layer_selection_error_t::no_selection)
+            return compose_action_outcome_t::blocked(
+                "Choose a visible semantic layer before selecting its notes.", notification_source_t::edit);
+        clear_semantic_layer_selection(context.environment.editor.commands, true);
         return compose_action_outcome_t::blocked(
             "The selected semantic layer is no longer visible.", notification_source_t::edit);
     }
-    std::vector<object_id_t> notes;
-    for (const auto& measure : chart->measures)
+    for (const auto& measure : target->chart().measures)
         for (const auto& note : measure.notes)
-            if (std::ranges::find(note.semantic_layers, layer->id) != note.semantic_layers.end())
+            if (std::ranges::contains(note.semantic_layers, target->layer().id))
                 notes.push_back(note.id);
+    return std::nullopt;
+}
+
+auto select_semantic_layer_notes_action_t::perform(compose_action_context_t& context)
+    -> compose_action_outcome_t {
     auto result = dispatch_editor_action(context.environment.document.history, context.state,
                                                select_editor_notes_action_t{std::move(notes)});
     return compose_action_outcome_t::from(std::move(result), "Semantic-layer notes selected.");
@@ -1240,6 +1191,14 @@ auto assign_compose_layer_membership(compose_action_context_t& context, bool non
                               context);
 }
 
+auto resolved_catalog_layer_t::from(const chart_document_t* chart, layer_id_t id)
+    -> std::optional<resolved_catalog_layer_t> {
+    if (!chart) return std::nullopt;
+    if (const auto* layer = catalog_semantic_layer_by_id(*chart, id))
+        return resolved_catalog_layer_t{*chart, *layer};
+    return std::nullopt;
+}
+
 auto target_captured_semantic_layer_action(compose_action_context_t& context,
                                            bool rejects_locked_target)
     -> std::optional<compose_action_outcome_t> {
@@ -1247,14 +1206,16 @@ auto target_captured_semantic_layer_action(compose_action_context_t& context,
         return std::nullopt;
     const auto* chart =
         selected_chart(context.environment.document.history, context.environment.document.workspace);
-    const auto* layer = chart ? catalog_semantic_layer_by_id(
-        *chart, context.action.compose.layer.id) : nullptr;
-    if (!layer)
+    const auto target = resolved_catalog_layer_t::from(chart, context.action.compose.layer.id);
+    if (!target)
         return compose_action_outcome_t::blocked(
             "The selected semantic layer is no longer available.", notification_source_t::edit);
-    if (layer->locked && rejects_locked_target)
+    if (target->layer().locked && rejects_locked_target)
         return compose_action_outcome_t::blocked("Layer is locked", notification_source_t::edit);
-    (void)target_semantic_layer_action_row(context);
+    auto& palette = *context.environment.editor.commands.project.semantic_layer;
+    palette.semantic_layer_target = target->layer().id;
+    palette.semantic_layer_target_none = false;
+    context.captured_layer = target;
     return std::nullopt;
 }
 

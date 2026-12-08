@@ -337,31 +337,6 @@ struct move_compose_bar_line_action_t {
 };
 static_assert(compose_action<move_compose_bar_line_action_t, compose_action_context_t>);
 
-auto catalog_semantic_layer_by_id(const wormedit::chart_document_t& chart, wormedit::layer_id_t id)
-    -> const wormedit::semantic_layer_t*;
-
-compose_action_outcome_t semantic_layer_edit_status(compose_action_context_t& context,
-                                                    wormedit::semantic_layer_edit_action_t edit,
-                                                    std::string_view success,
-                                                    std::string_view unchanged,
-                                                    std::string_view rebind_failure);
-
-auto selected_catalog_layer(compose_action_context_t& context)
-    -> std::pair<const wormedit::chart_document_t*, const wormedit::semantic_layer_t*>;
-
-void clear_semantic_layer_selection(application_command_state_t& app, bool clear_modes);
-
-auto target_semantic_layer_action_row(compose_action_context_t& context) -> bool;
-
-auto target_captured_semantic_layer_action(compose_action_context_t& context,
-                                           bool rejects_locked_target)
-    -> std::optional<compose_action_outcome_t>;
-
-auto missing_semantic_layer_toggle_target(compose_action_context_t& context, bool toggle_lock)
-    -> std::optional<compose_action_outcome_t>;
-
-auto semantic_layer_toggle_status(bool toggle_lock, bool previous) -> std::string;
-
 struct bms_statement_target_t {
     const wormedit::bms_control_node_t* statement{};
     const wormedit::bms_control_node_t* leaf{};

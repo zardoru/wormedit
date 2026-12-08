@@ -515,3 +515,32 @@ TEST_CASE("Compose reflows wide layouts from stamped canvas width without changi
     expect_compose_test(fixture.application.project.compose_view.compose_editor_right_pixels == 700);
     expect_compose_test(compose_editor_layout_width(1000, std::numeric_limits<double>::quiet_NaN()) == 1000);
 }
+
+TEST_CASE("Captured Layers actions use the captured row and reject unavailable targets",
+          "[sys][compose][semantic-layers]") {
+    compose_test_fixture_t fixture;
+    fixture.history.document.charts.front().semantic_layers = {
+        {.id = layer_id_t{1}, .name = "Selected"},
+        {.id = layer_id_t{2}, .name = "Captured", .locked = true}};
+    fixture.project();
+    auto& palette = *fixture.application.project.semantic_layer;
+    palette.semantic_layer_target = layer_id_t{1};
+    auto action = range_pause_action(fixture);
+    action.compose.kind = WORM_UI_COMPOSE_ACTION_RENAME_SEMANTIC_LAYER;
+    action.compose.layer.name = "Renamed";
+    action.compose.layer.id = layer_id_t{9};
+    t475_check(dispatch_range_pause(fixture, action) == "The selected semantic layer is no longer available.");
+    action.compose.layer.id = layer_id_t{2};
+    t475_check(dispatch_range_pause(fixture, action) == "Layer is locked");
+    t475_check(palette.semantic_layer_target == layer_id_t{1});
+    t475_check(fixture.history.undo.empty());
+
+    action.compose.kind = WORM_UI_COMPOSE_ACTION_TOGGLE_SEMANTIC_LAYER_LOCK;
+    t475_check(dispatch_range_pause(fixture, action) == "Semantic layer unlocked.");
+    t475_check(palette.semantic_layer_target == layer_id_t{2});
+    const auto& layers = fixture.history.document.charts.front().semantic_layers;
+    t475_require(layers.size() == 2);
+    t475_check(layers[0].name == "Selected");
+    t475_check(!layers[1].locked);
+    t475_check(fixture.history.undo.size() == 1);
+}

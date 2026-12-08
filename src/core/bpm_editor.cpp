@@ -163,9 +163,10 @@ auto parse_bpm_text(std::string_view text) -> std::optional<signed_rational_t> {
                              parsed->denominator};
 }
 
-auto format_bpm_text(signed_rational_t bpm, std::size_t maximum_fraction_digits)
+auto format_bpm_text(signed_rational_t bpm)
     -> std::optional<bpm_text_format_t> {
-    if (bpm.numerator <= 0 || bpm.denominator == 0 || maximum_fraction_digits > 64)
+    constexpr std::size_t maximum_fraction_digits = 18;
+    if (bpm.numerator <= 0 || bpm.denominator == 0)
         return std::nullopt;
     bpm_text_format_t result;
     result.fraction = std::to_string(bpm.numerator) + "/" + std::to_string(bpm.denominator);

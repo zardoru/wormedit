@@ -487,20 +487,6 @@ auto document_command_transaction_t::finish_execution(attempt_t<document_edit_ef
     return result;
 }
 
-void merge_recent_undo_records(document_history_t& history, std::size_t count, std::string label) {
-    if (count < 2 || history.undo.size() < count) return;
-    const auto first = history.undo.end() - static_cast<std::ptrdiff_t>(count);
-    if (std::ranges::any_of(history.selections.undo, [&](const auto& selection) {
-            return selection.sequence > first->sequence &&
-                   selection.sequence < history.undo.back().sequence;
-        })) return;
-    document_command_record_t merged{.label = std::move(label), .before = std::move(first->before),
-                                     .after = std::move(history.undo.back().after),
-                                     .sequence = history.undo.back().sequence};
-    history.undo.erase(first, history.undo.end());
-    history.undo.push_back(std::move(merged));
-}
-
 namespace {
 auto apply_scoped_quantize(document_history_t& history, chart_id_t difficulty,
     const quantize_request_t& request) -> quantize_command_result_t {

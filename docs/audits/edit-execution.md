@@ -21,7 +21,7 @@ outer command/editor finishers own publication. No scratch histories remain in
 ## Global inventory and remaining debt
 
 Searches covered `document_history_t::from`, direct working-document/chart access,
-`adopt_document`, direct document copies/assignments and `merge_recent_undo_records`.
+`adopt_document` and direct document copies/assignments.
 The three runner implementation files own the permitted transaction machinery.
 The exact per-file source footprint is in
 [`cmake/edit_execution_allowances.txt`](../../cmake/edit_execution_allowances.txt).
@@ -62,8 +62,6 @@ Other findings have distinct ownership:
   establish an inner-commit rollup. Their existing access sites are still recorded.
 - Direct working-data access remains in metadata, resource, chart/lane/measure and
   specialized editors. Those bodies have not all been migrated to chart callbacks.
-- `merge_recent_undo_records` has a declaration and definition but no callers; no current
-  edit composes Undo records through it.
 
 ## Enforcement and verification
 

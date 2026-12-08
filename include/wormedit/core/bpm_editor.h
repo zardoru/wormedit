@@ -33,7 +33,7 @@ enum class bpm_step_direction_t { decrement, increment };
 // the configured digit cap; otherwise decimal is an explicitly approximate UI
 // value while fraction remains the lossless representation.
 [[nodiscard]] auto parse_bpm_text(std::string_view text) -> std::optional<signed_rational_t>;
-[[nodiscard]] auto format_bpm_text(signed_rational_t bpm, std::size_t maximum_fraction_digits = 18)
+[[nodiscard]] auto format_bpm_text(signed_rational_t bpm)
     -> std::optional<bpm_text_format_t>;
 [[nodiscard]] auto step_bpm_by_one(signed_rational_t bpm, bpm_step_direction_t direction)
     -> std::optional<signed_rational_t>;

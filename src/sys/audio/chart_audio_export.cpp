@@ -240,11 +240,10 @@ auto runtime::rendered_audio_export_t::start(const song_document_t& document,
 
 auto runtime::rendered_audio_export_t::poll(const document_history_t& history,
     const workspace_controller_t& workspace) -> std::optional<std::string> {
-    const auto cancelled = job_.is_cancel_requested();
     auto completed = job_.poll();
     if (!completed) return {};
     progress_.reset();
-    return publish_audio_export(*completed, cancelled, history, workspace, notifications_, presentation_->noun);
+    return publish_audio_export(*completed, history, workspace, notifications_, presentation_->noun);
 }
 
 auto runtime::rendered_audio_export_t::view() const -> ui::file_job_view_t {

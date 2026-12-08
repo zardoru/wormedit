@@ -99,10 +99,8 @@ void waveform_analysis_t::cancel_playing_detail() noexcept {
 
 auto waveform_analysis_t::poll_playing_detail()
     -> std::optional<audio::waveform_job_completion_outcome_t> {
-    // Checked before polling: collecting the cancelled pass clears the request.
-    const bool cancelled = playing_detail_job_.is_cancel_requested();
     auto completed = playing_detail_job_.poll();
-    if (cancelled) return std::nullopt;
+    if (completed && is_cancel_requested(*completed)) return std::nullopt;
     return completed;
 }
 

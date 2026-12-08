@@ -83,12 +83,12 @@ auto validate_export_cut_audio(const song_document_t& document, chart_id_t chart
 #endif
 }
 
-auto publish_audio_export(const audio_export_completion_t& completed, bool cancelled,
+auto publish_audio_export(const audio_export_completion_t& completed,
     const document_history_t& history, const workspace_controller_t& workspace,
     notification_sink_t& notifications, std::string_view noun) -> std::string {
     std::string message;
     auto severity = notification_severity_t::error;
-    if (cancelled) {
+    if (is_cancel_requested(completed)) {
         message = std::string{noun} + " export cancelled.";
         severity = notification_severity_t::info;
     } else if (!completed) {

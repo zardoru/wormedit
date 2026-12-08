@@ -56,6 +56,7 @@ TEST_CASE("async job returns one completion with captured identity", "[unit][asy
     require_async(static_cast<bool>(*result));
     check_async(result->value().generation == *start);
     check_async(result->value().identity == 17);
+    check_async(!result->value().cancel_requested);
     check_async(*result->value().payload == 42);
     check_async(!(job.is_busy()));
     check_async(!(job.poll()));
@@ -82,6 +83,7 @@ TEST_CASE("async job supersedes only after successful submission", "[unit][async
     require_async(static_cast<bool>(*completion));
     check_async(completion->value().generation == *second);
     check_async(completion->value().identity == 22);
+    check_async(!completion->value().cancel_requested);
     check_async(*completion->value().payload == 2);
     check_async(cancelled);
     check_async(!(job.poll()));
@@ -125,6 +127,7 @@ TEST_CASE("async job cancel suppresses terminal publication", "[unit][async-job]
         capture({.value = 1, .started = &started, .release = &release, .cancelled = &cancelled}),
         11, work)));
     started.wait();
+    job.cancel(wormedit::async_job_cancel_policy_t::retain_completion);
     job.cancel();
     check_async(!(job.is_busy()));
     check_async(!job.is_cancel_requested());
@@ -140,11 +143,14 @@ TEST_CASE("async job cancel suppresses terminal publication", "[unit][async-job]
 TEST_CASE("async job exception is a typed completion failure", "[unit][async-job]") {
     wormedit::task_scheduler_t scheduler{1, 1};
     job_t job{scheduler, 1, "invalid", "capacity", "missing"};
-    require_async(static_cast<bool>(job.request(capture({}), 19, throwing_work)));
+    const auto start = job.request(capture({}), 19, throwing_work);
+    require_async(start.has_value());
     const auto result = job.wait();
     require_async(static_cast<bool>(result));
     require_async(!(*result));
+    check_async(result->error().generation == *start);
     check_async(result->error().identity == 19);
+    check_async(!result->error().cancel_requested);
     check_async(result->error().cause.code == wormedit::failure_code_t::task_threw);
     check_async(!(job.is_busy()));
 }
@@ -183,26 +189,51 @@ TEST_CASE("async job can retain cancellation feedback for advisory owners", "[un
     std::latch started{1}, release{1};
     bool cancelled = false;
     job_t job{scheduler, 1, "invalid", "capacity", "missing"};
-    require_async(static_cast<bool>(job.request(
+    const auto start = job.request(
         capture({.value = 1, .started = &started, .release = &release, .cancelled = &cancelled}),
-        11, work)));
+        11, work);
+    require_async(start.has_value());
     started.wait();
+    check_async(!job.poll());
     check_async(!job.is_cancel_requested());
     job.cancel(async_job_cancel_policy_t::retain_completion);
     check_async(job.is_busy());
     check_async(job.is_cancel_requested());
+    check_async(!job.poll());
     release.count_down();
     const auto completion = job.wait();
     require_async(completion.has_value());
     check_async(cancelled);
-    // The scheduler owns the final status if cancellation races the callback return.
-    check_async(completion->has_value() ? completion->value().identity == 11
-                                        : completion->error().identity == 11);
+    require_async(!completion->has_value());
+    check_async(completion->error().generation == *start);
+    check_async(completion->error().identity == 11);
+    check_async(completion->error().cause.code == failure_code_t::cancelled);
+    check_async(completion->error().cancel_requested);
     check_async(!job.is_busy());
     check_async(!job.is_cancel_requested());
-    require_async(static_cast<bool>(job.request(capture({.value = 2}), 22, work)));
+    check_async(!job.poll());
+}
+
+TEST_CASE("async job records cancellation after the scheduler stores success", "[unit][async-job]") {
+    using namespace wormedit;
+    std::latch terminal{1};
+    task_scheduler_t scheduler{1, 1, {.on_task_terminal = [&] { terminal.count_down(); }}};
+    job_t job{scheduler, 1, "invalid", "capacity", "missing"};
+    const auto start = job.request(capture({.value = 42}), 17, work);
+    require_async(start.has_value());
+    terminal.wait();
+
+    job.cancel(async_job_cancel_policy_t::retain_completion);
+    const auto completion = job.poll();
+    require_async(completion.has_value());
+    require_async(completion->has_value());
+    check_async(completion->value().generation == *start);
+    check_async(completion->value().identity == 17);
+    check_async(*completion->value().payload == 42);
+    check_async(completion->value().cancel_requested);
+    check_async(!job.is_busy());
     check_async(!job.is_cancel_requested());
-    check_async(job.wait().has_value());
+    check_async(!job.poll());
 }
 
 TEST_CASE("async job may release owned-input work without waiting or cancelling",
@@ -290,5 +321,7 @@ TEST_CASE("async job cancellation query follows the current generation across mo
     check_async(!replacement_cancelled);
     const auto completed = moved.wait();
     require_async(completed && *completed);
+    check_async(completed->value().generation == *replacement);
     check_async(completed->value().identity == 22);
+    check_async(!completed->value().cancel_requested);
 }

@@ -28,6 +28,7 @@ struct async_job_project_identity_t {
 template <class Identity> struct async_job_completion_error_t {
     std::uint64_t generation{};
     Identity identity;
+    bool cancel_requested{};
     error_t<failure_code_t> cause;
 };
 
@@ -37,28 +38,39 @@ using async_job_completion_outcome_t =
     result_t<async_job_completion_value_t<Identity, Payload>, async_job_completion_error_t<Identity>>;
 
 template <class Identity, class Payload> struct async_job_completion_value_t {
-    [[nodiscard]] static auto from(std::uint64_t generation, Identity identity,
+    [[nodiscard]] static auto from(std::uint64_t generation, Identity identity, bool cancel_requested,
                                    task_outcome_t&& task, std::string_view missing_payload_message)
         -> async_job_completion_outcome_t<Identity, Payload> {
         if (auto payload = task_value_cast<Payload>(task)) {
             return async_job_completion_value_t{.generation = generation,
                                                  .identity = std::move(identity),
+                                                 .cancel_requested = cancel_requested,
                                                  .payload = std::move(payload)};
         }
         if (!task) {
             return std::unexpected(async_job_completion_error_t<Identity>{
                 .generation = generation, .identity = std::move(identity),
+                .cancel_requested = cancel_requested,
                 .cause = std::move(task.error().cause)});
         }
         return std::unexpected(async_job_completion_error_t<Identity>{
             .generation = generation, .identity = std::move(identity),
+            .cancel_requested = cancel_requested,
             .cause = {failure_code_t::task_failed, std::string(missing_payload_message)}});
     }
 
     std::uint64_t generation{};
     Identity identity;
+    bool cancel_requested{};
     std::shared_ptr<const Payload> payload;
 };
+
+// The request is independent of the scheduler's terminal outcome.
+template <class Identity, class Payload>
+[[nodiscard]] auto is_cancel_requested(
+    const async_job_completion_outcome_t<Identity, Payload>& completion) noexcept -> bool {
+    return completion ? completion->cancel_requested : completion.error().cancel_requested;
+}
 
 using async_job_start_outcome_t = result_t<std::uint64_t, error_t<failure_code_t>>;
 
@@ -166,8 +178,8 @@ template <class Request, class Payload, class Identity> class async_job_t {
             }
             if (worker.generation == current_generation_) {
                 completion = async_job_completion_value_t<Identity, Payload>::from(
-                    worker.generation, std::move(worker.identity), std::move(*result),
-                    missing_payload_message_);
+                    worker.generation, std::move(worker.identity), cancel_requested_,
+                    std::move(*result), missing_payload_message_);
                 current_generation_ = 0;
             }
             erase_worker(index);

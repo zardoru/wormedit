@@ -121,13 +121,12 @@ auto runtime::audio_slicer_t::start(const song_document_t& document, ui::audio_s
     return started;
 }
 void runtime::audio_slicer_t::poll(document_history_t& history, workspace_controller_t& workspace) {
-    const bool cancelled = job_.is_cancel_requested();
     auto completed = job_.poll();
     if (!completed) return;
     progress_.reset();
     std::string message;
     auto severity = notification_severity_t::warning;
-    if (cancelled) message = "Audio slicing cancelled.";
+    if (is_cancel_requested(*completed)) message = "Audio slicing cancelled.";
     else if (!*completed) message = completed->error().cause.message;
     else if (!completed->value().identity.is_current(history.document, workspace.selected_chart.value_or(chart_id_t{})) ||
              workspace.selected_chart != completed->value().identity.chart) message = "Slices discarded because the document or chart changed.";

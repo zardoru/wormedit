@@ -49,7 +49,7 @@ struct audio_export_destination_request_t {
 
 // Publishes a completed export on the UI thread and posts one notification.
 // `noun` names the export in messages ("Preview audio", "Chart audio").
-[[nodiscard]] auto publish_audio_export(const audio_export_completion_t& completed, bool cancelled,
+[[nodiscard]] auto publish_audio_export(const audio_export_completion_t& completed,
     const document_history_t& history, const workspace_controller_t& workspace,
     notification_sink_t& notifications, std::string_view noun) -> std::string;
 

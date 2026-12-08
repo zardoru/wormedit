@@ -630,13 +630,13 @@ auto project_open_runtime_t::start(std::filesystem::path path,
 }
 
 auto project_open_runtime_t::collect(bool wait) -> std::optional<project_open_job_t::completion_t> {
-    const auto cancelled = job_.is_cancel_requested();
     auto completion = wait ? job_.wait() : job_.poll();
-    if (completion && *completion && cancelled) {
+    if (completion && *completion && completion->value().cancel_requested) {
         auto& value = **completion;
         return project_open_job_t::completion_t{std::unexpected(
             async_job_completion_error_t<project_open_identity_t>{
                 .generation = value.generation, .identity = value.identity,
+                .cancel_requested = value.cancel_requested,
                 .cause = {failure_code_t::cancelled, "Opening cancelled."}})};
     }
     return completion;

@@ -311,7 +311,6 @@ void project_chart_runtime_t::bind_output_previews(const song_document_t& docume
 void project_chart_runtime_t::collect_output_preview(const song_document_t& document) {
     bind_output_previews(document);
     if (!preview_job_) return;
-    const bool cancelled = preview_job_->is_cancel_requested();
     auto result = preview_job_->poll();
     if (!result) return;
     preview_progress_.reset();
@@ -319,7 +318,7 @@ void project_chart_runtime_t::collect_output_preview(const song_document_t& docu
     if (identity.document != *output_preview_key_ || identity.index >= output_previews.size())
         return;
     auto& group = output_previews[identity.index];
-    if (cancelled)
+    if (is_cancel_requested(*result))
         group.status = "Conversion preview cancelled.";
     else if (!*result)
         group.status = result->error().cause.message;

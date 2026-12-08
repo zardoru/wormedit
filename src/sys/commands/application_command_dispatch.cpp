@@ -423,10 +423,9 @@ auto unavailable_application_command_message(const command_registry_t& registry,
 }
 
 auto reject_application_command(notification_sink_t& sink, std::string message,
-                                notification_severity_t severity, notification_source_t source,
-                                diagnostic_code_t code) -> dispatch_outcome_t {
+                                notification_severity_t severity, notification_source_t source) -> dispatch_outcome_t {
     return finish_application_command(
-        sink, compose_action_outcome_t::from(std::move(message), severity, source, code));
+        sink, compose_action_outcome_t::from(std::move(message), severity, source, diagnostic_code_t::unsupported_feature));
 }
 
 struct application_command_context_t {

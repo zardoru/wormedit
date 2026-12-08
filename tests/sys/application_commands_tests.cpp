@@ -1216,8 +1216,9 @@ TEST_CASE("application command rejection preserves long diagnostic detail", "[no
     const auto original_revision = fixture.fixture.history.document.revision;
     const auto result = reject_application_command(
         fixture.sink, message, wormedit::notification_severity_t::error,
-        wormedit::notification_source_t::document,
-        wormedit::diagnostic_code_t::invalid_id);
+        wormedit::notification_source_t::document);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().code == wormedit::diagnostic_code_t::unsupported_feature);
     CHECK_FALSE(result.value);
     fixture.center.drain_inbox(wormedit::notification_time_t{0});
     check_long_command_detail(fixture, message);

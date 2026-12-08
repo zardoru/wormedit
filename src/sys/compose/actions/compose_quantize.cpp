@@ -129,7 +129,7 @@ auto apply_compose_quantize_settings_action_t::validate(compose_action_context_t
 auto apply_compose_quantize_settings_action_t::perform(compose_action_context_t& context) const
     -> compose_action_outcome_t {
     auto& editor = quantize_editor_for(context);
-    const auto request = quantize_request_from_action(context.action.compose.quantize, {});
+    const auto request = quantize_request_from_action(context.action.compose.quantize);
     if (!request)
         return compose_action_outcome_t::blocked(
             "Quantization settings must use a positive grid and supported policies.",
@@ -209,7 +209,7 @@ auto save_compose_quantize_preset_action_t::validate(compose_action_context_t& c
     -> std::optional<compose_action_outcome_t> {
     using namespace wormedit;
     const auto length = context.action.compose.quantize.preset_name.size();
-    request = quantize_request_from_action(context.action.compose.quantize, {});
+    request = quantize_request_from_action(context.action.compose.quantize);
     if (const auto error = validate_quantize_preset_save(context, length, request))
         return compose_action_outcome_t::blocked(*error, notification_source_t::edit);
     return std::nullopt;

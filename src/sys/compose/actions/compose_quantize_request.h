@@ -4,8 +4,7 @@
 #include <wormedit/core/quantize.h>
 
 namespace wormedit::sys {
-inline auto quantize_request_from_action(const wormedit::ui::compose_quantize_request_t& request,
-                                 const std::vector<wormedit::object_id_t>& objects)
+inline auto quantize_request_from_action(const wormedit::ui::compose_quantize_request_t& request)
     -> std::optional<wormedit::quantize_request_t> {
     using namespace wormedit;
     if (request.space < quantization_space_t::standard_measure ||
@@ -22,8 +21,7 @@ inline auto quantize_request_from_action(const wormedit::ui::compose_quantize_re
                               .tie = request.tie,
                               .collisions = quantization_collision_t::reject,
                               .holds = request.holds,
-                              .allow_resolution_promotion = false,
-                              .objects = objects};
+                              .allow_resolution_promotion = false};
 }
 
 } // namespace wormedit::sys

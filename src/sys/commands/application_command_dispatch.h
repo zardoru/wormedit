@@ -53,8 +53,7 @@ auto invoke_notification_history_command(application_command_t command, bool aut
 
 auto reject_application_command(
     notification_sink_t& sink, std::string message, notification_severity_t severity,
-    notification_source_t source,
-    wormedit::diagnostic_code_t code = wormedit::diagnostic_code_t::unsupported_feature)
+    notification_source_t source)
     -> wormedit::dispatch_outcome_t;
 
 

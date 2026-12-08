@@ -51,7 +51,7 @@ struct quantize_compose_selection_action_t {
     std::optional<wormedit::quantize_request_t> request;
     static auto from(const compose_action_context_t& context)
         -> quantize_compose_selection_action_t {
-        return {.request = quantize_request_from_action(context.action.compose.quantize, {})};
+        return {.request = quantize_request_from_action(context.action.compose.quantize)};
     }
     auto validate(compose_action_context_t&) const -> std::optional<compose_action_outcome_t> {
         if (!request)

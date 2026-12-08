@@ -299,7 +299,7 @@ auto transport_t::decode_source_block(decoder_t& decoder, session_token_t token,
     -> block_decode_result_t {
     if (!is_current(token))
         return block_decode_result_t::from(failure_code_t::stale_generation);
-    auto result = decode_and_cache_block(decoder, block_cache_, key, [this, token] { return is_current(token); });
+    auto result = block_cache_.decode_block(decoder, key, block_decode_session_t{.session = decode_session_, .token = token});
     // A block can finish in the shared cache after Stop. Successful handoff to
     // the caller still has to serialize with Stop.
     if (result.is_success() && !decode_session_.with_current(token, [] {}))

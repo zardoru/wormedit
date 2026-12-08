@@ -63,6 +63,21 @@ struct block_cache_stats_t {
     std::uint64_t rejected_stores{};
 };
 
+struct session_token_t {
+    std::uint64_t generation{};
+
+    auto operator==(const session_token_t&) const -> bool = default;
+};
+
+class decode_session_t;
+
+struct block_decode_session_t {
+    const decode_session_t& session;
+    session_token_t token;
+};
+
+struct block_decode_result_t;
+
 // A bounded, thread-safe LRU of normalized 44.1 kHz stereo float blocks.
 // find() returns a value copy. with_block() pins immutable PCM for the
 // duration of a worker call. The mixer uses with_locked_block() to avoid
@@ -85,10 +100,6 @@ class decoded_block_cache_t {
     [[nodiscard]] auto with_locked_block(const audio_source_identity_t& source,
                                         std::uint64_t block_index, callable_t&& operation) -> bool {
         std::scoped_lock lock(mutex_);
-        if (!source.is_valid()) {
-            ++stats_.misses;
-            return false;
-        }
         const auto found = find_entry(source, block_index);
         if (found == most_recent_first_.end()) {
             ++stats_.misses;
@@ -105,6 +116,10 @@ class decoded_block_cache_t {
     [[nodiscard]] auto has_block(const audio_block_key_t& key) -> bool;
     [[nodiscard]] auto store(const audio_block_key_t& key, std::size_t frame_count,
                              std::span<const float> interleaved_stereo) -> result_t<void, failure_code_t>;
+    // Decodes at most one block. A transport fill can check its generation
+    // after decoding and before admitting the PCM.
+    [[nodiscard]] auto decode_block(decoder_t& decoder, const audio_block_key_t& key,
+                                    std::optional<block_decode_session_t> session = std::nullopt) -> block_decode_result_t;
     void clear();
     void clear_source(const audio_source_identity_t& source);
 
@@ -114,6 +129,11 @@ class decoded_block_cache_t {
     [[nodiscard]] auto mutation_revision() const -> std::uint64_t;
 
   private:
+    class admitted_key_t;
+
+    auto store(const admitted_key_t& key, std::size_t frame_count,
+               std::span<const float> interleaved_stereo) -> result_t<void, failure_code_t>;
+
     using entry_list_t = std::list<std::shared_ptr<const decoded_audio_block_t>>;
     using entry_iterator_t = entry_list_t::iterator;
 
@@ -130,12 +150,6 @@ class decoded_block_cache_t {
     entry_list_t most_recent_first_;
     block_cache_stats_t stats_;
     std::uint64_t mutation_revision_{};
-};
-
-struct session_token_t {
-    std::uint64_t generation{};
-
-    auto operator==(const session_token_t&) const -> bool = default;
 };
 
 // Serializes the transport's final handoff with Stop. The generation read is
@@ -177,11 +191,5 @@ struct block_decode_result_t {
     operation_state_t<read_phase_t> decoder_status{wormedit::failure_code_t::not_started};
     auto operator==(const block_decode_result_t&) const -> bool = default;
 };
-
-// Decodes at most one block into the source-versioned PCM cache. A transport
-// fill can test its generation after decoding and before admitting the PCM.
-[[nodiscard]] auto decode_and_cache_block(decoder_t& decoder, decoded_block_cache_t& cache,
-                                         const audio_block_key_t& key,
-                                         const std::function<bool()>& is_current = {}) -> block_decode_result_t;
 
 } // namespace wormedit::audio

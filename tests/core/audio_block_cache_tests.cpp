@@ -1,5 +1,6 @@
 #include <wormedit/audio/block_cache.h>
 #include <wormedit/audio/transport.h>
+#include <limits>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -14,6 +15,7 @@
 #include <vector>
 
 namespace {
+void verify_cache_condition(bool value) { REQUIRE(value); }
 
 auto key(std::string_view asset, std::string_view source, std::uint64_t block)
     -> wormedit::audio::audio_block_key_t {
@@ -224,6 +226,22 @@ TEST_CASE("zero-capacity block cache rejects storage without retaining PCM",
     CHECK(cache.stats().cached_bytes == 0);
 }
 
+TEST_CASE("Decoded block admission checks source identity before the PCM bounds",
+          "[unit][audio][cache]") {
+    using namespace wormedit::audio;
+    using wormedit::failure_code_t;
+    decoded_block_cache_t cache;
+    const auto source = key("asset", "version", 0);
+    const auto invalid_source = key("asset", "", 0);
+    constexpr auto overflow = std::numeric_limits<std::size_t>::max();
+    decoder_t decoder;
+    verify_cache_condition(cache.decode_block(decoder, invalid_source).status == failure_code_t::invalid_request);
+    verify_cache_condition(cache.store(invalid_source, overflow, {}) == std::unexpected(failure_code_t::invalid_request));
+    verify_cache_condition(cache.store(source, overflow, {}) == std::unexpected(failure_code_t::invalid_data));
+    verify_cache_condition(cache.store(source, 1, {}) == std::unexpected(failure_code_t::invalid_data));
+    verify_cache_condition(cache.store(source, maximum_read_frames, samples(maximum_read_frames, 0.25F)).has_value());
+}
+
 TEST_CASE("fixture block decode is bounded, cached, and session-gated",
           "[unit][audio][cache][fixture]") {
     wormedit::audio::decoder_t decoder;
@@ -271,7 +289,6 @@ TEST_CASE("fixture block decode is bounded, cached, and session-gated",
 }
 
 namespace {
-void verify_cache_condition(bool value) { REQUIRE(value); }
 auto current_read_while_handoff_locked(wormedit::audio::decode_session_t& session,
                                        wormedit::audio::session_token_t token) -> bool {
     std::atomic<bool> finished{};

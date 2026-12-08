@@ -482,7 +482,6 @@ auto decoded_source_registry_t::decode_source_block(transport_t& transport, sess
 
 auto decoded_source_registry_t::decode_block_into(decoded_block_cache_t& block_cache,
                                                   audio_block_key_t key) -> bool {
-    if (!key.source.is_valid()) return false;
     std::shared_ptr<entry_t> entry;
     {
         const std::scoped_lock lock(mutex_);
@@ -492,7 +491,7 @@ auto decoded_source_registry_t::decode_block_into(decoded_block_cache_t& block_c
     }
     const auto lease = acquire_lease(entry);
     if (!lease) return false;
-    return decode_and_cache_block(lease.decoder(), block_cache, key).is_success();
+    return block_cache.decode_block(lease.decoder(), key).is_success();
 }
 
 auto decoded_source_registry_t::preload_head(asset_id_t asset, decoded_block_cache_t& block_cache,
@@ -511,8 +510,8 @@ auto decoded_source_registry_t::preload_head(asset_id_t asset, decoded_block_cac
     const auto blocks = (limit + maximum_read_frames - 1) / maximum_read_frames;
     std::size_t cached{};
     for (std::uint64_t block = 0; block < blocks && !stop.stop_requested(); ++block) {
-        const auto result = decode_and_cache_block(lease.decoder(), block_cache,
-                                                   {.source = entry->source, .block_index = block});
+        const auto result = block_cache.decode_block(
+            lease.decoder(), {.source = entry->source, .block_index = block});
         if (!result.is_success()) {
             break;
         }

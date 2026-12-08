@@ -145,7 +145,7 @@ TEST_CASE("waveform analysis cache is stable across later PCM seeks",
         .block_index = 12,
     };
     const auto decoded =
-        wormedit::audio::decode_and_cache_block(decoder, blocks, sought);
+        blocks.decode_block(decoder, sought);
     CHECK((decoded.status == wormedit::audio::block_decode_phase_t::decoded ||
            decoded.status == wormedit::audio::block_decode_phase_t::cache_hit));
 

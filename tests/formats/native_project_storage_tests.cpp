@@ -277,7 +277,6 @@ TEST_CASE(
     using candidate_kind_t = wormedit::native_project_recovery_candidate_kind_t;
     using candidate_status_t = wormedit::native_project_recovery_candidate_status_t;
     using comparison_t = wormedit::native_project_recovery_comparison_t;
-    using action_t = wormedit::native_project_recovery_action_t;
     using quarantine_t = wormedit::native_project_recovery_quarantine_t;
     temporary_directory_t directory;
     const auto primary = directory.path / "chart.wormedit";
@@ -306,7 +305,6 @@ TEST_CASE(
     CHECK(primary_candidate.status == candidate_status_t::valid);
     CHECK(missing_backup.status == candidate_status_t::missing);
     CHECK(find_candidate(scan, backup).comparison == comparison_t::older_revision);
-    CHECK(find_candidate(scan, backup).recommended_action == action_t::discard);
 
     REQUIRE(write_recovery(missing_entry, valid_song(3), std::chrono::system_clock::time_point{2ms})
                 .value);
@@ -323,7 +321,6 @@ TEST_CASE(
     scan = wormedit::scan_native_project_recovery_candidates(
         {.primary_path = primary, .discover_stale_temporaries = false});
     CHECK(find_candidate(scan, backup).comparison == comparison_t::equal_revision);
-    CHECK(find_candidate(scan, backup).recommended_action == action_t::discard);
 
     REQUIRE(write_recovery(backup, valid_song(6), std::chrono::system_clock::time_point{1ms})
                 .value);
@@ -331,7 +328,6 @@ TEST_CASE(
         {.primary_path = primary, .discover_stale_temporaries = false});
     const auto& newer_backup = find_candidate(scan, backup);
     CHECK(newer_backup.comparison == comparison_t::newer_revision);
-    CHECK(newer_backup.recommended_action == action_t::inspect_read_only);
     REQUIRE(scan.value.preferred_recovery_candidate.has_value());
     CHECK(scan.value.candidates[*scan.value.preferred_recovery_candidate].path == backup);
     CHECK(newer_backup.available_actions.size() == 4);
@@ -358,13 +354,11 @@ TEST_CASE(
         {.primary_path = primary, .discover_stale_temporaries = false});
     CHECK(find_candidate(scan, primary).status == candidate_status_t::missing);
     CHECK(find_candidate(scan, backup).comparison == comparison_t::no_valid_primary);
-    CHECK(find_candidate(scan, backup).recommended_action == action_t::recover_into_session);
 
     write_text(primary, "not a native project");
     scan = wormedit::scan_native_project_recovery_candidates(
         {.primary_path = primary, .discover_stale_temporaries = false});
     CHECK(find_candidate(scan, primary).status == candidate_status_t::invalid);
-    CHECK(find_candidate(scan, backup).recommended_action == action_t::recover_into_session);
 }
 
 TEST_CASE("startup scan validates stale temporaries and never lets their timestamp beat a "

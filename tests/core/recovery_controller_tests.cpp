@@ -73,7 +73,6 @@ TEST_CASE("recovery controller exposes backend-neutral bounded rows and typed ac
     CHECK(primary_row.kind == native_project_recovery_candidate_kind_t::primary);
     CHECK(primary_row.available_actions.empty());
     CHECK(backup_row.status == native_project_recovery_candidate_status_t::valid);
-    CHECK(backup_row.recommended_action == native_project_recovery_action_t::inspect_read_only);
     CHECK(std::ranges::find(backup_row.available_actions,
                             native_project_recovery_action_t::save_as_new_project) !=
           backup_row.available_actions.end());

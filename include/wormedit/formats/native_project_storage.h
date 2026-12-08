@@ -148,7 +148,6 @@ struct native_project_recovery_candidate_t {
     std::optional<std::uint64_t> scanned_size_bytes;
     std::string scanned_sha256;
     std::vector<native_project_recovery_action_t> available_actions;
-    std::optional<native_project_recovery_action_t> recommended_action;
     native_project_recovery_quarantine_t quarantine{native_project_recovery_quarantine_t::retain};
 };
 

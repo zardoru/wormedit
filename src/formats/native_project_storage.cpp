@@ -1737,7 +1737,7 @@ auto valid_primary_version(const std::vector<native_project_recovery_candidate_t
     return std::nullopt;
 }
 
-void recommend_recovery_actions(
+void set_recovery_actions(
     std::vector<native_project_recovery_candidate_t>& candidates,
     const std::optional<native_project_document_version_t>& primary_version) {
     for (auto& candidate : candidates) {
@@ -1750,7 +1750,6 @@ void recommend_recovery_actions(
                                        native_project_recovery_action_t::discard};
         if (!primary_version) {
             candidate.comparison = native_project_recovery_comparison_t::no_valid_primary;
-            candidate.recommended_action = native_project_recovery_action_t::recover_into_session;
             continue;
         }
         candidate.comparison = compare_versions(*candidate.version, *primary_version);
@@ -1759,20 +1758,6 @@ void recommend_recovery_actions(
             candidate.recovery_metadata->journal_position &&
             candidate.recovery_metadata->last_explicit_save_revision == primary_version->revision)
             candidate.comparison = native_project_recovery_comparison_t::journaled_changes;
-        switch (candidate.comparison) {
-        case native_project_recovery_comparison_t::journaled_changes:
-        case native_project_recovery_comparison_t::newer_revision:
-        case native_project_recovery_comparison_t::different_project:
-            candidate.recommended_action = native_project_recovery_action_t::inspect_read_only;
-            break;
-        case native_project_recovery_comparison_t::older_revision:
-        case native_project_recovery_comparison_t::equal_revision:
-            candidate.recommended_action = native_project_recovery_action_t::discard;
-            break;
-        case native_project_recovery_comparison_t::not_comparable:
-        case native_project_recovery_comparison_t::no_valid_primary:
-            break;
-        }
     }
 }
 
@@ -1843,7 +1828,7 @@ auto choose_preferred_recovery(
 
 void finalize_recovery_candidates(native_project_recovery_scan_outcome_t& result) {
     const auto primary_version = valid_primary_version(result.value.candidates);
-    recommend_recovery_actions(result.value.candidates, primary_version);
+    set_recovery_actions(result.value.candidates, primary_version);
     mark_superseded_temporaries(result.value.candidates);
     add_quarantine_actions(result.value.candidates);
     result.value.preferred_recovery_candidate =

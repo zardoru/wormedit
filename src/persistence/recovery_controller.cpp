@@ -211,7 +211,6 @@ auto native_project_recovery_controller_t::replace_scan(native_project_recovery_
             .comparison = candidate.comparison,
             .version = candidate.version,
             .available_actions = bounded_actions(candidate.available_actions),
-            .recommended_action = candidate.recommended_action,
             .quarantine = candidate.quarantine,
         };
         if (candidate.recovery_metadata.has_value()) {

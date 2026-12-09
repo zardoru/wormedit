@@ -15,7 +15,6 @@
 #include <optional>
 #include <type_traits>
 #include <vector>
-#include <tuple>
 #include <variant>
 
 namespace wormedit { struct sound_slice_result_t; }
@@ -95,16 +94,20 @@ struct display_row_table_t {
         std::size_t built_rows{}, reused_rows{};
         std::uint64_t generation{};
     };
-    keyed_cache_t<std::tuple<double, double, double>, row_data_t> viewport;
+    struct viewport_key_t {
+        double scroll{}, height{}, zoom{};
+        auto operator==(const viewport_key_t&) const -> bool = default;
+    };
+    keyed_cache_t<viewport_key_t, row_data_t> viewport;
     // Invalid requests retain the last geometry key, as well as the converted clock.
     [[nodiscard]] auto scroll() const noexcept -> double {
-        return viewport.key() ? std::get<0>(*viewport.key()) : 0.0;
+        return viewport.key() ? viewport.key()->scroll : 0.0;
     }
     [[nodiscard]] auto height() const noexcept -> double {
-        return viewport.key() ? std::get<1>(*viewport.key()) : 0.0;
+        return viewport.key() ? viewport.key()->height : 0.0;
     }
     [[nodiscard]] auto zoom() const noexcept -> double {
-        return viewport.key() ? std::get<2>(*viewport.key()) : 0.0;
+        return viewport.key() ? viewport.key()->zoom : 0.0;
     }
     // Includes one padding row at each end; scroll reuses overlapping world pixels.
     [[nodiscard]] auto prepare(const timing_index_t& timing, aligned_waveform_request_t request,

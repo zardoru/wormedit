@@ -390,7 +390,7 @@ auto display_row_table_t::prepare(const timing_index_t& timing,
                        height() == request.viewport_height_pixels;
     if (!same_clock) viewport.invalidate();
     static_cast<void>(viewport.get_or_build(
-        std::tuple{request.viewport_scroll_pixels, request.viewport_height_pixels, request.pixels_per_standard_measure},
+        viewport_key_t{request.viewport_scroll_pixels, request.viewport_height_pixels, request.pixels_per_standard_measure},
         std::bind_front(build_display_rows, std::cref(*this), request, reuse)));
     return true;
 }

@@ -656,11 +656,15 @@ struct timing_parser_t {
         chart.beat_zero_audio_offset_seconds = {-parsed->numerator, parsed->denominator};
     }
 
-    auto source_bpms() -> std::vector<std::tuple<signed_rational_t, signed_rational_t,
-                                                  std::uint64_t, const field_t*>> {
-        using entry_t = std::tuple<signed_rational_t, signed_rational_t, std::uint64_t,
-                                   const field_t*>;
-        std::vector<entry_t> entries;
+    struct bpm_entry_t {
+        signed_rational_t beat, bpm;
+        std::uint64_t row{};
+        const field_t* field{};
+        auto operator==(const bpm_entry_t&) const -> bool = default;
+    };
+
+    auto source_bpms() -> std::vector<bpm_entry_t> {
+        std::vector<bpm_entry_t> entries;
         read_pairs("BPMS", [&](auto beat, auto bpm, auto row, const field_t& field) {
             if (bpm.numerator == 0)
                 fail(stepmania_parse_diagnostic_code_t::invalid_timing, "BPM cannot be zero",
@@ -668,10 +672,7 @@ struct timing_parser_t {
             entries.emplace_back(beat, bpm, row, &field);
         });
         std::stable_sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) {
-            const auto left_beat = std::get<0>(left);
-            const auto right_beat = std::get<0>(right);
-            return to_long_double(left_beat) <
-                   to_long_double(right_beat);
+            return to_long_double(left.beat) < to_long_double(right.beat);
         });
         return entries;
     }
@@ -688,15 +689,15 @@ struct timing_parser_t {
             }
             validate_legacy_bpm(*field);
             auto boundary = index + 1;
-            while (boundary < entries.size() && std::get<1>(entries[boundary]).numerator <= 0)
+            while (boundary < entries.size() && entries[boundary].bpm.numerator <= 0)
                 ++boundary;
-            if (boundary == entries.size() || std::get<2>(entries[boundary]) <= row)
+            if (boundary == entries.size() || entries[boundary].row <= row)
                 fail(stepmania_parse_diagnostic_code_t::invalid_timing,
                      "Legacy negative BPM region needs a later positive BPM boundary",
                      field->order, field->offset);
             chart.warps.push_back({.id=ids.take<object_id_t>(),
                 .span={local_position(row, chart.divisions_per_standard_measure),
-                       local_position(std::get<2>(entries[boundary]), chart.divisions_per_standard_measure)},
+                       local_position(entries[boundary].row, chart.divisions_per_standard_measure)},
                 .source_encoding=warp_provenance_t::negative_bpm,
                 .provenance=provenance("BPMS", "negative BPM region", field->order)});
             if (!reported_negative_bpm) {
@@ -714,9 +715,9 @@ struct timing_parser_t {
     auto effective_bpm(std::uint64_t row) -> std::optional<signed_rational_t> {
         std::optional<signed_rational_t> result;
         for (const auto& entry : source_bpm_rows) {
-            const auto entry_row = std::get<2>(entry);
+            const auto entry_row = entry.row;
             if (entry_row > row) break;
-            const auto bpm = std::get<1>(entry);
+            const auto bpm = entry.bpm;
             if (bpm.numerator > 0) result = bpm;
         }
         return result;
@@ -860,8 +861,6 @@ struct timing_parser_t {
         parse_speeds();
     }
 
-    using bpm_entry_t = std::tuple<signed_rational_t, signed_rational_t, std::uint64_t,
-                                   const field_t*>;
     std::vector<bpm_entry_t> source_bpm_rows;
 };
 
@@ -1521,7 +1520,13 @@ auto append_unknown_fields(std::string& output, const format_metadata_t* group,
 }
 
 struct timing_fields_builder_t {
-    using event_t = std::tuple<std::uint64_t, std::size_t, std::string>;
+    struct event_t {
+        std::uint64_t row{};
+        std::size_t source_order{};
+        std::string text;
+        auto operator<=>(const event_t&) const = default;
+        auto operator==(const event_t&) const -> bool = default;
+    };
     using field_t_pair = std::pair<std::string, std::string>;
     const chart_document_t& chart;
     const stepmania_write_options_t& options;
@@ -1655,9 +1660,9 @@ struct timing_fields_builder_t {
         -> std::optional<std::string> {
         std::optional<std::string> value;
         for (const auto& event : source) {
-            if (std::get<0>(event) > row) break;
-            const auto equals = std::get<2>(event).find('=');
-            if (equals != std::string::npos) value = std::get<2>(event).substr(equals + 1);
+            if (event.row > row) break;
+            const auto equals = event.text.find('=');
+            if (equals != std::string::npos) value = event.text.substr(equals + 1);
         }
         return value;
     }
@@ -1689,11 +1694,11 @@ struct timing_fields_builder_t {
             return;
         }
         std::erase_if(bpm_events, [&](const auto& event) {
-            return std::get<0>(event) >= begin && std::get<0>(event) < end;
+            return event.row >= begin && event.row < end;
         });
         bpm_events.emplace_back(begin, 0, *start_text + "=" + *negative);
         if (std::ranges::none_of(bpm_events, [&](const auto& event) {
-                return std::get<0>(event) == end;
+                return event.row == end;
             })) bpm_events.emplace_back(end, 1, *end_text + "=" + *bpm);
         report(stepmania_write_diagnostic_code_t::legacy_warp_conversion,
                "Warp emitted through legacy negative BPM encoding", "WARPS",
@@ -1759,7 +1764,7 @@ struct timing_fields_builder_t {
         std::string value;
         for (const auto& event : events) {
             if (!value.empty()) value.push_back(',');
-            value += std::get<2>(event);
+            value += event.text;
         }
         result.emplace_back(std::move(key), std::move(value));
     }

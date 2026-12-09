@@ -682,15 +682,22 @@ auto selected_conversion_notes(const editor_interaction_state_t& state) -> std::
 
 auto first_conversion_note(const chart_document_t& chart, std::span<const object_id_t> ids)
     -> object_id_t {
-    using key_t = std::tuple<std::size_t, std::uint64_t, std::uint64_t, std::uint64_t>;
-    std::optional<key_t> first;
+    struct note_order_t {
+        std::size_t measure{};
+        std::uint64_t row{};
+        lane_id_t lane;
+        object_id_t note;
+        auto operator<=>(const note_order_t&) const = default;
+        auto operator==(const note_order_t&) const -> bool = default;
+    };
+    std::optional<note_order_t> first;
     for (std::size_t i = 0; i < chart.measures.size(); ++i)
         for (const auto& note : chart.measures[i].notes) {
             if (std::ranges::find(ids, note.id) == ids.end()) continue;
-            const key_t key{i, note.position.row, note.lane.value, note.id.value};
+            const note_order_t key{i, note.position.row, note.lane, note.id};
             if (!first || key < *first) first = key;
         }
-    return first ? object_id_t{std::get<3>(*first)} : object_id_t{};
+    return first ? first->note : object_id_t{};
 }
 
 void finish_note_conversion_selection(editor_interaction_state_t& state,

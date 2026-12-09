@@ -29,7 +29,6 @@
 #include <map>
 #include <optional>
 #include <string>
-#include <tuple>
 #include <unordered_map>
 #include <variant>
 #include <vector>
@@ -339,7 +338,11 @@ struct worm_ui_nuklear_compose_state_t {
         bool input_owned{};
         bool release_pending{};
     };
-    using stem_lane_key_t = std::tuple<std::uint64_t, std::uint64_t, std::uint64_t>;
+    struct stem_lane_key_t {
+        std::uint64_t project{}, chart{}, lane{};
+        auto operator<=>(const stem_lane_key_t&) const = default;
+        auto operator==(const stem_lane_key_t&) const -> bool = default;
+    };
     struct stem_lane_resize_t {
         stem_lane_key_t key;
         double anchor_x{}, anchor_width{36};

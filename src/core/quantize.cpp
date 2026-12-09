@@ -189,7 +189,13 @@ auto quantize_occupancy(const chart_document_t& chart, const detail::quantize_ge
 
 // Original head groups preserve the legacy exemption without enumerating overlap pairs.
 struct quantize_body_sweep_t {
-    using ending_t = std::tuple<std::uint64_t, std::size_t, bool>;
+    struct ending_t {
+        std::uint64_t end{};
+        std::size_t group{};
+        bool span_changed{};
+        auto operator<=>(const ending_t&) const = default;
+        auto operator==(const ending_t&) const -> bool = default;
+    };
     std::vector<std::array<std::size_t, 2>> counts;
     std::priority_queue<ending_t, std::vector<ending_t>, std::greater<>> ending;
     std::set<std::size_t> active, changed;
@@ -204,7 +210,7 @@ struct quantize_body_sweep_t {
         while (!ending.empty()) remove_first();
     }
     void advance(std::uint64_t row) {
-        while (!ending.empty() && lane_occupant_t::is_expired(std::get<0>(ending.top()), row))
+        while (!ending.empty() && lane_occupant_t::is_expired(ending.top().end, row))
             remove_first();
     }
     auto collides(std::size_t group, bool span_changed) const -> bool {

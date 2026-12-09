@@ -525,8 +525,8 @@ void worm_ui_nuklear_cancel_stale_stem_lane_resize(worm_ui_nuklear_compose_state
     const wormedit::ui::compose_view_t& view, bool window_focused) {
     if (!window_focused || wormedit::ui::nuklear::frontend::is_compose_input_occluded(view) ||
         (state.stem_lanes.stem_lane_resize &&
-         (std::get<0>(state.stem_lanes.stem_lane_resize->key) != view.project_id.value ||
-          std::get<1>(state.stem_lanes.stem_lane_resize->key) != view.chart_id.value)))
+         (state.stem_lanes.stem_lane_resize->key.project != view.project_id.value ||
+          state.stem_lanes.stem_lane_resize->key.chart != view.chart_id.value)))
         worm_ui_nuklear_cancel_stem_lane_resize(state);
 }
 void worm_ui_nuklear_reset_compose_state() {

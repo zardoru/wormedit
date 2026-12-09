@@ -72,8 +72,8 @@ void refill_note_layer_menu(ui::compose_semantic_layers_view_t::note_menu_t& men
     }
     const auto row_limit = std::min<std::size_t>(state.note_layer_menu_row_count,
         ui::note_layer_window_limit);
-    const auto key = std::tuple{&chart, chart.id, revision, query_session_generation,
-        state.note_layer_menu_first_row, row_limit, std::string{}};
+    const semantic_layer_window_query_t key{{{&chart, chart.id, revision, query_session_generation},
+        state.note_layer_menu_first_row, row_limit}, {}};
     const auto& window = cache.get_or_build(key, [&] {
         return semantic_layer_palette_window_t::from(chart,
             state.note_layer_menu_first_row, row_limit);
@@ -103,7 +103,7 @@ void refill_unlink_preview(ui::compose_semantic_layers_view_t::unlink_preview_t&
     preview.threshold_limit = semantic_layer_edit_limits_t{}.maximum_chart_objects;
     preview.layer_count = preview.element_count = preview.locked_skipped = 0;
     if (threshold == 0 || threshold > preview.threshold_limit) return;
-    const auto key = std::tuple{&chart, chart.id, revision, query_session_generation, threshold};
+    const semantic_layer_unlink_key_t key{{&chart, chart.id, revision, query_session_generation}, threshold};
     const auto& small = cache.get_or_build(key, [&] {
         return small_semantic_layers_t::from(chart, threshold);
     });
@@ -177,9 +177,8 @@ auto refill_compose_semantic_layers(
     view.unassigned_bgm_count = membership.bgm[0];
     const auto row_limit = std::clamp<std::size_t>(state.semantic_layer_row_count,
         1, ui::semantic_layer_window_limit);
-    const auto key = std::tuple{&chart, chart.id, revision, query_session_generation,
-        state.semantic_layer_first_row, row_limit,
-        state.semantic_layer_name_filter};
+    const semantic_layer_window_query_t key{{{&chart, chart.id, revision, query_session_generation},
+        state.semantic_layer_first_row, row_limit}, state.semantic_layer_name_filter};
     const auto& palette = queries.palette.get_or_build(key, [&] {
         return semantic_layer_palette_window_t::from(chart,
             state.semantic_layer_first_row, row_limit,

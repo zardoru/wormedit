@@ -71,6 +71,88 @@ struct compose_recipe_rows_key_t {
     }
 };
 
+struct compose_resource_rows_key_t {
+    const compose_resource_catalog_cache_t* catalog{};
+    std::size_t catalog_generation{};
+    std::optional<asset_id_t> audio_asset, visual_asset;
+    std::uint64_t session_generation{};
+    auto operator==(const compose_resource_rows_key_t&) const -> bool = default;
+};
+
+struct compose_branch_rows_key_t {
+    workspace_shared_bms_branch_outline_t outline;
+    document_session_binding_t binding;
+    chart_id_t chart;
+    auto operator==(const compose_branch_rows_key_t&) const -> bool = default;
+};
+
+struct compose_picker_rows_key_t {
+    const sound_picker_cache_t* picker{};
+    std::size_t matches_generation{};
+    std::uint64_t session_generation{};
+    document_stamp_t stamp;
+    auto operator==(const compose_picker_rows_key_t&) const -> bool = default;
+};
+
+struct sound_slots_source_t {
+    document_session_binding_t binding;
+    const chart_document_t* chart{};
+    std::uint16_t selected_slot{};
+    std::size_t first_row{}, row_limit{};
+    resource_use_filter_t use_filter{};
+    auto operator==(const sound_slots_source_t&) const -> bool = default;
+};
+struct sound_slots_query_t {
+    sound_slots_source_t source;
+    std::string_view search;
+};
+struct sound_slots_key_t {
+    sound_slots_source_t source;
+    std::string search;
+    auto operator==(const sound_slots_key_t&) const -> bool = default;
+    auto operator==(const sound_slots_query_t& query) const -> bool {
+        return source == query.source &&
+               search == query.search;
+    }
+    void assign(const sound_slots_query_t& query) {
+        source = query.source;
+        search = query.search;
+    }
+    [[nodiscard]] static auto from(const sound_slots_query_t& query) -> sound_slots_key_t {
+        sound_slots_key_t key;
+        key.assign(query);
+        return key;
+    }
+};
+
+struct bookmark_chooser_key_t {
+    document_session_binding_t binding;
+    chart_id_t chart;
+    std::size_t first_row{}, row_limit{};
+    std::array<char, 256> query{};
+    bookmark_sort_t sort{};
+    bool descending{}, has_bounded_clock{};
+    auto operator==(const bookmark_chooser_key_t&) const -> bool = default;
+};
+
+struct output_group_key_t {
+    document_session_binding_t binding;
+    chart_id_t chart;
+    bool project_wide{};
+    auto operator==(const output_group_key_t&) const -> bool = default;
+};
+
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+struct audio_waveform_rows_key_t {
+    const void* waveform{};
+    std::uint64_t begin_frame{};
+    double frames_per_pixel{};
+    std::uint32_t pixel_width{};
+    std::uint64_t detail_generation{};
+    auto operator==(const audio_waveform_rows_key_t&) const -> bool = default;
+};
+#endif
+
 struct frontend_workspace_view_t {
     frontend_workspace_view_t();
     ~frontend_workspace_view_t();
@@ -95,13 +177,12 @@ struct frontend_workspace_view_t {
         std::size_t recipe_auxiliary_refills{};
         std::uint64_t bmson_rows_epoch{};
         keyed_cache_t<compose_recipe_rows_key_t, bool> recipe_rows;
-        keyed_cache_t<std::tuple<const compose_resource_catalog_cache_t*, std::size_t,
-            std::optional<asset_id_t>, std::optional<asset_id_t>, std::uint64_t>, bool> resource_rows;
+        keyed_cache_t<compose_resource_rows_key_t, bool> resource_rows;
         keyed_cache_t<std::tuple<const keysound_list_view_t*, std::size_t, std::uint64_t>, bool> keysound_rows;
-        keyed_cache_t<std::tuple<workspace_shared_bms_branch_outline_t, const song_document_t*, chart_stamp_t, std::uint64_t>, std::size_t> branch_rows;
+        keyed_cache_t<compose_branch_rows_key_t, std::size_t> branch_rows;
         keyed_cache_t<std::size_t, bool> slot_rows;
-        keyed_cache_t<std::tuple<const sound_picker_cache_t*, std::size_t, std::uint64_t, document_stamp_t>, bool> picker_rows;
-        keyed_cache_t<std::tuple<const song_document_t*, document_stamp_t, std::uint64_t>, bool> sound_groups;
+        keyed_cache_t<compose_picker_rows_key_t, bool> picker_rows;
+        keyed_cache_t<document_session_binding_t, bool> sound_groups;
 
         struct {
             std::vector<wormedit::exact_chart_row_t> row;
@@ -115,8 +196,7 @@ struct frontend_workspace_view_t {
         std::optional<std::pair<compose_scene_source_key_t, std::uint64_t>> sound_labels_source;
         std::vector<std::uint64_t> visible_sound_ids;
         std::unordered_map<std::uint64_t, std::string> stem_filenames;
-        keyed_cache_t<std::tuple<const song_document_t*, document_stamp_t, std::uint64_t, const chart_document_t*, std::string, std::uint16_t,
-            std::size_t, std::size_t, resource_use_filter_t>, sound_slots_view_t> sound_slots_cache;
+        keyed_cache_t<sound_slots_key_t, sound_slots_view_t> sound_slots_cache;
         std::optional<wormedit::editor_interaction_view_model_t> interaction_view;
         struct {
             std::vector<dead_span_band_t> dead_bands;
@@ -126,11 +206,9 @@ struct frontend_workspace_view_t {
             recipe_area_t recipe_preview;
         } timing_geometry;
     } compose;
-    keyed_cache_t<std::tuple<const song_document_t*, document_stamp_t, chart_id_t,
-        std::uint64_t, std::size_t, std::size_t, std::array<char, 256>, bookmark_sort_t, bool, bool>,
+    keyed_cache_t<bookmark_chooser_key_t,
         bookmark_chooser_view_t> bookmark_chooser_cache;
-    keyed_cache_t<std::tuple<const song_document_t*, document_stamp_t, chart_id_t,
-        std::uint64_t, bool>, bool> output_group_binding;
+    keyed_cache_t<output_group_key_t, bool> output_group_binding;
     auto semantic_layer_queries() -> semantic_layer_query_caches_t&;
     wormedit::ui::keysound_dock_request_t keysound_request;
     std::uint64_t query_session_generation{};
@@ -142,7 +220,7 @@ struct frontend_workspace_view_t {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     // Audio Slices and Metadata waveform rows, bound to the waveform, the viewport (begin frame,
     // frames per pixel, pixel width) and the detail layer's generation.
-    keyed_cache_t<std::tuple<const void*, std::uint64_t, double, std::uint32_t, std::uint64_t>,
+    keyed_cache_t<audio_waveform_rows_key_t,
         std::vector<wormedit::ui::waveform_row_view_t>> audio_waveform_rows;
 #endif
 

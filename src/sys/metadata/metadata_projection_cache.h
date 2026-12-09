@@ -1,6 +1,7 @@
 #pragma once
 
 #include <wormedit/core/channel_map_editor.h>
+#include <wormedit/core/document_command_types.h>
 #include <wormedit/core/metadata_inheritance.h>
 #include <wormedit/core/keyed_cache.h>
 #include <wormedit/core/lane_profiles.h>
@@ -9,7 +10,6 @@
 #include <filesystem>
 #include <optional>
 #include <string>
-#include <tuple>
 #include <vector>
 
 namespace wormedit::sys {
@@ -52,13 +52,28 @@ struct metadata_static_header_t {
     bool channel_editable{};
     auto operator==(const metadata_static_header_t&) const -> bool = default;
 };
-using metadata_source_key_t = std::tuple<const song_document_t*, const chart_document_t*, document_stamp_t, std::uint64_t>;
+struct metadata_source_key_t {
+    document_session_binding_t binding;
+    const chart_document_t* chart{};
+    auto operator==(const metadata_source_key_t&) const -> bool = default;
+};
+struct metadata_model_key_t {
+    document_session_binding_t binding;
+    chart_id_t chart;
+    auto operator==(const metadata_model_key_t&) const -> bool = default;
+};
+struct metadata_static_key_t {
+    metadata_source_key_t source;
+    std::optional<asset_id_t> audio_asset;
+    bool has_asset_base{};
+    auto operator==(const metadata_static_key_t&) const -> bool = default;
+};
 
 struct metadata_projection_cache_t {
     std::size_t static_rows_refills{};
     std::size_t model_rows_refills{};
-    keyed_cache_t<std::tuple<const song_document_t*, document_stamp_t, chart_id_t, std::uint64_t>, metadata_model_header_t> model_rows;
-    keyed_cache_t<std::tuple<metadata_source_key_t, std::optional<asset_id_t>, bool>, metadata_static_header_t> static_rows;
+    keyed_cache_t<metadata_model_key_t, metadata_model_header_t> model_rows;
+    keyed_cache_t<metadata_static_key_t, metadata_static_header_t> static_rows;
     void invalidate_rows() { model_rows.invalidate(); static_rows.invalidate(); }
     void invalidate_asset_paths() { inheritance.invalidate(); static_rows.invalidate(); }
     keyed_cache_t<metadata_source_key_t, resolved_metadata_t> inheritance;

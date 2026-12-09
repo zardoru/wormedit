@@ -39,6 +39,20 @@ struct document_stamp_t {
     auto operator==(const document_stamp_t&) const -> bool = default;
 };
 
+// A retained query also depends on the document instance and its session.
+struct document_session_binding_t {
+    const song_document_t* document{};
+    document_stamp_t stamp;
+    std::uint64_t session_generation{};
+
+    auto operator==(const document_session_binding_t&) const -> bool = default;
+
+    [[nodiscard]] static auto from(const song_document_t& document,
+                                   std::uint64_t session_generation) noexcept -> document_session_binding_t {
+        return {&document, document_stamp_t::from(document), session_generation};
+    }
+};
+
 struct chart_stamp_t {
     document_stamp_t document;
     chart_id_t chart;

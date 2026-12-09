@@ -166,8 +166,8 @@ void populate_metadata_lane_profile(frontend_workspace_view_t& flattened,
         return;
     }
     const auto& targets = flattened.metadata_projection_cache.lane_targets.get_or_build(
-        metadata_source_key_t{&history.document, chart, document_stamp_t::from(history.document),
-                              flattened.query_session_generation},
+        metadata_source_key_t{document_session_binding_t::from(history.document,
+            flattened.query_session_generation), chart},
         [&] { return lane_profile_family_targets(*chart); });
     if (targets.empty()) {
         metadata.lane_profile_choices.clear();
@@ -220,7 +220,8 @@ void populate_metadata_inheritance(frontend_workspace_view_t& flattened, const d
     const auto* chart = metadata.has_chart ? history.read_chart(metadata.chart_id) : nullptr;
     if (!chart) { metadata.inheritance.clear(); return; }
     const auto& resolved = flattened.metadata_projection_cache.inheritance.get_or_build(
-        metadata_source_key_t{&history.document, chart, document_stamp_t::from(history.document), flattened.query_session_generation},
+        metadata_source_key_t{document_session_binding_t::from(history.document,
+            flattened.query_session_generation), chart},
         [&] { return resolved_metadata_t::from(history.document, *chart); });
     metadata.inheritance.resize(inherited_metadata_fields.size());
     for (std::size_t index = 0; index < inherited_metadata_fields.size(); ++index) {
@@ -384,10 +385,8 @@ void populate_metadata_view_projection(frontend_workspace_view_t& flattened,
 
     const auto* chart = metadata.has_chart ? history.read_chart(metadata.chart_id) : nullptr;
     const auto& rows = flattened.metadata_projection_cache.static_rows.get_or_build(
-        std::tuple{metadata_source_key_t{&history.document, chart,
-                                         document_stamp_t::from(history.document),
-                                         flattened.query_session_generation},
-                   workspace.transport.audio_asset, !asset_base.empty()},
+        metadata_static_key_t{{document_session_binding_t::from(history.document,
+            flattened.query_session_generation), chart}, workspace.transport.audio_asset, !asset_base.empty()},
         [&] {
             return refill_metadata_static_rows(flattened, history, workspace, !asset_base.empty(),
                                                metadata_drop);

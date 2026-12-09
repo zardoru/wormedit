@@ -357,8 +357,8 @@ void populate_metadata_tab(const workspace_projection_context_t& projection,
         metadata.audio_offset_denominator = tab.beat_zero_audio_offset_seconds.denominator;
     }
     const auto& rows = result.metadata_projection_cache.model_rows.get_or_build(
-        std::tuple{&projection.document, document_stamp_t::from(projection.document),
-                   metadata.chart_id, result.query_session_generation},
+        metadata_model_key_t{document_session_binding_t::from(projection.document,
+            result.query_session_generation), metadata.chart_id},
         [&] { return refill_metadata_model_rows(projection, tab); });
     result.summary_size = rows.summary_size;
     metadata.format_field_total_count = rows.field_count;
@@ -392,8 +392,8 @@ void populate_compose_output_groups(const workspace_projection_context_t& projec
     auto& rows = projection.result.view.compose.output_groups;
     const auto& groups = projection.document.output_groups;
     const bool project = projection.source.active_tab == wormedit::workspace_tab_t::setup;
-    const auto key = std::tuple{&projection.document, document_stamp_t::from(projection.document), chart,
-        projection.result.query_session_generation, project};
+    const output_group_key_t key{document_session_binding_t::from(projection.document,
+        projection.result.query_session_generation), chart, project};
     (void)projection.result.output_group_binding.get_or_build(key, [&] {
         const auto count = static_cast<std::size_t>(std::ranges::count_if(groups, [&](const auto& group) {
             return project || std::ranges::find(group.charts, chart) != group.charts.end();
@@ -462,7 +462,7 @@ void populate_compose_resources(const workspace_projection_context_t& projection
         return;
     }
     (void)projection.result.compose.resource_rows.get_or_build(
-        std::tuple{projection.resource_catalog_cache,
+        compose_resource_rows_key_t{projection.resource_catalog_cache,
                    projection.resource_catalog_cache->catalog.build_count(),
                    projection.source.transport.audio_asset, projection.source.selected_visual_asset,
                    projection.result.query_session_generation},
@@ -518,8 +518,7 @@ auto select_compose_keysounds(const workspace_projection_context_t& projection,
 void populate_compose_sound_groups(const workspace_projection_context_t& projection) {
     auto& groups = projection.result.view.compose.sounds->compose_sound_groups;
     (void)projection.result.compose.sound_groups.get_or_build(
-        std::tuple{&projection.document, document_stamp_t::from(projection.document),
-                   projection.result.query_session_generation},
+        document_session_binding_t::from(projection.document, projection.result.query_session_generation),
         [&] {
             groups.resize(projection.document.sound_groups.size());
             for (std::size_t index = 0; index < groups.size(); ++index) {
@@ -558,11 +557,11 @@ void populate_compose_sound_slots(const workspace_projection_context_t& projecti
         return;
     }
     // The slot query cache retains names and paths for an unchanged document/request.
-    const auto* identity = &projection.document;
-    const auto stamp = document_stamp_t::from(projection.document);
     const auto& list = projection.result.compose.sound_slots_cache.get_or_build(
-        std::tie(identity, stamp, projection.result.query_session_generation, chart, request.search,
-                 request.selected_slot, request.first_row, request.row_limit, request.use_filter),
+        sound_slots_query_t{
+            {document_session_binding_t::from(projection.document, projection.result.query_session_generation),
+             chart, request.selected_slot, request.first_row, request.row_limit, request.use_filter},
+            request.search},
         [&] {
             return sound_slots_view_t::from(projection.document,
                                             {.search = std::string{request.search},
@@ -708,7 +707,7 @@ void populate_sound_picker(const workspace_projection_context_t& projection,
         (void)refill();
     else
         (void)projection.result.compose.picker_rows.get_or_build(
-            std::tuple{static_cast<const sound_picker_cache_t*>(cache),
+            compose_picker_rows_key_t{cache,
                        cache->matches.build_count(), projection.result.query_session_generation,
                        document_stamp_t::from(projection.document)},
             refill);
@@ -869,8 +868,8 @@ void populate_bookmark_chooser(const workspace_projection_context_t& projection,
     view.document_revision = projection.document.revision;
     const auto& request = projection.bookmark_chooser_request;
     if (!request.open) { view.rows.clear(); return; }
-    const auto key = std::tuple{&projection.document, document_stamp_t::from(projection.document), chart,
-        result.query_session_generation, request.first_row, request.row_limit,
+    const bookmark_chooser_key_t key{document_session_binding_t::from(projection.document,
+        result.query_session_generation), chart, request.first_row, request.row_limit,
         std::to_array(request.query), request.sort, request.descending, projection.bookmark_indices.bounded_clock &&
         projection.bookmark_indices.bounded_clock->has_value()};
     const auto& page = result.bookmark_chooser_cache.get_or_build(key, [&] {
@@ -921,7 +920,8 @@ void populate_compose_tab(const workspace_projection_context_t& projection,
                         .chart = tab.chart};
     if (tab.authoring_chart) stamp.document.bms_target = {.difficulty = tab.chart, .chart = *tab.authoring_chart};
     result.summary_size = result.compose.branch_rows.get_or_build(
-        std::tuple{tab.shared_bms_branch_outline, &projection.document, stamp, result.query_session_generation}, [&] {
+        compose_branch_rows_key_t{tab.shared_bms_branch_outline,
+            {&projection.document, stamp.document, result.query_session_generation}, stamp.chart}, [&] {
             populate_compose_branch_outline(result, outline);
             append_workspace_count(projection,
                                    "Measures: ", static_cast<std::size_t>(tab.measure_count));

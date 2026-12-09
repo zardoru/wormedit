@@ -655,7 +655,7 @@ void populate_audio_waveform_views(
     if (!wormedit::audio::is_waveform_viewport_valid(viewport)) return;
     const auto detail = audio_waveform_detail(waveform_runtime, asset, viewport);
     const auto& rows = flattened.audio_waveform_rows.get_or_build(
-        std::tuple{static_cast<const void*>(&waveform), viewport.begin_frame, viewport.frames_per_pixel,
+        audio_waveform_rows_key_t{&waveform, viewport.begin_frame, viewport.frames_per_pixel,
                    viewport.pixel_width, detail.generation},
         std::bind_front(build_audio_waveform_rows, std::cref(waveform), std::cref(detail.layers), std::cref(viewport)));
     if (rows.empty()) return;

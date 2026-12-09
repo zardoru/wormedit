@@ -130,32 +130,35 @@ auto note_candidates(const chart_document_t& chart, const detail::quantize_geome
     return result;
 }
 
-auto note_position_key(std::uint64_t row, lane_id_t lane) -> std::pair<std::uint64_t, std::uint64_t> {
-    return {row, lane.value};
-}
+struct note_position_key_t {
+    std::uint64_t row{};
+    lane_id_t lane;
+    auto operator<=>(const note_position_key_t&) const = default;
+    auto operator==(const note_position_key_t&) const -> bool = default;
+};
 
 void mark_collision_group(std::vector<note_report_candidate_t>& candidates,
                           const std::vector<std::size_t>& group) {
     if (group.size() < 2) return;
     const auto first = group.front();
     const auto first_key = candidates[first].before_row
-        ? note_position_key(*candidates[first].before_row, candidates[first].note->lane)
-        : std::pair<std::uint64_t, std::uint64_t>{};
+        ? note_position_key_t{*candidates[first].before_row, candidates[first].note->lane}
+        : note_position_key_t{};
     const auto different = std::ranges::find_if(group, [&](const auto index) {
         const auto& candidate = candidates[index];
         return !candidate.before_row ||
-            note_position_key(*candidate.before_row, candidate.note->lane) != first_key;
+            note_position_key_t{*candidate.before_row, candidate.note->lane} != first_key;
     });
     if (different == group.end()) return;
     const auto second_key = candidates[*different].before_row
-        ? note_position_key(*candidates[*different].before_row, candidates[*different].note->lane)
-        : std::pair<std::uint64_t, std::uint64_t>{};
+        ? note_position_key_t{*candidates[*different].before_row, candidates[*different].note->lane}
+        : note_position_key_t{};
     for (const auto index : group) {
         auto& candidate = candidates[index];
         candidate.collision = true;
         const auto old_key = candidate.before_row
-            ? note_position_key(*candidate.before_row, candidate.note->lane)
-            : std::pair<std::uint64_t, std::uint64_t>{};
+            ? note_position_key_t{*candidate.before_row, candidate.note->lane}
+            : note_position_key_t{};
         const auto peer = old_key == first_key ? *different : first;
         candidate.collision_peer = candidates[peer].note->id;
         if (old_key != first_key && old_key != second_key)
@@ -164,11 +167,11 @@ void mark_collision_group(std::vector<note_report_candidate_t>& candidates,
 }
 
 void mark_note_collisions(std::vector<note_report_candidate_t>& candidates) {
-    std::map<std::pair<std::uint64_t, std::uint64_t>, std::vector<std::size_t>> groups;
+    std::map<note_position_key_t, std::vector<std::size_t>> groups;
     for (std::size_t index = 0; index < candidates.size(); ++index) {
         const auto& candidate = candidates[index];
         if (candidate.after_row)
-            groups[note_position_key(*candidate.after_row, candidate.note->lane)].push_back(index);
+            groups[note_position_key_t{*candidate.after_row, candidate.note->lane}].push_back(index);
     }
     for (const auto& [key, group] : groups) {
         (void)key;
@@ -334,17 +337,17 @@ void populate_selection_counts(quantize_preview_t& preview, const chart_document
 
 auto selected_collision_note_ids(const std::vector<note_report_candidate_t>& candidates)
     -> std::unordered_set<std::uint64_t> {
-    std::set<std::pair<std::uint64_t, std::uint64_t>> selected_collision_keys;
+    std::set<note_position_key_t> selected_collision_keys;
     for (const auto& candidate : candidates) {
         if (candidate.selected && candidate.collision && candidate.after_row)
             selected_collision_keys.insert(
-                note_position_key(*candidate.after_row, candidate.note->lane));
+                note_position_key_t{*candidate.after_row, candidate.note->lane});
     }
     std::unordered_set<std::uint64_t> result;
     for (const auto& candidate : candidates) {
         if (!candidate.collision || !candidate.after_row) continue;
         if (selected_collision_keys.contains(
-                note_position_key(*candidate.after_row, candidate.note->lane)))
+                note_position_key_t{*candidate.after_row, candidate.note->lane}))
             result.insert(candidate.note->id.value);
     }
     return result;

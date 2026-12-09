@@ -183,6 +183,11 @@ struct frontend_workspace_view_t {
     std::vector<std::pair<std::filesystem::path, std::string>> recovery_diagnostic_paths;
     void reset();
 
+    struct timing_marker_label_t {
+        std::string short_label, detail;
+        auto operator==(const timing_marker_label_t&) const -> bool = default;
+    };
+
     struct {
         // Owner work counters distinguish retained presentation refills from
         // cached domain products and frame-only transport updates.
@@ -206,8 +211,8 @@ struct frontend_workspace_view_t {
         std::optional<compose_form_selection_t> generator_form_source;
         std::optional<compose_recipe_form_source_t> recipe_form_source;
         std::vector<std::string> dead_span_labels;
-        std::vector<std::pair<std::string, std::string>> timing_marker_labels;
-        std::unordered_map<std::uint64_t, std::pair<std::string, std::string>> sound_labels;
+        std::vector<timing_marker_label_t> timing_marker_labels;
+        compose_sound_labels_t sound_labels;
         std::optional<std::pair<compose_scene_source_key_t, std::uint64_t>> sound_labels_source;
         std::vector<std::uint64_t> visible_sound_ids;
         std::unordered_map<std::uint64_t, std::string> stem_filenames;

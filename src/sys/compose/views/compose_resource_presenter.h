@@ -80,8 +80,12 @@ struct compose_resource_catalog_cache_t {
     keyed_cache_t<std::tuple<std::size_t, std::optional<asset_id_t>, std::optional<asset_id_t>>, bool> selection;
 };
 
-using compose_sound_labels_t =
-    std::unordered_map<std::uint64_t, std::pair<std::string, std::string>>;
+struct compose_sound_label_t {
+    std::string label, detail;
+    auto operator==(const compose_sound_label_t&) const -> bool = default;
+};
+
+using compose_sound_labels_t = std::unordered_map<std::uint64_t, compose_sound_label_t>;
 
 struct compose_sound_text_t {
     const char* label;
@@ -89,7 +93,7 @@ struct compose_sound_text_t {
 };
 
 [[nodiscard]] auto compose_resource_sound_label(const resource_entry_t& resource)
-    -> std::pair<std::string, std::string>;
+    -> compose_sound_label_t;
 
 [[nodiscard]] auto compose_note_sound_text(std::optional<resource_id_t> sound,
                                            const compose_sound_labels_t& labels)

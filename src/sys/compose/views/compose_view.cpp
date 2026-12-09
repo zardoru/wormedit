@@ -1294,12 +1294,12 @@ auto compose_static_storage_bytes(const frontend_workspace_view_t& storage) -> s
         bytes += sizeof(id) + sizeof(name) + 4 * sizeof(void*) + name.capacity() + 1;
     bytes += compose_vector_bytes(data.grid.row) + compose_vector_bytes(data.visible_sound_ids);
     for (const auto& label : data.timing_marker_labels)
-        bytes += label.first.capacity() + label.second.capacity() + 2;
+        bytes += label.short_label.capacity() + label.detail.capacity() + 2;
     // Include hash buckets, nodes, and owned labels conservatively.
     bytes += data.sound_labels.bucket_count() * sizeof(void*);
     for (const auto& [id, labels] : data.sound_labels)
         bytes += sizeof(id) + sizeof(labels) + 4 * sizeof(void*) +
-                 labels.first.capacity() + labels.second.capacity() + 2;
+                 labels.label.capacity() + labels.detail.capacity() + 2;
     return bytes;
 }
 void publish_compose_static_source(compose_scene_cache_t& cache, wormedit::ui::compose_view_t& view) {

@@ -22,7 +22,7 @@ static auto short_sound_label(const resource_entry_t& resource, const std::strin
 }
 
 auto compose_resource_sound_label(const resource_entry_t& resource)
-    -> std::pair<std::string, std::string> {
+    -> compose_sound_label_t {
     const auto name = resource.name.empty()
                           ? "Resource " + std::to_string(resource.id.value)
                           : resource.name;
@@ -35,7 +35,7 @@ auto compose_note_sound_text(std::optional<resource_id_t> sound,
     if (!sound) return {"", ""};
     const auto found = labels.find(sound->value);
     if (found == labels.end()) return {"?", "Unknown sound resource"};
-    return {found->second.first.c_str(), found->second.second.c_str()};
+    return {found->second.label.c_str(), found->second.detail.c_str()};
 }
 
 namespace {

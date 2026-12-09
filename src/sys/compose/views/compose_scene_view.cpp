@@ -344,10 +344,10 @@ void build_compose_bgm_events_view(
              .move_conflict = event.move_conflict,
              .sound_label = sound == flattened.compose.sound_labels.end()
                                 ? (event.sound ? "?" : "")
-                                : sound->second.first.c_str(),
+                                : sound->second.label.c_str(),
              .sound_detail = sound == flattened.compose.sound_labels.end()
                                  ? (event.sound ? "Unknown sound resource" : "Unbound BGM slot")
-                                 : sound->second.second.c_str(),
+                                 : sound->second.detail.c_str(),
              .semantic_color_visible = event.semantic_color.has_value(),
              .semantic_red =
                  static_cast<std::uint8_t>(event.semantic_color ? event.semantic_color->red : 0),

@@ -503,8 +503,8 @@ void populate_compose_timing_markers(
             return;
         }
         auto& labels = flattened.compose.timing_marker_labels[view.timing_markers.size()];
-        labels.first.assign(short_label);
-        labels.second.assign(detail);
+        labels.short_label.assign(short_label);
+        labels.detail.assign(detail);
         view.timing_markers.push_back({
             .object_id = {id},
             .source_order = static_cast<std::uint64_t>(source_order),
@@ -514,8 +514,8 @@ void populate_compose_timing_markers(
             .marker_right_fraction = 1.0,
             .chart_row = *row,
             .lane = lane,
-            .short_label = labels.first,
-            .detail = labels.second,
+            .short_label = labels.short_label,
+            .detail = labels.detail,
             .fixed_initial = fixed_initial,
             .selected = compose_timing_marker_selected(interaction_view, lane, id),
             .sample_set = lane == wormedit::timing_lane_kind_t::sample_set && storage_order < chart.sample_sets.size()

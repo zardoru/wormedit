@@ -580,9 +580,15 @@ struct osu_export_geometry_t {
     std::vector<lane_id_t> ordered_lane_ids;
 };
 
+struct osu_bpm_group_t {
+    std::uint64_t row{};
+    signed_rational_t beats_per_minute;
+    auto operator==(const osu_bpm_group_t&) const -> bool = default;
+};
+
 struct osu_bpm_timing_t {
     std::vector<positioned_bpm_write_t> events;
-    std::vector<std::pair<std::uint64_t, signed_rational_t>> groups;
+    std::vector<osu_bpm_group_t> groups;
     std::vector<long double> prefix_ms;
 };
 
@@ -623,8 +629,8 @@ auto build_osu_bpm_timing(const chart_document_t& chart, const measure_index_t& 
         fail(osu_mania_write_diagnostic_code_t::unsupported_feature,
              "osu!mania requires at least one BPM event", "bpms");
     for (const auto& event : timing.events) {
-        if (!timing.groups.empty() && timing.groups.back().first == event.row)
-            timing.groups.back().second = event.event->beats_per_minute;
+        if (!timing.groups.empty() && timing.groups.back().row == event.row)
+            timing.groups.back().beats_per_minute = event.event->beats_per_minute;
         else
             timing.groups.emplace_back(event.row, event.event->beats_per_minute);
     }
@@ -633,14 +639,14 @@ auto build_osu_bpm_timing(const chart_document_t& chart, const measure_index_t& 
     long double elapsed{};
     std::size_t active{};
     for (std::size_t index = 0; index < timing.groups.size(); ++index) {
-        const auto boundary = timing.groups[index].first;
+        const auto boundary = timing.groups[index].row;
         if (boundary < prefix_row)
             fail(osu_mania_write_diagnostic_code_t::invalid_document,
                  "BPM events are not ordered by chart position", "bpms");
         const auto beats = static_cast<long double>(boundary - prefix_row) * 4.0L /
                            static_cast<long double>(chart.divisions_per_standard_measure);
         elapsed += beats * 60'000.0L /
-                   positive_bpm_value(timing.groups[active].second, fail);
+                   positive_bpm_value(timing.groups[active].beats_per_minute, fail);
         timing.prefix_ms[index] = elapsed;
         prefix_row = boundary;
         active = index;
@@ -901,7 +907,7 @@ auto build_osu_timing_output(
         const auto active = osu_bpm_group_before_or_at(bpm_timing, row);
         append_osu_timing_line(
             output, red_rows, timing_rows, serial, row,
-            60'000.0L / positive_bpm_value(bpm_timing.groups[active].second, fail),
+            60'000.0L / positive_bpm_value(bpm_timing.groups[active].beats_per_minute, fail),
             osu_meter_at(chart, measures, row, fail), true,
             entry.id.value ? static_cast<std::size_t>(entry.id.value) : serial,
             sample_fields_at(row), measures, timestamp_at_row, effects_at, account_event, fail);
@@ -920,7 +926,7 @@ auto build_osu_timing_output(
 auto osu_bpm_group_before_or_at(const osu_bpm_timing_t& timing, std::uint64_t row)
     -> std::size_t {
     const auto after = std::ranges::upper_bound(
-        timing.groups, row, {}, &std::pair<std::uint64_t, signed_rational_t>::first);
+        timing.groups, row, {}, &osu_bpm_group_t::row);
     return after == timing.groups.begin()
                ? std::size_t{0}
                : static_cast<std::size_t>(std::distance(timing.groups.begin(), after) - 1);
@@ -929,16 +935,16 @@ auto osu_bpm_group_before_or_at(const osu_bpm_timing_t& timing, std::uint64_t ro
 template <typename fail_t>
 auto osu_relative_milliseconds(const osu_bpm_timing_t& timing, std::uint64_t row,
                                std::uint64_t divisions, fail_t&& fail) -> long double {
-    if (row < timing.groups.front().first) {
+    if (row < timing.groups.front().row) {
         const auto beats = static_cast<long double>(row) * 4.0L /
                            static_cast<long double>(divisions);
-        return beats * 60'000.0L / positive_bpm_value(timing.groups.front().second, fail);
+        return beats * 60'000.0L / positive_bpm_value(timing.groups.front().beats_per_minute, fail);
     }
     const auto active = osu_bpm_group_before_or_at(timing, row);
-    const auto beats = static_cast<long double>(row - timing.groups[active].first) * 4.0L /
+    const auto beats = static_cast<long double>(row - timing.groups[active].row) * 4.0L /
                        static_cast<long double>(divisions);
     return timing.prefix_ms[active] +
-           beats * 60'000.0L / positive_bpm_value(timing.groups[active].second, fail);
+           beats * 60'000.0L / positive_bpm_value(timing.groups[active].beats_per_minute, fail);
 }
 
 template <typename fail_t, typename warn_t>
@@ -1861,8 +1867,8 @@ auto osu_sample_context_index_t::fields_at(local_position_t position) const -> s
     const auto next = std::ranges::upper_bound(entries, *row, {}, &entry_t::row);
     const auto index = next == entries.begin() ? 0 : std::prev(next)->custom_index;
     const auto held = [&](const auto& values, std::int64_t fallback) {
-        const auto after = std::ranges::upper_bound(values, *row, {}, &std::pair<std::uint64_t, std::int64_t>::first);
-        return after == values.begin() ? fallback : std::prev(after)->second;
+        const auto after = std::ranges::upper_bound(values, *row, {}, &sample_control_t::row);
+        return after == values.begin() ? fallback : std::prev(after)->value;
     };
     return {held(sample_sets, 0), index, held(volumes, 100)};
 }

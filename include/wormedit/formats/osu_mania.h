@@ -125,8 +125,13 @@ struct osu_sample_context_index_t {
     measure_index_t measures;
     osu_sample_context_t initial;
     std::vector<entry_t> entries;
-    std::vector<std::pair<std::uint64_t, std::int64_t>> volumes;
-    std::vector<std::pair<std::uint64_t, std::int64_t>> sample_sets;
+    struct sample_control_t {
+        std::uint64_t row{};
+        std::int64_t value{};
+        auto operator<=>(const sample_control_t&) const = default;
+        auto operator==(const sample_control_t&) const -> bool = default;
+    };
+    std::vector<sample_control_t> volumes, sample_sets;
     [[nodiscard]] auto fields_at(local_position_t position) const -> std::array<std::int64_t, 3>;
     [[nodiscard]] static auto from(const chart_document_t& chart) -> std::optional<osu_sample_context_index_t>;
     [[nodiscard]] auto at(local_position_t position) const -> osu_sample_context_t;

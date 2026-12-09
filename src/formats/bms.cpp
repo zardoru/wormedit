@@ -267,8 +267,14 @@ auto is_safe_bms_header_token(std::string_view token) -> bool {
     });
 }
 
+struct measure_command_t {
+    std::size_t measure{};
+    std::string channel;
+    auto operator==(const measure_command_t&) const -> bool = default;
+};
+
 auto parse_measure_command(std::string_view token)
-    -> std::optional<std::pair<std::size_t, std::string>> {
+    -> std::optional<measure_command_t> {
     if (token.size() != 5 ||
         !std::ranges::all_of(token.substr(0, 3),
                              [](unsigned char c) { return c >= '0' && c <= '9'; })) {
@@ -281,7 +287,7 @@ auto parse_measure_command(std::string_view token)
     if (converted.ec != std::errc{}) {
         return std::nullopt;
     }
-    return std::pair{measure, channel->to_text()};
+    return measure_command_t{measure, channel->to_text()};
 }
 
 struct root_channel_line_t {
@@ -1638,6 +1644,12 @@ void ensure_initial_measure(chart_document_t& chart, EnsureMeasure&& ensure_meas
     ensure_initial_measure(chart, ensure_measure);
 }
 
+struct initial_bpm_source_t {
+    const bms_control_node_t* node{};
+    signed_rational_t beats_per_minute;
+    auto operator==(const initial_bpm_source_t&) const -> bool = default;
+};
+
 struct active_statement_scan_context_t {
     song_document_t& song;
     chart_document_t& chart;
@@ -1651,7 +1663,7 @@ struct active_statement_scan_context_t {
     std::map<std::string, signed_rational_t, std::less<>>& extended_bpms;
     std::map<std::string, signed_rational_t, std::less<>>& stop_definitions;
     std::map<std::string, signed_rational_t, std::less<>>& scroll_definitions;
-    std::optional<std::pair<const bms_control_node_t*, signed_rational_t>>& initial_bpm;
+    std::optional<initial_bpm_source_t>& initial_bpm;
     std::vector<root_channel_line_t>& channel_lines;
     std::vector<std::string>& used_playable_channels;
     std::optional<unsigned int>& player_header;
@@ -1827,14 +1839,14 @@ auto parse_bms_measure_length(std::string_view value) -> std::optional<rational_
 auto collect_measure_length_statement(active_statement_scan_context_t& context,
                                       const bms_control_node_t& node,
                                       std::string_view token, std::string_view value,
-                                      const std::optional<std::pair<std::size_t, std::string>>& command)
+                                      const std::optional<measure_command_t>& command)
     -> bool {
-    if (!command.has_value() || command->second != "02" || token.size() != 5 ||
+    if (!command.has_value() || command->channel != "02" || token.size() != 5 ||
         node.original_text.size() < 7 || node.original_text[0] != '#' ||
         node.original_text[6] != ':') {
         return false;
     }
-    const auto measure = command->first;
+    const auto measure = command->measure;
     const auto parsed_length = parse_bms_measure_length(value);
     if (parsed_length.has_value()) {
         if (context.last_measure_length_order.contains(measure)) {
@@ -1878,7 +1890,7 @@ auto collect_bpm_statement(active_statement_scan_context_t& context,
                              bms_parse_diagnostic_code_t::invalid_number,
                              "duplicate direct BPM declaration; later valid value is applied");
         }
-        context.initial_bpm = std::pair{&node, *parsed_value};
+        context.initial_bpm = initial_bpm_source_t{&node, *parsed_value};
     } else {
         const auto identifier = std::string(token.substr(3, 2));
         if (context.extended_bpms.contains(identifier)) {
@@ -1935,7 +1947,7 @@ auto collect_scroll_statement(active_statement_scan_context_t& context,
 
 auto retain_custom_header(active_statement_scan_context_t& context,
                           const bms_control_node_t& node, std::string_view token,
-                          const std::optional<std::pair<std::size_t, std::string>>& command) -> bool {
+                          const std::optional<measure_command_t>& command) -> bool {
     if (command.has_value() || !is_safe_bms_header_token(token)) {
         return false;
     }
@@ -1947,9 +1959,9 @@ auto retain_custom_header(active_statement_scan_context_t& context,
 void collect_channel_statement(active_statement_scan_context_t& context,
                                const bms_control_node_t& node, std::string_view token,
                                std::string_view value,
-                               const std::optional<std::pair<std::size_t, std::string>>& command) {
+                               const std::optional<measure_command_t>& command) {
     if (!command.has_value() || node.original_text.size() < 7 || node.original_text[0] != '#' ||
-        node.original_text[6] != ':' || command->second == "02") {
+        node.original_text[6] != ':' || command->channel == "02") {
         return;
     }
     if (!bms_slot_t::is_payload(value)) {
@@ -2330,7 +2342,7 @@ auto materialize_bms_legacy_witness(bms_parse_outcome_t result, const bms_parse_
     std::map<std::string, signed_rational_t, std::less<>> extended_bpms;
     std::map<std::string, signed_rational_t, std::less<>> stop_definitions;
     std::map<std::string, signed_rational_t, std::less<>> scroll_definitions;
-    std::optional<std::pair<const bms_control_node_t*, signed_rational_t>> initial_bpm;
+    std::optional<initial_bpm_source_t> initial_bpm;
     std::vector<root_channel_line_t> channel_lines;
     std::vector<std::string> used_playable_channels;
     std::optional<unsigned int> player_header;
@@ -2375,9 +2387,9 @@ auto materialize_bms_legacy_witness(bms_parse_outcome_t result, const bms_parse_
         chart.bpms.push_back({
             .id = new_id<object_id_t>(ids),
             .position = {chart.measures.front().id, 0},
-            .beats_per_minute = initial_bpm->second,
-            .provenance = source_provenance("BPM", initial_bpm->first->original_text,
-                                            initial_bpm->first->source_order),
+            .beats_per_minute = initial_bpm->beats_per_minute,
+            .provenance = source_provenance("BPM", initial_bpm->node->original_text,
+                                            initial_bpm->node->source_order),
         });
     }
 

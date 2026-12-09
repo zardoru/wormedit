@@ -267,29 +267,6 @@ auto is_safe_bms_header_token(std::string_view token) -> bool {
     });
 }
 
-struct measure_command_t {
-    std::size_t measure{};
-    std::string channel;
-    auto operator==(const measure_command_t&) const -> bool = default;
-};
-
-auto parse_measure_command(std::string_view token)
-    -> std::optional<measure_command_t> {
-    if (token.size() != 5 ||
-        !std::ranges::all_of(token.substr(0, 3),
-                             [](unsigned char c) { return c >= '0' && c <= '9'; })) {
-        return std::nullopt;
-    }
-    const auto channel = bms_slot_t::from(token.substr(3));
-    if (!channel) return std::nullopt;
-    std::size_t measure{};
-    const auto converted = std::from_chars(token.data(), token.data() + 3, measure);
-    if (converted.ec != std::errc{}) {
-        return std::nullopt;
-    }
-    return measure_command_t{measure, channel->to_text()};
-}
-
 struct root_channel_line_t {
     const bms_control_node_t* node{};
     std::size_t measure{};
@@ -1388,7 +1365,7 @@ auto retain_measure_command(const source_line_t& line, const parsed_line_t& pars
                             std::string_view token, bms_control_node_t& root,
                             std::vector<std::size_t>& current_path, id_allocator_t& ids,
                             bms_parse_outcome_t& result, EnsureMeasure&& ensure_measure) -> bool {
-    const auto command = parse_measure_command(token);
+    const auto command = bms_measure_channel_t::from(token);
     if (!command.has_value()) {
         return false;
     }
@@ -1839,7 +1816,7 @@ auto parse_bms_measure_length(std::string_view value) -> std::optional<rational_
 auto collect_measure_length_statement(active_statement_scan_context_t& context,
                                       const bms_control_node_t& node,
                                       std::string_view token, std::string_view value,
-                                      const std::optional<measure_command_t>& command)
+                                      const std::optional<bms_measure_channel_t>& command)
     -> bool {
     if (!command.has_value() || command->channel != "02" || token.size() != 5 ||
         node.original_text.size() < 7 || node.original_text[0] != '#' ||
@@ -1947,7 +1924,7 @@ auto collect_scroll_statement(active_statement_scan_context_t& context,
 
 auto retain_custom_header(active_statement_scan_context_t& context,
                           const bms_control_node_t& node, std::string_view token,
-                          const std::optional<measure_command_t>& command) -> bool {
+                          const std::optional<bms_measure_channel_t>& command) -> bool {
     if (command.has_value() || !is_safe_bms_header_token(token)) {
         return false;
     }
@@ -1959,7 +1936,7 @@ auto retain_custom_header(active_statement_scan_context_t& context,
 void collect_channel_statement(active_statement_scan_context_t& context,
                                const bms_control_node_t& node, std::string_view token,
                                std::string_view value,
-                               const std::optional<measure_command_t>& command) {
+                               const std::optional<bms_measure_channel_t>& command) {
     if (!command.has_value() || node.original_text.size() < 7 || node.original_text[0] != '#' ||
         node.original_text[6] != ':' || command->channel == "02") {
         return;
@@ -1988,7 +1965,7 @@ void collect_active_statement_data(active_statement_scan_context_t& context,
             collect_resource_statement(context, *node, token, value)) {
             continue;
         }
-        const auto command = parse_measure_command(token);
+        const auto command = bms_measure_channel_t::from(token);
         if (collect_measure_length_statement(context, *node, token, value, command) ||
             collect_bpm_statement(context, *node, token, value) ||
             collect_stop_statement(context, *node, token, value) ||
@@ -2414,6 +2391,23 @@ auto materialize_bms_legacy_witness(bms_parse_outcome_t result, const bms_parse_
 } // namespace wormedit
 
 namespace wormedit {
+auto bms_measure_channel_t::from(std::string_view token)
+    -> std::optional<bms_measure_channel_t> {
+    if (token.size() != 5 ||
+        !std::ranges::all_of(token.substr(0, 3),
+                             [](unsigned char c) { return c >= '0' && c <= '9'; })) {
+        return std::nullopt;
+    }
+    const auto channel = bms_slot_t::from(token.substr(3));
+    if (!channel) return std::nullopt;
+    std::size_t measure{};
+    const auto converted = std::from_chars(token.data(), token.data() + 3, measure);
+    if (converted.ec != std::errc{}) {
+        return std::nullopt;
+    }
+    return bms_measure_channel_t{measure, channel->to_text()};
+}
+
 auto bms_source_statement_t::from(const bms_control_node_t& node) -> bms_source_statement_t {
     return from(std::string_view{node.original_text});
 }
@@ -2421,7 +2415,7 @@ auto bms_source_statement_t::from(std::string_view line) -> bms_source_statement
     const auto parsed = parse_line(line);
     const auto token = text_util::ascii_upper(parsed.token);
     return {.token = token, .value = parsed.semantic_value, .separator = parsed.separator,
-            .measure_channel = parse_measure_command(token)};
+            .measure_channel = bms_measure_channel_t::from(token)};
 }
 auto bms_source_statement_t::positive_number() const -> std::optional<signed_rational_t> {
     return parse_positive_rational(value);
@@ -2431,12 +2425,12 @@ auto bms_source_statement_t::measure_length() const -> std::optional<rational_t>
 }
 auto bms_source_statement_t::is_control() const -> bool { return is_control_token(token); }
 auto bms_source_statement_t::is_playable() const -> bool {
-    return measure_channel && is_playable_channel(measure_channel->second);
+    return measure_channel && is_playable_channel(measure_channel->channel);
 }
 auto bms_source_statement_t::is_builtin_channel() const -> bool {
-    return measure_channel && is_builtin_materialized_channel(measure_channel->second);
+    return measure_channel && is_builtin_materialized_channel(measure_channel->channel);
 }
 auto bms_source_statement_t::bga_kind() const -> std::optional<visual_event_kind_t> {
-    return measure_channel ? bms_bga_kind_for_channel(measure_channel->second) : std::nullopt;
+    return measure_channel ? bms_bga_kind_for_channel(measure_channel->channel) : std::nullopt;
 }
 } // namespace wormedit

@@ -16,11 +16,19 @@ auto prepare_bms_program_from_source(const bms_parse_outcome_t& source, std::spa
     -> bms_program_import_outcome_t;
 auto ensure_bms_source_measure(chart_document_t& chart, std::size_t index,
     id_allocator_t& ids) -> measure_chunk_t&;
+struct bms_measure_channel_t {
+    std::size_t measure{};
+    std::string channel;
+
+    auto operator==(const bms_measure_channel_t&) const -> bool = default;
+    [[nodiscard]] static auto from(std::string_view token) -> std::optional<bms_measure_channel_t>;
+};
+
 struct bms_source_statement_t {
     std::string token;
     std::string value;
     char separator{};
-    std::optional<std::pair<std::size_t, std::string>> measure_channel;
+    std::optional<bms_measure_channel_t> measure_channel;
     [[nodiscard]] static auto from(const bms_control_node_t& node) -> bms_source_statement_t;
     [[nodiscard]] static auto from(std::string_view line) -> bms_source_statement_t;
     [[nodiscard]] auto positive_number() const -> std::optional<signed_rational_t>;

@@ -837,7 +837,7 @@ auto has_modeled_text_statement(std::string_view raw) -> bool {
     const auto statement = bms_source_statement_t::from(raw);
     const auto& token = statement.token;
     const auto resource = token.size() == 5 && (token.starts_with("WAV") || token.starts_with("BMP"));
-    return token == "BPM" || (statement.measure_channel && statement.measure_channel->second == "02") ||
+    return token == "BPM" || (statement.measure_channel && statement.measure_channel->channel == "02") ||
         statement.is_control() || statement.is_builtin_channel() || statement.is_playable() || resource ||
         bms_metadata_definition_t::from(token) || bms_timing_directive_t::from(token);
 }

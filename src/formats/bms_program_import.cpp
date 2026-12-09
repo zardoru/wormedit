@@ -145,7 +145,7 @@ void program_import_t::collect_profile_evidence(const bms_control_node_t& source
     bms_profile_detection_request_t& request) const {
     if (source.kind == bms_control_kind_t::raw_statement) {
         const auto statement = bms_source_statement_t::from(source);
-        if (statement.is_playable()) request.used_channels.push_back(statement.measure_channel->second);
+        if (statement.is_playable()) request.used_channels.push_back(statement.measure_channel->channel);
         if (statement.token == "PLAYER") {
             unsigned int player{};
             if (parse_integer(statement.value, player)) request.player_header = player;
@@ -256,7 +256,7 @@ auto program_import_t::import_statement(import_scope_t parent, const bms_control
 }
 auto program_import_t::import_note(import_scope_t parent, const bms_control_node_t& source,
     const bms_source_statement_t& statement, bms_program_position_t position, std::string object) -> bool {
-    const auto& channel = statement.measure_channel->second;
+    const auto& channel = statement.measure_channel->channel;
     const auto lane = std::ranges::find_if(profile->layout.lanes, [&](const auto& candidate) {
         const auto& map = candidate.bms_channels;
         return map.visible == channel || map.invisible == channel || map.long_note == channel || map.mine == channel;

@@ -445,6 +445,35 @@ auto is_retained_line_current(std::string_view text, bms_source_span_t source_sp
     return is_source_measure_line_current(source, original_bytes);
 }
 
+struct retained_bms_line_t {
+    std::size_t source_order{};
+    std::string text;
+    auto operator==(const retained_bms_line_t&) const -> bool = default;
+};
+
+struct retained_bms_field_t {
+    std::string token, value;
+    auto operator==(const retained_bms_field_t&) const -> bool = default;
+};
+
+struct retained_measure_length_t {
+    std::size_t source_order{};
+    rational_t length;
+    auto operator==(const retained_measure_length_t&) const -> bool = default;
+};
+
+struct retained_direct_bpm_t {
+    std::size_t source_order{};
+    signed_rational_t beats_per_minute;
+    auto operator==(const retained_direct_bpm_t&) const -> bool = default;
+};
+
+struct positioned_bms_bpm_t {
+    const bpm_event_t* event{};
+    std::uint64_t row{};
+    auto operator==(const positioned_bms_bpm_t&) const -> bool = default;
+};
+
 struct branch_tree_analysis_t {
     bool has_control_flow{};
     bool has_branches{};
@@ -452,15 +481,15 @@ struct branch_tree_analysis_t {
     bool has_unmodeled_root_statement{};
     // Root comments and unknown headers (source order, exact source text) that no
     // model field owns; normalized output re-emits them verbatim in source order.
-    std::vector<std::pair<std::size_t, std::string>> root_unmodeled_lines;
+    std::vector<retained_bms_line_t> root_unmodeled_lines;
     std::set<std::size_t> branch_source_orders;
     std::set<std::size_t> root_source_orders;
     std::set<std::size_t> retained_timing_source_orders;
     std::set<std::size_t> branch_measure_indices;
     std::set<std::pair<std::string, bms_slot_t>> branch_resource_ids;
-    std::map<std::size_t, std::pair<std::string, std::string>> metadata_fields;
-    std::map<std::size_t, std::pair<std::string, std::string>> branch_metadata_fields;
-    std::map<std::size_t, std::pair<std::string, std::string>> branch_resource_fields;
+    std::map<std::size_t, retained_bms_field_t> metadata_fields;
+    std::map<std::size_t, retained_bms_field_t> branch_metadata_fields;
+    std::map<std::size_t, retained_bms_field_t> branch_resource_fields;
     std::map<std::size_t, std::string> branch_resource_source_lines;
     std::map<std::size_t, retained_channel_line_t> branch_channel_lines;
     std::map<std::size_t, retained_timing_declaration_t> timing_declarations;
@@ -468,8 +497,8 @@ struct branch_tree_analysis_t {
     std::map<std::size_t, source_measure_line_t> branch_direct_bpm_lines;
     std::vector<source_measure_line_t> root_measure_ratio_lines;
     std::vector<source_measure_line_t> root_direct_bpm_lines;
-    std::vector<std::pair<std::size_t, std::string>> root_timing_lines;
-    std::vector<std::pair<std::size_t, std::string>> preserved_lines;
+    std::vector<retained_bms_line_t> root_timing_lines;
+    std::vector<retained_bms_line_t> preserved_lines;
     std::optional<std::size_t> branch_source_begin;
     std::optional<std::size_t> branch_source_end;
 };
@@ -567,9 +596,9 @@ void analyze_branch_raw_statement(const bms_control_node_t& node, std::string_vi
     if (is_safe_metadata_token(token) &&
         (!generated_or_channel_token(token) || token == "PLAYER")) {
         result.metadata_fields.emplace(node.source_order,
-                                       std::pair{std::string(token), node.raw_value});
+                                       retained_bms_field_t{std::string(token), node.raw_value});
         result.branch_metadata_fields.emplace(node.source_order,
-                                              std::pair{std::string(token), node.raw_value});
+                                              retained_bms_field_t{std::string(token), node.raw_value});
     }
     if (const auto measure = is_measure_length_command(token); measure) {
         result.branch_measure_indices.insert(*measure);
@@ -589,7 +618,7 @@ void analyze_branch_raw_statement(const bms_control_node_t& node, std::string_vi
     if (resource_slot) {
         result.branch_resource_ids.emplace(std::string(token.substr(0, 3)), *resource_slot);
         result.branch_resource_fields.emplace(
-            node.source_order, std::pair{std::string(token), node.raw_value});
+            node.source_order, retained_bms_field_t{std::string(token), node.raw_value});
         result.branch_resource_source_lines.emplace(node.source_order, node.original_text);
     }
     if (auto channel = branch_channel_line(node, token); channel) {
@@ -602,7 +631,7 @@ void analyze_root_raw_statement(const bms_control_node_t& node, std::string_view
                                 branch_tree_analysis_t& result) {
     if (is_safe_metadata_token(token)) {
         result.metadata_fields.emplace(node.source_order,
-                                       std::pair{std::string(token), node.raw_value});
+                                       retained_bms_field_t{std::string(token), node.raw_value});
     }
     if (const auto measure = is_measure_length_command(token); measure) {
         result.root_measure_ratio_lines.push_back(source_line_for_node(node, *measure));
@@ -662,9 +691,9 @@ auto analyze_branch_tree(const bms_control_node_t& root) -> branch_tree_analysis
     if (!result.preserved_lines.empty()) {
         const auto [first, last] = std::minmax_element(
             result.preserved_lines.begin(), result.preserved_lines.end(),
-            [](const auto& left, const auto& right) { return left.first < right.first; });
-        result.branch_source_begin = first->first;
-        result.branch_source_end = last->first;
+            [](const auto& left, const auto& right) { return left.source_order < right.source_order; });
+        result.branch_source_begin = first->source_order;
+        result.branch_source_end = last->source_order;
     }
     if (result.has_branches && result.has_branch_timing) {
         result.preserved_lines.insert(result.preserved_lines.end(),
@@ -678,9 +707,9 @@ auto analyze_branch_tree(const bms_control_node_t& root) -> branch_tree_analysis
         result.retained_timing_source_orders.clear();
     }
     std::ranges::stable_sort(result.preserved_lines, {},
-                             [](const auto& line) { return line.first; });
+                             &retained_bms_line_t::source_order);
     std::ranges::stable_sort(result.root_unmodeled_lines, {},
-                             [](const auto& line) { return line.first; });
+                             &retained_bms_line_t::source_order);
     return result;
 }
 
@@ -723,8 +752,8 @@ auto active_branch_orders_for_write(const branch_tree_analysis_t& tree,
 
 auto effective_measure_length_sources(const branch_tree_analysis_t& tree,
                                       const std::optional<std::set<std::size_t>>& active_orders)
-    -> std::map<std::size_t, std::pair<std::size_t, rational_t>> {
-    auto sources = std::map<std::size_t, std::pair<std::size_t, rational_t>>{};
+    -> std::map<std::size_t, retained_measure_length_t> {
+    auto sources = std::map<std::size_t, retained_measure_length_t>{};
     const auto retain = [&](const source_measure_line_t& line, bool active) {
         if (!active) {
             return;
@@ -734,7 +763,7 @@ auto effective_measure_length_sources(const branch_tree_analysis_t& tree,
             return;
         }
         auto& current = sources[line.measure_index];
-        if (current.first <= line.source_order) {
+        if (current.source_order <= line.source_order) {
             current = {line.source_order, *parsed};
         }
     };
@@ -779,8 +808,8 @@ auto branch_measure_length_edits(
             line->second.measure_index != measure_index ||
             !active_orders->contains(projection->source_order) ||
             effective == effective_sources.end() ||
-            effective->second.first != projection->source_order ||
-            effective->second.second != projection->imported_length || !source_bytes ||
+            effective->second.source_order != projection->source_order ||
+            effective->second.length != projection->imported_length || !source_bytes ||
             !is_source_measure_line_current(line->second, *source_bytes)) {
             fail(bms_write_diagnostic_code_t::branch_provenance,
                  "an edited branch-controlled measure length does not map to one unchanged "
@@ -841,7 +870,7 @@ auto prepare_branch_write_state(const song_document_t& song, const chart_documen
              "$.charts[].bms_control_tree");
     }
     if (std::ranges::any_of(state.tree.root_unmodeled_lines, [](const auto& line) {
-            return !can_emit_unmodeled_root_line(line.second);
+            return !can_emit_unmodeled_root_line(line.text);
         })) {
         warn(diagnostics, bms_write_diagnostic_code_t::lossy_transform,
              "unmodeled root-level raw source lines that are not single-line UTF-8 were "
@@ -925,16 +954,16 @@ auto is_retained_timing_source(const branch_tree_analysis_t& tree,
 auto effective_direct_bpm_source(
     const branch_tree_analysis_t& tree,
     const std::optional<std::set<std::size_t>>& active_orders)
-    -> std::optional<std::pair<std::size_t, signed_rational_t>> {
-    std::optional<std::pair<std::size_t, signed_rational_t>> effective;
+    -> std::optional<retained_direct_bpm_t> {
+    std::optional<retained_direct_bpm_t> effective;
     const auto retain = [&](const source_measure_line_t& source, bool active) {
         if (!active) return;
         const auto parsed = parse_measure_length(source.raw_value);
         if (!parsed || parsed->numerator >
                                  static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
             return;
-        if (!effective || effective->first <= source.source_order) {
-            effective = std::pair{source.source_order,
+        if (!effective || effective->source_order <= source.source_order) {
+            effective = retained_direct_bpm_t{source.source_order,
                                   signed_rational_t{static_cast<std::int64_t>(parsed->numerator),
                                                     parsed->denominator}};
         }
@@ -950,9 +979,9 @@ auto effective_direct_bpm_source(
 auto branch_bpm_edit(const bpm_event_t& bpm, const chart_document_t& chart,
                      const branch_tree_analysis_t& tree,
                      const std::optional<std::set<std::size_t>>& active_orders,
-                     const std::optional<std::pair<std::size_t, signed_rational_t>>& effective,
+                     const std::optional<retained_direct_bpm_t>& effective,
                      const std::shared_ptr<const std::vector<std::byte>>& source_bytes)
-    -> std::optional<std::pair<std::size_t, std::string>> {
+    -> std::optional<retained_bms_line_t> {
     if (!is_retained_timing_source(tree, bpm.provenance)) return std::nullopt;
     const auto projection = std::ranges::find(chart.bms_bpm_projections, bpm.id,
                                                &bms_bpm_projection_t::event);
@@ -975,8 +1004,8 @@ auto branch_bpm_edit(const bpm_event_t& bpm, const chart_document_t& chart,
              "edited branch BPM does not map to a retained direct-BPM source statement",
              "$.charts[].bpms");
     if (!active_orders || !active_orders->contains(projection->source_order) || !effective ||
-        effective->first != projection->source_order ||
-        effective->second != projection->imported_beats_per_minute)
+        effective->source_order != projection->source_order ||
+        effective->beats_per_minute != projection->imported_beats_per_minute)
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "edited branch BPM is not the unique effective declaration in the active projection",
              "$.charts[].bpms");
@@ -986,7 +1015,7 @@ auto branch_bpm_edit(const bpm_event_t& bpm, const chart_document_t& chart,
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "edited branch BPM source provenance does not match the retained source bytes",
              "$.charts[].bpms");
-    return std::pair{projection->source_order,
+    return retained_bms_line_t{projection->source_order,
                      exact_decimal(bpm.beats_per_minute,
                                    "$.charts[].bpms[].beats_per_minute")};
 }
@@ -1144,7 +1173,7 @@ void retain_branch_resource(const resource_entry_t& resource, std::string_view n
     const auto line = tree.branch_resource_source_lines.find(resource.provenance.source_order);
     const auto token = identifier ? std::string(name_space) + identifier->to_text() : std::string{};
     if (!identifier || retained == tree.branch_resource_fields.end() ||
-        line == tree.branch_resource_source_lines.end() || retained->second.first != token ||
+        line == tree.branch_resource_source_lines.end() || retained->second.token != token ||
         ascii_upper(resource.provenance.source_field) != token ||
         resource.provenance.source_spelling != line->second ||
         !tree.branch_resource_ids.contains({std::string(name_space), *identifier}) ||
@@ -1152,7 +1181,7 @@ void retain_branch_resource(const resource_entry_t& resource, std::string_view n
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "branch resources must retain one matching source statement, namespace, and identifier",
              "$.resources[].target_identities");
-    if (resource.name != trim_ascii_whitespace(retained->second.second))
+    if (resource.name != trim_ascii_whitespace(retained->second.value))
         edits.emplace(resource.provenance.source_order, resource.name);
 }
 
@@ -1582,7 +1611,7 @@ auto collect_branch_direct_bpm_edits(
     for (const auto& bpm : chart.bpms) {
         if (const auto edit = branch_bpm_edit(bpm, chart, tree, active_orders, effective_source,
                                               source_bytes))
-            edits.emplace(edit->first, edit->second);
+            edits.emplace(edit->source_order, edit->text);
     }
     return edits;
 }
@@ -1683,7 +1712,12 @@ struct bms_timing_projection_t {
 };
 
 struct timing_identifier_registry_t {
-    std::vector<std::pair<signed_rational_t, std::string>> identifiers;
+    struct entry_t {
+        signed_rational_t value;
+        std::string identifier;
+        auto operator==(const entry_t&) const -> bool = default;
+    };
+    std::vector<entry_t> identifiers;
     std::size_t next{1};
     std::string directive;
     std::string path;
@@ -1693,9 +1727,9 @@ auto timing_identifier(timing_identifier_registry_t& registry, signed_rational_t
                        std::vector<std::string>& declarations) -> std::string {
     const auto existing = std::ranges::find_if(registry.identifiers,
                                                 [&](const auto& entry) {
-                                                    return entry.first == value;
+                                                    return entry.value == value;
                                                 });
-    if (existing != registry.identifiers.end()) return existing->second;
+    if (existing != registry.identifiers.end()) return existing->identifier;
     if (registry.next >= bms_slot_count)
         fail(bms_write_diagnostic_code_t::resource_limit,
              "BMS timing exceeds 1295 " + registry.path, registry.path);
@@ -1724,8 +1758,8 @@ void add_timing_channel_event(const chart_document_t& chart, const measure_index
 }
 
 auto ordered_bpm_events(const chart_document_t& chart, const measure_index_t& index)
-    -> std::vector<std::pair<const bpm_event_t*, std::uint64_t>> {
-    std::vector<std::pair<const bpm_event_t*, std::uint64_t>> result;
+    -> std::vector<positioned_bms_bpm_t> {
+    std::vector<positioned_bms_bpm_t> result;
     result.reserve(chart.bpms.size());
     for (const auto& bpm : chart.bpms) {
         const auto absolute = index.row_of(bpm.position);
@@ -1736,8 +1770,8 @@ auto ordered_bpm_events(const chart_document_t& chart, const measure_index_t& in
         result.emplace_back(&bpm, *absolute);
     }
     std::ranges::stable_sort(result, [](const auto& left, const auto& right) {
-        return std::tie(left.second, left.first->provenance.source_order, left.first->id.value) <
-               std::tie(right.second, right.first->provenance.source_order, right.first->id.value);
+        return std::tie(left.row, left.event->provenance.source_order, left.event->id.value) <
+               std::tie(right.row, right.event->provenance.source_order, right.event->id.value);
     });
     return result;
 }
@@ -2470,7 +2504,7 @@ void record_metadata_source_field(const format_metadata_t& group, std::size_t fi
     const auto order = group.ordered_field_source_orders[field_index];
     const auto source = retained_tree.metadata_fields.find(order);
     if ((previous && order <= *previous) || !state.source_orders.insert(order).second ||
-        source == retained_tree.metadata_fields.end() || ascii_upper(token) != source->second.first)
+        source == retained_tree.metadata_fields.end() || ascii_upper(token) != source->second.token)
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "retained BMS metadata source order or command token does not identify one unique source statement",
              "$.metadata.format_groups[].ordered_fields[]");
@@ -2480,7 +2514,7 @@ void record_metadata_source_field(const format_metadata_t& group, std::size_t fi
     if (branch) {
         const auto branch_field = tree.branch_metadata_fields.find(order);
         if (branch_field == tree.branch_metadata_fields.end() ||
-            normalized != branch_field->second.first)
+            normalized != branch_field->second.token)
             fail(bms_write_diagnostic_code_t::branch_provenance,
                  "branch metadata source identity does not match its retained source statement",
                  "$.metadata.format_groups[].ordered_fields[]");
@@ -2488,7 +2522,7 @@ void record_metadata_source_field(const format_metadata_t& group, std::size_t fi
             fail(bms_write_diagnostic_code_t::branch_provenance,
                  "edited branch metadata must be valid UTF-8 single-line text",
                  "$.metadata.format_groups[].ordered_fields[]");
-        if (value != branch_field->second.second) state.branch_edits.insert_or_assign(order, value);
+        if (value != branch_field->second.value) state.branch_edits.insert_or_assign(order, value);
     }
     auto retain_last = [&](auto& target) {
         if (!target || order >= target->source_order) target = effective_metadata_source_t{order, branch};
@@ -2518,10 +2552,10 @@ auto route_projected_branch_metadata(
     std::map<std::size_t, std::string>& edits) -> bool {
     if (!source || !source->branch_scoped) return false;
     const auto retained = tree.branch_metadata_fields.find(source->source_order);
-    if (retained == tree.branch_metadata_fields.end() || retained->second.first != token)
+    if (retained == tree.branch_metadata_fields.end() || retained->second.token != token)
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "projected branch metadata has no unique retained source statement", "$.metadata");
-    if (projected_value == trim_ascii_whitespace(retained->second.second)) return true;
+    if (projected_value == trim_ascii_whitespace(retained->second.value)) return true;
     const auto edit = edits.find(source->source_order);
     if (edit != edits.end() && trim_ascii_whitespace(edit->second) != projected_value)
         fail(bms_write_diagnostic_code_t::branch_provenance,
@@ -2577,7 +2611,7 @@ void append_explicit_metadata(metadata_output_context_t& context) {
         const auto& value = context.chart.metadata.overrides.value(field.field);
         if (!value) continue;
         if (std::ranges::any_of(context.tree.branch_metadata_fields, [&](const auto& source) {
-            return source.second.first == field.bms_key;
+            return source.second.token == field.bms_key;
         })) fail(bms_write_diagnostic_code_t::unsupported_branch_policy,
             "Overriding conditional " + std::string{field.bms_key} + " requires explicit flatten_active.", "$.charts[].metadata.overrides");
         context.output.emplace_back("#" + std::string{field.bms_key} + " " + *value);
@@ -2648,9 +2682,9 @@ auto emit_metadata_header(metadata_output_context_t context) -> std::vector<std:
     const auto& unmodeled = context.tree.root_unmodeled_lines;
     // Copies comments and unknown headers that precede `before` in the source.
     const auto flush_unmodeled = [&](std::size_t before) {
-        while (next_unmodeled < unmodeled.size() && unmodeled[next_unmodeled].first < before) {
-            if (can_emit_unmodeled_root_line(unmodeled[next_unmodeled].second))
-                context.output.push_back(unmodeled[next_unmodeled].second);
+        while (next_unmodeled < unmodeled.size() && unmodeled[next_unmodeled].source_order < before) {
+            if (can_emit_unmodeled_root_line(unmodeled[next_unmodeled].text))
+                context.output.push_back(unmodeled[next_unmodeled].text);
             ++next_unmodeled;
         }
     };
@@ -2773,13 +2807,22 @@ void append_ordered_channel_lines(
     for (const auto* line : ordered_channels)
         output.push_back(encode_bms_channel_line(*line, options));
 
-    std::vector<std::pair<std::pair<std::size_t, std::uint64_t>, const channel_line_t*>> ordered_bgm;
+    struct bgm_line_t {
+        std::size_t measure{};
+        std::uint64_t lane{};
+        const channel_line_t* line{};
+        auto operator==(const bgm_line_t&) const -> bool = default;
+    };
+    std::vector<bgm_line_t> ordered_bgm;
     ordered_bgm.reserve(bgm_lines.size());
-    for (const auto& [key, line] : bgm_lines) ordered_bgm.emplace_back(key, &line);
+    for (const auto& [key, line] : bgm_lines) {
+        const auto& [measure, lane] = key;
+        ordered_bgm.emplace_back(measure, lane, &line);
+    }
     std::ranges::stable_sort(ordered_bgm, [&](const auto& left, const auto& right) {
-        const auto left_lane = std::ranges::find(chart.bgm_source_lanes, left.first.second,
+        const auto left_lane = std::ranges::find(chart.bgm_source_lanes, left.lane,
                                                  [](const auto& lane) { return lane.id.value; });
-        const auto right_lane = std::ranges::find(chart.bgm_source_lanes, right.first.second,
+        const auto right_lane = std::ranges::find(chart.bgm_source_lanes, right.lane,
                                                   [](const auto& lane) { return lane.id.value; });
         const auto left_order = left_lane == chart.bgm_source_lanes.end()
                                     ? std::numeric_limits<std::size_t>::max()
@@ -2787,13 +2830,11 @@ void append_ordered_channel_lines(
         const auto right_order = right_lane == chart.bgm_source_lanes.end()
                                      ? std::numeric_limits<std::size_t>::max()
                                      : right_lane->source_order;
-        return std::tie(left.first.first, left_order, left.first.second) <
-               std::tie(right.first.first, right_order, right.first.second);
+        return std::tie(left.measure, left_order, left.lane) <
+               std::tie(right.measure, right_order, right.lane);
     });
-    for (const auto& [key, line] : ordered_bgm) {
-        (void)key;
-        output.push_back(encode_bms_channel_line(*line, options));
-    }
+    for (const auto& entry : ordered_bgm)
+        output.push_back(encode_bms_channel_line(*entry.line, options));
 }
 
 struct branch_tree_emission_context_t {
@@ -2861,8 +2902,8 @@ auto edited_branch_resource_line(std::size_t order, std::string_view line,
     if (source == context.tree.branch_resource_fields.end())
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "edited branch resource has no retained source identity", "$.charts[].bms_control_tree");
-    const auto value = replace_retained_header_value(line, source->second.first,
-                                                      source->second.second, replacement);
+    const auto value = replace_retained_header_value(line, source->second.token,
+                                                      source->second.value, replacement);
     if (!value || !context.emitted_resources.insert(order).second)
         fail(bms_write_diagnostic_code_t::branch_provenance,
              "edited branch resource does not identify one unambiguous retained source statement",
@@ -2891,8 +2932,8 @@ auto edited_branch_statement(std::size_t order, std::string_view line,
         if (source == context.tree.branch_metadata_fields.end())
             fail(bms_write_diagnostic_code_t::branch_provenance,
                  "edited branch metadata has no retained source identity", "$.charts[].bms_control_tree");
-        const auto replaced = replace_retained_header_value(line, source->second.first,
-                                                             source->second.second, metadata->second);
+        const auto replaced = replace_retained_header_value(line, source->second.token,
+                                                             source->second.value, metadata->second);
         if (!replaced || !context.emitted_metadata.insert(order).second)
             fail(bms_write_diagnostic_code_t::branch_provenance,
                  "edited branch metadata does not identify one unambiguous retained source statement",

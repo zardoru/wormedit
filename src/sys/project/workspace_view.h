@@ -153,6 +153,21 @@ struct audio_waveform_rows_key_t {
 };
 #endif
 
+struct compose_form_selection_t {
+    song_id_t project;
+    chart_id_t chart;
+    std::uint64_t revision{};
+    recipe_id_t recipe;
+    std::uint64_t session_generation{};
+    auto operator==(const compose_form_selection_t&) const -> bool = default;
+};
+
+struct compose_recipe_form_source_t {
+    compose_form_selection_t selection;
+    const chart_document_t* chart{};
+    auto operator==(const compose_recipe_form_source_t&) const -> bool = default;
+};
+
 struct frontend_workspace_view_t {
     frontend_workspace_view_t();
     ~frontend_workspace_view_t();
@@ -188,8 +203,8 @@ struct frontend_workspace_view_t {
             std::vector<wormedit::exact_chart_row_t> row;
         } grid;
         std::vector<std::string> recipe_area_labels;
-        std::optional<std::tuple<song_id_t, chart_id_t, std::uint64_t, recipe_id_t, std::uint64_t>> generator_form_source;
-        std::optional<std::tuple<song_id_t, chart_id_t, std::uint64_t, recipe_id_t, std::uint64_t, const chart_document_t*>> recipe_form_source;
+        std::optional<compose_form_selection_t> generator_form_source;
+        std::optional<compose_recipe_form_source_t> recipe_form_source;
         std::vector<std::string> dead_span_labels;
         std::vector<std::pair<std::string, std::string>> timing_marker_labels;
         std::unordered_map<std::uint64_t, std::pair<std::string, std::string>> sound_labels;

@@ -965,12 +965,9 @@ void populate_compose_recipe_form(frontend_workspace_view_t& flattened,
                                    .front()
                                    .message}
             : std::string_view{};
-    const auto source = std::tuple{view.project_id,
-                                   chart.id,
-                                   view.document_revision,
-                                   recipe->id,
-                                   flattened.query_session_generation,
-                                   &chart};
+    const compose_recipe_form_source_t source{
+        {view.project_id, chart.id, view.document_revision, recipe->id, flattened.query_session_generation},
+        &chart};
     if (flattened.compose.recipe_form_source != source) {
         view.recipe_form->form.refill(*recipe);
         flattened.compose.recipe_form_source = source;

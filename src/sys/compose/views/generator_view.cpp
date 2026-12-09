@@ -36,7 +36,7 @@ void populate_compose_generator(frontend_workspace_view_t& flattened, const docu
         entry.label.assign(label);
         if (recipe.id == commands.project.generator.selected) {
             shown.has_selection = true;
-            const auto source = std::tuple{view.project_id, chart.id, view.document_revision, recipe.id,
+            const compose_form_selection_t source{view.project_id, chart.id, view.document_revision, recipe.id,
                 flattened.query_session_generation};
             if (flattened.compose.generator_form_source != source) {
                 shown.selected_form.refill(recipe);

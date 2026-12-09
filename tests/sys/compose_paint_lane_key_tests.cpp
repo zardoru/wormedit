@@ -60,17 +60,17 @@ TEST_CASE("Idle paint ghost follows hover without rebuilding the retained scene"
     const auto x = (lane.bounds.left + lane.bounds.right) * .5;
     const auto source_y = view.pixels_per_standard_measure * .375 - fixture.interaction->viewport_scroll_pixels;
     const auto y = view.downscroll ? view.viewport_height_pixels - source_y : source_y;
-    fixture.cache.frame.paint_pointer = std::pair{x, y};
+    fixture.cache.frame.paint_pointer = compose_view_point_t{x, y};
     fixture.project();
     REQUIRE(fixture.flattened.view.compose.paint_ghost_visible);
     const auto builds = fixture.cache.scene.static_source.key()->rebuild_count;
-    fixture.cache.frame.paint_pointer = std::pair{x, y + 30};
+    fixture.cache.frame.paint_pointer = compose_view_point_t{x, y + 30};
     fixture.project();
     CHECK(fixture.flattened.view.compose.paint_ghost_visible);
     CHECK(fixture.cache.scene.static_source.key()->rebuild_count == builds);
     CHECK(fixture.history.undo.empty());
     const auto endpoint = fixture.flattened.view.compose.note_endpoints[0];
-    fixture.cache.frame.paint_pointer = std::pair{(endpoint.bounds.left + endpoint.bounds.right) * .5,
+    fixture.cache.frame.paint_pointer = compose_view_point_t{(endpoint.bounds.left + endpoint.bounds.right) * .5,
                                            (endpoint.bounds.top + endpoint.bounds.bottom) * .5};
     fixture.project();
     expect_compose_test(fixture.flattened.view.compose.paint_ghost_visible);
@@ -85,7 +85,7 @@ TEST_CASE("Idle paint ghost follows hover without rebuilding the retained scene"
     fixture.cache.frame.paint_pointer.reset();
     fixture.project();
     CHECK_FALSE(fixture.flattened.view.compose.paint_ghost_visible);
-    fixture.cache.frame.paint_pointer = std::pair{x, y};
+    fixture.cache.frame.paint_pointer = compose_view_point_t{x, y};
     fixture.application.project.compose_gesture.clear_paint_tool(wormedit::sys::paint_tool_t::note);
     fixture.project();
     CHECK_FALSE(fixture.flattened.view.compose.paint_ghost_visible);
@@ -116,7 +116,7 @@ TEST_CASE("Idle paint ghosts preview placement throughout a blank project's virt
     const auto source_y = 337.0 / 960 * view.pixels_per_standard_measure;
     const auto y = downscroll ? view.viewport_height_pixels - source_y : source_y;
     const auto revision = fixture.history.document.revision;
-    fixture.cache.frame.paint_pointer = std::pair{x, y};
+    fixture.cache.frame.paint_pointer = compose_view_point_t{x, y};
     fixture.project();
     expect_compose_test(view.paint_ghost_visible);
     const auto ghost = view.paint_ghost;
@@ -138,7 +138,7 @@ TEST_CASE("Idle paint ghosts preview placement throughout a blank project's virt
     expect_compose_test(view.note_endpoints.front().bounds.top == Catch::Approx(ghost.bounds.top));
     expect_compose_test(view.note_endpoints.front().bounds.bottom == Catch::Approx(ghost.bounds.bottom));
 
-    fixture.cache.frame.paint_pointer = std::pair{view.playable_field_right_pixels + 1, y};
+    fixture.cache.frame.paint_pointer = compose_view_point_t{view.playable_field_right_pixels + 1, y};
     fixture.project();
     expect_compose_test(!view.paint_ghost_visible);
 }

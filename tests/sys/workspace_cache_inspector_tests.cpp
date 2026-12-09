@@ -188,8 +188,8 @@ void t475_compare_fresh(compose_test_fixture_t& retained) {
         sources += " id=" + std::to_string(note.note.value) + " sound=" +
             std::to_string(note.sound.value_or(resource_id_t{}).value);
     if (retained.cache.scene.static_source.value().storage) {
-        for (const auto& [id, label] : retained.cache.scene.static_source.value().storage->compose.sound_labels)
-            sources += " static label " + std::to_string(id) + "=" + label.first;
+        for (const auto& [id, text] : retained.cache.scene.static_source.value().storage->compose.sound_labels)
+            sources += " static label " + std::to_string(id) + "=" + text.label;
     }
     INFO(sources);
     compare_scalar_notes(a, b);
@@ -218,11 +218,11 @@ void t475_project_at_row(compose_test_fixture_t& fixture, std::uint64_t row, boo
     const auto lane = view.lanes[0];
     const auto source_y = row * view.pixels_per_standard_measure / 960.0 -
                           fixture.interaction->viewport_scroll_pixels;
-    fixture.cache.frame.paint_pointer = std::pair{(lane.bounds.left + lane.bounds.right) / 2,
+    fixture.cache.frame.paint_pointer = compose_view_point_t{(lane.bounds.left + lane.bounds.right) / 2,
         downscroll ? view.viewport_height_pixels - source_y : source_y};
     t475_project(fixture);
     INFO("paint target row=" << row << " downscroll=" << downscroll
-        << " x=" << fixture.cache.frame.paint_pointer->first << " y=" << fixture.cache.frame.paint_pointer->second
+        << " x=" << fixture.cache.frame.paint_pointer->x << " y=" << fixture.cache.frame.paint_pointer->y
         << " lane bounds=" << lane.bounds.top << "," << lane.bounds.bottom);
     t475_require(fixture.flattened.view.compose.paint_ghost_visible);
 }

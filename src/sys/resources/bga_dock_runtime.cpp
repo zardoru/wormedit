@@ -8,13 +8,53 @@
 #include <wormedit/visual/visual_asset.h>
 #endif
 #include <algorithm>
-#include <tuple>
+#include <wormedit/core/document_command_types.h>
 #include <wormedit/core/keyed_cache.h>
 #include <unordered_map>
 #include <unordered_set>
 #include "ui/frontend/compose_bga_catalog_view.h"
 namespace wormedit::sys {
 namespace {
+struct bga_catalog_source_t {
+    document_session_binding_t binding;
+    const chart_document_t* chart{};
+    std::size_t first_row{}, row_limit{};
+    bool sort_by_id{}, ids_available{};
+    resource_use_filter_t use_filter{};
+    auto operator==(const bga_catalog_source_t&) const -> bool = default;
+};
+struct bga_catalog_query_t {
+    bga_catalog_source_t source;
+    const std::filesystem::path& base;
+    std::string_view search;
+};
+struct bga_catalog_key_t {
+    bga_catalog_source_t source;
+    std::filesystem::path base;
+    std::string search;
+    auto operator==(const bga_catalog_key_t&) const -> bool = default;
+    auto operator==(const bga_catalog_query_t& query) const -> bool {
+        return source == query.source &&
+               base == query.base &&
+               search == query.search;
+    }
+    void assign(const bga_catalog_query_t& query) {
+        source = query.source;
+        base = query.base;
+        search = query.search;
+    }
+    [[nodiscard]] static auto from(const bga_catalog_query_t& query) -> bga_catalog_key_t {
+        bga_catalog_key_t key;
+        key.assign(query);
+        return key;
+    }
+};
+struct bga_usage_key_t {
+    document_session_binding_t binding;
+    resource_id_t resource;
+    auto operator==(const bga_usage_key_t&) const -> bool = default;
+};
+
 struct thumbnail_t {
     asset_id_t asset;
     std::filesystem::path path;
@@ -43,11 +83,10 @@ auto make_thumbnail(const visual::rgba_image_t& source, std::uint64_t content) -
 #endif
 }
 struct bga_dock_runtime_t::state_t {
-    keyed_cache_t<std::tuple<const song_document_t*, document_stamp_t, std::uint64_t, const chart_document_t*,
-        std::filesystem::path, std::string, std::size_t, std::size_t, bool, bool, resource_use_filter_t>,
+    keyed_cache_t<bga_catalog_key_t,
         bga_list_view_t> catalog;
     const bga_list_view_t* list{};
-    keyed_cache_t<std::tuple<const song_document_t*, document_stamp_t, std::uint64_t, resource_id_t>,
+    keyed_cache_t<bga_usage_key_t,
                   ui::bga_usage_view_t> usage;
     void build_usage_view(const song_document_t& document, const ui::bga_dock_request_t& request,
                           ui::compose_bga_catalog_view_t& view, std::uint64_t generation) {
@@ -56,7 +95,7 @@ struct bga_dock_runtime_t::state_t {
             return;
         }
         view.usage = usage.get_or_build(
-            std::tuple{&document, document_stamp_t::from(document), generation, request.selected_resource},
+            bga_usage_key_t{document_session_binding_t::from(document, generation), request.selected_resource},
             [&] { return bga_usage_view_t::from(document, request.selected_resource); });
     }
     std::uint64_t session_generation{};
@@ -135,11 +174,11 @@ void bga_dock_runtime_t::project(const song_document_t& document, const std::fil
         return;
     }
     state.search = request.search;
-    const auto* identity = &document;
-    const auto stamp = document_stamp_t::from(document);
     state.list = &state.catalog.get_or_build(
-        std::tie(identity, stamp, session_generation, chart, base, request.search, request.first_row,
-                 request.row_limit, request.sort_by_id, request.ids_available, request.use_filter), [&] {
+        bga_catalog_query_t{
+            {document_session_binding_t::from(document, session_generation), chart, request.first_row,
+             request.row_limit, request.sort_by_id, request.ids_available, request.use_filter},
+            base, request.search}, [&] {
             return bga_list_view_t::from(document, {state.search, request.first_row,
                 std::min<std::size_t>(64, request.row_limit),
                 request.sort_by_id ? dock_sort_t::bms_id : dock_sort_t::natural_name,

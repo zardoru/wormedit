@@ -28,7 +28,7 @@ TEST_CASE("BMSON channel switches sharing an asset preserve independent timing a
     const auto first = fixture.cache.waveform.channel_projection.view.value().rows.front().y_pixels;
     fixture.flattened.view.compose.selected_bmson_bgm_event_id.value = 74001;
     fixture.project_channel();
-    expect_gpu_work(std::get<2>(*fixture.cache.waveform.channel_projection.ring.key()).channel == 71001);
+    expect_gpu_work(fixture.cache.waveform.channel_projection.ring.key()->source.geometry.channel == 71001);
     expect_gpu_work(fixture.cache.waveform.channel_projection.ring.value().projected_rows == 202);
     expect_gpu_work(!fixture.cache.waveform.channel_projection.view.value().rows.empty());
     expect_gpu_work(fixture.cache.waveform.channel_projection.view.value().rows.front().y_pixels > first + 40);

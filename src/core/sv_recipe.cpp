@@ -94,14 +94,14 @@ auto offset_for_fraction_sum(std::uint64_t span, signed_rational_t left, signed_
 
 auto recipe_range(const chart_document_t& chart, const sv_recipe_t& recipe,
                   const measure_index_t& index)
-    -> std::optional<std::pair<std::uint64_t, std::uint64_t>> {
+    -> std::optional<sv_recipe_row_range_t> {
     const auto begin = index.row_of(recipe.range.begin);
     const auto end = index.row_of(recipe.range.end, measure_chart_end_policy_t::allow);
     if (!begin || !end || *end <= *begin) {
         return std::nullopt;
     }
     (void)chart;
-    return std::pair{*begin, *end};
+    return sv_recipe_row_range_t{*begin, *end};
 }
 
 auto curve_value(const sv_recipe_t& recipe, long double p) -> long double {
@@ -139,15 +139,15 @@ auto is_valid_curve_result(long double value, sv_recipe_output_t output) -> bool
            (output != sv_recipe_output_t::speeds || value >= 0.0L);
 }
 
-auto recipe_position_for_row(const std::pair<std::uint64_t, std::uint64_t>& range,
+auto recipe_position_for_row(const sv_recipe_row_range_t& range,
                              std::uint64_t row) -> long double {
-    return static_cast<long double>(row - range.first) /
-           static_cast<long double>(range.second - range.first);
+    return static_cast<long double>(row - range.begin) /
+           static_cast<long double>(range.end - range.begin);
 }
 
 auto ensure_sample_point(std::map<std::uint64_t, long double>& points, std::uint64_t row,
                          const sv_recipe_t& recipe,
-                         const std::pair<std::uint64_t, std::uint64_t>& range,
+                         const sv_recipe_row_range_t& range,
                          diagnostic_list_t& diagnostics,
                          const recipe_evaluator_t& evaluate = {}) -> bool {
     const auto value = evaluate ? evaluate(row) : curve_value(recipe, recipe_position_for_row(range, row));
@@ -161,10 +161,24 @@ auto ensure_sample_point(std::map<std::uint64_t, long double>& points, std::uint
     return true;
 }
 
+struct authored_multiplier_t {
+    std::uint64_t row{};
+    long double value{};
+    auto operator==(const authored_multiplier_t&) const -> bool = default;
+};
+
+struct ordered_multiplier_t {
+    std::uint64_t row{};
+    std::size_t source_order{}, index_order{};
+    long double value{};
+    auto operator<=>(const ordered_multiplier_t&) const = default;
+    auto operator==(const ordered_multiplier_t&) const -> bool = default;
+};
+
 auto base_events_for(const chart_document_t& chart, sv_recipe_output_t output,
                      const measure_index_t& index)
-    -> std::vector<std::pair<std::uint64_t, long double>> {
-    std::vector<std::tuple<std::uint64_t, std::size_t, std::size_t, long double>> ordered;
+    -> std::vector<authored_multiplier_t> {
+    std::vector<ordered_multiplier_t> ordered;
     if (output == sv_recipe_output_t::speeds) {
         ordered.reserve(chart.speeds.size());
         for (std::size_t i = 0; i < chart.speeds.size(); ++i) {
@@ -185,22 +199,19 @@ auto base_events_for(const chart_document_t& chart, sv_recipe_output_t output,
         }
     }
     std::ranges::sort(ordered);
-    std::vector<std::pair<std::uint64_t, long double>> result;
+    std::vector<authored_multiplier_t> result;
     result.reserve(ordered.size());
-    for (const auto& [row, source_order, index_order, value] : ordered) {
-        (void)source_order;
-        (void)index_order;
-        result.emplace_back(row, value);
-    }
+    for (const auto& event : ordered)
+        result.emplace_back(event.row, event.value);
     return result;
 }
 
-auto base_value_at(const std::vector<std::pair<std::uint64_t, long double>>& events,
+auto base_value_at(const std::vector<authored_multiplier_t>& events,
                    std::uint64_t row) -> long double {
     const auto found = std::upper_bound(
         events.begin(), events.end(), row,
-        [](std::uint64_t sought, const auto& event) { return sought < event.first; });
-    return found == events.begin() ? 1.0L : std::prev(found)->second;
+        [](std::uint64_t sought, const auto& event) { return sought < event.row; });
+    return found == events.begin() ? 1.0L : std::prev(found)->value;
 }
 
 auto recipe_by_id(chart_document_t& chart, recipe_id_t id) -> sv_recipe_t* {
@@ -570,7 +581,7 @@ auto validate_sv_recipe(const chart_document_t& chart, const sv_recipe_t& recipe
                "SV recipe range must be an increasing interval inside the chart grid");
         return diagnostics;
     }
-    const auto span = range->second - range->first;
+    const auto span = range->end - range->begin;
     if (!is_valid_recipe_parameters(recipe.parameters)) {
         reject(diagnostics, diagnostic_code_t::invalid_rational,
                "SV recipe parameters require bounded finite rational values");
@@ -597,52 +608,52 @@ namespace {
 
 auto add_bump_sample_points(std::map<std::uint64_t, long double>& points,
                            const sv_recipe_t& recipe,
-                           const std::pair<std::uint64_t, std::uint64_t>& range,
+                           const sv_recipe_row_range_t& range,
                            diagnostic_list_t& diagnostics) -> bool {
     if (recipe.curve != sv_recipe_curve_t::bump) {
         return true;
     }
-    const auto span = range.second - range.first;
+    const auto span = range.end - range.begin;
     const auto begin = offset_for_fraction(span, recipe.parameters.bump_start);
     const auto end = offset_for_fraction_sum(span, recipe.parameters.bump_start,
                                              recipe.parameters.bump_length);
     return begin.has_value() && end.has_value() &&
-           ensure_sample_point(points, range.first + *begin, recipe, range, diagnostics) &&
-           ensure_sample_point(points, range.first + *end, recipe, range, diagnostics);
+           ensure_sample_point(points, range.begin + *begin, recipe, range, diagnostics) &&
+           ensure_sample_point(points, range.begin + *end, recipe, range, diagnostics);
 }
 
 auto add_fixed_sample_points(std::map<std::uint64_t, long double>& points,
                              const sv_recipe_t& recipe,
-                             const std::pair<std::uint64_t, std::uint64_t>& range,
+                             const sv_recipe_row_range_t& range,
                              diagnostic_list_t& diagnostics,
                              const recipe_evaluator_t& evaluate = {}) -> bool {
-    const auto span = range.second - range.first;
+    const auto span = range.end - range.begin;
     if (recipe.sampling.fixed_point_count.has_value()) {
         const auto count = static_cast<std::uint64_t>(*recipe.sampling.fixed_point_count);
         const auto step = span / (count - 1);
         for (std::uint64_t i = 0; i < count; ++i) {
-            if (!ensure_sample_point(points, range.first + i * step, recipe, range, diagnostics, evaluate)) {
+            if (!ensure_sample_point(points, range.begin + i * step, recipe, range, diagnostics, evaluate)) {
                 return false;
             }
         }
         return true;
     }
     const auto step = *recipe.sampling.fixed_step_rows;
-    for (auto row = range.first; row < range.second;) {
+    for (auto row = range.begin; row < range.end;) {
         if (!ensure_sample_point(points, row, recipe, range, diagnostics, evaluate)) {
             return false;
         }
-        if (range.second - row <= step) {
+        if (range.end - row <= step) {
             break;
         }
         row += step;
     }
-    return ensure_sample_point(points, range.second, recipe, range, diagnostics, evaluate);
+    return ensure_sample_point(points, range.end, recipe, range, diagnostics, evaluate);
 }
 
 struct adaptive_sampling_context_t {
     const sv_recipe_t& recipe;
-    const std::pair<std::uint64_t, std::uint64_t>& range;
+    const sv_recipe_row_range_t& range;
     std::size_t maximum_points{};
     long double tolerance{};
     std::map<std::uint64_t, long double>& sampled;
@@ -684,11 +695,11 @@ auto refine_adaptive_interval(adaptive_sampling_context_t& context, std::uint64_
 
 auto add_adaptive_sample_points(std::map<std::uint64_t, long double>& sampled,
                                 const sv_recipe_t& recipe,
-                                const std::pair<std::uint64_t, std::uint64_t>& range,
+                                const sv_recipe_row_range_t& range,
                                 sv_recipe_sample_outcome_t& result,
                                 const recipe_evaluator_t& evaluate = {}) -> bool {
-    if (!ensure_sample_point(sampled, range.first, recipe, range, result.diagnostics, evaluate) ||
-        !ensure_sample_point(sampled, range.second, recipe, range, result.diagnostics, evaluate)) {
+    if (!ensure_sample_point(sampled, range.begin, recipe, range, result.diagnostics, evaluate) ||
+        !ensure_sample_point(sampled, range.end, recipe, range, result.diagnostics, evaluate)) {
         return false;
     }
     const auto maximum = static_cast<std::size_t>(recipe.sampling.max_points);
@@ -725,8 +736,8 @@ struct script_emissions_t {
 struct script_sampling_context_t {
     const sv_recipe_t& recipe;
     sv_recipe_script_session_t& session;
-    const std::pair<std::uint64_t, std::uint64_t>& range;
-    const std::vector<std::pair<std::uint64_t, long double>>& baseline;
+    const sv_recipe_row_range_t& range;
+    const std::vector<authored_multiplier_t>& baseline;
     diagnostic_list_t& diagnostics;
     std::uint32_t emission_index{}, cycle_index{}, cycle_emission_index{};
 
@@ -739,7 +750,7 @@ struct script_sampling_context_t {
             query.emission_index = ++emission_index;
             query.cycle_emission_index = ++cycle_emission_index;
             query.cycle_count = static_cast<std::uint32_t>(recipe.lua->cycles.size());
-            query.emission_count = static_cast<std::uint32_t>(fixed_emission_count(recipe, range.second - range.first));
+            query.emission_count = static_cast<std::uint32_t>(fixed_emission_count(recipe, range.end - range.begin));
             if (cycle_emission_index == recipe.lua->cycles[cycle_index].emission_count) {
                 ++cycle_index;
                 cycle_emission_index = 0;
@@ -785,7 +796,7 @@ auto sample_script_emissions(const chart_document_t& chart, const sv_recipe_t& r
 
 auto materialize_sample_points(const chart_document_t&, const sv_recipe_t& recipe,
                                const measure_index_t& index,
-                               const std::pair<std::uint64_t, std::uint64_t>& range,
+                               const sv_recipe_row_range_t& range,
                                std::map<std::uint64_t, long double>& sampled,
                                sv_recipe_sample_outcome_t& result) -> bool {
     if (sampled.size() > maximum_sv_recipe_sample_points) {
@@ -793,7 +804,7 @@ auto materialize_sample_points(const chart_document_t&, const sv_recipe_t& recip
                "SV recipe structural and sampled points exceed the point cap");
         return false;
     }
-    if (range.second == index.total_rows) {
+    if (range.end == index.total_rows) {
         sampled.erase(index.total_rows);
         if (index.total_rows == 0 ||
             !ensure_sample_point(sampled, index.total_rows - 1, recipe, range,
@@ -865,17 +876,17 @@ auto sample_sv_recipe(const chart_document_t& chart, const sv_recipe_t& recipe) 
 namespace {
 
 auto validate_recipe_emissions(std::span<const sv_recipe_emission_t> emissions,
-    const std::pair<std::uint64_t, std::uint64_t>& range, sv_recipe_output_t output)
+    const sv_recipe_row_range_t& range, sv_recipe_output_t output)
     -> diagnostic_list_t {
     if (emissions.empty() || emissions.size() > maximum_sv_recipe_sample_points)
         return {error(diagnostic_code_t::invalid_resolution,
                       "SV emissions require 1 to 4096 bounded points")};
-    if (emissions.front().absolute_row != range.first)
+    if (emissions.front().absolute_row != range.begin)
         return {error(diagnostic_code_t::row_out_of_range,
                       "SV emissions must cover the recipe's first row")};
     std::optional<std::uint64_t> previous;
     for (const auto& emission : emissions) {
-        if (emission.absolute_row < range.first || emission.absolute_row > range.second ||
+        if (emission.absolute_row < range.begin || emission.absolute_row > range.end ||
             (previous && emission.absolute_row <= *previous))
             return {error(diagnostic_code_t::row_out_of_range,
                           "SV emission rows must be strictly increasing inside the recipe range")};
@@ -937,23 +948,23 @@ auto realized_impulse_area(long double height, std::uint64_t width, std::uint64_
 }
 
 auto build_impulse_boxes(const chart_document_t& chart, const sv_recipe_t& recipe,
-    const std::pair<std::uint64_t, std::uint64_t>& range)
+    const sv_recipe_row_range_t& range)
     -> diagnosed_t<std::vector<sv_recipe_impulse_box_t>> {
     if (recipe.impulses.empty()) return {};
     const auto timing = timing_index_t::from(chart);
     if (!timing.value) return {.diagnostics = {error(diagnostic_code_t::invalid_resolution,
         "SV impulse time boxes need a valid exact timing map and an initial BPM")}};
     std::map<std::uint64_t, signed_rational_t> areas;
-    const auto span = range.second - range.first;
+    const auto span = range.end - range.begin;
     for (const auto& impulse : recipe.impulses) {
-        const auto row = range.first + *offset_for_fraction(span, impulse.at);
+        const auto row = range.begin + *offset_for_fraction(span, impulse.at);
         const auto area = timing_arithmetic::add_exact(areas[row], impulse.area);
         if (!area) return {.diagnostics = {error(diagnostic_code_t::invalid_rational, "Coincident SV impulse area overflows")}};
         areas[row] = *area;
     }
     diagnosed_t<std::vector<sv_recipe_impulse_box_t>> result;
     for (const auto& [entry, authored_area] : areas) {
-        const auto exit = impulse_exit_row(*timing.value, recipe, entry, range.second);
+        const auto exit = impulse_exit_row(*timing.value, recipe, entry, range.end);
         if (!exit) return {.diagnostics = {impulse_width_error(*timing.value, entry)}};
         const auto area = to_long_double(authored_area);
         const auto height = area * static_cast<long double>(span) / static_cast<long double>(*exit - entry);
@@ -966,7 +977,7 @@ auto build_impulse_boxes(const chart_document_t& chart, const sv_recipe_t& recip
 }
 
 auto build_builtin_impulse_emissions(const chart_document_t& chart, const sv_recipe_t& recipe,
-    const std::pair<std::uint64_t, std::uint64_t>& range, const sv_recipe_samples_t& sampled)
+    const sv_recipe_row_range_t& range, const sv_recipe_samples_t& sampled)
     -> diagnosed_t<std::vector<sv_recipe_emission_t>> {
     const auto boxes = build_impulse_boxes(chart, recipe, range);
     if (!boxes.diagnostics.empty()) return {.diagnostics = boxes.diagnostics};
@@ -1004,14 +1015,14 @@ void add_impulse_inspection_rows(std::map<std::uint64_t, long double>& points,
 }
 
 auto sample_recipe_emissions(const measure_index_t& index, const sv_recipe_t& recipe,
-    const std::pair<std::uint64_t, std::uint64_t>& range,
+    const sv_recipe_row_range_t& range,
     std::span<const sv_recipe_emission_t> emissions,
     std::span<const sv_recipe_impulse_box_t> boxes = {}) -> sv_recipe_sample_outcome_t {
     std::map<std::uint64_t, long double> points;
     for (const auto& emission : emissions)
         if (emission.absolute_row < index.total_rows)
             points.emplace(emission.absolute_row, emission.value);
-    const auto last = range.second == index.total_rows ? index.total_rows - 1 : range.second;
+    const auto last = range.end == index.total_rows ? index.total_rows - 1 : range.end;
     if (!points.contains(last)) points.emplace(last, points.rbegin()->second);
     add_impulse_inspection_rows(points, emissions, boxes, index.total_rows);
     if (points.size() > maximum_sv_recipe_sample_points)
@@ -1041,7 +1052,7 @@ auto emission_value_at(std::span<const sv_recipe_emission_t> emissions, std::uin
     return std::prev(after)->value;
 }
 
-auto is_bump_region(const sv_recipe_t& recipe, const std::pair<std::uint64_t, std::uint64_t>& range,
+auto is_bump_region(const sv_recipe_t& recipe, const sv_recipe_row_range_t& range,
     std::uint64_t row) -> bool {
     const auto p = recipe_position_for_row(range, row);
     const auto begin = to_long_double(recipe.parameters.bump_start);
@@ -1052,16 +1063,16 @@ struct postprocess_integrals_t {
     std::array<long double, 2> baseline{}, processed{}, impulses{};
 };
 auto postprocess_integrals(const chart_document_t& chart, const sv_recipe_t& recipe,
-    const std::pair<std::uint64_t, std::uint64_t>& range,
+    const sv_recipe_row_range_t& range,
     std::span<const sv_recipe_emission_t> emissions, std::span<const sv_recipe_impulse_box_t> boxes,
     bool distance) -> postprocess_integrals_t {
     const auto index = measure_index_t::from(chart);
     const auto base = base_events_for(chart, recipe.output, *index);
-    std::set<std::uint64_t> rows{range.first, range.second};
+    std::set<std::uint64_t> rows{range.begin, range.end};
     for (const auto& point : emissions) rows.insert(point.absolute_row);
     for (const auto& [row, value] : base) {
         (void)value;
-        if (row > range.first && row < range.second) rows.insert(row);
+        if (row > range.begin && row < range.end) rows.insert(row);
     }
     postprocess_integrals_t result;
     for (auto row = rows.begin(), next = std::next(row); next != rows.end(); ++row, ++next) {
@@ -1072,7 +1083,7 @@ auto postprocess_integrals(const chart_document_t& chart, const sv_recipe_t& rec
         result.baseline[region] += (distance ? std::abs(baseline) : baseline) * length;
         result.processed[region] += (distance ? std::abs(weighted) : weighted) * length;
     }
-    const auto span = static_cast<long double>(range.second - range.first);
+    const auto span = static_cast<long double>(range.end - range.begin);
     for (const auto& box : boxes) {
         const auto region = is_bump_region(recipe, range, box.entry_row) ? 0U : 1U;
         const auto weighted = box.area * span * base_value_at(base, box.entry_row);
@@ -1083,7 +1094,7 @@ auto postprocess_integrals(const chart_document_t& chart, const sv_recipe_t& rec
 }
 
 auto postprocess_factor(const chart_document_t& chart, const sv_recipe_t& recipe,
-    const std::pair<std::uint64_t, std::uint64_t>& range,
+    const sv_recipe_row_range_t& range,
     std::span<const sv_recipe_emission_t> emissions, std::span<const sv_recipe_impulse_box_t> boxes,
     const sv_recipe_postprocess_t& stage) -> std::optional<long double> {
     const auto target = to_long_double(stage.value);
@@ -1109,14 +1120,14 @@ void scale_impulse_boxes(std::vector<sv_recipe_impulse_box_t>& boxes, long doubl
 }
 
 auto transform_recipe_batch(const chart_document_t& chart, const sv_recipe_t& recipe,
-    const std::pair<std::uint64_t, std::uint64_t>& range,
+    const sv_recipe_row_range_t& range,
     std::vector<sv_recipe_emission_t>& emissions, std::vector<sv_recipe_impulse_box_t>& boxes) -> diagnostic_list_t {
     for (const auto& stage : recipe.postprocess) {
         const auto factor = postprocess_factor(chart, recipe, range, emissions, boxes, stage);
         if (!factor)
             return {error(diagnostic_code_t::invalid_rational, "SV postprocess denominator is zero or non-finite")};
         if (stage.kind != sv_recipe_postprocess_kind_t::balance_bump)
-            scale_impulse_boxes(boxes, *factor, range.second - range.first);
+            scale_impulse_boxes(boxes, *factor, range.end - range.begin);
         for (auto& point : emissions) {
             if (stage.kind != sv_recipe_postprocess_kind_t::balance_bump) point.value *= *factor;
             else if (is_bump_region(recipe, range, point.absolute_row) == (stage.solve == sv_recipe_bump_solve_t::x)) point.value = *factor;
@@ -1128,14 +1139,14 @@ auto transform_recipe_batch(const chart_document_t& chart, const sv_recipe_t& re
 }
 
 auto add_bump_emission_boundaries(const sv_recipe_t& recipe,
-    const std::pair<std::uint64_t, std::uint64_t>& range,
+    const sv_recipe_row_range_t& range,
     std::vector<sv_recipe_emission_t>& emissions) -> diagnostic_list_t {
     if (recipe.curve != sv_recipe_curve_t::bump || recipe.postprocess.empty()) return {};
-    const auto span = range.second - range.first;
+    const auto span = range.end - range.begin;
     const std::array offsets{*offset_for_fraction(span, recipe.parameters.bump_start),
         *offset_for_fraction_sum(span, recipe.parameters.bump_start, recipe.parameters.bump_length)};
     for (const auto offset : offsets) {
-        const auto row = range.first + offset;
+        const auto row = range.begin + offset;
         const auto found = std::lower_bound(emissions.begin(), emissions.end(), row,
             [](const auto& point, std::uint64_t sought) { return point.absolute_row < sought; });
         if (found == emissions.end() || found->absolute_row != row) {
@@ -1272,7 +1283,7 @@ auto sv_recipe_prepared_t::has_impulse_at(std::uint64_t entry_row) const -> bool
 }
 
 auto sv_recipe_prepared_t::continuous_value_at(std::uint64_t row) const -> std::optional<long double> {
-    if (row < range_.first || row >= range_.second) return std::nullopt;
+    if (row < range_.begin || row >= range_.end) return std::nullopt;
     if (emissions_.empty() || uses_analytic_curve_)
         return curve_value(recipe_, recipe_position_for_row(range_, row));
     const auto after = std::upper_bound(emissions_.begin(), emissions_.end(), row,
@@ -1282,10 +1293,10 @@ auto sv_recipe_prepared_t::continuous_value_at(std::uint64_t row) const -> std::
 
 auto sv_recipe_prepared_t::has_matching_geometry(const chart_document_t& chart,
     const measure_index_t& index) const -> bool {
-    return range_.first < range_.second && chart.id == chart_ &&
+    return range_.begin < range_.end && chart.id == chart_ &&
         chart.divisions_per_standard_measure == divisions_ &&
-        index.row_of(recipe_.range.begin) == range_.first &&
-        index.row_of(recipe_.range.end, measure_chart_end_policy_t::allow) == range_.second &&
+        index.row_of(recipe_.range.begin) == range_.begin &&
+        index.row_of(recipe_.range.end, measure_chart_end_policy_t::allow) == range_.end &&
         std::ranges::all_of(samples_.points, [&](const auto& point) {
             return index.row_of(point.position) == point.absolute_row;
         });
@@ -1336,20 +1347,20 @@ auto has_overlapping_speed_transition(const chart_document_t& chart,
                                      std::span<const sv_recipe_prepared_t> recipes) -> bool {
     std::uint64_t last_recipe_end{};
     for (const auto& recipe : recipes)
-        last_recipe_end = std::max(last_recipe_end, recipe.range().second);
+        last_recipe_end = std::max(last_recipe_end, recipe.range().end);
     return std::ranges::any_of(chart.speeds, [&](const auto& event) {
         const auto row = index.row_of(event.position);
         return event.transition_beats.numerator != 0 && row && *row < last_recipe_end;
     });
 }
 
-void add_authored_event_rows(const std::vector<std::pair<std::uint64_t, long double>>& events,
+void add_authored_event_rows(const std::vector<authored_multiplier_t>& events,
                              std::span<const sv_recipe_prepared_t> recipes,
                              std::set<std::uint64_t>& rows) {
     for (const auto& [row, value] : events) {
         (void)value;
         if (std::ranges::any_of(recipes, [&](const auto& recipe) {
-                return row >= recipe.range().first && row < recipe.range().second;
+                return row >= recipe.range().begin && row < recipe.range().end;
             })) {
             rows.insert(row);
         }
@@ -1360,7 +1371,7 @@ struct recipe_composition_context_t {
     sv_recipe_output_t output{};
     const measure_index_t& index;
     std::span<const sv_recipe_prepared_t> recipes;
-    const std::vector<std::pair<std::uint64_t, long double>>& base_events;
+    const std::vector<authored_multiplier_t>& base_events;
 };
 
 auto composed_impulse_height(const recipe_composition_context_t& context, std::uint64_t row) -> long double {
@@ -1694,8 +1705,8 @@ namespace {
 
 auto active_recipe_ranges(const chart_document_t& chart, sv_recipe_output_t output,
                           const measure_index_t& index)
-    -> std::vector<std::pair<std::uint64_t, std::uint64_t>> {
-    std::vector<std::pair<std::uint64_t, std::uint64_t>> ranges;
+    -> std::vector<sv_recipe_row_range_t> {
+    std::vector<sv_recipe_row_range_t> ranges;
     for (const auto& recipe : chart.sv_recipes) {
         if (recipe.enabled && recipe.output == output) {
             if (const auto range = recipe_range(chart, recipe, index)) {
@@ -1707,9 +1718,9 @@ auto active_recipe_ranges(const chart_document_t& chart, sv_recipe_output_t outp
 }
 
 auto is_row_in_ranges(std::uint64_t row,
-                   const std::vector<std::pair<std::uint64_t, std::uint64_t>>& ranges) -> bool {
+                   const std::vector<sv_recipe_row_range_t>& ranges) -> bool {
     return std::ranges::any_of(
-        ranges, [row](const auto& range) { return row >= range.first && row <= range.second; });
+        ranges, [row](const auto& range) { return row >= range.begin && row <= range.end; });
 }
 
 auto allocate_transient_id(std::uint64_t& next_id) -> std::optional<object_id_t> {
@@ -1734,7 +1745,7 @@ auto compiled_points_for_export(chart_document_t& chart, sv_recipe_output_t outp
 }
 
 auto bake_scroll_events(chart_document_t& chart, const measure_index_t& index,
-                        const std::vector<std::pair<std::uint64_t, std::uint64_t>>& ranges,
+                        const std::vector<sv_recipe_row_range_t>& ranges,
                         std::uint64_t& next_id, diagnostic_list_t& diagnostics) -> bool {
     if (ranges.empty()) {
         return true;
@@ -1768,7 +1779,7 @@ auto bake_scroll_events(chart_document_t& chart, const measure_index_t& index,
 }
 
 auto bake_speed_events(chart_document_t& chart, const measure_index_t& index,
-                       const std::vector<std::pair<std::uint64_t, std::uint64_t>>& ranges,
+                       const std::vector<sv_recipe_row_range_t>& ranges,
                        std::uint64_t& next_id, diagnostic_list_t& diagnostics) -> bool {
     if (ranges.empty()) {
         return true;

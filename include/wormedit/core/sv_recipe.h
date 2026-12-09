@@ -98,6 +98,11 @@ class sv_recipe_evaluation_scope_t {
 // Built-ins retain their exact random-access curve. Materialized output (from
 // an ordered evaluator or a batch transform) is a half-open step function:
 // between emissions the previous value holds, without invoking an evaluator.
+struct sv_recipe_row_range_t {
+    std::uint64_t begin{}, end{};
+    auto operator==(const sv_recipe_row_range_t&) const -> bool = default;
+};
+
 class sv_recipe_prepared_t {
   public:
     [[nodiscard]] static auto from(const chart_document_t& chart, const sv_recipe_t& recipe)
@@ -111,7 +116,7 @@ class sv_recipe_prepared_t {
     [[nodiscard]] auto raw_samples() const -> const sv_recipe_samples_t& {
         return recipe_.postprocess.empty() ? samples_ : raw_samples_;
     }
-    [[nodiscard]] auto range() const -> const std::pair<std::uint64_t, std::uint64_t>& {
+    [[nodiscard]] auto range() const -> const sv_recipe_row_range_t& {
         return range_;
     }
     [[nodiscard]] auto value_at(std::uint64_t row) const -> std::optional<long double>;
@@ -129,7 +134,7 @@ class sv_recipe_prepared_t {
     sv_recipe_t recipe_;
     chart_id_t chart_;
     std::uint64_t divisions_{};
-    std::pair<std::uint64_t, std::uint64_t> range_{};
+    sv_recipe_row_range_t range_{};
     sv_recipe_samples_t samples_;
     sv_recipe_samples_t raw_samples_;
     std::vector<sv_recipe_emission_t> emissions_;

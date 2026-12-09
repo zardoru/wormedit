@@ -318,14 +318,26 @@ void populate_cached_direct_envelope(frontend_workspace_view_t& flattened,
         ? &*context.detail_analysis->waveform : nullptr;
     const auto mutation_revision = context.decoded_blocks ? context.decoded_blocks->mutation_revision() : 0;
     const compose_scene_cache_t::waveform_state_t::direct_projection_query_t key{
-        {cache.stamp(), flattened.query_session_generation, context.timing.source_fingerprint,
-         &context.waveform, detail, context.selected_waveform, &context.timing, context.decoded_blocks,
-         context.request.viewport_scroll_pixels, context.request.viewport_height_pixels,
-         context.request.pixels_per_standard_measure, mutation_revision,
-         context.stable_style != nullptr,
-         context.stable_style ? *context.stable_style : audio::aligned_waveform_style_t{}},
-        context.waveform.key, detail ? detail->key : context.waveform.key,
-        context.selected_waveform->key};
+        .source = {
+            .stamp = cache.stamp(),
+            .session_generation = flattened.query_session_generation,
+            .timing_fingerprint = context.timing.source_fingerprint,
+            .waveform = &context.waveform,
+            .detail = detail,
+            .selected_waveform = context.selected_waveform,
+            .timing = &context.timing,
+            .decoded_blocks = context.decoded_blocks,
+            .scroll = context.request.viewport_scroll_pixels,
+            .height = context.request.viewport_height_pixels,
+            .pixels_per_standard_measure = context.request.pixels_per_standard_measure,
+            .decoded_revision = mutation_revision,
+            .has_stable_style = context.stable_style != nullptr,
+            .style = context.stable_style ? *context.stable_style : audio::aligned_waveform_style_t{},
+        },
+        .waveform_key = context.waveform.key,
+        .detail_key = detail ? detail->key : context.waveform.key,
+        .selected_waveform_key = context.selected_waveform->key,
+    };
     const auto& rows = cache.waveform.direct_projection.get_or_build(key,
         [&context](std::vector<ui::waveform_row_view_t>& rows) {
             rows.clear();
@@ -655,8 +667,13 @@ void populate_audio_waveform_views(
     if (!wormedit::audio::is_waveform_viewport_valid(viewport)) return;
     const auto detail = audio_waveform_detail(waveform_runtime, asset, viewport);
     const auto& rows = flattened.audio_waveform_rows.get_or_build(
-        audio_waveform_rows_key_t{&waveform, viewport.begin_frame, viewport.frames_per_pixel,
-                   viewport.pixel_width, detail.generation},
+        audio_waveform_rows_key_t{
+            .waveform = &waveform,
+            .begin_frame = viewport.begin_frame,
+            .frames_per_pixel = viewport.frames_per_pixel,
+            .pixel_width = viewport.pixel_width,
+            .detail_generation = detail.generation,
+        },
         std::bind_front(build_audio_waveform_rows, std::cref(waveform), std::cref(detail.layers), std::cref(viewport)));
     if (rows.empty()) return;
 

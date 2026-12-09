@@ -176,9 +176,18 @@ void bga_dock_runtime_t::project(const song_document_t& document, const std::fil
     state.search = request.search;
     state.list = &state.catalog.get_or_build(
         bga_catalog_query_t{
-            {document_session_binding_t::from(document, session_generation), chart, request.first_row,
-             request.row_limit, request.sort_by_id, request.ids_available, request.use_filter},
-            base, request.search}, [&] {
+            .source = {
+                .binding = document_session_binding_t::from(document, session_generation),
+                .chart = chart,
+                .first_row = request.first_row,
+                .row_limit = request.row_limit,
+                .sort_by_id = request.sort_by_id,
+                .ids_available = request.ids_available,
+                .use_filter = request.use_filter,
+            },
+            .base = base,
+            .search = request.search,
+        }, [&] {
             return bga_list_view_t::from(document, {state.search, request.first_row,
                 std::min<std::size_t>(64, request.row_limit),
                 request.sort_by_id ? dock_sort_t::bms_id : dock_sort_t::natural_name,

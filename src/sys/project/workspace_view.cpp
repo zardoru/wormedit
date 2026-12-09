@@ -462,10 +462,13 @@ void populate_compose_resources(const workspace_projection_context_t& projection
         return;
     }
     (void)projection.result.compose.resource_rows.get_or_build(
-        compose_resource_rows_key_t{projection.resource_catalog_cache,
-                   projection.resource_catalog_cache->catalog.build_count(),
-                   projection.source.transport.audio_asset, projection.source.selected_visual_asset,
-                   projection.result.query_session_generation},
+        compose_resource_rows_key_t{
+            .catalog = projection.resource_catalog_cache,
+            .catalog_generation = projection.resource_catalog_cache->catalog.build_count(),
+            .audio_asset = projection.source.transport.audio_asset,
+            .visual_asset = projection.source.selected_visual_asset,
+            .session_generation = projection.result.query_session_generation,
+        },
         refill);
 }
 
@@ -559,9 +562,16 @@ void populate_compose_sound_slots(const workspace_projection_context_t& projecti
     // The slot query cache retains names and paths for an unchanged document/request.
     const auto& list = projection.result.compose.sound_slots_cache.get_or_build(
         sound_slots_query_t{
-            {document_session_binding_t::from(projection.document, projection.result.query_session_generation),
-             chart, request.selected_slot, request.first_row, request.row_limit, request.use_filter},
-            request.search},
+            .source = {
+                .binding = document_session_binding_t::from(projection.document, projection.result.query_session_generation),
+                .chart = chart,
+                .selected_slot = request.selected_slot,
+                .first_row = request.first_row,
+                .row_limit = request.row_limit,
+                .use_filter = request.use_filter,
+            },
+            .search = request.search,
+        },
         [&] {
             return sound_slots_view_t::from(projection.document,
                                             {.search = std::string{request.search},
@@ -868,10 +878,17 @@ void populate_bookmark_chooser(const workspace_projection_context_t& projection,
     view.document_revision = projection.document.revision;
     const auto& request = projection.bookmark_chooser_request;
     if (!request.open) { view.rows.clear(); return; }
-    const bookmark_chooser_key_t key{document_session_binding_t::from(projection.document,
-        result.query_session_generation), chart, request.first_row, request.row_limit,
-        std::to_array(request.query), request.sort, request.descending, projection.bookmark_indices.bounded_clock &&
-        projection.bookmark_indices.bounded_clock->has_value()};
+    const bookmark_chooser_key_t key{
+        .binding = document_session_binding_t::from(projection.document, result.query_session_generation),
+        .chart = chart,
+        .first_row = request.first_row,
+        .row_limit = request.row_limit,
+        .query = std::to_array(request.query),
+        .sort = request.sort,
+        .descending = request.descending,
+        .has_bounded_clock = projection.bookmark_indices.bounded_clock &&
+            projection.bookmark_indices.bounded_clock->has_value(),
+    };
     const auto& page = result.bookmark_chooser_cache.get_or_build(key, [&] {
         return bookmark_chooser_view_t::from(projection.document, chart, request.first_row,
             std::clamp(request.row_limit, std::size_t{1}, std::size_t{64}), request.query,

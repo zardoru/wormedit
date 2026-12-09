@@ -188,9 +188,14 @@ auto fallback_step_type_for_count(std::size_t count) -> std::optional<std::strin
     return std::string(step_type);
 }
 
+struct stepmania_note_fields_t {
+    std::string step_type, description, difficulty, meter, radar;
+    auto operator==(const stepmania_note_fields_t&) const -> bool = default;
+};
+
 auto parse_note_source(const chart_source_t& source, stepmania_profile_t profile,
                        std::size_t chart_order)
-    -> std::tuple<std::string, std::string, std::string, std::string, std::string> {
+    -> stepmania_note_fields_t {
     const auto* notes = last_field(source.fields, "NOTES");
     if (!notes)
         fail(stepmania_parse_diagnostic_code_t::invalid_notes, "Chart has no #NOTES map",
@@ -1519,6 +1524,11 @@ auto append_unknown_fields(std::string& output, const format_metadata_t* group,
     }
 }
 
+struct stepmania_timing_field_t {
+    std::string key, value;
+    auto operator==(const stepmania_timing_field_t&) const -> bool = default;
+};
+
 struct timing_fields_builder_t {
     struct event_t {
         std::uint64_t row{};
@@ -1527,7 +1537,6 @@ struct timing_fields_builder_t {
         auto operator<=>(const event_t&) const = default;
         auto operator==(const event_t&) const -> bool = default;
     };
-    using field_t_pair = std::pair<std::string, std::string>;
     const chart_document_t& chart;
     const stepmania_write_options_t& options;
     std::vector<stepmania_write_diagnostic_t>& diagnostics;
@@ -1535,8 +1544,13 @@ struct timing_fields_builder_t {
     bool reported_legacy_conversion{};
     std::set<std::string> approximated_fields;
     std::vector<event_t> bpm_events, stop_events, delay_events;
-    std::vector<std::pair<std::uint64_t, std::uint64_t>> warps;
-    std::vector<field_t_pair> result;
+    struct warp_range_t {
+        std::uint64_t begin{}, end{};
+        auto operator<=>(const warp_range_t&) const = default;
+        auto operator==(const warp_range_t&) const -> bool = default;
+    };
+    std::vector<warp_range_t> warps;
+    std::vector<stepmania_timing_field_t> result;
 
     timing_fields_builder_t(const chart_document_t& source_chart,
                             const stepmania_write_options_t& write_options,
@@ -1625,7 +1639,7 @@ struct timing_fields_builder_t {
             report(stepmania_write_diagnostic_code_t::unsupported_feature,
                    "Selected warp policy rejects StepMania warps", "WARPS");
     }
-    auto warp_ranges() const -> const std::vector<std::pair<std::uint64_t, std::uint64_t>>& {
+    auto warp_ranges() const -> const std::vector<warp_range_t>& {
         return warps;
     }
     void validate_legacy_warp_conflicts() {
@@ -1633,17 +1647,17 @@ struct timing_fields_builder_t {
             encoding != warp_encoding_t::negative_stop) return;
         const auto ranges = warp_ranges();
         for (std::size_t index = 1; index < ranges.size(); ++index)
-            if (ranges[index].first <= ranges[index - 1].second)
+            if (ranges[index].begin <= ranges[index - 1].end)
                 report(stepmania_write_diagnostic_code_t::unsupported_feature,
                     "Overlapping or adjacent warps cannot be encoded exactly by the selected legacy strategy",
                     "WARPS");
         validate_no_timing_inside_warps(ranges);
     }
-    void validate_no_timing_inside_warps(const std::vector<std::pair<std::uint64_t,std::uint64_t>>& ranges) {
+    void validate_no_timing_inside_warps(const std::vector<warp_range_t>& ranges) {
         for (const auto& bpm : chart.bpms) {
             const auto row = position_for(bpm.position, "BPMS");
             if (row && std::ranges::any_of(ranges, [&](const auto& warp) {
-                    return *row > warp.first && *row < warp.second;
+                    return *row > warp.begin && *row < warp.end;
                 })) report(stepmania_write_diagnostic_code_t::unsupported_feature,
                     "A BPM change inside a warp prevents exact legacy encoding", "BPMS");
         }
@@ -1651,7 +1665,7 @@ struct timing_fields_builder_t {
             const auto field = pause.kind == pause_kind_t::stop ? "STOPS" : "DELAYS";
             const auto row = position_for(pause.position, field);
             if (row && std::ranges::any_of(ranges, [&](const auto& warp) {
-                    return *row >= warp.first && *row < warp.second;
+                    return *row >= warp.begin && *row < warp.end;
                 })) report(stepmania_write_diagnostic_code_t::unsupported_feature,
                     "A pause inside a warp cannot be encoded by this legacy warp strategy", field);
         }
@@ -1826,7 +1840,7 @@ struct timing_fields_builder_t {
         }
         serialize_events(events, "SPEEDS");
     }
-    auto build() -> std::vector<field_t_pair> {
+    auto build() -> std::vector<stepmania_timing_field_t> {
         check_profile_support();
         collect_bpms();
         collect_warps();
@@ -1847,7 +1861,7 @@ struct timing_fields_builder_t {
 
 auto make_timing_fields(const chart_document_t& chart, const stepmania_write_options_t& options,
                         std::vector<stepmania_write_diagnostic_t>& diagnostics)
-    -> std::vector<std::pair<std::string, std::string>> {
+    -> std::vector<stepmania_timing_field_t> {
     return timing_fields_builder_t{chart, options, diagnostics}.build();
 }
 
@@ -2184,7 +2198,7 @@ class stepmania_writer_t {
     std::string output_;
     std::vector<const chart_document_t*> charts_;
     std::vector<chart_document_t> baked_charts_;
-    std::vector<std::vector<std::pair<std::string, std::string>>> timing_by_chart_;
+    std::vector<std::vector<stepmania_timing_field_t>> timing_by_chart_;
     std::set<std::string> global_timing_keys_;
     const format_metadata_t* song_group_{};
     keysound_table_t keysounds_;
@@ -2569,17 +2583,17 @@ class stepmania_writer_t {
             if (chart_override)
                 continue;
             const auto first = std::ranges::find(timing_by_chart_.front(), key,
-                                                 &std::pair<std::string, std::string>::first);
+                                                 &stepmania_timing_field_t::key);
             if (first == timing_by_chart_.front().end())
                 continue;
             const bool shared = std::ranges::all_of(timing_by_chart_, [&](const auto& timing) {
                 const auto found =
-                    std::ranges::find(timing, key, &std::pair<std::string, std::string>::first);
-                return found != timing.end() && found->second == first->second;
+                    std::ranges::find(timing, key, &stepmania_timing_field_t::key);
+                return found != timing.end() && found->value == first->value;
             });
             if (shared) {
                 global_timing_keys_.insert(std::string(key));
-                emit(first->first, first->second);
+                emit(first->key, first->value);
             }
         }
     }

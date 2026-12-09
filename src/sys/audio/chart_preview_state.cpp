@@ -142,7 +142,7 @@ bool chart_preview_t::preserve_bookmark_revision(chart_id_t chart_id,
         next_revision != previous_revision + 1)
         return false;
     auto key = *compiled.key();
-    std::get<1>(key) = next_revision;
+    key.document_revision = next_revision;
     return compiled.rebind(key);
 }
 

@@ -42,16 +42,23 @@ struct chart_preview_t {
         std::uint64_t end_frame{};
         std::size_t skipped_unavailable_audio_objects{};
     };
-    using source_key_t = std::tuple<chart_id_t, std::uint64_t, std::optional<asset_id_t>, std::uint8_t, bool>;
+    struct source_key_t {
+        chart_id_t chart;
+        std::uint64_t document_revision{};
+        std::optional<asset_id_t> music_asset;
+        std::uint8_t count_in_measures{};
+        bool has_active_cuts{};
+        auto operator==(const source_key_t&) const -> bool = default;
+    };
     keyed_cache_t<source_key_t, compiled_t> compiled;
     [[nodiscard]] auto chart() const -> std::optional<chart_id_t> {
-        return compiled.has_value() ? std::optional{std::get<0>(*compiled.key())} : std::nullopt;
+        return compiled.has_value() ? std::optional{compiled.key()->chart} : std::nullopt;
     }
     [[nodiscard]] auto revision() const -> std::uint64_t {
-        return compiled.has_value() ? std::get<1>(*compiled.key()) : 0;
+        return compiled.has_value() ? compiled.key()->document_revision : 0;
     }
     [[nodiscard]] auto music_asset() const -> std::optional<asset_id_t> {
-        return compiled.has_value() ? std::get<2>(*compiled.key()) : std::nullopt;
+        return compiled.has_value() ? compiled.key()->music_asset : std::nullopt;
     }
     bool timing_focus{};
     [[nodiscard]] auto source_frame(std::uint64_t frame) const -> std::uint64_t;

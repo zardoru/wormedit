@@ -311,7 +311,7 @@ auto quantize_endpoint_bounds(const quantize_lane_geometry_t& lane, double y, do
 
 auto quantize_endpoint_anchor(const wormedit::ui::compose_rect_t& bounds, wormedit::lane_glyph_t glyph,
                               wormedit::editor_field_scroll_direction_t direction)
-    -> std::pair<double, double> {
+    -> compose_view_point_t {
     const auto center_x = (bounds.left + bounds.right) / 2.0;
     const auto rectangular =
         glyph == wormedit::lane_glyph_t::bar || glyph == wormedit::lane_glyph_t::square;

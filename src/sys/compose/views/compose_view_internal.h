@@ -640,7 +640,7 @@ auto quantize_row_visible(const auto& note, const wormedit::editor_field_scene_r
 
 auto quantize_endpoint_anchor(const wormedit::ui::compose_rect_t& bounds, wormedit::lane_glyph_t glyph,
                               wormedit::editor_field_scroll_direction_t direction)
-    -> std::pair<double, double>;
+    -> compose_view_point_t;
 
 struct quantize_endpoint_projection_t {
     wormedit::ui::compose_rect_t bounds;

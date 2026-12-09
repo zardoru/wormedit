@@ -37,11 +37,15 @@ struct sv_graph_point_t {
 };
 
 struct sv_graph_t {
+    struct curve_vertex_t {
+        double row{}, value{};
+        auto operator==(const curve_vertex_t&) const -> bool = default;
+    };
     std::vector<sv_graph_point_t> points;
     // Retained workspace for the step and continuous-curve projections.
     std::vector<std::pair<std::uint64_t, double>> held;
-    std::vector<std::pair<double, double>> curve;
-    std::vector<std::pair<double, double>> window;
+    std::vector<curve_vertex_t> curve;
+    std::vector<curve_vertex_t> window;
     // Value range the x axis covers, and where the 1.0x reference sits (negative when outside).
     double minimum{1.0};
     double maximum{1.0};

@@ -844,7 +844,7 @@ void update_compose_pointer_hover(const wormedit::ui::frame_input_t& frame, bool
                                   const wormedit::editor_preferences_t& preferences) {
     using namespace wormedit;
     scene_cache.frame.paint_pointer = frame.compose_has_pointer_hover && !gesture_active
-        ? std::optional{std::pair{frame.compose_pointer_hover_x_pixels,
+        ? std::optional{compose_view_point_t{frame.compose_pointer_hover_x_pixels,
                                   frame.compose_pointer_hover_y_pixels}} : std::nullopt;
     if (!frame.compose_has_pointer_hover || gesture_active || !chart || !interaction_view) {
         scene_cache.frame.hover.reset();

@@ -239,6 +239,11 @@ struct compose_static_source_key_t {
     }
 };
 
+struct compose_view_point_t {
+    double x{}, y{};
+    auto operator==(const compose_view_point_t&) const -> bool = default;
+};
+
 struct compose_scene_cache_t {
     compose_scene_cache_t();
     ~compose_scene_cache_t();
@@ -589,7 +594,7 @@ struct compose_scene_cache_t {
         std::optional<wormedit::editor_interaction_view_model_t> interaction_view;
         wormedit::editor_field_scene_request_t preview_scene_request;
         std::optional<wormedit::editor_object_hover_state_t> hover;
-        std::optional<std::pair<double, double>> paint_pointer;
+        std::optional<compose_view_point_t> paint_pointer;
         indirect_t<semantic_layer_membership_counts_t> semantic_layer_membership;
         std::vector<std::uint64_t> muted_bgm_lanes;
         bool focus_note_label_editor{};

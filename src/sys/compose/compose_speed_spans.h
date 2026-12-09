@@ -49,19 +49,19 @@ struct speed_spans_view_t {
 
 namespace speed_graph_detail {
 
-inline auto value_at(std::span<const std::pair<double, double>> curve, double row) -> double {
+inline auto value_at(std::span<const sv_graph_t::curve_vertex_t> curve, double row) -> double {
     double value = 1.0;
     for (std::size_t index = 0; index < curve.size(); ++index) {
-        if (curve[index].first > row) {
+        if (curve[index].row > row) {
             if (index == 0) return value;
             const auto& before = curve[index - 1];
             const auto& after = curve[index];
-            return after.first > before.first
-                ? before.second + (after.second - before.second) *
-                      (row - before.first) / (after.first - before.first)
-                : before.second;
+            return after.row > before.row
+                ? before.value + (after.value - before.value) *
+                      (row - before.row) / (after.row - before.row)
+                : before.value;
         }
-        value = curve[index].second;
+        value = curve[index].value;
     }
     return value;
 }
@@ -87,16 +87,16 @@ auto build_speed_graph(const speed_spans_view_t& spans, double first_row, double
             curve.emplace_back(span.begin_row, span.initial_multiplier);
         curve.emplace_back(span.end_row, span.clipped_multiplier.value_or(span.multiplier));
     }
-    graph.set_value_range(curve.empty() || curve.front().first > 0 ? 1.0 : curve.front().second,
-        curve, [](const auto& vertex) { return vertex.second; });
+    graph.set_value_range(curve.empty() || curve.front().row > 0 ? 1.0 : curve.front().value,
+        curve, [](const auto& vertex) { return vertex.value; });
     auto& window = graph.window;
     window.clear();
     window.emplace_back(first_row, speed_graph_detail::value_at(curve, first_row));
     // Vertices on the last row belong to the window too: the value at that row already includes
     // the jump there, so leaving them out would draw that jump as a slanted ramp.
     for (const auto& vertex : curve)
-        if (vertex.first > first_row && vertex.first <= last_row) window.push_back(vertex);
-    if (window.back().first < last_row) window.emplace_back(last_row, speed_graph_detail::value_at(curve, last_row));
+        if (vertex.row > first_row && vertex.row <= last_row) window.push_back(vertex);
+    if (window.back().row < last_row) window.emplace_back(last_row, speed_graph_detail::value_at(curve, last_row));
     for (const auto& [row, value] : window) graph.points.push_back({graph.value_x(value), row_to_y(row)});
 }
 

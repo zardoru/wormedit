@@ -8,7 +8,6 @@
 #include <wormedit/core/workspace.h>
 
 #include <array>
-#include <tuple>
 #include <optional>
 #include <string_view>
 
@@ -35,7 +34,7 @@ struct notification_history_runtime_t {
     using target_entries_t = std::array<
         keyed_cache_t<notification_id_t, WormUiNotificationTargetAvailability>,
         notification_capacity>;
-    keyed_cache_t<std::tuple<const song_document_t*, document_stamp_t, std::uint64_t>,
+    keyed_cache_t<document_session_binding_t,
                   target_entries_t> target_cache;
     auto apply(const wormedit::ui::notification_action_t& action, notification_center_t& center) -> bool;
 };

@@ -111,7 +111,7 @@ void wormedit::ui::notification_history_view_t::refill(sys::notification_history
     rows.clear();
     if (!visible) return;
     auto& targets = runtime.target_cache.get_or_build(
-        std::tuple{&document, document_stamp_t::from(document), document_generation},
+        document_session_binding_t::from(document, document_generation),
         [](sys::notification_history_runtime_t::target_entries_t& entries) { entries.fill({}); });
     const auto entries = center.borrowed_snapshot(notification_capacity);
     for (auto entry = entries.rbegin(); entry != entries.rend(); ++entry) {

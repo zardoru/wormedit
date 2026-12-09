@@ -137,7 +137,7 @@ auto populate_channel_ring(const channel_ring_context_t& context, bool downscrol
          .chart = wormedit::chart_id_t{chart}},
         channel, context.application.audition_source_generation ^ (context.detail_generation * 0x9E3779B97F4A7C15ULL),
         context.zoom, false, count);
-    static_cast<void>(ring.get_or_build(envelope_projection_lookup_t{context.waveform.key, &context.waveform, geometry},
+    static_cast<void>(ring.get_or_build(envelope_projection_query_t{{&context.waveform, geometry}, context.waveform.key},
         [count](auto& data) { data.rows.assign(count, {}); },
         [count](const auto& data) { return data.rows.size() == count; }));
     ring.value().projected_rows = ring.value().reused_rows = ring.value().projection_calls = 0;
@@ -354,7 +354,7 @@ auto build_stem_view(const bmson_waveform_projection_context_t& context, const c
                                             {entry.projection.ring, entry.slices.value()}, nullptr,
                                             detail.layers, detail.detail.generation};
     const stem_split_context_t split{chart, entry, scroll, height, zoom, downscroll, context.interaction_state->cut_axis.get()};
-    const auto key = std::tuple{scroll, height, zoom, detail.detail.generation, downscroll};
+    const compose_channel_projection_key_t key{scroll, height, zoom, detail.detail.generation, downscroll};
     if (!entry.projection.view.is_bound_to(key))
         publish_detail_demand(entry, asset, waveform, source, cache_row_table(context),
             {.viewport_scroll_pixels = scroll, .viewport_height_pixels = height,
@@ -565,7 +565,7 @@ auto build_packed_piece_view(const bmson_waveform_projection_context_t& context,
     const auto& view = context.flattened.view.compose;
     const auto scroll = context.interaction_state->viewport_scroll_pixels;
     const auto detail = stem_detail_layers(context, piece.clip.source);
-    const auto key = std::tuple{scroll, view.viewport_height_pixels, view.pixels_per_standard_measure,
+    const compose_channel_projection_key_t key{scroll, view.viewport_height_pixels, view.pixels_per_standard_measure,
                                 detail.detail.generation, downscroll};
     const audio::channel_waveform_source_geometry_t source{binding->source_sample_rate, binding->source_frame_count};
     if (!entry.projection.view.is_bound_to(key))
@@ -739,7 +739,7 @@ void build_bmson_waveform_projection(const bmson_waveform_projection_context_t& 
         {cache.waveform.channel_projection.ring, cache.waveform.channel_waveform_slices.value()}, nullptr,
         detail.layers, detail.detail.generation};
     const auto downscroll = context.flattened.view.compose.downscroll;
-    const auto key = std::tuple{scroll, height, scale, detail.detail.generation, downscroll};
+    const compose_channel_projection_key_t key{scroll, height, scale, detail.detail.generation, downscroll};
     if (!cache.waveform.channel_projection.view.is_bound_to(key)) {
         const auto& slices = cache.waveform.channel_waveform_slices.value();
         cache.waveform.channel_detail_asset = asset;

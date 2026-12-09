@@ -136,11 +136,41 @@ struct envelope_projection_data_t {
     std::size_t availability_entries{}, availability_frames{};
     std::size_t projected_rows{}, reused_rows{}, projection_calls{};
 };
-using envelope_projection_ring_t = wormedit::keyed_cache_t<
-    std::tuple<audio::waveform_key_t, const void*, envelope_projection_geometry_t>,
-    envelope_projection_data_t>;
-using envelope_projection_lookup_t = std::tuple<const audio::waveform_key_t&, const void*,
-                                               envelope_projection_geometry_t>;
+struct envelope_projection_source_t {
+    const void* waveform{};
+    envelope_projection_geometry_t geometry;
+    auto operator==(const envelope_projection_source_t&) const -> bool = default;
+};
+struct envelope_projection_query_t {
+    envelope_projection_source_t source;
+    const audio::waveform_key_t& waveform_key;
+};
+struct envelope_projection_key_t {
+    envelope_projection_source_t source;
+    audio::waveform_key_t waveform_key;
+    auto operator==(const envelope_projection_key_t&) const -> bool = default;
+    auto operator==(const envelope_projection_query_t& query) const -> bool {
+        return source == query.source &&
+               waveform_key == query.waveform_key;
+    }
+    void assign(const envelope_projection_query_t& query) {
+        source = query.source;
+        waveform_key = query.waveform_key;
+    }
+    [[nodiscard]] static auto from(const envelope_projection_query_t& query) -> envelope_projection_key_t {
+        envelope_projection_key_t key;
+        key.assign(query);
+        return key;
+    }
+};
+using envelope_projection_ring_t = wormedit::keyed_cache_t<envelope_projection_key_t, envelope_projection_data_t>;
+
+struct compose_channel_projection_key_t {
+    double scroll{}, height{}, zoom{};
+    std::uint64_t detail_generation{};
+    bool downscroll{};
+    auto operator==(const compose_channel_projection_key_t&) const -> bool = default;
+};
 struct compose_channel_projection_data_t {
     std::vector<wormedit::ui::waveform_row_view_t> rows;
     struct piece_t {
@@ -152,8 +182,7 @@ struct compose_channel_projection_data_t {
     std::vector<wormedit::ui::compose_stem_cut_view_t> cuts;
 };
 struct compose_channel_projection_t {
-    // Keyed on scroll, height, zoom, detail generation and scroll direction.
-    wormedit::keyed_cache_t<std::tuple<double, double, double, std::uint64_t, bool>, compose_channel_projection_data_t> view;
+    wormedit::keyed_cache_t<compose_channel_projection_key_t, compose_channel_projection_data_t> view;
     envelope_projection_ring_t ring;
     void invalidate(bool clear_rows) {
         view.invalidate([clear_rows](auto& data) { if (clear_rows) data.rows.clear(); });
@@ -320,8 +349,13 @@ struct compose_scene_cache_t {
         std::optional<audio::channel_detail_demand_t> detail_demand;
     };
     struct bgm_bar_cache_t {
-        using timeline_key_t = std::tuple<compose_scene_source_key_t, std::uint64_t, std::uint32_t,
-            std::shared_ptr<const export_cut_frame_timeline_t>>;
+        struct timeline_key_t {
+            compose_scene_source_key_t source;
+            std::uint64_t total_frames{};
+            std::uint32_t sample_rate{};
+            std::shared_ptr<const export_cut_frame_timeline_t> cuts;
+            auto operator==(const timeline_key_t&) const -> bool = default;
+        };
         struct note_density_t {
             std::vector<double> head_seconds;
             std::uint32_t peak{};
@@ -400,11 +434,22 @@ struct compose_scene_cache_t {
 
     struct timing_state_t {
         std::optional<proposal_t<tap_timing_apply_proposal_t>> tap_apply_proposal;
-        wormedit::keyed_cache_t<
-            std::tuple<wormedit::chart_id_t, std::uint64_t, wormedit::signed_rational_t,
-                       wormedit::signed_rational_t>, std::optional<timing_index_t>> tap_preview_timing;
+        struct tap_preview_key_t {
+            wormedit::chart_id_t chart;
+            std::uint64_t revision{};
+            wormedit::signed_rational_t beats_per_minute, beat_zero_audio_offset_seconds;
+            auto operator==(const tap_preview_key_t&) const -> bool = default;
+        };
+        wormedit::keyed_cache_t<tap_preview_key_t, std::optional<timing_index_t>> tap_preview_timing;
         std::optional<wormedit::timing_index_t> marker_timing_index;
-        wormedit::keyed_cache_t<std::tuple<wormedit::song_id_t, wormedit::chart_id_t, std::uint64_t, bool>,
+        struct cut_axis_key_t {
+            wormedit::song_id_t project;
+            wormedit::chart_id_t chart;
+            std::uint64_t revision{};
+            bool timing_focus{};
+            auto operator==(const cut_axis_key_t&) const -> bool = default;
+        };
+        wormedit::keyed_cache_t<cut_axis_key_t,
             std::shared_ptr<const wormedit::export_cut_axis_t>> cut_axis;
         std::string cut_axis_error;
         std::optional<dead_spans_view_t> dead_spans;
@@ -478,14 +523,50 @@ struct compose_scene_cache_t {
         envelope_projection_ring_t waveform_envelope_ring;
         // One bounded direct/sample-point projection. Borrowed lookup keys avoid copying
         // waveform source strings on unchanged frames.
-        using direct_projection_key_t = std::tuple<chart_stamp_t, std::uint64_t, std::uint64_t,
-            std::array<const void*, 5>, std::array<double, 3>, std::uint64_t,
-            bool, audio::aligned_waveform_style_t,
-            audio::waveform_key_t, audio::waveform_key_t, audio::waveform_key_t>;
-        using direct_projection_lookup_t = std::tuple<chart_stamp_t, std::uint64_t, std::uint64_t,
-            std::array<const void*, 5>, std::array<double, 3>, std::uint64_t,
-            bool, audio::aligned_waveform_style_t,
-            const audio::waveform_key_t&, const audio::waveform_key_t&, const audio::waveform_key_t&>;
+        struct direct_projection_source_t {
+            chart_stamp_t stamp;
+            std::uint64_t session_generation{}, timing_fingerprint{};
+            const void* waveform{};
+            const void* detail{};
+            const void* selected_waveform{};
+            const void* timing{};
+            const void* decoded_blocks{};
+            double scroll{}, height{}, pixels_per_standard_measure{};
+            std::uint64_t decoded_revision{};
+            bool has_stable_style{};
+            audio::aligned_waveform_style_t style;
+            auto operator==(const direct_projection_source_t&) const -> bool = default;
+        };
+        struct direct_projection_query_t {
+            direct_projection_source_t source;
+            const audio::waveform_key_t& waveform_key;
+            const audio::waveform_key_t& detail_key;
+            const audio::waveform_key_t& selected_waveform_key;
+        };
+        struct direct_projection_key_t {
+            direct_projection_source_t source;
+            audio::waveform_key_t waveform_key;
+            audio::waveform_key_t detail_key;
+            audio::waveform_key_t selected_waveform_key;
+            auto operator==(const direct_projection_key_t&) const -> bool = default;
+            auto operator==(const direct_projection_query_t& query) const -> bool {
+                return source == query.source &&
+                       waveform_key == query.waveform_key &&
+                       detail_key == query.detail_key &&
+                       selected_waveform_key == query.selected_waveform_key;
+            }
+            void assign(const direct_projection_query_t& query) {
+                source = query.source;
+                waveform_key = query.waveform_key;
+                detail_key = query.detail_key;
+                selected_waveform_key = query.selected_waveform_key;
+            }
+            [[nodiscard]] static auto from(const direct_projection_query_t& query) -> direct_projection_key_t {
+                direct_projection_key_t key;
+                key.assign(query);
+                return key;
+            }
+        };
         wormedit::keyed_cache_t<direct_projection_key_t,
             std::vector<wormedit::ui::waveform_row_view_t>> direct_projection;
         struct overview_data_t {

@@ -193,7 +193,7 @@ auto prepare_cpu_envelope(const envelope_projection_context_t& context, std::siz
         {.document = {.project = wormedit::song_id_t{context.project}, .revision = context.revision},
          .chart = wormedit::chart_id_t{context.chart}},
         0, 0, context.request.pixels_per_standard_measure, context.style.detail_level, count);
-    static_cast<void>(ring.get_or_build(envelope_projection_lookup_t{context.overview.key, &context.overview, geometry},
+    static_cast<void>(ring.get_or_build(envelope_projection_query_t{{&context.overview, geometry}, context.overview.key},
         [count](auto& data) { data.rows.assign(count, {}); },
         [count](const auto& data) { return data.rows.size() == count; }));
     const bool reset = ring.build_count() != builds;
@@ -317,13 +317,13 @@ void populate_cached_direct_envelope(frontend_workspace_view_t& flattened,
     const auto* detail = context.detail_analysis && context.detail_analysis->waveform
         ? &*context.detail_analysis->waveform : nullptr;
     const auto mutation_revision = context.decoded_blocks ? context.decoded_blocks->mutation_revision() : 0;
-    const compose_scene_cache_t::waveform_state_t::direct_projection_lookup_t key{
-        cache.stamp(), flattened.query_session_generation, context.timing.source_fingerprint,
-        {&context.waveform, detail, context.selected_waveform, &context.timing, context.decoded_blocks},
-        {context.request.viewport_scroll_pixels, context.request.viewport_height_pixels,
-         context.request.pixels_per_standard_measure},
-        mutation_revision,
-        context.stable_style != nullptr, context.stable_style ? *context.stable_style : audio::aligned_waveform_style_t{},
+    const compose_scene_cache_t::waveform_state_t::direct_projection_query_t key{
+        {cache.stamp(), flattened.query_session_generation, context.timing.source_fingerprint,
+         &context.waveform, detail, context.selected_waveform, &context.timing, context.decoded_blocks,
+         context.request.viewport_scroll_pixels, context.request.viewport_height_pixels,
+         context.request.pixels_per_standard_measure, mutation_revision,
+         context.stable_style != nullptr,
+         context.stable_style ? *context.stable_style : audio::aligned_waveform_style_t{}},
         context.waveform.key, detail ? detail->key : context.waveform.key,
         context.selected_waveform->key};
     const auto& rows = cache.waveform.direct_projection.get_or_build(key,

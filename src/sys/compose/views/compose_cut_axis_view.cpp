@@ -54,7 +54,7 @@ void retain_cut_axis(const compose_interaction_population_context_t& input,
 } // namespace
 
 void prepare_compose_cut_axis(const compose_interaction_population_context_t& input) {
-    const auto key = std::tuple{input.frame.history.document.id, input.scope.chart.id,
+    const compose_scene_cache_t::timing_state_t::cut_axis_key_t key{input.frame.history.document.id, input.scope.chart.id,
         input.frame.history.document.revision, input.frame.view().timing_focus};
     const auto& axis = input.frame.cache.timing.cut_axis.get_or_build(key, [&input] { return build_cut_axis(input); });
     retain_cut_axis(input, axis);

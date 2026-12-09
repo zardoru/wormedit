@@ -574,7 +574,7 @@ void populate_tap_apply_overlay(frontend_workspace_view_t& flattened,
             document_identity_policy_t::revision_only)) return;
     auto make_candidate = std::bind_front(make_tap_timing_preview, std::cref(history.document), std::cref(proposal));
     static_cast<void>(cache.timing.tap_preview_timing.get_or_build(
-        std::tuple{proposal.stamp.chart, proposal.stamp.document.revision,
+        compose_scene_cache_t::timing_state_t::tap_preview_key_t{proposal.stamp.chart, proposal.stamp.document.revision,
                    proposal.payload.beats_per_minute, proposal.payload.beat_zero_audio_offset_seconds},
         std::bind_front(build_proposed_timing_index<decltype(make_candidate)>, std::move(make_candidate))));
     if (!cache.timing.tap_preview_timing.value()) return;

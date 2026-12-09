@@ -141,8 +141,8 @@ TEST_CASE("Compose note sound projection keeps BMS identity and full resource na
 
     const resource_entry_t fallback{.id = resource_id_t{11}, .name = "sounds/snare.wav"};
     const auto fallback_identity = sys::compose_resource_sound_label(fallback);
-    CHECK(fallback_identity.first == "snare");
-    CHECK(fallback_identity.second == "sounds/snare.wav");
+    CHECK(fallback_identity.label == "snare");
+    CHECK(fallback_identity.detail == "sounds/snare.wav");
 }
 
 TEST_CASE("Compose note sound projection handles unassigned and missing Samples",

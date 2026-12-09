@@ -113,7 +113,7 @@ TEST_CASE("Compose audio analysis uses the existing waveform clock and downscrol
           "[sys][compose-audio-analysis]") {
     const auto analysis = analyze_tone(110);
     wormedit::audio::display_row_table_t table;
-    static_cast<void>(table.viewport.get_or_build(std::tuple{100., 40., 40.},
+    static_cast<void>(table.viewport.get_or_build(wormedit::audio::display_row_table_t::viewport_key_t{100., 40., 40.},
         [](auto& viewport) {
             viewport.rows = {{.world_pixel = 112, .begin_seconds = .25, .end_seconds = .3, .valid = true},
                              {.world_pixel = 113, .begin_seconds = 2.2, .end_seconds = 2.3, .valid = true}};
@@ -196,7 +196,7 @@ TEST_CASE("Compose audio detail draws a band's samples at sub-frame zoom",
           "[sys][compose-audio-analysis]") {
     const auto [song, detail] = analyze_sample_detail();
     wormedit::audio::display_row_table_t table;
-    static_cast<void>(table.viewport.get_or_build(std::tuple{100., 40., 40.},
+    static_cast<void>(table.viewport.get_or_build(wormedit::audio::display_row_table_t::viewport_key_t{100., 40., 40.},
         [&](auto& viewport) {
             viewport.rows = {{.world_pixel = 110, .begin_seconds = frame_seconds(20'010), .end_seconds = frame_seconds(20'010.5), .valid = true},
                              {.world_pixel = 111, .begin_seconds = frame_seconds(30'000), .end_seconds = frame_seconds(30'000.5), .valid = true}};
@@ -233,7 +233,7 @@ struct onset_view_fixture_t {
             {"generated:compose-onset-view", "pcm:v1"}, 64);
         waveform = wormedit::audio::waveform_analysis_t::find_waveform(*analysis);
         REQUIRE(waveform);
-        static_cast<void>(table.viewport.get_or_build(std::tuple{100., 40., 40.}, [](auto& viewport) {
+        static_cast<void>(table.viewport.get_or_build(wormedit::audio::display_row_table_t::viewport_key_t{100., 40., 40.}, [](auto& viewport) {
             const auto row = [](std::int64_t world, std::uint64_t begin) {
                 return wormedit::audio::display_row_time_t{.world_pixel = world,
                     .begin_seconds = frame_seconds(static_cast<double>(begin)),
@@ -349,7 +349,7 @@ auto seam_onset_marks(std::int64_t cut_end_ms, double seam, std::uint64_t onset)
             return static_cast<double>(fixture.table.cut_axis->intervals().front().end);
         return seconds * 480;
     };
-    static_cast<void>(fixture.table.viewport.get_or_build(std::tuple{100., 40., 41.}, [&](auto& viewport) {
+    static_cast<void>(fixture.table.viewport.get_or_build(wormedit::audio::display_row_table_t::viewport_key_t{100., 40., 41.}, [&](auto& viewport) {
         viewport.rows = {{.world_pixel = 110, .begin_row = row_at(seam - .011), .end_row = row_at(seam),
                           .begin_seconds = seam - .011, .end_seconds = seam, .valid = true},
                          {.world_pixel = 111, .begin_row = row_at(seam), .end_row = row_at(seam + .011),

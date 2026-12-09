@@ -519,7 +519,8 @@ auto packed_display_table(const bmson_waveform_projection_context_t& context)
         .pixels_per_standard_measure = view.pixels_per_standard_measure,
         .cut_axis = context.interaction_state->cut_axis};
     static_cast<void>(table.viewport.get_or_build(
-        std::tuple{request.viewport_scroll_pixels, request.viewport_height_pixels, request.pixels_per_standard_measure},
+        audio::display_row_table_t::viewport_key_t{request.viewport_scroll_pixels,
+            request.viewport_height_pixels, request.pixels_per_standard_measure},
         std::bind_front(build_packed_display_rows, std::cref(table), request),
         [](const auto&) { return false; }));
     return &table;

@@ -11,10 +11,9 @@ namespace {
 
 constexpr std::size_t maximum_plain_filename_bytes = 240;
 
-auto has_control_byte(std::string_view bytes) -> bool {
-    return std::ranges::any_of(bytes, [](char byte) {
-        const auto value = static_cast<unsigned char>(byte);
-        return value < 0x20 || value == 0x7f;
+auto has_control_byte(std::u8string_view bytes) -> bool {
+    return std::ranges::any_of(bytes, [](char8_t byte) {
+        return byte < 0x20 || byte == 0x7f;
     });
 }
 
@@ -26,12 +25,15 @@ auto has_drive_prefix(std::string_view text) -> bool {
 } // namespace
 
 auto is_safe_relative_path(const std::filesystem::path& path) -> bool {
-    // Compare spellings: path equality skips empty components, so "a//b" would otherwise pass.
-    if (path.empty() || path.is_absolute() || path.has_root_name() || path.has_root_directory() ||
-        path.native() != path.lexically_normal().native())
+    if (path.empty() || path.is_absolute() || path.has_root_name() || path.has_root_directory())
+        return false;
+    // Match lexically_normal's separator style while retaining repeated separators for comparison.
+    auto preferred = path;
+    preferred.make_preferred();
+    if (preferred.native() != path.lexically_normal().native())
         return false;
     return std::ranges::none_of(path, [](const std::filesystem::path& part) {
-        return part.empty() || part == "." || part == ".." || has_control_byte(part.string());
+        return part.empty() || part == "." || part == ".." || has_control_byte(part.u8string());
     });
 }
 

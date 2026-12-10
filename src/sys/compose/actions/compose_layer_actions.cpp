@@ -720,7 +720,12 @@ auto semantic_layer_toggle_status(bool toggle_lock, bool previous) -> std::strin
 struct toggle_semantic_layer_visibility_or_lock_action_t {
     bool toggle_lock{};
     bool previous{};
-    update_edit_t<semantic_layer_edit_value_t> edit;
+    update_edit_t<semantic_layer_edit_value_t> edit{};
+
+    static auto from(bool toggle_lock) -> toggle_semantic_layer_visibility_or_lock_action_t {
+        return {.toggle_lock = toggle_lock};
+    }
+
     auto operator==(const toggle_semantic_layer_visibility_or_lock_action_t&) const -> bool = default;
     auto validate(compose_action_context_t& context) -> std::optional<compose_action_outcome_t>;
     auto perform(compose_action_context_t& context) -> compose_action_outcome_t;

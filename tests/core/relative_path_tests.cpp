@@ -12,16 +12,18 @@ namespace {
 
 struct text_case_t {
     std::string text;
-    std::optional<std::string> accepted_as;
+    std::optional<std::u8string> accepted_as;
 };
 
 // Each row is one rule from the shared policy: traversal, absolute and drive forms, control
 // bytes, backslashes, and the empty and trailing-separator shapes.
 const std::array text_cases{
-    text_case_t{"sound/kick.wav", "sound/kick.wav"},
-    text_case_t{"sub dir/kick 1.wav", "sub dir/kick 1.wav"},
-    text_case_t{"ü/kick.wav", "ü/kick.wav"},
-    text_case_t{"sound\\kick.wav", "sound/kick.wav"},
+    text_case_t{"sound/kick.wav", u8"sound/kick.wav"},
+    text_case_t{"sub dir/kick 1.wav", u8"sub dir/kick 1.wav"},
+    text_case_t{"ü/kick.wav", u8"ü/kick.wav"},
+    text_case_t{"音/kick.wav", u8"音/kick.wav"},
+    text_case_t{"sound\\kick.wav", u8"sound/kick.wav"},
+    text_case_t{"sound\\drums/kick.wav", u8"sound/drums/kick.wav"},
     text_case_t{".", std::nullopt},
     text_case_t{"..", std::nullopt},
     text_case_t{"../kick.wav", std::nullopt},
@@ -30,6 +32,7 @@ const std::array text_cases{
     text_case_t{"./kick.wav", std::nullopt},
     text_case_t{"sound/./kick.wav", std::nullopt},
     text_case_t{"sound//kick.wav", std::nullopt},
+    text_case_t{"sound\\/kick.wav", std::nullopt},
     text_case_t{"sound/", std::nullopt},
     text_case_t{"", std::nullopt},
     text_case_t{"/etc/kick.wav", std::nullopt},
@@ -54,7 +57,7 @@ TEST_CASE("text form of a chart resource path accepts only safe file paths", "[f
             continue;
         }
         REQUIRE(result.has_value());
-        CHECK(result->generic_string() == *row.accepted_as);
+        CHECK(result->generic_u8string() == *row.accepted_as);
     }
 }
 
@@ -65,6 +68,8 @@ TEST_CASE("path rule matches the publication policy for normal and degenerate pa
     };
     const std::array path_cases{
         path_case_t{"out/kick.wav", true},
+        path_case_t{std::filesystem::path{"out"} / "kick.wav", true},
+        path_case_t{"out//kick.wav", false},
         path_case_t{"out", true},
         path_case_t{".", false},
         path_case_t{"..", false},

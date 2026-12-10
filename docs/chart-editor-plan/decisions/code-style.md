@@ -158,6 +158,21 @@ forward-declares it.
 - Box a slice because measured churn calls for it (the fan-in of the root times how often the
   slice's fields change), not for symmetry. A stable slice stays a plain member.
 
+**Full types only where they're used (owner, 2026-12-10).** A header that names a type only by
+reference, pointer, smart pointer, parameter or return type forward-declares it. The full header
+goes in each `.cpp` (or test) that reaches its members or builds one. A shared header
+includes the full type only when it needs it (a by-value member, an inline body that uses it) or
+when most of its includers use the type anyway; below a majority, forward-declare and let those
+few files include it themselves.
+- Example: `compose_audition_requests.h` held the chart preview, the audio sources and both SDL outputs
+  by reference but included all four headers. Through `compose_view.h` and
+  `application_command_state.h`, `chart_preview_state.h` reached 119 `.cpp` files while 15 used it,
+  so a one-line change there rebuilt most of Compose.
+- Group the forward declarations per namespace at the top of the header, as
+  `sys/app/application_transport.h` does.
+- After moving includes, run `tests/scripts/check_header_fanout.py --update` to lower the
+  baseline.
+
 **Test:** if you can't unit-test a function without building a document, the application state or
 a frontend fixture it barely uses, its domain is too wide.
 
@@ -344,4 +359,4 @@ them before touching `src/ui/` or any frontend view or action type.
 vocabularies translated by hand? 4. A query that should be a member? 5. A local outcome or result
 type, or a failure builder? 6. State with no owner? 7. A fact written in two places, or a list
 position crossing the frontend boundary? 8. A context unpacked and rebuilt? 9. A name breaking the table above?
-10. Hand-rolled code a dependency provides? 11. Background work with its own generation, in-flight or poll/wait plumbing instead of the async shell? 12. A third copy of a skeleton instead of a shared runner? 13. A scaffold without a removal card? 14. A ratchet count raised? 15. A core edit or command surrounded by lifecycle, stamp, transaction or result plumbing that a shared runner should own, or a change to a runner without updating `docs/architecture.md`? 16. A frontend-boundary violation (a `WormUi*` C struct, core types in a view, a per-frame `from` instead of `refill`; see [the frontend rules](code-style-frontend.md))? 17. A migration left half done with no ratchet row holding the old form's count? 18. Snap step or divisibility math outside `snap.h`, or a bare denominator where a `snap_grid_t` belongs? 19. A function wider than its domain (see Narrowest domain): taking a container when it needs one value, a raw primitive where a domain type exists, a root view, context or state when it uses one slice, reads and writes mixed in one parameter, logic sitting above the layer whose vocabulary it uses, a leaf including a layer above it, or a frequently changing slice held by value in a widely included root (see Box a churning slice)? 20. A fact re-checked in code that received a type proving it, or a fact that every caller checks by convention instead of a type that guarantees it (see Prove invariants by construction)? 21. A `std::tuple` or `std::pair` whose members a reader can't name where it is used, or a `std::get<N>` read, where a named aggregate belongs (see Name what a tuple means)?
+10. Hand-rolled code a dependency provides? 11. Background work with its own generation, in-flight or poll/wait plumbing instead of the async shell? 12. A third copy of a skeleton instead of a shared runner? 13. A scaffold without a removal card? 14. A ratchet count raised? 15. A core edit or command surrounded by lifecycle, stamp, transaction or result plumbing that a shared runner should own, or a change to a runner without updating `docs/architecture.md`? 16. A frontend-boundary violation (a `WormUi*` C struct, core types in a view, a per-frame `from` instead of `refill`; see [the frontend rules](code-style-frontend.md))? 17. A migration left half done with no ratchet row holding the old form's count? 18. Snap step or divisibility math outside `snap.h`, or a bare denominator where a `snap_grid_t` belongs? 19. A function wider than its domain (see Narrowest domain): taking a container when it needs one value, a raw primitive where a domain type exists, a root view, context or state when it uses one slice, reads and writes mixed in one parameter, logic sitting above the layer whose vocabulary it uses, a leaf including a layer above it, a frequently changing slice held by value in a widely included root (see Box a churning slice), or a shared header including a full type that only a minority of its includers use (see Full types only where they're used)? 20. A fact re-checked in code that received a type proving it, or a fact that every caller checks by convention instead of a type that guarantees it (see Prove invariants by construction)? 21. A `std::tuple` or `std::pair` whose members a reader can't name where it is used, or a `std::get<N>` read, where a named aggregate belongs (see Name what a tuple means)?

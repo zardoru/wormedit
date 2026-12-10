@@ -14,6 +14,7 @@
 #include "sys/audio/waveform_view.h"
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 #include "sys/audio/compose_audio_analysis.h"
+#include "sys/audio/preview_cursor_frame.h"
 #include "sys/audio/scrub_position.h"
 #endif
 
@@ -151,7 +152,11 @@ auto stopped_playhead(const application_frame_projection_context_t& context)
         state->virtual_bms_cursor_row || !cache.timing.marker_timing_index || !cache.scene.cached_measure_index ||
         cache.stamp().chart != state->chart)
         return std::nullopt;
-    const auto at = cache.timing.marker_timing_index->query_seconds(*cache.scene.cached_measure_index, state->cursor);
+    // The cursor's subrow keeps the exact row playback stopped on, as Compose draws it and as
+    // playback restarts from it.
+    const auto row = preview_cursor_row(*cache.scene.cached_measure_index, state->cursor, state->cursor_subrow);
+    if (!row) return std::nullopt;
+    const auto at = cache.timing.marker_timing_index->query_seconds(*row);
     const auto end = cache.timing.marker_timing_index->query_seconds(cache.timing.marker_timing_index->total_rows);
     if (!at || !end) return std::nullopt;
     // Times before the audio start clamp to frame zero, as the preview start does.
@@ -166,6 +171,19 @@ auto stopped_playhead(const application_frame_projection_context_t& context)
     return stopped_playhead_t{*frame, std::max(*end_frame, *frame)};
 }
 
+// Stopped, the transport shows the Compose cursor on the chart preview's clock: with compiled
+// export cuts that is the collapsed clock playback runs on and the seek bar seeks in.
+void place_stopped_playhead(const application_frame_projection_context_t& context,
+                            workspace_frame_transport_t& transport) {
+    const auto stopped = stopped_playhead(context);
+    if (!stopped) return;
+    const auto& cuts = context.preview_state.compiled.value().cut_frames;
+    const auto clock = [&](std::uint64_t source) { return cuts ? cuts->collapsed_frame(source) : source; };
+    transport.frame = clock(stopped->frame);
+    transport.end_frame = std::max(transport.end_frame, clock(stopped->end_frame));
+    if (cuts) transport.cut_frames = &*cuts;
+}
+
 auto make_workspace_frame_transport(const application_frame_projection_context_t& context)
     -> workspace_frame_transport_t {
     const auto& preview = context.preview_state;
@@ -174,13 +192,13 @@ auto make_workspace_frame_transport(const application_frame_projection_context_t
         .available = context.workspace.selected_chart.has_value() && context.preview_output_available,
         .playing = chart_playing || context.audition_session.is_active(),
         .paused = preview.paused,
-        .frame = chart_playing ? preview.display_frame(context.preview_session)
-            : context.audition_session.is_active() ? context.audition_session.timeline_frame()
-                                                 : preview.resume_frame,
+        // Paused, the display frame keeps the position shown when playback paused.
+        .frame = !chart_playing && context.audition_session.is_active()
+            ? context.audition_session.timeline_frame() : preview.display_frame(context.preview_session),
         .end_frame = preview.compiled.value().end_frame,
         .sample_rate = audio::output_sample_rate};
-    // Only chart playback uses the collapsed cut clock. Audition and the
-    // stopped Compose cursor already report source frames.
+    // Chart playback and the stopped Compose cursor use the collapsed cut clock, so the seek bar
+    // keeps one scale across play and stop. Audition reports source frames.
     if ((chart_playing || (!transport.playing && transport.paused)) && preview.compiled.value().cut_frames)
         transport.cut_frames = &*preview.compiled.value().cut_frames;
     // The player preview draws the playhead Compose draws (a held scroll row included).
@@ -189,12 +207,7 @@ auto make_workspace_frame_transport(const application_frame_projection_context_t
         preview.compiled.value().timing)
         transport.playhead_source_frame =
             scrub_source_frame_at_row(*preview.compiled.value().timing, *compose_row);
-    if (!transport.playing && !transport.paused) {
-        if (const auto stopped = stopped_playhead(context)) {
-            transport.frame = stopped->frame;
-            transport.end_frame = std::max(transport.end_frame, stopped->end_frame);
-        }
-    }
+    if (!transport.playing && !transport.paused) place_stopped_playhead(context, transport);
     // Source and compose time. Playing or paused with the cut clock, `frame` is on the compose
     // clock; every other state reports source time. Timing focus plays the source clock without cuts.
     transport.time_is_source = preview.timing_focus;

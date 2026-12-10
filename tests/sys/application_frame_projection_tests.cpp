@@ -362,7 +362,7 @@ TEST_CASE("Player preview and chart readout follow the source frame across audio
     expect_compose_test(view.transport_position->source_row == static_cast<std::int64_t>(source * 480 / 44'100));
 }
 
-TEST_CASE("Stopped cursor and audition preview retain their source clock with compiled cuts",
+TEST_CASE("Stopped cursor seeks on the cut clock and audition keeps its source clock",
           "[sys][player-preview][export-cut]") {
     t275_application_frame_fixture_t fixture;
     fixture.commands.project.compose_view.player_preview_visible = true;
@@ -385,9 +385,36 @@ TEST_CASE("Stopped cursor and audition preview retain their source clock with co
     }
     fixture.refill();
     const auto& view = fixture.channel.flattened.view;
-    const std::uint64_t expected = auditioning ? 0 : 66'150;
-    expect_compose_test(view.transport_frame == expected);
-    expect_compose_test(view.player_preview.sample_frame == expected);
+    // Stopped, the seek bar shares playback's collapsed clock: one second of the 1.5 is cut.
+    expect_compose_test(view.transport_frame == (auditioning ? 0 : 22'050));
+    expect_compose_test(view.player_preview.sample_frame == (auditioning ? 0 : 66'150));
+}
+
+TEST_CASE("Paused seek bar stays where playback paused on screen", "[sys][player-preview]") {
+    t275_application_frame_fixture_t fixture;
+    fixture.preview_state.paused = true;
+    fixture.preview_state.resume_frame = 44'100;
+    fixture.preview_state.paused_display = {.resume_frame = 44'100, .shown_frame = 48'510};
+    fixture.refill();
+    expect_compose_test(fixture.channel.flattened.view.transport_frame == 48'510);
+    // A paused seek moves the resume frame; the bar then shows where it went.
+    fixture.preview_state.resume_frame = 22'050;
+    fixture.refill();
+    expect_compose_test(fixture.channel.flattened.view.transport_frame == 22'050);
+}
+
+TEST_CASE("Stopped player preview keeps the cursor's subrow, where playback stopped",
+          "[sys][player-preview]") {
+    t275_application_frame_fixture_t fixture;
+    fixture.commands.project.compose_view.player_preview_visible = true;
+    expect_compose_test(fixture.interaction.has_value());
+    // Following playback leaves the exact row in the subrow; 480 rows a second here.
+    fixture.interaction->cursor = {measure_id_t{1}, 720};
+    fixture.interaction->cursor_subrow = 0.5;
+    fixture.refill();
+    const auto& view = fixture.channel.flattened.view;
+    expect_compose_test(view.transport_frame == 66'196);
+    expect_compose_test(view.player_preview.sample_frame == 66'196);
 }
 #endif
 

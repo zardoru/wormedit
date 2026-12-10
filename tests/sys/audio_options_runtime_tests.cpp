@@ -104,3 +104,18 @@ TEST_CASE("Preview latency shifts only the displayed clock and clamps at zero", 
     check_audio_option(f.chart.display_frame(f.preview_session) == 0);
     check_audio_option(f.chart.current_frame(f.preview_session) == 100);
 }
+
+TEST_CASE("A pause keeps the displayed playhead until its resume frame changes", "[audio][sdl][audio-options]") {
+    audio_options_fixture_t f;
+    wormedit::preview_schedule_t schedule{.sample_rate = wormedit::audio::output_sample_rate};
+    require_audio_option(static_cast<bool>(f.preview_session.start_session(schedule, {}, {}, 44100, {}, 441000)));
+    f.chart.display_latency_ms = 100;
+    const auto shown = f.chart.display_frame(f.preview_session);
+    f.chart.pause_shown(f.preview_session);
+    static_cast<void>(f.preview_session.stop());
+    check_audio_option(f.chart.current_frame(f.preview_session) == 44100);
+    check_audio_option(f.chart.display_frame(f.preview_session) == shown);
+    // A paused seek shows where it went.
+    f.chart.pause_at(1000);
+    check_audio_option(f.chart.display_frame(f.preview_session) == 1000);
+}

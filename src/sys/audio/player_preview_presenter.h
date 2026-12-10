@@ -1,9 +1,6 @@
 #pragma once
 
-#include "ui/frontend/timing_preview.h"
-
-#include <wormedit/core/document.h>
-#include <wormedit/core/player_preview.h>
+#include <wormedit/core/vocabulary.h>
 
 #include <cstdint>
 #include <filesystem>
@@ -12,6 +9,10 @@
 
 namespace wormedit {
 struct document_history_t;
+class export_cut_axis_t;
+namespace ui {
+struct player_preview_view_t;
+} // namespace ui
 namespace visual {
 class image_job_t;
 class video_frame_job_t;
@@ -45,6 +46,8 @@ class player_preview_presenter_t {
                   ,
                   visual::video_frame_job_t& video_job
 #endif
+                  // Compose's export-cut axis, so the field collapses cuts as Compose does.
+                  , std::shared_ptr<const export_cut_axis_t> cut_axis = {}
     );
 
   private:

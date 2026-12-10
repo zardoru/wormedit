@@ -1,12 +1,14 @@
 #include <wormedit/core/rational.h>
 #include <wormedit/core/player_preview.h>
 #include <wormedit/core/lane_presentation.h>
+#include <wormedit/core/export_cut_axis.h>
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <tuple>
 #include <unordered_map>
 
@@ -240,30 +242,85 @@ auto append_index_note(player_preview_index_t& index,
                                     "player-preview note displacement is not finite", source.note));
         return;
     }
+    const auto collapsed_begin = index.collapsed_displacement(
+        static_cast<long double>(source.begin_row), begin_displacement);
+    const auto collapsed_end = index.collapsed_displacement(
+        static_cast<long double>(source.end_row), end_displacement);
     index.notes.push_back(
         {.note = source.note,
          .lane = source.lane,
          .kind = source.kind,
-         .begin_displacement_beats = begin_displacement,
-         .end_displacement_beats = end_displacement,
-         .minimum_displacement_beats = std::min(begin_displacement, end_displacement),
-         .maximum_displacement_beats = std::max(begin_displacement, end_displacement),
+         .begin_displacement_beats = collapsed_begin,
+         .end_displacement_beats = collapsed_end,
+         .minimum_displacement_beats = std::min(collapsed_begin, collapsed_end),
+         .maximum_displacement_beats = std::max(collapsed_begin, collapsed_end),
          .semantic_color = source.semantic_color});
 }
 
 // Measure heads become the preview's bar lines; a row whose displacement cannot be evaluated is
 // skipped rather than failing the whole preview.
-void append_index_measures(player_preview_index_t& index, const measure_index_t& measures) {
+void append_index_measures(player_preview_index_t& index, const measure_index_t& measures,
+                           const export_cut_axis_t* cut_axis) {
     std::uint32_t number = 0;
     for (const auto& entry : measures.entries) {
         ++number;
         if (entry.absolute_begin_row >
             static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) continue;
+        const auto row = static_cast<long double>(entry.absolute_begin_row);
+        if (cut_axis && cut_axis->contains_row(row)) continue;
         const auto at = scroll_speed_at(index.scroll_speed, index.timing,
                                         {static_cast<std::int64_t>(entry.absolute_begin_row), 1});
         if (!at || !std::isfinite(at.state->render_displacement_beats)) continue;
-        index.measures.push_back({number, at.state->render_displacement_beats});
+        index.measures.push_back(
+            {number, index.collapsed_displacement(row, at.state->render_displacement_beats)});
     }
+}
+
+// A fractional source row as the exact row the scroll curves are queried at.
+auto exact_preview_row(long double row) -> signed_rational_t {
+    constexpr std::int64_t scale = 1 << 16;
+    const auto numerator = static_cast<std::int64_t>(std::llround(row * scale));
+    const auto divisor = std::gcd(numerator, scale);
+    return {numerator / divisor, static_cast<std::uint64_t>(scale / divisor)};
+}
+
+auto preview_row_displacement(const player_preview_index_t& index, long double row)
+    -> std::optional<double> {
+    const auto at = scroll_speed_at(index.scroll_speed, index.timing, exact_preview_row(row));
+    if (!at || !std::isfinite(at.state->render_displacement_beats)) return std::nullopt;
+    return at.state->render_displacement_beats;
+}
+
+// Each cut removes the displacement between its edges from everything after it.
+auto append_index_cuts(player_preview_index_t& index, const export_cut_axis_t& cut_axis,
+                       diagnostic_list_t& diagnostics) -> void {
+    double removed = 0.0;
+    for (const auto& interval : cut_axis.intervals()) {
+        const auto begin = preview_row_displacement(index, interval.begin);
+        const auto end = preview_row_displacement(index, interval.end);
+        if (!begin || !end) {
+            diagnostics.push_back(error(diagnostic_code_t::invalid_rational,
+                                        "player-preview export cut displacement could not be evaluated"));
+            return;
+        }
+        index.cuts.push_back({.begin_row = interval.begin,
+                              .end_row = interval.end,
+                              .begin_displacement_beats = *begin,
+                              .removed_beats = *end - *begin,
+                              .removed_before_beats = removed});
+        removed += *end - *begin;
+    }
+}
+
+// Compose hides a note whose head lies in a cut, and a hold only when a cut takes all of it.
+auto is_cut_note(const export_cut_axis_t* cut_axis, const editor_field_scene_note_source_t& source)
+    -> bool {
+    if (!cut_axis) return false;
+    const auto begin = static_cast<long double>(source.begin_row);
+    const auto end = static_cast<long double>(source.end_row);
+    return source.kind == note_kind_t::hold || source.kind == note_kind_t::roll
+        ? cut_axis->contains_span(begin, end)
+        : cut_axis->contains_row(begin);
 }
 
 auto is_valid_scene_request(const player_preview_index_t& index,
@@ -345,6 +402,15 @@ auto player_preview_note_source_t::displacement_less(const player_preview_note_s
     return left.note.value < right.note.value;
 }
 
+auto player_preview_index_t::collapsed_displacement(long double row, double displacement) const
+    -> double {
+    const auto after = std::ranges::upper_bound(cuts, row, {}, &player_preview_cut_t::begin_row);
+    if (after == cuts.begin()) return displacement;
+    const auto& cut = *std::prev(after);
+    if (row < cut.end_row) return cut.begin_displacement_beats - cut.removed_before_beats;
+    return displacement - cut.removed_before_beats - cut.removed_beats;
+}
+
 auto player_preview_index_t::from(const chart_document_t& chart, std::uint64_t document_revision,
                                 player_preview_index_options_t options)
     -> player_preview_index_outcome_t {
@@ -391,10 +457,11 @@ auto player_preview_index_t::from(const chart_document_t& chart, std::uint64_t d
         .note_tree_leaf_base = 1,
         .note_tree_max_end = {},
     };
+    if (options.cut_axis) append_index_cuts(index, *options.cut_axis, result.diagnostics);
     index.notes.reserve(field_index.notes.size());
     for (const auto& source : field_index.notes) {
         // A player never draws invisible notes; Compose still shows them for editing.
-        if (source.kind == note_kind_t::invisible) continue;
+        if (source.kind == note_kind_t::invisible || is_cut_note(options.cut_axis, source)) continue;
         const auto before = index.notes.size();
         append_index_note(index, source, result.diagnostics);
         if (index.notes.size() == before) continue;
@@ -403,7 +470,7 @@ auto player_preview_index_t::from(const chart_document_t& chart, std::uint64_t d
         index.notes.back().end_phase = grid_phase(chart, field_index.measures, source.end_row,
                                                   quantization_space_t::standard_measure);
     }
-    append_index_measures(index, field_index.measures);
+    append_index_measures(index, field_index.measures, options.cut_axis);
     for (const auto& segment : index.layouts) {
         const auto visible = static_cast<std::size_t>(std::ranges::count_if(
             segment.layout.lanes, is_visible_lane));
@@ -504,6 +571,8 @@ auto player_preview_scene_view_t::from(const player_preview_index_t& index,
         return result;
     }
     const auto current_row = to_long_double(*position.absolute_row);
+    const auto current_displacement =
+        index.collapsed_displacement(current_row, current.state->render_displacement_beats);
     const auto pre_zero = position.absolute_row->numerator < 0;
     const auto* active_layout = active_preview_layout(index, current_row, pre_zero);
     if (active_layout == nullptr) {
@@ -558,18 +627,18 @@ auto player_preview_scene_view_t::from(const player_preview_index_t& index,
             ? (request.viewport_height_pixels + padding - request.receptor_y_pixels) /
                   request.pixels_per_beat
             : (request.receptor_y_pixels + padding) / request.pixels_per_beat;
-    const auto visible_low = current.state->render_displacement_beats + std::min(delta_a, delta_b);
-    const auto visible_high = current.state->render_displacement_beats + std::max(delta_a, delta_b);
+    const auto visible_low = current_displacement + std::min(delta_a, delta_b);
+    const auto visible_high = current_displacement + std::max(delta_a, delta_b);
     for (const auto& measure : index.measures) {
         if (measure.displacement_beats < visible_low || measure.displacement_beats > visible_high)
             continue;
         scene.measure_lines.push_back(
             {measure.number, preview_y(measure.displacement_beats,
-                                       current.state->render_displacement_beats, request)});
+                                       current_displacement, request)});
     }
     std::size_t operations{};
     note_render_context_t render_context{scene, request, lane_indices,
-                                         current.state->render_displacement_beats};
+                                         current_displacement};
     const auto query_ok = !request.include_notes ||
         query_notes(index, visible_low, visible_high, operations,
                     request.maximum_composition_operations,

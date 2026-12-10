@@ -1,6 +1,10 @@
 #include "sys/audio/player_preview_presenter.h"
 #include "ui/frontend/timing_preview.h"
 
+#include <wormedit/core/document.h>
+#include <wormedit/core/export_cut_axis.h>
+#include <wormedit/core/player_preview.h>
+
 #include <wormedit/core/bga_preview.h>
 #include <wormedit/core/command.h>
 #include <wormedit/core/keyed_cache.h>
@@ -40,6 +44,8 @@ using wormedit::ui::maximum_preview_storyboard_instances;
 struct player_preview_cache_key_t {
     chart_stamp_t stamp;
     std::uint32_t sample_rate{};
+    // Compose caches one axis per chart revision; the key holds it, so identity is enough.
+    std::shared_ptr<const export_cut_axis_t> cut_axis;
     auto operator==(const player_preview_cache_key_t&) const -> bool = default;
 };
 
@@ -113,7 +119,7 @@ auto storyboard_resource(const song_document_t& document, std::string_view path)
 struct player_preview_presenter_t::impl_t {
     keyed_cache_t<player_preview_cache_key_t, std::optional<player_preview_index_t>> index;
     auto prepare_index(chart_stamp_t stamp, const chart_document_t& chart,
-                       std::uint32_t sample_rate
+                       std::uint32_t sample_rate, std::shared_ptr<const export_cut_axis_t> cut_axis
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
                        , visual::image_job_t& image_job
 #endif
@@ -149,7 +155,8 @@ struct player_preview_presenter_t::impl_t {
 };
 
 auto player_preview_presenter_t::impl_t::prepare_index(
-    chart_stamp_t stamp, const chart_document_t& chart, std::uint32_t sample_rate
+    chart_stamp_t stamp, const chart_document_t& chart, std::uint32_t sample_rate,
+    std::shared_ptr<const export_cut_axis_t> cut_axis
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
     , visual::image_job_t& image_job
 #endif
@@ -157,7 +164,8 @@ auto player_preview_presenter_t::impl_t::prepare_index(
     , visual::video_frame_job_t& video_job
 #endif
 ) -> bool {
-    const player_preview_cache_key_t key{.stamp = stamp, .sample_rate = sample_rate};
+    const player_preview_cache_key_t key{
+        .stamp = stamp, .sample_rate = sample_rate, .cut_axis = std::move(cut_axis)};
     const auto previous_builds = index.build_count();
     (void)index.get_or_build(key, std::bind_front(&impl_t::build_index, this,
         std::cref(chart), std::cref(key)
@@ -201,7 +209,8 @@ auto player_preview_presenter_t::impl_t::build_index(
     decoded_video_content_id = 0;
     video_job.cancel();
 #endif
-    auto built = player_preview_index_t::from(chart, key.stamp.document.revision);
+    auto built = player_preview_index_t::from(chart, key.stamp.document.revision,
+                                              {.cut_axis = key.cut_axis.get()});
     if (!built.value || !built.diagnostics.empty()) {
         status = built.diagnostics.empty()
                      ? "The player-preview visual schedule could not be compiled."
@@ -364,6 +373,7 @@ struct player_preview_projection_context_t {
     std::uint64_t sample_frame;
     std::uint32_t sample_rate;
     const std::filesystem::path& project_directory;
+    std::shared_ptr<const export_cut_axis_t> cut_axis;
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
     visual::image_job_t& image_job;
 #endif
@@ -446,7 +456,7 @@ auto prepare_player_preview_frame(const Context& context)
     -> std::optional<player_preview_frame_t> {
     auto& state = context.state;
     const auto stamp = chart_stamp_t::from(context.history.document, context.chart.id);
-    if (!state.prepare_index(stamp, context.chart, context.sample_rate
+    if (!state.prepare_index(stamp, context.chart, context.sample_rate, context.cut_axis
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
                              , context.image_job
 #endif
@@ -768,6 +778,7 @@ void player_preview_presenter_t::populate(wormedit::ui::player_preview_view_t& v
                                           ,
                                           visual::video_frame_job_t& video_job
 #endif
+                                          , std::shared_ptr<const export_cut_axis_t> cut_axis
 ) {
     static_cast<void>(project_directory);
     auto& state = *impl_;
@@ -816,7 +827,8 @@ void player_preview_presenter_t::populate(wormedit::ui::player_preview_view_t& v
     view.document_revision = history.document.revision;
     view.sample_frame = sample_frame;
     player_preview_projection_context_t preview_context{
-        state, view, history, *chart, settings, sample_frame, sample_rate, project_directory
+        state, view, history, *chart, settings, sample_frame, sample_rate, project_directory,
+        std::move(cut_axis)
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
         , image_job
 #endif

@@ -7,13 +7,20 @@
 #include <array>
 #include <optional>
 
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-#include "sys/audio/chart_preview_state.h"
-#include "sys/audio/project_audio_sources.h"
-#include "sys/audio/sdl_audition_output.h"
-#include "sys/audio/sdl_preview_output.h"
+#include <variant>
 
-namespace wormedit::audio { class object_audition_controller_t; }
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+// Borrowed by reference only; the audio runtime headers stay out of Compose's includes.
+namespace wormedit::audio {
+class object_audition_controller_t;
+class preview_session_t;
+} // namespace wormedit::audio
+namespace wormedit::sys {
+struct project_audio_sources_t;
+class sdl_audition_output_t;
+class sdl_preview_output_t;
+namespace runtime { struct chart_preview_t; }
+} // namespace wormedit::sys
 #endif
 
 namespace wormedit::sys {

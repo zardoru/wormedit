@@ -5,7 +5,6 @@
 #include "ui/frontend/session_requests.h"
 
 #include <wormedit/audio/playback_rate.h>
-#include <wormedit/core/player_preview.h>
 #include <wormedit/core/preferences.h>
 
 #include <algorithm>

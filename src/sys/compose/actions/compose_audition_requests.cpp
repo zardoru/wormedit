@@ -4,6 +4,10 @@
 #include <utility>
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
+#include "sys/audio/chart_preview_state.h"
+#include "sys/audio/project_audio_sources.h"
+#include "sys/audio/sdl_audition_output.h"
+#include "sys/audio/sdl_preview_output.h"
 #include <wormedit/audio/audition_resolver.h>
 #include <wormedit/audio/object_audition.h>
 #include <vector>
@@ -26,9 +30,8 @@ void pause_preview(audio::preview_session_t& preview_session, sdl_preview_output
     if (!preview_session.is_active()) {
         return;
     }
-    const auto frame = preview_session.timeline_frame();
+    preview_state.pause_shown(preview_session);
     static_cast<void>(preview_output.stop());
-    preview_state.pause_at(frame);
 }
 
 auto object_sound(const song_document_t& song, chart_id_t chart_id, object_id_t id)

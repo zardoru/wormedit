@@ -126,7 +126,6 @@
 #include <wormedit/core/measure_editor.h>
 #include <wormedit/core/metadata_editor.h>
 #include <wormedit/core/note_label_editor.h>
-#include <wormedit/core/player_preview.h>
 #include <wormedit/core/rational.h>
 #include <wormedit/persistence/recovery_controller.h>
 #include <wormedit/core/resource_assignment.h>

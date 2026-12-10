@@ -3,7 +3,6 @@
 #include "sys/compose/views/compose_view.h"
 #include "sys/metadata/metadata_asset_runtime.h"
 #include "sys/metadata/metadata_drop_state.h"
-#include "sys/audio/player_preview_presenter.h"
 #include "sys/timing/timing_edit_runtime.h"
 #include "sys/timing/timing_view.h"
 #include "sys/project/workspace_frame_view.h"

@@ -1,4 +1,5 @@
 #include "sys/project/workspace_frame_view.h"
+#include "sys/audio/player_preview_presenter.h"
 
 #include "sys/compose/views/compose_view.h"
 #include "ui/frontend/metadata_view.h"
@@ -63,7 +64,8 @@ void populate_workspace_frame_view(frontend_workspace_view_t& flattened,
     }
     args.player_preview_presenter.populate(
         flattened.view.player_preview, args.history, args.selected_chart,
-        args.player_preview_visible, player_preview_settings, args.transport.source_frame(),
+        args.player_preview_visible, player_preview_settings,
+        args.transport.playhead_source_frame.value_or(args.transport.source_frame()),
         flattened.view.transport_sample_rate, args.asset_base
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
         , args.player_image_job
@@ -71,6 +73,7 @@ void populate_workspace_frame_view(frontend_workspace_view_t& flattened,
 #if defined(WORMEDIT_HAS_VIDEO_DECODER)
         , args.player_video_job
 #endif
+        , args.player_preview_cut_axis
     );
 }
 

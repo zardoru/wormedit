@@ -40,7 +40,6 @@
 #include <wormedit/core/interaction_queries.h>
 #include <wormedit/core/resource_assignment.h>
 #include <wormedit/core/chart_clipboard.h>
-#include <wormedit/core/player_preview.h>
 #include <wormedit/core/sound_slice.h>
 #include <wormedit/core/timing.h>
 #include <wormedit/core/timing_lane_controller.h>

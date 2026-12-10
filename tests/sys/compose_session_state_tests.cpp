@@ -2,6 +2,7 @@
 #include "frame_timing_fixtures.h"
 #include "sys/project/compare_view.h"
 #include "sys/app/semantic_layer_state.h"
+#include "sys/audio/chart_preview_state.h"
 #include "sys/compose/actions/compose_quantize.h"
 #include "ui/frontend/audio_slices_view.h"
 #include <catch2/catch_test_macros.hpp>

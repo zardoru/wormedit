@@ -11,7 +11,6 @@
 #include <wormedit/core/bmson_sound_channel_editor.h>
 #include <wormedit/core/indirect.h>
 #include <wormedit/core/resource_assignment.h>
-#include <wormedit/core/player_preview.h>
 #include <wormedit/core/timing_lane_controller.h>
 #include <wormedit/core/lane_keys.h>
 #include <wormedit/core/preview_mix.h>

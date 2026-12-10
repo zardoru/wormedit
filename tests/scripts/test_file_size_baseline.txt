@@ -12,6 +12,6 @@ tests/formats/stepmania_tests.cpp 1515
 tests/sys/application_commands_tests.cpp 3745
 tests/sys/compose_action_notification_tests.cpp 3384
 tests/sys/frame_projection_arena_tests.cpp 1643
-tests/sys/sdl_preview_output_tests.cpp 2011
+tests/sys/sdl_preview_output_tests.cpp 2010
 tests/ui/bga_lane_event_harness_tests.cpp 1529
 tests/ui/nuklear_event_harness_tests.cpp 9895

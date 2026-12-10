@@ -19,7 +19,7 @@
 
 namespace wormedit {
 
-
+class export_cut_axis_t;
 
 enum class player_preview_scroll_direction_t : std::uint8_t {
     toward_top,
@@ -33,6 +33,9 @@ struct player_preview_index_options_t {
     std::size_t maximum_bgm_events{100'000};
     std::size_t maximum_layout_segments{4'096};
     std::size_t maximum_lane_definitions{100'000};
+    // Compose's export-cut axis: cut rows take no room in the field and their notes are hidden,
+    // so playback scrolls continuously across a cut as Compose does. Read only while building.
+    const export_cut_axis_t* cut_axis{};
 };
 
 struct player_preview_note_source_t {
@@ -56,6 +59,16 @@ struct player_preview_measure_source_t {
     double displacement_beats{};
 };
 
+// One export cut on the preview field: its source rows and the scroll displacement it removes.
+struct player_preview_cut_t {
+    long double begin_row{};
+    long double end_row{};
+    double begin_displacement_beats{};
+    double removed_beats{};
+    // Displacement removed by the cuts before this one.
+    double removed_before_beats{};
+};
+
 // Immutable chart/revision-bound source data. The interval tree is keyed by
 // each note's minimum visual displacement and stores subtree maximum ends, so
 // a frame only visits notes intersecting its visible displacement window.
@@ -70,6 +83,10 @@ struct player_preview_index_t {
     std::vector<editor_field_scene_layout_source_t> layouts;
     std::vector<player_preview_note_source_t> notes;
     std::vector<player_preview_measure_source_t> measures;
+    // Sorted by row; note and measure displacements above are already collapsed by them.
+    std::vector<player_preview_cut_t> cuts;
+    // A source row's displacement on the collapsed field; a row inside a cut sits on its seam.
+    [[nodiscard]] auto collapsed_displacement(long double row, double displacement) const -> double;
     // Most visible (non-autoplay, non-invisible) lanes of any layout segment.
     std::size_t visible_lane_count{};
     std::size_t note_tree_leaf_base{1};

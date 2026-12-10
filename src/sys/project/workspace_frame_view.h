@@ -1,16 +1,15 @@
 #pragma once
 
-#include "sys/audio/player_preview_presenter.h"
 #include "sys/project/workspace_view.h"
 
 #include <wormedit/core/audio_offset_editor.h>
 #include <wormedit/core/command.h>
 #include <wormedit/core/export_cut_frames.h>
-#include <wormedit/core/player_preview.h>
 #include <wormedit/core/workspace.h>
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
@@ -25,6 +24,8 @@ struct editor_preferences_t;
 }
 
 namespace wormedit::sys {
+
+class player_preview_presenter_t;
 
 struct workspace_frame_transport_t {
     bool available{};
@@ -42,6 +43,9 @@ struct workspace_frame_transport_t {
     std::uint64_t compose_clock_frame{};
     bool clocks_differ{};
     bool time_is_source{};
+    // The source frame of the playhead Compose draws while playing or paused; the player
+    // preview follows it so both views agree (held scrolls and pauses included).
+    std::optional<std::uint64_t> playhead_source_frame;
 
     [[nodiscard]] auto source_frame() const -> std::uint64_t {
         return cut_frames ? cut_frames->source_frame(frame) : frame;
@@ -58,6 +62,7 @@ struct workspace_frame_view_args_t {
     player_preview_presenter_t& player_preview_presenter;
     bool player_preview_visible{};
     player_preview_settings_t player_preview_settings{};
+    std::shared_ptr<const export_cut_axis_t> player_preview_cut_axis;
     const editor_preferences_t* editor_preferences{};
     const std::filesystem::path& asset_base;
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)

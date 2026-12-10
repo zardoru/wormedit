@@ -1,9 +1,11 @@
 #include <wormedit/core/player_preview.h>
+#include <wormedit/core/export_cut_axis.h>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <ranges>
 
 using namespace wormedit;
@@ -478,4 +480,82 @@ TEST_CASE("player preview hides invisible notes that Compose still shows",
     CHECK(std::ranges::find(scene.value->note_endpoints, object_id_t{11},
                             &player_preview_note_geometry_t::note) !=
           scene.value->note_endpoints.end());
+}
+
+namespace {
+auto cut_preview_chart() -> chart_document_t {
+    auto chart = preview_chart();
+    chart.measures[0].notes = {
+        {.id = object_id_t{10}, .position = {measure_id_t{1}, 240}, .lane = lane_id_t{1}},
+        {.id = object_id_t{12}, .position = {measure_id_t{1}, 720}, .lane = lane_id_t{1}}};
+    chart.measures[1].notes = {
+        {.id = object_id_t{13}, .position = {measure_id_t{2}, 240}, .lane = lane_id_t{1}}};
+    return chart;
+}
+
+auto cut_axis_for(const chart_document_t& chart) -> export_cut_axis_t {
+    // Beats two to four at 120 BPM: rows 480 to 960.
+    const std::array cuts{export_cut_t{.id = object_id_t{1}, .begin_milliseconds = 1000,
+                                       .end_milliseconds = 2000}};
+    const auto timeline = export_cut_timeline_t::from(cuts);
+    REQUIRE(timeline.ok());
+    const auto timing = timing_index_t::from(chart);
+    REQUIRE(timing.value);
+    auto axis = export_cut_axis_t::from(*timing.value, timeline.value);
+    REQUIRE(axis.ok());
+    return std::move(axis.value);
+}
+
+auto note_y(const player_preview_scene_view_t& scene, object_id_t note) -> double {
+    const auto endpoint = std::ranges::find(scene.note_endpoints, note,
+                                            &player_preview_note_geometry_t::note);
+    REQUIRE(endpoint != scene.note_endpoints.end());
+    return endpoint->bounds.top;
+}
+
+auto build_cut_index(const chart_document_t& chart, const export_cut_axis_t& axis)
+    -> player_preview_index_t {
+    auto built = player_preview_index_t::from(chart, 9, {.cut_axis = &axis});
+    REQUIRE(built.value);
+    REQUIRE(built.diagnostics.empty());
+    return std::move(*built.value);
+}
+
+void check_cut_measure(const player_preview_index_t& index) {
+    const auto measure = std::ranges::find(index.measures, 2U, &player_preview_measure_source_t::number);
+    REQUIRE(measure != index.measures.end());
+    CHECK(measure->displacement_beats == Catch::Approx(2.0));
+}
+
+auto cut_scene_note_y(const player_preview_index_t& index, std::uint64_t row) -> double {
+    auto at = request(frame_at(index, row));
+    at.viewport_height_pixels = 900.0;
+    const auto scene = player_preview_scene_view_t::from(index, at);
+    require_preview_scene(scene);
+    return note_y(*scene.value, object_id_t{13});
+}
+} // namespace
+
+TEST_CASE("player preview hides cut notes and removes the cut's displacement",
+          "[unit][core][player-preview]") {
+    const auto chart = cut_preview_chart();
+    const auto axis = cut_axis_for(chart);
+    const auto index = build_cut_index(chart, axis);
+    REQUIRE(index.cuts.size() == 1);
+    CHECK(index.cuts[0].removed_beats == Catch::Approx(2.0));
+    // The note inside the cut is hidden; the one after it moves up by the cut's two beats.
+    REQUIRE(index.notes.size() == 2);
+    CHECK(index.notes[0].note == object_id_t{10});
+    CHECK(index.notes[1].note == object_id_t{13});
+    CHECK(index.notes[1].begin_displacement_beats == Catch::Approx(3.0));
+    check_cut_measure(index);
+}
+
+TEST_CASE("player preview scrolls continuously across an export cut",
+          "[unit][core][player-preview]") {
+    const auto chart = cut_preview_chart();
+    const auto axis = cut_axis_for(chart);
+    const auto index = build_cut_index(chart, axis);
+    // The cut's two edges are the same place on the field.
+    CHECK(cut_scene_note_y(index, 480) == Catch::Approx(cut_scene_note_y(index, 960)));
 }

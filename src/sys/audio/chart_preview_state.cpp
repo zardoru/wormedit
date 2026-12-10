@@ -291,7 +291,7 @@ void chart_preview_t::update_presentation_frame(std::uint64_t expected_presentat
                                                   audio::output_sample_rate);
 }
 
-auto chart_preview_t::display_frame(const audio::preview_session_t& session) const -> std::uint64_t {
+auto chart_preview_t::presented_frame(const audio::preview_session_t& session) const -> std::uint64_t {
     auto frame = current_frame(session);
     if (!playing(session)) return frame;
     if (presentation_frame && output_observer) {
@@ -304,6 +304,14 @@ auto chart_preview_t::display_frame(const audio::preview_session_t& session) con
             report.loop_end_frame == presentation_report.loop_end_frame)
             frame = *presentation_frame;
     }
+    return frame;
+}
+
+auto chart_preview_t::display_frame(const audio::preview_session_t& session) const -> std::uint64_t {
+    const auto frame = presented_frame(session);
+    if (!playing(session))
+        return paused && paused_display && paused_display->resume_frame == frame
+            ? paused_display->shown_frame : frame;
     const auto delta = static_cast<std::int64_t>(display_latency_ms) * audio::output_sample_rate / 1000;
     if (delta < 0) return frame - std::min(frame, static_cast<std::uint64_t>(-delta));
     const auto advance = static_cast<std::uint64_t>(delta);
@@ -374,9 +382,8 @@ auto chart_preview_t::play_pause(
     double start_cursor_subrow, const result_t<measure_index_t, diagnostic_list_t>* geometry) -> std::string {
     output_observer = &preview_output;
     if (preview_output.playing() && !from_beginning) {
-        const auto frame = preview_output.timeline_frame();
+        pause_shown(preview_session);
         static_cast<void>(preview_output.stop());
-        pause_at(frame);
         return report(notification_severity_t::success, true, "Chart preview paused.");
     }
     if (selected_chart == nullptr)
@@ -530,6 +537,14 @@ void chart_preview_t::stop(sdl_audition_output_t& audition_output,
 void chart_preview_t::pause_at(std::uint64_t frame) {
     resume_frame = frame;
     paused = true;
+    paused_display.reset();
+}
+
+void chart_preview_t::pause_shown(const audio::preview_session_t& session) {
+    const auto frame = presented_frame(session);
+    const auto shown = display_frame(session);
+    pause_at(frame);
+    paused_display = paused_display_t{frame, shown};
 }
 
 void chart_preview_t::reset_transport() {

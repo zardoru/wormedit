@@ -68,7 +68,18 @@ struct chart_preview_t {
     std::uint64_t resume_frame{};
     std::int32_t display_latency_ms{};
     [[nodiscard]] auto display_frame(const audio::preview_session_t&) const -> std::uint64_t;
+    // The playing frame the display presents before its latency offset: the presentation
+    // clock's estimate between output reports, or the output's own frame without one.
+    [[nodiscard]] auto presented_frame(const audio::preview_session_t&) const -> std::uint64_t;
     bool paused{};
+    // What the display showed when playback paused at `resume_frame`. While the pause keeps
+    // that resume frame the playhead stays where it was seen instead of dropping the display
+    // latency offset, and resuming continues from there.
+    struct paused_display_t {
+        std::uint64_t resume_frame{};
+        std::uint64_t shown_frame{};
+    };
+    std::optional<paused_display_t> paused_display;
     std::optional<chart_id_t> bgm_mix_chart;
     std::vector<std::uint64_t> bgm_muted_lanes;
     void set_bgm_mix(chart_id_t selected, std::span<const std::uint64_t> muted,
@@ -127,6 +138,8 @@ struct chart_preview_t {
         sdl_preview_output_t& preview_output) -> std::string;
     void stop(sdl_audition_output_t& audition_output, sdl_preview_output_t& preview_output);
     void pause_at(std::uint64_t frame);
+    // Pauses playing output where the display shows it, so pause and resume do not jump.
+    void pause_shown(const audio::preview_session_t& session);
     void reset_transport();
     void invalidate();
 

@@ -14,6 +14,7 @@
 #include "sys/audio/waveform_view.h"
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 #include "sys/audio/compose_audio_analysis.h"
+#include "sys/audio/scrub_position.h"
 #endif
 
 #include <wormedit/audio/playback_rate.h>
@@ -182,6 +183,12 @@ auto make_workspace_frame_transport(const application_frame_projection_context_t
     // stopped Compose cursor already report source frames.
     if ((chart_playing || (!transport.playing && transport.paused)) && preview.compiled.value().cut_frames)
         transport.cut_frames = &*preview.compiled.value().cut_frames;
+    // The player preview draws the playhead Compose draws (a held scroll row included).
+    const auto& compose_row = context.application_command_state.project.transport.preview_playhead_absolute_row;
+    if ((chart_playing || (!transport.playing && transport.paused)) && compose_row && *compose_row >= 0.0 &&
+        preview.compiled.value().timing)
+        transport.playhead_source_frame =
+            scrub_source_frame_at_row(*preview.compiled.value().timing, *compose_row);
     if (!transport.playing && !transport.paused) {
         if (const auto stopped = stopped_playhead(context)) {
             transport.frame = stopped->frame;
@@ -237,6 +244,13 @@ auto prepare_frame_stems(const application_frame_projection_context_t& context,
 }
 #endif
 
+// The export-cut axis Compose draws the selected chart with; the player preview collapses the same cuts.
+auto compose_cut_axis(const application_frame_projection_context_t& context)
+    -> std::shared_ptr<const export_cut_axis_t> {
+    const auto& state = context.compose_interaction_state;
+    return state && state->chart == context.workspace.selected_chart ? state->cut_axis : nullptr;
+}
+
 } // namespace
 
 void frontend_workspace_view_t::refill(const application_frame_projection_context_t& context) {
@@ -290,6 +304,7 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
                 .player_preview_presenter = context.player_preview_presenter,
                 .player_preview_visible = context.application_command_state.project.compose_view.player_preview_visible,
                 .player_preview_settings = context.application_command_state.project.compose_view.player_preview_settings,
+                .player_preview_cut_axis = compose_cut_axis(context),
                 .editor_preferences = &context.application_command_state.preferences.editor_preferences,
                 .asset_base = context.asset_base,
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)

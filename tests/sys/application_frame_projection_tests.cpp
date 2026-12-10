@@ -1,6 +1,7 @@
 // Application frame projection benchmarks, source-clock cuts and projection caches.
 #include <wormedit/persistence/recovery_controller.h>
 #include "frame_timing_fixtures.h"
+#include "sys/audio/player_preview_presenter.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include "ui/frontend/compose_recipe_form_view.h"
 #include "ui/frontend/metadata_view.h"

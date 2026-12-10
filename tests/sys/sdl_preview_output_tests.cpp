@@ -1958,9 +1958,10 @@ void check_cut_presentation_projection(wormedit::sys::runtime::chart_preview_t& 
 void check_paused_presentation_projection(wormedit::sys::runtime::chart_preview_t& preview,
                                           t276_output_fixture_t& fixture,
                                           wormedit::audio::playhead_state_t& report) {
-    using namespace wormedit;
+    preview.pause_shown(fixture.session); // At the presented frame, not the earlier report (66'150).
+    CHECK((preview.resume_frame == 66'591 && preview.paused_display->shown_frame == 67'032));
     report.active = false;
-    sys::sdl_preview_output_test_access_t::publish_presentation_report(fixture.output, report);
+    wormedit::sys::sdl_preview_output_test_access_t::publish_presentation_report(fixture.output, report);
     preview.pause_at(1234);
     preview.update_presentation_frame(1'040'000'000);
     CHECK_FALSE(preview.presentation_frame);
@@ -1998,9 +1999,7 @@ TEST_CASE("Chart presentation projection invalidates changed output evidence and
     REQUIRE(guard.locked);
     auto report = presentation_report(fixture);
     sys::sdl_preview_output_test_access_t::publish_presentation_report(fixture.output, report);
-    sys::runtime::chart_preview_t preview;
-    preview.output_observer = &fixture.output;
-    preview.display_latency_ms = 10;
+    sys::runtime::chart_preview_t preview{.display_latency_ms = 10, .output_observer = &fixture.output};
     preview.update_presentation_frame(1'020'000'000);
     report.rate_index = static_cast<std::uint64_t>(audio::playback_rate_id_t::half);
     sys::sdl_preview_output_test_access_t::publish_presentation_report(fixture.output, report);

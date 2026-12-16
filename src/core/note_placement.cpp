@@ -609,16 +609,19 @@ auto cycle_editor_snap(document_history_t& history, editor_interaction_state_t& 
         return editor_interaction_result_t{
             .diagnostics = {error(diagnostic_code_t::invalid_resolution,
                                   "active editor snap is not in the supported snap list")}};
-    if (!state.supported_snap_denominators.empty()) {
-        const auto size = static_cast<std::ptrdiff_t>(state.supported_snap_denominators.size());
-        const auto position = std::distance(state.supported_snap_denominators.begin(), found);
-        const auto step = action.direction == interaction_direction_t::forward ? 1 : -1;
-        const auto next = (position + step + size) % size;
-        const auto denominator = state.supported_snap_denominators[static_cast<std::size_t>(next)];
-        if (denominator != state.active_snap_denominator) {
-            state.active_snap_denominator = denominator;
-            state.active_snap_was_fallback = false;
-        }
+    // Step by value, whatever order the preferences list them in: forward is the next finer
+    // grid, backward the next coarser one. The ends hold rather than wrap to the other extreme.
+    const auto active = state.active_snap_denominator;
+    const bool forward = action.direction == interaction_direction_t::forward;
+    std::optional<std::uint64_t> neighbor;
+    for (const auto denominator : state.supported_snap_denominators) {
+        if (forward ? denominator <= active : denominator >= active) continue;
+        if (!neighbor || (forward ? denominator < *neighbor : denominator > *neighbor))
+            neighbor = denominator;
+    }
+    if (neighbor) {
+        state.active_snap_denominator = *neighbor;
+        state.active_snap_was_fallback = false;
     }
     return editor_interaction_result_t::from(history, state, false);
 }

@@ -758,6 +758,16 @@ void render_project_charts(nk_context* context, const wormedit::ui::setup_view_t
 }
 
 
+// "New export target", numbered past any name the project already uses: names must be unique.
+void write_unused_output_group_name(const wormedit::ui::setup_view_t& view, char* name, std::size_t size) {
+    const auto taken = [&](const char* candidate) {
+        return std::ranges::any_of(view.output_groups,
+            [&](const auto& group) { return group.name == candidate; });
+    };
+    std::snprintf(name, size, "New export target");
+    for (int number = 2; taken(name); ++number)
+        std::snprintf(name, size, "New export target %d", number);
+}
 void load_output_group_draft(const wormedit::ui::setup_view_t& view, const wormedit::ui::project_output_group_view_t* group,
                              bool create) {
     auto& state = project_state;
@@ -780,8 +790,9 @@ void load_output_group_draft(const wormedit::ui::setup_view_t& view, const worme
     state.group_flatten_bms_branches = group && group->flatten_bms_branches;
     state.group_audio = group ? group->audio : wormedit::export_audio_settings_t{};
     state.group_editor_dialog = {};
-    std::snprintf(state.group_name, sizeof(state.group_name), "%s",
-                  group ? group->name.data() : "New export target");
+    if (group) std::snprintf(state.group_name, sizeof(state.group_name), "%.*s",
+                             static_cast<int>(group->name.size()), group->name.data());
+    else write_unused_output_group_name(view, state.group_name, sizeof(state.group_name));
     std::snprintf(state.group_path, sizeof(state.group_path), "%s",
                   group ? group->path.data() : "exports/bmson");
     state.group_charts.assign(view.charts.size(), false);

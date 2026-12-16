@@ -74,24 +74,51 @@ auto cross_owner_endpoints(const bms_program_document_t& owner, std::optional<br
     return result;
 }
 
-auto has_unchanged_item(const bms_program_document_t* before,
-    const bms_program_document_t& proposed, branch_id_t chart, object_id_t item) -> bool {
-    if (!before) return false;
+// An item's reference identity: its value with any authored position cleared. Timing edits
+// (measure lengths, stops) move unrelated items to keep them in time without changing what
+// they reference.
+auto reference_identity(const bms_content_item_t& item) -> bms_content_value_t {
+    auto value = item.value;
+    std::visit([](auto& content) {
+        if constexpr (requires { content.position = bms_program_position_t{}; })
+            content.position = bms_program_position_t{};
+    }, value);
+    return value;
+}
+
+// The same item before and after an edit, or nulls when either side lacks it.
+auto find_item_pair(const bms_program_document_t* before, const bms_program_document_t& proposed,
+    branch_id_t chart, object_id_t item)
+    -> std::pair<const bms_content_item_t*, const bms_content_item_t*> {
+    if (!before) return {};
     const auto* source = before->prepared().program.find(chart);
     const auto* destination = proposed.prepared().program.find(chart);
-    if (!source || !destination) return false;
+    if (!source || !destination) return {};
     const auto* old_content = std::get_if<bms_chart_content_t>(&source->value);
     const auto* new_content = std::get_if<bms_chart_content_t>(&destination->value);
-    if (!old_content || !new_content) return false;
+    if (!old_content || !new_content) return {};
     const auto old_item = std::ranges::find(old_content->items, item, &bms_content_item_t::id);
     const auto new_item = std::ranges::find(new_content->items, item, &bms_content_item_t::id);
-    return old_item != old_content->items.end() && new_item != new_content->items.end() && *old_item == *new_item;
+    if (old_item == old_content->items.end() || new_item == new_content->items.end()) return {};
+    return {&*old_item, &*new_item};
+}
+
+auto has_unchanged_reference(const bms_program_document_t* before,
+    const bms_program_document_t& proposed, branch_id_t chart, object_id_t item) -> bool {
+    const auto [old_item, new_item] = find_item_pair(before, proposed, chart, item);
+    return old_item && reference_identity(*old_item) == reference_identity(*new_item);
+}
+
+auto has_unchanged_item(const bms_program_document_t* before,
+    const bms_program_document_t& proposed, branch_id_t chart, object_id_t item) -> bool {
+    const auto [old_item, new_item] = find_item_pair(before, proposed, chart, item);
+    return old_item && *old_item == *new_item;
 }
 
 auto has_existing_missing_reference(const bms_program_document_t* before,
     const bms_program_document_t& proposed, const bms_program_projection_diagnostic_t& diagnostic,
     std::span<const bms_program_projection_diagnostic_t> previous_diagnostics) -> bool {
-    if (!has_unchanged_item(before, proposed, diagnostic.node, diagnostic.item)) return false;
+    if (!has_unchanged_reference(before, proposed, diagnostic.node, diagnostic.item)) return false;
     return std::ranges::find(previous_diagnostics, diagnostic) != previous_diagnostics.end();
 }
 

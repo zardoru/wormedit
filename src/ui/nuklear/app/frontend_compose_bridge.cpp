@@ -427,7 +427,7 @@ void frontend::retire_unavailable_layer_actions(const wormedit::ui::workspace_vi
     if (!window_focused() || !view.project_loaded || view.is_options_open() || external_project_modal_active(view))
         worm_ui_nuklear_compose_state().preview_audio.open = false;
     if (!window_focused() || !view.project_loaded || view.is_options_open() || external_project_modal_active(view))
-        worm_ui_nuklear_compose_state().chart_audio.open = false;
+        worm_ui_nuklear_compose_state().chart_audio = {};
     if (view.active_tab == wormedit::workspace_tab_t::compose && window_focused() &&
         view.project_loaded && view.compose.visible && !is_compose_input_occluded(view.compose) &&
         !view.is_options_open() && !external_project_modal_active(view)) return;

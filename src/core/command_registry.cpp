@@ -905,7 +905,10 @@ auto command_registry_t::from(command_invoker_t invoker) -> command_registry_t {
                 {chord(shortcut_key_t::space, modified(shortcut_modifier_t::shift))});
     add_builtin(registry, invoker, "measures.split_at_cursor", "Toggle Measure Line at Cursor",
                 command_category_t::edit, command_focus_scope_t::tab,
-                {chord(shortcut_key_t::m, primary())}, true, compose);
+                // Literal Control: Cmd+M is the macOS system Minimize shortcut and never reaches the app.
+                {chord(shortcut_key_t::m,
+                       static_cast<shortcut_modifiers_t>(shortcut_modifier_t::control))},
+                true, compose);
     add_builtin(registry, invoker, "transport.loop_selection", "Play Selection Looped",
                 command_category_t::transport, command_focus_scope_t::tab,
                 {chord(shortcut_key_t::space,

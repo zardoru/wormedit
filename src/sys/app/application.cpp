@@ -2602,6 +2602,10 @@ struct application_t::implementation_t {
         // pointer input or navigation against the newly committed timing revision.
         if (tap_applied && tap_applied->applied)
             return true;
+        // Likewise for a menu or palette command that already edited the document this frame:
+        // the frame's Compose input was stamped against the revision before it.
+        if (menu_command_revised_document)
+            return true;
         // Complete a prior measure move before a new keyboard command can edit its destination.
         if (has_fresh_shortcut_key(action.input.shortcuts))
             finish_compose_navigation_travel();
@@ -2891,6 +2895,8 @@ struct application_t::implementation_t {
                                       " project created. Save it to keep your work.");
         }
     }
+
+    bool menu_command_revised_document{};
 
     void dispatch_menu_command(wormedit::ui::workspace_action_t& action) {
         const auto& command_id =
@@ -3886,7 +3892,10 @@ struct application_t::implementation_t {
         active_file_job.refill(flattened.view.file_jobs);
         auto action = worm_ui_frontend_compose(&flattened.view);
         refresh_sound_selection_context(action, commands);
+        const auto revision_before_menu_command = session.history.document.revision;
         dispatch_menu_command(action);
+        menu_command_revised_document =
+            session.history.document.revision != revision_before_menu_command;
         retain_compose_hover_timing(views.project.compose_scene_cache, flattened.view, action);
         retain_compose_bgm_window_capture(commands, flattened.view, action);
         views.pending_notification = action.notifications;

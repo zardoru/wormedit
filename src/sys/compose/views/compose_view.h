@@ -105,7 +105,7 @@ inline constexpr double compose_playable_lane_width_pixels{48.0};
 inline constexpr double compose_minimum_playable_field_width_pixels{160.0};
 inline constexpr double compose_maximum_playable_field_width_pixels{640.0};
 inline constexpr double compose_minimum_bgm_pane_width_pixels{96.0};
-inline constexpr std::array<std::uint64_t, 18> chart_snap_preferences{4, 5, 8, 6, 10, 12, 16, 20, 24, 32, 40, 48, 60, 64, 80, 96, 160, 320};
+inline constexpr std::array<std::uint64_t, 18> chart_snap_preferences{4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 60, 64, 80, 96, 160, 320};
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 // A bounded CPU envelope ring. Geometry and GPU textures live in the frontend.

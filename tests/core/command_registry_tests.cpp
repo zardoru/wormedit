@@ -865,7 +865,7 @@ TEST_CASE("Shift Space loops the Compose selection and retains transport focus g
     CHECK(calls->size() == 1);
 }
 
-TEST_CASE("Primary M splits a measure without shortcut conflicts", "[commands][measure-split]") {
+TEST_CASE("Control M splits a measure without shortcut conflicts", "[commands][measure-split]") {
     auto calls = std::make_shared<std::vector<command_id_t>>();
     const auto registry = command_registry_t::from(make_invoker(calls));
     const auto focus = focus_for_compose();
@@ -873,6 +873,10 @@ TEST_CASE("Primary M splits a measure without shortcut conflicts", "[commands][m
     CHECK(dispatch_shortcut(registry,event,focus,shortcut_primary_modifier_t::control).value.command == command_id_t{"measures.split_at_cursor"});
     CHECK(diagnose_shortcut_conflicts(registry,shortcut_primary_modifier_t::control).empty());
     CHECK(diagnose_shortcut_conflicts(registry,shortcut_primary_modifier_t::meta).empty());
+    // macOS: Cmd+M belongs to the system Minimize item, so the measure toggle keeps literal Control.
+    CHECK(dispatch_shortcut(registry,event,focus,shortcut_primary_modifier_t::meta).value.command == command_id_t{"measures.split_at_cursor"});
+    const auto command_m = shortcut_event_t{.chord={shortcut_key_t::m,static_cast<shortcut_modifiers_t>(shortcut_modifier_t::meta)}};
+    CHECK(dispatch_shortcut(registry,command_m,focus,shortcut_primary_modifier_t::meta).value.status == command_dispatch_status_t::no_match);
 }
 
 TEST_CASE("Go to sound uses the platform primary K chord in Compose", "[core][command_registry][sound-picker]") {

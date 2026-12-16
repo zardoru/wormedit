@@ -77,7 +77,8 @@ void chart_audio_dialog_t::render_encoding(nk_context* context, const chart_audi
 
 void chart_audio_dialog_t::render(nk_context* context, const wormedit::ui::compose_view_t& view,
                                   std::optional<chart_audio_export_action_t>& export_request) {
-    if (std::exchange(open_requested, false) && view.project_id.value != 0 && view.chart_id.value != 0) begin(view);
+    // A request from another tab waits for the Compose chart it renders.
+    if (open_requested && view.project_id.value != 0 && view.chart_id.value != 0) begin(view);
     if (!open) return;
     if (draft.project != view.project_id.value || draft.chart != view.chart_id.value || draft.revision != view.document_revision) {
         open = false;

@@ -123,7 +123,12 @@ static void apply_workspace_menu_action(MenuAction chosen,
     case MenuAction::reset_view: action.compose.kind = WORM_UI_COMPOSE_ACTION_RESET_VIEW; break;
     case MenuAction::frame_timing: set_frame_timing_visible(!frame_timing_visible()); break;
     case MenuAction::timing_settings: action.timing_settings.toggle = true; break;
-    case MenuAction::export_chart_audio: worm_ui_nuklear_compose_state().chart_audio.request_open(); break;
+    case MenuAction::export_chart_audio:
+        // The dialog renders the Compose chart; from another tab it opens once Compose shows.
+        worm_ui_nuklear_compose_state().chart_audio.request_open();
+        action.kind = WORM_UI_WORKSPACE_ACTION_SWITCH_TAB;
+        action.tab = wormedit::workspace_tab_t::compose;
+        break;
     case MenuAction::preview: action.kind = WORM_UI_WORKSPACE_ACTION_TOGGLE_PLAYER_PREVIEW; break;
     case MenuAction::external_preferences: action.external_player.kind = wormedit::ui::external_player_action_kind_t::open; break;
     case MenuAction::about:

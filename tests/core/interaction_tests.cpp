@@ -961,11 +961,11 @@ TEST_CASE(
     CHECK(max_zoom.view->pixels_per_standard_measure == maximum_pixels_per_standard_measure);
     CHECK(max_zoom.view->viewport_scroll_pixels != zoomed.view->viewport_scroll_pixels);
 
-    const auto cycled = dispatch_editor_action(
-        history, state, cycle_edit_snap_action_t{interaction_direction_t::forward});
-    REQUIRE(cycled);
+    const auto cycled = dispatch_editor_action(history, state, cycle_edit_snap_action_t{interaction_direction_t::forward});
+    (void)dispatch_editor_action(history, state, cycle_edit_snap_action_t{interaction_direction_t::forward});
     REQUIRE(cycled.view.has_value());
-    CHECK(cycled.view->active_snap_denominator == 8);
+    CHECK(cycled.view->active_snap_denominator == 6); // by value: 1/4 -> 1/6 -> 1/8
+    CHECK(state.active_snap_denominator == 8);
     CHECK(cycled.view->supported_snap_denominators == std::vector<std::uint64_t>{4, 8, 6});
 
     const auto placed =

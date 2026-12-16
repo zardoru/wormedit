@@ -1633,16 +1633,16 @@ TEST_CASE("Quantize grid and editing snap are one shared grid",
     check_action(fixture.state.active_snap_denominator == 16);
     check_action(fixture.application.project.quantize.quantize_editor->request.divisions == 12);
 
-    // Next snap moves the quantize target with it and keeps the other settings.
+    // Previous snap moves the quantize target with it and keeps the other settings.
     fixture.application.project.quantize.quantize_editor->request.tie = quantization_tie_t::later;
     std::optional<editor_interaction_state_t> compose = fixture.state;
     std::optional<timing_lane_pseudonote_outcome_t> preview;
     const auto result = invoke_application_command(
-        {.kind = application_command_kind_t::navigation_next_snap}, fixture.history,
+        {.kind = application_command_kind_t::navigation_previous_snap}, fixture.history,
         fixture.workspace, compose, preview, fixture.application, fixture.sink);
     require_action(result.value);
-    check_action(compose->active_snap_denominator == 4);
-    check_action(fixture.application.project.quantize.quantize_editor->request.divisions == 4);
+    check_action(compose->active_snap_denominator == 8);
+    check_action(fixture.application.project.quantize.quantize_editor->request.divisions == 8);
     check_action(fixture.application.project.quantize.quantize_editor->request.tie == quantization_tie_t::later);
     check_action(fixture.history.document.revision == revision);
     check_action(fixture.history.undo.empty());

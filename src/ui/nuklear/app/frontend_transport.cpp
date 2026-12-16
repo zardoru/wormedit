@@ -12,6 +12,7 @@
 #include "ui/frontend/transport_status.h"
 #include "ui/nuklear/audio/player_preview.h"
 #include "ui/nuklear/chrome/chrome.h"
+#include "ui/nuklear/chrome/popup_lifecycle.h"
 #include "ui/nuklear/chrome/text_fit.h"
 #include "ui/nuklear/chrome/tooltip.h"
 #include "ui/nuklear/compose/compose_canvas.h"
@@ -102,7 +103,14 @@ static void render_minimap_preferences(const wormedit::ui::workspace_view_t& vie
                                       wormedit::ui::workspace_action_t* action, struct nk_rect bounds) {
     static bool open = false;
     static struct nk_rect popup_bounds{};
-    if (nk_input_mouse_clicked(&ui_context()->input, NK_BUTTON_RIGHT, bounds)) {
+    // Escape or a press outside closes it; the right-click that opens it is not a dismissal.
+    const bool was_open = open;
+    if (open && wormedit::ui::chrome::popup_dismiss_requested(ui_context(),
+            wormedit::ui::chrome::popup_screen_bounds(ui_context(), popup_bounds))) {
+        open = false;
+        wormedit::ui::chrome::dismiss_popup(ui_context(), "Minimap preferences", popup_bounds);
+    }
+    if (nk_input_mouse_clicked(&ui_context()->input, NK_BUTTON_RIGHT, bounds) && !was_open) {
         const auto content = nk_window_get_content_region(ui_context());
         const auto height = (view.compose.bgm_bar_nps_available ? 90.0f : 60.0f)
             + 2 * wormedit::ui::chrome::menu_padding;

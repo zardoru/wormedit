@@ -7,9 +7,9 @@
   Wormedit needs a GPU with Direct3D 12 or Vulkan.
 * *Linux:* make `wormedit-<version>-x86_64.AppImage` executable (`chmod +x`) and run it. It
   needs glibc 2.35 or newer, an X11 or Wayland session and a working Vulkan driver.
-* *macOS:* download `Wormedit-<version>-macos-arm64.zip` for Apple silicon or
-  `Wormedit-<version>-macos-x86_64.zip` for Intel Macs, unzip it and move `Wormedit.app` to
-  *Applications*. It needs macOS 26 or newer. The app is not notarized by Apple, so the first
+* *macOS:* download `Wormedit-<version>-macos-arm64.zip` (Apple silicon; current releases have
+  no Intel build, but you can build one with `scripts/macos-package.sh`), unzip it and move
+  `Wormedit.app` to *Applications*. It needs macOS 26 or newer. The app is not notarized by Apple, so the first
   launch is blocked: open it once, then go to *System Settings → Privacy & Security* and click
   *Open Anyway* next to the Wormedit message. Later launches open normally.
 

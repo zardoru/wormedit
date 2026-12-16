@@ -32,7 +32,7 @@ by accident.
 == Toggling a bar line from the keyboard
 
 kbd:[Ctrl+M] (*Toggle Measure Line at Cursor*) works without the measure lane and without the
-mouse:
+mouse. On macOS it is also the Control key, because kbd:[Cmd+M] minimizes the window:
 
 * With the cursor _inside an authored measure_, it adds a bar line at the cursor, splitting the
 measure there. The cursor ends up on the new bar line. In empty virtual space, place a note first

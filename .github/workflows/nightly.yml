@@ -1,6 +1,6 @@
 name: Nightly
 
-# Builds the Linux AppImage, Windows and unsigned macOS zips, and the browser
+# Builds the Linux AppImage, Windows and unsigned Apple Silicon macOS zips, and the browser
 # zip from main and keeps them as workflow artifacts. A manual run with "release" ticked builds with the version in CMakeLists.txt
 # (for example 1.0.0-rc3) and attaches the packages to a DRAFT pre-release with the notes
 # from docs/release-notes. The draft creates its tag only when the owner publishes it.
@@ -164,11 +164,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # No Intel (macos-15-intel) entry: Homebrew no longer bottles Intel macOS, so its
+        # asciidoctor and ffmpeg compile llvm, rust and python from source past the timeout.
         include:
           - arch: arm64
             os: macos-latest
-          - arch: x86_64
-            os: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:
@@ -194,8 +194,8 @@ jobs:
       - name: Package
         env:
           WORMEDIT_BUILD_JOBS: 4
-          # libc++ in the macOS 26 SDK only offers floating-point std::from_chars from 26.0, and
-          # the Intel runner is macOS 15, so state the target instead of inheriting the host's.
+          # libc++ in the macOS 26 SDK only offers floating-point std::from_chars from 26.0, so
+          # state the target instead of inheriting the host's.
           WORMEDIT_MACOS_DEPLOYMENT_TARGET: "26.0"
         run: scripts/macos-package.sh dist -DWORMEDIT_VERSION_SUFFIX=${{ needs.check.outputs.suffix }}
       - uses: actions/upload-artifact@v4

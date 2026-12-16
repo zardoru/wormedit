@@ -85,7 +85,7 @@ explicit choice; `target_profile` controls the output profile separately.
 
 ## Getting wormedit
 
-Release candidates ship a Windows ZIP, a Linux AppImage, macOS ZIPs (Apple Silicon and Intel)
+Release candidates ship a Windows ZIP, a Linux AppImage, a macOS ZIP (Apple Silicon)
 and an experimental browser version at <https://zardoru.github.io/wormedit/>; see the
 [release notes](docs/release-notes/1.0.0-rc6.md). macOS users can also build the app bundle with
 `scripts/macos-package.sh`. Wormedit is developed on Linux. Windows builds are cross-compiled

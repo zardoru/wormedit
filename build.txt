@@ -1,2 +1,2 @@
-Release: v1.0.0-rc5
-Source: https://github.com/zardoru/wormedit/commit/9f41785bb4f1dcdd80d43eebb589a7a17f6a82b1
+Release: v1.0.0-rc6
+Source: https://github.com/zardoru/wormedit/commit/bd0e8a9ac54c821d2458faa2bae0e9cd28205e99

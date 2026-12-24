@@ -11,8 +11,8 @@ if(WORMEDIT_ZLIB_SOURCE_DIR)
 else()
     FetchContent_Declare(
         wormedit_zlib
-        GIT_REPOSITORY https://github.com/madler/zlib.git
-        GIT_TAG 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf # v1.3.1
+        URL https://codeload.github.com/madler/zlib/tar.gz/51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+        URL_HASH SHA256=d9e270d46252734aa49770fbc544125391617956266f220bd63216c834f3a522 # v1.3.1
     )
 endif()
 

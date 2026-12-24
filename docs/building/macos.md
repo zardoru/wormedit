@@ -21,7 +21,7 @@ scripts/macos-package.sh
 # scripts/macos-package.sh build/dist -DWORMEDIT_VERSION_SUFFIX=-rc6
 ```
 
-CMake must be at least 4.2 (libotoworm's requirement). The script probes the
+CMake must be at least 3.25. The script probes the
 selected Apple compiler/SDK for C++23 `std::expected`; update Xcode/CLT if it fails.
 It uses `xcrun` for C, C++ and Objective-C++, and needs network access for pinned
 FetchContent dependencies on the first build. SDL3 is compiled from this project's

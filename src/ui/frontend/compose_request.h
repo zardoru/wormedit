@@ -112,8 +112,7 @@ typedef enum WormUiComposeActionKind {
     // Confirmed removal of the cursor measure together with its contents.
     WORM_UI_COMPOSE_ACTION_REMOVE_MEASURE_WITH_CONTENTS,
     WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR,
-    WORM_UI_COMPOSE_ACTION_TRANSFORM_ROTATE_LEFT,
-    WORM_UI_COMPOSE_ACTION_TRANSFORM_ROTATE_RIGHT,
+    WORM_UI_COMPOSE_ACTION_TRANSFORM_REMAP,
     WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_EARLIER,
     WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER,
     WORM_UI_COMPOSE_ACTION_UPDATE_BEAT_BOOKMARK,
@@ -210,6 +209,7 @@ namespace wormedit::ui {
 struct compose_request_t {
     WormUiComposeActionKind kind;
     bool menu_command;
+    std::string lane_move_id;
     compose_area_request_t area;
     compose_measure_request_t measure;
     compose_chart_request_t chart;

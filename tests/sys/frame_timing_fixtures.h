@@ -29,6 +29,8 @@
 #include <variant>
 #include <vector>
 
+auto test_source_root() -> std::filesystem::path; // source_root.h
+
 using namespace wormedit;
 using namespace wormedit::sys;
 
@@ -219,7 +221,7 @@ struct channel_projection_fixture_t : envelope_projection_fixture_t {
     std::optional<asset_id_t> asset{asset_id_t{7}};
     std::shared_ptr<const audio::waveform_analysis_result_t> channel_analysis;
     channel_projection_fixture_t() {
-        const auto path = std::filesystem::path(__FILE__).parent_path().parent_path() /
+        const auto path = test_source_root() / "tests" /
                           "fixtures" / "audio" / "keysound-c4.ogg";
         const auto added = sources.create_source({asset_id_t{7}, path, {"waveform:test", "immutable:v1"}});
         expect_gpu_work(static_cast<bool>(added));

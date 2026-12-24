@@ -740,28 +740,27 @@ TEST_CASE("Compose measure helpers publish their actual edit and validation outc
 
 TEST_CASE("Compose transform helpers retain success and rejection metadata", "[compose-action-notifications]") {
     action_notification_fixture_t fixture;
-    SECTION("shift mutation") {
+    const auto kind = GENERATE(WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER,
+                               WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR,
+                               WORM_UI_COMPOSE_ACTION_TRANSFORM_REMAP);
+    auto expected = notification_severity_t::warning;
+    if (kind == WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER) {
         fixture.history.document.charts.front().measures.front().notes = {{.id = object_id_t{4},
             .position = {measure_id_t{1}, 240}, .lane = lane_id_t{1}}};
         fixture.state.set_selected_notes({object_id_t{4}});
-        check_action(fixture.dispatch(fixture.action(WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER)) ==
-            "Selection shifted by one snap step.");
-        const auto entries = fixture.entries();
-        require_action(entries.size() == 1);
-        check_action(entries.front().severity == notification_severity_t::success);
-        check_action(entries.front().source == notification_source_t::edit);
+        check_action(fixture.dispatch(fixture.action(kind)) == "Selection shifted by one snap step.");
+        expected = notification_severity_t::success;
         check_action(fixture.history.document.charts.front().measures.front().notes.front().position.row == 480);
         require_action(undo_document_command(fixture.history));
         check_action(fixture.history.document.charts.front().measures.front().notes.front().position.row == 240);
-    }
-    SECTION("no selection") {
-        check_action(fixture.dispatch(fixture.action(WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR)) ==
-            "Select notes before transforming them.");
-        const auto entries = fixture.entries();
-        require_action(entries.size() == 1);
-        check_action(entries.front().severity == notification_severity_t::warning);
+    } else {
+        check_action(fixture.dispatch(fixture.action(kind)) == "Select notes before transforming them.");
         check_action(fixture.history.undo.empty());
     }
+    const auto entries = fixture.entries();
+    require_action(entries.size() == 1);
+    check_action(entries.front().severity == expected);
+    check_action(entries.front().source == notification_source_t::edit);
 }
 
 TEST_CASE("Compose label search navigates with a hint and preserves document history", "[compose-action-notifications]") {

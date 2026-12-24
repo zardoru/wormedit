@@ -1,3 +1,4 @@
+#include "../source_root.h"
 #include "sys/compose/actions/compose_audition_requests.h"
 #include "sys/app/semantic_layer_state.h"
 #include "ui/compose_screen_axis.h"
@@ -315,12 +316,11 @@ TEST_CASE("Application command refresh replaces stale enablement and checked sta
 #ifdef WORMEDIT_TEST_APPLICATION_COMMAND_DISPATCH_ONLY
 namespace {
 auto sound_fixture_path(std::string_view filename) -> std::string {
-    return (std::filesystem::path{__FILE__}.parent_path().parent_path() / "fixtures" /
-            "audio" / filename).string();
+    return (test_source_root() / "tests" / "fixtures" / "audio" / filename).string();
 }
 
 auto sound_import_song() -> wormedit::song_document_t {
-    const auto path = std::filesystem::path{__FILE__}.parent_path().parent_path() / "fixtures" / "bmson" /
+    const auto path = test_source_root() / "tests" / "fixtures" / "bmson" /
                       "published-vox-slicing.bmson";
     std::ifstream stream(path, std::ios::binary);
     const std::string bytes{std::istreambuf_iterator<char>(stream),

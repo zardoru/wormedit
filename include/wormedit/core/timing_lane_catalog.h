@@ -1,8 +1,6 @@
 #pragma once
 
 #include <wormedit/core/catalogs.h>
-#include <wormedit/core/interaction_types.h>
-#include <wormedit/core/timing_lane_controller.h>
 
 namespace wormedit {
 
@@ -13,6 +11,10 @@ struct timing_lane_descriptor_t {
     std::string_view label;
     editor_selection_object_kind_t selection_kind;
 };
+// A row supplies both menu labels and both directions of selection lookup.
+// These events apply across the chart. A per-column property needs its own
+// lane identity and save format before adding a row here.
+// Keep rows in timing_lane_kind_t order. Run scripts/check-edits after editing.
 inline constexpr std::array timing_lanes{
     timing_lane_descriptor_t{timing_lane_kind_t::bpm, "BPM", "BPM · tempo", editor_selection_object_kind_t::bpm_event},
     timing_lane_descriptor_t{timing_lane_kind_t::scroll, "SV", "SV · scroll multiplier", editor_selection_object_kind_t::scroll_event},
@@ -25,50 +27,34 @@ inline constexpr std::array timing_lanes{
     timing_lane_descriptor_t{timing_lane_kind_t::volume, "VOL", "Volume · osu! hitsound volume", editor_selection_object_kind_t::volume_event},
     timing_lane_descriptor_t{timing_lane_kind_t::sample_set, "SET", "Sample set · osu! timing samples", editor_selection_object_kind_t::sample_set_event},
 };
-static_assert(is_catalog_exhaustive(timing_lanes, timing_lane_kind_count));
-static_assert(editor_selection_object_kind_count == timing_lane_kind_count + 6);
+static_assert(is_catalog_exhaustive(timing_lanes, timing_lane_kind_count),
+              "Give each timing lane one row in timing_lane_kind_t order.");
 
-constexpr auto timing_lane_for_selection(editor_selection_object_kind_t kind) -> std::optional<timing_lane_kind_t> {
-    using selection_t = editor_selection_object_kind_t;
-    // Explicit non-timing cases ensure that new selection kinds require a decision.
-    switch (kind) {
-    case selection_t::note:
-    case selection_t::bgm_event:
-    case selection_t::bga_event:
-    case selection_t::bookmark:
-    case selection_t::section:
-    case selection_t::bar_line: return std::nullopt;
-    case selection_t::bpm_event:
-    case selection_t::scroll_event:
-    case selection_t::speed_event:
-    case selection_t::stop_event:
-    case selection_t::delay_event:
-    case selection_t::warp_event:
-    case selection_t::kiai_event:
-    case selection_t::volume_event:
-    case selection_t::sample_set_event:
-    case selection_t::timing_anchor:
-        for (const auto& lane : timing_lanes)
-            if (lane.selection_kind == kind) return lane.kind;
-        return std::nullopt;
-    }
+constexpr auto timing_lane_for_selection(editor_selection_object_kind_t kind)
+    -> std::optional<timing_lane_kind_t> {
+    for (const auto& lane : timing_lanes)
+        if (lane.selection_kind == kind) return lane.kind;
     return std::nullopt;
 }
-constexpr auto selection_kind_for_timing_lane(timing_lane_kind_t kind) -> std::optional<editor_selection_object_kind_t> {
-    switch (kind) {
-    case timing_lane_kind_t::bpm:
-    case timing_lane_kind_t::scroll:
-    case timing_lane_kind_t::speed:
-    case timing_lane_kind_t::stop:
-    case timing_lane_kind_t::delay:
-    case timing_lane_kind_t::warp:
-    case timing_lane_kind_t::kiai:
-    case timing_lane_kind_t::volume:
-    case timing_lane_kind_t::sample_set:
-    case timing_lane_kind_t::anchor:
-        return timing_lanes[static_cast<std::size_t>(kind)].selection_kind;
-    }
-    return std::nullopt;
+
+constexpr auto selection_kind_for_timing_lane(timing_lane_kind_t kind)
+    -> std::optional<editor_selection_object_kind_t> {
+    const auto* lane = find_catalog_entry(timing_lanes, kind);
+    if (!lane) return std::nullopt;
+    return lane->selection_kind;
 }
+
+// Every selection kind belongs to exactly one lane or is explicitly unrelated.
+static_assert([] {
+    using enum editor_selection_object_kind_t;
+    std::array<unsigned, editor_selection_object_kind_count> uses{};
+    for (auto kind : {note, bgm_event, bga_event, bookmark, section, bar_line})
+        ++uses[static_cast<std::size_t>(kind)];
+    for (const auto& lane : timing_lanes)
+        ++uses[static_cast<std::size_t>(lane.selection_kind)];
+    for (auto count : uses)
+        if (count != 1) return false;
+    return true;
+}(), "Give each timing lane its own selection kind. List other selections separately.");
 
 } // namespace wormedit

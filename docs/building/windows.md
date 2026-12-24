@@ -2,6 +2,14 @@
 
 Windows is built from Linux with MinGW-w64 (headless core and the full application); CI also builds the MSVC headless preset. Shared requirements are in [the main building guide](../building.md).
 
+## Run on Windows
+
+Install Visual Studio Build Tools with **Desktop development with C++** and
+a Windows SDK. Install CMake 3.25 or newer on PATH. Restart VS Code,
+open the extracted folder and choose **Terminal → Run Task → Build and run wormedit**.
+The same task runs from a terminal with `scripts\run-editor.cmd`, which finds the compiler
+outside a developer prompt.
+
 ## Cross-compiling the headless core for Windows from Linux
 
 The Windows toolchain is likewise compiler-agnostic and works with a MinGW-w64 GCC toolchain or a suitably configured Clang toolchain:

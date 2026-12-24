@@ -103,7 +103,7 @@ jobs:
         with:
           ref: ${{ needs.check.outputs.revision }}
           submodules: true
-      # libotoworm needs CMake 4.2; Debian 13 ships 3.31. Same pin as the CI workflow.
+      # One pinned CMake for every packaged build.
       - name: Install CMake 4.2
         run: |
           python3 -m venv "$RUNNER_TEMP/tools"
@@ -184,7 +184,7 @@ jobs:
           xcodebuild -version
       - name: Install tools
         run: brew install ninja pkgconf asciidoctor ffmpeg
-      # libotoworm needs CMake 4.2; pin it like the other jobs instead of trusting brew.
+      # One pinned CMake for every packaged build.
       - name: Install CMake 4.2
         run: |
           python3 -m venv "$RUNNER_TEMP/tools"

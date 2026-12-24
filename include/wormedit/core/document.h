@@ -211,6 +211,9 @@ struct semantic_layer_t {
     auto operator==(const semantic_layer_t&) const -> bool = default;
 };
 
+// Find these in chart.measures[i].notes. Editing rules live in src/edits/notes.cpp.
+// Each note occupies one lane. Spanning columns needs a design for storage,
+// collision checks and drawing before changing this field.
 struct note_t {
     object_id_t id;
     local_position_t position;

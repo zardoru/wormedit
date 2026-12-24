@@ -3,15 +3,7 @@ include(CheckCXXCompilerFlag)
 
 if(NOT WORMEDIT_HAS_REQUIRED_CXX23_LIBRARY)
     try_compile(WORMEDIT_HAS_REQUIRED_CXX23_LIBRARY
-        SOURCE_FROM_CONTENT wormedit_cxx23.cpp [=[
-    #include <expected>
-    #include <functional>
-    int main() {
-        std::expected<int, int> value{1};
-        auto add = std::bind_back([](int a, int b) { return a + b; }, 2);
-        return add(*value) == 3 ? 0 : 1;
-    }
-]=]
+        SOURCES "${CMAKE_CURRENT_LIST_DIR}/check_cxx23.cpp"
         CXX_STANDARD 23
         CXX_STANDARD_REQUIRED ON
         CXX_EXTENSIONS OFF

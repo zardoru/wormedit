@@ -2,6 +2,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <wormedit/core/interaction_state.h>
+#include <wormedit/core/command.h>
 #include <array>
 
 using namespace wormedit;
@@ -55,29 +57,37 @@ struct fixture_t {
 
 } // namespace
 
-TEST_CASE("rotating lanes wraps around the stage", "[sys][selection-transform]") {
-    const auto song = transform_song();
-    const auto permutation = rotate_lane_permutation(song.charts[0].lane_layouts[0].layout, true);
-    REQUIRE(permutation.size() == 3);
-    CHECK(permutation[0].from == lane_id_t{1});
-    CHECK(permutation[0].to == lane_id_t{3});
-    CHECK(permutation[2].to == lane_id_t{2});
+TEST_CASE("rotating left wraps the first key and undoes", "[sys][selection-transform]") {
+    fixture_t fixture;
+    REQUIRE(apply_selection_transform(fixture.history, fixture.state,
+                                      WORM_UI_COMPOSE_ACTION_TRANSFORM_REMAP, "rotate-left") == "Selection rotated.");
+    CHECK(fixture.note().lane == lane_id_t{3});
+    REQUIRE(undo_document_command(fixture.history));
+    CHECK(fixture.note().lane == lane_id_t{1});
+}
+
+TEST_CASE("unknown lane moves leave history alone", "[sys][selection-transform]") {
+    fixture_t fixture;
+    CHECK(apply_selection_transform(fixture.history, fixture.state,
+                                    WORM_UI_COMPOSE_ACTION_TRANSFORM_REMAP, "missing") == "Unknown lane move.");
+    CHECK(fixture.note().lane == lane_id_t{1});
+    CHECK(fixture.history.undo.empty());
 }
 
 TEST_CASE("mirror and rotate move the selected note", "[sys][selection-transform]") {
     fixture_t fixture;
-    CHECK(apply_selection_transform(fixture.history, fixture.state, selection_transform_t::mirror) ==
+    CHECK(apply_selection_transform(fixture.history, fixture.state, WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR) ==
           "Selection mirrored.");
     CHECK(fixture.note().lane == lane_id_t{3});
     CHECK(apply_selection_transform(fixture.history, fixture.state,
-                                    selection_transform_t::rotate_right) == "Selection rotated.");
+                                    WORM_UI_COMPOSE_ACTION_TRANSFORM_REMAP, "rotate-right") == "Selection rotated.");
     CHECK(fixture.note().lane == lane_id_t{1});
 }
 
 TEST_CASE("shift moves the selection by one snap step", "[sys][selection-transform]") {
     fixture_t fixture;
     CHECK(apply_selection_transform(fixture.history, fixture.state,
-                                    selection_transform_t::shift_later) ==
+                                    WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER) ==
           "Selection shifted by one snap step.");
     CHECK(fixture.history.document.charts[0].measures[0].notes[0].position.row == 240);
 }
@@ -89,7 +99,7 @@ TEST_CASE("authored shift steps by the selection's own measure", "[sys][selectio
     fixture.history = document_history_t::from(song);
     fixture.state.active_snap_space = quantization_space_t::authored_measure;
     CHECK(apply_selection_transform(fixture.history, fixture.state,
-                                    selection_transform_t::shift_later) ==
+                                    WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER) ==
           "Selection shifted by one snap step.");
     // A quarter of the 1200-row 5/4 measure, not of a standard measure.
     CHECK(fixture.note().position.row == 300);
@@ -98,6 +108,6 @@ TEST_CASE("authored shift steps by the selection's own measure", "[sys][selectio
 TEST_CASE("transforms need a selection", "[sys][selection-transform]") {
     fixture_t fixture;
     fixture.state.clear_object_selection();
-    CHECK(apply_selection_transform(fixture.history, fixture.state, selection_transform_t::mirror) ==
+    CHECK(apply_selection_transform(fixture.history, fixture.state, WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR) ==
           "Select notes before transforming them.");
 }

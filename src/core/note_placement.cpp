@@ -1,3 +1,4 @@
+// For what Draw and Toggle do on an occupied key, see paint_over_note in src/edits/notes.cpp.
 #include "interaction_edit_commit.h"
 #include "interaction_gesture_runner.h"
 #include "chart_object_ids.h"
@@ -6,18 +7,11 @@
 #include <wormedit/core/interaction_dispatch.h>
 #include <wormedit/core/measure_editor.h>
 namespace wormedit::interaction_detail {
-auto is_plain_editable_note(const chart_document_t& chart, const note_t& note) -> bool {
-    const auto plain_kind = (note.kind == note_kind_t::tap && !note.end.has_value()) ||
-                            (note.kind == note_kind_t::hold && note.end.has_value());
-    return plain_kind && !note.sound && !note.sound_channel_event && !note.label &&
-           is_keyboard_entry_editable(chart, note);
-}
-
-auto is_removable_sound_note(const chart_document_t& chart, const note_t& note) -> bool {
-    const auto ordinary = (note.kind == note_kind_t::tap && !note.end) ||
-                          (note.kind == note_kind_t::hold && note.end);
-    return ordinary && note.sound && !note.sound_channel_event && !note.label &&
-           is_keyboard_entry_editable(chart, note);
+auto can_consume_note(const chart_document_t& chart, const note_t& note,
+                      hold_overlap_policy_t policy) -> bool {
+    if (note.sound && policy != hold_overlap_policy_t::remove_sound) return false;
+    return can_cover_note(note.kind) && note.end.has_value() == needs_note_end(note.kind) &&
+           !note.sound_channel_event && !note.label && is_keyboard_entry_editable(chart, note);
 }
 
 auto plan_hold_rows(const chart_document_t& chart, const measure_index_t& index, lane_id_t lane,
@@ -118,10 +112,6 @@ auto make_hold_removals(std::vector<object_id_t> removals,
     return std::make_shared<const std::vector<object_id_t>>(std::move(removals));
 }
 
-auto held_note_kind(note_kind_t armed) -> note_kind_t {
-    return armed == note_kind_t::roll || armed == note_kind_t::fake ? armed : note_kind_t::hold;
-}
-
 void erase_notes(chart_document_t& chart, std::span<const object_id_t> ids) {
     if (ids.empty()) {
         return;
@@ -180,34 +170,12 @@ auto erase_active_paint_notes(std::map<std::uint64_t, lane_occupant_t>& active,
     }
 }
 
-auto process_draw_paint_row(const paint_row_t& row, note_paint_plan_t& plan,
-                            const std::map<std::uint64_t, lane_occupant_t>& active,
-                            note_kind_t kind) -> std::optional<diagnostic_t> {
-    if (active.empty()) {
-        plan.additions.push_back(row.target);
-        return std::nullopt;
-    }
-    if (active.size() != 1)
-        return error(diagnostic_code_t::collision,
-                     "paint gesture overlaps multiple same-lane notes",
-                     active.begin()->second.note);
-    const auto& note = active.begin()->second;
-    if (note.kind == note_kind_t::hold && note.has_end) {
-        plan.removals.push_back(note.note);
-        return std::nullopt;
-    }
-    if (note.kind == kind && !note.has_end && note.begin == row.row && note.end == row.row)
-        return std::nullopt;
-    return error(diagnostic_code_t::collision, "paint gesture overlaps a non-tap note",
-                 active.begin()->second.note);
-}
-
 auto note_paint_plan_t::plan_hold_consumption(const chart_document_t& chart) -> diagnostic_list_t {
     for (const auto& measure : chart.measures) {
         for (const auto& note : measure.notes) {
             if (note.kind != note_kind_t::hold || !note.end ||
                 !std::ranges::binary_search(removals, note.id)) continue;
-            if (!is_plain_editable_note(chart, note) && !is_removable_sound_note(chart, note))
+            if (!can_consume_note(chart, note))
                 return {error(diagnostic_code_t::collision,
                     "note placement overlaps a non-editable hold", note.id)};
             consumed_holds.push_back(note.id);
@@ -417,7 +385,7 @@ auto commit_scoped_virtual_hold(editor_edit_context_t& context,
         pending.anchor_canvas_row.reset(); pending.preview_canvas_row.reset(); pending.gesture_source = hold_gesture_source_t::unspecified;
         if (pending.sound && !is_paint_sample_resource(context, *pending.sound)) return {.diagnostics = {error(
             diagnostic_code_t::invalid_id, "Virtual hold sample is unavailable.")}};
-        if (*anchor == *end && (pending.kind == note_kind_t::hold || pending.kind == note_kind_t::roll))
+        if (*anchor == *end && needs_note_end(pending.kind))
             return {.diagnostics = {error(diagnostic_code_t::invalid_hold, "Move to another row to finish the hold.")}};
         const auto planned = plan_hold_placement(*chart, *index, pending.lane, *anchor, *end, pending.kind, true);
         if (const auto* failure = std::get_if<diagnostic_list_t>(&planned)) return {.diagnostics = *failure};
@@ -523,7 +491,7 @@ auto validate_virtual_tap_sample(const editor_edit_context_t& context,
 
 auto place_scoped_virtual_tap(editor_edit_context_t& context,
     const place_virtual_bms_tap_action_t& action, const virtual_tap_target_t& resolved) -> editor_interaction_result_t {
-    if (context.state.armed_note_kind == note_kind_t::hold || context.state.armed_note_kind == note_kind_t::roll) {
+    if (needs_note_end(context.state.armed_note_kind)) {
         auto start = hold_start_t::from(context.state, action);
         start.lane = action.lane; start.sound = action.sample; start.canvas_row = resolved.row;
         auto result = begin_gesture<hold_gesture_t>(context, start);

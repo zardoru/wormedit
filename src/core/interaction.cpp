@@ -1183,20 +1183,7 @@ auto select_editor_lane(document_history_t& history, editor_interaction_state_t&
 }
 
 auto is_note_kind_allowed(const chart_document_t& chart, note_kind_t kind) -> bool {
-    if (kind == note_kind_t::tap || kind == note_kind_t::hold || kind == note_kind_t::mine)
-        return true;
-    switch (chart.source_family) {
-    case format_family_t::bms:
-    case format_family_t::bmson:
-        return kind == note_kind_t::invisible;
-    case format_family_t::stepmania:
-        return kind == note_kind_t::roll || kind == note_kind_t::lift || kind == note_kind_t::fake;
-    case format_family_t::native_project:
-        return kind == note_kind_t::roll || kind == note_kind_t::invisible ||
-               kind == note_kind_t::lift || kind == note_kind_t::fake;
-    default:
-        return false;
-    }
+    return can_place_note(chart.source_family, kind);
 }
 
 static auto arm_note_kind_impl(const document_history_t& history, editor_interaction_state_t& state,
@@ -1327,8 +1314,7 @@ template <> struct editor_action_handler_t<place_tap_action_t> {
     static auto perform(editor_action_context_t& dispatch, const place_tap_action_t& typed_action)
         -> editor_interaction_result_t {
         auto& context = dispatch.edit;
-        if (context.state.armed_note_kind == note_kind_t::hold ||
-            context.state.armed_note_kind == note_kind_t::roll)
+        if (needs_note_end(context.state.armed_note_kind))
             return begin_gesture<hold_gesture_t>(context, hold_start_t::from(context.state, typed_action));
         return place_tap(context, typed_action);
     }
@@ -1919,8 +1905,7 @@ auto stage_editor_tap_placement(document_history_t& history, editor_interaction_
     return run_staged_editor_action(
         history, state, action,
         [&](editor_edit_context_t& context) -> attempt_t<prepared_editor_edit_t> {
-            if (state.armed_note_kind == note_kind_t::hold ||
-                state.armed_note_kind == note_kind_t::roll) {
+            if (needs_note_end(state.armed_note_kind)) {
                 auto begun =
                     begin_gesture<hold_gesture_t>(context, hold_start_t::from(state, action));
                 if (!begun)

@@ -16,7 +16,7 @@ src/sys/commands/application_command_dispatch.h 131
 src/sys/compose/actions/compose_action_context.h 85
 src/sys/compose/actions/compose_action_routes.h 92
 src/sys/compose/actions/compose_actions.h 185
-src/sys/compose/actions/compose_actions_internal.h 224
+src/sys/compose/actions/compose_actions_internal.h 223
 src/sys/compose/actions/compose_measure_commands.h 156
 src/sys/compose/actions/compose_note_to_bgm.h 156
 src/sys/compose/actions/compose_sound_actions.h 158

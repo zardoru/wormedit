@@ -1,3 +1,4 @@
+#include "../source_root.h"
 #include "ui/nuklear/compose/compose_state.h"
 #include "ui/nuklear/render/theme.h"
 #include <array>
@@ -15,7 +16,7 @@ void expect_theme(bool value) {
     CHECK(value);
 }
 auto source_themes() -> std::filesystem::path {
-    return std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() /
+    return test_source_root() /
            "assets/themes";
 }
 struct theme_fixture_t {

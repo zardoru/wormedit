@@ -1,4 +1,5 @@
 // Compose waveform and envelope projection, caches and the affine waveform clock.
+#include "../source_root.h"
 #include "frame_timing_fixtures.h"
 #include "sys/app/application_defaults.h"
 #include <catch2/catch_test_macros.hpp>
@@ -194,7 +195,7 @@ void check_waveform_scroll(envelope_projection_fixture_t& fixture) {
 }
 
 void prepare_seven_key_mp3_project(envelope_projection_fixture_t& fixture) {
-    const auto path = std::filesystem::path(__FILE__).parent_path().parent_path() /
+    const auto path = test_source_root() / "tests" /
         "fixtures" / "audio" / "sliced-seek-source.mp3";
     audio::decoder_t decoder;
     expect_gpu_work(decoder.open(path));

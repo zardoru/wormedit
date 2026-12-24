@@ -1,4 +1,5 @@
 // BMSON stem, channel, packed-slice and Draw-source projection.
+#include "../source_root.h"
 #include "frame_timing_fixtures.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include <catch2/catch_test_macros.hpp>
@@ -165,7 +166,7 @@ namespace {
 void register_prepared_stem_source(channel_projection_fixture_t& fixture,
                                   std::string_view filename, std::string_view version) {
     fixture.sources.clear();
-    const auto path = std::filesystem::path(__FILE__).parent_path().parent_path() /
+    const auto path = test_source_root() / "tests" /
                       "fixtures" / "audio" / filename;
     REQUIRE(fixture.sources.create_source({*fixture.asset, path,
         {"prepared-span", std::string(version)}}));
@@ -307,7 +308,7 @@ TEST_CASE("stem waveforms cover channels with events near the cursor or audio re
 namespace {
 auto configure_mixed_projection(channel_projection_fixture_t& fixture)
     -> std::shared_ptr<const audio::waveform_analysis_result_t> {
-    const auto path = std::filesystem::path(__FILE__).parent_path().parent_path() /
+    const auto path = test_source_root() / "tests" /
                       "fixtures" / "audio" / "keysound-c4.ogg";
     const auto packed_source = fixture.sources.create_source(
         {asset_id_t{8}, path, {"waveform:packed", "immutable:v1"}});

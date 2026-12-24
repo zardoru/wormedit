@@ -1,3 +1,5 @@
+cmake_minimum_required(VERSION 3.25)
+
 # Checks the AsciiDoc manual: every include and image exists, every <<id>> cross-reference has a
 # [#id] anchor, and every {shot-<id>-revision} caption has a recorded capture.
 if(NOT WORMEDIT_SOURCE_ROOT)

@@ -1,3 +1,4 @@
+#include "../edits/notes.h"
 #include <wormedit/core/sample_control_editor.h>
 #include <wormedit/core/timing_links.h>
 #include "text_util.h"
@@ -1016,9 +1017,7 @@ auto validate_chart_note(chart_object_validation_t& context, measure_id_t measur
                            "note refers to an unknown semantic layer", note.id);
         }
     }
-    const auto requires_end = note.kind == note_kind_t::hold || note.kind == note_kind_t::roll;
-    const auto may_have_end = requires_end || note.kind == note_kind_t::fake;
-    if (requires_end ? !note.end.has_value() : (note.end.has_value() && !may_have_end)) {
+    if (note.end ? !can_have_note_end(note.kind) : needs_note_end(note.kind)) {
         add_diagnostic(context.diagnostics, diagnostic_code_t::invalid_hold,
                        "hold/roll notes require an end and only fake notes may otherwise carry one",
                        note.id);

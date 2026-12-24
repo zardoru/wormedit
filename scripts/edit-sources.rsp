@@ -1,0 +1,3 @@
+src/edits/move_notes.cpp
+src/edits/notes.cpp
+tests/core/edit_rules_tests.cpp

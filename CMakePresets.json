@@ -24,6 +24,17 @@
       }
     },
     {
+      "name": "editor",
+      "displayName": "Build the editor with console output",
+      "binaryDir": "${sourceDir}/build/editor",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "WORMEDIT_WINDOWS_CONSOLE": "ON",
+        "WORMEDIT_INSTALL_MANUAL": "OFF",
+        "BUILD_TESTING": "OFF"
+      }
+    },
+    {
       "name": "headless",
       "displayName": "Headless core and tests",
       "generator": "Ninja",
@@ -195,6 +206,18 @@
   ],
   "buildPresets": [
     {
+      "name": "editor",
+      "configurePreset": "editor",
+      "configuration": "Debug",
+      "targets": ["wormedit"],
+      "jobs": 4
+    },
+    {
+      "name": "run-editor",
+      "inherits": "editor",
+      "targets": ["run-editor"]
+    },
+    {
       "name": "headless",
       "configurePreset": "headless"
     },
@@ -249,6 +272,15 @@
         "wormedit"
       ],
       "jobs": 4
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "run-editor",
+      "steps": [
+        { "type": "configure", "name": "editor" },
+        { "type": "build", "name": "run-editor" }
+      ]
     }
   ],
   "testPresets": [

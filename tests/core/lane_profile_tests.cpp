@@ -275,10 +275,6 @@ TEST_CASE("BMS, BME, PMS, and named compatibility profiles preserve memo channel
     CHECK(pms_eighteen.input.bindings[0].key == physical_key_t::digit_1);
     CHECK(pms_eighteen.input.bindings[9].key == physical_key_t::key_q);
 
-    const auto double_scratch = make_bms_double_scratch_profile();
-    CHECK(double_scratch.layout.lanes.front().role == lane_role_t::scratch);
-    CHECK(double_scratch.layout.lanes.back().role == lane_role_t::scratch);
-
     const auto octave = make_bms_octave_fp_profile();
     CHECK(octave.layout.lanes.back().role == lane_role_t::foot_pedal);
     CHECK(octave.layout.lanes.back().stage == stage_group_t::left);
@@ -1114,4 +1110,21 @@ TEST_CASE("BMSON output compatibility includes scratch columns supported by osu 
     chart.lane_layouts.front().layout = make_bms_7k_profile().layout;
     chart.source_family = format_family_t::native_project;
     CHECK_FALSE(output_family_compatibility(chart, format_family_t::osu_mania).compatible);
+}
+
+namespace {
+void check_scratch_lane(const lane_definition_t& lane, lane_id_t id, std::string_view channel) {
+    CHECK(lane.role == lane_role_t::scratch);
+    CHECK(lane.id == id);
+    CHECK(lane.bms_channels.visible == channel);
+}
+} // namespace
+
+TEST_CASE("double scratch keeps both scratch IDs and channels", "[unit][core][lane-profile]") {
+    const auto profile = make_bms_double_scratch_profile();
+    const auto& lanes = profile.layout.lanes;
+    REQUIRE(lanes.size() == 9);
+    check_scratch_lane(lanes.front(), lane_id_t{108}, "16");
+    check_scratch_lane(lanes.back(), lane_id_t{109}, "26");
+    CHECK(validate_input_profile(profile.layout, profile.input).empty());
 }

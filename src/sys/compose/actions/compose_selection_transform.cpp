@@ -1,13 +1,16 @@
 #include "sys/notifications/projection_notification_feedback.h"
 #include "sys/compose/actions/compose_selection_transform.h"
 
+#include <wormedit/core/lane_order.h>
+#include <wormedit/core/lane_transform.h>
 #include <wormedit/core/lane_profile_switch.h>
 #include <wormedit/core/time_shift.h>
 #include <wormedit/core/timing.h>
 #include <wormedit/core/interaction_dispatch.h>
 
 #include <algorithm>
-#include <map>
+#include <iterator>
+#include <utility>
 
 namespace wormedit::sys {
 namespace {
@@ -62,53 +65,34 @@ auto shift_selection(document_history_t& history, const editor_interaction_state
 
 } // namespace
 
-auto rotate_lane_permutation(const lane_layout_t& layout, bool left)
-    -> std::vector<lane_permutation_entry_t> {
-    std::map<stage_group_t, std::vector<const lane_definition_t*>> stages;
-    for (const auto& lane : layout.lanes)
-        if (lane.role == lane_role_t::playable) stages[lane.stage].push_back(&lane);
-    std::vector<lane_permutation_entry_t> permutation;
-    for (auto& [stage, lanes] : stages) {
-        std::ranges::stable_sort(lanes, {}, &lane_definition_t::display_order);
-        for (std::size_t index = 0; index < lanes.size(); ++index) {
-            const auto target = left ? (index + lanes.size() - 1) % lanes.size()
-                                     : (index + 1) % lanes.size();
-            permutation.push_back({lanes[index]->id, lanes[target]->id});
-        }
-    }
-    return permutation;
-}
-
 auto apply_selection_transform(document_history_t& history, const editor_interaction_state_t& state,
-                               selection_transform_t transform, notification_severity_t* severity) -> std::string {
+                               WormUiComposeActionKind transform, std::string_view move_id,
+                               notification_severity_t* severity) -> std::string {
     set_feedback_severity(severity, notification_severity_t::warning);
     const auto* chart = history.read_chart(state.chart);
     if (!chart) return "The selected difficulty is no longer available.";
-    if (transform == selection_transform_t::shift_earlier || transform == selection_transform_t::shift_later)
-        return shift_selection(history, state, *chart, transform == selection_transform_t::shift_later, severity);
-    const auto notes = editor_quantize_selection(state).notes;
+    if (transform == WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_EARLIER ||
+        transform == WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER)
+        return shift_selection(history, state, *chart,
+                               transform == WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER, severity);
+    auto notes = editor_quantize_selection(state).notes;
     if (notes.empty()) return "Select notes before transforming them.";
-    switch (transform) {
-    case selection_transform_t::mirror:
-        return command_status(apply_lane_mirror(history, {.chart = state.chart, .notes = notes}),
+    if (transform == WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR)
+        return command_status(apply_lane_mirror(history, {.chart = state.chart, .notes = std::move(notes)}),
                               "Selection mirrored.", "Mirroring moved no notes.", severity);
-    case selection_transform_t::rotate_left:
-    case selection_transform_t::rotate_right: {
-        const auto* segment = active_lane_layout_segment(*chart, state.cursor);
-        if (!segment) return "The cursor has no lane layout.";
-        auto permutation = rotate_lane_permutation(segment->layout,
-                                                   transform == selection_transform_t::rotate_left);
-        if (permutation.size() < 2) return "The layout has no lanes to rotate.";
-        return command_status(apply_lane_remap(history, {.chart = state.chart,
-                                                         .notes = notes,
-                                                         .permutation = std::move(permutation)}),
-                              "Selection rotated.", "Rotation moved no notes.", severity);
-    }
-    case selection_transform_t::shift_earlier:
-    case selection_transform_t::shift_later:
-        break;
-    }
-    return "Unknown transform.";
+
+    if (transform != WORM_UI_COMPOSE_ACTION_TRANSFORM_REMAP) return "Unknown transform.";
+    const auto moves = lane_moves();
+    const auto rule = std::ranges::find(moves, move_id, &lane_move_t::id);
+    if (rule == moves.end()) return "Unknown lane move.";
+    const auto* segment = active_lane_layout_segment(*chart, state.cursor);
+    if (!segment) return "The cursor has no lane layout.";
+    auto permutation = build_lane_permutation(segment->layout, rule->destination);
+    if (permutation.size() < 2) return rule->messages.too_few;
+    return command_status(apply_lane_remap(history, {.chart = state.chart,
+                                                     .notes = std::move(notes),
+                                                     .permutation = std::move(permutation)}),
+                          rule->messages.applied, rule->messages.unchanged, severity);
 }
 
 } // namespace wormedit::sys

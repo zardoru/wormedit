@@ -1,4 +1,5 @@
 #pragma once
+#include "../edits/notes.h"
 #include "lane_occupancy.h"
 #include "interaction_context.h"
 #include "interaction_geometry.h"
@@ -75,11 +76,10 @@ struct hold_row_plan_t {
     bool adds_note{};
 };
 
-auto is_plain_editable_note(const chart_document_t& chart, const note_t& note) -> bool;
-
-auto is_removable_sound_note(const chart_document_t& chart, const note_t& note) -> bool;
-
 enum class hold_overlap_policy_t { merge_plain, remove_sound };
+
+auto can_consume_note(const chart_document_t& chart, const note_t& note,
+                      hold_overlap_policy_t policy = hold_overlap_policy_t::remove_sound) -> bool;
 
 struct hold_row_expansion_t {
     const chart_document_t& chart;
@@ -105,9 +105,7 @@ struct hold_row_expansion_t {
                 if (!note_begin || !note_end || *note_end < *note_begin ||
                     !is_intersecting(*note_begin, *note_end))
                     continue;
-                if (!is_plain_editable_note(chart, note) &&
-                    !(overlap_policy == hold_overlap_policy_t::remove_sound &&
-                      is_removable_sound_note(chart, note)))
+                if (!can_consume_note(chart, note, overlap_policy))
                     return diagnostic_list_t{
                         error(diagnostic_code_t::collision,
                               "hold placement overlaps a non-editable same-lane note", note.id)};
@@ -257,7 +255,6 @@ auto make_hold_removals(std::vector<object_id_t> removals,
 auto make_hold_removals(std::vector<object_id_t> removals,
                         std::type_identity<hold_preview_removals_t>) -> hold_preview_removals_t;
 
-auto held_note_kind(note_kind_t armed) -> note_kind_t;
 
 template <class Removals = std::vector<object_id_t>>
 auto plan_hold_placement(const chart_document_t& chart, const measure_index_t& index,
@@ -324,10 +321,6 @@ auto paint_rows(const measure_index_t& index, std::span<const note_paint_target_
 auto erase_active_paint_notes(std::map<std::uint64_t, lane_occupant_t>& active,
                               note_paint_plan_t& plan) -> void;
 
-auto process_draw_paint_row(const paint_row_t& row, note_paint_plan_t& plan,
-                            const std::map<std::uint64_t, lane_occupant_t>& active,
-                            note_kind_t kind) -> std::optional<diagnostic_t>;
-
 struct paint_overlap_sweep_t {
     const std::vector<lane_occupant_t>& intervals;
     std::size_t next_interval{};
@@ -362,8 +355,6 @@ struct paint_overlap_sweep_t {
             erase_active_paint_notes(active, plan);
             return std::nullopt;
         }
-        if (current_intent == note_paint_intent_t::draw)
-            return process_draw_paint_row(row, plan, active, kind);
         if (active.empty()) {
             plan.additions.push_back(row.target);
             return std::nullopt;
@@ -372,17 +363,14 @@ struct paint_overlap_sweep_t {
             return error(diagnostic_code_t::collision,
                          "paint gesture overlaps multiple same-lane notes",
                          active.begin()->second.note);
-        const auto& [id, note] = *active.begin();
-        if (note.kind == note_kind_t::hold && note.has_end) {
-            plan.removals.push_back(object_id_t{id});
-            return std::nullopt;
-        }
-        if (note.kind == kind && !note.has_end && note.begin == row.row && note.end == row.row) {
-            plan.removals.push_back(object_id_t{id});
-            return std::nullopt;
-        }
-        return error(diagnostic_code_t::collision, "paint gesture overlaps a non-tap note",
-                     note.note);
+        const auto& note = active.begin()->second;
+        const bool same_row = note.begin == row.row && note.end == row.row;
+        const auto result = paint_over_note(kind, note.kind, note.has_end, same_row,
+                                            current_intent == note_paint_intent_t::draw);
+        if (result == paint_result_t::blocked)
+            return error(diagnostic_code_t::collision, "paint gesture overlaps a non-tap note", note.note);
+        if (result == paint_result_t::remove) plan.removals.push_back(note.note);
+        return std::nullopt;
     }
 };
 
@@ -395,14 +383,6 @@ auto chart_note_ids(const chart_document_t& chart) -> std::unordered_set<std::ui
 
 
 
-
-struct resized_note_t {
-    object_id_t id;
-    lane_id_t lane;
-    std::uint64_t begin{};
-    std::uint64_t end{};
-    std::optional<local_position_t> end_position;
-};
 
 struct active_duration_collision_t {
     std::uint64_t end{};

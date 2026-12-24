@@ -1,4 +1,5 @@
 #pragma once
+#include "../edits/notes.h"
 
 // Field-scene edit proposals: duration, move and hold previews and their ghost geometry.
 #include "editor_scene_internal.h"
@@ -18,7 +19,7 @@ auto append_duration_proposal(scene_geometry_context_t& context,
     }
     const auto found = context.index.note_indices_by_id.find(preview.note.value);
     if (found == context.index.note_indices_by_id.end() ||
-        (preview.kind != note_kind_t::tap && preview.kind != note_kind_t::hold)) {
+        !can_resize_note(preview.kind)) {
         context.diagnostics.push_back(
             error(diagnostic_code_t::invalid_hold,
                   "field-scene duration preview refers to an invalid note proposal"));
@@ -157,7 +158,7 @@ auto record_hold_removals(scene_geometry_context_t& context, hold_proposals_t& h
             return false;
         }
         const auto& source = context.index.notes[found->second];
-        if ((source.kind != note_kind_t::tap && source.kind != note_kind_t::hold) ||
+        if (!can_cover_note(source.kind) ||
             source.lane != validation.lane || source.begin_row > validation.final_tail ||
             source.end_row < validation.head_row) {
             context.diagnostics.push_back(
@@ -332,7 +333,7 @@ auto collect_virtual_holds(scene_geometry_context_t& context, hold_proposals_t& 
     return true;
 }
 
-inline auto is_valid_move_display_rows(const note_move_preview_t& preview, note_kind_t kind,
+inline auto is_valid_move_display_rows(const note_move_preview_t& preview, bool has_tail,
                              std::uint64_t chart_rows) -> bool {
     if (!preview.display_begin_row && !preview.display_end_row)
         return preview.conflict != note_move_conflict_t::out_of_chart;
@@ -340,7 +341,7 @@ inline auto is_valid_move_display_rows(const note_move_preview_t& preview, note_
         !std::isfinite(*preview.display_begin_row))
         return false;
     const auto begin = *preview.display_begin_row;
-    if (kind == note_kind_t::tap)
+    if (!has_tail)
         return !preview.display_end_row && (begin < 0 || begin >= chart_rows);
     return preview.display_end_row && std::isfinite(*preview.display_end_row) &&
            *preview.display_end_row > begin &&
@@ -395,20 +396,26 @@ auto append_move_proposal(scene_geometry_context_t& context, const note_move_pre
         return false;
     }
     const auto& source = context.index.notes[found->second];
-    if (!is_valid_move_display_rows(preview, source.kind, context.index.measures.total_rows)) {
+    if (!can_drag_note(source.kind)) {
+        context.diagnostics.push_back(error(diagnostic_code_t::invalid_hold,
+                                            "field-scene note move only supports tap and hold proposals"));
+        return false;
+    }
+    const bool has_tail = source.end_row > source.begin_row;
+    if (!is_valid_move_display_rows(preview, has_tail, context.index.measures.total_rows)) {
         context.diagnostics.push_back(error(diagnostic_code_t::invalid_hold,
                                             "field-scene note move display rows are malformed"));
         return false;
     }
     std::optional<std::uint64_t> end_row;
-    if (source.kind == note_kind_t::tap) {
+    if (!has_tail) {
         if (preview.end) {
             context.diagnostics.push_back(
                 error(diagnostic_code_t::invalid_hold,
                       "field-scene moved tap preview must not carry a tail"));
             return false;
         }
-    } else if (source.kind == note_kind_t::hold) {
+    } else {
         if (!preview.end) {
             context.diagnostics.push_back(
                 error(diagnostic_code_t::invalid_hold,
@@ -424,11 +431,6 @@ auto append_move_proposal(scene_geometry_context_t& context, const note_move_pre
                       "field-scene moved hold preview has an invalid tail"));
             return false;
         }
-    } else {
-        context.diagnostics.push_back(
-            error(diagnostic_code_t::invalid_hold,
-                  "field-scene note move only supports tap and hold proposals"));
-        return false;
     }
     moves.origin_notes.insert(preview.note.value);
     moves.proposals.push_back(

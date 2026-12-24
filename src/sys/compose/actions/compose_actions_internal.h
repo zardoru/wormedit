@@ -257,7 +257,6 @@ struct search_selected_note_labels_action_t {
 static_assert(compose_action<search_selected_note_labels_action_t, compose_action_context_t>);
 
 struct transform_selected_notes_action_t {
-    selection_transform_t transform;
     auto operator==(const transform_selected_notes_action_t&) const -> bool = default;
     auto validate(compose_action_context_t& context) const
         -> std::optional<compose_action_outcome_t>;

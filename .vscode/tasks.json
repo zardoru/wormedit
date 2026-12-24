@@ -1,0 +1,78 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Check note edits",
+            "type": "process",
+            "command": "bash",
+            "args": [
+                "scripts/check-edits"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": "$gcc",
+            "windows": {
+                "command": "cmd.exe",
+                "args": [
+                    "/d",
+                    "/c",
+                    "scripts\\check-edits.cmd"
+                ],
+                "problemMatcher": "$msCompile"
+            },
+            "presentation": {
+                "reveal": "always",
+                "clear": true
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "Check my C++ setup",
+            "type": "process",
+            "command": "bash",
+            "args": [
+                "scripts/check-edits",
+                "--setup"
+            ],
+            "windows": {
+                "command": "cmd.exe",
+                "args": [
+                    "/d",
+                    "/c",
+                    "scripts\\check-edits.cmd",
+                    "--setup"
+                ]
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Build and run wormedit",
+            "type": "process",
+            "command": "bash",
+            "args": [
+                "scripts/run-editor"
+            ],
+            "problemMatcher": "$gcc",
+            "windows": {
+                "command": "cmd.exe",
+                "args": [
+                    "/d",
+                    "/c",
+                    "scripts\\run-editor.cmd"
+                ],
+                "problemMatcher": "$msCompile"
+            },
+            "presentation": {
+                "reveal": "always",
+                "clear": true
+            },
+            "options": {
+                "cwd": "${workspaceFolder}"
+            }
+        }
+    ]
+}

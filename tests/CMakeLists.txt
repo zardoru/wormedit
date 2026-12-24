@@ -7,6 +7,12 @@ endif()
 
 include(Catch)
 
+# Only this file sees the checkout path, so ccache can still share the other test objects.
+add_library(wormedit_test_source_root STATIC source_root.cpp)
+target_compile_definitions(wormedit_test_source_root
+    PRIVATE WORMEDIT_TEST_SOURCE_ROOT="${WORMEDIT_TEST_PATH_PREFIX}${CMAKE_SOURCE_DIR}")
+target_compile_features(wormedit_test_source_root PRIVATE cxx_std_23)
+
 # Applies to every target in this directory; the libraries under test keep their optimization.
 if(WORMEDIT_UNOPTIMIZED_TESTS AND NOT MSVC)
     add_compile_options(-O0)
@@ -43,6 +49,15 @@ set_tests_properties(tooling.header-fanout PROPERTIES LABELS "unit;tooling")
 add_test(NAME tooling.test-file-size
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_test_file_size.py")
 set_tests_properties(tooling.test-file-size PROPERTIES LABELS "unit;tooling")
+add_test(NAME tooling.plain-edits
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_plain_edits.py")
+set_tests_properties(tooling.plain-edits PROPERTIES LABELS "unit;tooling")
+if(NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME tooling.check-edits
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_edits_tests.py")
+    set_tests_properties(tooling.check-edits PROPERTIES LABELS "unit;tooling" TIMEOUT 300 PROCESSORS 4
+        ENVIRONMENT "CXX=${CMAKE_CXX_COMPILER};CXXFLAGS=${CMAKE_CXX_FLAGS}")
+endif()
 
 if(UNIX)
     add_executable(wormedit_crash_backtrace_tests
@@ -300,6 +315,7 @@ endif()
 target_sources(wormedit_core_tests PRIVATE sys/update_checker_tests.cpp)
 target_link_libraries(wormedit_core_tests
     PRIVATE
+        wormedit_test_source_root
         wormedit_updates
         wormedit::persistence
         wormedit::core
@@ -604,6 +620,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
         "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/include")
     target_link_libraries(wormedit_frontend_state_tests
         PRIVATE
+            wormedit_test_source_root
             wormedit::core
             wormedit::ui_frontend wormedit_ui_nuklear_state wormedit_ui_arrow_glyph
             nlohmann_json::nlohmann_json
@@ -866,7 +883,7 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         WORMEDIT_TEST_ICON_WIDGETS=1
         WORMEDIT_SOURCE_ROOT="${WORMEDIT_TEST_PATH_PREFIX}${CMAKE_SOURCE_DIR}")
     target_link_libraries(wormedit_frontend_event_harness_tests PRIVATE
-        wormedit::core wormedit::persistence wormedit::ui_frontend wormedit_ui_frontend_common SDL3::SDL3 otoworm::otoworm
+        wormedit_test_source_root wormedit::core wormedit::persistence wormedit::ui_frontend wormedit_ui_frontend_common SDL3::SDL3 otoworm::otoworm
         nlohmann_json::nlohmann_json Catch2::Catch2WithMain)
     if(WORMEDIT_ENABLE_IMAGE_DECODER)
         target_link_libraries(wormedit_frontend_event_harness_tests PRIVATE
@@ -972,7 +989,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
     target_include_directories(wormedit_frame_timing_tests PRIVATE
         "${CMAKE_SOURCE_DIR}/src" "${CMAKE_BINARY_DIR}/generated")
     target_link_libraries(wormedit_frame_timing_tests PRIVATE
-        wormedit::ui_frontend wormedit_ui_notifications wormedit_ui_arrow_glyph wormedit_ui_interval_index
+        wormedit_test_source_root wormedit::ui_frontend wormedit_ui_notifications wormedit_ui_arrow_glyph wormedit_ui_interval_index
         nlohmann_json::nlohmann_json
         wormedit::core SDL3::SDL3 Catch2::Catch2WithMain)
     if(TARGET wormedit_audio_decoder)
@@ -1043,7 +1060,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
     target_compile_definitions(wormedit_frame_projection_arena_tests PRIVATE
         $<$<CONFIG:Debug>:WORMEDIT_FRAME_ALLOCATION_HOOK=1>)
     target_link_libraries(wormedit_frame_projection_arena_tests PRIVATE
-        wormedit::core wormedit_ui_views SDL3::SDL3 Catch2::Catch2WithMain)
+        wormedit_test_source_root wormedit::core wormedit_ui_views SDL3::SDL3 Catch2::Catch2WithMain)
     if(WORMEDIT_ENABLE_AUDIO_DECODER)
         target_link_libraries(wormedit_frame_projection_arena_tests PRIVATE
             wormedit::audio_decoder)
@@ -1111,6 +1128,12 @@ add_executable(wormedit_frame_demand_tests sys/frame_demand_tests.cpp)
 target_include_directories(wormedit_frame_demand_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
 add_test(NAME frame-demand COMMAND wormedit_frame_demand_tests)
 set_tests_properties(frame-demand PROPERTIES LABELS "unit;sys")
+
+add_executable(wormedit_edit_rules_tests core/edit_rules_tests.cpp)
+target_include_directories(wormedit_edit_rules_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(wormedit_edit_rules_tests PRIVATE wormedit::core)
+add_test(NAME core.edit-rules COMMAND wormedit_edit_rules_tests)
+set_tests_properties(core.edit-rules PROPERTIES LABELS "unit;core")
 
 # Text caret blink phase is header-only and SDL-free.
 add_executable(wormedit_caret_blink_tests sys/caret_blink_tests.cpp)

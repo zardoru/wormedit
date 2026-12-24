@@ -13,7 +13,7 @@ auto pending_note_duration_gesture_t::begin(editor_edit_context_t& context, obje
     -> diagnosed_t<std::optional<pending_note_duration_gesture_t>> {
     const auto& state = context.state;
     const auto* reference = context.scope.chart.find_note(reference_id);
-    if (!reference || (reference->kind != note_kind_t::tap && reference->kind != note_kind_t::hold))
+    if (!reference || !can_resize_note(reference->kind))
         return {.diagnostics = {error(diagnostic_code_t::invalid_id,
                    "duration gesture requires a tap or hold reference note", reference_id)}};
     auto targets = editor_quantize_selection(state).notes;
@@ -177,7 +177,7 @@ auto pending_note_move_gesture_t::begin(editor_edit_context_t& context, object_i
     const auto* reference = context.scope.chart.find_note(reference_id);
     const auto* bgm_reference = context.scope.chart.find_bgm_event(reference_id);
     if ((!reference && !bgm_reference) ||
-        (reference && reference->kind != note_kind_t::tap && reference->kind != note_kind_t::hold))
+        (reference && !can_drag_note(reference->kind)))
         return {.diagnostics = {error(diagnostic_code_t::invalid_id,
                    "Move requires a tap, hold or BGM reference", reference_id)}};
     // Grabbing an unselected BGM event drags that event alone, as grabbing an unselected note does.
@@ -502,7 +502,7 @@ auto pending_note_paint_gesture_t::begin(editor_edit_context_t& context,
         intent != note_paint_intent_t::erase)
         return {.diagnostics = {error(diagnostic_code_t::invalid_hold, "note paint intent is invalid")}};
     if (intent != note_paint_intent_t::erase &&
-        (state.armed_note_kind == note_kind_t::hold || state.armed_note_kind == note_kind_t::roll))
+        needs_note_end(state.armed_note_kind))
         return {.diagnostics = {error(
                 diagnostic_code_t::invalid_hold,
                 "Use the hold gesture to place Hold or Roll notes; painting needs an explicit end.")}};
@@ -1110,8 +1110,7 @@ auto pending_hold_t::apply(editor_edit_context_t& context, local_position_t posi
     const auto* snapped = std::get_if<local_position_t>(&resolved);
     if (!snapped)
         return editor_interaction_result_t{.diagnostics = std::get<diagnostic_list_t>(resolved)};
-    if (*snapped == pending.position &&
-        (pending.kind == note_kind_t::hold || pending.kind == note_kind_t::roll))
+    if (*snapped == pending.position && needs_note_end(pending.kind))
         return editor_interaction_result_t{
             .diagnostics = {error(diagnostic_code_t::invalid_hold,
                                   "Move to a different row to finish the Hold or Roll gesture.")}};

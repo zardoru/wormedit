@@ -79,6 +79,8 @@ constexpr std::array bmson_piano_keys{
     physical_key_t::key_y,   physical_key_t::digit_7, physical_key_t::key_u,
 };
 
+// Table order controls display. Keep each id_offset stable when inserting a lane.
+// make_bms_stage derives the other BMS channels from visible_channel.
 struct lane_spec_t {
     std::uint32_t id_offset{};
     std::string name;
@@ -565,7 +567,7 @@ auto make_pms_bme_style_18k_profile() -> lane_input_profile_t {
 }
 
 auto make_bms_double_scratch_profile() -> lane_input_profile_t {
-    const std::array<lane_spec_t, 9> ordered{{
+    const lane_spec_t ordered[] = {
         {.id_offset = 8, .name = "Scratch", .role = lane_role_t::scratch, .visible_channel = "16"},
         {.id_offset = 1, .name = "Key 1", .visible_channel = "11"},
         {.id_offset = 2, .name = "Key 2", .visible_channel = "12"},
@@ -578,7 +580,7 @@ auto make_bms_double_scratch_profile() -> lane_input_profile_t {
          .name = "Scratch 2",
          .role = lane_role_t::scratch,
          .visible_channel = "26"},
-    }};
+    };
     auto lanes = make_bms_stage(0, ordered);
     const auto bindings = make_number_row_bindings(lanes, 0);
     input_profile_t input{
@@ -627,7 +629,7 @@ auto make_bms_octave_fp_profile() -> lane_input_profile_t {
 }
 
 auto make_project2dx_7k_profile() -> lane_input_profile_t {
-    const std::array<lane_spec_t, 8> ordered{{
+    const lane_spec_t ordered[] = {
         {.id_offset = 8, .name = "Scratch", .role = lane_role_t::scratch, .visible_channel = "16"},
         {.id_offset = 1, .name = "Key 1", .visible_channel = "11"},
         {.id_offset = 2, .name = "Key 2", .visible_channel = "12"},
@@ -636,7 +638,7 @@ auto make_project2dx_7k_profile() -> lane_input_profile_t {
         {.id_offset = 5, .name = "Key 5", .visible_channel = "15"},
         {.id_offset = 6, .name = "Key 6", .visible_channel = "21"},
         {.id_offset = 7, .name = "Key 7", .visible_channel = "22"},
-    }};
+    };
     auto lanes = make_bms_stage(0, ordered);
     auto input = make_single_stage_input(lanes, number_row, "project2dx-number-row");
     return make_profile("project2dx-7k", "Project2DX 7K", std::move(lanes), std::move(input));

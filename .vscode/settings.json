@@ -1,0 +1,9 @@
+{
+    "C_Cpp.default.cppStandard": "c++23",
+    "C_Cpp.default.includePath": [
+        "${workspaceFolder}/include",
+        "${workspaceFolder}/src",
+        "${workspaceFolder}/**"
+    ],
+    "workbench.startupEditor": "readme"
+}

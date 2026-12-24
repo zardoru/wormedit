@@ -2,7 +2,9 @@
 # Its LABELS setter appends to the discovered labels; keep every other property intact.
 function(wormedit_label_slow_tests discovered_tests)
     foreach(test_name IN LISTS ARGN)
-        if(test_name IN_LIST ${discovered_tests})
+        # Not IN_LIST: CTest before 4.0 reads this file without the policy that enables it.
+        list(FIND ${discovered_tests} "${test_name}" index)
+        if(NOT index EQUAL -1)
             set_tests_properties("${test_name}" PROPERTIES LABELS slow)
         endif()
     endforeach()

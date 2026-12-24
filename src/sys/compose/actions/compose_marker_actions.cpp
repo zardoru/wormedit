@@ -50,24 +50,13 @@ constexpr auto marker_route_entries = std::array{
         .operation = run_routed_compose_action<edit_cursor_measure_action_t,
                                                cursor_measure_command_t::remove_with_contents>},
     compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR,
-                           .operation = run_routed_compose_action<transform_selected_notes_action_t,
-                                                                  selection_transform_t::mirror>},
-    compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_TRANSFORM_ROTATE_LEFT,
-                           .operation =
-                               run_routed_compose_action<transform_selected_notes_action_t,
-                                                         selection_transform_t::rotate_left>},
-    compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_TRANSFORM_ROTATE_RIGHT,
-                           .operation =
-                               run_routed_compose_action<transform_selected_notes_action_t,
-                                                         selection_transform_t::rotate_right>},
+                           .operation = run_routed_compose_action<transform_selected_notes_action_t>},
     compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_EARLIER,
-                           .operation =
-                               run_routed_compose_action<transform_selected_notes_action_t,
-                                                         selection_transform_t::shift_earlier>},
+                           .operation = run_routed_compose_action<transform_selected_notes_action_t>},
     compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER,
-                           .operation =
-                               run_routed_compose_action<transform_selected_notes_action_t,
-                                                         selection_transform_t::shift_later>},
+                           .operation = run_routed_compose_action<transform_selected_notes_action_t>},
+    compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_TRANSFORM_REMAP,
+                           .operation = run_routed_compose_action<transform_selected_notes_action_t>},
 };
 } // namespace
 static_assert(is_valid_route_module(marker_route_entries));

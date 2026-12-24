@@ -6,7 +6,8 @@
 
 namespace wormedit {
 
-// A row within a stable chart measure identity.
+// A row within a stable chart measure identity. Row zero is the start.
+// Check before subtracting. An unsigned row below zero wraps to a large number.
 struct local_position_t {
     measure_id_t measure;
     std::uint64_t row{};

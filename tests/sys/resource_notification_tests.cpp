@@ -1,3 +1,4 @@
+#include "../source_root.h"
 #include "sys/app/project_file_job.h"
 #include "../support/stale_action_assertions.h"
 #include <catch2/generators/catch_generators.hpp>
@@ -252,7 +253,7 @@ TEST_CASE("metadata import completion rejects its captured project and revision"
     resource_notification_fixture_t fixture;
     fixture.history.document.settings.audio_asset_directory = "media/audio";
     fixture.source = fixture.root / "source.ogg";
-    std::filesystem::copy_file(std::filesystem::path{__FILE__}.parent_path().parent_path() / "fixtures" / "audio" / "keysound-c4.ogg",
+    std::filesystem::copy_file(test_source_root() / "tests" / "fixtures" / "audio" / "keysound-c4.ogg",
                                fixture.source);
     auto action = fixture.inspect_action();
     action.metadata.import_copy_project = true;
@@ -719,7 +720,7 @@ TEST_CASE("Cut output groups copy only source assets still referenced after conv
     const auto target = GENERATE(format_family_t::osu_mania, format_family_t::stepmania);
     const auto mode = GENERATE(0, 1, 2); // uncut, cut music, cut music also used as a keysound
     resource_notification_fixture_t fixture;
-    const auto source = std::filesystem::path{__FILE__}.parent_path().parent_path() /
+    const auto source = test_source_root() / "tests" /
         "fixtures/audio/tagged-project.ogg";
     std::filesystem::copy_file(source, fixture.root / "music.ogg");
     std::filesystem::copy_file(source, fixture.root / "sample.ogg");

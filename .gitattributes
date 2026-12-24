@@ -10,6 +10,11 @@ CMakeLists.txt text eol=lf
 *.json text eol=lf
 *.md text eol=lf
 *.lua text eol=lf
+# cmd.exe can miss labels in LF files. GitHub's ZIP keeps whatever this file asks for.
+*.cmd text eol=crlf
+scripts/check-edits text eol=lf
+scripts/find-cxx text eol=lf
+scripts/run-editor text eol=lf
 
 # BMS-family fixtures may deliberately contain legacy encodings and CRLF.
 *.bms -text

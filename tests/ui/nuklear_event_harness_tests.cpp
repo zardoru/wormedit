@@ -1,3 +1,4 @@
+#include "../source_root.h"
 #include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/nuklear/compose/compose_sounds_state.h"
 #include "ui/frontend/compose_sounds_view.h"
@@ -4782,8 +4783,7 @@ TEST_CASE("Same sound add shortcut keeps selection and Sounds dock fallbacks", "
 TEST_CASE("Appearance field colors picker emits the selected scheme as a typed draft edit",
           "[theme][options][event-harness]") {
     using namespace wormedit::ui::theme;
-    const auto themes=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"assets/themes";
-    load(themes);
+    load(test_source_root()/"assets/themes");
     nuklear_event_harness_t harness{1280,900};
     *harness.view().options={.visible=true,.revision=92,.category=WORM_UI_OPTIONS_DISPLAY,
         .field_scheme="wormedit",.theme="",.shortcut_profile_path="",.status=""};
@@ -5965,7 +5965,7 @@ void expect_skin_choice(nuklear_event_harness_t& harness, const char* label, con
 
 TEST_CASE("Appearance chooses a layout skin and can restore default inheritance",
           "[layout-skins][options][event-harness]") {
-    wormedit::ui::theme::load(std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "assets/themes");
+    wormedit::ui::theme::load(test_source_root() / "assets/themes");
     nuklear_event_harness_t harness{1600, 1000};
     const auto lanes = skin_test_lanes(wormedit::make_bms_10k_standard_profile().layout);
     *harness.view().options = {.visible = true, .revision = 97, .category = WORM_UI_OPTIONS_DISPLAY,
@@ -5986,7 +5986,7 @@ TEST_CASE("Appearance chooses a layout skin and can restore default inheritance"
 
 TEST_CASE("Frontend skin bridge resolves compatibility without repeated cache invalidation",
           "[layout-skins][event-harness]") {
-    wormedit::ui::theme::load(std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "assets/themes");
+    wormedit::ui::theme::load(test_source_root() / "assets/themes");
     nuklear_event_harness_t harness{1280, 900};
     const auto profile = wormedit::make_osu_mania_profile(4);
     REQUIRE(profile);

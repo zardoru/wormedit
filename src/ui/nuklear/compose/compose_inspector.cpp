@@ -1,3 +1,4 @@
+#include <wormedit/core/lane_order.h>
 #include "ui/nuklear/app/frontend_compose_input.h"
 #include "ui/field/rect.h"
 #include "ui/nuklear/compose/compose_menu_command.h"
@@ -376,18 +377,19 @@ void render_compose_transform_section(const ComposeInspectorContext& inspector) 
     auto* action = inspector.action;
     if (!wormedit::ui::chrome::section_push(context, NK_TREE_TAB, "Transform", NK_MINIMIZED, true)) return;
     const auto enabled = view->scene_available && view->selected_note_count != 0;
-    const auto entry = [&](const char* title, WormUiComposeActionKind kind) {
+    const auto entry = [&](const char* title, WormUiComposeActionKind kind, std::string_view move = {}) {
         nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
         if (!wormedit::ui::chrome::Button{.label = title, .enabled = enabled}.render(context) ||
             action->compose.kind != WORM_UI_COMPOSE_ACTION_NONE)
             return;
         action->compose.kind = kind;
+        action->compose.lane_move_id = move;
         action->stamp.chart_id.value = view->chart_id.value;
         action->stamp.document_revision = view->document_revision;
     };
     entry("Mirror lanes", WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR);
-    entry("Rotate lanes left", WORM_UI_COMPOSE_ACTION_TRANSFORM_ROTATE_LEFT);
-    entry("Rotate lanes right", WORM_UI_COMPOSE_ACTION_TRANSFORM_ROTATE_RIGHT);
+    for (const auto& move : wormedit::lane_moves())
+        entry(move.title, WORM_UI_COMPOSE_ACTION_TRANSFORM_REMAP, move.id);
     entry("Shift earlier by one snap", WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_EARLIER);
     entry("Shift later by one snap", WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER);
     wormedit::ui::chrome::section_pop(context);

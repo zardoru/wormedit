@@ -1,3 +1,4 @@
+// For which notes can move and what resizing changes, see src/edits/notes.cpp.
 #include "interaction_edit_commit.h"
 #include "interaction_internal.h"
 #include <wormedit/core/interaction_cursor_pose.h>
@@ -12,7 +13,7 @@ auto resolve_resize_parameters(const chart_document_t& chart, const measure_inde
                                local_position_t reference_end, snap_grid_t snap,
                                bool exact) -> std::variant<resize_parameters_t, diagnostic_list_t> {
     const auto* reference = chart.find_note(reference_id);
-    if (!reference || (reference->kind != note_kind_t::tap && reference->kind != note_kind_t::hold))
+    if (!reference || !can_resize_note(reference->kind))
         return diagnostic_list_t{error(diagnostic_code_t::invalid_id,
                                        "duration resize requires a tap or hold reference note",
                                        reference_id)};
@@ -53,7 +54,7 @@ auto resize_one_note(duration_resize_context_t& context, const resize_parameters
                      duration_resize_plan_t& plan, object_id_t id) -> std::optional<diagnostic_t> {
     const auto found = context.target_notes.find(id.value);
     const auto* note = found == context.target_notes.end() ? nullptr : found->second;
-    if (!note || (note->kind != note_kind_t::tap && note->kind != note_kind_t::hold))
+    if (!note || !can_resize_note(note->kind))
         return error(diagnostic_code_t::invalid_hold,
                      "selected duration resize contains a non-tap/hold note", id);
     const auto begin = context.row_for(note->position);
@@ -121,7 +122,7 @@ auto plan_duration_consumption(duration_resize_context_t& context, duration_resi
         if (!covered) continue;
         const auto* note = context.chart.find_note(existing.note);
         if (!note || note->kind != note_kind_t::tap || note->end ||
-            (!is_plain_editable_note(context.chart, *note) && !is_removable_sound_note(context.chart, *note)))
+            !can_consume_note(context.chart, *note))
             return error(diagnostic_code_t::collision,
                          "Duration resize overlaps a non-editable same-lane note", existing.note);
         plan.removals.push_back(existing.note);
@@ -173,7 +174,7 @@ auto duration_previews(const duration_resize_plan_t& plan) -> std::vector<note_d
     result.reserve(plan.resized.size());
     for (const auto& note : plan.resized) {
         result.push_back(
-            {note.id, note.end_position ? note_kind_t::hold : note_kind_t::tap, note.end_position});
+            {note.id, resized_note_kind(note.end_position.has_value()), note.end_position});
     }
     return result;
 }
@@ -271,7 +272,7 @@ auto resolve_note_move_parameters(const chart_document_t& chart, const measure_i
                                   const editor_scratch_presentation_t& sides)
     -> std::variant<note_move_parameters_t, diagnostic_list_t> {
     const auto* reference = chart.find_note(reference_id);
-    if (!reference || (reference->kind != note_kind_t::tap && reference->kind != note_kind_t::hold))
+    if (!reference || !can_drag_note(reference->kind))
         return diagnostic_list_t{error(diagnostic_code_t::invalid_id,
                                        "note move requires a tap or hold reference note",
                                        reference_id)};
@@ -347,7 +348,7 @@ auto move_one_note(note_move_context_t& context, object_id_t id, note_move_plan_
     -> std::optional<diagnostic_t> {
     const auto found = context.targets.find(id.value);
     const auto* note = found == context.targets.end() ? nullptr : found->second;
-    if (!note || (note->kind != note_kind_t::tap && note->kind != note_kind_t::hold))
+    if (!note || !can_drag_note(note->kind))
         return error(diagnostic_code_t::invalid_hold,
                      "selected note move contains a non-tap/hold note", id);
     const auto begin = context.index.row_of(note->position);
@@ -872,10 +873,7 @@ auto apply_scoped_duration_resize(editor_edit_context_t& context, const duration
                     auto* note = chart.find_note(candidate.id);
                     if (!note) return {.diagnostics = {error(diagnostic_code_t::invalid_id,
                         "Scoped duration target no longer exists.", candidate.id)}};
-                    const auto kind = candidate.end_position ? note_kind_t::hold : note_kind_t::tap;
-                    changed = changed || note->kind != kind || note->end != candidate.end_position;
-                    note->kind = kind;
-                    note->end = candidate.end_position;
+                    if (candidate.apply_to(*note)) changed = true;
                 }
                 return {.value = document_edit_effect_t{.changed = changed, .command_label = "Resize note duration"}};
             });
@@ -899,10 +897,7 @@ auto apply_duration_resize_plan(editor_edit_context_t& context, const duration_r
     auto changed = false;
     for (const auto& candidate : plan.resized) {
         auto* note = (*chart).find_note(candidate.id);
-        const auto kind = candidate.end_position ? note_kind_t::hold : note_kind_t::tap;
-        changed = changed || note->kind != kind || note->end != candidate.end_position;
-        note->kind = kind;
-        note->end = candidate.end_position;
+        if (candidate.apply_to(*note)) changed = true;
     }
     return commit_editor_edit(context, transaction,
                               {.label = plan.notes.size() == 1 ? "Resize note duration"

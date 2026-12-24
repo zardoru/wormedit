@@ -1,3 +1,4 @@
+#include "../source_root.h"
 #include "ui/nuklear/chrome/catalog_chrome.h"
 #include "ui/nuklear/chrome/content_layout.h"
 #include "ui/nuklear/chrome/chrome.h"
@@ -67,7 +68,7 @@ struct fixture_t {
 };
 
 struct interface_theme_fixture_t {
-    std::filesystem::path directory = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() /
+    std::filesystem::path directory = test_source_root() /
         "assets/themes";
 
     interface_theme_fixture_t() { wormedit::ui::theme::load(directory); }
@@ -171,7 +172,7 @@ void check_editor_cursor(const nk_style_edit& edit) {
 TEST_CASE("Interface palettes keep selected text and block cursors legible in shared editors",
           "[components][theme]") {
     namespace theme = wormedit::ui::theme;
-    const auto directory = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()
+    const auto directory = test_source_root()
         / "assets/themes";
     theme::load(directory);
     const auto generation = theme::field_generation();

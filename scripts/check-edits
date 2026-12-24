@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Compile the same small rules and test cases as the editor, without CMake or UI dependencies.
+# Keep the messages in step with check-edits.cmd. tests/scripts/check_edits_tests.py runs both.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+source scripts/find-cxx
+work=$(mktemp -d) || exit 1
+trap 'rm -rf "$work"' EXIT
+echo "Checking the compiler before reading any editor code..."
+find_cxx || exit 1
+echo "Your setup works for note edits."
+if [[ ${1:-} == --setup ]]; then exit 0; fi
+
+# Stop at the first error, and refuse mistakes that C++ would otherwise let through.
+flags=(-std=c++23 -pthread -Iinclude -Isrc -Wfatal-errors -Werror=parentheses
+       -Werror=return-type -Werror=unused-value -Werror=uninitialized -Werror=empty-body)
+echo "Building the note rules and tests..."
+if ! "$CXX" ${CXXFLAGS:-} "${flags[@]}" @scripts/edit-sources.rsp -o "$work/check-edits"; then
+    echo >&2
+    echo "Your change didn't build. The first \"error\" above names the file and line." >&2
+    echo "The mistake is on that line or just before it. Fix it, save, and run this again." >&2
+    exit 1
+fi
+"$work/check-edits"
+result=$?
+if ((result > 1)); then
+    echo >&2
+    echo "Your change built, then crashed during the last check named above." >&2
+    echo "Look for a division by zero, or a list index that is too big or below zero." >&2
+    exit 1
+fi
+exit $result

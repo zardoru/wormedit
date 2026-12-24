@@ -60,7 +60,7 @@ auto transform_selected_notes_action_t::perform(compose_action_context_t& contex
     const auto revision = context.environment.document.history.document.revision;
     auto severity = notification_severity_t::warning;
     auto status = apply_selection_transform(context.environment.document.history, context.state,
-                                            transform, &severity);
+                                            context.action.compose.kind, context.action.compose.lane_move_id, &severity);
     const auto mutated = revision != context.environment.document.history.document.revision;
     auto outcome = compose_action_outcome_t::from(
         std::move(status), severity, notification_source_t::edit, mutated,

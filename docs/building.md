@@ -2,6 +2,17 @@
 
 The headless core and its tests build without a window or GPU; the application is an SDL3 GPU program with a Nuklear frontend. Both use the same CMake project and presets.
 
+## Run from a source ZIP
+
+Install CMake 3.25 or newer and the prerequisites for
+[Windows](building/windows.md), [Linux](building/linux.md) or [macOS](building/macos.md).
+Linux and macOS also need Python 3.
+From the extracted folder run `bash scripts/run-editor`, or `scripts\run-editor.cmd` on Windows.
+They check the setup first, then run the `run-editor` workflow preset.
+This builds in `build/editor` and launches the app with console output.
+The first build downloads verified archives, including libotoworm when the
+submodule is absent. No Git checkout is needed for this preset.
+
 ## Development build vs. build with tests
 
 `BUILD_TESTING` is **OFF by default**: a plain `cmake -S . -B build` builds only the application

@@ -1,5 +1,6 @@
 #include <wormedit/core/command.h>
 #include <wormedit/core/lane_transform.h>
+#include <wormedit/core/lane_order.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -174,4 +175,43 @@ TEST_CASE("lane transforms reject unknown notes",
         history, {.chart = chart_id_t{2}, .notes = {object_id_t{10}, object_id_t{10}}});
     CHECK(has_code(twice, diagnostic_code_t::duplicate_id));
     CHECK(history.document.revision == 4);
+}
+
+namespace {
+void check_lane_move(const lane_permutation_entry_t& move, lane_id_t from, lane_id_t to) {
+    CHECK(move.from == from);
+    CHECK(move.to == to);
+}
+
+int missing_wrap(int key, int) {
+    return key + 1; // Forgot to wrap the last key.
+}
+} // namespace
+
+TEST_CASE("rotation uses display order within each stage and skips scratch", "[unit][core][lane-transform]") {
+    const lane_layout_t layout{.lanes = {
+        key_lane(3, 2, stage_group_t::left), key_lane(1, 0, stage_group_t::left),
+        key_lane(2, 1, stage_group_t::left), key_lane(4, 3, stage_group_t::right),
+        {.id = lane_id_t{5}, .role = lane_role_t::scratch, .stage = stage_group_t::right}}};
+    const auto rules = lane_moves();
+    const auto left = std::ranges::find(rules, "rotate-left", &lane_move_t::id);
+    REQUIRE(left != rules.end());
+    const auto moves = build_lane_permutation(layout, left->destination);
+    REQUIRE(moves.size() == 4);
+    check_lane_move(moves[0], lane_id_t{1}, lane_id_t{3});
+    check_lane_move(moves[1], lane_id_t{2}, lane_id_t{1});
+    check_lane_move(moves[2], lane_id_t{3}, lane_id_t{2});
+    check_lane_move(moves[3], lane_id_t{4}, lane_id_t{4});
+}
+
+TEST_CASE("a bad lane rule cannot publish a partial remap", "[unit][core][lane-transform]") {
+    auto history = document_history_t::from(seven_key_song());
+    const auto& layout = history.document.charts.front().lane_layouts.front().layout;
+    const auto moves = build_lane_permutation(layout, missing_wrap);
+    CHECK(moves.empty());
+    const auto result = apply_lane_remap(history, {.chart = chart_id_t{2}, .notes = all_notes,
+                                                   .permutation = moves});
+    CHECK_FALSE(result.applied);
+    CHECK(history.undo.empty());
+    CHECK(lane_of(history, 10) == 1);
 }

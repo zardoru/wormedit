@@ -1,3 +1,4 @@
+// To add a Transform button that rearranges keys, edit src/edits/move_notes.cpp.
 #include <wormedit/core/command.h>
 #include <wormedit/core/lane_transform.h>
 
@@ -165,6 +166,26 @@ auto apply_lane_assignment(document_history_t& history,
 }
 
 } // namespace
+
+auto build_lane_permutation(const lane_layout_t& layout,
+    int (&destination)(int key, int count))
+    -> std::vector<lane_permutation_entry_t> {
+    std::map<stage_group_t, std::vector<const lane_definition_t*>> stages;
+    for (const auto& lane : layout.lanes)
+        if (lane.role == lane_role_t::playable) stages[lane.stage].push_back(&lane);
+    std::vector<lane_permutation_entry_t> permutation;
+    for (auto& [stage, lanes] : stages) {
+        std::ranges::stable_sort(lanes, {}, &lane_definition_t::display_order);
+        if (!std::in_range<int>(lanes.size())) return {};
+        const auto count = static_cast<int>(lanes.size());
+        for (int index = 0; index < count; ++index) {
+            const auto target = destination(index, count);
+            if (target < 0 || target >= count) return {};
+            permutation.push_back({lanes[index]->id, lanes[target]->id});
+        }
+    }
+    return permutation;
+}
 
 auto apply_lane_mirror(document_history_t& history,
                        const mirror_lanes_action_t& action, lane_transform_limits_t limits)

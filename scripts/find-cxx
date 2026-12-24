@@ -1,0 +1,26 @@
+# Sourced by check-edits and run-editor. Exports CXX and CC for a compiler that can build wormedit.
+# Ubuntu keeps an older default c++ after g++-14 is installed, so try the newer names as well.
+find_cxx() {
+    local work candidate found=
+    work=$(mktemp -d) || return 1
+    for candidate in ${CXX:-c++ g++-16 g++-15 g++-14 clang++}; do
+        command -v "$candidate" >/dev/null || continue
+        found=$candidate
+        if "$candidate" ${CXXFLAGS:-} -std=c++23 cmake/check_cxx23.cpp -o "$work/setup" 2>"$work/log" &&
+            "$work/setup"; then
+            rm -rf "$work"
+            export CXX=$candidate
+            case $candidate in
+            *clang++*) export CC="${CC:-${candidate/clang++/clang}}" ;;
+            *g++*) export CC="${CC:-${candidate/g++/gcc}}" ;;
+            esac
+            return 0
+        fi
+    done
+    [[ -s $work/log ]] && cat "$work/log" >&2
+    rm -rf "$work"
+    echo "Setup problem, not your code. Install GCC 14 or newer, then run this again." >&2
+    [[ -n $found ]] && echo "The newest compiler found here ($found) is too old or incomplete." >&2
+    echo "docs/first-edit.md has the command for your system." >&2
+    return 1
+}

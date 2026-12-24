@@ -17,6 +17,14 @@ struct lane_permutation_entry_t {
     lane_id_t to;
 };
 
+struct lane_layout_t;
+
+// Map playable keys in display order independently on each stage. An out-of-range
+// destination yields an empty permutation, which apply_lane_remap rejects.
+[[nodiscard]] auto build_lane_permutation(const lane_layout_t& layout,
+    int (&destination)(int key, int count))
+    -> std::vector<lane_permutation_entry_t>;
+
 // Reverses the lane order of the selected playable notes inside each stage of
 // the layout active at their position. Scratch, free-zone, pedal and other
 // non-playable lanes stay where they are.

@@ -311,6 +311,22 @@ Brief for a program-wide pass: [domain-narrowing-pass.md](../../audits/domain-na
   closing card. The frontend boundary migration completed in
   [T-690–T-699](../tasks/frontend-cxx-views.md); its temporary rows are retired.
 
+## The plain folder (owner, 2026-12-16)
+
+A newcomer with little practical experience must be able to fix a bug or add an edit without asking
+and without reading documentation first. `src/edits/` is where that happens.
+
+- **It stays in basic C++:** functions, `if`, indexed `for`, enums and plain structs. The rule of
+  three, `T::from` and trailing return types do not apply there. Do not turn its tables or repeated
+  `if`s into templates, traits or lambdas; `tooling.plain-edits` fails when that happens.
+- **Decisions go in, machinery stays out:** which notes may overlap, where a key moves and what a
+  format allows belong there. Undo, stamps and gestures stay in `src/core`, which calls the rule.
+- **Signpost from the machinery:** a core file that calls a plain rule says so in its first line,
+  because that is where a search or a stack trace lands.
+- **No silent failure:** each mistake ends with a message that says whether the setup or the change
+  is at fault, and where to look. `tests/scripts/check_edits_tests.py` makes the mistakes and checks
+  the answers; add a case when a newcomer finds a new one.
+
 ## Tests (owner, 2026-10-15)
 
 - **Regression tests are the bar, not coverage (owner, 2026-12-08).** The editor is not

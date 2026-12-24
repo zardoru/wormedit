@@ -1,9 +1,31 @@
 # Edit pipeline
 
-The one model to learn before reading wormedit's code (owner, 2026-10-15). With domain knowledge of
-the chart formats, this page should be enough to find any edit and go down into its details.
+**To change how notes behave, open [notes.cpp](../src/edits/notes.cpp).**
+The editor finds the notes and handles Undo. You decide what happens to one note.
 
-Names marked *(T-6xx)* are what that card is putting in place; follow them in new code now.
+## Try one change in 30 seconds
+
+Open [move_notes.cpp](../src/edits/move_notes.cpp). In `rotate_left`, change
+`return count - 1;` to `return count;`. In VS Code, press Ctrl+Shift+B
+(Cmd+Shift+B on a Mac) or use the [terminal command for your system](first-edit.md).
+
+The check tells you which key doesn't exist. Put the subtraction back and run
+it again. This uses a C++23 compiler and skips the editor build.
+
+## Pick a task
+
+| I want to… | Start here |
+| --- | --- |
+| Change what a brush stroke does | [Edit `paint_over_note`](../src/edits/notes.cpp) |
+| Change a timing lane label or selection | [Edit its catalog row](../include/wormedit/core/timing_lane_catalog.h) |
+| Fix a bug | [Turn the failing input into a test](first-edit.md#try-a-bug-fix) |
+| Add a note edit | [Build a Swap outside keys button](first-edit.md#add-a-transform-button) |
+| Add a playable lane | [Find the row that adds a second scratch](first-edit.md#work-on-a-lane) |
+| Add an interactive strip like the measure lane | [Follow the canvas lane checklist](#adding-a-selectable-canvas-lane) |
+| Find an existing feature | [Look up the files for paste, quantize, BGM and measures](#feature-to-owner-index) |
+
+[Run focused tests](first-edit.md#run-the-focused-tests) · [Trace an edit](#the-model) ·
+[Look up a term](#glossary) · [Find other code](#where-to-look)
 
 ## The model
 
@@ -15,12 +37,11 @@ input ─► dispatch ──┤                                               �
                                          outcome ◄── result ◄─────────── commit / reject
 ```
 
-There are two paths in and one way to change the document.
+Clicking a menu item sends a command. Dragging a note previews a change until
+you release it. Both paths reach the same transaction, which accepts the whole
+edit or leaves the chart alone. A successful change gets one Undo step.
 
-Compose timing staging is owned by `sys::runtime::timing_edit_t`: begin, draft updates,
-confirmation, moves, deletion and cancellation all enter its dispatcher. The application routes
-frontend actions to that owner; projections borrow its stage through `stage_view()`. This same
-boundary supports event-harness workflows without a second dispatcher or direct test commits.
+### Commands, gestures and Undo
 
 - **Direct commands:** menu items, shortcuts and Compose actions. Each command or Compose enum has
   one route to its handler *(T-636)*. The handler builds the edit and runs it.
@@ -55,9 +76,20 @@ boundary supports event-harness workflows without a second dispatcher or direct 
   and reports that retain partial work on failure return that report directly. Shared
   `failure_code_t` names failures while domain owners retain their lifecycle phases *(T-633)*.
 
+## How individual features use the pipeline
+
+### Timing drafts and project settings
+
+Compose timing staging is owned by `sys::runtime::timing_edit_t`: begin, draft updates,
+confirmation, moves, deletion and cancellation all enter its dispatcher. The application routes
+frontend actions to that owner; projections borrow its stage through `stage_view()`. This same
+boundary supports event-harness workflows without a second dispatcher or direct test commits.
+
 Document-only metadata edits may set publication options on `document_edit_effect_t`.
 The shared finisher passes them to commit; project settings preserve existing imported-source
 flags without enabling passthrough for sources that were already edited *(T-263)*.
+
+### BMS charts and edit targets
 
 Public BMS import, new-project creation and native load use immutable
 `bms_program_document_t` snapshots in `song_document_t::prepared_bms_programs`.
@@ -108,6 +140,8 @@ edit target; leading Text can remain a separate node. Conditional imports retain
 their ordered scope/Chart/Text boundaries. Both forms share the same Text byte
 budgets, codec validation and writer, including source-equivalence verification.
 
+### BMS note transfers and branch edits
+
 The explicit BMS note-transfer command names source and destination Charts within one
 scoped difficulty. It resolves selected notes through the source authoring projection,
 collects both proven imported hold endpoints, then constructs one immutable graph with
@@ -145,6 +179,8 @@ adds bare scopes; BMS emits their ordered contents without conditional markers. 
 promotion and unproven fixed-setting bindings refuse rather than retaining hidden gating or
 rebinding a selector.
 
+### BMS selection and gestures
+
 Session target selection stays outside document history. Gesture and proposal stamps pin
 that selection, including through terminal gesture cleanup and continuation after a
 partial chord commit. Changing the session selection cannot retarget a captured insert;
@@ -170,6 +206,8 @@ metadata stays in canonical project pools; WAV/BMP declarations and references b
 semantic Charts. Sound lists and pickers read effective aliases from the selected authoring
 projection, without attaching scope aliases to the global resource pool.
 
+### Saving BMS programs
+
 Native schema v16 persists complete scoped programs, native difficulty settings, exact
 fractions, retained source provenance, opaque Text bytes and shared catalog references.
 Schema v29 records a narrower import projection limit on the BMS difficulty. Projection
@@ -189,6 +227,8 @@ routes are retired. The private read-only decoder/encoder remain codec witnesses
 one-way migration boundary. Public BMS export writes the complete scoped program by
 default; explicit flattening still uses playback choices and existing loss policy.
 
+### Timing links and keysound painting
+
 Timing links materialize through `reconcile_timing_links` in the shared publication boundary,
 before document validation and journal/Undo publication. It compares each unchanged active
 association with its previous effective category, detaches actual local writes, then resolves
@@ -204,6 +244,8 @@ optional catalog assignment and armed osu! hitsample in one transaction. Ordinar
 assignment shares `stage_resource_assignment`; painting never invokes committing commands on
 scratch histories. Locked/hidden/conditional notes are skipped, and retained-source conflicts
 reject the entire stroke.
+
+### Autosave and recovery
 
 Live history may attach `document_publication_observer_t` through the autosave loop.
 The `wormedit::persistence` target contains journal, autosave, recovery, startup and
@@ -231,13 +273,17 @@ media paths for snapshots and journals; generator recipes retain their project-r
 reload origins and frozen source. Reader and writer budgets share
 `command_journal_limits_t`; bounded queue overflow also requests a checkpoint.
 
-Accepted audition requests travel on those outcomes to the shared finisher, which submits them
+### Sound auditions
+
+Accepted audition requests travel on edit outcomes to the shared finisher, which submits them
 to the project-owned `compose_auditions_t`. Its input scope delivers the last object request,
 then the last draft request, after the entire input batch. Its catalog scope delivers the
 previous frame's catalog request before workspace actions can submit another. These scopes
 borrow the existing audio services only while delivering; resetting project state clears pending
 requests. Submission precedes rebinding, preserving an accepted request if rebinding later fails
 *(T-652)*.
+
+### View changes and background work
 
 Not everything reaches the transaction. View-only actions such as zoom, scroll, selection, tool
 switches and filters change interaction or UI state and stop at dispatch. Area-selection captures
@@ -247,6 +293,8 @@ visual decoding, resource-copy and inspection requests, and conversion previews 
 `async_job_t` and publish their results on the UI thread. Autosave, transactional import/export,
 and queue/progress services retain their domain lifecycles and publication rules; see
 [async task scheduling](async-task-scheduling.md).
+
+### Dock layout and display services
 
 Compose's right dock uses `ui_layout_preferences_t` as its sole visibility/order/size/arrangement owner.
 `src/ui/nuklear/dock.cpp` handles the strip, split and width captures; `compose_panel.cpp` wraps
@@ -271,6 +319,8 @@ SDL remains the cross-platform renderer abstraction. The audited private SDL
 source override uses bounded acquire/recovery polling with presentation fences
 on Linux, requires the maintenance extensions at startup, and preserves Metal
 on Apple platforms. See [the override contract and checks](../cmake/sdl/README.md).
+
+### Compose input and selection
 
 Cross-chart sound/BGA use activation and notification jumps build a detached
 `workspace_navigation_t` in `src/sys/project/workspace_navigation.h`. It opens the chart and
@@ -302,6 +352,8 @@ Payload queries are checked: a missing or mismatched alternative returns existin
 unsupported-input feedback before mutation rather than throwing from the context.
 The frontend action bag remains transport and can carry simultaneous frame events; stamp,
 gesture and transaction validation stay with their existing runners.
+
+### Lane keys, holds and selection history
 
 Lane-key deletion publishes immediately while retaining the pressed key's original row as a
 hold anchor. Moving away previews a new hold through the same gesture; release commits it.
@@ -355,6 +407,17 @@ copy with no retained Undo, so preview reports and rejection use the real edit p
 publishing the live document. The timing controller owns only its candidate and report.
 
 ## Adding a chart edit
+
+For a key reorder such as Rotate left, follow [Your first chart edit](first-edit.md).
+The inspector lists `lane_moves()` and sends the selected move's ID through
+one Compose action. Core builds each stage's permutation from the cursor layout.
+Mirror retains its per-note layout lookup across layout changes.
+
+[Note rules](../src/edits/notes.cpp) decide which kinds the palette offers, how
+Draw and Toggle handle an occupied row, and what happens when a note changes
+length. The gesture preview and commit use the same rules. Once core checks
+collisions and locks, `resized_note_t::apply_to` updates one note in the working
+chart. Both scoped BMS edits and ordinary chart edits call it.
 
 You write only what changes:
 
@@ -505,11 +568,10 @@ and follow these extension sites:
 3. Put each geometry fact at its existing shared owner and use it from drawing and targeting.
    `compose_timing_geometry.h` owns timing partitions and marker/bar-line bounds. Point heads,
    span bodies, handles, resource stacks and audio coordinates keep their distinct policies.
-4. For a timing family, add the core catalog descriptor and its UI enum correspondence in
-   `sys/timing_lane_ui.h`. The codec's descriptor query derives selection identity from
-   `core/timing_lane_catalog.h`; staging, marker projection, marker selection, area geometry and
-   paste ghosts use these owners. Labels come from the core catalog, widths from timing geometry,
-   and icons/theme from rendering. Other specialized lanes do not enter this timing catalog.
+4. For a timing family, add its row in [the timing catalog](../include/wormedit/core/timing_lane_catalog.h).
+   The row supplies both labels and maps between a timing lane and its selection kind in both
+   directions. Timing geometry owns widths. Rendering owns icons and theme. Other specialized
+   lanes stay outside this catalog.
 5. Add named drawing and ordered pointer handlers, selection/area participation and one action
    route or gesture kind through the existing edit pipeline. Preserve visibility, locks, snapping,
    resource resolution and overlap priorities. Verify projection plus actual input emission;

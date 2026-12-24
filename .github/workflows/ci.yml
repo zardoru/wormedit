@@ -49,7 +49,8 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y zlib1g-dev python3-venv
           python3 -m venv "$RUNNER_TEMP/frontend-tools"
-          "$RUNNER_TEMP/frontend-tools/bin/pip" install cmake==4.2.3
+          # The oldest CMake the docs promise, so raising the requirement fails here.
+          "$RUNNER_TEMP/frontend-tools/bin/pip" install cmake==3.25.2
           echo "$RUNNER_TEMP/frontend-tools/bin" >> "$GITHUB_PATH"
 
       - name: Install tools (Linux)
@@ -106,6 +107,22 @@ jobs:
       - name: Test
         run: ctest --preset ${{ matrix.preset }} --output-on-failure --timeout 120
 
+  # The path in docs/first-edit.md: a quick answer on every pull request, with no developer
+  # prompt, CMake or Git. The newcomer mistakes cover messages only MSVC can show.
+  note-edits:
+    name: note edits (windows)
+    if: github.event.action != 'labeled'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check note edits
+        shell: cmd
+        run: scripts\check-edits.cmd
+
+      - name: Check the answers to newcomer mistakes
+        run: python tests/scripts/check_edits_tests.py
+
   # Windows is slow, so on pull requests it runs only when the PR has the `windows`
   # label (and on every push to main). Release avoids MSVC's very slow debug runtime.
   windows:
@@ -131,3 +148,9 @@ jobs:
 
       - name: Test
         run: ctest --preset headless --output-on-failure --timeout 120
+
+      - name: Configure the editor without Git, Python or submodules
+        run: cmake --preset editor -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
+
+      - name: Build the Windows editor
+        run: cmake --build --preset editor

@@ -2,6 +2,8 @@
 
 **A rhythm chart editor for BMS, BMSON, StepMania and osu!mania, built for charting fast.**
 
+**Want to change how it works?** [Your first chart edit](docs/first-edit.md) takes a few minutes and starts from a ZIP.
+
 ![Compose on a new BME project: timing lanes, eight playable lanes and the Sounds dock](docs/manual/images/compose-overview.png)
 
 > **Status: release candidate (1.0.0-rc6).** Wormedit is used to make real charts; 1.0.0 follows
@@ -101,8 +103,8 @@ cmake --build build
 ./build/wormedit
 ```
 
-The application needs CMake 4.2 or newer (for the [`libotoworm`](https://github.com/zardoru/libotoworm)
-submodule), a C++23 compiler and zlib (and iconv outside Windows). SDL3, Nuklear and the other
+The application needs CMake 3.25 or newer, the [`libotoworm`](https://github.com/zardoru/libotoworm)
+submodule, a C++23 compiler and zlib (and iconv outside Windows). SDL3, Nuklear and the other
 libraries are fetched by CMake. FFmpeg development libraries, if present, add video previews and
 audio metadata. [Asciidoctor](https://asciidoctor.org) builds the HTML manual that `cmake --install`
 ships; configure with `-DWORMEDIT_INSTALL_MANUAL=OFF` to skip it.
@@ -139,7 +141,13 @@ Offline builds, cross-compiling, packaging and crash backtraces are covered in
 
 ## Contributing
 
-Start with [`docs/architecture.md`](docs/architecture.md) (the edit pipeline) and
+Change [how notes behave](src/edits/notes.cpp) or
+[how they move between keys](src/edits/move_notes.cpp). In VS Code, Ctrl+Shift+B
+(Cmd+Shift+B on a Mac) checks your change in a few seconds without building the app.
+[Your first chart edit](docs/first-edit.md) covers the setup, adding a button, trying it in
+the editor and sending it in, all without Git.
+
+For the wider design, see [`docs/architecture.md`](docs/architecture.md) (the edit pipeline) and
 [the code style](docs/chart-editor-plan/decisions/code-style.md)
 (UI-boundary rules: [frontend style](docs/chart-editor-plan/decisions/code-style-frontend.md)).
 
@@ -155,7 +163,8 @@ Start with [`docs/architecture.md`](docs/architecture.md) (the edit pipeline) an
 | `docs/` | Manual, plan and task cards, building guide, format references |
 
 `scripts/gate.sh` builds, runs the whole suite (over 5,500 tests), and checks function complexity
-and whitespace; run it before sending a change.
+and whitespace; run it before sending a change. A change inside `src/edits/` only needs the quick
+check above, and the pull request runs the rest.
 
 ## AI-assisted development
 

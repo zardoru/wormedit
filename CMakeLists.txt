@@ -194,6 +194,8 @@ add_library(wormedit_core
     src/core/lane_layout_editor.cpp
     src/core/measure_editor.cpp
     src/core/lane_transform.cpp
+    src/edits/move_notes.cpp
+    src/edits/notes.cpp
     src/core/note_label_editor.cpp
     src/core/hitsound_editor.cpp
     src/core/osu_hitsample.cpp
@@ -529,8 +531,8 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
     else()
         FetchContent_Declare(
             SDL3
-            GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-            GIT_TAG cc2713c0477118d3074b625abe8df7de7118fe2e
+            URL https://codeload.github.com/libsdl-org/SDL/tar.gz/cc2713c0477118d3074b625abe8df7de7118fe2e
+            URL_HASH SHA256=aef1d14eb3d642773967398f16c334fc2fff40a27516bdeff536eee5eb693a0a
         )
     endif()
 
@@ -539,8 +541,8 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
     else()
         FetchContent_Declare(
             nuklear
-            GIT_REPOSITORY https://github.com/Immediate-Mode-UI/Nuklear.git
-            GIT_TAG 2667d0a19a8251f780d3326bcbda265a8d060ed4
+            URL https://codeload.github.com/Immediate-Mode-UI/Nuklear/tar.gz/2667d0a19a8251f780d3326bcbda265a8d060ed4
+            URL_HASH SHA256=cf2215f14696339332c7e2a924a98187a0f5acc9baeb9400f5fa7a6f52128632
         )
     endif()
 
@@ -552,17 +554,25 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
     wormedit_enable_bounded_sdl_presentation("${sdl3_SOURCE_DIR}")
 
     if(NOT EMSCRIPTEN)
-        set(WORMEDIT_OTOWORM_SOURCE_DIR "${CMAKE_SOURCE_DIR}/third_party/libotoworm" CACHE PATH
-            "libotoworm source directory (the third_party submodule by default)")
-        if(NOT EXISTS "${WORMEDIT_OTOWORM_SOURCE_DIR}/CMakeLists.txt")
-            message(FATAL_ERROR "libotoworm not found at ${WORMEDIT_OTOWORM_SOURCE_DIR}; "
-                "run: git submodule update --init")
-        endif()
         if(WIN32)
             include(cmake/dependencies/zlib.cmake)
         endif()
-        if(NOT TARGET otoworm::otoworm)
-            add_subdirectory("${WORMEDIT_OTOWORM_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/_deps/libotoworm-build")
+        set(WORMEDIT_OTOWORM_SOURCE_DIR "${CMAKE_SOURCE_DIR}/third_party/libotoworm" CACHE PATH
+            "Local libotoworm source directory (defaults to the submodule when present)")
+        if(EXISTS "${WORMEDIT_OTOWORM_SOURCE_DIR}/CMakeLists.txt")
+            if(NOT TARGET otoworm::otoworm)
+                add_subdirectory("${WORMEDIT_OTOWORM_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/_deps/libotoworm-build")
+            endif()
+        elseif(WORMEDIT_OTOWORM_SOURCE_DIR STREQUAL "${CMAKE_SOURCE_DIR}/third_party/libotoworm")
+            # GitHub source ZIPs omit the submodule. Keep this pin in sync with its gitlink.
+            FetchContent_Declare(libotoworm
+                URL https://codeload.github.com/zardoru/libotoworm/tar.gz/bfe5e4a0afd5f16981e7bb8ab9920fe251969180
+                URL_HASH SHA256=fe9001e3d64420b968ff4badeff8ca20d222a44c1070e7246fff9e6aacc07b3d
+            )
+            FetchContent_MakeAvailable(libotoworm)
+            set(WORMEDIT_OTOWORM_SOURCE_DIR "${libotoworm_SOURCE_DIR}")
+        else()
+            message(FATAL_ERROR "WORMEDIT_OTOWORM_SOURCE_DIR must contain libotoworm's CMakeLists.txt")
         endif()
 
         # libotoworm is a separate project that builds as C++20; keep its own sources
@@ -950,6 +960,10 @@ if(WORMEDIT_BUILD_APP)
     if(EMSCRIPTEN)
         include(cmake/wormedit_browser_package.cmake)
     else()
+        add_custom_target(run-editor
+            COMMAND "$<TARGET_FILE:wormedit>"
+            DEPENDS wormedit
+            USES_TERMINAL VERBATIM)
         # SDL_GetBasePath() is the executable directory, so assets/ is installed next to it.
         if(WIN32)
             set(WORMEDIT_INSTALL_BINDIR ".")

@@ -7,6 +7,11 @@ endif()
 
 include(Catch)
 
+# Applies to every target in this directory; the libraries under test keep their optimization.
+if(WORMEDIT_UNOPTIMIZED_TESTS AND NOT MSVC)
+    add_compile_options(-O0)
+endif()
+
 find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 add_test(NAME tooling.complexity
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_complexity_tests.py")
@@ -304,6 +309,7 @@ target_link_libraries(wormedit_core_tests
 
 # Catch expands list-valued PROPERTIES; repeat scalar LABELS/ENVIRONMENT properties
 # so CTest appends each value without shifting subsequent property names.
+wormedit_precompile_headers(wormedit_core_tests core tests)
 catch_discover_tests(wormedit_core_tests
     TEST_PREFIX "core."
     PROPERTIES LABELS unit LABELS core
@@ -414,6 +420,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
             PROPERTIES LABELS unit LABELS audio
             DISCOVERY_MODE PRE_TEST)
     endif()
+    wormedit_precompile_headers(wormedit_audio_tests audio tests)
     catch_discover_tests(wormedit_audio_tests
         TEST_PREFIX "audio."
         PROPERTIES LABELS unit LABELS audio
@@ -879,6 +886,7 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         target_compile_definitions(wormedit_frontend_event_harness_tests PRIVATE
             WORMEDIT_HAS_AUDIO_DECODER=1)
     endif()
+    wormedit_precompile_headers(wormedit_frontend_event_harness_tests frontend tests)
     catch_discover_tests(wormedit_frontend_event_harness_tests
         TEST_PREFIX "frontend-state."
         ADD_TAGS_AS_LABELS
@@ -1012,6 +1020,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
     endif()
     target_compile_definitions(wormedit_frame_timing_tests PRIVATE
         WORMEDIT_TEST_APPLICATION_COMMAND_DISPATCH_ONLY=1)
+    wormedit_precompile_headers(wormedit_frame_timing_tests sys tests)
     catch_discover_tests(wormedit_frame_timing_tests TEST_PREFIX "frame-timing."
         PROPERTIES LABELS unit LABELS sys LABELS performance DISCOVERY_MODE PRE_TEST)
 endif()
@@ -1055,6 +1064,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             target_link_options(wormedit_frame_projection_arena_tests PRIVATE -Wl,--gc-sections)
         endif()
     endif()
+    wormedit_precompile_headers(wormedit_frame_projection_arena_tests sys tests)
     catch_discover_tests(wormedit_frame_projection_arena_tests TEST_PREFIX "frame-arena."
         PROPERTIES LABELS unit LABELS sys LABELS performance DISCOVERY_MODE PRE_TEST)
 endif()

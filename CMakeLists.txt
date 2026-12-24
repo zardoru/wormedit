@@ -371,6 +371,7 @@ if(Iconv_FOUND)
 endif()
 
 wormedit_enable_warnings(wormedit_core)
+wormedit_precompile_headers(wormedit_core core)
 wormedit_enable_warnings(wormedit_persistence)
 
 if(WORMEDIT_BUILD_WASM_SMOKE)
@@ -773,6 +774,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend_recovery.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/app/frontend_transport.cpp")
     wormedit_add_frontend_library(wormedit_ui_frontend_common ${WORMEDIT_UI_FRONTEND_COMMON_SOURCES})
+    wormedit_precompile_headers(wormedit_ui_frontend_common frontend)
     target_include_directories(wormedit_ui_frontend_common PRIVATE
         "${CMAKE_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/src"
         "${CMAKE_SOURCE_DIR}/src/vendor" "${CMAKE_BINARY_DIR}/generated")
@@ -1013,6 +1015,7 @@ if(WORMEDIT_BUILD_APP)
     endif()
 
     wormedit_enable_warnings(wormedit)
+    wormedit_precompile_headers(wormedit sys)
 endif()
 
 if(BUILD_TESTING)

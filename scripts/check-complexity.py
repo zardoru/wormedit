@@ -73,6 +73,26 @@ def comparison(findings, baseline, checked_files, complete=False):
     return failures, decreases
 
 
+def without_precompiled_header(entry):
+    """Clang cannot attribute diagnostics to macros loaded from a precompiled header, so findings
+    in Catch test cases would vanish. Every source includes what it uses, so parse without it."""
+    arguments = entry.get("arguments") or shlex.split(entry["command"])
+    result, index = [], 0
+    while index < len(arguments):
+        clang_only = arguments[index] == "-Xclang"
+        flag = arguments[index + clang_only]
+        step = 1 + clang_only
+        if flag in ("-include", "-include-pch") and "cmake_pch.hxx" in arguments[index + 2 * step - 1]:
+            index += 2 * step
+        elif flag in ("-fno-pch-timestamp", "-Winvalid-pch"):
+            index += step
+        else:
+            result += arguments[index:index + step]
+            index += step
+    stripped = {key: value for key, value in entry.items() if key != "command"}
+    return dict(stripped, arguments=result)
+
+
 def compile_database(build):
     entries = json.loads((build / "compile_commands.json").read_text())
     by_file = {}
@@ -82,7 +102,7 @@ def compile_database(build):
             file = Path(entry["directory"]) / file
         file = file.resolve()
         if file.suffix == ".cpp" and is_owned(file):
-            by_file.setdefault(file, []).append(entry)
+            by_file.setdefault(file, []).append(without_precompiled_header(entry))
     return by_file
 
 
@@ -303,9 +323,10 @@ def scan(files, entries, args, metadata):
     resource = subprocess.check_output([args.clang, "-print-resource-dir"], text=True).strip()
     log_dir = Path(tempfile.mkdtemp(prefix="wormedit-complexity."))
     print(f"complexity: {len(files)} translation units, {args.jobs} jobs; logs in {log_dir}", flush=True)
+    (log_dir / "compile_commands.json").write_text(json.dumps([entry for file in files for entry in entries[file]]))
     rows, errors = [], []
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures = [pool.submit(inspect_file, item, args.build_dir, entries, resource, log_dir,
+        futures = [pool.submit(inspect_file, item, log_dir, entries, resource, log_dir,
                                args.clang_tidy, yaml, cindex) for item in enumerate(files)]
         for number, future in enumerate(concurrent.futures.as_completed(futures), 1):
             try:

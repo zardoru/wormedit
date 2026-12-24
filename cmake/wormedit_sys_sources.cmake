@@ -114,6 +114,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER AND TARGET SDL3::SDL3)
             target_link_libraries(wormedit_sys_shared PRIVATE ${shared_dep})
         endif()
     endforeach()
+    wormedit_precompile_headers(wormedit_sys_shared sys)
     # The projection-arena test relies on discarding unreferenced functions at link time.
     if(MSVC)
         target_compile_options(wormedit_sys_shared PRIVATE /Gy)

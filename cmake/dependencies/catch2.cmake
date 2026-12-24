@@ -14,6 +14,8 @@ if(NOT TARGET Catch2::Catch2WithMain)
     endif()
 
     FetchContent_MakeAvailable(Catch2)
+    # A hundred small sources that never change here; merged, they compile about ten times faster.
+    set_target_properties(Catch2 PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 16)
 endif()
 
 if(NOT TARGET Catch2::Catch2WithMain)

@@ -11,6 +11,7 @@ and libraries, because the test suite is most of the compile cost.
 | --- | --- |
 | Run or develop the app (no tests) | `cmake -S . -B build -G Ninja` |
 | Application plus tests | `cmake -S . -B build -G Ninja -DBUILD_TESTING=ON`, then `ctest --test-dir build` |
+| Fast local build of the application and tests (needs Clang) | `cmake --preset dev` (writes to `build`; add `--fresh` when `build` used another compiler or generator) |
 | Headless core and tests, no window | `cmake --preset headless` |
 | Windowless frontend event harness | `cmake --preset headless-events` |
 
@@ -26,6 +27,27 @@ Add a source there only if its preprocessor inputs are identical in those three 
 `WORMEDIT_HAS_VIDEO_DECODER`, `WORMEDIT_HAS_LUA` or the allocation hook stay in each
 executable's own list. Without the audio decoder the library is skipped and each target
 compiles its sources as before.
+
+## Build speed
+
+The `dev` preset takes about a third of the time of a plain GCC Release build with tests
+(cold, 8 jobs, no ccache: 5m16s against 14m33s). It keeps the libraries and the application at
+`-O3` and combines three things:
+
+- **Clang** parses these headers faster than GCC and loads precompiled headers almost for free.
+  GCC spends about a second per file loading the same header, so it gains little from them.
+- `WORMEDIT_PRECOMPILE_HEADERS` precompiles the headers most sources of a target share. The
+  lists are in `cmake/build_speed.cmake`. Add a project header only when at least half the
+  target already reaches it, because editing it recompiles the whole target.
+- `WORMEDIT_UNOPTIMIZED_TESTS` compiles the sources listed in test executables with `-O0`.
+  Turn it off to run the `[.performance]` and `[.benchmark]` cases.
+
+Both options are off elsewhere, so other builds still report an include that a precompiled
+header would hide. Keep including what each file uses.
+
+Install `mold` or `lld` as well: relinking the core tests takes about 6 s with GNU ld and
+0.2 s with mold, and most small edits are mainly relinking. With ccache, git worktrees share
+cached objects, except for tests that compile in their checkout's fixture path.
 
 ## Compiler requirements
 

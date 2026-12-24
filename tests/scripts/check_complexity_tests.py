@@ -117,6 +117,15 @@ class ComplexityTests(unittest.TestCase):
         self.assertIn("Missing source file", result.stderr)
 
 
+    def test_precompiled_header_flags_are_removed_and_other_includes_kept(self):
+        clang = ("clang++ -O0 -Xclang -fno-pch-timestamp -Winvalid-pch -Xclang -include-pch -Xclang /b/cmake_pch.hxx.pch "
+                 "-Xclang -include -Xclang /b/cmake_pch.hxx -include config.h -c a.cpp")
+        gcc = "g++ -O0 -Winvalid-pch -include /b/cmake_pch.hxx -include config.h -c a.cpp"
+        for command in (clang, gcc):
+            entry = check.without_precompiled_header({"directory": "/b", "file": "a.cpp", "command": command})
+            self.assertEqual(entry["arguments"][1:], ["-O0", "-include", "config.h", "-c", "a.cpp"])
+
+
 class ClangIdentityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

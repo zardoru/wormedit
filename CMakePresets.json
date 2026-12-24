@@ -7,6 +7,23 @@
   },
   "configurePresets": [
     {
+      "name": "dev",
+      "displayName": "Fast local build: application and tests",
+      "description": "Clang, precompiled headers and unoptimized test sources; about half the CPU time of a plain configure",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "BUILD_TESTING": "ON",
+        "WORMEDIT_BUILD_EVENT_HARNESS": "ON",
+        "WORMEDIT_PRECOMPILE_HEADERS": "ON",
+        "WORMEDIT_UNOPTIMIZED_TESTS": "ON"
+      }
+    },
+    {
       "name": "headless",
       "displayName": "Headless core and tests",
       "generator": "Ninja",

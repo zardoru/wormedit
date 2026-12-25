@@ -25,6 +25,14 @@ struct worm_ui_nuklear_audio_state_t {
     std::uint64_t properties_resource_id{}, properties_revision{}, properties_project_id{};
     char properties_name[257]{};
     int properties_kind{};
+    // A placed cut being dragged to another place.
+    struct cut_drag_t {
+        std::uint64_t resource_id{}, document_revision{};
+        std::uint64_t frame{};
+        float anchor_x{};
+        bool has_moved{};
+    };
+    std::optional<cut_drag_t> cut_drag;
     bool offset_drag_active{};
     double offset_drag_frames_per_pixel{};
     float offset_drag_anchor_x{};

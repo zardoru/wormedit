@@ -3,9 +3,11 @@
 #include "ui/field/rect.h"
 #include "ui/frontend/audio_slices_view.h"
 #include "ui/nuklear/app/sdl_backend.h"
+#include "ui/nuklear/audio/audio_cut_editor.h"
 #include "ui/nuklear/audio/audio_slicer_panel.h"
 #include "ui/nuklear/audio/audio_state.h"
 #include "ui/nuklear/audio/audio_ui_window.h"
+#include "ui/nuklear/audio/audio_waveform_axis.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/content_layout.h"
 #include "ui/nuklear/compose/compose_pointer_chords.h"
@@ -173,8 +175,7 @@ void scroll_waveform_by_wheel(nk_context* context, const audio_slices_view_t& vi
 }
 
 void update_waveform_viewport(nk_context* context, const audio_slices_view_t& view, struct nk_rect bounds,
-                              audio_waveform_host_t host) {
-    fit_viewport_to_width(view, static_cast<std::uint32_t>(std::max(1.0f, bounds.w)));
+                              audio_waveform_host_t host, bool can_pan) {
     const auto zoom_steps = std::exchange(state.waveform_zoom_steps_pending, 0);
     const auto& input = context->input;
     if (context->current->flags & NK_WINDOW_NO_INPUT) return;
@@ -184,7 +185,7 @@ void update_waveform_viewport(nk_context* context, const audio_slices_view_t& vi
         state.waveform_viewport = wormedit::audio::pan_waveform_viewport(state.waveform_pan_origin,
                                                                state.waveform_pan_anchor_x - input.mouse.pos.x);
         if (!nk_input_is_mouse_down(&input, NK_BUTTON_LEFT)) state.waveform_pan_active = false;
-    } else if (!state.offset_drag_active && !nk_input_is_key_down(&input, NK_KEY_SHIFT) &&
+    } else if (can_pan && !state.offset_drag_active && !nk_input_is_key_down(&input, NK_KEY_SHIFT) &&
                nk_input_is_mouse_click_down_in_rect(&input, NK_BUTTON_LEFT, bounds, nk_true)) {
         state.waveform_pan_active = true;
         state.waveform_pan_anchor_x = input.mouse.pos.x;
@@ -195,7 +196,7 @@ void update_waveform_viewport(nk_context* context, const audio_slices_view_t& vi
 
 auto waveform_navigation_hint(audio_waveform_host_t host) -> const char* {
     return host == audio_waveform_host_t::metadata ? "Wheel: scroll page · Drag: pan"
-                                                   : "Wheel: scroll · Ctrl+wheel: zoom · Drag: pan";
+                                                   : "Drag: pan · Ctrl+wheel: zoom · Double-click: cut";
 }
 
 auto waveform_height(nk_context* context, audio_waveform_host_t host) -> float {
@@ -229,18 +230,13 @@ void render_waveform_header(nk_context* context, const audio_slices_view_t& view
         zoom_waveform(view, 0.0, 1.0e-9);
 }
 
-auto frame_at_pointer(nk_context* context, struct nk_rect bounds) -> std::uint64_t {
-    const auto& viewport = state.waveform_viewport;
-    const auto frame = viewport.begin_frame + (context->input.mouse.pos.x - bounds.x) * viewport.frames_per_pixel;
-    return static_cast<std::uint64_t>(std::max(0.0, static_cast<double>(frame)));
-}
-
 // Pointing at a slice says where it is; clicking it plays it. A drag pans instead.
 void update_slice_pointer(nk_context* context, const audio_slices_view_t& view,
                           audio_ui_window_t& action, struct nk_rect bounds, bool was_panning) {
+    const audio_waveform_axis_t axis{.left = bounds.x, .viewport = state.waveform_viewport};
     using kind_t = audio_slicer_piece_kind_t;
     constexpr float click_slop = 3.0f;
-    const auto piece = audio_slicer_piece_at(view.slicer, frame_at_pointer(context, bounds), view.total_frames);
+    const auto piece = audio_slicer_piece_at(view.slicer, axis.frame_at(context->input.mouse.pos.x), view.total_frames);
     if (!piece || (context->current->flags & NK_WINDOW_NO_INPUT)) return;
     const auto moved = std::abs(context->input.mouse.pos.x - state.waveform_pan_anchor_x);
     const bool clicked = was_panning && !state.waveform_pan_active && moved < click_slop;
@@ -318,12 +314,14 @@ void draw_waveform(nk_context* context, struct nk_rect bounds, const audio_slice
     nk_push_scissor(canvas, nk_rect(overlap.x, overlap.y, overlap.w, overlap.h));
     nk_fill_rect(canvas, bounds, 2.0f, theme::ui(theme::UiColor::waveform_background));
     const bool sliced = host == audio_waveform_host_t::audio_slices;
-    if (sliced) draw_audio_slicer_fills(canvas, bounds, view.slicer, viewport, shift);
+    const audio_waveform_axis_t axis{.left = bounds.x, .viewport = viewport, .shift = shift};
+    if (sliced) draw_audio_slicer_fills(canvas, bounds, view.slicer, axis);
     draw_waveform_rows(context, canvas, bounds, rows,
                        bounds.w / static_cast<float>(std::max(1U, view.waveform_pixel_width)), shift);
     if (sliced) {
-        draw_audio_grid(context, canvas, bounds, view.slicer.grid, viewport, shift);
-        draw_audio_slicer_cuts(canvas, bounds, view.slicer, viewport, shift);
+        draw_audio_grid(context, canvas, bounds, view.slicer.grid, axis);
+        draw_audio_slicer_cuts(canvas, bounds, view.slicer, axis);
+        audio_cut_editor_t{view, axis, bounds}.draw(context, canvas);
     }
     if (state.offset_drag_active || view.offset_drag_active)
         nk_stroke_line(canvas, state.offset_drag_anchor_x, bounds.y, state.offset_drag_anchor_x,
@@ -351,8 +349,12 @@ void render_audio_waveform_panel(nk_context* context, const audio_slices_view_t&
     struct nk_rect bounds{};
     if (nk_widget(&bounds, context) == NK_WIDGET_INVALID || bounds.w <= 1.0f || bounds.h <= 1.0f) return;
     const bool was_panning = state.waveform_pan_active;
-    update_waveform_viewport(context, view, bounds, host);
-    if (host == audio_waveform_host_t::audio_slices) update_slice_pointer(context, view, action, bounds, was_panning);
+    fit_viewport_to_width(view, static_cast<std::uint32_t>(std::max(1.0f, bounds.w)));
+    const audio_waveform_axis_t axis{.left = bounds.x, .viewport = state.waveform_viewport};
+    const bool is_cutting = host == audio_waveform_host_t::audio_slices &&
+                            audio_cut_editor_t{view, axis, bounds}.update(context, action);
+    update_waveform_viewport(context, view, bounds, host, !is_cutting);
+    if (host == audio_waveform_host_t::audio_slices && !is_cutting) update_slice_pointer(context, view, action, bounds, was_panning);
     update_offset_pointer_drag(context, view, action, bounds);
     const auto delta = displayed_offset_delta(view);
     const auto shift = static_cast<float>(static_cast<double>(delta) / state.waveform_viewport.frames_per_pixel);

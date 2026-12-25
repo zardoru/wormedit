@@ -1,7 +1,9 @@
 #include "ui/nuklear/audio/audio_slicer_panel.h"
 
+#include "ui/frontend/audio_slices_view.h"
 #include "ui/nuklear/audio/audio_state.h"
 #include "ui/nuklear/audio/audio_ui_window.h"
+#include "ui/nuklear/audio/audio_waveform_axis.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/color.h"
 #include "ui/nuklear/chrome/ui_metrics.h"
@@ -86,7 +88,9 @@ void render_options(nk_context* context, const audio_slicer_view_t& view, audio_
                   cuts_stem ? "A stem cut where it plays has no files to share."
                             : "Slices that sound the same share one file. Suits an instrument whose notes always sound alike.", draft.reuse_repeats, !cuts_stem);
     render_option(context, "Keep held notes whole",
-                  "Cuts only where a sound starts, so a note that lasts several steps stays one slice.", draft.join_held);
+                  view.has_placed_cuts ? "Your own cuts all stay."
+                                       : "Cuts only where a sound starts, so a note that lasts several steps stays one slice.",
+                  draft.join_held, !view.has_placed_cuts);
     const auto* place = placement.in_stem
         ? "Splits the stem's own event in the chart and writes no files. Turn off to make sound files instead."
         : "Puts every slice at its place in the chart, in an empty BGM column. An event that plays the whole "
@@ -96,9 +100,13 @@ void render_options(nk_context* context, const audio_slicer_view_t& view, audio_
                   placement.blocked.empty());
 }
 
-auto screen_x(std::uint64_t frame, struct nk_rect bounds, const audio::waveform_viewport_t& viewport, float shift) -> float {
-    return bounds.x + shift + static_cast<float>(
-        (static_cast<double>(frame) - viewport.begin_frame) / viewport.frames_per_pixel);
+// The grid's cuts, less those that joined or silent pieces make needless.
+auto proposed_cuts(const audio_slicer_view_t& view) -> std::vector<std::uint64_t> {
+    if (view.pieces.empty()) return view.cut_frames;
+    std::vector<std::uint64_t> frames;
+    for (const auto& piece : view.pieces)
+        if (piece.begin_frame) frames.push_back(piece.begin_frame);
+    return frames;
 }
 
 // A dotted line; where neighbours are only pixels apart, just its ends, so the waveform stays readable.
@@ -119,12 +127,12 @@ void draw_proposed_cut(nk_command_buffer* canvas, struct nk_rect bounds, float x
 }
 
 void draw_proposed_cuts(nk_command_buffer* canvas, struct nk_rect bounds, std::span<const std::uint64_t> frames,
-                        const audio::waveform_viewport_t& viewport, float shift) {
+                        const audio_waveform_axis_t& axis) {
     constexpr double crowded_pixels = 9.0;
     if (frames.empty()) return;
-    const auto spacing = static_cast<double>(frames.back()) / static_cast<double>(frames.size()) / viewport.frames_per_pixel;
+    const auto spacing = static_cast<double>(frames.back()) / static_cast<double>(frames.size()) / axis.viewport.frames_per_pixel;
     for (const auto frame : frames)
-        draw_proposed_cut(canvas, bounds, screen_x(frame, bounds, viewport, shift), spacing < crowded_pixels);
+        draw_proposed_cut(canvas, bounds, axis.x_of(frame), spacing < crowded_pixels);
 }
 
 // Every how many lines to draw one, so that drawn lines stay at least `minimum` pixels apart.
@@ -145,20 +153,35 @@ void draw_measure_label(nk_context* context, nk_command_buffer* canvas, struct n
                  nk_rgba(0, 0, 0, 0), chrome::text_faint());
 }
 
+// Turns the grid's proposals into cuts of the sound's own, or takes those away again.
+void render_cut_buttons(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action, bool enabled) {
+    const auto& slicer = view.slicer;
+    const auto request = [&](std::vector<std::uint64_t> cuts) {
+        action.audio_slicer = audio_cuts_edit_t{view.selected_resource_id, view.document_revision, std::move(cuts)};
+    };
+    nk_layout_row_dynamic(context, metrics::control_compact, 2);
+    if (chrome::Button{.label = "Keep these cuts", .tooltip = "Stores the dotted cuts on the sound, to move, add and remove by hand.",
+            .enabled = enabled && !slicer.has_placed_cuts && !slicer.cut_frames.empty()}.render(context))
+        request(proposed_cuts(slicer));
+    if (chrome::Button{.label = "Clear cuts", .tooltip = "Removes the sound's own cuts and goes back to the grid's.",
+            .enabled = enabled && slicer.has_placed_cuts}.render(context)) request({});
+}
+
 } // namespace
 
 auto audio_slicer_controls_height(nk_context* context, const audio_slicer_view_t& view) -> float {
     const auto& pending = worm_ui_nuklear_audio_state().slicer_pending_draft;
     const auto tempo = pending ? pending->tempo : view.draft.tempo;
     const int default_rows = tempo == audio_slicer_tempo_t::typed ? 2 : 1;
-    constexpr int compact_rows = division_rows + 2;
+    constexpr int compact_rows = division_rows + 3;
     const int rows = default_rows + compact_rows + 1 + 1;
     return static_cast<float>(default_rows) * metrics::control_default +
            static_cast<float>(compact_rows) * metrics::control_compact + metrics::row_text +
            metrics::control_primary + static_cast<float>(rows) * context->style.window.spacing.y;
 }
 
-void render_audio_slicer_controls(nk_context* context, const audio_slicer_view_t& view, audio_ui_window_t& action) {
+void render_audio_slicer_controls(nk_context* context, const audio_slices_view_t& audio, audio_ui_window_t& action) {
+    const auto& view = audio.slicer;
     auto& pending = worm_ui_nuklear_audio_state().slicer_pending_draft;
     if (pending == view.draft) pending.reset();
     auto draft = pending.value_or(view.draft);
@@ -169,6 +192,7 @@ void render_audio_slicer_controls(nk_context* context, const audio_slicer_view_t
     if (draft == view.draft) pending.reset();
     else pending = std::move(draft);
     if (pending) action.audio_slicer = *pending;
+    render_cut_buttons(context, audio, action, !pending);
 
     nk_layout_row_dynamic(context, metrics::row_text, 1);
     nk_label(context, view.message.c_str(), NK_TEXT_LEFT);
@@ -179,16 +203,16 @@ void render_audio_slicer_controls(nk_context* context, const audio_slicer_view_t
 }
 
 void draw_audio_slicer_fills(nk_command_buffer* canvas, struct nk_rect bounds, const audio_slicer_view_t& view,
-                             const audio::waveform_viewport_t& viewport, float shift) {
-    if (viewport.frames_per_pixel <= 0) return;
+                             const audio_waveform_axis_t& axis) {
+    if (axis.viewport.frames_per_pixel <= 0) return;
     auto silence = theme::ui(theme::UiColor::background);
     silence.a = 190;
     auto repeat = theme::ui(theme::UiColor::selected);
     repeat.a = 46;
     for (const auto& piece : view.pieces) {
         if (piece.kind == audio_slicer_piece_kind_t::sound) continue;
-        const auto left = std::max(bounds.x, screen_x(piece.begin_frame, bounds, viewport, shift));
-        const auto right = std::min(bounds.x + bounds.w, screen_x(piece.end_frame, bounds, viewport, shift));
+        const auto left = std::max(bounds.x, axis.x_of(piece.begin_frame));
+        const auto right = std::min(bounds.x + bounds.w, axis.x_of(piece.end_frame));
         if (right <= left) continue;
         nk_fill_rect(canvas, nk_rect(left, bounds.y, right - left, bounds.h), 0.0f,
                      piece.kind == audio_slicer_piece_kind_t::silence ? silence : repeat);
@@ -196,24 +220,17 @@ void draw_audio_slicer_fills(nk_command_buffer* canvas, struct nk_rect bounds, c
 }
 
 void draw_audio_slicer_cuts(nk_command_buffer* canvas, struct nk_rect bounds, const audio_slicer_view_t& view,
-                            const audio::waveform_viewport_t& viewport, float shift) {
-    if (viewport.frames_per_pixel <= 0) return;
-    if (view.pieces.empty()) {
-        draw_proposed_cuts(canvas, bounds, view.cut_frames, viewport, shift);
-        return;
-    }
-    std::vector<std::uint64_t> frames;
-    for (const auto& piece : view.pieces)
-        if (piece.begin_frame) frames.push_back(piece.begin_frame);
-    draw_proposed_cuts(canvas, bounds, frames, viewport, shift);
+                            const audio_waveform_axis_t& axis) {
+    if (axis.viewport.frames_per_pixel <= 0) return;
+    if (!view.has_placed_cuts) draw_proposed_cuts(canvas, bounds, proposed_cuts(view), axis);
 }
 
 void draw_audio_grid(nk_context* context, nk_command_buffer* canvas, struct nk_rect bounds, const audio_grid_view_t& grid,
-                     const audio::waveform_viewport_t& viewport, float shift) {
-    if (viewport.frames_per_pixel <= 0 || grid.frames_per_measure <= 0) return;
+                     const audio_waveform_axis_t& axis) {
+    if (axis.viewport.frames_per_pixel <= 0 || grid.frames_per_measure <= 0) return;
     constexpr double minimum_line_pixels = 12.0;
     constexpr double minimum_label_pixels = 64.0;
-    const auto measure_pixels = grid.frames_per_measure / viewport.frames_per_pixel;
+    const auto measure_pixels = grid.frames_per_measure / axis.viewport.frames_per_pixel;
     const bool shows_beats = measure_pixels / 4.0 >= minimum_line_pixels;
     const auto stride = line_stride(measure_pixels, minimum_line_pixels);
     const auto label_stride = line_stride(measure_pixels, minimum_label_pixels);
@@ -222,7 +239,7 @@ void draw_audio_grid(nk_context* context, nk_command_buffer* canvas, struct nk_r
     for (const auto& line : grid.lines) {
         const bool starts_measure = line.measure_number != 0;
         if (starts_measure ? (line.measure_number - 1) % stride != 0 : !shows_beats) continue;
-        const auto x = screen_x(line.frame, bounds, viewport, shift);
+        const auto x = axis.x_of(line.frame);
         if (x < bounds.x) continue;
         if (x > bounds.x + bounds.w) break;
         nk_stroke_line(canvas, x, bounds.y, x, bounds.y + bounds.h, 1.0f, starts_measure ? measure_color : beat_color);

@@ -472,7 +472,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(target_resource_identity_t, family, identifie
 
 namespace wormedit {
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(sound_group_t, id, name)
-// sound_kind and tags are written only when set, so projects that never use
+// sound_kind, tags and cuts are written only when set, so projects that never use
 // them keep their previous bytes and older files load with the defaults.
 void to_json(nlohmann::json& value, const resource_entry_t& resource) {
     value = nlohmann::json{{"id", resource.id},
@@ -487,6 +487,7 @@ void to_json(nlohmann::json& value, const resource_entry_t& resource) {
     }
     if (!resource.tags.empty()) value["tags"] = resource.tags;
     if (resource.sound_group) value["sound_group"] = *resource.sound_group;
+    if (!resource.cut_frames.empty()) value["cuts"] = resource.cut_frames;
 }
 
 void from_json(const nlohmann::json& value, resource_entry_t& resource) {
@@ -504,6 +505,7 @@ void from_json(const nlohmann::json& value, resource_entry_t& resource) {
     } else {
         resource.sound_group.reset();
     }
+    resource.cut_frames = value.value("cuts", std::vector<std::uint64_t>{});
 }
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(sound_layer_default_t, resource, layers)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(audio_clip_t, id, source, begin_frame, end_frame)

@@ -242,6 +242,7 @@ add_executable(wormedit_core_tests
     core/resource_file_copy_tests.cpp
     core/scroll_speed_editor_tests.cpp
     core/semantic_layer_editor_tests.cpp
+    core/sound_cuts_tests.cpp
     core/sound_groups_tests.cpp
     core/sound_group_proposal_tests.cpp
     core/preferences_tests.cpp
@@ -362,6 +363,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
         ../src/sys/audio/chart_audio_mix.cpp
         ../src/sys/audio/chart_audio_export.cpp
         ../src/sys/audio/audio_slicer_runtime.cpp
+        ../src/sys/audio/sound_cut_actions.cpp
         ../src/sys/project/project_open.cpp
         ../src/sys/app/application_defaults.cpp
         ../src/sys/audio/audio_project_import.cpp
@@ -861,6 +863,7 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         ui/timing_controls_event_harness_tests.cpp
         ui/playback_status_event_harness_tests.cpp
         ui/live_resource_table_event_harness_tests.cpp
+        ui/audio_cut_editor_event_harness_tests.cpp
         ui/audio_sounds_workflow_event_harness_tests.cpp
         ui/audio_sounds_dock_event_harness_tests.cpp
         ui/hitsound_palette_event_harness_tests.cpp

@@ -151,6 +151,7 @@ add_library(wormedit_core
     src/core/chart_clipboard_recipes.cpp
     src/core/chart_clipboard.cpp
     src/core/document.cpp
+    src/core/sound_cuts.cpp
     src/core/sound_groups.cpp
     src/core/sound_group_proposal.cpp
     src/core/editor_navigation_input.cpp
@@ -704,6 +705,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/project/chart_import_dialog.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/chrome/ui_gallery.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_panel.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_cut_editor.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_slicer_panel.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_sound_selection.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_sounds_dock.cpp"

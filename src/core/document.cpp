@@ -1,5 +1,6 @@
 #include "../edits/notes.h"
 #include <wormedit/core/sample_control_editor.h>
+#include <wormedit/core/sound_cuts.h>
 #include <wormedit/core/timing_links.h>
 #include "text_util.h"
 #include "chart_object_ids.h"
@@ -2049,6 +2050,8 @@ auto validate_document(const song_document_t& song) -> diagnostic_list_t {
     collect_song_assets(work);
     validate_song_resources(work);
     validate_song_sound_groups(song, diagnostics);
+    if (!std::ranges::all_of(song.resources, is_valid_sound_cuts, &resource_entry_t::cut_frames))
+        add_diagnostic(diagnostics, diagnostic_code_t::invalid_id, "the cuts of a sound are not in rising order");
     if (!song.settings.is_valid())
         diagnostics.push_back(error(diagnostic_code_t::invalid_id, "Project settings contain invalid values."));
     for (const auto& chart : song.charts) {

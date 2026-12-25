@@ -1,0 +1,147 @@
+#include "nuklear_event_harness.h"
+#include "ui/frontend/audio_slices_view.h"
+#include "ui/nuklear/audio/audio_state.h"
+#include <catch2/catch_test_macros.hpp>
+#include <optional>
+#include <source_location>
+#include <vector>
+
+namespace {
+using cuts_t = std::vector<std::uint64_t>;
+
+void check(bool condition, std::source_location at = std::source_location::current()) {
+    INFO("expectation at line " << at.line());
+    CHECK(condition);
+}
+
+// Ten seconds of sound with a grid line every second.
+struct fixture_t {
+    nuklear_event_harness_t harness{1280, 900};
+
+    fixture_t() {
+        auto& workspace = harness.view();
+        workspace.active_tab = wormedit::workspace_tab_t::audio_slices;
+        workspace.compose.visible = false;
+        auto& view = audio();
+        view.visible = true;
+        view.usage_song_id = workspace.project_id;
+        view.document_revision = workspace.document_revision;
+        view.has_chart = true;
+        view.chart_id = workspace.selected_chart_id;
+        view.offset_denominator = 1;
+        view.sound_rows.push_back({.resource_id = wormedit::resource_id_t{101}, .asset_id = wormedit::asset_id_t{11},
+                                   .name = "Stem", .kind = wormedit::sound_kind_t::stem});
+        view.has_selected_asset = true;
+        view.selected_asset_id = wormedit::asset_id_t{11};
+        view.selected_resource_id = wormedit::resource_id_t{101};
+        view.waveform_available = true;
+        view.total_frames = view.waveform_end_frame = 480'000;
+        view.sample_rate = 48'000;
+        view.waveform_rows.resize(8);
+        for (std::uint64_t second = 1; second < 10; ++second) view.slicer.snap_frames.push_back(second * 48'000);
+        view.slicer.cut_frames = view.slicer.snap_frames;
+        (void)harness.frame();
+        (void)harness.frame();
+    }
+    auto audio() -> wormedit::ui::audio_slices_view_t& { return *harness.view().audio_slices; }
+
+    void place(cuts_t cuts) {
+        audio().slicer.cut_frames = std::move(cuts);
+        audio().slicer.has_placed_cuts = true;
+        (void)harness.frame();
+    }
+    // Screen position of a source frame; the waveform's right edge is the Fit button's.
+    auto point(double frame) -> std::pair<float, float> {
+        const auto fit = harness.drawn_text_center("Fit");
+        REQUIRE(fit);
+        const auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
+        const auto left = fit->first + 22.0f - static_cast<float>(viewport.pixel_width);
+        return {left + static_cast<float>(frame / viewport.frames_per_pixel), fit->second + 100.0f};
+    }
+    static auto cuts_of(const workspace_action_snapshot_t& snapshot) -> std::optional<cuts_t> {
+        const auto& action = snapshot.get().audio_slicer;
+        const auto* edit = action ? std::get_if<wormedit::ui::audio_cuts_edit_t>(&*action) : nullptr;
+        if (!edit || edit->resource.value != 101) return std::nullopt;
+        return edit->cut_frames;
+    }
+    auto button(bool down, double frame, std::uint8_t clicks, SDL_Keymod modifiers) -> workspace_action_snapshot_t {
+        const auto [x, y] = point(frame);
+        auto event = wormedit::test::mouse_button(down, x, y);
+        event.button.clicks = clicks;
+        return harness.frame({&event, 1}, modifiers);
+    }
+    auto move(double frame, SDL_Keymod modifiers) -> workspace_action_snapshot_t {
+        const auto [x, y] = point(frame);
+        const auto event = wormedit::test::mouse_motion(x, y);
+        return harness.frame({&event, 1}, modifiers);
+    }
+    auto double_click(double frame, SDL_Keymod modifiers = SDL_KMOD_NONE) -> std::optional<cuts_t> {
+        (void)move(frame, modifiers);
+        (void)button(true, frame, 1, modifiers);
+        (void)button(false, frame, 1, modifiers);
+        auto cuts = cuts_of(button(true, frame, 2, modifiers));
+        (void)button(false, frame, 2, modifiers);
+        return cuts;
+    }
+    auto drag(double from, double to, SDL_Keymod modifiers = SDL_KMOD_NONE) -> std::optional<cuts_t> {
+        (void)move(from, modifiers);
+        (void)button(true, from, 1, modifiers);
+        (void)move(to, modifiers);
+        return cuts_of(button(false, to, 1, modifiers));
+    }
+    auto click_label(const char* label) -> std::optional<cuts_t> {
+        const auto at = harness.drawn_text_center(label);
+        REQUIRE(at);
+        for (const auto& snapshot : wormedit::test::click_at(harness, at->first, at->second))
+            if (auto cuts = cuts_of(snapshot)) return cuts;
+        return std::nullopt;
+    }
+};
+} // namespace
+
+TEST_CASE("Double-click on the waveform places a cut on the grid, or freely with Alt",
+          "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
+    fixture_t fixture;
+    // The first one starts a list of its own; the proposals are not cuts yet.
+    check(fixture.double_click(100'000) == cuts_t{96'000});
+    fixture.place({96'000});
+    check(fixture.double_click(300'000) == cuts_t{96'000, 288'000});
+    const auto free = fixture.double_click(300'000, SDL_KMOD_LALT);
+    REQUIRE(free);
+    REQUIRE(free->size() == 2);
+    check(free->back() > 299'000 && free->back() < 301'000);
+    check(fixture.double_click(96'000) == cuts_t{});
+}
+
+TEST_CASE("Dragging a placed cut moves it and leaves the view alone",
+          "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
+    fixture_t fixture;
+    fixture.place({96'000, 288'000});
+    check(fixture.drag(96'000, 200'000) == cuts_t{288'000, 192'000});
+    check(!worm_ui_nuklear_audio_state().waveform_pan_active);
+    check(!fixture.drag(96'000, 96'000));
+
+    (void)fixture.button(true, 288'000, 1, SDL_KMOD_NONE);
+    (void)fixture.move(400'000, SDL_KMOD_NONE);
+    SDL_Event escape{};
+    escape.type = escape.key.type = SDL_EVENT_KEY_DOWN;
+    escape.key.down = true;
+    escape.key.key = SDLK_ESCAPE;
+    escape.key.scancode = SDL_SCANCODE_ESCAPE;
+    (void)fixture.harness.frame({&escape, 1});
+    check(!worm_ui_nuklear_audio_state().cut_drag.has_value());
+    check(!fixture.cuts_of(fixture.button(false, 400'000, 1, SDL_KMOD_NONE)));
+}
+
+TEST_CASE("Keep these cuts stores the grid's proposals and Clear cuts drops them",
+          "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
+    fixture_t fixture;
+    using enum wormedit::ui::audio_slicer_piece_kind_t;
+    check(!fixture.click_label("Clear cuts"));
+    fixture.audio().slicer.pieces = {{0, 144'000, sound}, {144'000, 288'000, silence}, {288'000, 480'000, sound}};
+    (void)fixture.harness.frame();
+    check(fixture.click_label("Keep these cuts") == cuts_t{144'000, 288'000});
+    fixture.place({144'000, 288'000});
+    check(!fixture.click_label("Keep these cuts"));
+    check(fixture.click_label("Clear cuts") == cuts_t{});
+}

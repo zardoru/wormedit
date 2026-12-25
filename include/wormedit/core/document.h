@@ -587,6 +587,9 @@ struct target_resource_identity_t {
 
 inline constexpr std::size_t maximum_sound_tags = 32;
 inline constexpr std::size_t maximum_sound_tag_bytes = 64;
+// Cut points count frames of the decoded sound, whatever rate its file has.
+inline constexpr std::uint32_t sound_cut_rate = 44'100;
+inline constexpr std::size_t maximum_sound_cuts = 20'000;
 
 struct resource_entry_t {
     [[nodiscard]] auto has_role(resource_role_t role) const -> bool;
@@ -601,6 +604,8 @@ struct resource_entry_t {
     // Free-text user tags: trimmed, non-empty, unique ignoring ASCII case.
     std::vector<std::string> tags;
     std::optional<sound_group_id_t> sound_group;
+    // Where the author cut this sound: rising frames at sound_cut_rate, never 0. Empty when uncut.
+    std::vector<std::uint64_t> cut_frames;
     auto operator==(const resource_entry_t&) const -> bool = default;
 };
 

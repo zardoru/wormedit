@@ -31,6 +31,9 @@ struct whole_playback_t {
 [[nodiscard]] auto build_audio_slicer_plan(const ui::audio_slicer_settings_t&, const chart_document_t* chart,
     std::uint32_t rate, std::uint64_t frames, std::optional<std::uint64_t> source_row = {})
     -> result_t<audio_slice_plan_t, std::string>;
+// The same for the cuts stored on a sound. Cuts past its end are left out; empty without any.
+[[nodiscard]] auto build_placed_slicer_plan(std::span<const std::uint64_t> cut_frames, std::uint64_t frames)
+    -> audio_slice_plan_t;
 // The measures and beats of the same tempo; empty when the settings give none.
 [[nodiscard]] auto build_audio_slicer_grid(const ui::audio_slicer_settings_t&, const chart_document_t* chart,
     std::uint32_t rate, std::uint64_t frames, std::optional<std::uint64_t> source_row = {}) -> source_grid_t;
@@ -95,6 +98,8 @@ private:
     };
     void rebuild_plan(const source_t&, const song_document_t&);
     void plan_placement(const chart_document_t&);
+    // The draft, less what does not apply to cuts placed by hand.
+    [[nodiscard]] auto effective_settings() const -> ui::audio_slicer_settings_t;
     // The chart rows where the stem gets a new event.
     [[nodiscard]] auto stem_cut_rows() const -> std::vector<std::uint64_t>;
     [[nodiscard]] auto plan_message(const session_t&) const -> std::string;
@@ -108,7 +113,9 @@ private:
     source_t source_;
     std::uint64_t generation_{};
     std::optional<ui::audio_slicer_plan_key_t> plan_key_;
-    audio_slice_plan_t plan_;
+    audio_slice_plan_t plan_; // the sound's own cuts when it has any, otherwise the grid's
+    bool has_placed_cuts_{};
+    std::vector<std::uint64_t> snap_frames_; // the grid's cuts, for placing cuts by hand
     source_grid_t grid_;
     bool is_bms_grid_{};
     std::optional<whole_playback_t> playback_;

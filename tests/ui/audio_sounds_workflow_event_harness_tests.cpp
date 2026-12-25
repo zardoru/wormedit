@@ -311,7 +311,7 @@ TEST_CASE("Sounds double click cannot audition through Options",
 TEST_CASE("Sounds waveform instructions remain visible at narrow workspace size",
           "[event-harness][sounds-workflow]") {
     fixture_t fixture{800,720};
-    const auto pan=fixture.harness.drawn_text_center("Wheel: scroll · Ctrl+wheel: zoom · Drag: pan · Shift-drag: align");
+    const auto pan=fixture.harness.drawn_text_center("Drag: pan · Ctrl+wheel: zoom · Double-click: cut · Shift-drag: align");
     expect(pan);
     expect(pan->second<680);
     expect(worm_ui_nuklear_audio_state().waveform_viewport.pixel_width>0);

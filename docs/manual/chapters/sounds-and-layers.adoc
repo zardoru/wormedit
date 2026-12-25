@@ -107,6 +107,20 @@ Blue pieces repeat an earlier one and dark stretches are silence. Point at a pie
 to see its times, and click it to hear it. The line above the button says what the button will do.
 The other two options depend on the chart's format.
 
+=== Place the cuts by hand
+
+The dotted cuts are only proposals. Cuts of your own are the bright lines with a handle at the top.
+They belong to the sound: they are saved with the project, they stay when you select something else,
+and each change is one Undo step.
+
+* Double-click the waveform to cut there. The first cut takes the place of all proposals.
+* Drag a cut to move it, and double-click it to remove it. kbd:[Escape] cancels a drag.
+* *Keep these cuts* turns the current proposals into cuts of your own, to correct the few that are
+  wrong. *Clear cuts* removes them all and goes back to the grid.
+
+Cuts land on the grid the note-length buttons choose, which the faint line under the pointer shows.
+Hold kbd:[Alt] to cut exactly at the pointer.
+
 === In a BMSON chart: cut the stem where it plays
 
 A BMSON chart can play parts of one recording, so the stem stays whole. Place it once in the chart,
@@ -127,7 +141,7 @@ Turn off *Cut where it plays* to make sound files instead.
   hit onto lanes.
 
 One slicing makes at most 1,295 sounds, and a BMS chart needs a free WAV ID for each. If there are
-too many, use a coarser grid.
+too many, use a coarser grid or fewer cuts.
 
 Save the project first. The button writes the WAV files to a new folder named after the sound, inside the project's audio
 folder, and adds them as a sound group. The sounds and their notes are one Undo step, and the

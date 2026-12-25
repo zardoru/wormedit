@@ -23,6 +23,10 @@ Decision (Zar, 2026-12-25), replacing the three-column layout above: the wavefor
 not a middle column. Sounds run down the left; the slicer and the properties sit side by side above
 the waveform. The waveform follows Compose's controls and its px/measure zoom, with dim measure and
 beat lines, dotted lines for the cuts a tool proposes and bright lines for the cuts the sound has.
+The sound list is Compose's Sounds dock (`sound_list_host_t`), not a second, poorer list.
+Manual cuts are stored on the sound (`resource_entry_t::cut_frames`, optional `cuts` in the project
+file), so a sound can be cut before it is placed. While a sound has any, the slicer uses them and the
+grid only says where a new one snaps; the grid's own cuts stay proposals until *Keep these cuts*.
 
 ## T-324 Add sound kind and free tags to the resource catalog
 

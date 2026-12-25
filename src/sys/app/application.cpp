@@ -18,6 +18,7 @@
 #include "sys/preferences/external_player_runtime.h"
 #include "sys/audio/audio_offset_actions.h"
 #include "sys/audio/audio_slicer_runtime.h"
+#include "sys/audio/sound_cut_actions.h"
 #if defined(WORMEDIT_HAS_MACOS_MENU)
 #include "sys/app/macos_menu.h"
 #endif
@@ -3783,6 +3784,10 @@ struct application_t::implementation_t {
         if (const auto* piece = std::get_if<wormedit::ui::audio_slicer_audition_t>(&*action.audio_slicer)) {
             commands.project.auditions.submit(catalog_audition_request_t{.resource = piece->resource,
                 .frames = catalog_audition_request_t::frames_t{piece->begin_frame, piece->end_frame}});
+            return;
+        }
+        if (const auto* cuts = std::get_if<wormedit::ui::audio_cuts_edit_t>(&*action.audio_slicer)) {
+            apply_sound_cut_edit(session.history, session.workspace, *cuts, platform.notification_sink);
             return;
         }
         const auto key = std::get<wormedit::ui::audio_slicer_plan_key_t>(*action.audio_slicer);

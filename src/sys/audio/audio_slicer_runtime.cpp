@@ -18,7 +18,10 @@
 namespace wormedit::sys {
 namespace {
 // Far more cuts than one import can hold: silence, repeats and held notes usually remove most.
-constexpr std::size_t maximum_slicer_cuts = 20'000;
+constexpr std::size_t maximum_slicer_cuts = maximum_sound_cuts;
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+static_assert(sound_cut_rate == audio::output_sample_rate, "stored cuts count decoded frames");
+#endif
 
 auto finish_plan(audio_slicer_outcome_t outcome) -> result_t<audio_slice_plan_t, std::string> {
     if (outcome.ok()) return std::move(outcome.value);
@@ -139,6 +142,19 @@ auto build_audio_slicer_grid(const ui::audio_slicer_settings_t& settings, const 
     return with_grid_request(settings, chart, rate, frames, source_row,
         [](const auto& request) { return source_grid_t::from(request); }).value_or(source_grid_t{});
 }
+
+auto build_placed_slicer_plan(std::span<const std::uint64_t> cut_frames, std::uint64_t frames) -> audio_slice_plan_t {
+    audio_slice_plan_t plan;
+    std::uint64_t begin{};
+    for (const auto cut : cut_frames) {
+        if (cut >= frames) break;
+        plan.ranges.push_back({begin, cut});
+        begin = cut;
+    }
+    if (!plan.ranges.empty()) plan.ranges.push_back({begin, frames});
+    return plan;
+}
+
 audio_slicer_files_t::~audio_slicer_files_t() {
     if (retained || directory.empty()) return;
     std::error_code ignored;
@@ -171,7 +187,7 @@ auto check_content(const audio::slice_content_t& content) -> std::string {
     if (content.sounds.empty()) return "The sound is silent.";
     if (content.sounds.size() > maximum_bulk_sound_import)
         return std::to_string(content.sounds.size()) + " sounds, and one slicing makes at most " +
-               std::to_string(maximum_bulk_sound_import) + ". Use a coarser grid.";
+               std::to_string(maximum_bulk_sound_import) + ". Use fewer cuts.";
     return {};
 }
 
@@ -248,6 +264,13 @@ void runtime::audio_slicer_t::revise_draft(const ui::audio_slicer_settings_t& dr
     if (draft == draft_) return;
     draft_ = draft;
     plan_key_.reset();
+}
+
+auto runtime::audio_slicer_t::effective_settings() const -> ui::audio_slicer_settings_t {
+    auto settings = draft_;
+    // A cut placed by hand stays, whether or not a sound starts there.
+    if (has_placed_cuts_) settings.join_held = false;
+    return settings;
 }
 
 namespace {
@@ -345,7 +368,7 @@ auto runtime::audio_slicer_t::start(const song_document_t& document, ui::audio_s
         return std::unexpected(error_t<failure_code_t>{failure_code_t::conflict, "Save the project and select a current sound before slicing."});
     auto progress = std::make_shared<job_progress_t>();
     auto started = job_.request([&] {
-        return audio_slicer_request_t{.settings = draft_, .source = base / asset->source_path,
+        return audio_slicer_request_t{.settings = effective_settings(), .source = base / asset->source_path,
             .project_directory = base, .relative_directory = document.settings.audio_directory(),
             .cuts = plan_.ranges, .cut_rows = cut_rows_, .chart = stamp.chart,
             .replaced_event = playback_ ? std::optional{playback_->event} : std::nullopt,
@@ -394,6 +417,8 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
     source_ = source;
     plan_key_ = ui::audio_slicer_plan_key_t{++generation_};
     plan_ = {};
+    has_placed_cuts_ = false;
+    snap_frames_.clear();
     grid_ = {};
     plan_error_.clear();
     playback_.reset();
@@ -414,11 +439,19 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
     grid_ = build_audio_slicer_grid(draft_, chart, source.rate, source.frames, source_row);
     is_bms_grid_ = chart && chart->source_family == format_family_t::bms && draft_.tempo == ui::audio_slicer_tempo_t::chart;
     auto plan = build_audio_slicer_plan(draft_, chart, source.rate, source.frames, source_row);
-    if (!plan) {
-        plan_error_ = plan.error();
-        return;
+    if (plan)
+        for (const auto& range : plan->ranges)
+            if (range.begin_frame) snap_frames_.push_back(range.begin_frame);
+    const auto sound = std::ranges::find(document.resources, source.resource, &resource_entry_t::id);
+    if (sound != document.resources.end()) plan_ = build_placed_slicer_plan(sound->cut_frames, source.frames);
+    has_placed_cuts_ = !plan_.ranges.empty();
+    if (!has_placed_cuts_) {
+        if (!plan) {
+            plan_error_ = plan.error();
+            return;
+        }
+        plan_ = std::move(*plan);
     }
-    plan_ = std::move(*plan);
     if (chart) plan_placement(*chart);
 }
 
@@ -445,9 +478,10 @@ void runtime::audio_slicer_t::refresh_content(const session_t& session) {
         content_.reset();
         return;
     }
+    const auto settings = effective_settings();
     content_request_t wanted{.source = session.asset_base / asset->source_path, .cuts = plan_.ranges,
-        .skip_silence = draft_.skip_silence, .reuse_repeats = draft_.reuse_repeats && !cuts_stem(),
-        .join_held = draft_.join_held};
+        .skip_silence = settings.skip_silence, .reuse_repeats = settings.reuse_repeats && !cuts_stem(),
+        .join_held = settings.join_held};
     if (content_request_ == wanted) return;
     content_.reset();
     content_error_.clear();
@@ -477,13 +511,13 @@ auto runtime::audio_slicer_t::content_problem() const -> std::string {
         const auto cuts = stem_cut_rows().size();
         if (cuts > maximum_bmson_sound_markers)
             return std::to_string(cuts) + " cuts, and one step makes at most " +
-                   std::to_string(maximum_bmson_sound_markers) + ". Use a coarser grid.";
-        return cuts ? std::string{} : "The stem is already cut on this grid.";
+                   std::to_string(maximum_bmson_sound_markers) + ". Use fewer cuts.";
+        return cuts ? std::string{} : "The stem already has these cuts.";
     }
     if (auto problem = check_content(*content_); !problem.empty()) return problem;
     if (free_ids_ && content_->sounds.size() > *free_ids_)
         return count_text(content_->sounds.size(), "sound needs", "sounds need") + " a WAV ID each, and the chart has " +
-               std::to_string(*free_ids_) + " free. Use a coarser grid.";
+               std::to_string(*free_ids_) + " free. Use fewer cuts.";
 #endif
     return {};
 }
@@ -504,6 +538,7 @@ auto runtime::audio_slicer_t::plan_message(const session_t& session) const -> st
         if (silent * 10 >= source_.rate) message += silence_text(static_cast<double>(silent) / source_.rate);
     } else if (content_request_) message += " · reading the sound…";
 #endif
+    if (has_placed_cuts_) message = count_text(plan_.ranges.size() - 1, "cut", "cuts") + " by hand · " + message;
     if (!session.can_write_files && !cuts_stem()) message += " · save the project and wait for file jobs to finish";
     return message;
 }
@@ -542,6 +577,8 @@ void runtime::audio_slicer_t::populate(ui::audio_slices_view_t& audio, const ses
     view.cut_frames.clear();
     for (const auto& range : plan_.ranges)
         if (range.begin_frame) view.cut_frames.push_back(range.begin_frame);
+    view.has_placed_cuts = has_placed_cuts_;
+    view.snap_frames = snap_frames_;
     populate_pieces(view);
     populate_grid(view.grid);
     view.message = plan_message(session);

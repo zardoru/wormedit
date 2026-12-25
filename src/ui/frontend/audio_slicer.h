@@ -32,9 +32,15 @@ struct audio_slicer_audition_t {
     std::uint64_t begin_frame{};
     std::uint64_t end_frame{};
 };
-// An edited draft, a request to slice the plan the user is looking at, or one piece to hear.
+// Replaces the cuts stored on the selected sound; none hands the sound back to the grid.
+struct audio_cuts_edit_t {
+    resource_id_t resource;
+    std::uint64_t document_revision{};
+    std::vector<std::uint64_t> cut_frames;
+};
+// An edited draft, a request to slice the plan the user is looking at, one piece to hear, or moved cuts.
 using audio_slicer_action_t =
-    std::variant<audio_slicer_settings_t, audio_slicer_plan_key_t, audio_slicer_audition_t>;
+    std::variant<audio_slicer_settings_t, audio_slicer_plan_key_t, audio_slicer_audition_t, audio_cuts_edit_t>;
 
 enum class audio_slicer_piece_kind_t : std::uint8_t { sound, repeat, silence };
 struct audio_slicer_piece_t {
@@ -59,8 +65,12 @@ struct audio_grid_view_t {
 
 struct audio_slicer_view_t {
     audio_grid_view_t grid;
-    // The grid's cuts, and once the audio has been read, the pieces they leave.
+    // The cuts, and once the audio has been read, the pieces they leave.
     std::vector<std::uint64_t> cut_frames;
+    // The cuts are the author's own, stored on the sound, and not what the grid proposes.
+    bool has_placed_cuts{};
+    // The grid's cuts, where a cut placed by hand lands.
+    std::vector<std::uint64_t> snap_frames;
     std::vector<audio_slicer_piece_t> pieces;
     std::string message;
     std::string slice_label;

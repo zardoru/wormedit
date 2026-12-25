@@ -567,7 +567,7 @@ void render_slicer_panel(nk_context* context, const wormedit::ui::audio_slices_v
                          wormedit::ui::audio_ui_window_t& action) {
     wormedit::ui::chrome::panel_header(context, "Slice into keysounds");
     if (view.waveform_available) {
-        wormedit::ui::render_audio_slicer_controls(context, view.slicer, action);
+        wormedit::ui::render_audio_slicer_controls(context, view, action);
         return;
     }
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);

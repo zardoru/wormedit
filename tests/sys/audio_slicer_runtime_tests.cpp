@@ -1,4 +1,5 @@
 #include "sys/audio/audio_slicer_runtime.h"
+#include "sys/audio/sound_cut_actions.h"
 #include "../support/temporary_directory.h"
 #include "ui/frontend/audio_slices_view.h"
 #include <wormedit/audio/decoder.h>
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <source_location>
 #include <thread>
 using namespace wormedit;
 namespace {
@@ -253,7 +255,7 @@ TEST_CASE("Slicer says before slicing when a BMS chart has too few WAV IDs left"
         .document_revision = document.revision};
     populate_until_read(runtime, view, document, slicer_source().parent_path());
     CHECK_FALSE(view.slicer.can_slice);
-    CHECK(view.slicer.message == "2 sounds need a WAV ID each, and the chart has 1 free. Use a coarser grid.");
+    CHECK(view.slicer.message == "2 sounds need a WAV ID each, and the chart has 1 free. Use fewer cuts.");
 }
 
 namespace {
@@ -305,7 +307,7 @@ TEST_CASE("Slicer cuts a BMSON stem where it plays, without files", "[unit][audi
 
     // Reading the same grid again finds nothing left to cut.
     const auto again = session.read_plan();
-    CHECK((!again.can_slice && again.message == "The stem is already cut on this grid."));
+    CHECK((!again.can_slice && again.message == "The stem already has these cuts."));
 }
 
 TEST_CASE("Slicer finds where a chart plays a whole recording", "[unit][audio][slicer-ui]") {
@@ -323,4 +325,44 @@ TEST_CASE("Slicer finds where a chart plays a whole recording", "[unit][audio][s
     chart.sound_channels.front().events.push_back(again);
     CHECK_FALSE(sys::whole_playback_t::find(chart, sound));
     CHECK_FALSE(sys::whole_playback_t::find(chart, resource_id_t{999}));
+}
+
+namespace {
+void check(bool condition, std::source_location at = std::source_location::current()) {
+    INFO("expectation at line " << at.line());
+    CHECK(condition);
+}
+} // namespace
+
+TEST_CASE("Slicer follows the cuts placed on a sound instead of its grid", "[unit][audio][slicer-ui][sound-cuts]") {
+    stem_session_t session;
+    const auto sound = session.history.document.resources.front().id;
+    session.runtime.revise_draft({.division = 64, .join_held = true});
+    const auto proposed = session.read_plan();
+    check(!proposed.has_placed_cuts);
+    check(proposed.snap_frames == proposed.cut_frames);
+
+    const ui::audio_cuts_edit_t edit{.resource = sound, .document_revision = session.history.document.revision,
+                                     .cut_frames = {2'000, 5'000, 1'000'000'000}};
+    sys::apply_sound_cut_edit(session.history, session.workspace, edit, notification_sink_t::muted());
+    const auto placed = session.read_plan();
+    check(placed.has_placed_cuts);
+    // One past the end of the sound does nothing.
+    check(placed.cut_frames == std::vector<std::uint64_t>{2'000, 5'000});
+    check(placed.snap_frames == proposed.snap_frames);
+    check(placed.message.starts_with("2 cuts by hand · "));
+
+    // Drawn before that edit: the cuts it would replace are not the ones the author saw.
+    sys::apply_sound_cut_edit(session.history, session.workspace, edit, notification_sink_t::muted());
+    check(undo_document_command(session.history));
+    check(!undo_document_command(session.history));
+}
+
+TEST_CASE("Slicer needs no tempo for cuts placed by hand", "[unit][audio][slicer-ui][sound-cuts]") {
+    stem_session_t session;
+    session.history.document.resources.front().cut_frames = {3'000};
+    session.runtime.revise_draft({.tempo = typed, .bpm = "", .place_in_chart = false});
+    const auto plan = session.read_plan();
+    CHECK(plan.snap_frames.empty());
+    CHECK(plan.cut_frames == std::vector<std::uint64_t>{3'000});
 }

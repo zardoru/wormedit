@@ -73,12 +73,46 @@ return function(p, ctx)
 end
 )lua";
 
+constexpr std::array steady_parameters{
+    sv_curve_preset_parameter_t{"bpm", "Match BPM",
+        "The BPM whose scroll speed is kept; 0 keeps the speed at the start of the recipe", {0, 1}}};
+constexpr std::string_view steady_source = R"lua(-- Steady speed: undoes what BPM changes do to the scroll speed.
+return {
+  steady = function(ctx)
+    local changes = {}
+    for index, event in ipairs(ctx.timing.bpms) do
+      changes[index] = {row = event.row, bpm = event.value, index = index}
+    end
+    table.sort(changes, function(a, b)
+      if a.row ~= b.row then return a.row < b.row end
+      return a.index < b.index
+    end)
+    -- The last change at or before the row.
+    local function bpm_at(row)
+      local low, high = 1, #changes
+      while low < high do
+        local middle = (low + high + 1) // 2
+        if changes[middle].row <= row then low = middle else high = middle - 1 end
+      end
+      return changes[low].bpm
+    end
+    local keep = ctx.parameters.bpm
+    if keep == 0 then keep = bpm_at(ctx.interval.start_row) end
+    return function(p, ctx)
+      return keep / bpm_at(ctx.absolute_row)
+    end
+  end
+}
+)lua";
+
 constexpr std::array presets{
     sv_curve_preset_definition_t{sv_curve_preset_t::wave, "Wave", wave_parameters, wave_source},
     sv_curve_preset_definition_t{sv_curve_preset_t::bounce, "Bounce", bounce_parameters, bounce_source},
     sv_curve_preset_definition_t{sv_curve_preset_t::stutter, "Stutter", stutter_parameters, stutter_source},
     sv_curve_preset_definition_t{sv_curve_preset_t::ramp, "Repeating ramp", ramp_parameters, ramp_source},
-    sv_curve_preset_definition_t{sv_curve_preset_t::random, "Random", random_parameters, random_source}};
+    sv_curve_preset_definition_t{sv_curve_preset_t::random, "Random", random_parameters, random_source},
+    sv_curve_preset_definition_t{sv_curve_preset_t::steady, "Steady speed", steady_parameters, steady_source,
+                                 "steady"}};
 
 } // namespace
 

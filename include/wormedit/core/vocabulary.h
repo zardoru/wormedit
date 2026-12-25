@@ -525,7 +525,7 @@ enum class sv_recipe_curve_t {
 };
 
 // Ready-made Lua curves (see sv_curve_presets.h). `custom` is the user's own source.
-enum class sv_curve_preset_t { custom, wave, bounce, stutter, ramp, random };
+enum class sv_curve_preset_t { custom, wave, bounce, stutter, ramp, random, steady };
 
 enum class note_move_conflict_t { none, occupied, out_of_lane, out_of_chart, other };
 

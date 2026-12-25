@@ -276,7 +276,7 @@ open at the top of the inspector.
 A recipe is a scroll curve over that area, kept as a curve rather than a cloud of SV points:
 
 * *Output*: *SV* (osu!mania SV, StepMania `#SCROLLS`) or *Speeds* (StepMania `#SPEEDS`).
-* *Curve*: constant, linear, exponential, bump, one of the <<sv-repeating-curves,repeating curves>>
+* *Curve*: constant, linear, exponential, bump, one of the <<sv-ready-made-curves,ready-made curves>>
 or a Lua function, with its values. A small plot above the values shows the whole span as it will
 be written.
 * *Points*: *Count* (evenly spaced), *Grid* (one per line of a snap grid, such as every 1/16) or
@@ -310,11 +310,12 @@ Stages run in their listed order on the same sampled step values used by preview
 Raw and final samples are transient; the project stores only the recipe and its stages.
 Zero denominators, non-finite values and target-forbidden results reject the batch.
 
-[#sv-repeating-curves]
-=== Repeating curves
+[#sv-ready-made-curves]
+=== Ready-made curves
 
-These curves repeat across the whole range, so one recipe covers a long section. *Every (beats)*
-sets how long one repeat lasts. Choosing one sets *Points* to *Grid*, which repeating shapes need.
+Most of these curves repeat across the whole range, so one recipe covers a long section; *Every
+(beats)* sets how long one repeat lasts. Choosing one sets *Points* to *Grid*, which such shapes
+need. Pick a grid that has a line on every BPM change for *Steady speed*.
 
 [cols="1,3,2"]
 |===
@@ -329,6 +330,9 @@ repeat, from 0 to 1), *Every (beats)*
 slow and ends fast), *Every (beats)*
 |*Random* |A different speed at every point. The same *Variation* always gives the same pattern.
 |*Swing*, *Variation*
+|*Steady speed* |Undoes what BPM changes do to the scroll speed, so notes keep moving at one speed
+through them. It follows the chart: edit a BPM later and the recipe adjusts. |*Match BPM* (the BPM
+whose speed is kept; 0 keeps the speed at the start of the recipe)
 |===
 
 A *Stutter* whose *Jump* times *Lasts* is more than 1 needs a negative speed to make up for it.

@@ -276,6 +276,8 @@ void choose_curve(const wormedit::ui::compose_recipe_form_view_t& view, curve_ch
     form.lua_parameters.clear();
     form.lua_cycles.clear();
     if (!preset) return;
+    std::snprintf(form.lua_entry_point, sizeof(form.lua_entry_point), "%.*s",
+                  static_cast<int>(preset->entry_point.size()), preset->entry_point.data());
     for (const auto& parameter : preset->parameters) {
         auto& field = form.lua_parameters.emplace_back();
         std::snprintf(field.name, sizeof(field.name), "%.*s", static_cast<int>(parameter.name.size()), parameter.name.data());

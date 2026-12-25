@@ -22,6 +22,8 @@ struct sv_curve_preset_definition_t {
     const char* label{};
     std::span<const sv_curve_preset_parameter_t> parameters;
     std::string_view source;
+    // The factory in `source`, or empty when it returns the curve itself.
+    std::string_view entry_point{};
 
     [[nodiscard]] static auto all() -> std::span<const sv_curve_preset_definition_t>;
     // Nothing for `custom`.

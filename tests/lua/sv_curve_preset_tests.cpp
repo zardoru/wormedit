@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <numeric>
+#include <optional>
 #include <vector>
 
 using namespace wormedit;
@@ -15,11 +16,13 @@ using namespace wormedit;
 namespace {
 
 // One 4/4 measure, sampled on sixteenths with the preset's own values.
-auto preset_values(sv_curve_preset_t id) -> std::vector<double> {
+auto preset_values(sv_curve_preset_t id, std::vector<bpm_event_t> bpms = {},
+                   std::optional<signed_rational_t> first_parameter = {}) -> std::vector<double> {
     const auto* preset = sv_curve_preset_definition_t::find(id);
     REQUIRE(preset);
     chart_document_t chart{.id = chart_id_t{1},
-                           .measures = {{.id = measure_id_t{2}}, {.id = measure_id_t{3}}}};
+                           .measures = {{.id = measure_id_t{2}}, {.id = measure_id_t{3}}},
+                           .bpms = std::move(bpms)};
     sv_recipe_t recipe{.id = recipe_id_t{4}, .name = "Preset", .range = {{measure_id_t{2}, 0}, {measure_id_t{3}, 0}},
                        .curve = sv_recipe_curve_t::lua_expression, .expression_source = std::string{preset->source},
                        .lua = sv_recipe_lua_t{}};
@@ -27,6 +30,8 @@ auto preset_values(sv_curve_preset_t id) -> std::vector<double> {
     recipe.sampling.fixed_step_rows = chart.divisions_per_standard_measure / 16;
     for (const auto& parameter : preset->parameters)
         recipe.lua->parameters.push_back({.name = std::string{parameter.name}, .value = parameter.value});
+    recipe.lua->entry_point = preset->entry_point;
+    if (first_parameter) recipe.lua->parameters.front().value = *first_parameter;
 
     const scripting::lua_curve_backend_t backend;
     const sv_recipe_evaluation_scope_t scope{backend};
@@ -72,4 +77,19 @@ TEST_CASE("a random curve stays within its swing and repeats exactly", "[lua-cur
     CHECK(std::ranges::all_of(values, [](double value) { return value >= 0.75 && value <= 1.25; }));
     CHECK(std::ranges::adjacent_find(values) == values.end());
     CHECK(preset_values(sv_curve_preset_t::random) == values);
+}
+
+TEST_CASE("steady speed cancels each BPM change", "[lua-curve][sv-presets]") {
+    const auto quarter = chart_document_t{}.divisions_per_standard_measure / 4;
+    const auto bpm = [&](std::uint64_t id, std::uint32_t beat, std::uint64_t value) {
+        return bpm_event_t{.id = object_id_t{id}, .position = {measure_id_t{2}, beat * quarter},
+                           .beats_per_minute = {static_cast<std::int64_t>(value), 1}};
+    };
+    // Stored out of order, as after an insertion.
+    const std::vector bpms{bpm(10, 0, 120), bpm(12, 2, 60), bpm(11, 1, 240)};
+    const auto values = preset_values(sv_curve_preset_t::steady, bpms);
+    CHECK((values[0] == 1.0 && values[3] == 1.0));
+    CHECK((values[4] == 0.5 && values[7] == 0.5));
+    CHECK((values[8] == 2.0 && values[15] == 2.0));
+    CHECK(preset_values(sv_curve_preset_t::steady, bpms, signed_rational_t{240, 1})[4] == 1.0);
 }

@@ -29,6 +29,7 @@ struct projection_builder_t {
     bms_program_projection_limits_t limits;
     bms_program_projection_diagnostics_t diagnostics;
     bool failed{};
+    std::size_t unlisted_warnings{};
     std::vector<contribution_t> active;
     std::vector<branch_id_t> charts;
     std::vector<branch_selection_t> selections;
@@ -58,6 +59,7 @@ struct projection_builder_t {
     auto chart() -> chart_document_t& { return song.charts.front(); }
     void diagnose(failure_code_t code, std::string message, branch_id_t node = {},
         object_id_t item = {}, diagnostic_severity_t severity = diagnostic_severity_t::error);
+    void report_unlisted_warnings();
     auto prepare() -> bool;
     auto index_inputs() -> bool;
     auto index_program(std::size_t& count) -> bool;
@@ -114,14 +116,26 @@ struct projection_builder_t {
 
 void projection_builder_t::diagnose(failure_code_t code, std::string message,
     branch_id_t node, object_id_t item, diagnostic_severity_t severity) {
-    failed = failed || severity == diagnostic_severity_t::error;
-    if (diagnostics.size() < limits.maximum_diagnostics)
+    const auto is_error = severity == diagnostic_severity_t::error;
+    failed = failed || is_error;
+    if (diagnostics.size() < limits.maximum_diagnostics) {
         diagnostics.push_back({severity, code, std::move(message), node, item});
-    else {
-        failed = true;
-        if (!diagnostics.empty()) diagnostics.back() = {diagnostic_severity_t::error,
-            failure_code_t::capacity_exceeded, "Projection diagnostic limit exceeded.", node, item};
+        return;
     }
+    if (!is_error) {
+        ++unlisted_warnings;
+        return;
+    }
+    // The reason for a refusal must reach the list even when warnings filled it.
+    if (!diagnostics.empty() && diagnostics.back().severity != diagnostic_severity_t::error)
+        diagnostics.back() = {severity, code, std::move(message), node, item};
+}
+
+void projection_builder_t::report_unlisted_warnings() {
+    if (!unlisted_warnings || diagnostics.empty()) return;
+    // The summary takes the last place, so the warning it displaces is counted too.
+    diagnostics.back() = {diagnostic_severity_t::warning, failure_code_t::capacity_exceeded,
+        std::to_string(unlisted_warnings + 1) + " more warnings are not listed.", {}, {}};
 }
 
 auto projection_builder_t::observe_id(std::uint64_t id) -> bool {
@@ -965,6 +979,7 @@ auto bms_program_projection_t::build(const bms_prepared_program_t& prepared,
         if (authoring_chart) builder.mark_authoring_context(*authoring_chart);
     }
     if (builder.failed) return {std::nullopt, std::move(builder.diagnostics)};
+    builder.report_unlisted_warnings();
     bms_program_projection_t projection;
     projection.song_ = std::move(builder.song);
     projection.active_charts_ = std::move(builder.charts);

@@ -180,12 +180,26 @@ TEST_CASE("Projection limits refuse capped candidates without changing accepted 
     CHECK(result.diagnostics.front().code == failure_code_t::capacity_exceeded);
     CHECK(accepted.song().charts.front().measures.front().notes.size() == 2);
 }
-TEST_CASE("Projection diagnostic bounds refuse an otherwise unbounded warning stream", "[bms-program-projection]") {
+TEST_CASE("Projection bounds its warnings without refusing the chart", "[bms-program-projection]") {
     const auto input = prepared("#00011:01020304\n");
     const auto result = bms_program_projection_t::from(input, {}, {.maximum_diagnostics = 2});
-    CHECK_FALSE(result.value);
+    REQUIRE(result.value);
+    CHECK(result.value->song().charts.front().measures.front().notes.size() == 4);
     REQUIRE(result.diagnostics.size() == 2);
-    CHECK(result.diagnostics.back().code == failure_code_t::capacity_exceeded);
+    CHECK(result.diagnostics.front().message == "Undeclared WAV reference remains unbound.");
+    CHECK(result.diagnostics.back().severity == diagnostic_severity_t::warning);
+    CHECK(result.diagnostics.back().message == "3 more warnings are not listed.");
+}
+TEST_CASE("An error is reported even when warnings filled the list", "[bms-program-projection]") {
+    auto input = prepared("#00011:010203\n#00051:0101\n");
+    auto nodes = std::vector(input.program.nodes().begin(), input.program.nodes().end());
+    std::get<bms_chart_content_t>(nodes.back().value).items.pop_back();
+    input.program = *bms_program_t::from(std::move(nodes));
+    const auto result = bms_program_projection_t::from(input, {}, {.maximum_diagnostics = 1});
+    CHECK_FALSE(result.value);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().severity == diagnostic_severity_t::error);
+    CHECK(result.diagnostics.front().code == failure_code_t::invalid_geometry);
 }
 TEST_CASE("Invalid exact positions and unpaired endpoints refuse the projection", "[bms-program-projection]") {
     const auto invalid = GENERATE(0, 1, 2);

@@ -103,24 +103,48 @@ auto find_item_pair(const bms_program_document_t* before, const bms_program_docu
     return {&*old_item, &*new_item};
 }
 
-auto has_unchanged_reference(const bms_program_document_t* before,
-    const bms_program_document_t& proposed, branch_id_t chart, object_id_t item) -> bool {
-    const auto [old_item, new_item] = find_item_pair(before, proposed, chart, item);
-    return old_item && reference_identity(*old_item) == reference_identity(*new_item);
-}
-
 auto has_unchanged_item(const bms_program_document_t* before,
     const bms_program_document_t& proposed, branch_id_t chart, object_id_t item) -> bool {
     const auto [old_item, new_item] = find_item_pair(before, proposed, chart, item);
     return old_item && *old_item == *new_item;
 }
 
-auto has_existing_missing_reference(const bms_program_document_t* before,
-    const bms_program_document_t& proposed, const bms_program_projection_diagnostic_t& diagnostic,
-    std::span<const bms_program_projection_diagnostic_t> previous_diagnostics) -> bool {
-    if (!has_unchanged_reference(before, proposed, diagnostic.node, diagnostic.item)) return false;
-    return std::ranges::find(previous_diagnostics, diagnostic) != previous_diagnostics.end();
-}
+// Tells references an edit left unresolved from those that already were. A chart can
+// carry thousands of these warnings, so both documents are indexed once.
+class missing_reference_history_t {
+  public:
+    missing_reference_history_t(const bms_program_document_t* before, const bms_program_document_t& proposed,
+        std::span<const bms_program_projection_diagnostic_t> previous, std::span<const bms_program_projection_diagnostic_t> current) {
+        if (!before || !std::ranges::any_of(current, is_missing_reference)) return;
+        for (const auto& diagnostic : previous)
+            if (is_missing_reference(diagnostic)) missing_.insert({diagnostic.node, diagnostic.item});
+        before_ = references(before->prepared().program);
+        after_ = references(proposed.prepared().program);
+    }
+    [[nodiscard]] static auto is_missing_reference(const bms_program_projection_diagnostic_t& diagnostic) -> bool {
+        return diagnostic.code == failure_code_t::not_found && !diagnostic.is_error();
+    }
+    [[nodiscard]] auto was_missing(const bms_program_projection_diagnostic_t& diagnostic) const -> bool {
+        const auto key = reference_key_t{diagnostic.node, diagnostic.item};
+        if (!missing_.contains(key)) return false;
+        const auto before = before_.find(key);
+        const auto after = after_.find(key);
+        return before != before_.end() && after != after_.end() &&
+            reference_identity(*before->second) == reference_identity(*after->second);
+    }
+  private:
+    using reference_key_t = std::pair<branch_id_t, object_id_t>;
+    using reference_index_t = std::map<reference_key_t, const bms_content_item_t*>;
+    static auto references(const bms_program_t& program) -> reference_index_t {
+        reference_index_t result;
+        for (const auto& node : program.nodes())
+            if (const auto* content = std::get_if<bms_chart_content_t>(&node.value))
+                for (const auto& item : content->items) result.emplace(reference_key_t{node.id, item.id}, &item);
+        return result;
+    }
+    std::set<reference_key_t> missing_;
+    reference_index_t before_, after_;
+};
 
 auto has_unchanged_note_geometry(const note_t& note, const chart_document_t& chart,
     const note_t* old, const chart_document_t* previous) -> bool {
@@ -728,9 +752,9 @@ auto validate_evaluation(const bms_program_document_t* previous,
     if (const auto collision = new_note_collision(*projection.value, before))
         diagnostics.push_back(error(diagnostic_code_t::collision,
             "Scoped edit would overlap playable notes in an affected evaluation.", *collision));
+    const missing_reference_history_t references(previous, owner, old.diagnostics, projection.diagnostics);
     for (const auto& diagnostic : projection.diagnostics) {
-        if (diagnostic.code != failure_code_t::not_found || diagnostic.is_error()) continue;
-        if (has_existing_missing_reference(previous, owner, diagnostic, old.diagnostics)) continue;
+        if (!missing_reference_history_t::is_missing_reference(diagnostic) || references.was_missing(diagnostic)) continue;
         diagnostics.push_back(error(diagnostic_code_t::dangling_resource,
             "Scoped edit would introduce an unresolved resource or timing reference.", diagnostic.item));
     }

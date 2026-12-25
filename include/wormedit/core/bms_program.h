@@ -345,7 +345,9 @@ struct bms_program_projection_limits_t {
     std::size_t maximum_depth{256};
     std::size_t maximum_input_items{1'000'000};
     std::size_t maximum_active_items{1'000'000};
-    std::size_t maximum_diagnostics{256};
+    // An edit compares missing references with the ones already there, so the list
+    // must hold every note of a chart that declares no sounds at all.
+    std::size_t maximum_diagnostics{65'536};
     std::uint64_t maximum_resolution{1'000'000'000};
     // When no exact grid fits maximum_resolution, the grid that did fit is
     // scaled by a whole factor toward this many divisions and the remaining

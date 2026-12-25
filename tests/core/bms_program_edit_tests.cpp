@@ -339,7 +339,10 @@ TEST_CASE("Scoped batches with no net semantic change do not create Undo", "[bms
 }
 
 TEST_CASE("Unchanged imported unresolved references remain recoverable during unrelated edits", "[bms-program-edit]") {
-    auto history = history_from("#WAV01 a.wav\n#00011:ZZ\n");
+    auto text = std::string{"#WAV01 a.wav\n#00011:ZZ\n"};
+    const auto silent_measures = GENERATE(0, 300);
+    for (int measure = 100; measure < 100 + silent_measures; ++measure) text += "#" + std::to_string(measure) + "12:ZZZZ\n";
+    auto history = history_from(text);
     const auto result = insert(history, target(history), note_value(history));
     CHECK(result);
     CHECK(history.undo.size() == 1);

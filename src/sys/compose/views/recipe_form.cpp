@@ -4,6 +4,7 @@
 #include "sys/notifications/projection_notification_feedback.h"
 #include "wormedit/core/numeric_text.h"
 
+#include <wormedit/core/sv_curve_presets.h>
 #include <wormedit/core/sv_recipe.h>
 
 #include <algorithm>
@@ -65,6 +66,15 @@ auto set_parameter(signed_rational_t& target, const wormedit::ui::timing_recipe_
     return parsed.has_value();
 }
 
+// Takes the picked ready-made curve's source, or drops one the user no longer wants.
+void set_lua_preset(sv_recipe_t& candidate, sv_curve_preset_t wanted) {
+    const auto* preset = sv_curve_preset_definition_t::find(wanted);
+    if (preset) candidate.expression_source = preset->source;
+    else if (sv_curve_preset_definition_t::find(candidate.expression_source)) candidate.expression_source.clear();
+    else return;
+    candidate.lua->source_hash.clear();
+}
+
 auto set_lua_parameters(sv_recipe_t& candidate, const wormedit::ui::timing_recipe_form_t& form) -> bool {
     const auto seed = parse_unsigned(form.lua_seed);
     if (!seed) return false;
@@ -85,6 +95,7 @@ auto set_lua_parameters(sv_recipe_t& candidate, const wormedit::ui::timing_recip
         for (const auto count : form.lua_cycles)
             descriptor.cycles.push_back({.emission_count = count});
     candidate.lua = std::move(descriptor);
+    set_lua_preset(candidate, form.lua_preset);
     return true;
 }
 
@@ -325,6 +336,7 @@ void wormedit::ui::timing_recipe_form_t::refill(const wormedit::sv_recipe_t& rec
     }
     form.output = recipe.output;
     form.curve = recipe.curve;
+    if (const auto* preset = sv_curve_preset_definition_t::find(recipe.expression_source)) form.lua_preset = preset->id;
     set_text(form.finite_box_width_milliseconds, recipe.finite_box_width_milliseconds);
     for (const auto& impulse : recipe.impulses) {
         timing_recipe_impulse_form_t field;

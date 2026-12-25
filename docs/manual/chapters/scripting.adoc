@@ -397,8 +397,9 @@ Invalid ranges, nonfinite values and collisions reject the whole preview.
 [#scripting-sv]
 == Scroll curves: Lua SV recipes
 
-An SV recipe (see <<timing>>) normally uses a built-in curve. Choose *Lua function* to describe the
-curve with a formula instead. This works in osu!mania and StepMania charts.
+An SV recipe (see <<timing>>) normally uses a built-in curve; waves, bounces, stutters and random
+speeds are <<sv-repeating-curves,ready-made>>. Choose *Lua function* to describe any other curve
+with a formula. This works in osu!mania and StepMania charts.
 
 `scripts/sv/wobble.lua` makes the scroll speed swing around normal:
 

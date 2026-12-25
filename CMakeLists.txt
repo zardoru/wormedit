@@ -237,6 +237,7 @@ add_library(wormedit_core
     src/core/notifications.cpp
     src/core/storyboard.cpp
     src/core/storyboard_preview.cpp
+    src/core/sv_curve_presets.cpp
     src/core/sv_recipe_definitions.cpp
     src/core/sv_recipe.cpp
     src/core/generator.cpp

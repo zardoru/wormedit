@@ -46,6 +46,8 @@ struct timing_recipe_form_t {
     std::vector<timing_recipe_postprocess_form_t> postprocess;
     timing_recipe_rational_text_t finite_box_width_milliseconds{};
     bool lua_reload{};
+    // The ready-made curve a Lua recipe uses; `custom` for a module of the user's own.
+    wormedit::sv_curve_preset_t lua_preset{};
     wormedit::sv_recipe_output_t output{};
     wormedit::sv_recipe_curve_t curve{};
     wormedit::sv_recipe_sampling_mode_t sampling_mode{};

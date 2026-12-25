@@ -1,6 +1,7 @@
 #include "sys/compose/views/recipe_form.h"
 #include "core/text_util.h"
 #include "sys/compose/recipe_evaluation_runtime.h"
+#include "wormedit/core/sv_curve_presets.h"
 #include "../support/temporary_directory.h"
 #include <wormedit/formats/native_project_storage.h>
 #include <fstream>
@@ -446,6 +447,20 @@ TEST_CASE("Lua form preserves frozen source and hidden input hashes while editin
     CHECK(edited->lua->cycles.empty());
     form.curve = sv_recipe_curve_t::linear;
     check_builtin_switch(form, recipe);
+}
+
+TEST_CASE("a ready-made curve brings its source, and leaves with it", "[unit][sys][recipe-form]") {
+    const auto recipe = sample_recipe();
+    auto form = ui::timing_recipe_form_t::from(recipe);
+    form.curve = sv_recipe_curve_t::lua_expression;
+    form.lua_preset = sv_curve_preset_t::stutter;
+    const auto picked = recipe_from_form(form, recipe);
+    REQUIRE(picked);
+    CHECK(picked->expression_source == sv_curve_preset_definition_t::find(sv_curve_preset_t::stutter)->source);
+    CHECK(ui::timing_recipe_form_t::from(*picked).lua_preset == sv_curve_preset_t::stutter);
+
+    form.lua_preset = sv_curve_preset_t::custom;
+    CHECK(recipe_from_form(form, *picked)->expression_source.empty());
 }
 
 TEST_CASE("recipe evaluation publishes prepared results and retains last good geometry on failure", "[unit][sys][recipe-form][recipe-runtime]") {

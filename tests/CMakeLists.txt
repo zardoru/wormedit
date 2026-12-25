@@ -736,6 +736,7 @@ if(WORMEDIT_ENABLE_LUA)
         lua/lua_runtime_tests.cpp
         lua/lua_sandbox_tests.cpp
         lua/lua_curve_tests.cpp
+        lua/sv_curve_preset_tests.cpp
         lua/lua_document_api_tests.cpp
         lua/lua_project_tests.cpp
         lua/chart_lua_tests.cpp

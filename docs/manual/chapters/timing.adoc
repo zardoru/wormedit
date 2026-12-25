@@ -276,8 +276,9 @@ open at the top of the inspector.
 A recipe is a scroll curve over that area, kept as a curve rather than a cloud of SV points:
 
 * *Output*: *SV* (osu!mania SV, StepMania `#SCROLLS`) or *Speeds* (StepMania `#SPEEDS`).
-* *Curve*: constant, linear, exponential, bump or a Lua function, with its values. A small plot
-above the values shows the whole span as it will be written.
+* *Curve*: constant, linear, exponential, bump, one of the <<sv-repeating-curves,repeating curves>>
+or a Lua function, with its values. A small plot above the values shows the whole span as it will
+be written.
 * *Points*: *Count* (evenly spaced), *Grid* (one per line of a snap grid, such as every 1/16) or
 *Auto* (added where the curve bends, up to a maximum; see <<sv-max-error>>). Points are only
 generated when the chart is exported.
@@ -308,6 +309,30 @@ one region fixed and solves the other against the baseline, including a varying 
 Stages run in their listed order on the same sampled step values used by preview and export.
 Raw and final samples are transient; the project stores only the recipe and its stages.
 Zero denominators, non-finite values and target-forbidden results reject the batch.
+
+[#sv-repeating-curves]
+=== Repeating curves
+
+These curves repeat across the whole range, so one recipe covers a long section. *Every (beats)*
+sets how long one repeat lasts. Choosing one sets *Points* to *Grid*, which repeating shapes need.
+
+[cols="1,3,2"]
+|===
+|Curve |What it does |Values
+
+|*Wave* |Swings smoothly around normal speed. |*Swing*, *Every (beats)*
+|*Bounce* |Slow on the beat and fast between beats, like a ball. |*Low*, *High*, *Every (beats)*
+|*Stutter* |Jumps at the start of each repeat, then slows by exactly enough to bring the average
+back to 1×, so notes one repeat apart keep their spacing. |*Jump*, *Lasts* (the jump's share of a
+repeat, from 0 to 1), *Every (beats)*
+|*Repeating ramp* |Speeds up, or slows down, again and again. |*From*, *To*, *Bend* (above 1 starts
+slow and ends fast), *Every (beats)*
+|*Random* |A different speed at every point. The same *Variation* always gives the same pattern.
+|*Swing*, *Variation*
+|===
+
+A *Stutter* whose *Jump* times *Lasts* is more than 1 needs a negative speed to make up for it.
+osu!mania does not allow one, so shorten the jump there.
 
 [#sv-max-error]
 === Choosing points: Count, Grid and Auto

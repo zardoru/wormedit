@@ -518,12 +518,14 @@ enum class sv_recipe_curve_t {
     linear,
     exponential,
     bump,
-    // Reserved for Lua expression curves (see docs/osbx-draft-spec.md): the recipe's relative value
-    // is a Lua function of the normalized position t in [0, 1], kept in expression_source. The
-    // source is stored and round-tripped, but nothing evaluates it yet: sampling and export report
-    // an unsupported-feature diagnostic instead of guessing.
+    // The recipe's relative value is a Lua function of the position in the range, kept in
+    // expression_source. Without a script backend, sampling and export report an
+    // unsupported-feature diagnostic instead of guessing.
     lua_expression,
 };
+
+// Ready-made Lua curves (see sv_curve_presets.h). `custom` is the user's own source.
+enum class sv_curve_preset_t { custom, wave, bounce, stutter, ramp, random };
 
 enum class note_move_conflict_t { none, occupied, out_of_lane, out_of_chart, other };
 

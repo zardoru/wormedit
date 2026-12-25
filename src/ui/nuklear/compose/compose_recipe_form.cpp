@@ -8,11 +8,15 @@
 #include "ui/nuklear/chrome/file_dialog_slot.h"
 #include <SDL3/SDL.h>
 #include <wormedit/core/numeric_text.h>
+#include <wormedit/core/sv_curve_presets.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -250,7 +254,67 @@ constexpr std::array<const char*, 2> output_labels{"SV", "Speeds"};
 constexpr std::array<const char*, 5> curve_labels{"Constant", "Linear", "Exponential", "Bump", "Lua function"};
 static_assert(curve_labels.size() == static_cast<std::size_t>(wormedit::sv_recipe_curve_t::lua_expression) + 1);
 
-auto render_output_and_curve(nk_context* context, form_t& form) -> edit_t {
+// The curve and, for a Lua one, which: what the Curve list offers.
+struct curve_choice_t {
+    wormedit::sv_recipe_curve_t curve{};
+    wormedit::sv_curve_preset_t preset{};
+    auto operator==(const curve_choice_t&) const -> bool = default;
+};
+
+void default_grid_step(const wormedit::ui::compose_recipe_form_view_t& view, form_t& form);
+void set_grid_points(const wormedit::ui::compose_recipe_form_view_t& view, form_t& form);
+
+// A ready-made curve starts from its own values. It repeats, so it needs a point on each grid line.
+void choose_curve(const wormedit::ui::compose_recipe_form_view_t& view, curve_choice_t choice, form_t& form) {
+    const bool had_preset = form.lua_preset != wormedit::sv_curve_preset_t::custom;
+    form.curve = choice.curve;
+    form.lua_preset = choice.preset;
+    const auto* preset = wormedit::sv_curve_preset_definition_t::find(choice.preset);
+    if (!preset && !had_preset) return;
+    form.lua_source_reference[0] = form.lua_entry_point[0] = '\0';
+    form.lua_mode = wormedit::sv_recipe_lua_mode_t::pure;
+    form.lua_parameters.clear();
+    form.lua_cycles.clear();
+    if (!preset) return;
+    for (const auto& parameter : preset->parameters) {
+        auto& field = form.lua_parameters.emplace_back();
+        std::snprintf(field.name, sizeof(field.name), "%.*s", static_cast<int>(parameter.name.size()), parameter.name.data());
+        std::snprintf(field.value.text, sizeof(field.value.text), "%s",
+                      wormedit::format_exact_rational(parameter.value).c_str());
+    }
+    set_grid_points(view, form);
+}
+
+// The built-in curves, the ready-made ones, then the user's own Lua.
+auto curve_combo(nk_context* context, const wormedit::ui::compose_recipe_form_view_t& view, form_t& form) -> edit_t {
+    using curve_t = wormedit::sv_recipe_curve_t;
+    static const auto choices = [] {
+        std::vector<std::pair<const char*, curve_choice_t>> list;
+        for (std::size_t index = 0; index + 1 < curve_labels.size(); ++index)
+            list.push_back({curve_labels[index], {.curve = static_cast<curve_t>(index)}});
+        for (const auto& preset : wormedit::sv_curve_preset_definition_t::all())
+            list.push_back({preset.label, {.curve = curve_t::lua_expression, .preset = preset.id}});
+        list.push_back({curve_labels.back(), {.curve = curve_t::lua_expression}});
+        return list;
+    }();
+    static const auto names = [] {
+        std::vector<const char*> list;
+        for (const auto& choice : choices) list.push_back(choice.first);
+        return list;
+    }();
+    const curve_choice_t current{.curve = form.curve,
+        .preset = form.curve == curve_t::lua_expression ? form.lua_preset : wormedit::sv_curve_preset_t::custom};
+    const auto selected = static_cast<int>(
+        std::ranges::find(choices, current, &std::pair<const char*, curve_choice_t>::second) - choices.begin());
+    const auto picked = chrome::safe_combo(context, names.data(), static_cast<int>(names.size()), selected,
+                                           static_cast<int>(row_height), nk_vec2(nk_widget_width(context), 320));
+    if (picked == selected) return {};
+    choose_curve(view, choices[static_cast<std::size_t>(picked)].second, form);
+    return edit_t::picked(true);
+}
+
+auto render_output_and_curve(nk_context* context, const wormedit::ui::compose_recipe_form_view_t& view, form_t& form)
+    -> edit_t {
     label_row(context, "Output",
               "SV scales the chart's scroll speed (osu! SV, StepMania #SCROLLS); Speeds writes StepMania #SPEEDS");
     const auto current = static_cast<int>(std::ranges::find(outputs, form.output) - outputs.begin());
@@ -259,11 +323,7 @@ auto render_output_and_curve(nk_context* context, form_t& form) -> edit_t {
     auto edit = edit_t::picked(output != current);
     form.output = outputs[static_cast<std::size_t>(std::clamp(output, 0, static_cast<int>(outputs.size()) - 1))];
     label_row(context, "Curve", "How the value changes across the span");
-    const auto curve = chrome::safe_combo(context, curve_labels.data(), static_cast<int>(curve_labels.size()),
-        static_cast<int>(form.curve), static_cast<int>(row_height), nk_vec2(nk_widget_width(context), 200));
-    edit |= edit_t::picked(curve != static_cast<int>(form.curve));
-    form.curve = static_cast<wormedit::sv_recipe_curve_t>(curve);
-    return edit;
+    return edit | curve_combo(context, view, form);
 }
 
 // The whole span's values, left to right, scaled to their own range, with that range labeled.
@@ -382,6 +442,11 @@ void default_grid_step(const wormedit::ui::compose_recipe_form_view_t& view, for
     const auto sixteenth = std::ranges::find(options, 16, &wormedit::ui::compose_recipe_spacing_view_t::denominator);
     const auto& chosen = sixteenth != options.end() ? *sixteenth : options.front();
     std::snprintf(form.fixed_step_rows, sizeof(form.fixed_step_rows), "%llu", static_cast<unsigned long long>(chosen.rows));
+}
+
+void set_grid_points(const wormedit::ui::compose_recipe_form_view_t& view, form_t& form) {
+    set_points_mode(form, points_mode_t::grid);
+    default_grid_step(view, form);
 }
 
 auto automatic_points(nk_context* context, form_t& form) -> edit_t {
@@ -689,7 +754,21 @@ auto lua_cycle_fields(nk_context* context, form_t& form) -> edit_t {
 
 constexpr std::array<const char*, 2> lua_mode_labels{"Pure", "Ordered"};
 
+// A ready-made curve shows its values like a built-in one.
+auto preset_fields(nk_context* context, const wormedit::sv_curve_preset_definition_t& preset, form_t& form) -> edit_t {
+    edit_t edit;
+    for (auto& field : form.lua_parameters) {
+        const auto parameter = std::ranges::find(preset.parameters, std::string_view{field.name},
+                                                 &wormedit::sv_curve_preset_parameter_t::name);
+        if (parameter != preset.parameters.end())
+            edit |= labeled_rational(context, parameter->label, parameter->hint, field.value, value_step);
+    }
+    return edit;
+}
+
 auto lua_fields(nk_context* context, const wormedit::ui::compose_view_t& view, form_t& form) -> edit_t {
+    if (const auto* preset = wormedit::sv_curve_preset_definition_t::find(form.lua_preset))
+        return preset_fields(context, *preset, form);
     auto edit = module_file(context, view, form);
     edit |= text_field(context, "Entry point", form.lua_entry_point, sizeof(form.lua_entry_point));
     label_row(context, "Seed", "Seeds the module's random numbers");
@@ -808,7 +887,7 @@ void render_impulse_preview(nk_context* context, const wormedit::ui::compose_vie
 auto render_values(const ComposeInspectorContext& inspector, form_t& form) -> edit_t {
     const auto& view = *inspector.view;
     auto* context = inspector.context;
-    auto edit = render_output_and_curve(context, form);
+    auto edit = render_output_and_curve(context, *view.recipe_form, form);
     render_shape(context, *view.recipe_form);
     const bool lua = form.curve == wormedit::sv_recipe_curve_t::lua_expression;
     edit |= lua ? lua_fields(context, view, form) : curve_values(context, form);

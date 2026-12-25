@@ -119,6 +119,8 @@ TEST_CASE("A sound knows the slices that play it", "[unit][sound-pieces]") {
         const auto read = parse_native_project(*written.value);
         REQUIRE(read.value);
         check(find_sound_pieces(*read.value, project.loop) == pieces);
+        // A build from before slices refuses the file, where it would lose them with the next save.
+        check(read.value->schema_version >= 30);
     }
 }
 

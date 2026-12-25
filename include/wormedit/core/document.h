@@ -1136,7 +1136,7 @@ struct bookmark_list_order_t {
     auto operator==(const bookmark_list_order_t&) const -> bool = default;
 };
 
-inline constexpr std::uint32_t current_document_schema_version = 29;
+inline constexpr std::uint32_t current_document_schema_version = 30;
 struct song_document_t {
     std::uint32_t schema_version{current_document_schema_version};
     song_id_t id;

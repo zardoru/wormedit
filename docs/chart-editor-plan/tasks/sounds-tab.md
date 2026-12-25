@@ -33,7 +33,8 @@ its `source_path` is only the name it gets in an export. Playback reads the stre
 converter and external players. Code that opens an asset's audio uses `audio_asset_t::file_path()`.
 Drawing a sliced sound in the BGM area places all its slices, selected. Which slices belong to a sound
 is not stored: `find_sound_pieces` derives it from the parts, whose `repeat_frames` list where a reused
-slice plays again. A BMSON stem uses its own `cut_frames` instead, which cutting it in place stores.
+slice plays again. Cuts and parts came with native schema 30, so an older build refuses the project
+instead of dropping them. A BMSON stem uses its own `cut_frames` instead, which cutting it in place stores.
 
 ## T-324 Add sound kind and free tags to the resource catalog
 

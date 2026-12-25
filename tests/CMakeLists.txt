@@ -243,6 +243,7 @@ add_executable(wormedit_core_tests
     core/scroll_speed_editor_tests.cpp
     core/semantic_layer_editor_tests.cpp
     core/sound_cuts_tests.cpp
+    core/sound_pieces_tests.cpp
     core/sound_groups_tests.cpp
     core/sound_group_proposal_tests.cpp
     core/preferences_tests.cpp

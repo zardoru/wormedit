@@ -656,6 +656,7 @@ bool initialize_compose_view_state(
     view.bga_catalog->draw_bga_resource = view.draw_source.is_bga() ? std::optional{view.draw_source.id} : std::nullopt;
     view.draw_source_label = ui::no_draw_sound_resource_label;
     view.draw_source_missing = false;
+    view.draw_source_piece_count = 0;
     view.semantic_layers->target_row = 0;
     view.note_paint_mode_active = notes_editable && application_state.project.compose_gesture.is_paint_tool(paint_tool_t::note);
     view.semantic_layers->paint_mode_active =

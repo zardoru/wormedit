@@ -1,6 +1,6 @@
 #pragma once
 
-#include <wormedit/core/document_command_types.h>
+#include <wormedit/core/command.h>
 
 #include <cstdint>
 #include <span>
@@ -15,6 +15,8 @@ struct set_sound_cuts_action_t {
     std::vector<std::uint64_t> cut_frames;
 };
 
+[[nodiscard]] auto stage_sound_cuts(document_command_transaction_t& transaction, set_sound_cuts_action_t action)
+    -> attempt_t<document_edit_effect_t>;
 [[nodiscard]] auto apply_sound_cuts(document_history_t& history, set_sound_cuts_action_t action)
     -> document_command_result_t;
 

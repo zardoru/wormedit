@@ -16,6 +16,7 @@
 
 #include <wormedit/core/dead_span_rules.h>
 #include <wormedit/core/snap.h>
+#include <wormedit/core/sound_pieces.h>
 #include <wormedit/core/span_manipulation.h>
 #include <wormedit/audio/decoder.h>
 #include <wormedit/core/audio_offset_editor.h>
@@ -750,6 +751,14 @@ auto bmson_stem_drop_matches(const wormedit::song_document_t& document,
     return found != bindings.end() && !found->ambiguous && found->channel == channel;
 }
 
+// Leaves the placed slices selected, ready to be moved together.
+void select_placed_pieces(wormedit::editor_interaction_state_t& state, std::span<const wormedit::object_id_t> events) {
+    std::vector<wormedit::editor_selection_object_t> selection;
+    for (const auto event : events)
+        selection.push_back({wormedit::editor_selection_object_kind_t::bgm_event, event});
+    state.set_selected_objects(std::move(selection));
+}
+
 auto apply_bmson_draw_point(const wormedit::ui::compose_input_action_t& input,
     bmson_compose_context_t& context, const wormedit::chart_document_t& chart,
     wormedit::local_position_t position) -> wormedit::document_command_result_t {
@@ -779,10 +788,12 @@ auto apply_bmson_draw_point(const wormedit::ui::compose_input_action_t& input,
                 .diagnostics = {{.severity = diagnostic_severity_t::error,
                                  .code = diagnostic_code_t::dangling_resource,
                                  .message = "Drop this stem source onto its own lane."}}};
-    return wormedit::insert_bmson_stem_point(
+    auto placed = insert_bmson_cut_stem(
         context.environment.document.history, chart.id, channel->id, position,
         input.kind == WORM_UI_COMPOSE_INPUT_BMSON_STEM_POINT_RESTART,
         retained_bmson_source_geometry(context, chart, channel->source_clip.source));
+    if (placed.events.size() > 1) select_placed_pieces(context.state, placed.events);
+    return std::move(placed.command);
 }
 
 
@@ -1999,14 +2010,33 @@ auto apply_bga_draw_stroke(wormedit::document_command_transaction_t& transaction
                                      stroke.payload.resource, stroke.payload.targets, stroke.payload.erase);
 }
 
+// Whether this stroke puts down the slices of a sliced sound, all from its first row on.
+auto draws_sound_pieces(const wormedit::document_command_transaction_t& transaction,
+    const application_command_state_t::bga_draw_stroke_proposal_t& stroke) -> bool {
+    const auto* chart = transaction.read_chart(stroke.stamp.chart);
+    return chart && chart->source_family != wormedit::format_family_t::bmson && stroke.payload.resource &&
+           !stroke.payload.erase && !stroke.payload.targets.empty() &&
+           !wormedit::find_sound_pieces(transaction.current_document(), *stroke.payload.resource).empty();
+}
+
 auto apply_bga_draw(const wormedit::ui::compose_input_action_t& input, compose_input_context_t& context,
-    wormedit::editor_interaction_result_t& result, wormedit::document_command_transaction_t& transaction) -> void {
+    wormedit::editor_interaction_result_t& result, std::string_view& accepted,
+    wormedit::document_command_transaction_t& transaction) -> void {
     auto& pending = context.environment.commands.project.compose_gesture.bga_draw_stroke;
     auto stroke = std::move(*pending);
     pending.reset();
     const auto bgm = input.resource_role == wormedit::resource_role_t::bgm;
-    const auto applied = bgm ? apply_bgm_draw_stroke(transaction, stroke, input.lane_id.value)
-                             : apply_bga_draw_stroke(transaction, stroke);
+    accepted = bgm ? "BGM Draw stroke committed." : "BGA Draw stroke committed.";
+    auto applied = wormedit::document_command_result_t{};
+    if (bgm && draws_sound_pieces(transaction, stroke)) {
+        auto placed = wormedit::place_sound_pieces(transaction, {.chart = stroke.stamp.chart,
+            .sound = *stroke.payload.resource, .position = stroke.payload.targets.front().position,
+            .source_lane = wormedit::object_id_t{input.lane_id.value}});
+        applied = std::move(placed.command);
+        if (applied.applied) select_placed_pieces(context.state, placed.events);
+        accepted = "Slices placed. The Select tool moves them together.";
+    } else applied = bgm ? apply_bgm_draw_stroke(transaction, stroke, input.lane_id.value)
+                         : apply_bga_draw_stroke(transaction, stroke);
     result.accepted = applied.applied || applied.diagnostics.empty();
     result.document_changed = applied.applied;
     result.diagnostics = applied.diagnostics;
@@ -2079,8 +2109,7 @@ auto dispatch_bga_draw_input(const wormedit::ui::compose_input_action_t& input,
     result.accepted = true;
     accepted = bgm ? "BGM Draw stroke preview updated." : "BGA Draw stroke preview updated.";
     if (input.kind == WORM_UI_COMPOSE_INPUT_NOTE_PAINT_RELEASE) {
-        apply_bga_draw(input, context, result, transaction);
-        accepted = bgm ? "BGM Draw stroke committed." : "BGA Draw stroke committed.";
+        apply_bga_draw(input, context, result, accepted, transaction);
     }
     return compose_input_family_result_t::continue_with_result();
 }

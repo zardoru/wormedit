@@ -128,6 +128,10 @@ then slice it: the button adds an event at the start of every piece, and each on
 recording. Everything in the recording is kept, such as a compressor ducking the instrument under
 the kick, and it is one Undo step. From there, move the notes the player should hit onto lanes.
 
+The stem keeps the cuts. When you draw it again in its lane, it comes down with all of them, selected
+and ready to move. *Keep these cuts* does the same for a stem that is not in the chart yet.
+*Clear cuts* makes the next copies whole again.
+
 Turn off *Cut where it plays* to make a sound of every piece instead.
 
 === In other charts: make a sound of every piece
@@ -148,8 +152,19 @@ each one plays its own part of the recording. Exporting a chart writes one WAV p
 piece. The project folder stays as it was, so trying another grid leaves nothing to clean up.
 
 The pieces need the recording's file, so keep it in the project folder. If it moves, relink any one
-of them and the others follow. The original sound stays in the list; delete it there if the exported
-chart should not include the whole recording.
+of them and the others follow. The original sound stays in the list for placing the pieces again;
+delete it there if the exported chart should not include the whole recording.
+
+=== Place a sliced loop again
+
+You only slice a loop once. Double-click the original sound in Compose's Sounds dock to arm it, choose
+the Draw tool and click in the BGM area: every piece goes down at its place from there on, in the
+clicked column if there is room and otherwise in another one. The label over the chart shows how many
+pieces a click places.
+
+The pieces stay selected, so switch to the Select tool to drag them together, or press kbd:[Escape]
+and pick out single ones. A copy is one Undo step. Slicing the sound again makes the newest pieces the
+ones that are placed. On a playable lane, Draw still places the whole sound.
 
 [#osu-hitsounds]
 == osu! hitsounds

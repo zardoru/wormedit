@@ -1,4 +1,3 @@
-#include <wormedit/core/command.h>
 #include <wormedit/core/sound_cuts.h>
 
 #include <algorithm>
@@ -15,6 +14,8 @@ void normalize_cuts(std::vector<std::uint64_t>& cuts) {
     if (!cuts.empty() && cuts.front() == 0) cuts.erase(cuts.begin());
 }
 
+} // namespace
+
 auto stage_sound_cuts(document_command_transaction_t& transaction, set_sound_cuts_action_t action)
     -> attempt_t<document_edit_effect_t> {
     normalize_cuts(action.cut_frames);
@@ -30,8 +31,6 @@ auto stage_sound_cuts(document_command_transaction_t& transaction, set_sound_cut
         return {.value = document_edit_effect_t{.changed = true, .command_label = label}};
     });
 }
-
-} // namespace
 
 auto is_valid_sound_cuts(std::span<const std::uint64_t> cut_frames) -> bool {
     return cut_frames.size() <= maximum_sound_cuts && (cut_frames.empty() || cut_frames.front() != 0) &&

@@ -152,6 +152,8 @@ add_library(wormedit_core
     src/core/chart_clipboard.cpp
     src/core/document.cpp
     src/core/sound_cuts.cpp
+    src/core/sound_event_staging.cpp
+    src/core/sound_pieces.cpp
     src/core/sound_groups.cpp
     src/core/sound_group_proposal.cpp
     src/core/editor_navigation_input.cpp

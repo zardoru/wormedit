@@ -910,6 +910,8 @@ struct compose_view_t {
     draw_source_t draw_source;
     std::string draw_source_label; /* frame-owned, bounded UTF-8; includes resource identity */
     bool draw_source_missing{};
+    // How many slices one Draw click in the BGM area puts down; 0 when it places the sound itself.
+    std::size_t draw_source_piece_count{};
     bool draw_source_is_stem{};
     wormedit::object_id_t draw_source_stem_lane_id{};
     std::string draw_source_stem_lane_name;

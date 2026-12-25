@@ -20,6 +20,7 @@
 #include <wormedit/core/rational.h>
 #include <wormedit/core/semantic_layer_editor.h>
 #include <wormedit/core/snap.h>
+#include <wormedit/core/sound_pieces.h>
 #include <wormedit/core/timing.h>
 #include <wormedit/core/virtual_canvas.h>
 
@@ -54,6 +55,7 @@ void build_draw_stem_sources(const wormedit::song_document_t& document,
                              const wormedit::chart_document_t& chart,
                              compose_scene_cache_t::draw_stem_source_data_t& sources) {
     sources = {};
+    sources.is_bmson = chart.source_family == wormedit::format_family_t::bmson;
     for (std::size_t index = 0; index < document.resources.size(); ++index) {
         sources.resource_indices.emplace(document.resources[index].id.value, index);
         if (document.resources[index].sound_kind == wormedit::sound_kind_t::stem)
@@ -110,9 +112,15 @@ auto compose_scene_cache_t::draw_stem_source_data_t::label_t::from(
     ui::draw_source_t draw_source) -> label_t {
     const auto found = source.resource_indices.find(draw_source.id.value);
     const bool missing = !draw_source.is_none() && found == source.resource_indices.end();
-    return {.text = draw_source.is_none() ? ui::no_draw_sound_resource_label : missing ? "missing source"
-                   : bounded_draw_source_label(document.resources[found->second]),
-            .is_missing = missing};
+    label_t label{.text = draw_source.is_none() ? ui::no_draw_sound_resource_label : missing ? "missing source"
+                              : bounded_draw_source_label(document.resources[found->second]),
+                  .is_missing = missing};
+    if (!draw_source.is_sound() || missing) return label;
+    const auto& sound = document.resources[found->second];
+    if (source.resource_lanes.contains(sound.id.value))
+        label.piece_count = sound.cut_frames.empty() ? 0 : sound.cut_frames.size() + 1;
+    else if (!source.is_bmson) label.piece_count = wormedit::find_sound_pieces(document, sound.id).size();
+    return label;
 }
 
 void populate_draw_source_label(frontend_workspace_view_t& flattened, compose_scene_cache_t& cache,
@@ -128,6 +136,7 @@ void populate_draw_source_label(frontend_workspace_view_t& flattened, compose_sc
                              : label.is_missing ? "missing source"
                              : label.text;
     view.draw_source_missing = label.is_missing;
+    view.draw_source_piece_count = label.piece_count;
     if (label.is_missing) {
         view.sounds->draw_sound_resource.reset();
         view.bga_catalog->draw_bga_resource.reset();

@@ -5,6 +5,7 @@
 #include <wormedit/core/numeric_text.h>
 #include <wormedit/core/resource_assignment.h>
 #include <wormedit/core/sound_groups.h>
+#include <wormedit/core/sound_pieces.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -203,6 +204,8 @@ auto build_slices(const song_document_t& document, const audio_asset_t& source, 
                 .seekable = true}},
             .kind = sound_kind_t::keysound});
     }
+    for (const auto& event : content.events)
+        if (event.is_repeat) entries[event.sound].asset.part->repeat_frames.push_back(offset + event.range.begin_frame);
     return entries;
 }
 }
@@ -235,26 +238,6 @@ auto runtime::audio_slicer_t::effective_settings() const -> ui::audio_slicer_set
 }
 
 namespace {
-// The chart row nearest to each cut of a sound that starts at `source_row`, or with the song audio.
-auto rows_of_cuts(const chart_document_t& chart, std::span<const audio_slice_range_t> cuts, std::uint32_t rate,
-    std::optional<std::uint64_t> source_row) -> result_t<std::vector<std::uint64_t>, std::string> {
-    const auto timing = timing_index_t::from(chart);
-    const auto source_start = timing.value && source_row ? timing.value->seconds_at_approx(*source_row)
-                                                         : std::optional{0.0};
-    if (!timing.value || !source_start)
-        return std::unexpected("The chart's timing has errors, so slices cannot be placed in it.");
-    const auto start_frame = std::llround(*source_start * rate);
-    std::vector<std::uint64_t> rows;
-    rows.reserve(cuts.size());
-    for (const auto& cut : cuts) {
-        const auto row = timing.value->row_at_approx({start_frame + static_cast<std::int64_t>(cut.begin_frame), rate},
-            chart_end_policy_t::extrapolate_tail, {.extrapolate_before_chart = true});
-        if (!row) return std::unexpected("A slice falls outside the chart's timing.");
-        rows.push_back(static_cast<std::uint64_t>(std::max(0.0, std::round(*row))));
-    }
-    return rows;
-}
-
 // A sound group for the slices, so the Sounds dock keeps them together under the source's name.
 void group_slices(bulk_sound_import_action_t& action, const song_document_t& document, std::string name) {
     if (name.empty() || name.size() > maximum_sound_group_name_bytes) return;
@@ -272,8 +255,10 @@ void runtime::audio_slicer_t::plan_placement(const chart_document_t& chart) {
     if (chart.source_family == format_family_t::bmson && !playback_)
         placement_blocked_ = "Place the stem once in the chart, and nothing else, to cut it there.";
     if (!draft_.place_in_chart || !placement_blocked_.empty()) return;
-    auto rows = rows_of_cuts(chart, plan_.ranges, source_.rate,
-                             playback_ ? std::optional{playback_->row} : std::nullopt);
+    std::vector<std::uint64_t> begins(plan_.ranges.size());
+    std::ranges::transform(plan_.ranges, begins.begin(), &audio_slice_range_t::begin_frame);
+    auto rows = rows_of_sound_frames(chart, begins, source_.rate,
+                                     playback_ ? std::optional{playback_->row} : std::nullopt);
     if (rows) cut_rows_ = std::move(*rows);
     else plan_error_ = rows.error();
 }
@@ -290,6 +275,15 @@ auto runtime::audio_slicer_t::stem_cut_rows() const -> std::vector<std::uint64_t
     }
 #endif
     return rows;
+}
+
+auto runtime::audio_slicer_t::piece_frames() const -> std::vector<std::uint64_t> {
+    std::vector<std::uint64_t> frames;
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    for (const auto& event : content_->events)
+        if (event.range.begin_frame) frames.push_back(event.range.begin_frame);
+#endif
+    return frames;
 }
 
 auto runtime::audio_slicer_t::bgm_events() const -> std::vector<imported_sound_event_t> {
@@ -334,7 +328,7 @@ void runtime::audio_slicer_t::publish(document_history_t& history, workspace_con
 
 void runtime::audio_slicer_t::cut_stem(document_history_t& history, workspace_controller_t& workspace) {
     const auto rows = stem_cut_rows();
-    const auto result = cut_bmson_stem(history, source_.chart.chart, playback_->event, rows);
+    const auto result = cut_bmson_stem(history, source_.chart.chart, playback_->event, rows, piece_frames());
     publish(history, workspace, result, "Cut the stem in " + count_text(rows.size(), "place", "places") + ".");
 }
 

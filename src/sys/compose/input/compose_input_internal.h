@@ -1571,7 +1571,7 @@ auto apply_bgm_draw_stroke(wormedit::document_command_transaction_t& transaction
                            uint64_t lane) -> wormedit::document_command_result_t;
 
 auto apply_bga_draw(const wormedit::ui::compose_input_action_t& input, compose_input_context_t& context,
-                     wormedit::editor_interaction_result_t& result,
+                     wormedit::editor_interaction_result_t& result, std::string_view& accepted,
                      wormedit::document_command_transaction_t& transaction) -> void;
 
 

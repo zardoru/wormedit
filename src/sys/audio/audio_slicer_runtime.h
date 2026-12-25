@@ -75,6 +75,8 @@ private:
     [[nodiscard]] auto bgm_events() const -> std::vector<imported_sound_event_t>;
     // The chart rows where the stem gets a new event.
     [[nodiscard]] auto stem_cut_rows() const -> std::vector<std::uint64_t>;
+    // Where the pieces of the read sound begin, less its own start.
+    [[nodiscard]] auto piece_frames() const -> std::vector<std::uint64_t>;
     [[nodiscard]] auto plan_message() const -> std::string;
     [[nodiscard]] auto slice_label() const -> std::string;
     // Why the read sound cannot become keysounds with these settings; empty when it can.

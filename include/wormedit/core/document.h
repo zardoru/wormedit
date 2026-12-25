@@ -564,7 +564,9 @@ struct audio_part_t {
     std::filesystem::path file;
     std::uint64_t begin_frame{}; // at 44.1 kHz, whatever rate the file has
     std::uint64_t end_frame{};
-    [[nodiscard]] auto is_valid() const -> bool { return !file.empty() && begin_frame < end_frame; }
+    // Where else in the file the same audio starts, in order, such as the other hits of a drum.
+    std::vector<std::uint64_t> repeat_frames;
+    [[nodiscard]] auto is_valid() const -> bool;
     auto operator==(const audio_part_t&) const -> bool = default;
 };
 

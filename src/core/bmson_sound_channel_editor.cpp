@@ -2,6 +2,7 @@
 #include "chart_object_ids.h"
 #include "timing_arithmetic.h"
 #include <wormedit/core/bmson_sound_channel_editor.h>
+#include <wormedit/core/sound_cuts.h>
 #include <wormedit/core/measure.h>
 #include <wormedit/core/measure_editor.h>
 #include <wormedit/core/resource_assignment.h>
@@ -574,9 +575,15 @@ auto insert_bmson_sound_markers(document_history_t& history,
 }
 
 auto cut_bmson_stem(document_history_t& history, chart_id_t chart_id,
-                    object_id_t reference_bgm_event, std::span<const std::uint64_t> rows)
-    -> document_command_result_t {
+                    object_id_t reference_bgm_event, std::span<const std::uint64_t> rows,
+                    std::vector<std::uint64_t> kept_frames) -> document_command_result_t {
     document_command_transaction_t transaction(history);
+    return cut_bmson_stem(transaction, chart_id, reference_bgm_event, rows, std::move(kept_frames));
+}
+
+auto cut_bmson_stem(document_command_transaction_t& transaction, chart_id_t chart_id,
+                    object_id_t reference_bgm_event, std::span<const std::uint64_t> rows,
+                    std::vector<std::uint64_t> kept_frames) -> document_command_result_t {
     const auto* chart = transaction.read_chart(chart_id);
     const auto* reference = chart ? chart->find_bgm_event(reference_bgm_event) : nullptr;
     const auto source = reference && reference->sound_channel_event
@@ -585,6 +592,9 @@ auto cut_bmson_stem(document_history_t& history, chart_id_t chart_id,
         return transaction.reject(diagnostic_code_t::invalid_id, "The stem to cut is not in this chart.");
     std::vector<local_position_t> occupied;
     for (const auto& event : source->channel.events) occupied.push_back(event.position);
+    if (!kept_frames.empty() &&
+        !stage_sound_cuts(transaction, {.sound = reference->sound.value_or(resource_id_t{}), .cut_frames = std::move(kept_frames)}).value)
+        return transaction.finish_without_commit();
 
     const auto extended = transaction.stage(chart_id, "The stem's chart is unknown.",
         [&](chart_document_t& target, song_document_t&) -> attempt_t<document_edit_effect_t> {
@@ -1043,7 +1053,7 @@ struct stem_target_t {
     std::uint64_t row;
 };
 
-auto resolve_stem_target(document_history_t& history, std::size_t chart_offset,
+auto resolve_stem_target(std::uint64_t revision, std::size_t chart_offset,
                          const chart_document_t& chart, object_id_t channel_id,
                          local_position_t target)
     -> std::variant<stem_target_t, document_command_result_t> {
@@ -1054,19 +1064,19 @@ auto resolve_stem_target(document_history_t& history, std::size_t chart_offset,
         std::ranges::count_if(chart.bgm_source_lanes, [channel_id](const auto& item) {
             return item.stem_channel == channel_id;
         }) != 1)
-        return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_id,
+        return document_command_transaction_t::rejection(revision, diagnostic_code_t::invalid_id,
                         "BMSON stem channel has no explicit linked source lane");
     const auto built = measure_index_t::from(chart);
     if (!built)
-        return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_measure,
+        return document_command_transaction_t::rejection(revision, diagnostic_code_t::invalid_measure,
                         "BMSON stem point requires valid chart geometry");
     auto measures = *built;
     const auto row = measures.row_of(target);
-    if (!row) return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::row_out_of_range,
+    if (!row) return document_command_transaction_t::rejection(revision, diagnostic_code_t::row_out_of_range,
                               "BMSON stem point is outside chart geometry");
     if (std::ranges::any_of(channel->events, [target](const auto& event) {
             return event.position == target;
-        })) return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::collision,
+        })) return document_command_transaction_t::rejection(revision, diagnostic_code_t::collision,
                             "A point already occupies this stem channel row");
     return stem_target_t{chart_offset, &chart, &*channel, &*lane, std::move(measures), *row};
 }
@@ -1266,16 +1276,19 @@ auto bmson_channel_resource_bindings(const song_document_t& document, chart_id_t
     return result;
 }
 
-auto insert_bmson_stem_point(document_history_t& history,
-                             chart_id_t chart_id, object_id_t channel_id,
-                             local_position_t target, bool prefer_restart,
-                             std::optional<bmson_source_geometry_t> geometry)
-    -> document_command_result_t {
-    const auto resolved = resolve_bmson_source_chart(history.document, chart_id);
+namespace {
+auto run_stage_bmson_stem_point(document_command_transaction_t& transaction,
+                                chart_id_t chart_id, object_id_t channel_id,
+                                local_position_t target, bool prefer_restart,
+                                std::optional<bmson_source_geometry_t> geometry)
+    -> std::variant<object_id_t, document_command_result_t> {
+    const auto& document = transaction.current_document();
+    const auto revision = document.revision;
+    const auto resolved = resolve_bmson_source_chart(document, chart_id);
     if (const auto* failure = std::get_if<document_command_result_t>(&resolved)) return *failure;
     const auto [chart_offset, chart] =
         std::get<std::pair<std::size_t, const chart_document_t*>>(resolved);
-    const auto target_context = resolve_stem_target(history, chart_offset, *chart,
+    const auto target_context = resolve_stem_target(revision, chart_offset, *chart,
                                                      channel_id, target);
     if (const auto* failure = std::get_if<document_command_result_t>(&target_context))
         return *failure;
@@ -1283,12 +1296,12 @@ auto insert_bmson_stem_point(document_history_t& history,
     auto* channel = context.channel;
     auto* lane = context.lane;
     auto* original_chart = context.chart;
-    const auto source = resolve_stem_source(history.document, chart_id, channel_id,
-        channel->source_clip.source, history.document.revision);
+    const auto source = resolve_stem_source(document, chart_id, channel_id,
+        channel->source_clip.source, revision);
     if (const auto* failure = std::get_if<document_command_result_t>(&source)) return *failure;
     const auto stem_source = std::get<stem_source_t>(source);
     const auto validated = resolve_stem_geometry(*original_chart, *channel,
-        *stem_source.asset, geometry, history.document.revision);
+        *stem_source.asset, geometry, revision);
     if (const auto* failure = std::get_if<document_command_result_t>(&validated)) return *failure;
     const auto decoded_slices = std::get<std::optional<sound_slice_result_t>>(validated);
     const auto rate = geometry ? geometry->sample_rate : stem_source.asset->stream.sample_rate;
@@ -1297,17 +1310,16 @@ auto insert_bmson_stem_point(document_history_t& history,
     const auto known_end = source_end ? source_end : channel->source_clip.end_frame;
     const auto classified = classify_stem_restart(*original_chart, *channel,
         context.measures, context.row, prefer_restart, rate, known_end,
-        history.document.revision, decoded_slices ? &*decoded_slices : nullptr);
+        revision, decoded_slices ? &*decoded_slices : nullptr);
     if (const auto* failure = std::get_if<document_command_result_t>(&classified)) return *failure;
     const bool restart = std::get<bool>(classified);
-    auto transaction = document_command_transaction_t(history);
     auto& proposed = transaction.document();
     auto& changed = proposed.charts[context.chart_offset];
     auto& changed_channel = *std::ranges::find(changed.sound_channels, channel_id,
                                                  &sound_channel_t::id);
     std::uint64_t largest{};
     if (!reserve_marker_ids(changed, largest, 2))
-        return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_id,
+        return document_command_transaction_t::rejection(revision, diagnostic_code_t::invalid_id,
                         "BMSON chart object ID space is exhausted");
     const object_id_t source_event{++largest};
     const object_id_t semantic{++largest};
@@ -1316,18 +1328,37 @@ auto insert_bmson_stem_point(document_history_t& history,
         .provenance = {}});
     if (auto failure = add_bgm_projection(changed, target, source_event,
                                               stem_source.resource->id,
-                                              lane->id, semantic, history.document.revision))
+                                              lane->id, semantic, revision))
         return *failure;
     if (geometry) {
         const auto slices = derive_sound_channel_slices(changed, changed_channel,
             geometry->sample_rate, geometry->frame_count);
         if (!slices)
-            return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_resolution,
+            return document_command_transaction_t::rejection(revision, diagnostic_code_t::invalid_resolution,
                             slices.diagnostics.front().message);
     } else if (auto failure = validate_channel_slices(proposed, changed,
-                                                       changed_channel, history.document.revision)) {
+                                                       changed_channel, revision)) {
         return *failure;
     }
+    return semantic;
+}
+} // namespace
+
+auto stage_bmson_stem_point(document_command_transaction_t& transaction, chart_id_t chart, object_id_t channel,
+                            local_position_t target, bool prefer_restart, std::optional<bmson_source_geometry_t> geometry)
+    -> attempt_t<object_id_t> {
+    auto staged = run_stage_bmson_stem_point(transaction, chart, channel, target, prefer_restart, geometry);
+    if (const auto* point = std::get_if<object_id_t>(&staged)) return {.value = *point};
+    return {.diagnostics = std::get<document_command_result_t>(std::move(staged)).diagnostics};
+}
+
+auto insert_bmson_stem_point(document_history_t& history, chart_id_t chart, object_id_t channel,
+                             local_position_t target, bool prefer_restart, std::optional<bmson_source_geometry_t> geometry)
+    -> document_command_result_t {
+    document_command_transaction_t transaction(history);
+    auto point = stage_bmson_stem_point(transaction, chart, channel, target, prefer_restart, geometry);
+    if (!point.value)
+        return document_command_transaction_t::rejection(history.document.revision, std::move(point.diagnostics));
     return transaction.commit("Insert BMSON stem point");
 }
 

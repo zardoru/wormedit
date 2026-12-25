@@ -723,7 +723,7 @@ TEST_CASE("imported sound placement rejects shared rows and BMSON charts whole",
     using enum diagnostic_code_t;
     check_placement_rejected(one_measure_history(), collision,
                              [](auto& action) { action.bgm_events[1].row = action.bgm_events[0].row; });
-    check_placement_rejected(one_measure_history(), collision, [](auto& action) { action.bgm_events[1].entry = 2; });
+    check_placement_rejected(one_measure_history(), invalid_id, [](auto& action) { action.bgm_events[1].entry = 2; });
     check_placement_rejected(document_history_t::from(bmson_song()), unsupported_feature, [](auto&) {});
 }
 

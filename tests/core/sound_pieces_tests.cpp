@@ -1,0 +1,220 @@
+#include <wormedit/core/bms_program_edit.h>
+#include <wormedit/core/sound_cuts.h>
+#include <wormedit/core/sound_import.h>
+#include <wormedit/core/sound_pieces.h>
+#include <wormedit/formats/bms.h>
+#include <wormedit/formats/bmson.h>
+#include <wormedit/formats/native_project.h>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <functional>
+#include <source_location>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using namespace wormedit;
+namespace {
+
+void check(bool condition, std::source_location at = std::source_location::current()) {
+    INFO("expectation at line " << at.line());
+    CHECK(condition);
+}
+
+using rows_t = std::vector<std::uint64_t>;
+
+auto rows_of(const chart_document_t& chart, std::span<const object_id_t> events) -> rows_t {
+    const auto index = measure_index_t::from(chart);
+    rows_t rows;
+    for (const auto id : events)
+        if (const auto* event = chart.find_bgm_event(id)) rows.push_back(*index->row_of(event->position));
+    std::ranges::sort(rows);
+    return rows;
+}
+
+// At 120 BPM a beat is 22050 frames. The loop's slices play on beats 1, 2 and 4, the first
+// one again on beat 3.
+constexpr std::uint64_t beat = 22'050;
+
+auto slice(std::string_view folder, std::string name, std::uint64_t begin, std::uint64_t end, rows_t repeats = {})
+    -> bulk_sound_import_entry_t {
+    return {.asset = {.source_path = std::string{folder} + "/" + name + ".wav",
+                .part = audio_part_t{.file = "loop.ogg", .begin_frame = begin, .end_frame = end,
+                                     .repeat_frames = std::move(repeats)},
+                .name = name, .allocate_bms_identifier = true,
+                .audio_stream = audio_stream_info_t{sound_cut_rate, 2, end - begin, true}}};
+}
+
+struct loop_project_t {
+    document_history_t history = document_history_t::from(chart());
+    chart_id_t id = history.document.read_charts().front()->id;
+    resource_id_t loop = history.document.resources.front().id;
+
+    loop_project_t() {
+        const auto& owner = *history.document.prepared_bms_programs.front();
+        history.bms_edit_target = {.difficulty = owner.difficulty(),
+                                   .chart = *owner.prepared().program.target_chart(owner.prepared().program.root())};
+    }
+    [[nodiscard]] static auto chart() -> song_document_t {
+        const std::string source = "#PLAYER 1\n#TITLE t\n#BPM 120\n#WAV01 loop.ogg\n#00101:01\n";
+        auto parsed = parse_bms_bytes(std::as_bytes(std::span{source.data(), source.size()}),
+                                      {.lane_profile_id = "bme-7k-outside-scratch"});
+        REQUIRE(parsed.value.song);
+        return std::move(*parsed.value.song);
+    }
+    void import(std::vector<bulk_sound_import_entry_t> slices) {
+        const auto imported = apply_bulk_sound_import(history, {.chart = id, .entries = std::move(slices)});
+        INFO((imported.diagnostics.empty() ? "applied" : imported.diagnostics.front().message));
+        REQUIRE(imported.applied);
+    }
+    void slice_loop() {
+        import({slice("loop-slices", "loop_001", 0, beat, {2 * beat}), slice("loop-slices", "loop_002", beat, 2 * beat),
+                slice("loop-slices", "loop_003", 3 * beat, 4 * beat)});
+    }
+    [[nodiscard]] auto view() const -> const chart_document_t& { return *history.document.read_chart(id); }
+    [[nodiscard]] auto place(std::uint64_t row) -> placed_sound_pieces_t {
+        document_command_transaction_t transaction(history);
+        return place_sound_pieces(transaction, {.chart = id, .sound = loop,
+            .position = *measure_index_t::from(view())->position_at(row), .source_lane = view().bgm_source_lanes.front().id});
+    }
+    [[nodiscard]] auto piece_frames() const -> rows_t {
+        rows_t frames;
+        for (const auto& piece : find_sound_pieces(history.document, loop)) frames.push_back(piece.begin_frame);
+        return frames;
+    }
+};
+
+auto lane_of(const chart_document_t& chart, const placed_sound_pieces_t& placed) -> object_id_t {
+    const auto lane = chart.find_bgm_event(placed.events.front())->source_lane;
+    check(std::ranges::all_of(placed.events, [&](auto id) { return chart.find_bgm_event(id)->source_lane == lane; }));
+    return lane;
+}
+
+} // namespace
+
+TEST_CASE("A sound knows the slices that play it", "[unit][sound-pieces]") {
+    loop_project_t project;
+    check(project.piece_frames().empty());
+    project.slice_loop();
+    check(project.piece_frames() == rows_t{0, beat, 2 * beat, 3 * beat});
+    const auto pieces = find_sound_pieces(project.history.document, project.loop);
+    check(pieces[0].sound == pieces[2].sound && pieces[0].sound != pieces[1].sound);
+
+    SECTION("slicing a slice again leaves the loop's own slices alone") {
+        project.import({slice("loop_002-slices", "a", beat, beat + 100), slice("loop_002-slices", "b", beat + 100, 2 * beat)});
+        check(project.piece_frames() == rows_t{0, beat, 2 * beat, 3 * beat});
+        const auto inner = find_sound_pieces(project.history.document, pieces[1].sound);
+        check(inner.size() == 2 && inner[0].begin_frame == 0 && inner[1].begin_frame == 100);
+    }
+    SECTION("slicing the loop again takes over") {
+        project.import({slice("loop-slices-2", "a", 0, 2 * beat), slice("loop-slices-2", "b", 2 * beat, 4 * beat)});
+        check(project.piece_frames() == rows_t{0, 2 * beat});
+    }
+    SECTION("repeats survive saving") {
+        const auto written = write_native_project(project.history.document);
+        REQUIRE(written.value);
+        const auto read = parse_native_project(*written.value);
+        REQUIRE(read.value);
+        check(find_sound_pieces(*read.value, project.loop) == pieces);
+    }
+}
+
+TEST_CASE("Placing a sliced loop puts every slice down in one step", "[unit][sound-pieces]") {
+    loop_project_t project;
+    project.slice_loop();
+    const auto index = measure_index_t::from(project.view());
+    const auto quarter = index->row_of({project.view().measures[1].id, 0}).value() / 4;
+    const auto undo_depth = project.history.undo.size();
+
+    const auto first = project.place(0);
+    REQUIRE(first.command.applied);
+    check(rows_of(project.view(), first.events) == rows_t{0, quarter, 2 * quarter, 3 * quarter});
+    check(project.history.undo.size() == undo_depth + 1);
+    check(lane_of(project.view(), first) == project.view().bgm_source_lanes.front().id);
+
+    // The same place again: the column is taken there, so another one holds the second copy.
+    const auto second = project.place(0);
+    REQUIRE(second.command.applied);
+    check(lane_of(project.view(), second) != project.view().bgm_source_lanes.front().id);
+
+    // From the middle of the last measure on, the chart has to grow.
+    const auto measures = project.view().measures.size();
+    const auto third = project.place(6 * quarter);
+    check(rows_of(project.view(), third.events) == rows_t{6 * quarter, 7 * quarter, 8 * quarter, 9 * quarter});
+    check(project.view().measures.size() == measures + 1);
+
+    check(undo_document_command(project.history) && undo_document_command(project.history) && undo_document_command(project.history));
+    check(rows_of(project.view(), first.events).empty());
+}
+
+TEST_CASE("A sound without slices cannot be placed as slices", "[unit][sound-pieces]") {
+    loop_project_t project;
+    const auto placed = project.place(0);
+    check(!placed.command.applied && placed.events.empty() && !placed.command.diagnostics.empty());
+}
+
+namespace {
+// Four measures of 960 rows at 120 BPM: a beat is 240 rows. One stem of eight beats plays at 0.
+struct stem_project_t {
+    document_history_t history = document_history_t::from(chart());
+
+    [[nodiscard]] static auto chart() -> song_document_t {
+        const std::string source = R"({"version":"1.0.0","info":{"title":"t","artist":"a","genre":"g","level":1,
+            "init_bpm":120,"resolution":240,"mode_hint":"beat-7k"},
+            "lines":[{"y":960},{"y":1920},{"y":2880},{"y":3840}],
+            "sound_channels":[{"name":"lead.wav","notes":[{"x":0,"y":0,"l":0,"c":false}]}]})";
+        auto parsed = parse_bmson_bytes(std::as_bytes(std::span{source.data(), source.size()}));
+        REQUIRE(parsed.value);
+        parsed.value->audio_assets.front().stream = {sound_cut_rate, 2, 8 * beat, true};
+        parsed.value->resources.front().missing = false;
+        auto& chart = parsed.value->charts.front();
+        chart.bgm_source_lanes.front().stem_channel = chart.sound_channels.front().id;
+        return std::move(*parsed.value);
+    }
+    [[nodiscard]] auto view() const -> const chart_document_t& { return history.document.charts.front(); }
+    [[nodiscard]] auto sound() const -> const resource_entry_t& {
+        return *std::ranges::find(history.document.resources, stem().sound, &resource_entry_t::id);
+    }
+    [[nodiscard]] auto stem() const -> const bgm_event_t& { return view().measures.front().bgm_events.front(); }
+    [[nodiscard]] auto place(std::uint64_t row, bool restart = true) -> placed_sound_pieces_t {
+        const auto index = measure_index_t::from(view());
+        return insert_bmson_cut_stem(history, view().id, view().sound_channels.front().id, *index->position_at(row), restart);
+    }
+};
+} // namespace
+
+TEST_CASE("A stem with cuts of its own comes down cut", "[unit][bmson][sound-pieces]") {
+    stem_project_t project;
+    const auto uncut = project.place(1'920);
+    INFO((uncut.command.diagnostics.empty() ? "applied" : uncut.command.diagnostics.front().message));
+    REQUIRE(uncut.command.applied);
+    check(uncut.events.size() == 1);
+    REQUIRE(undo_document_command(project.history));
+
+    REQUIRE(apply_sound_cuts(project.history, {.sound = project.sound().id, .cut_frames = {beat, 3 * beat}}).applied);
+    const auto undo_depth = project.history.undo.size();
+    const auto placed = project.place(1'920);
+    REQUIRE(placed.command.applied);
+    check(rows_of(project.view(), placed.events) == rows_t{1'920, 2'160, 2'640});
+    check(project.history.undo.size() == undo_depth + 1);
+
+    // A point that continues the stem is one cut, and a start before another keeps to its own stretch.
+    const auto continued = project.place(480, false);
+    check(continued.command.applied && continued.events.size() == 1);
+    const auto shortened = project.place(1'600);
+    check(rows_of(project.view(), shortened.events) == rows_t{1'600, 1'840});
+}
+
+TEST_CASE("Cutting a stem in place keeps the cuts for the next time", "[unit][bmson][sound-pieces]") {
+    stem_project_t project;
+    const auto cut = cut_bmson_stem(project.history, project.view().id, project.stem().id, rows_t{240, 720}, {beat, 3 * beat});
+    REQUIRE(cut.applied);
+    check(project.sound().cut_frames == rows_t{beat, 3 * beat});
+    const auto placed = project.place(1'920);
+    check(rows_of(project.view(), placed.events) == rows_t{1'920, 2'160, 2'640});
+    check(undo_document_command(project.history) && undo_document_command(project.history));
+    check(project.sound().cut_frames.empty());
+}

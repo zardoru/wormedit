@@ -303,9 +303,11 @@ struct compose_scene_cache_t {
         std::unordered_map<std::uint64_t, std::size_t> resource_lanes;
         std::unordered_map<std::uint64_t, std::size_t> explicit_stem_resources;
         std::unordered_map<std::uint64_t, std::size_t> resource_indices;
+        bool is_bmson{};
         struct label_t {
             std::string text;
             bool is_missing{};
+            std::size_t piece_count{};
             auto operator==(const label_t&) const -> bool = default;
             static auto from(const draw_stem_source_data_t& source,
                              const wormedit::song_document_t& document,

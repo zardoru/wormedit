@@ -1,10 +1,7 @@
 #include "chart_object_ids.h"
 #include "resource_assignment_internal.h"
-#include <wormedit/core/measure_editor.h>
-#include <wormedit/core/semantic_layer_editor.h>
+#include "sound_event_staging.h"
 #include <wormedit/core/sound_groups.h>
-#include <wormedit/core/virtual_canvas.h>
-#include <wormedit/core/bms_native_content.h>
 #include <wormedit/core/bms_slot.h>
 #include "text_util.h"
 #include <wormedit/core/sound_import.h>
@@ -396,110 +393,20 @@ auto apply_import_groups(song_document_t& song, const bulk_sound_import_action_t
     return true;
 }
 
-// The first BGM column without events, or one added at the end.
-auto stage_empty_bgm_column(document_command_transaction_t& transaction, chart_id_t id)
-    -> attempt_t<object_id_t> {
-    const auto& source = *transaction.read_chart(id);
-    std::unordered_set<std::uint64_t> used;
-    for (const auto& measure : source.measures)
-        for (const auto& event : measure.bgm_events) used.insert(event.source_lane.value);
-    const bgm_source_lane_t* first{};
-    for (const auto& lane : source.bgm_source_lanes)
-        if (!used.contains(lane.id.value) && (!first || lane.source_order < first->source_order)) first = &lane;
-    if (first) return {.value = first->id};
-    if (transaction.has_bms_program(id)) return transaction.stage_bms_bgm_column(id);
-    attempt_t<object_id_t> lane;
-    const auto staged = transaction.stage(id, "Sound import chart is unknown.",
-        [&](chart_document_t& chart, song_document_t&) -> attempt_t<document_edit_effect_t> {
-            document_command_result_t result;
-            const auto created = create_bgm_source_lane(chart, result);
-            if (!created) return {.diagnostics = std::move(result.diagnostics)};
-            lane.value = created;
-            return {.value = document_edit_effect_t{.changed = true}};
-        });
-    lane.diagnostics = staged.diagnostics;
-    return lane;
-}
-
-auto stage_chart_extent(document_command_transaction_t& transaction, chart_id_t id, std::uint64_t row)
-    -> attempt_t<document_edit_effect_t> {
-    constexpr auto message = "The imported sounds reach past the chart's measure limit.";
-    if (!transaction.has_bms_program(id))
-        return transaction.stage(id, "Sound import chart is unknown.",
-            [&](chart_document_t& chart, song_document_t&) -> attempt_t<document_edit_effect_t> {
-                if (!extend_chart_to_row(chart, row))
-                    return {.diagnostics = {error(diagnostic_code_t::invalid_measure, message)}};
-                return {.value = document_edit_effect_t{.changed = true}};
-            });
-    const auto built = build_virtual_canvas(*transaction.read_chart(id));
-    const auto* canvas = std::get_if<virtual_canvas_t>(&built);
-    const auto measure = canvas ? canvas->measure_containing(row) : std::nullopt;
-    if (!measure) return {.diagnostics = {error(diagnostic_code_t::invalid_measure, message)}};
-    return transaction.stage_bms_measure_extent(id, measure->number + 1);
-}
-
-auto build_imported_events(const document_command_transaction_t& transaction,
-    const bulk_sound_import_action_t& action, std::size_t first_resource, object_id_t lane)
-    -> attempt_t<std::vector<bgm_event_t>> {
-    const auto& chart = *transaction.read_chart(action.chart);
-    const auto index = measure_index_t::from(chart);
-    if (!index) return {.diagnostics = index.error()};
-    std::vector<bgm_event_t> events;
-    std::unordered_set<std::uint64_t> rows;
-    for (const auto& event : action.bgm_events) {
-        const auto position = index->position_at(event.row);
-        if (!position || event.entry >= action.entries.size() || !rows.insert(event.row).second)
-            return {.diagnostics = {error(diagnostic_code_t::collision,
-                "Two imported sounds would start on the same row.")}};
-        const auto sound = transaction.current_document().resources[first_resource + event.entry].id;
-        events.push_back({.position = *position, .source_lane = lane, .sound = sound,
-                          .semantic_layers = resolve_placement_layers(chart, std::nullopt, sound)});
-    }
-    return {.value = std::move(events)};
-}
-
 auto stage_imported_events(document_command_transaction_t& transaction,
     const bulk_sound_import_action_t& action, std::size_t first_resource)
     -> attempt_t<document_edit_effect_t> {
     if (action.bgm_events.empty()) return {.value = document_edit_effect_t{}};
-    const auto* chart = transaction.read_chart(action.chart);
-    if (!chart || chart->source_family == format_family_t::bmson)
-        return {.diagnostics = {error(diagnostic_code_t::unsupported_feature,
-            "Imported sounds can be placed in the BGM area of a chart other than BMSON.")}};
-    if (action.replaced_event && !chart->find_bgm_event(*action.replaced_event))
-        return {.diagnostics = {error(diagnostic_code_t::invalid_id,
-            "The BGM event the imported sounds replace is gone.")}};
-    const auto last = std::ranges::max(action.bgm_events, {}, &imported_sound_event_t::row).row;
-    if (auto extent = stage_chart_extent(transaction, action.chart, last); !extent.value || !extent.ok())
-        return extent;
-    const auto lane = stage_empty_bgm_column(transaction, action.chart);
-    if (!lane.value || !lane.ok()) return {.diagnostics = lane.diagnostics};
-    auto events = build_imported_events(transaction, action, first_resource, *lane.value);
-    if (!events.value) return {.diagnostics = std::move(events.diagnostics)};
-    if (transaction.has_bms_program(action.chart)) {
-        const std::vector<bms_native_event_t> additions(events.value->begin(), events.value->end());
-        const auto placed = transaction.stage_bms_native_events(action.chart,
-            action.replaced_event ? std::span{&*action.replaced_event, 1} : std::span<const object_id_t>{},
-            additions, "Import sounds");
-        if (!placed.value || !placed.ok()) return {.diagnostics = placed.diagnostics};
-        return {.value = document_edit_effect_t{.changed = true}};
+    std::vector<sound_event_t> events;
+    for (const auto& event : action.bgm_events) {
+        if (event.entry >= action.entries.size())
+            return {.diagnostics = {error(diagnostic_code_t::invalid_id, "A BGM event plays no imported sound.")}};
+        events.push_back({event.row, transaction.current_document().resources[first_resource + event.entry].id});
     }
-    return transaction.stage(action.chart, "Sound import chart is unknown.",
-        [&](chart_document_t& target, song_document_t&) -> attempt_t<document_edit_effect_t> {
-            auto ids = id_ceiling_t<object_id_t>::from(target);
-            const auto first = ids.next(events.value->size());
-            if (!first) return {.diagnostics = {error(diagnostic_code_t::invalid_id,
-                "The chart cannot hold more events.")}};
-            for (auto& measure : target.measures)
-                std::erase_if(measure.bgm_events,
-                              [&](const auto& event) { return event.id == action.replaced_event; });
-            auto next = first->value;
-            for (auto& event : *events.value) {
-                event.id = object_id_t{next++};
-                target.find_measure(event.position.measure)->bgm_events.push_back(std::move(event));
-            }
-            return {.value = document_edit_effect_t{.changed = true}};
-        });
+    auto placed = stage_sound_events(transaction, {.chart = action.chart, .events = events,
+        .replaced_event = action.replaced_event, .label = "Import sounds"});
+    if (!placed.value || !placed.ok()) return {.diagnostics = std::move(placed.diagnostics)};
+    return {.value = document_edit_effect_t{.changed = true}};
 }
 
 // The BMSON chart that receives stems as channels; no chart when stems stay in the catalog.

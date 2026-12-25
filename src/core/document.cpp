@@ -72,6 +72,11 @@ auto chart_document_t::query_object_id(object_id_t id) const -> target_identity_
     return target_identity_query_t::from(id, chart_object_id_count(*this, id, 2));
 }
 
+auto audio_part_t::is_valid() const -> bool {
+    return !file.empty() && begin_frame < end_frame && is_valid_sound_cuts(repeat_frames) &&
+           (repeat_frames.empty() || repeat_frames.front() > begin_frame);
+}
+
 auto resource_entry_t::has_role(resource_role_t role) const -> bool {
     return std::ranges::find(roles, role) != roles.end();
 }

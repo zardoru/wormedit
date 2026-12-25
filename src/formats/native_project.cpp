@@ -686,12 +686,15 @@ void from_json(const json& value, quantization_preset_t& preset) {
 
 void to_json(json& value, const audio_part_t& part) {
     value = json{{"file", path_to_utf8(part.file)}, {"begin_frame", part.begin_frame}, {"end_frame", part.end_frame}};
+    if (!part.repeat_frames.empty()) value["repeat_frames"] = part.repeat_frames;
 }
 
 void from_json(const json& value, audio_part_t& part) {
     part = {.file = path_from_utf8(value.at("file").get<std::string>()),
             .begin_frame = strict_unsigned<std::uint64_t>(value.at("begin_frame")),
             .end_frame = strict_unsigned<std::uint64_t>(value.at("end_frame"))};
+    if (const auto repeats = value.find("repeat_frames"); repeats != value.end())
+        for (const auto& frame : *repeats) part.repeat_frames.push_back(strict_unsigned<std::uint64_t>(frame));
 }
 
 void to_json(json& value, const audio_asset_t& asset) {

@@ -449,7 +449,7 @@ namespace {
 struct ToolChip {
     struct nk_rect bounds{}, source_bounds{};
     std::array<char, 516> source{};
-    const char* prefix{};
+    std::string prefix;
     const char* suffix{};
     bool layer{}, warning{};
 };
@@ -496,11 +496,13 @@ auto tool_chip(nk_context* context, const wormedit::ui::compose_view_t& view, st
             : "Draw · ";
     chip.suffix = available < 360 || (!chip.layer && view.draw_source.is_none()) ? ""
         : chip.layer ? " · Alt+drag removes" : " · right-drag erases";
+    if (!chip.layer && view.draw_source_piece_count > 1)
+        chip.prefix = "Draw " + std::to_string(view.draw_source_piece_count) + " slices · ";
     chip.warning = !chip.layer && view.draw_source_missing;
     const auto* source = chip.layer ? view.semantic_layers->target.name.data() : view.draw_source_label.c_str();
     set_paint_chip_source(chip, view, source);
     if (!source) source = chip.layer ? "Pick a layer" : wormedit::ui::no_draw_sound_resource_label;
-    const auto prefix_width = chip_text_width(font, chip.prefix);
+    const auto prefix_width = chip_text_width(font, chip.prefix.c_str());
     const auto suffix_width = chip_text_width(font, chip.suffix);
     const auto source_width = std::max(0.0f, available - 40 - prefix_width - suffix_width);
     fit_chip_source(chip, font, source, source_width);
@@ -553,7 +555,7 @@ void draw_compose_tool_chip(nk_context* context, const wormedit::ui::compose_vie
                    : view.resource_paint_mode_active ? wormedit::ui::lucide::Glyph::music_2
                                                      : wormedit::ui::lucide::Glyph::paintbrush, text);
     auto bounds = nk_rect(chip.bounds.x + 32, chip.bounds.y + 7, chip.bounds.w - 36, 16);
-    nk_draw_text(canvas, bounds, chip.prefix, static_cast<int>(std::strlen(chip.prefix)),
+    nk_draw_text(canvas, bounds, chip.prefix.c_str(), static_cast<int>(chip.prefix.size()),
                  context->style.font, nk_rgba(0,0,0,0), text);
     bounds.x = chip.source_bounds.x;
     bounds.w = chip.source_bounds.w;

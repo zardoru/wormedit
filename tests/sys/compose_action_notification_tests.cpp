@@ -1556,7 +1556,26 @@ auto draw_stroke_input(bga_input_fixture_t& fixture, bool bgm, WormUiComposeInpu
                        uint64_t row) -> wormedit::ui::workspace_action_t {
     return bgm ? draw_bgm_input(fixture, kind, row) : draw_bga_input(fixture, kind, row);
 }
-
+auto bgm_event_count(const bga_input_fixture_t& fixture) -> std::size_t {
+    const auto events = [](const auto& measure) { return measure.bgm_events.size(); };
+    return std::ranges::fold_left(fixture.history.document.charts.front().measures | std::views::transform(events), 0UZ, std::plus{});
+}
+}
+TEST_CASE("Clicking a sliced sound into the BGM area leaves its slices selected", "[bgm][draw][compose-input]") {
+    bga_input_fixture_t fixture;
+    prepare_bgm_draw_fixture(fixture);
+    auto& document = fixture.history.document;
+    document.audio_assets.front().source_path = "loop.ogg";
+    for (const std::uint64_t id : {72, 73}) {
+        document.audio_assets.push_back({.id = asset_id_t{id}, .source_path = "slices/" + std::to_string(id), .part = audio_part_t{
+            .file = "loop.ogg", .begin_frame = (id - 72) * 22'050, .end_frame = (id - 71) * 22'050}});
+        document.resources.push_back({.id = resource_id_t{id}, .asset = asset_id_t{id}, .roles = {resource_role_t::sample}});
+    }
+    for (const auto kind : {WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_RELEASE}) {
+        auto input = draw_bgm_input(fixture, kind, 240);
+        (void)fixture.dispatch_input(input);
+    }
+    check_action(bgm_event_count(fixture) == 2 && fixture.state.selected_object_ids().size() == 2);
 }
 TEST_CASE("A single BGM click stroke commits once without a draw warning",
           "[bgm][draw][compose-input]") {
@@ -1568,11 +1587,7 @@ TEST_CASE("A single BGM click stroke commits once without a draw warning",
     auto release = draw_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_RELEASE, 240);
     check_action(fixture.dispatch_input(release) == "BGM Draw stroke committed.");
     require_action(fixture.history.undo.size() == 1);
-    std::size_t total{};
-    for (const auto& measure : fixture.history.document.charts.front().measures)
-        total += measure.bgm_events.size();
-    check_action(total == 1);
-    check_action(!fixture.application.project.compose_gesture.bga_draw_stroke);
+    check_action(bgm_event_count(fixture) == 1 && !fixture.application.project.compose_gesture.bga_draw_stroke);
     require_action(undo_document_command(fixture.history));
     check_action(fixture.history.undo.empty());
 }
@@ -1587,25 +1602,16 @@ TEST_CASE("Draw BGM production stroke commits once and erase removes the lane on
     auto release = draw_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_RELEASE, 720);
     INFO(fixture.dispatch_input(release));
     require_action(fixture.history.undo.size() == 1);
-    const auto count = [&] {
-        std::size_t total{};
-        for (const auto& measure : fixture.history.document.charts.front().measures)
-            total += measure.bgm_events.size();
-        return total;
-    };
-    check_action(count() == 3);
-    check_action(!fixture.application.project.compose_gesture.bga_draw_stroke);
+    check_action(bgm_event_count(fixture) == 3 && !fixture.application.project.compose_gesture.bga_draw_stroke);
     auto erase_begin = draw_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN, 240, true);
     (void)fixture.dispatch_input(erase_begin);
     auto erase_release = draw_bgm_input(fixture, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_RELEASE, 480, true);
     INFO(fixture.dispatch_input(erase_release));
-    check_action(fixture.history.undo.size() == 2);
-    check_action(count() == 1);
+    check_action(fixture.history.undo.size() == 2 && bgm_event_count(fixture) == 1);
     require_action(undo_document_command(fixture.history));
     require_action(undo_document_command(fixture.history));
-    check_action(count() == 0);
+    check_action(bgm_event_count(fixture) == 0);
 }
-
 
 TEST_CASE("Quantize grid and editing snap are one shared grid",
           "[unit][sys][compose-action][quantize-snap]") {

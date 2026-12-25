@@ -17,6 +17,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <wormedit/core/sound_export.h>
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -330,12 +331,15 @@ auto publish_slice_files(const song_document_t& song, const song_document_t& son
 
 auto run_request(const json& body) -> std::pair<int, json> {
     auto request = parse_request(body);
-    const auto opened = sys::open_project_file(request.input, {}, {}, nullptr, request.input_bms_lane_profile);
+    auto opened = sys::open_project_file(request.input, {}, {}, nullptr, request.input_bms_lane_profile);
     if (!opened.is_success()) return {2, fail_json(opened.error.empty() ? "could not open the input" : opened.error)};
     if (const auto message = select_charts(*opened.document, request.chart_indices,
                                            request.conversion)) {
         return {2, fail_json(*message)};
     }
+    auto exported = song_for_export(std::move(*opened.document));
+    if (!exported) return {1, fail_json(exported.error())};
+    opened.document = std::move(*exported);
     std::error_code error;
     if (!std::filesystem::is_directory(request.output_directory, error)) {
         return {2, fail_json("output_directory must be an existing directory")};

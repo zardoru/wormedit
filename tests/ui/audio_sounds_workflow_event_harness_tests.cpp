@@ -212,6 +212,21 @@ TEST_CASE("Sounds tag chips emit one stamped add or remove without applying name
     }
 }
 
+TEST_CASE("Export with charts applies at once, except to the song's music", "[event-harness][sounds-workflow][sound-export]") {
+    fixture_t fixture;
+    auto& sound = fixture.harness.view().audio_slices->sound_rows[0];
+    SECTION("sound") { sound.is_music = false; }
+    SECTION("music") { sound.is_music = true; }
+    (void)fixture.harness.frame();
+    const auto box = fixture.harness.drawn_text_center("Export with charts");
+    expect(box);
+    const auto action = fixture.click(box->first, box->second);
+    const auto& request = action.get().sound_properties;
+    expect(request.apply == !sound.is_music);
+    expect(request.is_exported == (sound.is_music ? std::nullopt : std::optional{false}));
+    if (!sound.is_music) expect(request.resource_id.value == 101);
+}
+
 TEST_CASE("Sounds pan and alignment drag are separate zoom-aware gestures",
           "[event-harness][sounds-workflow]") {
     fixture_t fixture;

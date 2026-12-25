@@ -156,6 +156,7 @@ add_library(wormedit_core
     src/core/sound_cuts.cpp
     src/core/sound_event_staging.cpp
     src/core/midi_phrase.cpp
+    src/core/sound_export.cpp
     src/core/sound_pieces.cpp
     src/core/sound_groups.cpp
     src/core/sound_group_proposal.cpp

@@ -79,6 +79,17 @@ There can be up to 32 tags of 64 bytes each; rejected edits keep the existing ta
 diagnostic. The search box of the sound list finds tags as well as names and BMS IDs, without
 regard to case.
 
+[#local-sounds]
+== Sounds that stay in the project
+
+Some sounds only help while charting, such as a guide track or a click. Select the sound on *Audio
+Slices* and turn off *Export with charts* in its properties. It still plays in the editor, and the
+Sounds dock marks it _local_. Exported charts, exported chart audio and charts sent to an external
+player leave out the sound and the BGM events that play it.
+
+A chart whose notes play the sound still gets it, because the player would hear nothing otherwise. The
+song's music is always exported.
+
 [#slicing-keysounds]
 == Slicing a long sound
 
@@ -197,8 +208,9 @@ each one plays its own part of the recording. Exporting a chart writes one WAV p
 piece. The project folder stays as it was, so trying another grid leaves nothing to clean up.
 
 The pieces need the recording's file, so keep it in the project folder. If it moves, relink any one
-of them and the others follow. The original sound stays in the list for placing the pieces again;
-delete it there if the exported chart should not include the whole recording.
+of them and the others follow. The original sound stays in the list for placing the pieces again.
+An exported chart includes only what it plays: the whole recording and the pieces that no note or BGM
+event plays are left out.
 
 === Place a sliced loop again
 

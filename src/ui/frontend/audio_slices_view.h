@@ -24,6 +24,9 @@ struct sound_row_view_t {
     bool missing;
     object_id_t bmson_channel_id;
     bool bmson_channel_continues;
+    bool is_exported{true};
+    // The song's music, which charts are always exported with.
+    bool is_music{};
     auto operator==(const sound_row_view_t&) const -> bool = default;
 };
 } // namespace wormedit::ui

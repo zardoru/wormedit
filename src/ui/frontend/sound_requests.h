@@ -55,6 +55,8 @@ struct sound_properties_request_t {
     wormedit::sound_kind_t kind{wormedit::sound_kind_t::unspecified};
     // A tag-only edit; name and authored kind remain unchanged when present.
     std::optional<std::vector<std::string>> tags;
+    // Likewise only whether charts are exported with the sound.
+    std::optional<bool> is_exported;
 };
 /* Sound import: file picker request and the reviewed import list. Stamped by workspace_action_t::stamp. */
 struct sound_import_request_t {

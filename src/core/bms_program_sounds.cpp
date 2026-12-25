@@ -57,6 +57,16 @@ auto count_program_uses(const bms_program_t& program) -> resource_reference_coun
     return uses;
 }
 
+auto sounds_of_notes(const bms_program_document_t& source) -> std::set<resource_id_t> {
+    const auto& program = source.prepared().program;
+    const auto declared = declared_resources(program);
+    std::set<resource_id_t> sounds;
+    for_each_item(program, [&](const bms_content_item_t& item) {
+        if (!is_bgm(item)) sounds.merge(used_resources(item, declared));
+    });
+    return sounds;
+}
+
 auto without_resources(const bms_program_document_t& source, const std::set<resource_id_t>& resources)
     -> result_t<std::shared_ptr<const bms_program_document_t>, std::string> {
     auto prepared = source.prepared();

@@ -606,6 +606,7 @@ void refill_keysound_rows(std::vector<ui::compose_keysound_row_view_t>& rows,
         row.stem_source_lane_id = {};
         row.stem_lane_name.clear();
         row.use_count = source.use_count;
+        row.is_exported = source.is_exported;
         row.source_path = source.source_path;
     }
 }
@@ -996,6 +997,8 @@ void populate_sound_rows(const workspace_projection_context_t& projection) {
         view.name = row.name;
         view.tags_text = row.tags_text;
         view.tags = resource->tags;
+        view.is_exported = resource->is_exported;
+        view.is_music = resource->has_role(resource_role_t::music);
         view.source_path = row.source_path;
         view.kind = row.kind;
         view.use_count = row.use_count;

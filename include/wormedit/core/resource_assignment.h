@@ -163,6 +163,7 @@ struct set_resource_sound_metadata_action_t {
     sound_kind_t kind{sound_kind_t::unspecified};
     std::vector<std::string> tags;
     std::optional<std::string> name;
+    std::optional<bool> is_exported{};
 };
 
 // Sets sound kind/tags and optional name of one resource in one history
@@ -170,7 +171,7 @@ struct set_resource_sound_metadata_action_t {
 // first spelling; more than maximum_sound_tags or over-long, empty-after-trim
 // or control-character tags reject the command. A supplied name is trimmed,
 // nonempty, at most 256 bytes and contains no control characters; nullopt leaves
-// the name unchanged. All fields validate atomically. A no-op creates no history entry.
+// the name, or whether the sound is exported, unchanged. All fields validate atomically. A no-op creates no history entry.
 [[nodiscard]] auto apply_resource_sound_metadata(document_history_t& history,
                                                  const set_resource_sound_metadata_action_t& action)
     -> document_command_result_t;

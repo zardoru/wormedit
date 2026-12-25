@@ -1,6 +1,7 @@
 #include <wormedit/core/bms_program_edit.h>
 #include <wormedit/core/semantic_layer_editor.h>
 #include <wormedit/core/sound_cuts.h>
+#include <wormedit/core/sound_export.h>
 #include <wormedit/core/sound_import.h>
 #include <wormedit/core/sound_pieces.h>
 #include <wormedit/formats/bms.h>
@@ -251,6 +252,64 @@ TEST_CASE("Slices after a gap in front land on the beat", "[unit][sound-pieces]"
     check(rows_of(project.view(), placed.events) == rows_t{0, quarter});
 }
 
+namespace {
+void set_exported(document_history_t& history, resource_id_t sound, bool is_exported) {
+    const auto& resource = *std::ranges::find(history.document.resources, sound, &resource_entry_t::id);
+    REQUIRE(apply_resource_sound_metadata(history, {.resource = sound, .kind = resource.sound_kind,
+        .tags = resource.tags, .is_exported = is_exported}).applied);
+}
+
+auto exported_song(const song_document_t& song) -> song_document_t {
+    auto exported = song_for_export(song);
+    INFO((exported ? "exported" : exported.error()));
+    REQUIRE(exported);
+    return std::move(*exported);
+}
+
+auto exported_bms(const song_document_t& song) -> std::string {
+    const auto written = write_bms_program(exported_song(song).prepared_bms_programs.front()->prepared());
+    REQUIRE(written.value);
+    return *written.value;
+}
+
+auto exported_names(const song_document_t& song) -> std::vector<std::string> {
+    std::vector<std::string> names;
+    for (const auto& resource : exported_song(song).resources) names.push_back(resource.name);
+    return names;
+}
+} // namespace
+
+TEST_CASE("Exported charts leave out slices that nothing plays", "[unit][sound-pieces][sound-export]") {
+    drawn_project_t project;
+    const auto& song = project.history.document;
+    check(exported_names(song) == ids_t{song.resources[0].name, "loop_002"});
+    const auto text = exported_bms(song);
+    check(text.contains("#WAV01 loop.ogg") && text.contains("#WAV02 loop-slices/loop_002.wav"));
+    check(song.resources.size() == 4);
+}
+
+TEST_CASE("Exported charts leave out a local sound and its BGM", "[unit][sound-pieces][sound-export]") {
+    drawn_project_t project;
+    set_exported(project.history, project.loop, false);
+    const auto saved = write_native_project(project.history.document);
+    REQUIRE(saved.value);
+    const auto read = parse_native_project(*saved.value);
+    REQUIRE(read.value);
+    check(!read.value->resources[0].is_exported && read.value->resources[1].is_exported);
+    const auto text = exported_bms(project.history.document);
+    check(!text.contains("loop.ogg") && !text.contains("#00101:"));
+    check(text.contains("#WAV02 loop-slices/loop_002.wav"));
+    check(project.exported().contains("#WAV01 loop.ogg"));
+    REQUIRE(undo_document_command(project.history));
+    check(exported_bms(project.history.document).contains("#WAV01 loop.ogg"));
+}
+
+TEST_CASE("A sound that a note plays is exported all the same", "[unit][sound-pieces][sound-export]") {
+    drawn_project_t project;
+    set_exported(project.history, project.history.document.resources[2].id, false);
+    check(exported_bms(project.history.document) == project.exported());
+}
+
 TEST_CASE("A sound without slices cannot be placed as slices", "[unit][sound-pieces]") {
     loop_project_t project;
     const auto placed = project.place(0);
@@ -307,6 +366,17 @@ TEST_CASE("A stem with cuts of its own comes down cut", "[unit][bmson][sound-pie
     check(continued.command.applied && continued.events.size() == 1);
     const auto shortened = project.place(1'600);
     check(rows_of(project.view(), shortened.events) == rows_t{1'600, 1'840});
+}
+
+TEST_CASE("Exported BMSON leaves out the channel of a local stem", "[unit][bmson][sound-export]") {
+    stem_project_t project;
+    check(exported_names(project.history.document) == std::vector{project.sound().name});
+    set_exported(project.history, project.sound().id, false);
+    const auto exported = exported_song(project.history.document);
+    check(exported.resources.empty() && exported.charts.front().sound_channels.empty());
+    const auto written = write_bmson(exported);
+    REQUIRE(written.value);
+    check(!written.value->contains("lead.wav"));
 }
 
 TEST_CASE("Cutting a stem in place keeps the cuts for the next time", "[unit][bmson][sound-pieces]") {

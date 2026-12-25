@@ -268,7 +268,8 @@ auto keysound_row_from_resource(const chart_document_t* chart,
                                           : resource.name,
             .missing = resource.missing,
             .layer_mask = chart ? keysound_layer_mask(*chart, list, resource.id) : 0,
-            .sound_group_id = resource.sound_group ? resource.sound_group->value : 0};
+            .sound_group_id = resource.sound_group ? resource.sound_group->value : 0,
+            .is_exported = resource.is_exported};
 }
 
 auto note_conflicts(const note_t& note, const std::vector<layer_id_t>& defaults,

@@ -388,15 +388,21 @@ void stamp_sound_properties_request(const wormedit::ui::audio_slices_view_t& vie
                     .project_id = view.usage_song_id, .document_revision = view.document_revision};
 }
 
-void submit_sound_tags(const wormedit::ui::audio_slices_view_t& view, const wormedit::ui::sound_row_view_t& sound,
-                       std::vector<std::string> tags, wormedit::ui::audio_ui_window_t& action) {
+// Requests a change that leaves the name and kind as they are; `change` fills in the rest.
+void submit_sound_change(const wormedit::ui::audio_slices_view_t& view, const wormedit::ui::sound_row_view_t& sound,
+                         wormedit::ui::audio_ui_window_t& action, auto&& change) {
     if (action.sound_properties.apply) return;
     action.sound_properties.apply = true;
     stamp_sound_properties_request(view, action);
     action.sound_properties.resource_id = sound.resource_id;
-    action.sound_properties.name = sound.name.c_str();
+    action.sound_properties.name = sound.name;
     action.sound_properties.kind = sound.kind;
-    action.sound_properties.tags = std::move(tags);
+    change(action.sound_properties);
+}
+
+void submit_sound_tags(const wormedit::ui::audio_slices_view_t& view, const wormedit::ui::sound_row_view_t& sound,
+                       std::vector<std::string> tags, wormedit::ui::audio_ui_window_t& action) {
+    submit_sound_change(view, sound, action, [&](auto& request) { request.tags = std::move(tags); });
 }
 
 constexpr float property_label_width = 44.0f;
@@ -478,6 +484,20 @@ void render_editable_sound_properties(nk_context* context, const wormedit::ui::a
         reset_sound_properties(view, sound);
 }
 
+void render_sound_export_setting(nk_context* context, const wormedit::ui::audio_slices_view_t& view,
+                                 const wormedit::ui::sound_row_view_t& sound, wormedit::ui::audio_ui_window_t& action) {
+    nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
+    const bool is_on = sound.is_exported || sound.is_music;
+    const wormedit::ui::chrome::Checkbox box{.label = "Export with charts",
+        .state = is_on ? wormedit::ui::chrome::CheckState::on : wormedit::ui::chrome::CheckState::off,
+        .tooltip = sound.is_music ? "The song's music is always exported."
+            : "Off: the sound plays in the editor, but exported charts leave out the sound and its BGM. "
+              "A chart with notes that play it still gets it.",
+        .enabled = !sound.is_music};
+    if (box.render(context))
+        submit_sound_change(view, sound, action, [&](auto& request) { request.is_exported = !sound.is_exported; });
+}
+
 void render_sound_facts(nk_context* context, const wormedit::ui::sound_row_view_t& sound) {
     const auto muted = wormedit::ui::theme::ui(wormedit::ui::theme::UiColor::text_muted);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
@@ -522,6 +542,7 @@ void render_sound_properties_column(struct nk_context* context, const wormedit::
             request_bmson_lane_mode(action.compose, action.stamp, view.usage_song_id.value, view.chart_id.value, view.document_revision,
                 selected->bmson_channel_id.value, !stem, selected->bmson_channel_continues, true);
     }
+    render_sound_export_setting(context, view, *selected, action);
     render_sound_tags(context, view, *selected, action);
     render_sound_facts(context, *selected);
     if (view.selected_channel_id.value != 0 || view.selected_clip_id.value != 0) {
@@ -547,7 +568,7 @@ struct audio_tab_layout_t {
         using namespace wormedit::ui;
         constexpr float gutter = metrics::gap_medium;
         constexpr float minimum_waveform_height = 180.0f;
-        constexpr float properties_height = 290.0f;
+        constexpr float properties_height = 320.0f;
         const auto list_width = std::clamp(width * 0.26f, 200.0f, 380.0f);
         const auto right = gutter + list_width + gutter;
         const auto right_width = std::max(1.0f, width - right - gutter);

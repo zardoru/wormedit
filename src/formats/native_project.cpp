@@ -489,6 +489,7 @@ void to_json(nlohmann::json& value, const resource_entry_t& resource) {
     if (resource.sound_group) value["sound_group"] = *resource.sound_group;
     if (!resource.cut_frames.empty()) value["cuts"] = resource.cut_frames;
     if (resource.start_frame) value["cuts_start"] = resource.start_frame;
+    if (!resource.is_exported) value["exported"] = false;
 }
 
 void from_json(const nlohmann::json& value, resource_entry_t& resource) {
@@ -508,6 +509,7 @@ void from_json(const nlohmann::json& value, resource_entry_t& resource) {
     }
     resource.cut_frames = value.value("cuts", std::vector<std::uint64_t>{});
     resource.start_frame = value.value("cuts_start", std::uint64_t{0});
+    resource.is_exported = value.value("exported", true);
 }
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(sound_layer_default_t, resource, layers)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(audio_clip_t, id, source, begin_frame, end_frame)

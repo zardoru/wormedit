@@ -2312,13 +2312,16 @@ auto stage_resource_sound_metadata(document_command_transaction_t& transaction,
                "resource sound tags must be 1-64 bytes without control characters, at most 32");
         return {.diagnostics = std::move(result.diagnostics)};
     }
-    if (resource->name == *name && resource->sound_kind == action.kind && resource->tags == *tags)
+    const bool is_exported = action.is_exported.value_or(resource->is_exported);
+    if (resource->name == *name && resource->sound_kind == action.kind && resource->tags == *tags &&
+        resource->is_exported == is_exported)
         return {.value = document_edit_effect_t{}};
     auto& target = proposed.resources[static_cast<std::size_t>(
         resource - proposed.resources.begin())];
     target.name = *name;
     target.sound_kind = action.kind;
     target.tags = std::move(*tags);
+    target.is_exported = is_exported;
     return {.value = document_edit_effect_t{.changed = true, .command_label = "Edit sound metadata"}};
     });
 }

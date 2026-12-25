@@ -7,6 +7,7 @@
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 #include <wormedit/formats/audio_part_files.h>
 #endif
+#include <wormedit/core/sound_export.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_process.h>
 
@@ -229,7 +230,9 @@ struct playable_song_t {
 auto with_slice_files(const song_document_t& song, const std::filesystem::path& directory)
     -> result_t<playable_song_t, std::string> {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    auto files = song_with_part_files_t::from(song, {.source_directory = directory, .parent = directory});
+    auto exported = song_for_export(song);
+    if (!exported) return std::unexpected(std::move(exported.error()));
+    auto files = song_with_part_files_t::from(std::move(*exported), {.source_directory = directory, .parent = directory});
     if (!files) return std::unexpected(std::move(files.error()));
     auto slices = std::make_shared<const song_with_part_files_t>(std::move(*files));
     const auto& document = slices->document();

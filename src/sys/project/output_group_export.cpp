@@ -10,6 +10,7 @@
 #if defined(WORMEDIT_HAS_LUA)
 #include "scripting/lua_curve.h"
 #endif
+#include <wormedit/core/sound_export.h>
 #include <algorithm>
 #include <utility>
 
@@ -272,8 +273,8 @@ struct prepared_output_batch_t {
     std::string conflicts;
 };
 
-// The files a target is written from. A project keeps its slices; charts get one file per slice,
-// which exist as long as this value.
+// The songs the targets are written from. A project keeps everything. Charts leave out the sounds that
+// are not exported and get one file per slice; the files exist as long as this value.
 class export_input_t {
   public:
     [[nodiscard]] static auto from(const output_group_export_request_t& input,
@@ -283,18 +284,25 @@ class export_input_t {
         const bool writes_charts = std::ranges::any_of(targets, [](const auto& target) {
             return target.group.family != format_family_t::native_project;
         });
-        const bool has_slices = std::ranges::any_of(input.document.audio_assets, [](const auto& asset) {
+        if (!writes_charts) return result;
+        auto song = song_for_export(input.document);
+        if (!song) return std::unexpected(std::move(song.error()));
+        const bool has_slices = std::ranges::any_of(song->audio_assets, [](const auto& asset) {
             return asset.part.has_value();
         });
-        if (!writes_charts || !has_slices) return result;
+        if (!has_slices) {
+            result.charts_ = std::make_shared<const song_document_t>(std::move(*song));
+            return result;
+        }
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         std::error_code error;
         const auto temporary = std::filesystem::temp_directory_path(error);
         if (error) return std::unexpected("There is no temporary folder for the slices: " + error.message());
-        auto files = song_with_part_files_t::from(input.document,
+        auto files = song_with_part_files_t::from(std::move(*song),
             {.source_directory = input.asset_base, .parent = temporary, .stop = std::move(stop)});
         if (!files) return std::unexpected(std::move(files.error()));
-        result.files_ = std::make_shared<const song_with_part_files_t>(std::move(*files));
+        const auto owner = std::make_shared<const song_with_part_files_t>(std::move(*files));
+        result.charts_ = {owner, &owner->document()};
         return result;
 #else
         static_cast<void>(stop);
@@ -304,9 +312,7 @@ class export_input_t {
 
     [[nodiscard]] auto request_for(output_group_export_target_t target) const -> output_group_export_request_t {
         auto request = original_;
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        if (files_ && target.group.family != format_family_t::native_project) request.document = files_->document();
-#endif
+        if (charts_ && target.group.family != format_family_t::native_project) request.document = *charts_;
         request.plan = single_target_plan(std::move(target));
         return request;
     }
@@ -315,9 +321,8 @@ class export_input_t {
     explicit export_input_t(const output_group_export_request_t& original) : original_(original) {}
 
     const output_group_export_request_t& original_;
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    std::shared_ptr<const song_with_part_files_t> files_;
-#endif
+    // Keeps the files of the slices alive.
+    std::shared_ptr<const song_document_t> charts_;
 };
 
 auto prepare_output(const output_group_export_request_t& input, std::stop_token stop)

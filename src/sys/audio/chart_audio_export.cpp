@@ -8,6 +8,7 @@
 #include <wormedit/audio/stream_encoder.h>
 #include <wormedit/core/export_cut_frames.h>
 #endif
+#include <wormedit/core/sound_export.h>
 #include <algorithm>
 #include <utility>
 
@@ -207,9 +208,14 @@ runtime::rendered_audio_export_t::rendered_audio_export_t(
 
 auto runtime::rendered_audio_export_t::prepare(const request_t& request, std::stop_token stop)
     -> rendered_audio_export_outcome_t {
-    if (const auto* range = std::get_if<preview_audio_export_request_t>(&request))
+    auto exported = request;
+    auto& document = std::visit([](auto& settings) -> song_document_t& { return settings.document; }, exported);
+    auto song = song_for_export(std::move(document));
+    if (!song) return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request, std::move(song.error())});
+    document = std::move(*song);
+    if (const auto* range = std::get_if<preview_audio_export_request_t>(&exported))
         return prepare_preview_audio_export(*range, stop);
-    return prepare_chart_audio_export(std::get<chart_audio_export_request_t>(request), stop);
+    return prepare_chart_audio_export(std::get<chart_audio_export_request_t>(exported), stop);
 }
 
 auto runtime::rendered_audio_export_t::start(const song_document_t& document,

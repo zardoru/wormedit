@@ -111,6 +111,17 @@ TEST_CASE("Sounds tag edits add remove and deduplicate through the metadata comm
     check_properties(!undo_document_command(fixture.history));
 }
 
+TEST_CASE("Turning a sound's export off keeps its name, kind and tags in one undo step", "[sys][sound-properties]") {
+    properties_fixture_t fixture;
+    fixture.action.sound_properties.is_exported = false;
+    auto expected = fixture.history.document.resources.front();
+    expected.is_exported = false;
+    fixture.dispatch();
+    CHECK(fixture.history.document.resources.front() == expected);
+    REQUIRE(undo_document_command(fixture.history));
+    CHECK(fixture.history.document.resources.front().is_exported);
+}
+
 TEST_CASE("Sounds duplicate-only tag additions leave history unchanged",
           "[sys][sound-properties][sound-tags]") {
     properties_fixture_t fixture;

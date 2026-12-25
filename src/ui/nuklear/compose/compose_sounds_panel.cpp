@@ -1152,6 +1152,7 @@ auto layer_tooltip(const compose_sounds_view_t& view, const wormedit::ui::compos
     if (view.show_bmson_tools)
         text += row.stem_source_lane_id.value ? "Stem: draws linked continuation/restart points. "
                                        : "Packed keysound: draws notes using this sound. ";
+    if (!row.is_exported) text += "Local: exported charts leave it out unless one of their notes plays it. ";
     text += fallback_text(view, row);
     std::string layers;
     for (std::size_t bit = 0; bit < view.keysound_layers.size(); ++bit) {

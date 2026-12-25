@@ -631,6 +631,8 @@ struct resource_entry_t {
     std::uint64_t start_frame{};
     // Where the author cut this sound: rising frames at sound_cut_rate, all after start_frame. Empty when uncut.
     std::vector<std::uint64_t> cut_frames;
+    // Off for a sound that only helps while charting, such as a guide track. See song_for_export.
+    bool is_exported{true};
     auto operator==(const resource_entry_t&) const -> bool = default;
 };
 

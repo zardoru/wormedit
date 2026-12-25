@@ -152,6 +152,7 @@ struct keysound_row_t {
     std::uint64_t layer_mask{};
     std::uint64_t note_layer_conflict_mask{};
     std::uint64_t sound_group_id{};
+    bool is_exported{true};
     auto operator==(const keysound_row_t&) const -> bool = default;
 };
 

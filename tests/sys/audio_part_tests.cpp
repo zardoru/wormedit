@@ -143,7 +143,13 @@ TEST_CASE("Changing a slice's stretch registers it again", "[unit][audio][audio-
 }
 
 TEST_CASE("Exporting a chart writes its slices and leaves the project folder alone", "[integration][audio][audio-part]") {
-    const sliced_project_t project;
+    sliced_project_t project;
+    std::vector<std::uint64_t> exported_slices{2'000, 3'000};
+    SECTION("all slices") {}
+    SECTION("without a local one") {
+        project.history.document.resources.back().is_exported = false;
+        exported_slices.pop_back();
+    }
     const output_group_t group{.name = "BMS", .family = format_family_t::bms,
         .charts = {project.document().read_charts().front()->id}, .relative_output_path = "exports"};
     const sys::output_group_export_request_t request{.document = project.document(),
@@ -159,7 +165,7 @@ TEST_CASE("Exporting a chart writes its slices and leaves the project folder alo
         if (entry.path().extension() == ".wav") lengths.push_back(decoder.info()->output_frame_count);
     }
     std::ranges::sort(lengths);
-    check(lengths == std::vector<std::uint64_t>{2'000, 3'000});
+    check(lengths == exported_slices);
     // The recording and the export; no folder for slices.
     check(std::ranges::distance(std::filesystem::directory_iterator(project.folder.path())) == 2);
 }

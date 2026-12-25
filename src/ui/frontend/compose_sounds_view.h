@@ -41,10 +41,12 @@ struct compose_keysound_row_view_t {
     std::string stem_lane_name;
     std::uint64_t use_count{};
     std::string source_path;
+    bool is_exported{true};
     [[nodiscard]] auto status_label(bool armed, bool typed_armed) const -> std::string_view {
         if (missing) return "missing";
         if (typed_armed) return stem_source_lane_id ? "armed stem" : "armed note";
         if (armed) return "armed";
+        if (!is_exported) return "local";
         return use_count ? "ok" : "unused";
     }
     auto operator==(const compose_keysound_row_view_t&) const -> bool = default;

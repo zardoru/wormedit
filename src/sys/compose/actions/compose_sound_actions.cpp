@@ -924,13 +924,14 @@ struct edit_sound_properties_action_t {
     auto perform(const resource_action_context_t& context) const -> compose_action_outcome_t {
         const auto& action = context.action;
         auto& history = context.document.history;
+        const auto& request = action.sound_properties;
+        const bool keeps_name = request.tags || request.is_exported;
         auto applied = apply_resource_sound_metadata(
             history, {.resource = selected->id,
-                      .kind = action.sound_properties.tags ? selected->sound_kind :
-                          static_cast<sound_kind_t>(action.sound_properties.kind),
-                      .tags = action.sound_properties.tags.value_or(selected->tags),
-                      .name = action.sound_properties.tags ? std::nullopt :
-                          std::optional{action.sound_properties.name}});
+                      .kind = keeps_name ? selected->sound_kind : static_cast<sound_kind_t>(request.kind),
+                      .tags = request.tags.value_or(selected->tags),
+                      .name = keeps_name ? std::nullopt : std::optional{request.name},
+                      .is_exported = request.is_exported});
         return compose_action_outcome_t::from(
             std::move(applied),
             compose_action_description_t{

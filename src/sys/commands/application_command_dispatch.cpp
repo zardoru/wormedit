@@ -875,7 +875,7 @@ auto selection_commands(command_context_t& context) -> command_result_t {
         select_editor_scope(context.environment.document.history, *state, selection.scope,
                             selection.invert,
                             selection.from_cursor ? std::optional{state->cursor} : std::nullopt),
-        std::string(selection.message), notification_severity_t::success, notification_source_t::edit);
+        selection.message, notification_severity_t::success, notification_source_t::edit);
 }
 
 // Audio-time markers need the chart's timing index. A failed build is reported

@@ -6,6 +6,7 @@
 #include <wormedit/core/notifications.h>
 #include <wormedit/core/workspace.h>
 
+#include <concepts>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -95,6 +96,11 @@ struct compose_action_outcome_t {
                                    std::string_view accepted,
                                    notification_severity_t accepted_severity,
                                    notification_source_t source) -> compose_action_outcome_t;
+    // The outcome borrows `accepted`; a temporary string would be gone before it is shown.
+    template <std::same_as<std::string> Temporary>
+    static auto from(const editor_interaction_result_t& result, Temporary&& accepted,
+                     notification_severity_t accepted_severity, notification_source_t source)
+        -> compose_action_outcome_t = delete;
 
     [[nodiscard]] static auto
     blocked(std::string message, notification_source_t source = notification_source_t::edit,

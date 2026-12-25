@@ -341,7 +341,7 @@ auto resolve_copy_preview_source(const wormedit::ui::compose_resource_request_t&
     const auto audio = history.document.find_audio_asset(asset);
     if (!asset || audio == nullptr)
         return "Selected music asset is no longer available.";
-    source_path = audio->source_path;
+    source_path = audio->file_path();
     return std::nullopt;
 }
 

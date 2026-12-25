@@ -154,7 +154,12 @@ struct decoder_t::impl_t {
     bool initialized{};
     std::vector<float> memory_pcm;
     std::uint64_t memory_cursor{};
+    bool ranged{};               // only part of the file is readable
+    std::uint64_t first_frame{}; // where that part begins; 0 for a whole file
     mutable std::mutex mutex;
+
+    // Reads from the decoder's position, but not past the end of a range.
+    [[nodiscard]] auto read_file(std::span<float> interleaved_stereo, std::size_t requested) -> read_result_t;
 
     ~impl_t() {
         if (initialized) {
@@ -162,6 +167,19 @@ struct decoder_t::impl_t {
         }
     }
 };
+
+auto decoder_t::impl_t::read_file(std::span<float> interleaved_stereo, std::size_t requested) -> read_result_t {
+    if (!ranged) return read_decoded_frames(decoder, interleaved_stereo, requested);
+    ma_uint64 cursor{};
+    if (ma_decoder_get_cursor_in_pcm_frames(&decoder, &cursor) != MA_SUCCESS || cursor < first_frame)
+        return read_result_t::from(wormedit::failure_code_t::decode_failed, 0);
+    const auto position = std::min<std::uint64_t>(cursor - first_frame, stream_info.output_frame_count);
+    const auto available = std::min<std::uint64_t>(requested, stream_info.output_frame_count - position);
+    if (available == 0) return read_result_t::from(read_phase_t::end_of_stream, 0);
+    const auto result = read_decoded_frames(decoder, interleaved_stereo, static_cast<std::size_t>(available));
+    return result.status == read_phase_t::success && result.frames_read < requested
+               ? read_result_t::from(read_phase_t::end_of_stream, result.frames_read) : result;
+}
 
 decoder_t::decoder_t() = default;
 decoder_t::~decoder_t() = default;
@@ -236,6 +254,31 @@ auto decoder_t::open(const std::filesystem::path& path, std::string* error_messa
     return true;
 }
 
+auto decoder_t::open_range(const std::filesystem::path& path, std::optional<decoder_range_t> range,
+                           std::string* error_message, decoder_index_t index) -> bool {
+    if (!open(path, error_message, index)) return false;
+    if (!range) return true;
+    auto& info = impl_->stream_info;
+    const auto end = std::min(range->end_frame, info.output_frame_count);
+    if (!info.seekable || range->begin_frame >= end ||
+        ma_decoder_seek_to_pcm_frame(&impl_->decoder, range->begin_frame) != MA_SUCCESS) {
+        close();
+        set_error(error_message, "the audio file is shorter than this slice of it");
+        return false;
+    }
+    impl_->ranged = true;
+    impl_->first_frame = range->begin_frame;
+    const auto frames = end - range->begin_frame;
+    info = {.source_sample_rate = output_sample_rate,
+            .source_channel_count = output_channel_count,
+            .source_frame_count = frames,
+            .output_sample_rate = output_sample_rate,
+            .output_channel_count = output_channel_count,
+            .output_frame_count = frames,
+            .seekable = true};
+    return true;
+}
+
 auto decoder_t::open_pcm(std::span<const float> interleaved_stereo, std::string* error_message)
     -> bool {
     close();
@@ -289,7 +332,7 @@ auto decoder_t::seek(std::uint64_t output_frame) noexcept -> bool {
     if (!impl_->stream_info.seekable || output_frame > impl_->stream_info.output_frame_count) {
         return false;
     }
-    return ma_decoder_seek_to_pcm_frame(&impl_->decoder, output_frame) == MA_SUCCESS;
+    return ma_decoder_seek_to_pcm_frame(&impl_->decoder, impl_->first_frame + output_frame) == MA_SUCCESS;
 }
 
 auto read_result_t::from(operation_state_t<read_phase_t> status, std::size_t frames_read) noexcept -> read_result_t {
@@ -325,7 +368,7 @@ auto decoder_t::read_frames(std::span<float> interleaved_stereo,
                                                               : read_phase_t::end_of_stream,
                                    frames);
     }
-    return read_decoded_frames(impl_->decoder, interleaved_stereo, requested_frames);
+    return impl_->read_file(interleaved_stereo, requested_frames);
 }
 
 auto decoder_t::read_frames_at(std::uint64_t output_frame, std::span<float> interleaved_stereo,
@@ -356,13 +399,13 @@ auto decoder_t::read_frames_at(std::uint64_t output_frame, std::span<float> inte
                                    frames);
     }
     if (!impl_->stream_info.seekable || output_frame > impl_->stream_info.output_frame_count ||
-        !position_decoder(impl_->decoder, output_frame)) {
+        !position_decoder(impl_->decoder, impl_->first_frame + output_frame)) {
         return read_result_t::from(wormedit::failure_code_t::seek_failed, 0);
     }
     if (requested_frames == 0) {
         return read_result_t::from(read_phase_t::success, 0);
     }
-    return read_decoded_frames(impl_->decoder, interleaved_stereo, requested_frames);
+    return impl_->read_file(interleaved_stereo, requested_frames);
 }
 
 auto decoder_t::read_at(std::uint64_t output_frame, std::span<float> interleaved_stereo,

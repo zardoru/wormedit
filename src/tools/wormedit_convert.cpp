@@ -4,6 +4,7 @@
 #include "sys/project/project_open.h"
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
+#include <wormedit/formats/audio_part_files.h>
 #include <wormedit/formats/export_cut_audio.h>
 #endif
 #include <wormedit/formats/conversion.h>
@@ -308,6 +309,25 @@ auto publish_cli_slices(const song_document_t& song, const cli_request_t& reques
 #endif
 }
 
+#ifdef WORMEDIT_HAS_AUDIO_DECODER
+// Puts each slice where the chart names it, below the output directory.
+auto publish_slice_files(const song_document_t& song, const song_document_t& song_with_files,
+                         const cli_request_t& request) -> std::optional<std::string> {
+    for (const auto& asset : song.audio_assets) {
+        if (!asset.part) continue;
+        const auto destination = request.output_directory / asset.source_path;
+        std::error_code error;
+        std::filesystem::create_directories(destination.parent_path(), error);
+        if (error) return "could not create '" + destination.parent_path().string() + "': " + error.message();
+        std::filesystem::copy_file(song_with_files.find_audio_asset(asset.id)->source_path, destination,
+            request.conversion.overwrite ? std::filesystem::copy_options::overwrite_existing
+                                         : std::filesystem::copy_options::skip_existing, error);
+        if (error) return "could not write '" + destination.string() + "': " + error.message();
+    }
+    return std::nullopt;
+}
+#endif
+
 auto run_request(const json& body) -> std::pair<int, json> {
     auto request = parse_request(body);
     const auto opened = sys::open_project_file(request.input, {}, {}, nullptr, request.input_bms_lane_profile);
@@ -320,12 +340,23 @@ auto run_request(const json& body) -> std::pair<int, json> {
     if (!std::filesystem::is_directory(request.output_directory, error)) {
         return {2, fail_json("output_directory must be an existing directory")};
     }
-    if (auto failure = prepare_cli_slices(*opened.document, request)) return {1, fail_json(*failure)};
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    const auto files = song_with_part_files_t::from(*opened.document,
+        {.source_directory = request.input.parent_path(), .parent = std::filesystem::temp_directory_path()});
+    if (!files) return {1, fail_json(files.error())};
+    // A conversion that makes audio reads the slices and names its own files.
+    const bool makes_audio = is_conversion_needs_slice_spans(*opened.document, request.conversion) ||
+                             !opened.document->export_cuts.empty();
+    const auto& song = makes_audio ? files->document() : *opened.document;
+#else
+    const auto& song = *opened.document;
+#endif
+    if (auto failure = prepare_cli_slices(song, request)) return {1, fail_json(*failure)};
 #if defined(WORMEDIT_HAS_LUA)
     scripting::lua_curve_backend_t scripts;
     sv_recipe_evaluation_scope_t script_scope{scripts};
 #endif
-    const auto converted = convert_document(*opened.document, request.conversion);
+    const auto converted = convert_document(song, request.conversion);
     json result{{"ok", false}, {"artifacts", json::array()}, {"diagnostics", json::array()},
                 {"import_warnings", opened.warnings}};
     for (const auto& diagnostic : converted.diagnostics) {
@@ -337,14 +368,22 @@ auto run_request(const json& body) -> std::pair<int, json> {
         result["error"] = *conflict;
         return {1, result};
     }
-    const auto failure = (is_conversion_needs_slice_spans(*opened.document, request.conversion) ||
+    const auto failure = (is_conversion_needs_slice_spans(song, request.conversion) ||
                           !converted.cut_audio_plans.empty() || !converted.asset_copies.empty())
-        ? publish_cli_slices(*opened.document, request, converted, result["artifacts"])
+        ? publish_cli_slices(song, request, converted, result["artifacts"])
         : write_outputs(converted, request.output_directory, result["artifacts"]);
     if (failure) {
         result["error"] = *failure;
         return {1, result};
     }
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    if (!makes_audio && request.conversion.target != format_family_t::native_project) {
+        if (const auto problem = publish_slice_files(*opened.document, files->document(), request)) {
+            result["error"] = *problem;
+            return {1, result};
+        }
+    }
+#endif
     result["ok"] = true;
     return {0, result};
 }

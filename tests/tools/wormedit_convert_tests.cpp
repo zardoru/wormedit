@@ -184,6 +184,31 @@ TEST_CASE("wormedit-convert re-exports an unedited BMS chart byte for byte",
     CHECK(read_file(run.result["artifacts"][0]["path"].get<std::string>()) == plain_bms);
 }
 
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+TEST_CASE("wormedit-convert writes a project's slices under the names its chart uses",
+          "[unit][tools][convert][audio-part]") {
+    const scratch_directory_t scratch{"slices"};
+    const auto output = scratch.path() / "out";
+    std::filesystem::create_directories(output);
+    auto song = std::move(*wormedit::parse_bms_bytes(bytes_of(plain_bms)).value.song);
+    song.audio_assets.front().source_path = "audio/a-slices/a_001.wav";
+    song.audio_assets.front().part = wormedit::audio_part_t{
+        .file = fixture("audio/keysound-c4.ogg"), .begin_frame = 1'000, .end_frame = 3'000};
+    const auto input = write_source(scratch, "sliced.wormedit", *wormedit::write_native_project(song).value);
+    const auto run = run_tool(scratch, {{"input", input.string()},
+                                        {"target", "bms"},
+                                        {"loss_policy", "allow"},
+                                        {"output_directory", output.string()}});
+    INFO(run.result.dump(2));
+    CHECK(run.status == 0);
+    REQUIRE(run.result["artifacts"].size() == 1);
+    const auto chart = read_file(run.result["artifacts"][0]["path"].get<std::string>());
+    CHECK(chart.find("a-slices/a_001.wav") != std::string::npos);
+    // A 44-byte header, then 16-bit stereo frames.
+    CHECK(std::filesystem::file_size(output / "audio/a-slices/a_001.wav") == 44 + 2'000 * 4);
+}
+#endif
+
 TEST_CASE("wormedit-convert rejects losses by default and writes nothing",
           "[unit][tools][convert]") {
     const scratch_directory_t scratch{"reject"};

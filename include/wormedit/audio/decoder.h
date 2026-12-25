@@ -44,6 +44,13 @@ struct read_result_t {
     auto operator==(const read_result_t&) const -> bool = default;
 };
 
+// Output frames of a file that are read as a sound of their own.
+struct decoder_range_t {
+    std::uint64_t begin_frame{};
+    std::uint64_t end_frame{};
+    auto operator==(const decoder_range_t&) const -> bool = default;
+};
+
 class decoder_t {
   public:
     decoder_t();
@@ -56,6 +63,11 @@ class decoder_t {
 
     [[nodiscard]] auto open(const std::filesystem::path& path, std::string* error_message = nullptr,
                             decoder_index_t index = decoder_index_t::build) -> bool;
+    // Opens only a range of the file, or all of it without one. Frame 0 is then the range's first
+    // frame, and info() describes a 44.1 kHz stereo source of the range's length.
+    [[nodiscard]] auto open_range(const std::filesystem::path& path, std::optional<decoder_range_t> range,
+                                  std::string* error_message = nullptr,
+                                  decoder_index_t index = decoder_index_t::build) -> bool;
     // Owns a normalized 44.1 kHz stereo PCM copy for generated internal
     // sources such as metronome clicks.
     [[nodiscard]] auto open_pcm(std::span<const float> interleaved_stereo,

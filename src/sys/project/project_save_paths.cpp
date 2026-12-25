@@ -105,7 +105,7 @@ struct project_save_assets_t {
     auto copy_assets(song_document_t& document) -> bool {
         bool changed = false;
         for (auto& asset : document.audio_assets)
-            changed |= copy_path(asset.id, asset.source_path, document.settings.audio_directory());
+            changed |= copy_path(asset.id, asset.file_path(), document.settings.audio_directory());
         for (auto& asset : document.visual_assets)
             changed |= copy_path(asset.id, asset.source_path, document.settings.visual_directory());
         for (auto& asset : document.midi_assets) changed |= copy_path(asset.id, asset.source_path);
@@ -126,7 +126,7 @@ void publish_saved_paths(song_document_t& document, const std::filesystem::path&
     transform_chart_audio_paths(document, [&](std::filesystem::path& path) {
             relink_saved_path(path, directory, report);
         });
-    for (auto& asset : document.audio_assets) relink_saved_path(asset.source_path, directory, report);
+    for (auto& asset : document.audio_assets) relink_saved_path(asset.file_path(), directory, report);
     for (auto& asset : document.visual_assets) relink_saved_path(asset.source_path, directory, report);
     for (auto& asset : document.midi_assets) relink_saved_path(asset.source_path, directory, report);
     for (auto& recipe : document.generator_recipes) relink_saved_path(recipe.source_path, directory, report);
@@ -147,7 +147,7 @@ auto nonportable_project_asset_count(const song_document_t& document) -> std::si
     const auto scan = [&](const auto& assets) {
         for (const auto& asset : assets) count += external(asset.source_path);
     };
-    scan(document.audio_assets);
+    for (const auto& asset : document.audio_assets) count += external(asset.file_path());
     scan(document.visual_assets);
     scan(document.midi_assets);
     scan(document.generator_recipes);
@@ -183,7 +183,7 @@ void rebase_project_paths(song_document_t& document,
             rebase_path(path, *source, *destination);
         });
     for (auto& asset : document.audio_assets) {
-        rebase_path(asset.source_path, *source, *destination);
+        rebase_path(asset.file_path(), *source, *destination);
         if (asset.waveform_cache_path) {
             rebase_path(*asset.waveform_cache_path, *source, *destination);
         }

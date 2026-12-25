@@ -126,12 +126,11 @@ Hold kbd:[Alt] to cut exactly at the pointer.
 A BMSON chart can play parts of one recording, so the stem stays whole. Place it once in the chart,
 then slice it: the button adds an event at the start of every piece, and each one continues the
 recording. Everything in the recording is kept, such as a compressor ducking the instrument under
-the kick, no files are written, and it is one Undo step. From there, move the notes the player
-should hit onto lanes.
+the kick, and it is one Undo step. From there, move the notes the player should hit onto lanes.
 
-Turn off *Cut where it plays* to make sound files instead.
+Turn off *Cut where it plays* to make a sound of every piece instead.
 
-=== In other charts: make sound files
+=== In other charts: make a sound of every piece
 
 * *Reuse repeats* gives pieces that sound the same one shared sound, so a repeated phrase costs its
   keysounds only once. It suits an instrument whose notes always sound alike. A piece that differs
@@ -143,11 +142,14 @@ Turn off *Cut where it plays* to make sound files instead.
 One slicing makes at most 1,295 sounds, and a BMS chart needs a free WAV ID for each. If there are
 too many, use a coarser grid or fewer cuts.
 
-Save the project first. The button writes the WAV files to a new folder named after the sound, inside the project's audio
-folder, and adds them as a sound group. The sounds and their notes are one Undo step, and the
-original sound stays in the project. The file-job status shows progress and offers *Cancel*.
-Cancelling, a failed job, or changing the document while it runs adds nothing and removes the files.
-Undo keeps the files for Redo.
+The pieces appear at once, as a sound group, and the sounds and their notes are one Undo step. They
+have WAV IDs and can be placed, moved and played like any other sound, but they have no files yet:
+each one plays its own part of the recording. Exporting a chart writes one WAV per
+piece. The project folder stays as it was, so trying another grid leaves nothing to clean up.
+
+The pieces need the recording's file, so keep it in the project folder. If it moves, relink any one
+of them and the others follow. The original sound stays in the list; delete it there if the exported
+chart should not include the whole recording.
 
 [#osu-hitsounds]
 == osu! hitsounds

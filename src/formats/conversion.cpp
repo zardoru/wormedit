@@ -306,7 +306,7 @@ using shared_slices_t = std::map<slice_identity_t, shared_slice_resource_t>;
 auto append_slice_resource(song_document_t& song, const slice_span_t& span) -> resource_id_t {
     const auto asset = asset_id_t{next_slice_asset(song) + 1};
     song.audio_assets.push_back({asset, span.filename,
-        {slice_span_sample_rate, 2, span.end_frame - span.begin_frame, true}, {}});
+        {slice_span_sample_rate, 2, span.end_frame - span.begin_frame, true}, {}, {}});
     resource_entry_t entry;
     entry.id = resource_id_t{next_slice_resource(song) + 1};
     entry.asset = asset;

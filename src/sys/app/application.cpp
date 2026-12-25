@@ -1590,8 +1590,7 @@ struct application_t::implementation_t {
         project_open_runtime_t project_open_runtime{project_open_scheduler};
         [[nodiscard]] auto active_file_job() const -> file_job_t {
             using slot_t = file_job_t::slot_t;
-            auto exporting = file_job_t::from<&background_jobs_t::audio_slicer_runtime,
-                &background_jobs_t::rendered_audio_runtime,
+            auto exporting = file_job_t::from<&background_jobs_t::rendered_audio_runtime,
                 &background_jobs_t::export_runtime>(*this, slot_t::exporting);
             if (exporting.progress.active) return exporting;
             if (resource_copy_runtime.is_project_save_busy())
@@ -3389,7 +3388,6 @@ struct application_t::implementation_t {
         jobs.project_open_runtime.shutdown();
         jobs.resource_copy_runtime.cancel();
         jobs.rendered_audio_runtime.cancel();
-        jobs.audio_slicer_runtime.cancel();
         jobs.metadata_asset_runtime.cancel();
         jobs.export_runtime.cancel();
         update_service.reset();
@@ -3572,7 +3570,6 @@ struct application_t::implementation_t {
             if (update_service) update_service->poll();
             poll_recipe_evaluation();
             poll_generator_jobs();
-            jobs.audio_slicer_runtime.poll(session.history, session.workspace);
             poll_project_save();
             poll_project_open();
             compose_viewport_delta_seconds =
@@ -3697,8 +3694,7 @@ struct application_t::implementation_t {
                              const composed_frame_inputs_t& frame) {
         flattened.view.compose.chart_audio_codecs = jobs.rendered_audio_runtime.codecs();
         auto& audio = *flattened.view.audio_slices;
-        jobs.audio_slicer_runtime.populate(audio, {session.history.document,
-            session.project_identity.asset_base, can_write_slices(audio.has_chart)});
+        jobs.audio_slicer_runtime.populate(audio, {session.history.document, session.project_identity.asset_base});
         flattened.view.file_jobs.preview = views.project_chart_runtime.preview_view();
         const auto export_confirmation = jobs.export_runtime.confirmation_view();
         flattened.view.compose.export_confirmation_required = export_confirmation.required;
@@ -3771,10 +3767,6 @@ struct application_t::implementation_t {
                          views.project_chart_runtime.session_generation);
     }
 
-    [[nodiscard]] auto can_write_slices(bool has_chart) const -> bool {
-        return session.project_identity.has_native_path() && has_chart && !jobs.is_file_job_busy();
-    }
-
     void dispatch_audio_slicer(const wormedit::ui::workspace_action_t& action) {
         if (!action.audio_slicer) return;
         if (const auto* draft = std::get_if<wormedit::ui::audio_slicer_settings_t>(&*action.audio_slicer)) {
@@ -3790,21 +3782,8 @@ struct application_t::implementation_t {
             apply_sound_cut_edit(session.history, session.workspace, *cuts, platform.notification_sink);
             return;
         }
-        const auto key = std::get<wormedit::ui::audio_slicer_plan_key_t>(*action.audio_slicer);
-        if (jobs.audio_slicer_runtime.cuts_stem()) {
-            jobs.audio_slicer_runtime.cut_stem(session.history, session.workspace, key);
-            return;
-        }
-        const auto selected_chart = session.workspace.selected_chart;
-        if (!can_write_slices(selected_chart.has_value())) {
-            platform.notification_sink.post(notification_severity_t::warning, notification_source_t::import_,
-                "Save the project and wait for current file jobs before slicing.");
-            return;
-        }
-        const auto started = jobs.audio_slicer_runtime.start(session.history.document, key,
-            *selected_chart, session.project_identity.asset_base);
-        platform.notification_sink.post(started ? notification_severity_t::info : notification_severity_t::warning,
-            notification_source_t::import_, started ? "Audio slicing started." : started.error().message);
+        jobs.audio_slicer_runtime.slice(session.history, session.workspace,
+            std::get<wormedit::ui::audio_slicer_plan_key_t>(*action.audio_slicer));
     }
 
     void dispatch_rendered_audio_export(const runtime::rendered_audio_export_t::action_t& action) {

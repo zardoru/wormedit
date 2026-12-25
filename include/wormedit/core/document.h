@@ -559,11 +559,26 @@ struct audio_stream_info_t {
     auto operator==(const audio_stream_info_t&) const -> bool = default;
 };
 
+// A stretch of an audio file that plays as a sound of its own, such as one slice of a stem.
+struct audio_part_t {
+    std::filesystem::path file;
+    std::uint64_t begin_frame{}; // at 44.1 kHz, whatever rate the file has
+    std::uint64_t end_frame{};
+    [[nodiscard]] auto is_valid() const -> bool { return !file.empty() && begin_frame < end_frame; }
+    auto operator==(const audio_part_t&) const -> bool = default;
+};
+
 struct audio_asset_t {
     asset_id_t id;
     std::filesystem::path source_path;
     audio_stream_info_t stream;
     std::optional<std::filesystem::path> waveform_cache_path;
+    // Set when the sound has no file yet: source_path is the name it gets in an export.
+    std::optional<audio_part_t> part;
+
+    // The file to read. Use source_path only where a chart names the sound.
+    [[nodiscard]] auto file_path() const -> const std::filesystem::path& { return part ? part->file : source_path; }
+    [[nodiscard]] auto file_path() -> std::filesystem::path& { return part ? part->file : source_path; }
     auto operator==(const audio_asset_t&) const -> bool = default;
 };
 

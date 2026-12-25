@@ -97,7 +97,17 @@ class resident_sample_loader_t {
     std::size_t last_progress_{static_cast<std::size_t>(-1)};
 };
 
-using audition_asset_entry_t = std::pair<asset_id_t, std::filesystem::path>;
+// Where one asset's audio comes from.
+struct audition_asset_entry_t {
+    // `path` is empty when the asset has none usable.
+    [[nodiscard]] static auto from(const audio_asset_t&, const std::filesystem::path& asset_base)
+        -> audition_asset_entry_t;
+
+    asset_id_t asset;
+    std::filesystem::path path;
+    std::optional<audio::decoder_range_t> range;
+    auto operator==(const audition_asset_entry_t&) const -> bool = default;
+};
 
 } // namespace wormedit::sys
 

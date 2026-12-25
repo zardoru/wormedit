@@ -684,6 +684,16 @@ void from_json(const json& value, quantization_preset_t& preset) {
     value.at("holds").get_to(preset.holds);
 }
 
+void to_json(json& value, const audio_part_t& part) {
+    value = json{{"file", path_to_utf8(part.file)}, {"begin_frame", part.begin_frame}, {"end_frame", part.end_frame}};
+}
+
+void from_json(const json& value, audio_part_t& part) {
+    part = {.file = path_from_utf8(value.at("file").get<std::string>()),
+            .begin_frame = strict_unsigned<std::uint64_t>(value.at("begin_frame")),
+            .end_frame = strict_unsigned<std::uint64_t>(value.at("end_frame"))};
+}
+
 void to_json(json& value, const audio_asset_t& asset) {
     value = json{{"id", asset.id},
                  {"source_path", path_to_utf8(asset.source_path)},
@@ -691,6 +701,7 @@ void to_json(json& value, const audio_asset_t& asset) {
                  {"waveform_cache_path", asset.waveform_cache_path
                                              ? json(path_to_utf8(*asset.waveform_cache_path))
                                              : json(nullptr)}};
+    if (asset.part) value["part"] = *asset.part;
 }
 
 void from_json(const json& value, audio_asset_t& asset) {
@@ -700,6 +711,8 @@ void from_json(const json& value, audio_asset_t& asset) {
     const auto& cache = value.at("waveform_cache_path");
     asset.waveform_cache_path = cache.is_null() ? std::optional<std::filesystem::path>{}
                                                 : path_from_utf8(cache.get<std::string>());
+    asset.part.reset();
+    if (const auto part = value.find("part"); part != value.end()) asset.part = part->get<audio_part_t>();
 }
 
 void to_json(json& value, const visual_asset_t& asset) {

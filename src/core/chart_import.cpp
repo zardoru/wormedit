@@ -74,12 +74,19 @@ auto identify_file(const std::filesystem::path& path) -> std::optional<file_iden
 struct located_asset_t {
     bool visual{};
     asset_id_t id;
-    std::filesystem::path path;
+    std::filesystem::path path; // the file to read
+    const audio_asset_t* audio{};
 };
+
+// Whether two sounds that read the same file play the same stretch of it.
+auto is_same_part(const audio_asset_t& left, const audio_asset_t& right) -> bool {
+    if (!left.part || !right.part) return !left.part && !right.part;
+    return left.part->begin_frame == right.part->begin_frame && left.part->end_frame == right.part->end_frame;
+}
 
 auto source_asset(const song_document_t& song, asset_id_t id) -> std::optional<located_asset_t> {
     const auto audio = song.find_audio_asset(id);
-    if (audio != nullptr) return located_asset_t{false, id, audio->source_path};
+    if (audio != nullptr) return located_asset_t{false, id, audio->file_path(), audio};
     const auto visual = std::ranges::find(song.visual_assets, id, &visual_asset_t::id);
     if (visual != song.visual_assets.end()) return located_asset_t{true, id, visual->source_path};
     return std::nullopt;
@@ -92,34 +99,36 @@ class target_files_t {
         : target_(target), base_(base) {}
 
     // The target asset holding this file, matched by path first and content second.
-    auto find(bool visual, const std::filesystem::path& path) -> std::optional<asset_id_t> {
-        const auto count = visual ? target_.visual_assets.size() : target_.audio_assets.size();
-        for (std::size_t index = 0; index < count; ++index)
-            if (resolved(visual, index) == path)
-                return visual ? target_.visual_assets[index].id : target_.audio_assets[index].id;
-        const auto wanted = identify_file(path);
+    auto find(const located_asset_t& asset, const std::filesystem::path& path) -> std::optional<asset_id_t> {
+        if (const auto same_path = find_file(asset, [&](const auto& candidate) { return candidate == path; }))
+            return same_path;
+        const auto wanted = identity(path);
         if (!wanted) return std::nullopt;
-        for (std::size_t index = 0; index < count; ++index)
-            if (identity(visual, index) == wanted)
-                return visual ? target_.visual_assets[index].id : target_.audio_assets[index].id;
-        return std::nullopt;
+        return find_file(asset, [&](const auto& candidate) { return identity(candidate) == wanted; });
     }
 
   private:
-    auto resolved(bool visual, std::size_t index) const -> std::filesystem::path {
-        return resolve_path(base_, visual ? target_.visual_assets[index].source_path
-                                          : target_.audio_assets[index].source_path);
+    template <typename Matches>
+    auto find_file(const located_asset_t& asset, const Matches& matches) const -> std::optional<asset_id_t> {
+        if (asset.visual) {
+            for (const auto& candidate : target_.visual_assets)
+                if (matches(resolve_path(base_, candidate.source_path))) return candidate.id;
+            return std::nullopt;
+        }
+        for (const auto& candidate : target_.audio_assets)
+            if (is_same_part(candidate, *asset.audio) && matches(resolve_path(base_, candidate.file_path())))
+                return candidate.id;
+        return std::nullopt;
     }
-    auto identity(bool visual, std::size_t index) -> std::optional<file_identity_t> {
-        const auto key = std::pair{visual, index};
-        const auto found = identities_.find(key);
+    auto identity(const std::filesystem::path& path) -> const std::optional<file_identity_t>& {
+        const auto found = identities_.find(path);
         if (found != identities_.end()) return found->second;
-        return identities_.emplace(key, identify_file(resolved(visual, index))).first->second;
+        return identities_.emplace(path, identify_file(path)).first->second;
     }
 
     const song_document_t& target_;
     std::filesystem::path base_;
-    std::map<std::pair<bool, std::size_t>, std::optional<file_identity_t>> identities_;
+    std::map<std::filesystem::path, std::optional<file_identity_t>> identities_;
 };
 
 auto has_role_overlap(const resource_entry_t& left, const resource_entry_t& right) -> bool {
@@ -225,7 +234,7 @@ void plan_resource(const song_document_t& target, const song_document_t& source,
         plan.proposal.resources.push_back(std::move(item));
         return;
     }
-    const auto matched = files.find(asset->visual, item.path);
+    const auto matched = files.find(*asset, item.path);
     if (matched) {
         plan.reused_assets[entry.asset.value] = *matched;
         const auto existing = std::ranges::find_if(target.resources, [&](const auto& candidate) {
@@ -273,7 +282,7 @@ auto make_plan(const song_document_t& target, const song_document_t& source,
     for (const auto asset_value : plan.references.clip_assets) {
         const auto asset = source_asset(source, asset_id_t{asset_value});
         if (!asset || plan.reused_assets.contains(asset_value)) continue;
-        if (const auto matched = files.find(asset->visual, resolve_path(paths.source_base, asset->path)))
+        if (const auto matched = files.find(*asset, resolve_path(paths.source_base, asset->path)))
             plan.reused_assets[asset_value] = *matched;
     }
     return plan;
@@ -303,7 +312,7 @@ auto add_asset(song_document_t& target, const located_asset_t& asset, const song
     } else {
         auto copy = *source.find_audio_asset(asset.id);
         copy.id = *id;
-        copy.source_path = absolute;
+        copy.file_path() = absolute;
         copy.waveform_cache_path.reset();
         target.audio_assets.push_back(std::move(copy));
     }

@@ -100,7 +100,7 @@ with the name when you press Enter. Previous/next bookmark reaches both kinds.
 
 Use export cuts to make a shorter version of a song across all its difficulties without
 destructively editing the source audio or deleting the original chart content. This differs
-from <<slicing-keysounds,slicing a sound into keysounds>>, which creates separate WAV resources.
+from <<slicing-keysounds,slicing a sound into keysounds>>, which creates separate sounds.
 
 Select an area in Compose and choose *Create export cut* from its context menu, beside
 *Create section*. The selection uses the current snap setting. Cuts belong to the whole song,

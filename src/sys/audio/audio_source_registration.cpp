@@ -21,17 +21,17 @@ namespace wormedit::sys {
 
 namespace {
 
-auto asset_registration(song_id_t song, asset_id_t asset,
-                        std::filesystem::path resolved_path, std::uint64_t generation)
+auto asset_registration(song_id_t song, const audition_asset_entry_t& entry, std::uint64_t generation)
     -> audio::decoded_source_registration_t {
     return {
-        .asset = asset,
-        .path = resolved_path,
+        .asset = entry.asset,
+        .path = entry.path,
         .source =
             {
-                "project:" + std::to_string(song.value) + ":asset:" + std::to_string(asset.value),
-                "binding:" + std::to_string(generation) + ":" + resolved_path.generic_string(),
+                "project:" + std::to_string(song.value) + ":asset:" + std::to_string(entry.asset.value),
+                "binding:" + std::to_string(generation) + ":" + entry.path.generic_string(),
             },
+        .range = entry.range,
     };
 }
 
@@ -61,9 +61,8 @@ auto register_assets(const song_document_t& document, const std::filesystem::pat
     sources.ensure_source_capacity(document.audio_assets.size() + 3);
     std::size_t unavailable{};
     for (const auto* asset : probe_order(document)) {
-        const auto resolved_path = resolve_asset_path(*asset, asset_base);
-        if (!resolved_path ||
-            !register_one_asset(document.id, asset->id, *resolved_path, generation, sources, defer))
+        const auto entry = audition_asset_entry_t::from(*asset, asset_base);
+        if (entry.path.empty() || !register_one_asset(document.id, entry, generation, sources, defer))
             ++unavailable;
     }
     return unavailable;
@@ -71,22 +70,20 @@ auto register_assets(const song_document_t& document, const std::filesystem::pat
 
 } // namespace
 
-// Resolves an asset's path, or nullopt when it has none usable.
-auto resolve_asset_path(const audio_asset_t& asset, const std::filesystem::path& asset_base)
-    -> std::optional<std::filesystem::path> {
-    if (asset.source_path.empty() || (!asset.source_path.is_absolute() && asset_base.empty())) {
-        return std::nullopt;
-    }
-    return asset.source_path.is_absolute()
-               ? asset.source_path
-               : (asset_base / asset.source_path).lexically_normal();
+auto audition_asset_entry_t::from(const audio_asset_t& asset, const std::filesystem::path& asset_base)
+    -> audition_asset_entry_t {
+    audition_asset_entry_t entry{.asset = asset.id};
+    if (asset.part) entry.range = audio::decoder_range_t{asset.part->begin_frame, asset.part->end_frame};
+    const auto& file = asset.file_path();
+    if (file.empty() || (!file.is_absolute() && asset_base.empty())) return entry;
+    entry.path = file.is_absolute() ? file : (asset_base / file).lexically_normal();
+    return entry;
 }
 
 // Registers one asset; false when the registry rejects it.
-auto register_one_asset(song_id_t song, asset_id_t asset,
-                        std::filesystem::path resolved_path, std::uint64_t generation,
+auto register_one_asset(song_id_t song, const audition_asset_entry_t& entry, std::uint64_t generation,
                         audio::decoded_source_registry_t& sources, bool defer) -> bool {
-    auto registration = asset_registration(song, asset, std::move(resolved_path), generation);
+    auto registration = asset_registration(song, entry, generation);
     return defer ? sources.create_pending_source(std::move(registration)).has_value()
                  : sources.create_source(std::move(registration)).has_value();
 }
@@ -186,19 +183,18 @@ struct resident_sample_loader_t::run_state_t {
 
 namespace {
 
-struct resident_candidate_t {
-    asset_id_t asset;
-    std::filesystem::path path;
-};
-
-auto resident_content_key(const std::filesystem::path& path) -> std::optional<std::string> {
+auto resident_content_key(const audition_asset_entry_t& entry) -> std::optional<std::string> {
+    const auto& path = entry.path;
     std::error_code error;
     const auto size = std::filesystem::file_size(path, error);
     if (error) return std::nullopt;
     const auto modified = std::filesystem::last_write_time(path, error);
     if (error) return std::nullopt;
-    return path.generic_string() + "|" + std::to_string(size) + "|" +
-           std::to_string(static_cast<long long>(modified.time_since_epoch().count()));
+    auto key = path.generic_string() + "|" + std::to_string(size) + "|" +
+               std::to_string(static_cast<long long>(modified.time_since_epoch().count()));
+    if (entry.range)
+        key += "|" + std::to_string(entry.range->begin_frame) + "-" + std::to_string(entry.range->end_frame);
+    return key;
 }
 
 struct resident_wanted_t {
@@ -206,7 +202,7 @@ struct resident_wanted_t {
     audio::resident_request_t request;
 };
 
-auto resident_requests(const std::vector<resident_candidate_t>& candidates,
+auto resident_requests(const std::vector<audition_asset_entry_t>& candidates,
                        audio::decoded_source_registry_t& sources,
                        const audio::resident_sample_options_t& options, std::stop_token stop)
     -> std::vector<resident_wanted_t> {
@@ -214,7 +210,7 @@ auto resident_requests(const std::vector<resident_candidate_t>& candidates,
     for (const auto& candidate : candidates) {
         if (stop.stop_requested()) break;
         const auto probed = sources.open_source_binding(candidate.asset);
-        const auto key = resident_content_key(candidate.path);
+        const auto key = resident_content_key(candidate);
         if (!probed || !key ||
             probed->output_frame_count > options.maximum_frames_per_sample) {
             continue;
@@ -238,7 +234,7 @@ void count_resident_status(operation_state_t<audio::resident_load_phase_t> statu
 
 namespace {
 
-void preload_long_source_heads(const std::vector<resident_candidate_t>& candidates,
+void preload_long_source_heads(const std::vector<audition_asset_entry_t>& candidates,
                                audio::decoded_source_registry_t& sources,
                                const audio::resident_sample_options_t& options,
                                audio::decoded_block_cache_t& cache,
@@ -410,13 +406,12 @@ void resident_sample_loader_t::start(const song_document_t& document,
     stop_ = std::stop_source{};
     state_ = std::make_shared<run_state_t>();
     state_->sources = &sources;
-    std::vector<resident_candidate_t> candidates;
+    std::vector<audition_asset_entry_t> candidates;
     for (const auto asset : first_use_asset_order(document)) {
         const auto found = document.find_audio_asset(asset);
         if (found == nullptr) continue;
-        if (const auto path = resolve_asset_path(*found, asset_base)) {
-            candidates.push_back({asset, *path});
-        }
+        if (auto entry = audition_asset_entry_t::from(*found, asset_base); !entry.path.empty())
+            candidates.push_back(std::move(entry));
     }
     auto state = state_;
     auto stop = stop_.get_token();

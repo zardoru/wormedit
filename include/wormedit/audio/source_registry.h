@@ -34,6 +34,8 @@ struct decoded_source_registration_t {
     // Must identify immutable content or include a caller-owned revision. A
     // path alone is not sufficient when a file can be replaced in place.
     audio_source_identity_t source;
+    // The stretch of the file this source is; all of it without one.
+    std::optional<decoder_range_t> range{};
 };
 
 struct generated_source_registration_t {
@@ -97,6 +99,8 @@ class decoded_source_registry_t {
     [[nodiscard]] auto streaming_decoder_count() const -> std::size_t;
     // Path an authored asset is registered under, or nullopt when it is not registered.
     [[nodiscard]] auto source_path(asset_id_t asset) const -> std::optional<std::filesystem::path>;
+    // The stretch of that file it is registered for; nullopt for a whole file or an unknown asset.
+    [[nodiscard]] auto source_range(asset_id_t asset) const -> std::optional<decoder_range_t>;
     // Points an authored asset at a new path for the same file. Identity, binding, probe state
     // and any open decoder are kept, so nothing is re-probed. False if the asset is unknown.
     [[nodiscard]] auto rebase_source(asset_id_t asset, std::filesystem::path path) -> bool;

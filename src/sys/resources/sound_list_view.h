@@ -92,6 +92,9 @@ class sound_list_cache_t {
 // resources and keysound otherwise.
 [[nodiscard]] auto effective_sound_kind(const resource_entry_t& resource) -> sound_kind_t;
 
+// The file a sound comes from, as its row and properties name it.
+[[nodiscard]] auto describe_audio_source(const audio_asset_t& asset) -> std::string;
+
 struct sound_properties_view_t {
     bool valid{};
     resource_id_t resource;

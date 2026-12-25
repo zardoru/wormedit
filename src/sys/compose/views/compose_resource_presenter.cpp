@@ -1,4 +1,5 @@
 #include "sys/compose/views/compose_resource_presenter.h"
+#include "sys/resources/sound_list_view.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -75,7 +76,7 @@ auto make_resource_entry(const song_document_t& document, const resource_entry_t
         resource.name.empty() ? "Resource " + std::to_string(resource.id.value) : resource.name;
     if (audio != nullptr) {
         entry.source_name = audio->source_path.filename().generic_string();
-        entry.source_path = audio->source_path.generic_string();
+        entry.source_path = describe_audio_source(*audio);
     } else if (visual != document.visual_assets.end()) {
         entry.source_name = visual->source_path.filename().generic_string();
         entry.source_path = visual->source_path.generic_string();

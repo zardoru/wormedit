@@ -11,9 +11,6 @@
 #include <cstdio>
 #include <type_traits>
 #include <utility>
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-#include <wormedit/audio/slice_render.h>
-#endif
 
 namespace wormedit::sys {
 namespace {
@@ -155,29 +152,8 @@ auto build_placed_slicer_plan(std::span<const std::uint64_t> cut_frames, std::ui
     return plan;
 }
 
-audio_slicer_files_t::~audio_slicer_files_t() {
-    if (retained || directory.empty()) return;
-    std::error_code ignored;
-    std::filesystem::remove_all(directory, ignored);
-}
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 namespace {
-// <audio folder>/<sound>-slices, then -slices-2 and so on.
-auto create_slice_directory(const sys::audio_slicer_request_t& request)
-    -> result_t<std::filesystem::path, error_t<failure_code_t>> {
-    const auto parent = request.project_directory / request.relative_directory;
-    std::error_code error;
-    std::filesystem::create_directories(parent, error);
-    if (error) return std::unexpected(error_t<failure_code_t>{failure_code_t::io_failed, error.message()});
-    const auto name = request.source.stem().string() + "-slices";
-    for (int attempt = 1; attempt < 1'000; ++attempt) {
-        const auto directory = parent / (attempt == 1 ? name : name + "-" + std::to_string(attempt));
-        if (std::filesystem::create_directory(directory, error)) return directory;
-        if (error) return std::unexpected(error_t<failure_code_t>{failure_code_t::io_failed, error.message()});
-    }
-    return std::unexpected(error_t<failure_code_t>{failure_code_t::conflict, "Cannot create a unique slice directory."});
-}
-
 auto content_options(const auto& settings, std::stop_token stop) -> audio::slice_content_options_t {
     return {.skip_silence = settings.skip_silence, .reuse_repeats = settings.reuse_repeats,
             .join_held = settings.join_held, .stop = std::move(stop)};
@@ -191,63 +167,48 @@ auto check_content(const audio::slice_content_t& content) -> std::string {
     return {};
 }
 
-auto build_import(const sys::audio_slicer_request_t& request, const audio::slice_content_t& content,
-    std::span<const std::filesystem::path> files) -> bulk_sound_import_action_t {
-    bulk_sound_import_action_t action{.chart = request.chart};
-    for (std::size_t index = 0; index < files.size(); ++index) {
-        const auto& file = files[index];
-        const auto& range = content.sounds[index];
-        action.entries.push_back({.asset = {.source_path = file,
-            .project_path = file.lexically_relative(request.project_directory),
-            .role = resource_role_t::sample, .name = file.stem().string(),
-            .allocate_bms_identifier = request.allocate_bms_ids,
+// <audio folder>/<sound>-slices, then -slices-2 and so on: a folder no other sound is in.
+auto free_slice_folder(const song_document_t& document, const std::string& sound) -> std::filesystem::path {
+    const auto parent = std::filesystem::path{document.settings.audio_directory()};
+    auto folder = parent / (sound + "-slices");
+    const auto is_used = [&](const audio_asset_t& asset) { return asset.source_path.parent_path() == folder; };
+    for (int number = 2; std::ranges::any_of(document.audio_assets, is_used); ++number)
+        folder = parent / (sound + "-slices-" + std::to_string(number));
+    return folder;
+}
+
+auto slice_name(const std::string& sound, std::size_t index, std::size_t total) -> std::string {
+    auto number = std::to_string(index + 1);
+    const auto width = std::max<std::size_t>(3, std::to_string(total).size());
+    if (number.size() < width) number.insert(0, width - number.size(), '0');
+    return sound + "_" + number;
+}
+
+// One sound per audible piece. Each reads its stretch of the source's file, so nothing is written.
+auto build_slices(const song_document_t& document, const audio_asset_t& source, const audio::slice_content_t& content,
+    bool allocate_bms_ids) -> std::vector<bulk_sound_import_entry_t> {
+    const auto sound = source.source_path.stem().string();
+    const auto folder = free_slice_folder(document, sound);
+    const auto offset = source.part ? source.part->begin_frame : 0;
+    std::vector<bulk_sound_import_entry_t> entries;
+    entries.reserve(content.sounds.size());
+    for (const auto& range : content.sounds) {
+        auto name = slice_name(sound, entries.size(), content.sounds.size());
+        entries.push_back({.asset = {.source_path = folder / (name + ".wav"),
+            .part = audio_part_t{.file = source.file_path(), .begin_frame = offset + range.begin_frame,
+                                 .end_frame = offset + range.end_frame},
+            .role = resource_role_t::sample, .name = std::move(name), .allocate_bms_identifier = allocate_bms_ids,
             .audio_stream = audio_stream_info_t{.sample_rate = audio::output_sample_rate,
-                .channels = 2, .frame_count = range.end_frame - range.begin_frame, .seekable = true}},
+                .channels = audio::output_channel_count, .frame_count = range.end_frame - range.begin_frame,
+                .seekable = true}},
             .kind = sound_kind_t::keysound});
     }
-    if (request.cut_rows.empty()) return action;
-    action.replaced_event = request.replaced_event;
-    for (const auto& event : content.events) {
-        const auto cut = std::ranges::lower_bound(request.cuts, event.range.begin_frame, {},
-                                                  &audio_slice_range_t::begin_frame);
-        action.bgm_events.push_back({.row = request.cut_rows[static_cast<std::size_t>(cut - request.cuts.begin())],
-                                     .entry = event.sound});
-    }
-    return action;
+    return entries;
 }
 }
 #endif
-auto prepare_audio_slices(const audio_slicer_request_t& request, std::stop_token stop)
-    -> audio_slicer_job_t::work_outcome_t {
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    audio::decoder_t decoder;
-    std::string error;
-    if (!decoder.open(request.source, &error))
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::decode_failed, error});
-    const auto content = audio::slice_content_t::from(decoder, request.cuts, content_options(request.settings, stop));
-    if (!content) return std::unexpected(content.error());
-    if (auto problem = check_content(*content); !problem.empty())
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request, std::move(problem)});
-    auto directory = create_slice_directory(request);
-    if (!directory) return std::unexpected(directory.error());
-    auto files = std::make_shared<audio_slicer_files_t>();
-    files->directory = *directory;
-    const auto rendered = audio::rendered_audio_slices_t::from(decoder, content->sounds,
-        {.directory = *directory, .base_name = request.source.stem().string(), .stop = stop,
-         .progress = [&request](std::size_t done, std::size_t total) {
-             if (request.progress) { request.progress->total.store(total); request.progress->completed.store(done); }
-         }, .maximum_slices = maximum_bulk_sound_import});
-    if (!rendered) return std::unexpected(rendered.error());
-    files->import = build_import(request, *content, rendered->files);
-    return files;
-#else
-    static_cast<void>(request); static_cast<void>(stop);
-    return std::unexpected(error_t<failure_code_t>{failure_code_t::unsupported, "Audio decoding is unavailable."});
-#endif
-}
-runtime::audio_slicer_t::audio_slicer_t(task_scheduler_t& scheduler, notification_sink_t notifications)
-    : notifications_(std::move(notifications)), job_(scheduler, 1, "Slicing could not start.",
-        "Slicing capacity exceeded.", "Slicing returned no result.", async_job_destruction_policy_t::release)
+runtime::audio_slicer_t::audio_slicer_t([[maybe_unused]] task_scheduler_t& scheduler, notification_sink_t notifications)
+    : notifications_(std::move(notifications))
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     , content_job_(scheduler, 1, "The sound could not be read.", "The sound is still being read.",
         "Reading the sound returned no result.", async_job_destruction_policy_t::release)
@@ -331,88 +292,71 @@ auto runtime::audio_slicer_t::stem_cut_rows() const -> std::vector<std::uint64_t
     return rows;
 }
 
-void runtime::audio_slicer_t::cut_stem(document_history_t& history, workspace_controller_t& workspace,
+auto runtime::audio_slicer_t::bgm_events() const -> std::vector<imported_sound_event_t> {
+    std::vector<imported_sound_event_t> events;
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    if (cut_rows_.empty()) return events;
+    for (const auto& event : content_->events) {
+        const auto cut = std::ranges::lower_bound(plan_.ranges, event.range.begin_frame, {},
+                                                  &audio_slice_range_t::begin_frame);
+        events.push_back({.row = cut_rows_[static_cast<std::size_t>(cut - plan_.ranges.begin())],
+                          .entry = event.sound});
+    }
+#endif
+    return events;
+}
+
+void runtime::audio_slicer_t::slice(document_history_t& history, workspace_controller_t& workspace,
     ui::audio_slicer_plan_key_t key) {
-    const auto rows = stem_cut_rows();
-    if (plan_key_ != key || !available_ || rows.empty() ||
+    if (plan_key_ != key || !available_ ||
         !source_.chart.is_current(history.document, workspace.selected_chart.value_or(chart_id_t{}))) {
         notifications_.post(notification_severity_t::warning, notification_source_t::edit,
-                            "Review the current cuts before cutting the stem.");
+                            "The cuts changed. Look at them again before slicing.");
         return;
     }
-    const auto result = cut_bmson_stem(history, source_.chart.chart, playback_->event, rows);
+    if (cuts_stem()) cut_stem(history, workspace);
+    else add_slices(history, workspace);
+}
+
+void runtime::audio_slicer_t::publish(document_history_t& history, workspace_controller_t& workspace,
+    const document_command_result_t& result, std::string_view success) {
     if (!result.applied) {
         notifications_.post(notification_severity_t::warning, notification_source_t::edit,
-            result.diagnostics.empty() ? "The stem was not cut." : result.diagnostics.front().message);
+            result.diagnostics.empty() ? "The sound was not sliced." : result.diagnostics.front().message);
         return;
     }
-    const auto success = "Cut the stem in " + count_text(rows.size(), "place", "places") + ".";
     const auto feedback = rebind_document_edit(workspace, history,
         {.success = success,
-         .rebind_failure = "Stem cut, but workspace rebinding failed.",
+         .rebind_failure = "The sound was sliced, but workspace rebinding failed.",
          .is_message_diagnostic = false, .source = notification_source_t::edit});
     notifications_.post(feedback.severity, notification_source_t::edit, feedback.message_text());
 }
 
-auto runtime::audio_slicer_t::start(const song_document_t& document, ui::audio_slicer_plan_key_t key,
-    chart_id_t selected_chart, const std::filesystem::path& base) -> async_job_start_outcome_t {
-    if (plan_key_ != key)
-        return std::unexpected(error_t<failure_code_t>{
-            failure_code_t::stale_generation, "Review the current slice plan before slicing."});
-    const auto stamp = source_.chart;
-    const auto* chart = document.read_chart(stamp.chart);
-    const auto resource = std::ranges::find(document.resources, source_.resource, &resource_entry_t::id);
+void runtime::audio_slicer_t::cut_stem(document_history_t& history, workspace_controller_t& workspace) {
+    const auto rows = stem_cut_rows();
+    const auto result = cut_bmson_stem(history, source_.chart.chart, playback_->event, rows);
+    publish(history, workspace, result, "Cut the stem in " + count_text(rows.size(), "place", "places") + ".");
+}
+
+void runtime::audio_slicer_t::add_slices([[maybe_unused]] document_history_t& history,
+                                         [[maybe_unused]] workspace_controller_t& workspace) {
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    const auto& document = history.document;
+    const auto* chart = document.read_chart(source_.chart.chart);
     const auto* asset = document.find_audio_asset(source_.asset);
-    if (is_busy() || !available_ || !stamp.is_current(document, selected_chart) || !chart ||
-        resource == document.resources.end() || !asset || resource->asset != source_.asset || base.empty())
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::conflict, "Save the project and select a current sound before slicing."});
-    auto progress = std::make_shared<job_progress_t>();
-    auto started = job_.request([&] {
-        return audio_slicer_request_t{.settings = effective_settings(), .source = base / asset->source_path,
-            .project_directory = base, .relative_directory = document.settings.audio_directory(),
-            .cuts = plan_.ranges, .cut_rows = cut_rows_, .chart = stamp.chart,
-            .replaced_event = playback_ ? std::optional{playback_->event} : std::nullopt,
-            .allocate_bms_ids = chart->source_family == format_family_t::bms,
-            .progress = progress};
-    }, stamp, prepare_audio_slices);
-    if (started) progress_ = std::move(progress);
-    return started;
+    if (!asset || !content_) return;
+    bulk_sound_import_action_t action{.chart = source_.chart.chart,
+        .entries = build_slices(document, *asset, *content_, chart && chart->source_family == format_family_t::bms),
+        .bgm_events = bgm_events()};
+    if (playback_ && !action.bgm_events.empty()) action.replaced_event = playback_->event;
+    group_slices(action, document, asset->source_path.stem().string());
+    auto success = "Sliced into " + count_text(action.entries.size(), "sound", "sounds");
+    if (!action.bgm_events.empty())
+        success += ", placed " + count_text(action.bgm_events.size(), "time", "times") + " in the BGM area";
+    publish(history, workspace, apply_bulk_sound_import(history, action), success + ".");
+#endif
 }
-void runtime::audio_slicer_t::poll(document_history_t& history, workspace_controller_t& workspace) {
-    auto completed = job_.poll();
-    if (!completed) return;
-    progress_.reset();
-    std::string message;
-    auto severity = notification_severity_t::warning;
-    if (is_cancel_requested(*completed)) message = "Audio slicing cancelled.";
-    else if (!*completed) message = completed->error().cause.message;
-    else if (!completed->value().identity.is_current(history.document, workspace.selected_chart.value_or(chart_id_t{})) ||
-             workspace.selected_chart != completed->value().identity.chart) message = "Slices discarded because the document or chart changed.";
-    else {
-        const auto& files = *completed->value().payload;
-        const auto* source = history.document.find_audio_asset(source_.asset);
-        group_slices(files->import, history.document, source ? source->source_path.stem().string() : std::string{});
-        const auto result = apply_bulk_sound_import(history, files->import);
-        files->retained = result.applied;
-        if (result.applied) {
-            auto success = "Sliced into " + count_text(files->import.entries.size(), "sound", "sounds");
-            if (!files->import.bgm_events.empty())
-                success += ", placed " + count_text(files->import.bgm_events.size(), "time", "times") + " in the BGM area";
-            success += ".";
-            const auto feedback = rebind_document_edit(workspace, history,
-                {.success = success, .rebind_failure = "Slices imported, but workspace rebinding failed.",
-                 .is_message_diagnostic = false, .source = notification_source_t::import_});
-            message = feedback.message_text();
-            severity = feedback.severity;
-        }
-        else message = result.diagnostics.empty() ? "Slice import was rejected." : result.diagnostics.front().message;
-    }
-    notifications_.post(severity, notification_source_t::import_, message);
-}
-void runtime::audio_slicer_t::cancel() {
-    if (!is_busy()) return;
-    job_.cancel(async_job_cancel_policy_t::retain_completion);
-}
+
 void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_document_t& document) {
     source_ = source;
     plan_key_ = ui::audio_slicer_plan_key_t{++generation_};
@@ -460,7 +404,7 @@ auto runtime::audio_slicer_t::read_content(const content_request_t& request, std
     -> content_job_t::work_outcome_t {
     audio::decoder_t decoder;
     std::string error;
-    if (!decoder.open(request.source, &error))
+    if (!decoder.open_range(request.source.path, request.source.range, &error))
         return std::unexpected(error_t<failure_code_t>{failure_code_t::decode_failed, error});
     return audio::slice_content_t::from(decoder, request.cuts, content_options(request, stop));
 }
@@ -472,14 +416,15 @@ void runtime::audio_slicer_t::refresh_content(const session_t& session) {
         else content_error_ = completed->error().cause.message;
     }
     const auto* asset = session.document.find_audio_asset(source_.asset);
-    if (!plan_error_.empty() || !asset || session.asset_base.empty()) {
+    auto source = asset ? audition_asset_entry_t::from(*asset, session.asset_base) : audition_asset_entry_t{};
+    if (!plan_error_.empty() || source.path.empty()) {
         content_job_.cancel();
         content_request_.reset();
         content_.reset();
         return;
     }
     const auto settings = effective_settings();
-    content_request_t wanted{.source = session.asset_base / asset->source_path, .cuts = plan_.ranges,
+    content_request_t wanted{.source = std::move(source), .cuts = plan_.ranges,
         .skip_silence = settings.skip_silence, .reuse_repeats = settings.reuse_repeats && !cuts_stem(),
         .join_held = settings.join_held};
     if (content_request_ == wanted) return;
@@ -522,14 +467,14 @@ auto runtime::audio_slicer_t::content_problem() const -> std::string {
     return {};
 }
 
-auto runtime::audio_slicer_t::plan_message(const session_t& session) const -> std::string {
+auto runtime::audio_slicer_t::plan_message() const -> std::string {
     if (!plan_error_.empty()) return plan_error_;
     auto message = count_text(plan_.ranges.size(), "slice", "slices");
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (!content_error_.empty()) return content_error_;
     if (content_) {
         if (auto problem = content_problem(); !problem.empty()) return problem;
-        message = cuts_stem() ? "Cuts the stem where it plays · no new files"
+        message = cuts_stem() ? "Cuts the stem where it plays · no new sounds"
                               : count_text(content_->sounds.size(), "sound", "sounds");
         if (const auto repeats = content_->events.size() - content_->sounds.size())
             message += " · " + count_text(repeats, "repeat reuses", "repeats reuse") + " them";
@@ -539,7 +484,6 @@ auto runtime::audio_slicer_t::plan_message(const session_t& session) const -> st
     } else if (content_request_) message += " · reading the sound…";
 #endif
     if (has_placed_cuts_) message = count_text(plan_.ranges.size() - 1, "cut", "cuts") + " by hand · " + message;
-    if (!session.can_write_files && !cuts_stem()) message += " · save the project and wait for file jobs to finish";
     return message;
 }
 
@@ -567,10 +511,10 @@ void runtime::audio_slicer_t::populate_grid(ui::audio_grid_view_t& view) const {
 void runtime::audio_slicer_t::populate(ui::audio_slices_view_t& audio, const session_t& session) {
     const auto source = source_t::from(audio);
     if (!plan_key_ || source != source_) rebuild_plan(source, session.document);
-    available_ = (session.can_write_files || cuts_stem()) && plan_error_.empty() && source.resource && source.asset;
+    available_ = false;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (audio.visible) refresh_content(session);
-    if (!content_problem().empty()) available_ = false;
+    available_ = content_ && content_problem().empty();
 #endif
 
     auto& view = audio.slicer;
@@ -581,15 +525,11 @@ void runtime::audio_slicer_t::populate(ui::audio_slices_view_t& audio, const ses
     view.snap_frames = snap_frames_;
     populate_pieces(view);
     populate_grid(view.grid);
-    view.message = plan_message(session);
+    view.message = plan_message();
     view.slice_label = slice_label();
     view.placement = {.blocked = placement_blocked_, .in_stem = playback_ && playback_->is_stem()};
     view.draft = draft_;
     view.plan_key = plan_key_;
     view.can_slice = available_;
-}
-auto runtime::audio_slicer_t::view() const -> ui::file_job_view_t {
-    return {.active = is_busy(), .cancelling = job_.is_cancel_requested(), .completed = progress_ ? progress_->completed.load() : 0,
-        .total = progress_ ? progress_->total.load() : 0, .label = "Slicing audio"};
 }
 }

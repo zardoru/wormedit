@@ -65,7 +65,7 @@ auto complete_project_resource_copy(const resource_copy_identity_t& request,
     const auto visual = std::ranges::find(history.document.visual_assets, request.asset,
                                           &visual_asset_t::id);
     const auto current_path = audio != nullptr
-        ? audio->source_path
+        ? audio->file_path()
         : visual != history.document.visual_assets.end() ? visual->source_path
                                                          : std::filesystem::path{};
     if (current_path != request.source_path)

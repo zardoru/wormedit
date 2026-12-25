@@ -4,6 +4,7 @@
 #include <wormedit/formats/conversion_publication.h>
 #include <wormedit/formats/slice_spans.h>
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
+#include <wormedit/formats/audio_part_files.h>
 #include <wormedit/formats/export_cut_audio.h>
 #endif
 #if defined(WORMEDIT_HAS_LUA)
@@ -271,16 +272,65 @@ struct prepared_output_batch_t {
     std::string conflicts;
 };
 
-auto prepare_output_targets(const output_group_export_request_t& input,
+// The files a target is written from. A project keeps its slices; charts get one file per slice,
+// which exist as long as this value.
+class export_input_t {
+  public:
+    [[nodiscard]] static auto from(const output_group_export_request_t& input,
+                                   std::span<const output_group_export_target_t> targets, std::stop_token stop)
+        -> result_t<export_input_t, std::string> {
+        export_input_t result{input};
+        const bool writes_charts = std::ranges::any_of(targets, [](const auto& target) {
+            return target.group.family != format_family_t::native_project;
+        });
+        const bool has_slices = std::ranges::any_of(input.document.audio_assets, [](const auto& asset) {
+            return asset.part.has_value();
+        });
+        if (!writes_charts || !has_slices) return result;
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+        std::error_code error;
+        const auto temporary = std::filesystem::temp_directory_path(error);
+        if (error) return std::unexpected("There is no temporary folder for the slices: " + error.message());
+        auto files = song_with_part_files_t::from(input.document,
+            {.source_directory = input.asset_base, .parent = temporary, .stop = std::move(stop)});
+        if (!files) return std::unexpected(std::move(files.error()));
+        result.files_ = std::make_shared<const song_with_part_files_t>(std::move(*files));
+        return result;
+#else
+        static_cast<void>(stop);
+        return std::unexpected("Exporting slices requires the audio decoder build.");
+#endif
+    }
+
+    [[nodiscard]] auto request_for(output_group_export_target_t target) const -> output_group_export_request_t {
+        auto request = original_;
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+        if (files_ && target.group.family != format_family_t::native_project) request.document = files_->document();
+#endif
+        request.plan = single_target_plan(std::move(target));
+        return request;
+    }
+
+  private:
+    explicit export_input_t(const output_group_export_request_t& original) : original_(original) {}
+
+    const output_group_export_request_t& original_;
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    std::shared_ptr<const song_with_part_files_t> files_;
+#endif
+};
+
+auto prepare_output(const output_group_export_request_t& input, std::stop_token stop)
+    -> result_t<output_group_export_preparation_t, std::string>;
+
+auto prepare_output_targets(const export_input_t& input,
                             std::span<const output_group_export_target_t> targets,
                             std::stop_token stop)
     -> result_t<prepared_output_batch_t, output_group_export_task_result_t> {
     prepared_output_batch_t batch;
     batch.preparations.reserve(targets.size());
     for (const auto& target : targets) {
-        auto target_request = input;
-        target_request.plan = single_target_plan(target);
-        auto prepared = output_group_export_preparation_t::from(target_request, stop);
+        auto prepared = prepare_output(input.request_for(target), stop);
         const auto prefix = target.group.name.empty() ? std::string{} : target.group.name + ": ";
         if (!prepared)
             return std::unexpected(output_group_export_task_result_t{
@@ -347,6 +397,15 @@ void output_group_export_preparation_t::discard_replaced_music_sources() {
 auto output_group_export_preparation_t::from(const output_group_export_request_t& input,
                                              std::stop_token stop)
     -> result_t<output_group_export_preparation_t, std::string> {
+    const auto target = export_target(input.plan);
+    const auto source = export_input_t::from(input, std::span{&target, 1}, stop);
+    if (!source) return std::unexpected(source.error());
+    return prepare_output(source->request_for(target), stop);
+}
+
+namespace {
+auto prepare_output(const output_group_export_request_t& input, std::stop_token stop)
+    -> result_t<output_group_export_preparation_t, std::string> {
     if (stop.stop_requested()) return std::unexpected("Export cancelled before conversion.");
     if (input.plan.group.charts.empty()) return std::unexpected("Add at least one chart before exporting.");
     output_group_export_preparation_t prepared{.request = input.plan.request};
@@ -406,13 +465,18 @@ auto output_group_export_preparation_t::from(const output_group_export_request_t
     build_file_plan(input, prepared);
     return prepared;
 }
+} // namespace
 
 auto run_output_group_export(const output_group_export_request_t& input, std::stop_token stop)
     -> output_group_export_task_result_t {
     std::vector<output_group_export_target_t> targets{export_target(input.plan)};
     targets.insert(targets.end(), input.plan.additional_targets.begin(),
                    input.plan.additional_targets.end());
-    auto prepared = prepare_output_targets(input, targets, stop);
+    const auto source = export_input_t::from(input, targets, stop);
+    if (!source)
+        return {.message = source.error(), .severity = stop.stop_requested() ? notification_severity_t::info
+                                                                             : notification_severity_t::error};
+    auto prepared = prepare_output_targets(*source, targets, stop);
     if (!prepared) return std::move(prepared.error());
     if (!prepared->conflicts.empty())
         return {.confirmation_required = true,
@@ -426,9 +490,7 @@ auto run_output_group_export(const output_group_export_request_t& input, std::st
                        : std::to_string(targets.size()) + " output targets published.",
         .severity = notification_severity_t::success};
     for (std::size_t index = 0; index < targets.size(); ++index) {
-        auto target_request = input;
-        target_request.plan = single_target_plan(targets[index]);
-        auto result = publish_prepared_output(target_request, prepared->preparations[index], stop);
+        auto result = publish_prepared_output(source->request_for(targets[index]), prepared->preparations[index], stop);
         if (!result.published) {
             result.message = targets[index].group.name + ": " + result.message;
             result.published = index != 0;

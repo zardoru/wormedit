@@ -83,16 +83,16 @@ void render_options(nk_context* context, const audio_slicer_view_t& view, audio_
     nk_layout_row_dynamic(context, metrics::control_compact, 2);
     const auto& placement = view.placement;
     const bool cuts_stem = placement.in_stem && draft.place_in_chart;
-    render_option(context, "Skip silence", "Silent slices get no file and no event.", draft.skip_silence);
+    render_option(context, "Skip silence", "Silent slices get no sound and no event.", draft.skip_silence);
     render_option(context, "Reuse repeats",
-                  cuts_stem ? "A stem cut where it plays has no files to share."
-                            : "Slices that sound the same share one file. Suits an instrument whose notes always sound alike.", draft.reuse_repeats, !cuts_stem);
+                  cuts_stem ? "A stem cut where it plays stays one sound."
+                            : "Slices that sound the same become one sound. Suits an instrument whose notes always sound alike.", draft.reuse_repeats, !cuts_stem);
     render_option(context, "Keep held notes whole",
                   view.has_placed_cuts ? "Your own cuts all stay."
                                        : "Cuts only where a sound starts, so a note that lasts several steps stays one slice.",
                   draft.join_held, !view.has_placed_cuts);
     const auto* place = placement.in_stem
-        ? "Splits the stem's own event in the chart and writes no files. Turn off to make sound files instead."
+        ? "Splits the stem's own event in the chart, and the stem stays one sound. Turn off to make a sound of every slice instead."
         : "Puts every slice at its place in the chart, in an empty BGM column. An event that plays the whole "
           "sound makes way for them.";
     render_option(context, placement.in_stem ? "Cut where it plays" : "Place in BGM",

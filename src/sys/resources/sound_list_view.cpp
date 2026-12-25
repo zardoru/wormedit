@@ -33,7 +33,7 @@ struct sound_resource_metadata_t {
 auto sound_resource_metadata(const song_document_t& document) -> sound_resource_metadata_t {
     sound_resource_metadata_t result{.counts = count_resource_references(document)};
     for (const auto& asset : document.audio_assets)
-        result.paths.emplace(asset.id.value, asset.source_path.generic_string());
+        result.paths.emplace(asset.id.value, describe_audio_source(asset));
     return result;
 }
 void append_keysound_metadata(keysound_list_view_t& list, const song_document_t& document,
@@ -126,7 +126,7 @@ auto sound_list_view_t::from(const song_document_t& document, const sound_list_r
         const auto count = counts.find(resource.id.value);
         list.rows.push_back({.resource = resource.id,
                              .name = resource.name,
-                             .source_path = asset->source_path.generic_string(),
+                             .source_path = describe_audio_source(*asset),
                              .kind = effective_sound_kind(resource),
                              .tag_count = static_cast<std::uint32_t>(resource.tags.size()),
                              .tags_text = joined(resource.tags),
@@ -136,6 +136,11 @@ auto sound_list_view_t::from(const song_document_t& document, const sound_list_r
                              .missing = resource.missing});
     }
     return list;
+}
+
+auto describe_audio_source(const audio_asset_t& asset) -> std::string {
+    if (!asset.part) return asset.source_path.generic_string();
+    return "Part of " + asset.part->file.generic_string() + ", exports as " + asset.source_path.filename().generic_string();
 }
 
 auto sound_list_cache_t::view_for(const song_document_t& document,
@@ -157,7 +162,7 @@ auto sound_properties_view_t::from(const song_document_t& document, resource_id_
             .resource = resource->id,
             .asset = asset->id,
             .name = resource->name,
-            .source_path = asset->source_path.generic_string(),
+            .source_path = describe_audio_source(*asset),
             .kind = effective_sound_kind(*resource),
             .tags = resource->tags,
             .duration_frames = asset->stream.frame_count.value_or(0),
@@ -751,7 +756,7 @@ void build_fallback_entries(const song_document_t& document, const std::filesyst
     for (const auto& resource : document.resources) {
         const auto* asset = document.find_audio_asset(resource.asset);
         if (!asset || !resource.missing) continue;
-        auto result = resolve_audio_fallback(asset->source_path, asset_base, &listings);
+        auto result = resolve_audio_fallback(asset->file_path(), asset_base, &listings);
         if (result.outcome == audio_fallback_outcome_t::fallback ||
             result.outcome == audio_fallback_outcome_t::ambiguous) {
             keysound_fallback_t entry{.resource = resource.id, .result = std::move(result)};

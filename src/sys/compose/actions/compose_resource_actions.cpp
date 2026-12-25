@@ -213,8 +213,11 @@ auto copy_compose_resource_action_t::validate(compose_action_context_t& context)
     if (!id || (audio == nullptr && visual == history.document.visual_assets.end()))
         return compose_action_outcome_t::blocked(
             "The selected resource asset is no longer available.", notification_source_t::import_);
-    const auto& source = audio != nullptr ? audio->source_path : visual->source_path;
+    const auto& source = audio != nullptr ? audio->file_path() : visual->source_path;
     const bool exporting = action.compose.kind == WORM_UI_COMPOSE_ACTION_COPY_RESOURCE_TO_EXPORT;
+    if (exporting && audio != nullptr && audio->part)
+        return compose_action_outcome_t::blocked(
+            "A slice gets its file when the chart is exported.", notification_source_t::export_);
     const auto asset_directory = audio != nullptr ? history.document.settings.audio_directory()
                                                  : history.document.settings.visual_directory();
     if (!exporting && !source.is_absolute() && source.parent_path() == asset_directory &&
@@ -658,7 +661,7 @@ auto relink_compose_sound_action_t::validate(compose_action_context_t& context)
         return compose_action_outcome_t::blocked("That sound is no longer in the project.",
                                                  notification_source_t::edit);
     fallback =
-        resolve_audio_fallback(asset->source_path, context.environment.resources->asset_base);
+        resolve_audio_fallback(asset->file_path(), context.environment.resources->asset_base);
     if (action.compose.resource.fallback_candidate >= fallback.candidates.size())
         return compose_action_outcome_t::blocked("That file is no longer available.",
                                                  notification_source_t::edit);

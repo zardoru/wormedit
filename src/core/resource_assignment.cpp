@@ -1604,10 +1604,24 @@ auto names_project_file(const std::filesystem::path& source, const std::filesyst
     return true;
 }
 
+auto validate_part_import(const import_resource_asset_action_t& action, const std::filesystem::path& name,
+                          document_command_result_t& result) -> bool {
+    if (action.part->is_valid() && is_safe_relative_path(name) && !name.filename().empty() &&
+        text_util::is_valid_bounded_text(name.generic_string(), 4096) && !action.copied_project_relative_path &&
+        !action.expected_new_asset_id && !action.project_path)
+        return true;
+    reject(result, diagnostic_code_t::invalid_id, "a slice needs a project-relative name and a stretch of a file");
+    return false;
+}
+
 auto validate_import_source_paths(const import_resource_asset_action_t& action,
                                   document_command_result_t& result)
     -> std::optional<std::pair<std::filesystem::path, std::optional<std::filesystem::path>>> {
     const auto path = action.source_path.lexically_normal();
+    if (action.part) {
+        if (!validate_part_import(action, path, result)) return std::nullopt;
+        return std::pair{path, std::optional{path}};
+    }
     const auto text = path.generic_string();
     if (!path.is_absolute() || path.filename().empty() || !text_util::is_valid_bounded_text(text, 4096)) {
         reject(result, diagnostic_code_t::invalid_id,
@@ -1671,6 +1685,7 @@ auto find_registered_import_asset(const song_document_t& document,
                                  const import_resource_asset_action_t& action,
                                  const std::filesystem::path& path,
                                  bool audio_role, bool visual_role) -> asset_id_t {
+    if (action.part) return {};
     if (audio_role && !action.copied_project_relative_path) {
         const auto found = std::ranges::find_if(document.audio_assets, [&](const auto& item) {
             return item.source_path.lexically_normal() == path;
@@ -1701,7 +1716,7 @@ auto append_imported_asset(song_document_t& document, const import_resource_asse
                "reserved asset ID changed before copied import could commit");
         return false;
     }
-    if ((action.copied_project_relative_path || action.project_path) &&
+    if ((action.copied_project_relative_path || action.project_path || action.part) &&
         (std::ranges::any_of(document.audio_assets, [&](const auto& item) {
              return item.source_path.lexically_normal() == source;
          }) || std::ranges::any_of(document.visual_assets, [&](const auto& item) {
@@ -1713,7 +1728,7 @@ auto append_imported_asset(song_document_t& document, const import_resource_asse
     }
     if (action.role == resource_role_t::sample || action.role == resource_role_t::bgm)
         document.audio_assets.push_back({.id = asset, .source_path = source,
-            .stream = *action.audio_stream, .waveform_cache_path = std::nullopt});
+            .stream = *action.audio_stream, .waveform_cache_path = std::nullopt, .part = action.part});
     else
         document.visual_assets.push_back({.id = asset, .kind = asset_kind_t::image,
             .source_path = source, .width = action.image_geometry->first,
@@ -1768,8 +1783,9 @@ auto relink_primary_music(document_history_t& history, const resource_entry_t& m
     auto transaction = document_command_transaction_t(history);
     auto& proposed = transaction.document();
     const auto asset = proposed.find_audio_asset(music.asset);
-    if (asset->source_path.lexically_normal() == source) return result;
+    if (!asset->part && asset->source_path.lexically_normal() == source) return result;
     asset->source_path = source;
+    asset->part.reset();
     asset->stream = *action.audio_stream;
     asset->waveform_cache_path.reset();
     if (!action.name.empty()) {
@@ -2138,7 +2154,7 @@ auto stage_asset_relink(document_command_transaction_t& transaction,
         return false;
     }
     const auto current = audio != nullptr
-                             ? audio->source_path
+                             ? audio->file_path()
                              : visual->source_path;
     if (current == path) {
         return true;
@@ -2146,9 +2162,12 @@ auto stage_asset_relink(document_command_transaction_t& transaction,
 
     const auto staged = transaction.stage([&](song_document_t& proposed) -> attempt_t<document_edit_effect_t> {
         if (audio != nullptr) {
-            const auto index = static_cast<std::size_t>(audio - original.audio_assets.data());
-            proposed.audio_assets[index].source_path = path;
-            audio_ids.insert(action.asset);
+            // Every slice of the file moves with it.
+            for (auto& asset : proposed.audio_assets) {
+                if (asset.id != action.asset && !(asset.part && asset.part->file == current)) continue;
+                asset.file_path() = path;
+                audio_ids.insert(asset.id);
+            }
             audio_paths.insert_or_assign(current.lexically_normal(), path);
         } else {
             const auto index = static_cast<std::size_t>(visual - original.visual_assets.begin());

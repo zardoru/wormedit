@@ -1715,6 +1715,10 @@ auto collect_song_assets(document_validation_work_t& work) -> void {
         if (asset.id) {
             work.audio_asset_ids.insert(asset.id.value);
         }
+        if (asset.part && !asset.part->is_valid()) {
+            add_diagnostic(work.diagnostics, diagnostic_code_t::invalid_resolution,
+                           "a slice must name its file and hold at least one frame");
+        }
     }
     for (const auto& asset : work.song.visual_assets) {
         if (asset.id && !work.asset_ids.insert(asset.id.value).second) {

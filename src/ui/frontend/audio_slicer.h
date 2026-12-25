@@ -78,7 +78,7 @@ struct audio_slicer_view_t {
     struct placement_t {
         // Why it cannot; empty when it can.
         std::string blocked;
-        // The chart plays this stem's own audio, so cutting it writes no files.
+        // The chart plays this stem's own audio, so cutting it adds no sounds.
         bool in_stem{};
     } placement;
     audio_slicer_settings_t draft;

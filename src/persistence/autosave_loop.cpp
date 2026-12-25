@@ -20,7 +20,7 @@ void anchor_recovery_asset_paths(song_document_t& snapshot, const std::filesyste
         for (auto& row : rows) anchor(row.source_path);
     };
     for (auto& chart : snapshot.charts) chart.metadata.overrides.transform_audio_paths(anchor);
-    assets(snapshot.audio_assets);
+    for (auto& asset : snapshot.audio_assets) anchor(asset.file_path());
     assets(snapshot.visual_assets);
     assets(snapshot.midi_assets);
     // Generator sources are frozen in the recipe. Its project-relative path is

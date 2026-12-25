@@ -153,7 +153,7 @@ TEST_CASE("one deferred source uses the resolved asset and song identities",
     const asset_id_t asset{5};
     const auto path = std::filesystem::path{WORMEDIT_FIXTURE_DIR} / "audio" / "keysound-c4.ogg";
     audio::decoded_source_registry_t sources;
-    REQUIRE(sys::register_one_asset(song_id_t{73}, asset, path, 4, sources, true));
+    REQUIRE(sys::register_one_asset(song_id_t{73}, {.asset = asset, .path = path}, 4, sources, true));
     CHECK(sources.pending_count() == 1);
     CHECK(sources.source_path(asset) == path);
     const auto binding = sources.open_source_binding(asset);

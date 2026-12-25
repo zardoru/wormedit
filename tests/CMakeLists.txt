@@ -363,6 +363,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
         ../src/sys/audio/chart_audio_mix.cpp
         ../src/sys/audio/chart_audio_export.cpp
         ../src/sys/audio/audio_slicer_runtime.cpp
+        ../src/sys/project/output_group_export.cpp
         ../src/sys/audio/sound_cut_actions.cpp
         ../src/sys/project/project_open.cpp
         ../src/sys/app/application_defaults.cpp
@@ -403,6 +404,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
         core/audio_chart_export_tests.cpp
         core/audio_waveform_viewport_tests.cpp
         sys/audio_slicer_runtime_tests.cpp
+        sys/audio_part_tests.cpp
         core/audio_slice_content_tests.cpp
         core/audio_slice_render_tests.cpp
         formats/slice_span_render_tests.cpp
@@ -1121,6 +1123,9 @@ target_link_libraries(wormedit_convert_tests
         nlohmann_json::nlohmann_json
 )
 add_dependencies(wormedit_convert_tests wormedit-convert)
+if(TARGET wormedit::audio_decoder)
+    target_compile_definitions(wormedit_convert_tests PRIVATE WORMEDIT_HAS_AUDIO_DECODER=1)
+endif()
 catch_discover_tests(wormedit_convert_tests
     TEST_PREFIX "wormedit_convert."
     PROPERTIES LABELS unit LABELS tools

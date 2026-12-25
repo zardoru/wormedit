@@ -93,6 +93,9 @@ struct import_resource_asset_action_t {
     // For a new file the editor wrote inside the project: the end of source_path to register,
     // relative to the project folder. Not combined with a copy.
     std::optional<std::filesystem::path> project_path;
+    // For a sound that is part of another file: source_path is then the project-relative name it
+    // gets in an export, and no file of that name has to exist. Not combined with the fields above.
+    std::optional<audio_part_t> part;
     resource_role_t role{resource_role_t::sample};
     std::string name;
     bool allocate_bms_identifier{};

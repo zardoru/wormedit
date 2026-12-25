@@ -73,8 +73,8 @@ auto metadata_copy_preview_matches(const wormedit::ui::metadata_view_t& metadata
         key.chart != metadata.chart_id) return false;
     if (key.import_copy) return key.asset == metadata.next_import_asset_id;
     const auto* asset = history.document.find_audio_asset(metadata.selected_music_asset_id);
-    return asset && key.asset == asset->id && !asset->source_path.empty() &&
-        key.source_path == asset->source_path;
+    return asset && key.asset == asset->id && !asset->file_path().empty() &&
+        key.source_path == asset->file_path();
 }
 
 void populate_metadata_chart_resolution(frontend_workspace_view_t& flattened,

@@ -1,6 +1,5 @@
 #include "sys/audio/audio_slicer_runtime.h"
 #include "sys/audio/sound_cut_actions.h"
-#include "../support/temporary_directory.h"
 #include "ui/frontend/audio_slices_view.h"
 #include <wormedit/audio/decoder.h>
 #include <wormedit/core/bms_slot.h>
@@ -10,7 +9,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <array>
-#include <fstream>
 #include <source_location>
 #include <thread>
 using namespace wormedit;
@@ -26,20 +24,6 @@ auto slicer_document() -> song_document_t {
 auto slicer_source() -> std::filesystem::path {
     return std::filesystem::path{WORMEDIT_FIXTURE_DIR} / "audio/keysound-c4.ogg";
 }
-void finish_slicing(sys::runtime::audio_slicer_t& runtime, document_history_t& history,
-    workspace_controller_t& workspace) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
-    while (runtime.is_busy() && std::chrono::steady_clock::now() < deadline) {
-        runtime.poll(history, workspace);
-        std::this_thread::sleep_for(std::chrono::milliseconds{1});
-    }
-    REQUIRE_FALSE(runtime.is_busy());
-    CHECK_FALSE(runtime.view().cancelling);
-}
-void check_cancellation_pending(const ui::file_job_view_t& view) {
-    CHECK(view.active);
-    CHECK(view.cancelling);
-}
 constexpr auto typed = ui::audio_slicer_tempo_t::typed;
 void check_plan_ranges(const ui::audio_slicer_settings_t& settings) {
     auto plan = sys::build_audio_slicer_plan(settings, nullptr, 48'000, 48'000);
@@ -54,36 +38,10 @@ void check_preview(const ui::audio_slicer_settings_t& settings) {
     ui::audio_slices_view_t view{.selected_resource_id = {1}, .selected_asset_id = {1},
                                   .total_frames = 48'000, .sample_rate = 48'000};
     const song_document_t document;
-    runtime.populate(view, {.document = document, .asset_base = {}, .can_write_files = true});
-    CHECK(view.slicer.can_slice);
+    runtime.populate(view, {.document = document, .asset_base = {}});
     CHECK(view.slicer.draft == settings);
     REQUIRE(view.slicer.cut_frames.size() == 8);
     CHECK(view.slicer.cut_frames.front() == 3'000);
-}
-void check_slice(const std::filesystem::path& project, const bulk_sound_import_entry_t& entry) {
-    CHECK(entry.kind == sound_kind_t::keysound);
-    audio::decoder_t decoder;
-    REQUIRE(entry.asset.project_path);
-    REQUIRE(decoder.open(project / *entry.asset.project_path));
-    CHECK(decoder.info()->output_frame_count == entry.asset.audio_stream->frame_count);
-}
-auto render_unpublished(const sys::audio_slicer_request_t& request) -> std::filesystem::path {
-    auto prepared = sys::prepare_audio_slices(request, {});
-    INFO((prepared ? "prepared" : prepared.error().message));
-    REQUIRE(prepared);
-    const auto output = (*prepared)->directory;
-    REQUIRE_FALSE((*prepared)->import.entries.empty());
-    for (const auto& entry : (*prepared)->import.entries) {
-        check_slice(request.project_directory, entry);
-    }
-    return output;
-}
-void check_discarded(const document_history_t& history, std::size_t before, const std::filesystem::path& directory) {
-    CHECK(history.document.resources.size() == before);
-    CHECK(history.undo.empty());
-    // Cancellation may stop the worker before it creates the output parent.
-    const auto assets = directory / "assets";
-    CHECK((!std::filesystem::exists(assets) || std::filesystem::is_empty(assets)));
 }
 auto bgm_event_count(const song_document_t& document) -> std::size_t {
     std::size_t count{};
@@ -97,21 +55,21 @@ struct imported_state_t {
     }
     auto operator==(const imported_state_t&) const -> bool = default;
 };
-void check_slice_files(const song_document_t& document, const std::filesystem::path& base) {
-    const auto& imported = document.audio_assets.back().source_path;
-    CHECK(imported.is_relative());
-    CHECK(std::filesystem::exists(base / imported));
+auto shown_sounds(const ui::audio_slicer_view_t& view) -> std::size_t {
+    return static_cast<std::size_t>(std::ranges::count(view.pieces, ui::audio_slicer_piece_kind_t::sound,
+                                                       &ui::audio_slicer_piece_t::kind));
 }
-// The slices and their places in the chart are one Undo step, which keeps the files for Redo.
-void check_imported(document_history_t& history, const imported_state_t& before, const std::filesystem::path& base) {
-    REQUIRE(history.undo.size() == 1);
-    CHECK(bgm_event_count(history.document) > before.events);
-    CHECK(std::ranges::equal(history.document.sound_groups, std::array{"keysound-c4"}, {}, &sound_group_t::name));
-    check_slice_files(history.document, base);
-    const auto sliced = history.document.audio_assets.back().source_path;
-    CHECK(undo_document_command(history));
-    CHECK(imported_state_t::from(history.document) == before);
-    CHECK(std::filesystem::exists(base / sliced));
+auto has_length_of_part(const audio_asset_t& asset) -> bool {
+    return asset.part && asset.stream.frame_count == asset.part->end_frame - asset.part->begin_frame;
+}
+// Each slice is a stretch of the recording under a name of its own.
+void check_slices(const song_document_t& document, std::size_t count) {
+    const auto slices = std::span{document.audio_assets}.last(count);
+    const auto& recording = document.audio_assets.front().source_path;
+    REQUIRE(std::ranges::all_of(slices, has_length_of_part));
+    CHECK(std::ranges::all_of(slices, [&](const auto& asset) { return asset.part->file == recording; }));
+    CHECK(std::ranges::is_sorted(slices, {}, [](const auto& asset) { return asset.part->begin_frame; }));
+    CHECK(slices.back().source_path.parent_path() == "assets/keysound-c4-slices");
 }
 }
 TEST_CASE("Slicer controls validate exact parameters and preview the native-rate cut grid", "[unit][audio][slicer-ui]") {
@@ -133,22 +91,6 @@ TEST_CASE("Slicer follows the chart's own tempo by default", "[unit][audio][slic
     REQUIRE(plan->ranges.size() == 8);
     CHECK(plan->ranges[1] == audio_slice_range_t{6'000, 12'000});
 }
-TEST_CASE("Slicer background rendering cleans unpublished WAVs and preserves its source", "[unit][audio][slicer-ui]") {
-    auto directory = test::temporary_directory_t::from();
-    REQUIRE(directory);
-    const auto original_size = std::filesystem::file_size(slicer_source());
-    sys::audio_slicer_request_t request{.settings = {}, .source = slicer_source(),
-        .project_directory = directory->path(), .relative_directory = "audio",
-        .cuts = {{0, 2'000}, {2'000, 4'000}}, .chart = chart_id_t{1},
-        .progress = std::make_shared<job_progress_t>()};
-    const auto output = render_unpublished(request);
-    CHECK_FALSE(std::filesystem::exists(output));
-    CHECK(std::filesystem::file_size(slicer_source()) == original_size);
-    std::stop_source stop;
-    stop.request_stop();
-    CHECK_FALSE(sys::prepare_audio_slices(request, stop.get_token()));
-    CHECK(std::filesystem::is_empty(directory->path() / "audio"));
-}
 namespace {
 auto slicer_source_view(const song_document_t& document) -> ui::audio_slices_view_t {
     const auto& resource = document.resources.front();
@@ -161,75 +103,74 @@ auto slicer_source_view(const song_document_t& document) -> ui::audio_slices_vie
 }
 // Shows the plan until the sound has been read, as the open tab does each frame.
 void populate_until_read(sys::runtime::audio_slicer_t& runtime, ui::audio_slices_view_t& view,
-                         const song_document_t& document, const std::filesystem::path& base,
-                         bool can_write_files = true) {
+                         const song_document_t& document, const std::filesystem::path& base) {
     view.visible = true;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
     do {
-    runtime.populate(view, {.document = document, .asset_base = base, .can_write_files = can_write_files});
+        runtime.populate(view, {.document = document, .asset_base = base});
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
     } while (view.slicer.pieces.empty() && std::chrono::steady_clock::now() < deadline);
     REQUIRE_FALSE(view.slicer.pieces.empty());
 }
-void check_stale_plan(sys::runtime::audio_slicer_t& runtime, const song_document_t& document,
-                      ui::audio_slicer_plan_key_t key, const std::filesystem::path& base) {
-    const auto rejected = runtime.start(document, key, document.charts.front().id, base);
-    REQUIRE_FALSE(rejected);
-    CHECK(rejected.error().code == failure_code_t::stale_generation);
-    CHECK_FALSE(runtime.is_busy());
-}
-auto start_reviewed_slice(sys::runtime::audio_slicer_t& runtime, const song_document_t& document,
-                          const std::filesystem::path& base) -> ui::audio_slicer_view_t {
-    auto view = slicer_source_view(document);
-    populate_until_read(runtime, view, document, base);
-    REQUIRE(view.slicer.plan_key);
-    const auto original = *view.slicer.plan_key;
-    runtime.revise_draft({.tempo = typed, .division = 4, .bpm = "600"});
-    check_stale_plan(runtime, document, original, base);
-    populate_until_read(runtime, view, document, base);
-    REQUIRE(view.slicer.can_slice);
-    REQUIRE(view.slicer.plan_key);
-    CHECK(*view.slicer.plan_key != original);
-    REQUIRE(runtime.start(document, *view.slicer.plan_key, view.chart_id, base));
-    return std::move(view.slicer);
-}
+struct slicer_session_t {
+    document_history_t history = document_history_t::from(slicer_document());
+    workspace_controller_t workspace = std::move(*workspace_controller_t::from(history).value);
+    task_scheduler_t scheduler{1, 1};
+    sys::runtime::audio_slicer_t runtime{scheduler};
+
+    // The plan for a coarse typed grid, read from the recording.
+    [[nodiscard]] auto review() -> ui::audio_slicer_view_t {
+        runtime.revise_draft({.tempo = typed, .division = 4, .bpm = "600"});
+        auto view = slicer_source_view(history.document);
+        populate_until_read(runtime, view, history.document, slicer_source().parent_path());
+        REQUIRE(view.slicer.can_slice);
+        return std::move(view.slicer);
+    }
+};
 } // namespace
 
-TEST_CASE("Slicer imports one batch with Undo and discards stale or cancelled work", "[unit][audio][slicer-ui]") {
-    auto directory = test::temporary_directory_t::from();
-    REQUIRE(directory);
-    std::filesystem::copy_file(slicer_source(), directory->path() / "keysound-c4.ogg");
-    auto history = document_history_t::from(slicer_document());
-    const auto before = imported_state_t::from(history.document);
-    auto bound = workspace_controller_t::from(history);
-    REQUIRE(bound.value);
-    auto workspace = std::move(*bound.value);
-    task_scheduler_t scheduler{1, 1};
-    notification_center_t center;
-    sys::runtime::audio_slicer_t runtime{scheduler, notification_sink_t{center}};
-    const auto reviewed = start_reviewed_slice(runtime, history.document, directory->path());
-    bool discard{};
-    SECTION("accepted") {}
-    SECTION("stale revision") { ++history.document.revision; discard = true; }
-    SECTION("changed chart") { workspace.selected_chart.reset(); discard = true; }
-    SECTION("cancelled") {
-        runtime.cancel();
-        check_cancellation_pending(runtime.view());
-        discard = true;
-    }
-    finish_slicing(runtime, history, workspace);
-    center.drain_inbox(notification_time_t{});
-    const auto messages = center.snapshot(notification_capacity);
-    REQUIRE(messages.size() == 1);
-    INFO(messages.front().message);
-    if (discard) {
-        check_discarded(history, before.resources, directory->path());
-    } else {
-        const auto sounds = std::ranges::count(reviewed.pieces, ui::audio_slicer_piece_kind_t::sound,
-                                               &ui::audio_slicer_piece_t::kind);
-        CHECK(history.document.resources.size() == before.resources + static_cast<std::size_t>(sounds));
-        check_imported(history, before, directory->path());
-    }
+TEST_CASE("Slicer makes every piece a sound at once, in one Undo step", "[unit][audio][slicer-ui]") {
+    slicer_session_t session;
+    const auto& document = session.history.document;
+    const auto before = imported_state_t::from(document);
+    const auto plan = session.review();
+    session.runtime.slice(session.history, session.workspace, *plan.plan_key);
+
+    CHECK(document.resources.size() == before.resources + shown_sounds(plan));
+    CHECK(bgm_event_count(document) > before.events);
+    CHECK(std::ranges::equal(document.sound_groups, std::array{"keysound-c4"}, {}, &sound_group_t::name));
+    check_slices(document, shown_sounds(plan));
+
+    CHECK(undo_document_command(session.history));
+    CHECK(imported_state_t::from(document) == before);
+}
+
+TEST_CASE("Slicer applies only the cuts the author looked at", "[unit][audio][slicer-ui]") {
+    slicer_session_t session;
+    auto key = *session.review().plan_key;
+    SECTION("changed document") { ++session.history.document.revision; }
+    SECTION("changed chart") { session.workspace.selected_chart.reset(); }
+    SECTION("changed options") { ++key.generation; }
+    session.runtime.slice(session.history, session.workspace, key);
+    CHECK(session.history.undo.empty());
+}
+
+TEST_CASE("Slicing a slice reads the same recording", "[unit][audio][slicer-ui]") {
+    slicer_session_t session;
+    auto& source = session.history.document.audio_assets.front();
+    source.part = audio_part_t{.file = "keysound-c4.ogg", .begin_frame = 1'000, .end_frame = 9'000};
+    source.source_path = "audio/lead.wav";
+    session.runtime.revise_draft({.tempo = typed, .division = 4, .bpm = "600"});
+    auto view = slicer_source_view(session.history.document);
+    view.total_frames = 8'000;
+    populate_until_read(session.runtime, view, session.history.document, slicer_source().parent_path());
+    session.runtime.slice(session.history, session.workspace, *view.slicer.plan_key);
+
+    const auto& last = session.history.document.audio_assets.back();
+    REQUIRE(last.part);
+    CHECK(last.part->file == "keysound-c4.ogg");
+    CHECK(last.part->end_frame == 9'000);
+    CHECK(last.source_path.parent_path() == "assets/lead-slices");
 }
 
 namespace {
@@ -281,8 +222,7 @@ struct stem_session_t {
 
     [[nodiscard]] auto read_plan() -> ui::audio_slicer_view_t {
         auto view = slicer_source_view(history.document);
-        // Cutting a stem writes nothing, so an unsaved project will do.
-        populate_until_read(runtime, view, history.document, slicer_source().parent_path(), false);
+        populate_until_read(runtime, view, history.document, slicer_source().parent_path());
         return std::move(view.slicer);
     }
 };
@@ -292,14 +232,14 @@ auto audible_pieces(const ui::audio_slicer_view_t& view) -> std::size_t {
 }
 } // namespace
 
-TEST_CASE("Slicer cuts a BMSON stem where it plays, without files", "[unit][audio][slicer-ui]") {
+TEST_CASE("Slicer cuts a BMSON stem where it plays, without new sounds", "[unit][audio][slicer-ui]") {
     stem_session_t session;
     session.runtime.revise_draft({.division = 64});
     const auto plan = session.read_plan();
     REQUIRE(plan.can_slice);
 
     const auto sounds = session.history.document.resources.size();
-    session.runtime.cut_stem(session.history, session.workspace, *plan.plan_key);
+    session.runtime.slice(session.history, session.workspace, *plan.plan_key);
     // The first piece keeps the event the stem already had.
     CHECK(bgm_event_count(session.history.document) == audible_pieces(plan));
     CHECK(plan.slice_label == "Cut the stem in " + std::to_string(audible_pieces(plan) - 1) + " places");

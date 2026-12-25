@@ -1,13 +1,12 @@
 #pragma once
 #include "ui/frontend/audio_slicer.h"
-#include "ui/frontend/file_jobs.h"
 #include <wormedit/core/async_job.h>
 #include <wormedit/core/audio_slicer.h>
-#include <wormedit/core/job_progress.h>
 #include <wormedit/core/notifications.h>
 #include <wormedit/core/sound_import.h>
 #include <wormedit/core/workspace.h>
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
+#include "sys/audio/audio_source_registration.h"
 #include <wormedit/audio/slice_content.h>
 #endif
 
@@ -38,55 +37,23 @@ struct whole_playback_t {
 [[nodiscard]] auto build_audio_slicer_grid(const ui::audio_slicer_settings_t&, const chart_document_t* chart,
     std::uint32_t rate, std::uint64_t frames, std::optional<std::uint64_t> source_row = {}) -> source_grid_t;
 
-struct audio_slicer_request_t {
-    ui::audio_slicer_settings_t settings;
-    std::filesystem::path source, project_directory, relative_directory;
-    std::vector<audio_slice_range_t> cuts;
-    // The chart row of each cut; empty when the slices are not placed in the chart.
-    std::vector<std::uint64_t> cut_rows;
-    chart_id_t chart;
-    // The event that plays the whole sound now; the placed slices take over from it.
-    std::optional<object_id_t> replaced_event;
-    bool allocate_bms_ids{};
-    std::shared_ptr<job_progress_t> progress;
-};
-struct audio_slicer_files_t {
-    std::filesystem::path directory;
-    bulk_sound_import_action_t import;
-    bool retained{};
-    ~audio_slicer_files_t();
-};
-using audio_slicer_job_t = async_job_t<audio_slicer_request_t,
-    std::shared_ptr<audio_slicer_files_t>, chart_stamp_t>;
-[[nodiscard]] auto prepare_audio_slices(const audio_slicer_request_t&, std::stop_token)
-    -> audio_slicer_job_t::work_outcome_t;
-
 namespace runtime {
 class audio_slicer_t {
 public:
-    // The open project the view shows, and whether slicing may write into its folder now.
+    // The open project the view shows.
     struct session_t {
         const song_document_t& document;
         const std::filesystem::path& asset_base;
-        bool can_write_files{};
     };
 
     explicit audio_slicer_t(task_scheduler_t&, notification_sink_t = notification_sink_t::muted());
-    [[nodiscard]] auto is_busy() const -> bool { return job_.is_busy(); }
     void revise_draft(const ui::audio_slicer_settings_t&);
-    [[nodiscard]] auto start(const song_document_t&, ui::audio_slicer_plan_key_t,
-        chart_id_t selected_chart, const std::filesystem::path&) -> async_job_start_outcome_t;
-    // Cuts a BMSON stem where it plays, at once and without files.
-    void cut_stem(document_history_t&, workspace_controller_t&, ui::audio_slicer_plan_key_t);
-    [[nodiscard]] auto cuts_stem() const -> bool { return draft_.place_in_chart && playback_ && playback_->is_stem(); }
-    void poll(document_history_t&, workspace_controller_t&);
-    void cancel();
+    // Applies the plan the author looked at as one edit: a BMSON stem is cut where it plays, and in
+    // other charts every piece becomes a sound. Neither writes a file.
+    void slice(document_history_t&, workspace_controller_t&, ui::audio_slicer_plan_key_t);
     void populate(ui::audio_slices_view_t&, const session_t&);
-    [[nodiscard]] auto view() const -> ui::file_job_view_t;
 private:
     notification_sink_t notifications_;
-    audio_slicer_job_t job_;
-    std::shared_ptr<job_progress_t> progress_;
     struct source_t {
         [[nodiscard]] static auto from(const ui::audio_slices_view_t&) -> source_t;
         chart_stamp_t chart;
@@ -100,9 +67,15 @@ private:
     void plan_placement(const chart_document_t&);
     // The draft, less what does not apply to cuts placed by hand.
     [[nodiscard]] auto effective_settings() const -> ui::audio_slicer_settings_t;
+    [[nodiscard]] auto cuts_stem() const -> bool { return draft_.place_in_chart && playback_ && playback_->is_stem(); }
+    void cut_stem(document_history_t&, workspace_controller_t&);
+    void add_slices(document_history_t&, workspace_controller_t&);
+    void publish(document_history_t&, workspace_controller_t&, const document_command_result_t&, std::string_view success);
+    // Where the slices play; empty when they are not placed in the chart.
+    [[nodiscard]] auto bgm_events() const -> std::vector<imported_sound_event_t>;
     // The chart rows where the stem gets a new event.
     [[nodiscard]] auto stem_cut_rows() const -> std::vector<std::uint64_t>;
-    [[nodiscard]] auto plan_message(const session_t&) const -> std::string;
+    [[nodiscard]] auto plan_message() const -> std::string;
     [[nodiscard]] auto slice_label() const -> std::string;
     // Why the read sound cannot become keysounds with these settings; empty when it can.
     [[nodiscard]] auto content_problem() const -> std::string;
@@ -127,9 +100,9 @@ private:
     bool available_{};
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    // Reads the sound in the background, so the plan can say which cuts are worth a file.
+    // Reads the sound in the background, so the plan can say which cuts are worth a sound.
     struct content_request_t {
-        std::filesystem::path source;
+        audition_asset_entry_t source;
         std::vector<audio_slice_range_t> cuts;
         bool skip_silence{}, reuse_repeats{}, join_held{};
         auto operator==(const content_request_t&) const -> bool = default;

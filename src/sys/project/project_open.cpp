@@ -244,10 +244,9 @@ void mark_audio_availability(song_document_t& document, const std::filesystem::p
     audio_missing_t missing;
     for (const auto& asset : document.audio_assets) {
         std::error_code error;
-        const auto path = asset.source_path.is_absolute() ? asset.source_path
-                                                         : asset_base / asset.source_path;
-        missing.emplace(asset.id, asset.source_path.empty() ||
-                        (!asset.source_path.is_absolute() && asset_base.empty()) ||
+        const auto& file = asset.file_path();
+        const auto path = file.is_absolute() ? file : asset_base / file;
+        missing.emplace(asset.id, file.empty() || (!file.is_absolute() && asset_base.empty()) ||
                         !std::filesystem::is_regular_file(path, error));
     }
     apply_audio_missing(document, missing);

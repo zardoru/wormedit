@@ -4,6 +4,9 @@
 #include <wormedit/core/catalogs.h>
 
 #include <wormedit/formats/bms_writer.h>
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+#include <wormedit/formats/audio_part_files.h>
+#endif
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_process.h>
 
@@ -216,6 +219,28 @@ auto save_external_player_preferences(const std::filesystem::path& path,
     return {};
 }
 
+namespace {
+struct playable_song_t {
+    std::shared_ptr<const song_with_part_files_t> slices;
+    const song_document_t& song;
+};
+
+// A player reads one file per sound, so slices get theirs beside the chart.
+auto with_slice_files(const song_document_t& song, const std::filesystem::path& directory)
+    -> result_t<playable_song_t, std::string> {
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    auto files = song_with_part_files_t::from(song, {.source_directory = directory, .parent = directory});
+    if (!files) return std::unexpected(std::move(files.error()));
+    auto slices = std::make_shared<const song_with_part_files_t>(std::move(*files));
+    const auto& document = slices->document();
+    return playable_song_t{std::move(slices), document};
+#else
+    static_cast<void>(directory);
+    return playable_song_t{{}, song};
+#endif
+}
+} // namespace
+
 external_player_t::~external_player_t() { cleanup(); }
 void external_player_t::remove_temporary(temporary_file_t& temporary) noexcept {
     if (temporary.process) SDL_DestroyProcess(temporary.process);
@@ -252,7 +277,9 @@ auto external_player_t::prepare_preview(const song_document_t& song, chart_id_t 
     if (selected != nullptr && selected->lane_layouts.empty() &&
         !selected->input_profile.profile_id.empty())
         options.lane_profile_id = selected->input_profile.profile_id;
-    const auto written = write_bms(song, options);
+    const auto files = with_slice_files(song, absolute_source.parent_path());
+    if (!files) return {.error = files.error()};
+    const auto written = write_bms(files->song, options);
     if (!written.value || !written.ok()) {
         const auto error = std::ranges::find_if(written.diagnostics, [](const auto& diagnostic) {
             return diagnostic.severity == diagnostic_severity_t::error;
@@ -265,7 +292,7 @@ auto external_player_t::prepare_preview(const song_document_t& song, chart_id_t 
     if (!created && !created.error().created) return result;
     const auto identity = created ? std::optional{*created} : created.error().identity;
     if (!identity) return {.error = "External preview file ownership could not be established."};
-    temporary_files_.push_back({result.preview_path, identity->volume, identity->file, nullptr});
+    temporary_files_.push_back({result.preview_path, identity->volume, identity->file, nullptr, files->slices});
     if (!result.error.empty()) {
         remove_temporary(temporary_files_.back());
         temporary_files_.pop_back();

@@ -23,10 +23,8 @@ auto resolved_inventory(const song_document_t& document, const std::filesystem::
     -> resolved_inventory_t {
     resolved_inventory_t inventory;
     inventory.reserve(document.audio_assets.size());
-    for (const auto& asset : document.audio_assets) {
-        inventory.emplace_back(asset.id,
-                               resolve_asset_path(asset, asset_base).value_or(std::filesystem::path{}));
-    }
+    for (const auto& asset : document.audio_assets)
+        inventory.push_back(audition_asset_entry_t::from(asset, asset_base));
     return inventory;
 }
 
@@ -45,11 +43,12 @@ struct source_reconciliation_plan_t {
 
 void plan_asset(const audio::decoded_source_registry_t& sources, const audition_asset_entry_t& next,
                 source_reconciliation_plan_t& plan) {
-    const auto& [id, path] = next;
+    const auto& [id, path, range] = next;
     const auto registered = sources.source_path(id);
+    const bool same_range = registered && sources.source_range(id) == range;
     if (path.empty()) ++plan.unresolved;
-    if (registered && *registered == path) return;
-    if (registered && !path.empty() && same_file(*registered, path)) {
+    if (same_range && *registered == path) return;
+    if (same_range && !path.empty() && same_file(*registered, path)) {
         plan.rebase.push_back(next);
         return;
     }
@@ -62,9 +61,9 @@ auto plan_source_reconciliation(const audition_source_reconciliation_context_t& 
     -> source_reconciliation_plan_t {
     source_reconciliation_plan_t plan;
     for (const auto& next : next_inventory) plan_asset(context.owner.sources, next, plan);
-    for (const auto& [id, path] : context.owner.asset_inventory) {
-        const auto kept = std::ranges::find(next_inventory, id, &audition_asset_entry_t::first);
-        if (kept == next_inventory.end()) plan.remove.push_back(id);
+    for (const auto& entry : context.owner.asset_inventory) {
+        const auto kept = std::ranges::find(next_inventory, entry.asset, &audition_asset_entry_t::asset);
+        if (kept == next_inventory.end()) plan.remove.push_back(entry.asset);
     }
     return plan;
 }
@@ -74,8 +73,8 @@ auto apply_source_plan(const audition_source_reconciliation_context_t& context,
     for (const auto asset : plan.remove) static_cast<void>(context.owner.sources.remove(asset));
     context.owner.sources.ensure_source_capacity(context.document.audio_assets.size() + 3);
     std::size_t unavailable = plan.unresolved;
-    for (const auto& [id, path] : plan.add) {
-        if (!register_one_asset(context.document.id, id, path, context.owner.generation, context.owner.sources,
+    for (const auto& entry : plan.add) {
+        if (!register_one_asset(context.document.id, entry, context.owner.generation, context.owner.sources,
                                 context.owner.probe_scheduler != nullptr))
             ++unavailable;
     }
@@ -88,7 +87,8 @@ auto reconcile_in_place(audition_source_reconciliation_context_t& context,
                         resolved_inventory_t next_inventory, bool stop_playback)
     -> std::optional<std::size_t> {
     const auto plan = plan_source_reconciliation(context, next_inventory);
-    for (const auto& [id, path] : plan.rebase) static_cast<void>(context.owner.sources.rebase_source(id, path));
+    for (const auto& entry : plan.rebase)
+        static_cast<void>(context.owner.sources.rebase_source(entry.asset, entry.path));
     context.owner.asset_inventory = std::move(next_inventory);
     if (!plan.changes_sources()) return std::nullopt;
     context.owner.reset_dependents(stop_playback);

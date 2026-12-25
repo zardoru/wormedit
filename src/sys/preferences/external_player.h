@@ -6,11 +6,13 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 struct SDL_Process;
+namespace wormedit { class song_with_part_files_t; }
 
 namespace wormedit::sys {
 
@@ -58,6 +60,8 @@ private:
         std::uint64_t identity_volume{};
         std::uint64_t identity_file{};
         SDL_Process* process{};
+        // The files of the chart's slices, kept as long as the preview.
+        std::shared_ptr<const song_with_part_files_t> slices;
     };
     std::vector<temporary_file_t> temporary_files_;
     void remove_temporary(temporary_file_t& temporary) noexcept;

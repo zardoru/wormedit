@@ -16,6 +16,7 @@ struct decoded_source_registry_t::entry_t {
     asset_id_t asset;
     audio_source_identity_t source;
     std::filesystem::path path;
+    std::optional<decoder_range_t> range;
     bool generated{};
 
     // Guarded by the registry mutex.
@@ -122,6 +123,7 @@ auto decoded_source_registry_t::create_pending_source(decoded_source_registratio
     candidate->asset = registration.asset;
     candidate->source = std::move(registration.source);
     candidate->path = std::move(registration.path);
+    candidate->range = registration.range;
     if (auto added = add_entry(std::move(candidate)); !added) {
         return std::unexpected(std::move(added.error()));
     }
@@ -169,7 +171,7 @@ auto decoded_source_registry_t::probe_entry(const std::shared_ptr<entry_t>& entr
     std::string message;
     std::optional<stream_info_t> info;
     const auto was_open = entry->open;
-    if (entry->open || entry->decoder.open(entry->path, &message, decoder_index_t::skip)) {
+    if (entry->open || entry->decoder.open_range(entry->path, entry->range, &message, decoder_index_t::skip)) {
         entry->open = true;
         info = entry->decoder.info();
         if (!was_open && entry->in_use == 0) {
@@ -284,6 +286,11 @@ auto decoded_source_registry_t::source_path(asset_id_t asset) const
     return entry->path;
 }
 
+auto decoded_source_registry_t::source_range(asset_id_t asset) const -> std::optional<decoder_range_t> {
+    const auto entry = asset ? find_entry(asset) : nullptr;
+    return entry ? entry->range : std::nullopt;
+}
+
 auto decoded_source_registry_t::rebase_source(asset_id_t asset, std::filesystem::path path) -> bool {
     const auto entry = asset ? find_entry(asset) : nullptr;
     if (!entry || path.empty()) return false;
@@ -307,7 +314,7 @@ auto decoded_source_registry_t::acquire_lease(const std::shared_ptr<entry_t>& en
         const std::scoped_lock lifecycle(entry->lifecycle);
         if (!entry->open) {
             std::string message;
-            if (!entry->decoder.open(entry->path, &message)) return {};
+            if (!entry->decoder.open_range(entry->path, entry->range, &message)) return {};
             entry->open = true;
             if (!entry->detached && !entry->streaming) {
                 entry->counted = true;

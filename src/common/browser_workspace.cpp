@@ -65,8 +65,9 @@ void publish_assets(asset_snapshot_key_t key, const song_document_t& song) {
     std::map<asset_id_t, std::string> missing;
     if (key.loaded) {
         for (const auto& asset : song.audio_assets) {
-            if (asset.source_path.empty() || audio_file_exists(key.base / asset.source_path)) continue;
-            missing.emplace(asset.id, display_path(asset.source_path, key.base).generic_string());
+            const auto& file = asset.file_path();
+            if (file.empty() || audio_file_exists(key.base / file)) continue;
+            missing.emplace(asset.id, display_path(file, key.base).generic_string());
         }
     }
     // Notes, BMS branch selection and job progress need not invalidate a file choice.

@@ -437,6 +437,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
     target_sources(wormedit_audio_decoder PRIVATE
         src/formats/slice_span_render.cpp
         src/formats/export_cut_audio.cpp
+        src/formats/audio_part_files.cpp
         src/audio/time_stretch.cpp
         src/audio/scrub_reader.cpp
         src/audio/onset.cpp

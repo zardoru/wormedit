@@ -20,6 +20,8 @@ struct worm_ui_nuklear_audio_state_t {
     double waveform_pixels_per_measure{wormedit::default_pixels_per_standard_measure};
     int waveform_zoom_steps_pending{}; // from the + and - keys
     bool sound_list_focused{};
+    // The sounds and their properties are out of the way, for a wider waveform.
+    bool sound_list_folded{};
     int list_move_pending{};
     bool list_audition_pending{};
     std::uint64_t properties_resource_id{}, properties_revision{}, properties_project_id{};

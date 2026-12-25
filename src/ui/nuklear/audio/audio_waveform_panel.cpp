@@ -210,22 +210,37 @@ auto waveform_height(nk_context* context, audio_waveform_host_t host) -> float {
                                        context->style.window.spacing.y});
 }
 
+void render_list_fold_button(nk_context* context) {
+    const bool is_folded = state.sound_list_folded;
+    if (!chrome::IconButton{is_folded ? lucide::Glyph::chevrons_right : lucide::Glyph::chevrons_left,
+                            is_folded ? "Show the sounds" : "Hide the sounds, for a wider waveform"}.render(context)) return;
+    state.sound_list_folded = !is_folded;
+    state.sound_list_focused = false;
+}
+
 // The sound, then the buttons for its cuts, then Compose's zoom buttons.
 void render_waveform_header(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action,
                             audio_waveform_host_t host) {
     constexpr float roomy_width = 840.0f;
-    const bool shows_cut_buttons = host == audio_waveform_host_t::audio_slices && view.slicer.can_place_cuts();
-    const bool shows_zoom = !shows_cut_buttons || nk_window_get_content_region(context).w >= roomy_width;
+    constexpr float sample_rate_width = 1000.0f;
+    const auto width = nk_window_get_content_region(context).w;
+    const bool is_sliced = host == audio_waveform_host_t::audio_slices;
+    const bool shows_cut_buttons = is_sliced && view.slicer.can_place_cuts();
+    const bool shows_zoom = !shows_cut_buttons || width >= roomy_width;
     nk_layout_row_template_begin(context, metrics::control_default);
+    if (is_sliced) chrome::IconButton::layout_columns(context);
     nk_layout_row_template_push_dynamic(context);
     for (int button = 0; shows_cut_buttons && button < 2; ++button) nk_layout_row_template_push_static(context, 156.0f);
     if (shows_zoom) nk_layout_row_template_push_static(context, 124.0f);
     chrome::IconButton::layout_columns(context, 3);
     nk_layout_row_template_push_static(context, 44.0f);
     nk_layout_row_template_end(context);
+    if (is_sliced) render_list_fold_button(context);
     const auto seconds = wormedit::to_double(wormedit::rational_t{view.total_frames, view.sample_rate});
     const auto sound = std::ranges::find(view.sound_rows, view.selected_resource_id, &sound_row_view_t::resource_id);
-    if (host == audio_waveform_host_t::audio_slices && sound != view.sound_rows.end())
+    if (is_sliced && sound != view.sound_rows.end() && width < sample_rate_width)
+        nk_labelf(context, NK_TEXT_LEFT, "%s · %.2f s", sound->name.c_str(), seconds);
+    else if (is_sliced && sound != view.sound_rows.end())
         nk_labelf(context, NK_TEXT_LEFT, "%s · %.2f s · %u Hz", sound->name.c_str(), seconds, view.sample_rate);
     else nk_labelf(context, NK_TEXT_LEFT, "%.2f s · %u Hz", seconds, view.sample_rate);
     if (shows_cut_buttons) render_audio_cut_buttons(context, view, action);

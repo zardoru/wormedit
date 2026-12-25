@@ -128,3 +128,46 @@ TEST_CASE("The sound list and Audio Slices follow each other's selection", "[eve
     check(fixture.dock_selection().primary == 0);
     check(worm_ui_nuklear_audio_state().selected_resource_id == 103);
 }
+
+TEST_CASE("Folding the sounds away widens the waveform and still follows the open sound",
+          "[event-harness][sounds-workflow]") {
+    fixture_t fixture;
+    (void)fixture.click("Kick");
+    auto& audio = *fixture.harness.view().audio_slices;
+    const auto open = [&](std::uint64_t sound) {
+        audio.has_selected_asset = audio.waveform_available = true;
+        audio.selected_asset_id = asset_id_t{sound};
+        audio.selected_resource_id = resource_id_t{sound};
+        audio.total_frames = audio.waveform_end_frame = 480'000;
+        audio.sample_rate = 48'000;
+        audio.waveform_rows.resize(8);
+        (void)fixture.harness.frame();
+    };
+    const auto toggle = [&](const char* tooltip) {
+        (void)fixture.harness.click_widget(tooltip);
+        (void)fixture.harness.frame();
+    };
+    open(101);
+    const auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
+    const auto beside_list = viewport.pixel_width;
+    toggle("Hide the sounds, for a wider waveform");
+    check(!fixture.harness.drawn_text_center("Properties"));
+    check(viewport.pixel_width > beside_list + 200);
+
+    // Compose's list picks another sound, which opens here.
+    auto& dock = worm_ui_nuklear_compose_state().sounds->catalog.keysound_selection;
+    dock = {.selected = {103}, .anchor = 103, .primary = 103};
+    const auto followed = fixture.harness.frame();
+    check(followed.get().asset_selection.audio_resource_id == resource_id_t{103});
+
+    toggle("Show the sounds");
+    check(fixture.harness.drawn_text_center("Properties").has_value());
+    check(viewport.pixel_width == beside_list);
+
+    // Without a sound the list is the way on, so it shows.
+    toggle("Hide the sounds, for a wider waveform");
+    audio.has_selected_asset = audio.waveform_available = false;
+    audio.waveform_rows.clear();
+    (void)fixture.harness.frame();
+    check(fixture.harness.drawn_text_center("Properties").has_value());
+}

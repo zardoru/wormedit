@@ -25,7 +25,26 @@ void select_in_dock(std::uint64_t resource) {
     catalog.keysound_reveal_primary = true;
 }
 
+void show_open_sound_in_dock() {
+    auto& audio = worm_ui_nuklear_audio_state();
+    if (audio.selected_resource_id != 0 && audio.selected_resource_id != audio.dock_resource_id)
+        select_in_dock(audio.selected_resource_id);
+    audio.dock_resource_id = audio.selected_resource_id;
+}
+
+void open_sound_selected_in_dock(const audio_slices_view_t& view, audio_ui_window_t& action) {
+    auto& audio = worm_ui_nuklear_audio_state();
+    const auto primary = dock_state().catalog.keysound_selection.primary;
+    if (primary != 0 && primary != audio.selected_resource_id && select_sound(view, resource_id_t{primary}, action))
+        audio.dock_resource_id = primary;
+}
+
 } // namespace
+
+void audio_sounds_dock_t::follow_selection(const audio_slices_view_t& view, audio_ui_window_t& action) const {
+    show_open_sound_in_dock();
+    open_sound_selected_in_dock(view, action);
+}
 
 auto audio_sounds_dock_t::is_available() const -> bool { return sounds_.keysounds_available; }
 
@@ -53,9 +72,7 @@ void audio_sounds_dock_t::render(nk_context* context, const audio_slices_view_t&
                                  audio_ui_window_t& action) const {
     auto& audio = worm_ui_nuklear_audio_state();
     auto& sounds = dock_state();
-    if (audio.selected_resource_id != 0 && audio.selected_resource_id != audio.dock_resource_id)
-        select_in_dock(audio.selected_resource_id);
-    audio.dock_resource_id = audio.selected_resource_id;
+    show_open_sound_in_dock();
     handle_keys(view, action);
 
     const auto chart = sounds.catalog.keysound_chart_id;
@@ -73,9 +90,7 @@ void audio_sounds_dock_t::render(nk_context* context, const audio_slices_view_t&
         audio.sound_list_focused = nk_input_is_mouse_hovering_rect(&context->input,
             nk_rect(dock.sound_list_x, dock.sound_list_y, dock.sound_list_width, dock.sound_list_height));
 
-    const auto primary = sounds.catalog.keysound_selection.primary;
-    if (primary != 0 && primary != audio.selected_resource_id && select_sound(view, resource_id_t{primary}, action))
-        audio.dock_resource_id = primary;
+    open_sound_selected_in_dock(view, action);
 }
 
 } // namespace wormedit::ui

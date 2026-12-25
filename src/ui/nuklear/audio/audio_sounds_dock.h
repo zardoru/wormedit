@@ -20,6 +20,8 @@ public:
     // The list is a chart's: without one there is nothing to render.
     [[nodiscard]] auto is_available() const -> bool;
     void render(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action) const;
+    // Keeps the two selections the same while the list is folded away.
+    void follow_selection(const audio_slices_view_t& view, audio_ui_window_t& action) const;
 
 private:
     void handle_keys(const audio_slices_view_t& view, audio_ui_window_t& action) const;

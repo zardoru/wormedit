@@ -563,9 +563,11 @@ void render_sound_properties_column(struct nk_context* context, const wormedit::
 }
 
 // Where the tab's panels go. Down the left side the sounds and, under them, the selected one's
-// properties. Beside them the slicer's groups in one low strip, over a waveform that takes the rest.
+// properties, unless they are folded away. Beside them the slicer's groups in one low strip, over a
+// waveform that takes the rest.
 struct audio_tab_layout_t {
-    static auto from(nk_context* context, float height, const wormedit::ui::audio_slicer_form_t& slicer) -> audio_tab_layout_t {
+    static auto from(nk_context* context, float height, const wormedit::ui::audio_slicer_form_t& slicer,
+                     bool shows_list) -> audio_tab_layout_t {
         constexpr float minimum_waveform_height = 240.0f;
         constexpr float minimum_list_height = 300.0f;
         constexpr float properties_content_height = 312.0f;
@@ -575,7 +577,7 @@ struct audio_tab_layout_t {
         const auto list_height = std::max(1.0f, height - properties_height - gutter);
         audio_tab_layout_t layout{.sounds = {gutter, 0, list_width, list_height},
                                   .properties = {gutter, list_height + gutter, list_width, properties_height}};
-        const auto left = gutter + list_width + gutter;
+        const auto left = shows_list ? gutter + list_width + gutter : gutter;
         const auto right_width = std::max(1.0f, width - left - gutter);
         layout.place_slicer(context, {left, 0, right_width, std::max(60.0f, height - minimum_waveform_height - gutter)}, slicer);
         const auto below = layout.source.h + gutter;
@@ -628,6 +630,12 @@ void render_sounds_panel(nk_context* context, const wormedit::ui::audio_slices_v
     wormedit::ui::chrome::scroll_group_end(context);
 }
 
+// Without a waveform the list stays: it is where a sound is chosen, and the button that unfolds it is
+// above the waveform.
+auto is_sound_list_folded(const wormedit::ui::audio_slices_view_t& view) -> bool {
+    return audio.sound_list_folded && view.has_selected_asset && (view.waveform_available || view.analysis_pending);
+}
+
 void render_slicer_group(nk_context* context, struct nk_rect bounds, const char* id, const char* title, auto&& render_rows) {
     nk_layout_space_push(context, bounds);
     if (!wormedit::ui::chrome::scroll_group_begin(context, id, NK_WINDOW_BORDER)) return;
@@ -642,14 +650,21 @@ void render_audio_tab(nk_context* context, const wormedit::ui::audio_slices_view
     const auto height = layout::remaining_content_height(context, {.minimum = 80.0f, .reserved = 8.0f});
     // Also without a sound: the notes of a MIDI file are saved before there is a recording.
     auto slicer = audio_slicer_form_t::from(view);
-    const auto layout = audio_tab_layout_t::from(context, height, slicer);
+    const bool shows_list = !is_sound_list_folded(view);
+    const auto layout = audio_tab_layout_t::from(context, height, slicer, shows_list);
     nk_layout_space_begin(context, NK_STATIC, height, 6);
-    nk_layout_space_push(context, layout.sounds);
-    render_sounds_panel(context, view, action, dock);
-    nk_layout_space_push(context, layout.properties);
-    if (chrome::scroll_group_begin(context, "sound_properties", NK_WINDOW_BORDER)) {
-        render_sound_properties_column(context, view, action);
-        chrome::scroll_group_end(context);
+    if (shows_list) {
+        nk_layout_space_push(context, layout.sounds);
+        render_sounds_panel(context, view, action, dock);
+        nk_layout_space_push(context, layout.properties);
+        if (chrome::scroll_group_begin(context, "sound_properties", NK_WINDOW_BORDER)) {
+            render_sound_properties_column(context, view, action);
+            chrome::scroll_group_end(context);
+        }
+    } else {
+        // Compose's list still says which sound is open, and is told.
+        (void)selected_sound(view);
+        if (dock && dock->is_available()) dock->follow_selection(view, action);
     }
     const auto* options_title = slicer.records_notes() ? "What to record" : "What to keep";
     render_slicer_group(context, layout.source, "slicer_source", "Where to cut", [&] {

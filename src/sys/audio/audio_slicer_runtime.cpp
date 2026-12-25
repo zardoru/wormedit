@@ -2,6 +2,7 @@
 #include "sys/commands/document_edit_feedback.h"
 #include "ui/frontend/audio_slices_view.h"
 #include <wormedit/core/numeric_text.h>
+#include <wormedit/core/resource_assignment.h>
 #include <wormedit/core/sound_groups.h>
 #include <algorithm>
 #include <array>
@@ -275,11 +276,17 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
     plan_key_ = ui::audio_slicer_plan_key_t{++generation_};
     plan_ = {};
     plan_error_.clear();
+    free_ids_.reset();
+    const auto* chart = document.read_chart(source.chart.chart);
+    if (chart && chart->source_family == format_family_t::bms) {
+        const auto capacity = bms_identifier_capacity(document, bms_resource_namespace_t::wav);
+        free_ids_ = capacity.total - capacity.used;
+    }
     if (!source.rate || !source.frames) {
         plan_error_ = "Select an available sound to slice.";
         return;
     }
-    auto plan = build_audio_slicer_plan(draft_, document.read_chart(source.chart.chart), source.rate, source.frames);
+    auto plan = build_audio_slicer_plan(draft_, chart, source.rate, source.frames);
     if (plan) plan_ = std::move(*plan);
     else plan_error_ = plan.error();
 }
@@ -327,19 +334,30 @@ auto runtime::audio_slicer_t::sound_count() const -> std::size_t {
     return 0;
 }
 
+auto runtime::audio_slicer_t::content_problem() const -> std::string {
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    if (!content_) return {};
+    if (auto problem = check_content(*content_); !problem.empty()) return problem;
+    if (free_ids_ && content_->sounds.size() > *free_ids_)
+        return count_text(content_->sounds.size(), "sound needs", "sounds need") + " a WAV ID each, and the chart has " +
+               std::to_string(*free_ids_) + " free. Use a coarser grid.";
+#endif
+    return {};
+}
+
 auto runtime::audio_slicer_t::plan_message(const session_t& session) const -> std::string {
     if (!plan_error_.empty()) return plan_error_;
     auto message = count_text(plan_.ranges.size(), "slice", "slices");
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (!content_error_.empty()) return content_error_;
     if (content_) {
-        if (auto problem = check_content(*content_); !problem.empty()) return problem;
+        if (auto problem = content_problem(); !problem.empty()) return problem;
         message = count_text(content_->sounds.size(), "sound", "sounds");
         if (const auto repeats = content_->events.size() - content_->sounds.size())
             message += " · " + count_text(repeats, "repeat reuses", "repeats reuse") + " them";
         std::uint64_t silent{};
         for (const auto& range : content_->silences) silent += range.end_frame - range.begin_frame;
-        if (silent) message += silence_text(static_cast<double>(silent) / source_.rate);
+        if (silent * 10 >= source_.rate) message += silence_text(static_cast<double>(silent) / source_.rate);
     } else if (content_request_) message += " · reading the sound…";
 #endif
     if (!session.available) message += " · save the project and wait for file jobs to finish";
@@ -366,7 +384,7 @@ void runtime::audio_slicer_t::populate(ui::audio_slices_view_t& audio, const ses
     available_ = session.available && plan_error_.empty() && source.resource && source.asset;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (audio.visible) refresh_content(session);
-    if (content_ && !check_content(*content_).empty()) available_ = false;
+    if (!content_problem().empty()) available_ = false;
 #endif
 
     auto& view = audio.slicer;

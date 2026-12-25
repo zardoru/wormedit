@@ -2,6 +2,8 @@
 #include "../support/temporary_directory.h"
 #include "ui/frontend/audio_slices_view.h"
 #include <wormedit/audio/decoder.h>
+#include <wormedit/core/bms_slot.h>
+#include <wormedit/formats/bms.h>
 #include <wormedit/formats/osu_mania.h>
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
@@ -224,4 +226,30 @@ TEST_CASE("Slicer imports one batch with Undo and discards stale or cancelled wo
         CHECK(history.document.resources.size() == before.resources + static_cast<std::size_t>(sounds));
         check_imported(history, before, directory->path());
     }
+}
+
+namespace {
+// Every WAV ID but one is taken, and the first plays the slicer's source.
+auto crowded_bms_document() -> song_document_t {
+    std::string source = "#PLAYER 1\n#BPM 120\n#WAV01 keysound-c4.ogg\n#00001:01\n#00011:01\n";
+    for (std::uint16_t slot = 2; slot < 36 * 36 - 1; ++slot)
+        source += "#WAV" + bms_slot_t::from(slot)->to_text() + " taken" + std::to_string(slot) + ".wav\n";
+    auto parsed = parse_bms_bytes(std::as_bytes(std::span{source.data(), source.size()}),
+        {.lane_profile_id = "bme-7k-outside-scratch"});
+    REQUIRE(parsed.value.song);
+    return std::move(*parsed.value.song);
+}
+} // namespace
+
+TEST_CASE("Slicer says before slicing when a BMS chart has too few WAV IDs left", "[unit][audio][slicer-ui]") {
+    const auto document = crowded_bms_document();
+    task_scheduler_t scheduler{1, 1};
+    sys::runtime::audio_slicer_t runtime{scheduler};
+    ui::audio_slices_view_t view{.selected_resource_id = document.resources.front().id, .usage_song_id = document.id,
+        .selected_asset_id = document.resources.front().asset, .total_frames = 9'600,
+        .sample_rate = audio::output_sample_rate, .chart_id = document.read_charts().front()->id,
+        .document_revision = document.revision};
+    populate_until_read(runtime, view, document, slicer_source().parent_path());
+    CHECK_FALSE(view.slicer.can_slice);
+    CHECK(view.slicer.message == "2 sounds need a WAV ID each, and the chart has 1 free. Use a coarser grid.");
 }

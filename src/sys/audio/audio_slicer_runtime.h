@@ -75,6 +75,8 @@ private:
     [[nodiscard]] auto places_in(const chart_document_t* chart) const -> bool;
     [[nodiscard]] auto plan_message(const session_t&) const -> std::string;
     [[nodiscard]] auto sound_count() const -> std::size_t;
+    // Why the read sound cannot become keysounds with these settings; empty when it can.
+    [[nodiscard]] auto content_problem() const -> std::string;
     void populate_pieces(ui::audio_slicer_view_t&) const;
 
     ui::audio_slicer_settings_t draft_;
@@ -83,6 +85,8 @@ private:
     std::optional<ui::audio_slicer_plan_key_t> plan_key_;
     audio_slice_plan_t plan_;
     std::string plan_error_;
+    // WAV IDs left in a BMS chart; other charts have no such limit.
+    std::optional<std::size_t> free_ids_;
     bool available_{};
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)

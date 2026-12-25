@@ -27,6 +27,22 @@ struct sound_piece_t {
                                         std::uint32_t rate, std::optional<std::uint64_t> source_row)
     -> result_t<std::vector<std::uint64_t>, std::string>;
 
+// The row nearest to `frames` before a sound's start at `source_row`; none before the chart's first.
+[[nodiscard]] auto row_before_sound(const chart_document_t& chart, std::uint64_t frames, std::uint32_t rate,
+                                    std::uint64_t source_row) -> std::optional<std::uint64_t>;
+
+// Where the part of a sound in front of its first beat plays. It ends exactly at that beat, so it
+// begins on a row, and with a little more or less of the sound than asked for.
+struct lead_in_t {
+    // The beat is `source_row`. `frames` should play before it, and `available` could. None without
+    // room before the beat.
+    [[nodiscard]] static auto from(const chart_document_t& chart, std::uint64_t frames, std::uint64_t available,
+                                   std::uint32_t rate, std::uint64_t source_row) -> std::optional<lead_in_t>;
+    std::uint64_t row{};
+    std::uint64_t frames{}; // from that row to the beat
+    auto operator==(const lead_in_t&) const -> bool = default;
+};
+
 struct placed_sound_pieces_t {
     document_command_result_t command;
     std::vector<object_id_t> events; // the new BGM events
@@ -46,10 +62,16 @@ struct place_sound_pieces_action_t {
                                       const place_sound_pieces_action_t& action) -> placed_sound_pieces_t;
 
 // insert_bmson_stem_point, and where the stem starts anew also a point at each cut stored on the
-// sound, up to the channel's next point. One history step.
+// sound, up to the channel's next point. A stem whose start is not its first frame begins that much
+// before `target`, so that its start is there. One history step.
 [[nodiscard]] auto insert_bmson_cut_stem(document_history_t& history, chart_id_t chart, object_id_t channel,
                                          local_position_t target, bool prefer_restart,
                                          std::optional<bmson_source_geometry_t> geometry = {})
     -> placed_sound_pieces_t;
+
+// Cuts a stem that plays from `event` on, its only point, at the cuts and the start stored on the
+// sound, and moves it so that the start is where the event was. One history step.
+[[nodiscard]] auto recut_bmson_stem(document_history_t& history, chart_id_t chart, object_id_t event,
+                                    std::vector<std::uint64_t> cut_frames) -> placed_sound_pieces_t;
 
 } // namespace wormedit

@@ -252,6 +252,26 @@ TEST_CASE("Slices after a gap in front land on the beat", "[unit][sound-pieces]"
     check(rows_of(project.view(), placed.events) == rows_t{0, quarter});
 }
 
+TEST_CASE("The part of a sound before its start leads into the beat", "[unit][sound-pieces]") {
+    loop_project_t project;
+    REQUIRE(apply_sound_cuts(project.history, {.sound = project.loop, .cut_frames = {}, .start_frame = beat}).applied);
+    project.import({slice("loop-slices", "swell", beat / 2, beat), slice("loop-slices", "a", beat, 2 * beat)});
+    const auto measure = measure_index_t::from(project.view())->row_of({project.view().measures[1].id, 0}).value();
+    const auto placed = project.place(measure);
+    REQUIRE(placed.command.applied);
+    check(rows_of(project.view(), placed.events) == rows_t{measure - measure / 8, measure});
+    // Nothing can play before the chart does.
+    const auto first = project.place(0);
+    REQUIRE(first.command.applied);
+    check(rows_of(project.view(), first.events) == rows_t{0});
+
+    const auto lead_in = lead_in_t::from(project.view(), beat / 2 + 100, beat, sound_cut_rate, measure);
+    REQUIRE(lead_in);
+    // Whole 192nds: 459.4 frames each.
+    check(lead_in->row == measure - 25 * (measure / 192) && lead_in->frames == 11'484);
+    check(!lead_in_t::from(project.view(), beat, beat, sound_cut_rate, 0));
+}
+
 namespace {
 void set_exported(document_history_t& history, resource_id_t sound, bool is_exported) {
     const auto& resource = *std::ranges::find(history.document.resources, sound, &resource_entry_t::id);
@@ -388,4 +408,41 @@ TEST_CASE("Cutting a stem in place keeps the cuts for the next time", "[unit][bm
     check(rows_of(project.view(), placed.events) == rows_t{1'920, 2'160, 2'640});
     check(undo_document_command(project.history) && undo_document_command(project.history));
     check(project.sound().cut_frames.empty());
+}
+
+TEST_CASE("The start of a stem lands where the stem is placed", "[unit][bmson][sound-pieces]") {
+    stem_project_t project;
+    const auto stem = project.stem().id;
+    const auto lead_in = beat / 2;
+    REQUIRE(apply_sound_cuts(project.history, {.sound = project.sound().id, .cut_frames = {lead_in + beat}, .start_frame = lead_in}).applied);
+    const auto placed = project.place(1'920);
+    INFO((placed.command.diagnostics.empty() ? "applied" : placed.command.diagnostics.front().message));
+    REQUIRE(placed.command.applied);
+    check(rows_of(project.view(), placed.events) == rows_t{1'800, 1'920, 2'160});
+    const auto undo_depth = project.history.undo.size();
+    const auto too_early = project.place(60);
+    check(!too_early.command.applied && !too_early.command.diagnostics.empty());
+    check(project.history.undo.size() == undo_depth);
+    // The stem at the chart's first row has no room for what comes before its start either.
+    check(!recut_bmson_stem(project.history, project.view().id, stem, {}).command.applied);
+}
+
+TEST_CASE("Cutting a stem with a start moves it there", "[unit][bmson][sound-pieces]") {
+    stem_project_t project;
+    const auto first = project.stem().id;
+    REQUIRE(project.place(1'920).command.applied);
+    REQUIRE(delete_bmson_bgm_marker(project.history, project.view().id, first).applied);
+    const auto& events = project.view().measures[2].bgm_events;
+    REQUIRE(events.size() == 1);
+    const auto stem = events.front().id;
+    const auto sound = *events.front().sound;
+    REQUIRE(apply_sound_cuts(project.history, {.sound = sound, .cut_frames = {}, .start_frame = beat}).applied);
+    const auto undo_depth = project.history.undo.size();
+    const auto cut = recut_bmson_stem(project.history, project.view().id, stem, {2 * beat, 4 * beat});
+    INFO((cut.command.diagnostics.empty() ? "applied" : cut.command.diagnostics.front().message));
+    REQUIRE(cut.command.applied);
+    check(rows_of(project.view(), cut.events) == rows_t{1'680, 1'920, 2'160, 2'640});
+    check(project.history.undo.size() == undo_depth + 1);
+    const auto& stored = *std::ranges::find(project.history.document.resources, sound, &resource_entry_t::id);
+    check(stored.start_frame == beat && stored.cut_frames == rows_t{2 * beat, 4 * beat});
 }

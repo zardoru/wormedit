@@ -103,6 +103,11 @@ void render_options(nk_context* context, const audio_slicer_view_t& view, audio_
     render_option(context, placement.in_stem ? "Cut where it plays" : "Place in BGM",
                   placement.blocked.empty() ? place : placement.blocked.c_str(), draft.place_in_chart,
                   placement.blocked.empty());
+    render_option(context, "Keep the lead-in",
+                  cuts_stem ? "A stem always plays what comes before Start."
+                            : "What sounds before Start, such as a reverse reverb, becomes a slice that plays just ahead of the first beat.\n"
+                              "Off: it is left out.",
+                  draft.keep_lead_in, !cuts_stem);
 }
 
 // Where the phrase goes in the chart, and how far apart its notes are recorded.
@@ -222,9 +227,10 @@ void render_cut_buttons(nk_context* context, const audio_slices_view_t& view, au
     if (chrome::Button{.label = "Clear cuts", .tooltip = "Removes the sound's own cuts and goes back to the grid's.",
             .enabled = enabled && slicer.has_placed_cuts}.render(context)) request({});
     const auto* skip = slicer.can_move_start()
-        ? "For a recording with some silence in front of its first sound: moves Start, and the cuts with it, so that "
-          "the first sound begins on the grid line before it. Choose a grid that sound can be on first."
-        : "A stem that is cut where it plays starts with its first sample.";
+        ? "For a recording with a gap in front of its first note: moves Start, and the cuts with it, so that the note "
+          "begins on the grid line before it. Choose a grid that note can be on first.\n"
+          "A reverse reverb in front of the note is not taken for it, and is kept as the lead-in."
+        : "The cuts of this stem hold it in place.";
     if (chrome::Button{.label = "Skip gap in front", .tooltip = skip,
             .enabled = enabled && slicer.can_move_start() && slicer.aligned_start_frame.has_value()}.render(context))
         action.audio_slicer = audio_cut_editor_t::with_start(view, *slicer.aligned_start_frame);
@@ -242,7 +248,7 @@ auto audio_slicer_controls_height(nk_context* context, const audio_slicer_view_t
                metrics::control_primary + static_cast<float>(own_rows + audio_midi_file_rows) * spacing;
     }
     const int default_rows = tempo == audio_slicer_tempo_t::typed ? 2 : 1;
-    constexpr int compact_rows = division_rows + 3;
+    constexpr int compact_rows = division_rows + 4;
     const int rows = default_rows + compact_rows + 1 + 1;
     return static_cast<float>(default_rows) * metrics::control_default +
            static_cast<float>(compact_rows) * metrics::control_compact + metrics::row_text +
@@ -289,15 +295,19 @@ void draw_audio_slicer_fills(nk_command_buffer* canvas, struct nk_rect bounds, c
     silence.a = 190;
     auto repeat = theme::ui(theme::UiColor::selected);
     repeat.a = 46;
-    if (const auto start = std::min(bounds.x + bounds.w, axis.x_of(view.start_frame)); view.start_frame && start > bounds.x)
+    const auto lead_in = chrome::with_alpha(theme::ui(theme::UiColor::waveform_playhead), 34);
+    const auto color_of = [&](audio_slicer_piece_kind_t kind) {
+        return kind == audio_slicer_piece_kind_t::silence ? silence : kind == audio_slicer_piece_kind_t::lead_in ? lead_in : repeat;
+    };
+    const auto first_played = view.pieces.empty() ? view.start_frame : std::min(view.start_frame, view.pieces.front().begin_frame);
+    if (const auto start = std::min(bounds.x + bounds.w, axis.x_of(first_played)); first_played && start > bounds.x)
         nk_fill_rect(canvas, nk_rect(bounds.x, bounds.y, start - bounds.x, bounds.h), 0.0f, silence);
     for (const auto& piece : view.pieces) {
         if (piece.kind == audio_slicer_piece_kind_t::sound) continue;
         const auto left = std::max(bounds.x, axis.x_of(piece.begin_frame));
         const auto right = std::min(bounds.x + bounds.w, axis.x_of(piece.end_frame));
         if (right <= left) continue;
-        nk_fill_rect(canvas, nk_rect(left, bounds.y, right - left, bounds.h), 0.0f,
-                     piece.kind == audio_slicer_piece_kind_t::silence ? silence : repeat);
+        nk_fill_rect(canvas, nk_rect(left, bounds.y, right - left, bounds.h), 0.0f, color_of(piece.kind));
     }
 }
 
@@ -334,12 +344,13 @@ void draw_audio_grid(nk_context* context, nk_command_buffer* canvas, struct nk_r
 
 auto audio_slicer_piece_at(const audio_slicer_view_t& view, std::uint64_t frame, std::uint64_t total_frames)
     -> std::optional<audio_slicer_piece_t> {
-    if (frame < view.start_frame || frame >= total_frames) return std::nullopt;
+    if (frame >= total_frames) return std::nullopt;
     if (!view.pieces.empty()) {
         const auto after = std::ranges::upper_bound(view.pieces, frame, {}, &audio_slicer_piece_t::begin_frame);
         if (after == view.pieces.begin() || std::prev(after)->end_frame <= frame) return std::nullopt;
         return *std::prev(after);
     }
+    if (frame < view.start_frame) return std::nullopt;
     const auto after = std::ranges::upper_bound(view.cut_frames, frame);
     return audio_slicer_piece_t{.begin_frame = after == view.cut_frames.begin() ? view.start_frame : *std::prev(after),
                                 .end_frame = after == view.cut_frames.end() ? total_frames : *after};

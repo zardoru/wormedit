@@ -135,20 +135,26 @@ Cuts land on the grid the note-length buttons choose, which the faint line under
 Hold kbd:[Alt] to cut exactly at the pointer.
 
 [#slice-start]
-=== Silence in front of the first note
+=== What comes before the first note
 
-The first slice begins at the *Start* line, which has its handle at the bottom. It needs no cut. The line
-is at the start of the recording until you move it, and what lies before it is in no slice.
+The *Start* line, with its handle at the bottom, marks the moment that plays on the beat. The first slice
+begins there without a cut. The line is at the start of the recording until you move it.
 
 A recording often begins a little late, because an encoder or a DAW put some milliseconds in front. Every
 grid line then falls just before its note. *Skip gap in front* corrects that: it moves the start so the
-first sound sits on its grid line, and the grid and your own cuts move with it. The slices still go on
-the beats of the chart; they only play the recording that much earlier. When the first sound comes on a
-later beat, the empty beats before it stay.
+first note sits on its grid line, and the grid and your own cuts move with it. The slices still go on
+the beats of the chart; they only play the recording that much earlier. When the first note comes on a
+later beat, the beats before it stay.
 
-To set it by ear or by eye, drag the *Start* line. Everything moves along; hold kbd:[Alt] to move only the
-start. Double-click the line to put it back at the start of the recording. The start is saved with the
-sound, like its cuts.
+To set it by ear or by eye, drag the *Start* line. It catches on the first note. Everything moves along;
+hold kbd:[Alt] to move only the start. Double-click the line to put it back at the start of the
+recording. The start is saved with the sound, like its cuts.
+
+Some sounds have more than silence in front: a reverse reverb, a pick-up, a breath. Put *Start* on the
+note itself, and what you hear before it becomes the _lead-in_, shaded yellow: a slice of its own that
+plays just before the beat and ends exactly on it. *Skip gap in front* does not take a reverse reverb for
+the first note. Silence is never kept. A lead-in needs room in the chart: a note on the very first row
+has none, so the slice is made but not placed. Clear *Keep the lead-in* to leave it out.
 
 === Record each note of an instrument once
 

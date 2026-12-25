@@ -32,8 +32,18 @@ void check(bool condition, std::source_location at = std::source_location::curre
     CHECK(condition);
 }
 
+constexpr std::uint64_t swell = rate / 5; // of a reverse reverb in front of the first note
+
+void add_swell(std::vector<float>& samples, std::uint64_t end) {
+    for (std::uint64_t frame = 0; frame < swell; ++frame) {
+        const auto at = (end - swell + frame) * 2;
+        const auto level = 0.1 * static_cast<double>(frame) / swell;
+        samples[at] = samples[at + 1] = static_cast<float>(level * std::sin(0.31 * static_cast<double>(frame)));
+    }
+}
+
 // Four different notes, a beat apart, after a gap as an export may add in front.
-auto late_recording() -> std::vector<float> {
+auto late_recording(std::uint64_t gap) -> std::vector<float> {
     std::vector<float> samples((gap + 4 * beat) * 2);
     for (std::uint64_t note = 0; note < 4; ++note)
         for (std::uint64_t frame = 0; frame < beat / 2; ++frame) {
@@ -53,12 +63,14 @@ auto song() -> song_document_t {
 }
 
 struct session_t {
-    session_t() {
+    explicit session_t(bool has_swell = false) : lead{has_swell ? gap + swell : gap} {
         REQUIRE(directory);
         const auto& owner = *history.document.prepared_bms_programs.front();
         history.bms_edit_target = {.difficulty = owner.difficulty(),
             .chart = *owner.prepared().program.target_chart(owner.prepared().program.root())};
-        std::ofstream{base() / "lead.wav", std::ios::binary} << audio::encode_wav_pcm16(late_recording(), rate);
+        auto samples = late_recording(lead);
+        if (has_swell) add_swell(samples, lead);
+        std::ofstream{base() / "lead.wav", std::ios::binary} << audio::encode_wav_pcm16(samples, rate);
         runtime.revise_draft({.division = 4});
     }
 
@@ -69,7 +81,7 @@ struct session_t {
 
     [[nodiscard]] auto review() -> ui::audio_slicer_view_t {
         ui::audio_slices_view_t view{.selected_resource_id = recording().id, .usage_song_id = document().id,
-            .selected_asset_id = recording().asset, .total_frames = gap + 4 * beat, .sample_rate = rate,
+            .selected_asset_id = recording().asset, .total_frames = lead + 4 * beat, .sample_rate = rate,
             .chart_id = chart().id, .document_revision = document().revision};
         view.visible = true;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
@@ -94,6 +106,7 @@ struct session_t {
         return rows;
     }
 
+    std::uint64_t lead; // the frame of the first note
     result_t<test::temporary_directory_t, std::string> directory = test::temporary_directory_t::from();
     document_history_t history = document_history_t::from(song());
     workspace_controller_t workspace = std::move(*workspace_controller_t::from(history).value);
@@ -122,4 +135,40 @@ TEST_CASE("A gap in front of a recording is skipped and its slices land on the b
     const auto& first = session.document().audio_assets[1];
     REQUIRE(first.part);
     check(first.part->begin_frame == gap && first.part->end_frame == gap + beat);
+}
+
+TEST_CASE("A reverse reverb in front of the first note leads into the beat", "[unit][audio][slicer-ui][slice-model]") {
+    session_t session{true};
+    const auto before = session.review();
+    REQUIRE(before.aligned_start_frame);
+    const auto note = session.lead;
+    check(*before.aligned_start_frame + 44 >= note && *before.aligned_start_frame <= note + 44);
+
+    session.start_at(note);
+    const auto after = session.review();
+    check(after.pieces.front().kind == ui::audio_slicer_piece_kind_t::lead_in);
+    check(after.pieces.front().begin_frame >= gap && after.pieces.front().end_frame == note);
+    check(after.message.contains("with its lead-in"));
+
+    session.slice();
+    const auto& chart = session.chart();
+    const auto measure = chart.divisions_per_standard_measure;
+    const auto rows = session.rows();
+    REQUIRE(rows.size() == 5);
+    check(rows[0] < measure && rows[1] == measure && rows[2] == measure + measure / 4);
+    // The lead-in lasts exactly as long as the rows it plays over: a measure is two seconds.
+    const auto& lead_in = session.document().audio_assets[1];
+    REQUIRE(lead_in.part);
+    check(lead_in.part->end_frame == note);
+    const auto rows_long = static_cast<double>(measure - rows[0]) * 2.0 * rate / static_cast<double>(measure);
+    check(std::abs(rows_long - static_cast<double>(note - lead_in.part->begin_frame)) <= 1.0);
+}
+
+TEST_CASE("The lead-in can be left out", "[unit][audio][slicer-ui][slice-model]") {
+    session_t session{true};
+    session.start_at(session.lead);
+    session.runtime.revise_draft({.division = 4, .keep_lead_in = false});
+    session.slice();
+    const auto measure = session.chart().divisions_per_standard_measure;
+    check(session.rows().size() == 4 && session.rows().front() == measure);
 }

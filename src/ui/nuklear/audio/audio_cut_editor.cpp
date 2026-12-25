@@ -72,10 +72,12 @@ auto is_on_start(const audio_cut_editor_t& editor, const nk_context* context) ->
            nk_input_is_mouse_hovering_rect(&context->input, flag);
 }
 
-// The frame `pixels` from the start, inside the sound.
+// The frame `pixels` from the start, inside the sound. It catches on the first note.
 auto start_moved_by(const audio_cut_editor_t& editor, float pixels) -> std::uint64_t {
     const auto frame = static_cast<double>(editor.view.slicer.start_frame) +
                        static_cast<double>(pixels) * editor.axis.viewport.frames_per_pixel;
+    if (const auto note = editor.view.slicer.first_note_frame;
+        note && std::abs(static_cast<double>(*note) - frame) <= grab_pixels * editor.axis.viewport.frames_per_pixel) return *note;
     return static_cast<std::uint64_t>(std::clamp(frame, 0.0, static_cast<double>(editor.view.total_frames - 1)));
 }
 
@@ -124,12 +126,12 @@ void describe_cut(const audio_cut_editor_t& editor, nk_context* context, std::ui
 
 void describe_start(const audio_cut_editor_t& editor, nk_context* context) {
     if (!nuklear::tooltip::hovered(context, editor.bounds)) return;
-    std::array<char, 256> text{};
-    std::snprintf(text.data(), text.size(), "The first slice starts here, at %.3f s\n%s",
+    std::array<char, 320> text{};
+    std::snprintf(text.data(), text.size(), "This plays on the beat: %.3f s into the sound\n%s",
                   static_cast<double>(editor.view.slicer.start_frame) / editor.view.sample_rate,
                   editor.view.slicer.can_move_start()
-                      ? "Drag to skip a gap in front: the grid and your cuts move along\nAlt-drag: only the start · Double-click: back to 0"
-                      : "A stem that is cut where it plays starts with its first sample.");
+                      ? "Drag it to the first note: the grid and your cuts move along\nAlt-drag: only the start · Double-click: back to 0"
+                      : "The cuts of this stem hold it in place.");
     nuklear::tooltip::text(context, text.data());
 }
 
@@ -225,7 +227,8 @@ void audio_cut_editor_t::draw(nk_context* context, nk_command_buffer* canvas) co
         if (!drag || drags_start || frame != drag->frame) draw_cut(moved, canvas, frame, frame == pointed);
     const bool points_at_start = is_hovered && !pointed && is_on_start(*this, context);
     if (drags_start && drag->has_moved) {
-        const audio_cut_editor_t start{view, axis.shifted(x - drag->anchor_x), bounds};
+        const auto shift = axis.x_of(start_moved_by(*this, x - drag->anchor_x)) - axis.x_of(view.slicer.start_frame);
+        const audio_cut_editor_t start{view, axis.shifted(shift), bounds};
         draw_start(start, context, canvas, true);
         return;
     }

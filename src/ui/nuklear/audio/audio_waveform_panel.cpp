@@ -247,6 +247,7 @@ void update_slice_pointer(nk_context* context, const audio_slices_view_t& view,
         action.audio_slicer = audio_slicer_audition_t{view.selected_resource_id, piece->begin_frame, piece->end_frame};
     if (state.waveform_pan_active || !nuklear::tooltip::hovered(context, bounds)) return;
     const auto* kind = piece->kind == kind_t::silence ? "Silence, skipped"
+                     : piece->kind == kind_t::lead_in ? "Lead-in, plays just before the beat · click to hear"
                      : piece->kind == kind_t::repeat ? "Repeat of an earlier slice · click to hear" : "Slice · click to hear";
     std::array<char, 96> text{};
     std::snprintf(text.data(), text.size(), "%s\n%.3f – %.3f s", kind,

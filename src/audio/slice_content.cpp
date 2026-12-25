@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
+#include <ranges>
 #include <utility>
 
 namespace wormedit::audio {
@@ -38,17 +39,85 @@ auto audible_length(std::span<const float> samples) -> std::size_t {
     return samples.size();
 }
 
+// The frame of the first audible sample; there must be one.
+auto first_audible_frame(std::span<const float> samples) -> std::size_t {
+    const auto audible = std::ranges::find_if(samples, [](float sample) { return std::abs(sample) > silence_peak; });
+    return static_cast<std::size_t>(audible - samples.begin()) / output_channel_count;
+}
+
 // The first audible frame before `end`, or nothing when all of it is silent.
 auto find_first_sound(decoder_t& decoder, std::uint64_t end, const std::stop_token& stop) -> std::optional<std::uint64_t> {
     constexpr std::uint64_t block = output_sample_rate / 4;
     std::vector<float> samples;
     for (std::uint64_t begin = 0; begin < end && !stop.stop_requested(); begin += block) {
         if (!read_slice(decoder, {begin, std::min(begin + block, end)}, samples)) break;
-        const auto audible = std::ranges::find_if(samples, [](float sample) { return std::abs(sample) > silence_peak; });
-        if (audible != samples.end())
-            return begin + static_cast<std::uint64_t>(audible - samples.begin()) / output_channel_count;
+        if (!is_silent(samples)) return begin + first_audible_frame(samples);
     }
     return std::nullopt;
+}
+
+// Levels of one stretch in steps of `window` frames: of the waveform, and of its slope, where a
+// struck note stands out from a swell that is as loud.
+struct level_curve_t {
+    static constexpr std::size_t window = 5 * frames_per_millisecond;
+
+    [[nodiscard]] static auto from(std::span<const float> samples, bool uses_slope) -> level_curve_t {
+        level_curve_t curve;
+        const auto frames = samples.size() / output_channel_count;
+        for (std::size_t begin = 0; begin < frames; begin += window) {
+            double energy{};
+            for (auto index = begin * output_channel_count; index < std::min(begin + window, frames) * output_channel_count; ++index) {
+                const auto before = uses_slope && index >= output_channel_count ? samples[index - output_channel_count] : 0.0F;
+                const auto value = static_cast<double>(samples[index]) - before;
+                energy += value * value;
+            }
+            curve.levels.push_back(std::sqrt(energy / static_cast<double>(window * output_channel_count)));
+        }
+        return curve;
+    }
+    // The first window twice as loud as the 20 ms before the previous one, and not just a faint noise.
+    // The strike lies in it or in the previous one, which may have caught part of it.
+    [[nodiscard]] auto find_attack() const -> std::optional<std::size_t> {
+        constexpr std::size_t memory = 4;
+        if (levels.empty()) return std::nullopt;
+        const auto faint = 0.15 * std::ranges::max(levels);
+        // Right at the start there is nothing to compare with but what follows: a swell grows on.
+        const auto next = std::span{levels}.first(std::min<std::size_t>(levels.size(), 10));
+        if (levels.front() >= faint && levels.front() >= 0.5 * std::ranges::max(next)) return 0;
+        for (std::size_t index = 1; index < levels.size(); ++index) {
+            const auto end = std::max<std::size_t>(index - 1, 1);
+            const auto begin = end - std::min(end, memory);
+            const auto before = std::ranges::max(std::span{levels}.subspan(begin, end - begin));
+            if (levels[index] >= faint && levels[index] >= 2.0 * before) return index;
+        }
+        return std::nullopt;
+    }
+
+    std::vector<double> levels;
+};
+
+// Where the first note is struck after `first_sound`, looking a few seconds ahead.
+auto find_first_attack(decoder_t& decoder, std::uint64_t first_sound, std::uint64_t end) -> std::uint64_t {
+    constexpr std::uint64_t reach = 10 * output_sample_rate;
+    std::vector<float> samples;
+    if (!read_slice(decoder, {first_sound, std::min(first_sound + reach, end)}, samples)) return first_sound;
+    std::optional<std::size_t> window;
+    for (const bool uses_slope : {false, true}) {
+        const auto found = level_curve_t::from(samples, uses_slope).find_attack();
+        if (found) window = std::min(window.value_or(*found), *found);
+    }
+    // A note that starts from silence is struck where it is first heard.
+    if (!window || *window < 2) return first_sound;
+    // The first sample that rises above everything just before it, in that window or right ahead of it.
+    const auto search = (*window - 1) * level_curve_t::window * output_channel_count;
+    const auto memory = std::min(search, 4 * level_curve_t::window * output_channel_count);
+    const auto magnitude = [](float sample) { return std::abs(sample); };
+    const auto before = std::ranges::max(std::span{samples}.subspan(search - memory, memory) | std::views::transform(magnitude));
+    const auto rest = std::span{samples}.subspan(search);
+    const auto struck = std::ranges::find_if(rest, [&](float sample) { return std::abs(sample) > 1.25F * before; });
+    const auto offset = std::min<std::size_t>(static_cast<std::size_t>(struck - rest.begin()),
+                                              2 * level_curve_t::window * output_channel_count);
+    return first_sound + (search + offset) / output_channel_count;
 }
 
 // Loudest 4 ms in the span: short enough to see an attack, and the maximum of several of them does
@@ -147,7 +216,8 @@ class content_builder_t {
     explicit content_builder_t(const slice_content_options_t& options) : options_(options) {}
 
     void add(audio_slice_range_t cut, std::span<const float> samples) {
-        if (options_.skip_silence && is_silent(samples)) {
+        const bool is_lead_in = cut.end_frame == options_.lead_in_end;
+        if ((options_.skip_silence || is_lead_in) && is_silent(samples)) {
             finish_piece();
             if (!content_.silences.empty() && content_.silences.back().end_frame == cut.begin_frame)
                 content_.silences.back().end_frame = cut.end_frame;
@@ -158,7 +228,13 @@ class content_builder_t {
             samples = samples.first(audible_length(samples));
             cut.end_frame = cut.begin_frame + samples.size() / output_channel_count;
         }
-        const bool continues = options_.join_held && !piece_.empty() && !starts_sound(piece_, samples);
+        if (is_lead_in) {
+            const auto audible = first_audible_frame(samples);
+            samples = samples.subspan(audible * output_channel_count);
+            cut.begin_frame += audible;
+        }
+        const bool follows_lead_in = range_.end_frame == options_.lead_in_end;
+        const bool continues = options_.join_held && !piece_.empty() && !follows_lead_in && !starts_sound(piece_, samples);
         if (!continues) {
             finish_piece();
             range_ = cut;
@@ -175,8 +251,9 @@ class content_builder_t {
   private:
     void finish_piece() {
         if (piece_.empty()) return;
-        auto pcm = options_.reuse_repeats ? to_pcm(piece_) : pcm_t{};
-        const auto known = options_.reuse_repeats ? catalog_.find(pcm) : std::nullopt;
+        const bool can_repeat = options_.reuse_repeats && range_.end_frame != options_.lead_in_end;
+        auto pcm = can_repeat ? to_pcm(piece_) : pcm_t{};
+        const auto known = can_repeat ? catalog_.find(pcm) : std::nullopt;
         content_.events.push_back({range_, known.value_or(content_.sounds.size()), known.has_value()});
         if (!known) {
             content_.sounds.push_back(range_);
@@ -208,7 +285,10 @@ auto slice_content_t::from(decoder_t& decoder, std::span<const audio_slice_range
         builder.add(cut, samples);
     }
     auto content = builder.finish();
-    if (!cuts.empty()) content.first_sound_frame = find_first_sound(decoder, cuts.back().end_frame, options.stop);
+    if (cuts.empty()) return content;
+    const auto end = cuts.back().end_frame;
+    content.first_sound_frame = find_first_sound(decoder, end, options.stop);
+    if (content.first_sound_frame) content.first_attack_frame = find_first_attack(decoder, *content.first_sound_frame, end);
     return content;
 }
 

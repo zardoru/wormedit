@@ -5,6 +5,7 @@
 #include <wormedit/core/audio_slicer.h>
 #include <wormedit/core/notifications.h>
 #include <wormedit/core/sound_import.h>
+#include <wormedit/core/sound_pieces.h>
 #include <wormedit/core/workspace.h>
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 #include "sys/audio/audio_source_registration.h"
@@ -19,6 +20,8 @@ struct whole_playback_t {
     [[nodiscard]] static auto find(const chart_document_t&, resource_id_t) -> std::optional<whole_playback_t>;
 
     [[nodiscard]] auto is_stem() const -> bool { return !stem_rows.empty(); }
+    // A stem's later events hold it in place, so its start cannot move.
+    [[nodiscard]] auto is_cut_stem() const -> bool { return stem_rows.size() > 1; }
 
     object_id_t event; // in the BGM area
     std::uint64_t row{};
@@ -70,11 +73,16 @@ private:
     void rebuild_plan(const source_t&, const song_document_t&);
     // Where the slices of the read sound begin: 0 where the start stored on it does not apply.
     [[nodiscard]] auto find_start(const song_document_t&) const -> std::uint64_t;
-    // The start that moves the first sound onto the grid line before it; empty while it is there.
+    // The start that moves the first note onto the grid line before it; empty while it is there.
     [[nodiscard]] auto aligned_start() const -> std::optional<std::uint64_t>;
+    [[nodiscard]] auto first_note_frame() const -> std::optional<std::uint64_t>;
     // Fills plan_ with the cuts for the read sound, or returns why there are none.
     [[nodiscard]] auto plan_cuts(const song_document_t&, const chart_document_t*) -> result_t<void, std::string>;
     void plan_placement(const chart_document_t&);
+    // The audio in front of the start is wanted: it becomes a slice of its own.
+    [[nodiscard]] auto keeps_lead_in() const -> bool;
+    // How many cuts a stem gets, the one at its start included.
+    [[nodiscard]] auto stem_cut_count() const -> std::size_t { return stem_cut_rows().size() + (start_ ? 1 : 0); }
     // The recording of a MIDI file's notes is being cut.
     [[nodiscard]] auto uses_midi() const -> bool { return draft_.tempo == ui::audio_slicer_tempo_t::midi; }
     // The draft, less what does not apply to cuts placed by hand.
@@ -119,6 +127,8 @@ private:
     std::vector<std::uint64_t> cut_rows_;
     std::optional<midi_slicing_t> midi_;
     std::string placement_blocked_;
+    // The stem would have to begin before the chart for its start to be where it is.
+    bool lacks_room_for_start_{};
     std::string plan_error_;
     // WAV IDs left in a BMS chart; other charts have no such limit.
     std::optional<std::size_t> free_ids_;
@@ -130,16 +140,23 @@ private:
         audition_asset_entry_t source;
         std::vector<audio_slice_range_t> cuts;
         bool skip_silence{}, reuse_repeats{}, join_held{}, trim_tails{};
+        std::optional<std::uint64_t> lead_in_end;
         auto operator==(const content_request_t&) const -> bool = default;
     };
     using content_job_t = async_job_t<content_request_t, audio::slice_content_t, std::uint64_t>;
     static auto read_content(const content_request_t&, std::stop_token) -> content_job_t::work_outcome_t;
     void refresh_content(const session_t&);
+    // The piece in front of the start; none without audible sound there.
+    [[nodiscard]] auto lead_in_piece() const -> const audio::slice_event_t*;
+    void place_lead_in(const chart_document_t*);
 
     content_job_t content_job_;
     std::optional<content_request_t> content_request_; // the plan content_ describes or is being read for
     std::shared_ptr<const audio::slice_content_t> content_;
     std::string content_error_;
+    // Where the piece in front of the start plays; empty without one, or without room for it.
+    std::optional<lead_in_t> lead_in_;
+    bool is_lead_in_current_{};
 #endif
 };
 }

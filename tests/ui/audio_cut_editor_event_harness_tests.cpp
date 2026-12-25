@@ -205,10 +205,19 @@ TEST_CASE("The first slice shows its start, and dragging it takes the cuts along
     auto& slicer = fixture.audio().slicer;
     slicer.placement.in_stem = slicer.draft.place_in_chart = true;
     (void)fixture.harness.frame();
+    check(fixture.drag_start(0, 20'000).has_value());
+    slicer.placement.is_cut_stem = true;
+    (void)fixture.harness.frame();
     check(!fixture.drag_start(0, 20'000));
+    slicer.placement.is_cut_stem = false;
+    slicer.first_note_frame = 20'400;
+    (void)fixture.harness.frame();
+    const auto caught = fixture.drag_start(0, 20'000);
+    REQUIRE(caught);
+    check(caught->first == 20'400);
 }
 
-TEST_CASE("Skip gap in front moves the start to the first sound's grid line",
+TEST_CASE("Skip gap in front moves the start to the first note's grid line",
           "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
     fixture_t fixture;
     check(!fixture.click_label("Skip gap in front"));

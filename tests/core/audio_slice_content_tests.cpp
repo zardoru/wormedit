@@ -136,3 +136,51 @@ TEST_CASE("Slice content can end a piece where it falls silent", "[unit][audio][
     CHECK(trimmed.sounds.front().end_frame + 10 > step);
     CHECK(trimmed.events.front().range == trimmed.sounds.front());
 }
+
+namespace {
+// Half a second of a reverse reverb that grows into a note: silence, swell, swell, note, note.
+auto swelling_stem() -> stem_t {
+    stem_t stem;
+    stem.rest();
+    for (std::uint64_t frame = 0; frame < 2 * step; ++frame) {
+        const auto place = static_cast<double>(frame) / static_cast<double>(2 * step);
+        const auto wave = std::sin(static_cast<double>(frame) * 0.31) * std::sin(static_cast<double>(frame) * 0.0173 + 1.0);
+        const auto value = static_cast<float>(0.2 * place * place * wave);
+        stem.samples.insert(stem.samples.end(), {value, value});
+    }
+    stem.note(440.0);
+    stem.note(330.0);
+    return stem;
+}
+} // namespace
+
+TEST_CASE("A swell in front of the first note is not taken for the note", "[unit][audio][slicer]") {
+    const auto content = swelling_stem().content({});
+    REQUIRE(content.first_sound_frame);
+    REQUIRE(content.first_attack_frame);
+    CHECK(*content.first_sound_frame < step + step);
+    // Within a millisecond of the strike.
+    CHECK(*content.first_attack_frame + 44 >= 3 * step);
+    CHECK(*content.first_attack_frame <= 3 * step + 44);
+
+    stem_t plain;
+    plain.rest();
+    plain.note(440.0);
+    const auto struck = plain.content({});
+    CHECK(struck.first_attack_frame == struck.first_sound_frame);
+}
+
+TEST_CASE("What sounds before the first beat stays a slice of its own", "[unit][audio][slicer]") {
+    const auto stem = swelling_stem();
+    const std::vector<audio_slice_range_t> ranges{{0, 3 * step}, {3 * step, 4 * step}, {4 * step, 5 * step}};
+    const auto content = stem.content({.join_held = true, .lead_in_end = 3 * step}, ranges);
+    REQUIRE(content.events.size() == 3);
+    CHECK(content.events.front().range.begin_frame == *content.first_sound_frame);
+    CHECK(content.events.front().range.end_frame == 3 * step);
+
+    stem_t late;
+    late.rest();
+    late.note(440.0);
+    const std::vector<audio_slice_range_t> silent_lead{{0, step}, {step, 2 * step}};
+    CHECK(late.content({.skip_silence = false, .lead_in_end = step}, silent_lead).events.size() == 1);
+}

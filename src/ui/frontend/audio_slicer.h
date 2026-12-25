@@ -20,6 +20,8 @@ struct audio_slicer_settings_t {
     bool skip_silence{true};
     bool reuse_repeats{true};
     bool join_held{false};
+    // What sounds before Start, such as a reverse reverb, gets a slice of its own.
+    bool keep_lead_in{true};
     bool place_in_chart{true};
     // For a MIDI file: silence after each recorded note, whether quick repeats get sounds of
     // their own, and the measure the phrase starts at (empty: the chart's first).
@@ -59,7 +61,7 @@ using audio_slicer_action_t =
     std::variant<audio_slicer_settings_t, audio_slicer_plan_key_t, audio_slicer_audition_t, audio_cuts_edit_t,
                  audio_midi_open_t, audio_midi_save_t>;
 
-enum class audio_slicer_piece_kind_t : std::uint8_t { sound, repeat, silence };
+enum class audio_slicer_piece_kind_t : std::uint8_t { sound, repeat, silence, lead_in };
 struct audio_slicer_piece_t {
     std::uint64_t begin_frame{};
     std::uint64_t end_frame{};
@@ -83,14 +85,17 @@ struct audio_grid_view_t {
 struct audio_slicer_view_t {
     // The notes of a MIDI file decide their own cuts.
     [[nodiscard]] auto can_place_cuts() const -> bool { return draft.tempo != audio_slicer_tempo_t::midi; }
-    // A BMSON stem plays on from its first event, so nothing can be left out in front.
-    [[nodiscard]] auto can_move_start() const -> bool { return can_place_cuts() && !(placement.in_stem && draft.place_in_chart); }
+    [[nodiscard]] auto cuts_stem() const -> bool { return placement.in_stem && draft.place_in_chart; }
+    // The events of a BMSON stem that is already cut hold it in place.
+    [[nodiscard]] auto can_move_start() const -> bool { return can_place_cuts() && !(cuts_stem() && placement.is_cut_stem); }
 
     audio_grid_view_t grid;
     // Where the first slice begins. The grid and the proposed cuts count from here.
     std::uint64_t start_frame{};
-    // The start that puts the first sound on the grid line before it; empty while it is there.
+    // The start that puts the first note on the grid line before it; empty while it is there.
     std::optional<std::uint64_t> aligned_start_frame;
+    // Where the first note is struck, after a gap or a swell in front of it. Start snaps to it.
+    std::optional<std::uint64_t> first_note_frame;
     // The cuts after the start, and once the audio has been read, the pieces they leave.
     std::vector<std::uint64_t> cut_frames;
     // The cuts are the author's own, stored on the sound, and not what the grid proposes.
@@ -108,6 +113,7 @@ struct audio_slicer_view_t {
         std::string blocked;
         // The chart plays this stem's own audio, so cutting it adds no sounds.
         bool in_stem{};
+        bool is_cut_stem{};
     } placement;
     audio_slicer_settings_t draft;
     std::optional<audio_slicer_plan_key_t> plan_key;

@@ -23,6 +23,9 @@ struct slice_content_options_t {
     // End each piece with its last audible frame. Needs skip_silence, and not together with
     // join_held.
     bool trim_tails{false};
+    // The first cut ends here and is what sounds before the first beat, such as a reverse reverb: it
+    // begins with its first audible frame, is left out when silent, and stays a sound of its own.
+    std::optional<std::uint64_t> lead_in_end;
     std::stop_token stop;
 };
 
@@ -50,6 +53,8 @@ struct slice_content_t {
     std::vector<audio_slice_range_t> silences;
     // The first audible frame of the stream, also when it lies before the first cut.
     std::optional<std::uint64_t> first_sound_frame;
+    // Where the first note is struck: first_sound_frame, or later when the sound first swells up to it.
+    std::optional<std::uint64_t> first_attack_frame;
     auto operator==(const slice_content_t&) const -> bool = default;
 };
 

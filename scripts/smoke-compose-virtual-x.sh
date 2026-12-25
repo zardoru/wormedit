@@ -12,11 +12,12 @@ set -euo pipefail
 # do not reach the app under Xvfb; check those in the frontend event harness.
 # For edits that leave an unsaved dialog, end steps with kill -9 "$app_pid" so
 # cleanup cannot wait on that dialog. This only stops this isolated test app.
+# WORMEDIT_SMOKE_APP picks another binary, such as build/dev/wormedit or an older build to compare.
 # WORMEDIT_SMOKE_SCREEN (default 1280x1024) sets the virtual screen for larger windows.
 # Xvfb uses an authenticated loopback listener because this machine's shared
 # /tmp/.X11-unix directory is not owned by root and rejects new Unix sockets.
 root_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-app="$root_dir/build/wormedit"
+app=${WORMEDIT_SMOKE_APP:-"$root_dir/build/wormedit"}
 output=${1:-/tmp/wormedit-compose-smoke.png}
 mode=${2:-compose}
 project=${3:-}

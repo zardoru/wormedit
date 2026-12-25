@@ -243,6 +243,7 @@ add_executable(wormedit_core_tests
     core/scroll_speed_editor_tests.cpp
     core/semantic_layer_editor_tests.cpp
     core/sound_cuts_tests.cpp
+    core/midi_phrase_tests.cpp
     core/sound_pieces_tests.cpp
     core/sound_groups_tests.cpp
     core/sound_group_proposal_tests.cpp
@@ -365,6 +366,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
         ../src/sys/audio/chart_audio_export.cpp
         ../src/sys/audio/audio_slicer_runtime.cpp
         ../src/sys/project/output_group_export.cpp
+        ../src/sys/audio/midi_slicing.cpp
         ../src/sys/audio/sound_cut_actions.cpp
         ../src/sys/project/project_open.cpp
         ../src/sys/app/application_defaults.cpp
@@ -405,6 +407,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
         core/audio_chart_export_tests.cpp
         core/audio_waveform_viewport_tests.cpp
         sys/audio_slicer_runtime_tests.cpp
+        sys/midi_slicing_tests.cpp
         sys/audio_part_tests.cpp
         core/audio_slice_content_tests.cpp
         core/audio_slice_render_tests.cpp

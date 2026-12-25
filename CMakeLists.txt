@@ -153,6 +153,7 @@ add_library(wormedit_core
     src/core/document.cpp
     src/core/sound_cuts.cpp
     src/core/sound_event_staging.cpp
+    src/core/midi_phrase.cpp
     src/core/sound_pieces.cpp
     src/core/sound_groups.cpp
     src/core/sound_group_proposal.cpp
@@ -709,6 +710,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/chrome/ui_gallery.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_panel.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_cut_editor.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_midi_controls.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_slicer_panel.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_sound_selection.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_sounds_dock.cpp"

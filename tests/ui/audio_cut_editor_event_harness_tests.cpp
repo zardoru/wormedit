@@ -145,3 +145,25 @@ TEST_CASE("Keep these cuts stores the grid's proposals and Clear cuts drops them
     check(!fixture.click_label("Keep these cuts"));
     check(fixture.click_label("Clear cuts") == cuts_t{});
 }
+
+TEST_CASE("The notes of a MIDI file leave no cuts to place by hand",
+          "[event-harness][sounds-workflow][slicer-ui][slicer-midi]") {
+    using namespace wormedit::ui;
+    fixture_t fixture;
+    const auto at = fixture.harness.drawn_text_center("MIDI notes");
+    REQUIRE(at);
+    std::optional<audio_slicer_settings_t> chosen;
+    for (const auto& snapshot : wormedit::test::click_at(fixture.harness, at->first, at->second))
+        if (const auto& action = snapshot.get().audio_slicer) chosen = std::get<audio_slicer_settings_t>(*action);
+    REQUIRE(chosen);
+    check(chosen->tempo == audio_slicer_tempo_t::midi);
+
+    auto& slicer = fixture.audio().slicer;
+    slicer.draft = *chosen;
+    slicer.midi_summary = "lead.mid · 5 notes, 3 to record";
+    (void)fixture.harness.frame();
+    check(fixture.harness.drawn_text_center("lead.mid · 5 notes, 3 to record").has_value());
+    check(fixture.harness.drawn_text_center("Save notes to record…").has_value());
+    check(!fixture.harness.drawn_text_center("Keep these cuts"));
+    check(!fixture.double_click(100'000));
+}

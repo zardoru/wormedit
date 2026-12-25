@@ -566,12 +566,8 @@ struct audio_tab_layout_t {
 void render_slicer_panel(nk_context* context, const wormedit::ui::audio_slices_view_t& view,
                          wormedit::ui::audio_ui_window_t& action) {
     wormedit::ui::chrome::panel_header(context, "Slice into keysounds");
-    if (view.waveform_available) {
-        wormedit::ui::render_audio_slicer_controls(context, view, action);
-        return;
-    }
-    nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
-    nk_label(context, "Select a sound to slice it.", NK_TEXT_LEFT);
+    // Also without a sound: the notes of a MIDI file are saved before there is a recording.
+    wormedit::ui::render_audio_slicer_controls(context, view, action);
 }
 
 // What the slicer panel needs without a scrollbar: its header, its controls and the group's frame.

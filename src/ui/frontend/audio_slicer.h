@@ -7,19 +7,25 @@
 #include <vector>
 
 namespace wormedit::ui {
-// Where the cut grid takes its tempo from.
-enum class audio_slicer_tempo_t : std::uint8_t { chart, typed };
+// Where the cuts come from: a grid at the chart's or a typed tempo, or the notes of a MIDI file.
+enum class audio_slicer_tempo_t : std::uint8_t { chart, typed, midi };
 
 struct audio_slicer_settings_t {
     audio_slicer_tempo_t tempo{audio_slicer_tempo_t::chart};
     // Cuts per whole note: 16 cuts sixteenth notes.
     std::uint32_t division{16};
-    // The typed tempo's grid. The offset is where its first beat falls in the sound.
+    // The typed tempo, also of a recording made from a MIDI file. The offset is where its first
+    // beat falls in the sound.
     std::string bpm{"120"}, offset{"0"};
     bool skip_silence{true};
     bool reuse_repeats{true};
     bool join_held{false};
     bool place_in_chart{true};
+    // For a MIDI file: silence after each recorded note, whether quick repeats get sounds of
+    // their own, and the measure the phrase starts at (empty: the chart's first).
+    std::uint32_t tail_beats{1};
+    bool overlap_repeats{true};
+    std::string start_measure;
     auto operator==(const audio_slicer_settings_t&) const -> bool = default;
 };
 struct audio_slicer_plan_key_t {
@@ -38,9 +44,18 @@ struct audio_cuts_edit_t {
     std::uint64_t document_revision{};
     std::vector<std::uint64_t> cut_frames;
 };
-// An edited draft, a request to slice the plan the user is looking at, one piece to hear, or moved cuts.
+// Reads the notes of a MIDI file, or writes those that need recording.
+struct audio_midi_open_t {
+    std::string path;
+};
+struct audio_midi_save_t {
+    std::string path;
+};
+// An edited draft, a request to slice the plan the user is looking at, one piece to hear, moved cuts,
+// or a MIDI file.
 using audio_slicer_action_t =
-    std::variant<audio_slicer_settings_t, audio_slicer_plan_key_t, audio_slicer_audition_t, audio_cuts_edit_t>;
+    std::variant<audio_slicer_settings_t, audio_slicer_plan_key_t, audio_slicer_audition_t, audio_cuts_edit_t,
+                 audio_midi_open_t, audio_midi_save_t>;
 
 enum class audio_slicer_piece_kind_t : std::uint8_t { sound, repeat, silence };
 struct audio_slicer_piece_t {
@@ -64,6 +79,9 @@ struct audio_grid_view_t {
 };
 
 struct audio_slicer_view_t {
+    // The notes of a MIDI file decide their own cuts.
+    [[nodiscard]] auto can_place_cuts() const -> bool { return draft.tempo != audio_slicer_tempo_t::midi; }
+
     audio_grid_view_t grid;
     // The cuts, and once the audio has been read, the pieces they leave.
     std::vector<std::uint64_t> cut_frames;
@@ -74,6 +92,8 @@ struct audio_slicer_view_t {
     std::vector<audio_slicer_piece_t> pieces;
     std::string message;
     std::string slice_label;
+    // The open MIDI file and its notes; empty without one.
+    std::string midi_summary;
     // How a slice reaches the selected chart.
     struct placement_t {
         // Why it cannot; empty when it can.

@@ -1,0 +1,236 @@
+#include "../support/temporary_directory.h"
+
+#include "sys/audio/audio_slicer_runtime.h"
+#include "ui/frontend/audio_slices_view.h"
+
+#include <wormedit/audio/decoder.h>
+#include <wormedit/audio/slice_render.h>
+#include <wormedit/core/bms_program_edit.h>
+#include <wormedit/formats/bms.h>
+#include <wormedit/formats/bmson.h>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <fstream>
+#include <iterator>
+#include <numbers>
+#include <thread>
+
+using namespace wormedit;
+
+namespace {
+
+constexpr std::uint32_t rate = audio::output_sample_rate;
+
+void write_file(const std::filesystem::path& path, const std::string& bytes) {
+    std::ofstream{path, std::ios::binary} << bytes;
+}
+
+auto read_phrase(const std::filesystem::path& path) -> midi_phrase_t {
+    std::ifstream file{path, std::ios::binary};
+    const std::string bytes{std::istreambuf_iterator{file}, {}};
+    auto phrase = midi_phrase_t::from(std::as_bytes(std::span{bytes}));
+    REQUIRE(phrase);
+    return std::move(*phrase);
+}
+
+// Plays the notes as a DAW would, at 120 BPM: half a second a beat, with a 50 ms release.
+auto record(const midi_phrase_t& phrase) -> std::vector<float> {
+    std::vector<float> samples;
+    for (const auto& note : phrase.notes) {
+        const auto begin = note.tick * rate / 2 / phrase.ticks_per_beat;
+        const auto length = note.length * rate / 2 / phrase.ticks_per_beat + rate / 20;
+        samples.resize(std::max<std::size_t>(samples.size(), (begin + length) * 2));
+        const auto frequency = 440.0 * std::exp2((note.pitch - 69) / 12.0);
+        for (std::uint64_t frame = 0; frame < length; ++frame)
+            samples[(begin + frame) * 2] = samples[(begin + frame) * 2 + 1] = static_cast<float>(
+                0.4 * std::sin(2.0 * std::numbers::pi * frequency * static_cast<double>(frame + 1) / rate));
+    }
+    samples.resize(samples.size() + rate * 2); // a second of silence
+    return samples;
+}
+
+auto bms_song() -> song_document_t {
+    const std::string source = "#PLAYER 1\n#BPM 120\n#WAV01 lead.wav\n#00011:01\n";
+    auto parsed = parse_bms_bytes(std::as_bytes(std::span{source}), {.lane_profile_id = "bme-7k-outside-scratch"});
+    REQUIRE(parsed.value.song);
+    return std::move(*parsed.value.song);
+}
+
+auto bmson_song() -> song_document_t {
+    const std::string source = R"({"version":"1.0.0","info":{"title":"t","artist":"a","genre":"g","level":1,
+        "init_bpm":120,"resolution":240,"mode_hint":"beat-7k"},"lines":[{"y":960}],
+        "sound_channels":[{"name":"lead.wav","notes":[{"x":0,"y":240,"l":0,"c":false}]}]})";
+    auto parsed = parse_bmson_bytes(std::as_bytes(std::span{source}));
+    REQUIRE(parsed.value);
+    return std::move(*parsed.value);
+}
+
+auto open_history(song_document_t song) -> document_history_t {
+    auto history = document_history_t::from(std::move(song));
+    if (history.document.prepared_bms_programs.empty()) return history;
+    const auto& owner = *history.document.prepared_bms_programs.front();
+    history.bms_edit_target = {.difficulty = owner.difficulty(),
+        .chart = *owner.prepared().program.target_chart(owner.prepared().program.root())};
+    return history;
+}
+
+// A beat of A4 and C5 together, then two quick A4 sixteenths and another beat of A4.
+auto lead_phrase() -> midi_phrase_t {
+    return {.ticks_per_beat = 96, .beats_per_minute = 120.0,
+            .notes = {{0, 96, 69, 100}, {0, 96, 72, 100}, {96, 24, 69, 100}, {120, 24, 69, 100}, {192, 96, 69, 100}}};
+}
+
+struct midi_session_t {
+    explicit midi_session_t(song_document_t song) : history(open_history(std::move(song))) {
+        REQUIRE(directory);
+        write_file(base() / "lead.mid", lead_phrase().to_bytes());
+        settings.tempo = ui::audio_slicer_tempo_t::midi;
+        settings.bpm = "90";
+        runtime.revise_draft(settings);
+        runtime.open_midi({(base() / "lead.mid").string()});
+        settings.bpm = "120"; // from the file
+    }
+
+    [[nodiscard]] auto base() const -> const std::filesystem::path& { return directory->path(); }
+    [[nodiscard]] auto document() const -> const song_document_t& { return history.document; }
+    [[nodiscard]] auto chart() const -> const chart_document_t& { return *document().read_charts().front(); }
+
+    // Saves the notes to record and records them.
+    void record_notes() {
+        runtime.save_midi({(base() / "notes.mid").string()});
+        write_file(base() / "lead.wav", audio::encode_wav_pcm16(record(read_phrase(base() / "notes.mid")), rate));
+    }
+    // Shows the plan until the recording has been read, or for good when there is nothing to read.
+    [[nodiscard]] auto review() -> ui::audio_slicer_view_t {
+        audio::decoder_t decoder;
+        REQUIRE(decoder.open(base() / "lead.wav"));
+        const auto& resource = document().resources.front();
+        ui::audio_slices_view_t view{.selected_resource_id = resource.id, .usage_song_id = document().id,
+            .selected_asset_id = resource.asset, .total_frames = decoder.info()->output_frame_count,
+            .sample_rate = rate, .chart_id = chart().id, .document_revision = document().revision};
+        view.visible = true;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+        do {
+            runtime.populate(view, {.document = document(), .asset_base = base()});
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        } while (view.slicer.message.ends_with("…") && std::chrono::steady_clock::now() < deadline);
+        return std::move(view.slicer);
+    }
+
+    result_t<test::temporary_directory_t, std::string> directory = test::temporary_directory_t::from();
+    document_history_t history;
+    workspace_controller_t workspace = std::move(*workspace_controller_t::from(history).value);
+    task_scheduler_t scheduler{1, 1};
+    sys::runtime::audio_slicer_t runtime{scheduler};
+    ui::audio_slicer_settings_t settings;
+};
+
+struct played_t {
+    std::uint64_t sixteenth{};
+    std::string sound;
+    auto operator<=>(const played_t&) const = default;
+};
+// What the BGM area plays, by sixteenth note from the chart's start.
+auto played_sounds(const song_document_t& song) -> std::vector<played_t> {
+    const auto& chart = *song.read_charts().front();
+    const auto measures = measure_index_t::from(chart);
+    std::vector<played_t> played;
+    for (const auto& measure : chart.measures)
+        for (const auto& event : measure.bgm_events) {
+            const auto sound = std::ranges::find(song.resources, event.sound, &resource_entry_t::id);
+            played.push_back({*measures->row_of(event.position) * 16 / chart.divisions_per_standard_measure, sound->name});
+        }
+    std::ranges::sort(played);
+    return played;
+}
+
+} // namespace
+
+TEST_CASE("A MIDI file's notes are recorded once and play where the file has them", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bms_song()};
+    session.record_notes();
+    // A4 short and long and C5, each on a beat of its own.
+    CHECK(read_phrase(session.base() / "notes.mid").notes ==
+          std::vector<midi_note_t>{{0, 24, 69, 100}, {192, 96, 69, 100}, {384, 96, 72, 100}});
+
+    auto settings = session.settings;
+    settings.start_measure = "1";
+    session.runtime.revise_draft(settings);
+    const auto plan = session.review();
+    CHECK(plan.midi_summary == "lead.mid · 5 notes, 3 to record");
+    CHECK(plan.message == "4 sounds · plays 5 notes");
+    REQUIRE(plan.can_slice);
+    session.runtime.slice(session.history, session.workspace, *plan.plan_key);
+
+    // The second sixteenth starts before the first one's tail is over, so it has a sound of its own.
+    CHECK(played_sounds(session.document()) == std::vector<played_t>{
+        {16, "lead_003"}, {16, "lead_004"}, {20, "lead_001"}, {21, "lead_002"}, {24, "lead_003"}});
+    CHECK(session.history.undo.size() == 1);
+}
+
+TEST_CASE("A recorded note ends with its tail and not with the silence after it", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bms_song()};
+    session.record_notes();
+    const auto plan = session.review();
+    session.runtime.slice(session.history, session.workspace, *plan.plan_key);
+    const auto& part = session.document().audio_assets.back().part;
+    REQUIRE(part);
+    CHECK(part->begin_frame == 2 * rate);
+    // A beat and the release. Dither and the last cycle leave a few frames open.
+    const auto length = part->end_frame - part->begin_frame;
+    CHECK(length <= rate / 2 + rate / 20);
+    CHECK(length + 100 > rate / 2 + rate / 20);
+}
+
+TEST_CASE("Quick repeats share a sound when they need not overlap", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bms_song()};
+    session.record_notes();
+    session.settings.overlap_repeats = false;
+    session.runtime.revise_draft(session.settings);
+    CHECK(session.review().message == "3 sounds · plays 5 notes");
+}
+
+TEST_CASE("The slicer says what a MIDI recording lacks", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bms_song()};
+    session.record_notes();
+    SECTION("the recording is slower than the tempo says") {
+        session.settings.bpm = "30";
+        session.runtime.revise_draft(session.settings);
+        CHECK(session.review().message == "The recording ends before note 2 of 3. Check the BPM, the offset and the sound.");
+    }
+    SECTION("no such measure") {
+        session.settings.start_measure = "x";
+        session.runtime.revise_draft(session.settings);
+        CHECK(session.review().message == "Enter the number of the measure where the phrase starts.");
+    }
+    SECTION("the instrument has no sound for a note") {
+        auto notes = read_phrase(session.base() / "notes.mid");
+        notes.notes.erase(notes.notes.begin() + 1);
+        write_file(session.base() / "lead.wav", audio::encode_wav_pcm16(record(notes), rate));
+        CHECK(session.review().message == "3 sounds · plays 3 notes · 1 recorded note is silent");
+    }
+}
+
+TEST_CASE("A MIDI recording becomes sounds only in a BMSON chart", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bmson_song()};
+    session.record_notes();
+    const auto before = played_sounds(session.document());
+    const auto plan = session.review();
+    CHECK_FALSE(plan.placement.blocked.empty());
+    CHECK_FALSE(plan.placement.in_stem);
+    REQUIRE(plan.can_slice);
+    session.runtime.slice(session.history, session.workspace, *plan.plan_key);
+    CHECK(session.document().resources.size() == 5);
+    CHECK(played_sounds(session.document()) == before);
+}
+
+TEST_CASE("A file that is no MIDI file leaves the open one alone", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bms_song()};
+    session.record_notes();
+    for (const auto* name : {"lead.wav", "missing.mid"}) session.runtime.open_midi({(session.base() / name).string()});
+    CHECK(session.review().midi_summary == "lead.mid · 5 notes, 3 to record");
+}

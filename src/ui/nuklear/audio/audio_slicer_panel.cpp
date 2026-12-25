@@ -1,6 +1,7 @@
 #include "ui/nuklear/audio/audio_slicer_panel.h"
 
 #include "ui/frontend/audio_slices_view.h"
+#include "ui/nuklear/audio/audio_midi_controls.h"
 #include "ui/nuklear/audio/audio_state.h"
 #include "ui/nuklear/audio/audio_ui_window.h"
 #include "ui/nuklear/audio/audio_waveform_axis.h"
@@ -43,14 +44,17 @@ void edit_text(nk_context* context, std::string& value, nk_plugin_filter filter)
     if (std::string_view{buffer.data()} != shown) value = buffer.data();
 }
 
-void render_tempo(nk_context* context, audio_slicer_settings_t& draft) {
-    constexpr std::array<const char*, 2> sources{"Chart tempo", "Typed tempo"};
+void render_tempo_source(nk_context* context, audio_slicer_settings_t& draft) {
+    constexpr std::array<const char*, 3> sources{"Chart tempo", "Typed tempo", "MIDI notes"};
     nk_layout_row_dynamic(context, metrics::control_default, 1);
     const int chosen = chrome::Segmented{.labels = sources.data(), .count = static_cast<int>(sources.size()),
         .selected = std::to_underlying(draft.tempo),
-        .tooltip = "Chart tempo cuts on the chart's own grid, through every BPM change and stop."}.render(context);
+        .tooltip = "Chart tempo cuts on the chart's own grid, through every BPM change and stop.\n"
+                   "MIDI notes cuts a recording of the notes in a MIDI file, and plays them as the file does."}.render(context);
     draft.tempo = static_cast<audio_slicer_tempo_t>(chosen);
-    if (draft.tempo != audio_slicer_tempo_t::typed) return;
+}
+
+void render_typed_tempo(nk_context* context, audio_slicer_settings_t& draft) {
     nk_layout_row_template_begin(context, metrics::control_default);
     nk_layout_row_template_push_static(context, 32.0f);
     nk_layout_row_template_push_dynamic(context);
@@ -98,6 +102,41 @@ void render_options(nk_context* context, const audio_slicer_view_t& view, audio_
     render_option(context, placement.in_stem ? "Cut where it plays" : "Place in BGM",
                   placement.blocked.empty() ? place : placement.blocked.c_str(), draft.place_in_chart,
                   placement.blocked.empty());
+}
+
+// Where the phrase goes in the chart, and how far apart its notes are recorded.
+void render_midi_layout(nk_context* context, audio_slicer_settings_t& draft) {
+    constexpr std::array<const char*, 3> tails{"1 beat", "2", "4"};
+    constexpr std::array<std::uint32_t, 3> tail_beats{1, 2, 4};
+    nk_layout_row_template_begin(context, metrics::control_default);
+    nk_layout_row_template_push_static(context, 96.0f);
+    nk_layout_row_template_push_static(context, 56.0f);
+    nk_layout_row_template_push_static(context, 84.0f);
+    nk_layout_row_template_push_dynamic(context);
+    nk_layout_row_template_end(context);
+    nk_label(context, "From measure", NK_TEXT_LEFT);
+    const auto measure_cell = nk_widget_bounds(context);
+    edit_text<8>(context, draft.start_measure, nk_filter_decimal);
+    if (nuklear::tooltip::hovered(context, measure_cell))
+        nuklear::tooltip::text(context, "The measure where the MIDI file starts, numbered as in the chart. Empty: the first.");
+    nk_label(context, "Tail", NK_TEXT_RIGHT);
+    const auto current = std::ranges::find(tail_beats, draft.tail_beats) - tail_beats.begin();
+    const int chosen = chrome::Segmented{.labels = tails.data(), .count = static_cast<int>(tails.size()),
+        .selected = static_cast<int>(current),
+        .tooltip = "Silence after each recorded note, so a long release or echo stays with its note.\n"
+                   "Choose it before you save the notes to record."}.render(context);
+    draft.tail_beats = tail_beats[static_cast<std::size_t>(chosen)];
+}
+
+void render_midi_options(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
+    const auto& blocked = view.placement.blocked;
+    nk_layout_row_dynamic(context, metrics::control_compact, 2);
+    render_option(context, "Overlap quick repeats",
+                  "Gives a note that repeats before its sound is over another WAV ID, so neither cuts the other off.",
+                  draft.overlap_repeats);
+    render_option(context, "Place in BGM",
+                  blocked.empty() ? "Puts every note of the MIDI file at its place in the chart, in empty BGM columns."
+                                  : blocked.c_str(), draft.place_in_chart, blocked.empty());
 }
 
 // The grid's cuts, less those that joined or silent pieces make needless.
@@ -172,12 +211,18 @@ void render_cut_buttons(nk_context* context, const audio_slices_view_t& view, au
 auto audio_slicer_controls_height(nk_context* context, const audio_slicer_view_t& view) -> float {
     const auto& pending = worm_ui_nuklear_audio_state().slicer_pending_draft;
     const auto tempo = pending ? pending->tempo : view.draft.tempo;
+    const auto spacing = context->style.window.spacing.y;
+    if (tempo == audio_slicer_tempo_t::midi) {
+        constexpr int own_rows = 6;
+        return 3.0f * metrics::control_default + audio_midi_files_height() + metrics::control_compact + metrics::row_text +
+               metrics::control_primary + static_cast<float>(own_rows + audio_midi_file_rows) * spacing;
+    }
     const int default_rows = tempo == audio_slicer_tempo_t::typed ? 2 : 1;
     constexpr int compact_rows = division_rows + 3;
     const int rows = default_rows + compact_rows + 1 + 1;
     return static_cast<float>(default_rows) * metrics::control_default +
            static_cast<float>(compact_rows) * metrics::control_compact + metrics::row_text +
-           metrics::control_primary + static_cast<float>(rows) * context->style.window.spacing.y;
+           metrics::control_primary + static_cast<float>(rows) * spacing;
 }
 
 void render_audio_slicer_controls(nk_context* context, const audio_slices_view_t& audio, audio_ui_window_t& action) {
@@ -186,13 +231,24 @@ void render_audio_slicer_controls(nk_context* context, const audio_slices_view_t
     if (pending == view.draft) pending.reset();
     auto draft = pending.value_or(view.draft);
 
-    render_tempo(context, draft);
-    render_divisions(context, draft);
-    render_options(context, view, draft);
+    render_tempo_source(context, draft);
+    const bool uses_midi = draft.tempo == audio_slicer_tempo_t::midi;
+    std::optional<audio_slicer_action_t> midi_file;
+    if (uses_midi) {
+        midi_file = render_audio_midi_files(context, view);
+        render_typed_tempo(context, draft);
+        render_midi_layout(context, draft);
+        render_midi_options(context, view, draft);
+    } else {
+        if (draft.tempo == audio_slicer_tempo_t::typed) render_typed_tempo(context, draft);
+        render_divisions(context, draft);
+        render_options(context, view, draft);
+    }
     if (draft == view.draft) pending.reset();
     else pending = std::move(draft);
     if (pending) action.audio_slicer = *pending;
-    render_cut_buttons(context, audio, action, !pending);
+    if (midi_file) action.audio_slicer = std::move(midi_file);
+    if (!uses_midi) render_cut_buttons(context, audio, action, !pending);
 
     nk_layout_row_dynamic(context, metrics::row_text, 1);
     nk_label(context, view.message.c_str(), NK_TEXT_LEFT);

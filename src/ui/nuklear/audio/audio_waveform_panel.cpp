@@ -194,9 +194,9 @@ void update_waveform_viewport(nk_context* context, const audio_slices_view_t& vi
     state.waveform_revision = view.document_revision;
 }
 
-auto waveform_navigation_hint(audio_waveform_host_t host) -> const char* {
-    return host == audio_waveform_host_t::metadata ? "Wheel: scroll page · Drag: pan"
-                                                   : "Drag: pan · Ctrl+wheel: zoom · Double-click: cut";
+auto waveform_navigation_hint(audio_waveform_host_t host, bool can_cut) -> const char* {
+    if (host == audio_waveform_host_t::metadata) return "Wheel: scroll page · Drag: pan";
+    return can_cut ? "Drag: pan · Ctrl+wheel: zoom · Double-click: cut" : "Drag: pan · Ctrl+wheel: zoom";
 }
 
 auto waveform_height(nk_context* context, audio_waveform_host_t host) -> float {
@@ -266,7 +266,7 @@ void render_waveform_status(nk_context* context, const audio_slices_view_t& view
     } else {
         const auto* align = view.timing_locked ? " · Timing locked"
                           : view.has_chart && view.selected_asset_is_song ? " · Shift-drag: align" : "";
-        std::snprintf(text.data(), text.size(), "%s%s", waveform_navigation_hint(host), align);
+        std::snprintf(text.data(), text.size(), "%s%s", waveform_navigation_hint(host, view.slicer.can_place_cuts()), align);
     }
     nk_layout_row_dynamic(context, metrics::row_text, 1);
     nk_label(context, text.data(), NK_TEXT_LEFT);

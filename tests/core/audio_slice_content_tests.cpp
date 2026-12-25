@@ -5,9 +5,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <numbers>
+#include <span>
 #include <vector>
 
 using namespace wormedit;
@@ -38,13 +40,17 @@ struct stem_t {
         return ranges;
     }
     [[nodiscard]] auto content(const slice_content_options_t& options) const -> slice_content_t {
+        return content(options, cuts());
+    }
+    [[nodiscard]] auto content(const slice_content_options_t& options, std::span<const audio_slice_range_t> ranges) const
+        -> slice_content_t {
         const auto directory = test::temporary_directory_t::from();
         REQUIRE(directory);
         const auto file = directory->path() / "stem.wav";
         std::ofstream{file, std::ios::binary} << encode_wav_pcm16(samples, output_sample_rate);
         decoder_t decoder;
         REQUIRE(decoder.open(file));
-        auto content = slice_content_t::from(decoder, cuts(), options);
+        auto content = slice_content_t::from(decoder, ranges, options);
         REQUIRE(content);
         return std::move(*content);
     }
@@ -115,4 +121,18 @@ TEST_CASE("Slice content stops when it is asked to", "[unit][audio][slicer]") {
     std::stop_source stop;
     stop.request_stop();
     CHECK_FALSE(slice_content_t::from(decoder, stem.cuts(), {.stop = stop.get_token()}));
+}
+
+TEST_CASE("Slice content can end a piece where it falls silent", "[unit][audio][slicer]") {
+    stem_t stem;
+    stem.note(440.0, false);
+    stem.rest();
+    const std::array cut{audio_slice_range_t{0, 2 * step}};
+    CHECK(stem.content({.trim_tails = false}, cut).sounds == std::vector{cut.front()});
+    const auto trimmed = stem.content({.trim_tails = true}, cut);
+    REQUIRE(trimmed.sounds.size() == 1);
+    CHECK(trimmed.sounds.front().begin_frame == 0);
+    CHECK(trimmed.sounds.front().end_frame <= step);
+    CHECK(trimmed.sounds.front().end_frame + 10 > step);
+    CHECK(trimmed.events.front().range == trimmed.sounds.front());
 }

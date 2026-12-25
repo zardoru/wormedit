@@ -31,6 +31,13 @@ auto is_silent(std::span<const float> samples) -> bool {
     return std::ranges::all_of(samples, [](float sample) { return std::abs(sample) <= silence_peak; });
 }
 
+// Samples up to the end of the last audible frame.
+auto audible_length(std::span<const float> samples) -> std::size_t {
+    while (!samples.empty() && is_silent(samples.last(output_channel_count)))
+        samples = samples.first(samples.size() - output_channel_count);
+    return samples.size();
+}
+
 // Loudest 4 ms in the span: short enough to see an attack, and the maximum of several of them does
 // not dip between the cycles of a low note.
 auto loudest_window(std::span<const float> samples) -> double {
@@ -126,13 +133,17 @@ class content_builder_t {
   public:
     explicit content_builder_t(const slice_content_options_t& options) : options_(options) {}
 
-    void add(const audio_slice_range_t& cut, std::span<const float> samples) {
+    void add(audio_slice_range_t cut, std::span<const float> samples) {
         if (options_.skip_silence && is_silent(samples)) {
             finish_piece();
             if (!content_.silences.empty() && content_.silences.back().end_frame == cut.begin_frame)
                 content_.silences.back().end_frame = cut.end_frame;
             else content_.silences.push_back(cut);
             return;
+        }
+        if (options_.trim_tails) {
+            samples = samples.first(audible_length(samples));
+            cut.end_frame = cut.begin_frame + samples.size() / output_channel_count;
         }
         const bool continues = options_.join_held && !piece_.empty() && !starts_sound(piece_, samples);
         if (!continues) {

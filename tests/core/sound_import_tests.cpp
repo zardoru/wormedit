@@ -718,11 +718,26 @@ void check_placement_rejected(document_history_t history, diagnostic_code_t code
 }
 } // namespace
 
-TEST_CASE("imported sound placement rejects shared rows and BMSON charts whole",
+TEST_CASE("imported sounds that start together get a BGM column each", "[core][sounds][import][slicer]") {
+    auto history = one_measure_history();
+    auto action = placed_import(history.document);
+    action.bgm_events[1].row = action.bgm_events[0].row;
+    REQUIRE(apply_bulk_sound_import(history, action));
+
+    const auto& chart = *history.document.read_charts().front();
+    const auto& resources = history.document.resources;
+    const auto first = bgm_columns(chart, resources[resources.size() - 2].id);
+    REQUIRE(first.size() == 2);
+    CHECK(first.front() == first.back());
+    const auto second = bgm_columns(chart, resources.back().id);
+    REQUIRE(second.size() == 1);
+    CHECK(second.front() != first.front());
+    CHECK(history.undo.size() == 1);
+}
+
+TEST_CASE("imported sound placement rejects unknown entries and BMSON charts whole",
           "[core][sounds][import][slicer]") {
     using enum diagnostic_code_t;
-    check_placement_rejected(one_measure_history(), collision,
-                             [](auto& action) { action.bgm_events[1].row = action.bgm_events[0].row; });
     check_placement_rejected(one_measure_history(), invalid_id, [](auto& action) { action.bgm_events[1].entry = 2; });
     check_placement_rejected(document_history_t::from(bmson_song()), unsupported_feature, [](auto&) {});
 }

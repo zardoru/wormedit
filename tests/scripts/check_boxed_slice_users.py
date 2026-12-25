@@ -248,6 +248,7 @@ BOXED_SLICES = {
         "tests/sys/audio_waveform_projection_tests.cpp",
         "tests/sys/compose_session_state_tests.cpp",
         "tests/sys/frame_projection_arena_tests.cpp",
+        "tests/sys/midi_slicing_tests.cpp",
         "tests/ui/audio_cut_editor_event_harness_tests.cpp",
         "tests/ui/audio_sounds_dock_event_harness_tests.cpp",
         "tests/ui/audio_sounds_workflow_event_harness_tests.cpp",

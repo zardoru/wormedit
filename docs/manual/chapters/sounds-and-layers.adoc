@@ -121,6 +121,31 @@ and each change is one Undo step.
 Cuts land on the grid the note-length buttons choose, which the faint line under the pointer shows.
 Hold kbd:[Alt] to cut exactly at the pointer.
 
+=== Record each note of an instrument once
+
+An instrument that always sounds the same for the same note, such as a synth without effects over
+the whole mix, needs far fewer sounds when each different note is recorded only once. *MIDI notes*
+does this from the MIDI file of the part:
+
+. In your DAW, export the part as a MIDI file, one instrument per file. On *Audio Slices*, choose *MIDI
+  notes* and click *Choose MIDI…*. The line below says how many notes the file has and how many are
+  different. Notes count as the same when the pitch is equal, and the length and velocity nearly are.
+. Click *Save notes to record…* and load the file it writes into the DAW, on the same instrument. It
+  has the different notes one after another. Record it at the *BPM* the slicer shows, from the first
+  beat on. *Tail* is the silence after each note: use more for a long release or echo.
+. Import the recording and select it. The dotted lines are the cuts; each one should sit where a note
+  starts. If the recording starts late, enter that time in seconds as the *Offset*.
+. Type the measure the MIDI file starts at in *From measure*, and click the *Slice* button. Every note of
+  the file plays at its place, in empty BGM columns. Notes that start together get a column each. From
+  there, move the notes the player should hit onto lanes.
+
+*Overlap quick repeats* gives a note that repeats before its sound is over another WAV ID, because a
+BMS player stops a sound when its ID plays again. Turn it off to use fewer IDs.
+
+Wormedit does not keep the MIDI file in the project. To slice another recording of the same part later,
+choose the same MIDI file and *Tail* again. In a BMSON chart the slices only become sounds: cut a stem
+there instead.
+
 === In a BMSON chart: cut the stem where it plays
 
 A BMSON chart can play parts of one recording, so the stem stays whole. Place it once in the chart,

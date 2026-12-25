@@ -18,6 +18,9 @@ struct slice_content_options_t {
     bool reuse_repeats{true};
     // Cut only where a sound starts, so a note held over several grid lines stays whole.
     bool join_held{false};
+    // End each piece with its last audible frame. Needs skip_silence, and not together with
+    // join_held.
+    bool trim_tails{false};
     std::stop_token stop;
 };
 

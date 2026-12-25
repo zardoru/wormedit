@@ -18,16 +18,17 @@ struct sound_event_t {
 
 struct sound_events_request_t {
     chart_id_t chart;
-    std::span<const sound_event_t> events; // at most one per row
-    // Used when it has no events between the first and the last new one, and otherwise the next
-    // column that has none. Without a preference they go to a column with no events at all.
+    // Those that share a row go to a column each, in this order.
+    std::span<const sound_event_t> events;
+    // The first column to use. Any that has events between the first and the last new one is
+    // skipped. Without a preference they go to columns with no events at all.
     std::optional<object_id_t> preferred_lane;
     std::optional<object_id_t> replaced_event;
     std::string label;
 };
 
-// Places the events in one BGM column of a chart other than BMSON, which grows as far as the last
-// one, and returns their IDs.
+// Places the events in the BGM area of a chart other than BMSON, which grows as far as the last
+// one, and returns their IDs. Without shared rows they stay in one column.
 [[nodiscard]] auto stage_sound_events(document_command_transaction_t& transaction, const sound_events_request_t& request)
     -> attempt_t<std::vector<object_id_t>>;
 

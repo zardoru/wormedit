@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -55,14 +56,33 @@ auto stage_new_lane(document_command_transaction_t& transaction, chart_id_t id) 
         });
 }
 
-auto stage_lane(document_command_transaction_t& transaction, const sound_events_request_t& request,
-                row_range_t rows) -> attempt_t<object_id_t> {
-    const auto& chart = *transaction.read_chart(request.chart);
-    const auto index = measure_index_t::from(chart);
+// `count` different columns with room for the events, and new ones when too few have it.
+auto stage_lanes(document_command_transaction_t& transaction, const sound_events_request_t& request,
+                 row_range_t rows, std::size_t count) -> attempt_t<std::vector<object_id_t>> {
+    const auto index = measure_index_t::from(*transaction.read_chart(request.chart));
     if (!index) return {.diagnostics = index.error()};
-    const auto used = used_lanes(chart, *index, request.preferred_lane ? std::optional{rows} : std::nullopt);
-    if (const auto* lane = find_free_lane(chart, used, request.preferred_lane)) return {.value = lane->id};
-    return stage_new_lane(transaction, request.chart);
+    auto used = used_lanes(*transaction.read_chart(request.chart), *index,
+                           request.preferred_lane ? std::optional{rows} : std::nullopt);
+    std::vector<object_id_t> lanes;
+    while (lanes.size() < count) {
+        if (const auto* lane = find_free_lane(*transaction.read_chart(request.chart), used, request.preferred_lane))
+            lanes.push_back(lane->id);
+        else {
+            auto created = stage_new_lane(transaction, request.chart);
+            if (!created.value || !created.ok()) return {.diagnostics = std::move(created.diagnostics)};
+            lanes.push_back(*created.value);
+        }
+        used.insert(lanes.back().value);
+    }
+    return {.value = std::move(lanes)};
+}
+
+// For each event, how many before it start on the same row.
+auto columns_of(std::span<const sound_event_t> events) -> std::vector<std::size_t> {
+    std::unordered_map<std::uint64_t, std::size_t> on_row;
+    std::vector<std::size_t> columns;
+    for (const auto& event : events) columns.push_back(on_row[event.row]++);
+    return columns;
 }
 
 auto stage_chart_extent(document_command_transaction_t& transaction, chart_id_t id, std::uint64_t row)
@@ -82,17 +102,18 @@ auto stage_chart_extent(document_command_transaction_t& transaction, chart_id_t 
     return transaction.stage_bms_measure_extent(id, measure->number + 1);
 }
 
-auto build_events(const chart_document_t& chart, std::span<const sound_event_t> requested, object_id_t lane)
+auto build_events(const chart_document_t& chart, std::span<const sound_event_t> requested,
+                  std::span<const std::size_t> columns, std::span<const object_id_t> lanes)
     -> attempt_t<std::vector<bgm_event_t>> {
     const auto index = measure_index_t::from(chart);
     if (!index) return {.diagnostics = index.error()};
     std::vector<bgm_event_t> events;
-    std::unordered_set<std::uint64_t> rows;
-    for (const auto& event : requested) {
+    for (std::size_t number = 0; number < requested.size(); ++number) {
+        const auto& event = requested[number];
         const auto position = index->position_at(event.row);
-        if (!position || !rows.insert(event.row).second)
-            return {.diagnostics = {error(diagnostic_code_t::collision, "Two sounds would start on the same row.")}};
-        events.push_back({.position = *position, .source_lane = lane, .sound = event.sound,
+        if (!position)
+            return {.diagnostics = {error(diagnostic_code_t::invalid_measure, "A sound falls outside the chart.")}};
+        events.push_back({.position = *position, .source_lane = lanes[columns[number]], .sound = event.sound,
                           .semantic_layers = resolve_placement_layers(chart, std::nullopt, event.sound)});
     }
     return {.value = std::move(events)};
@@ -130,9 +151,10 @@ auto stage_sound_events(document_command_transaction_t& transaction, const sound
     const auto [first, last] = std::ranges::minmax(request.events, {}, &sound_event_t::row);
     if (auto extent = stage_chart_extent(transaction, request.chart, last.row); !extent.value || !extent.ok())
         return {.diagnostics = std::move(extent.diagnostics)};
-    auto lane = stage_lane(transaction, request, {first.row, last.row});
-    if (!lane.value || !lane.ok()) return {.diagnostics = std::move(lane.diagnostics)};
-    auto events = build_events(*transaction.read_chart(request.chart), request.events, *lane.value);
+    const auto columns = columns_of(request.events);
+    const auto lanes = stage_lanes(transaction, request, {first.row, last.row}, std::ranges::max(columns) + 1);
+    if (!lanes.value || !lanes.ok()) return {.diagnostics = lanes.diagnostics};
+    auto events = build_events(*transaction.read_chart(request.chart), request.events, columns, *lanes.value);
     if (!events.value) return {.diagnostics = std::move(events.diagnostics)};
     if (transaction.has_bms_program(request.chart)) {
         const std::vector<bms_native_event_t> additions(events.value->begin(), events.value->end());

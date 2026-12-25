@@ -35,6 +35,9 @@ Drawing a sliced sound in the BGM area places all its slices, selected. Which sl
 is not stored: `find_sound_pieces` derives it from the parts, whose `repeat_frames` list where a reused
 slice plays again. Cuts and parts came with native schema 30, so an older build refuses the project
 instead of dropping them. A BMSON stem uses its own `cut_frames` instead, which cutting it in place stores.
+*MIDI notes* follows bmhelper: `midi_division_t` picks the different notes of a MIDI file, the author
+records them in the DAW, and the slicer cuts that recording at the known places and plays the phrase in
+the BGM area. The MIDI file is session state, not project data; nothing needs it after slicing.
 
 ## T-324 Add sound kind and free tags to the resource catalog
 

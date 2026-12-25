@@ -3782,6 +3782,14 @@ struct application_t::implementation_t {
             apply_sound_cut_edit(session.history, session.workspace, *cuts, platform.notification_sink);
             return;
         }
+        if (const auto* midi = std::get_if<wormedit::ui::audio_midi_open_t>(&*action.audio_slicer)) {
+            jobs.audio_slicer_runtime.open_midi(*midi);
+            return;
+        }
+        if (const auto* midi = std::get_if<wormedit::ui::audio_midi_save_t>(&*action.audio_slicer)) {
+            jobs.audio_slicer_runtime.save_midi(*midi);
+            return;
+        }
         jobs.audio_slicer_runtime.slice(session.history, session.workspace,
             std::get<wormedit::ui::audio_slicer_plan_key_t>(*action.audio_slicer));
     }

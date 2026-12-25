@@ -103,6 +103,7 @@ void draw_cut(const audio_cut_editor_t& editor, nk_command_buffer* canvas, std::
 } // namespace
 
 auto audio_cut_editor_t::update(nk_context* context, audio_ui_window_t& action) const -> bool {
+    if (!view.slicer.can_place_cuts()) return false;
     auto& state = worm_ui_nuklear_audio_state();
     if (state.cut_drag) {
         advance_drag(*this, context, action);
@@ -127,6 +128,7 @@ auto audio_cut_editor_t::update(nk_context* context, audio_ui_window_t& action) 
 }
 
 void audio_cut_editor_t::draw(nk_context* context, nk_command_buffer* canvas) const {
+    if (!view.slicer.can_place_cuts()) return;
     const auto& state = worm_ui_nuklear_audio_state();
     const auto& drag = state.cut_drag;
     const auto x = context->input.mouse.pos.x;

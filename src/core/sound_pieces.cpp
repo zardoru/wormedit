@@ -132,7 +132,10 @@ auto find_sound_pieces(const song_document_t& song, resource_id_t sound) -> std:
         for (const auto frame : part->repeat_frames)
             if (frame >= origin && (!end || frame < *end)) pieces.push_back({frame - origin, slice});
     }
-    std::ranges::sort(pieces, {}, &sound_piece_t::begin_frame);
+    std::ranges::stable_sort(pieces, {}, &sound_piece_t::begin_frame);
+    // Copies made for overlapping repeats all play the same stretch.
+    const auto copies = std::ranges::unique(pieces, {}, &sound_piece_t::begin_frame);
+    pieces.erase(copies.begin(), copies.end());
     return pieces;
 }
 

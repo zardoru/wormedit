@@ -1,4 +1,5 @@
 #pragma once
+#include "sys/audio/midi_slicing.h"
 #include "ui/frontend/audio_slicer.h"
 #include <wormedit/core/async_job.h>
 #include <wormedit/core/audio_slicer.h>
@@ -48,6 +49,8 @@ public:
 
     explicit audio_slicer_t(task_scheduler_t&, notification_sink_t = notification_sink_t::muted());
     void revise_draft(const ui::audio_slicer_settings_t&);
+    void open_midi(const ui::audio_midi_open_t&);
+    void save_midi(const ui::audio_midi_save_t&);
     // Applies the plan the author looked at as one edit: a BMSON stem is cut where it plays, and in
     // other charts every piece becomes a sound. Neither writes a file.
     void slice(document_history_t&, workspace_controller_t&, ui::audio_slicer_plan_key_t);
@@ -64,20 +67,32 @@ private:
         auto operator==(const source_t&) const -> bool = default;
     };
     void rebuild_plan(const source_t&, const song_document_t&);
+    // Fills plan_ with the cuts for the read sound, or returns why there are none.
+    [[nodiscard]] auto plan_cuts(const song_document_t&, const chart_document_t*) -> result_t<void, std::string>;
     void plan_placement(const chart_document_t&);
+    // The recording of a MIDI file's notes is being cut.
+    [[nodiscard]] auto uses_midi() const -> bool { return draft_.tempo == ui::audio_slicer_tempo_t::midi; }
     // The draft, less what does not apply to cuts placed by hand.
     [[nodiscard]] auto effective_settings() const -> ui::audio_slicer_settings_t;
-    [[nodiscard]] auto cuts_stem() const -> bool { return draft_.place_in_chart && playback_ && playback_->is_stem(); }
+    [[nodiscard]] auto cuts_stem() const -> bool { return !uses_midi() && draft_.place_in_chart && playback_ && playback_->is_stem(); }
     void cut_stem(document_history_t&, workspace_controller_t&);
     void add_slices(document_history_t&, workspace_controller_t&);
     void publish(document_history_t&, workspace_controller_t&, const document_command_result_t&, std::string_view success);
     // Where the slices play; empty when they are not placed in the chart.
     [[nodiscard]] auto bgm_events() const -> std::vector<imported_sound_event_t>;
+    [[nodiscard]] auto midi_events() const -> std::vector<imported_sound_event_t>;
+    // How many copies each audible sound needs, for repeats that overlap.
+    [[nodiscard]] auto sound_copies() const -> std::vector<std::size_t>;
+    // The sounds that slicing adds, copies included.
+    [[nodiscard]] auto sound_count() const -> std::size_t;
+    // Which of the plan's cuts a piece starts at.
+    [[nodiscard]] auto cut_of(std::uint64_t begin_frame) const -> std::size_t;
     // The chart rows where the stem gets a new event.
     [[nodiscard]] auto stem_cut_rows() const -> std::vector<std::uint64_t>;
     // Where the pieces of the read sound begin, less its own start.
     [[nodiscard]] auto piece_frames() const -> std::vector<std::uint64_t>;
     [[nodiscard]] auto plan_message() const -> std::string;
+    [[nodiscard]] auto midi_message() const -> std::string;
     [[nodiscard]] auto slice_label() const -> std::string;
     // Why the read sound cannot become keysounds with these settings; empty when it can.
     [[nodiscard]] auto content_problem() const -> std::string;
@@ -94,7 +109,9 @@ private:
     source_grid_t grid_;
     bool is_bms_grid_{};
     std::optional<whole_playback_t> playback_;
-    std::vector<std::uint64_t> cut_rows_; // one per cut, when the result goes into the chart
+    // One per cut, or one per note of the MIDI file, when the result goes into the chart.
+    std::vector<std::uint64_t> cut_rows_;
+    std::optional<midi_slicing_t> midi_;
     std::string placement_blocked_;
     std::string plan_error_;
     // WAV IDs left in a BMS chart; other charts have no such limit.
@@ -106,7 +123,7 @@ private:
     struct content_request_t {
         audition_asset_entry_t source;
         std::vector<audio_slice_range_t> cuts;
-        bool skip_silence{}, reuse_repeats{}, join_held{};
+        bool skip_silence{}, reuse_repeats{}, join_held{}, trim_tails{};
         auto operator==(const content_request_t&) const -> bool = default;
     };
     using content_job_t = async_job_t<content_request_t, audio::slice_content_t, std::uint64_t>;

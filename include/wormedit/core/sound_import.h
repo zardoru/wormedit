@@ -37,7 +37,8 @@ struct bulk_sound_import_action_t {
     chart_id_t chart;
     std::vector<bulk_sound_import_entry_t> entries;
     std::vector<bulk_sound_import_group_t> groups;
-    // BGM events for the imported sounds, at most one per row, all in the first empty BGM column.
+    // BGM events for the imported sounds, in the first empty BGM column. Those that share a row
+    // continue in the next empty ones.
     // The chart grows as far as the last one. BMSON charts reject them: a stem plays its own
     // slices there.
     std::vector<imported_sound_event_t> bgm_events;

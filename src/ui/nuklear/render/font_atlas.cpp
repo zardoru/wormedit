@@ -102,6 +102,7 @@ void editor_font_t::reset() {
     fallback_data_.clear();
     coverage_.clear();
     codepoints_.clear();
+    missing_.clear();
     ranges_.clear();
     glyphs_.clear();
     dirty_ = warned_ = limited_ = false;
@@ -119,16 +120,27 @@ void editor_font_t::observe(std::string_view text) {
         const auto length = nk_utf_decode(text.data(), &rune, static_cast<int>(text.size()));
         if (length <= 0) break;
         text.remove_prefix(static_cast<std::size_t>(length));
-        if (is_latin(rune) || rune < 0x20 || codepoints_.contains(rune)) continue;
-        if (!supported(rune)) { warn("text contains an unsupported character"); continue; }
-        if (codepoints_.size() >= glyph_limit) {
-            limited_ = true;
-            warn("4096-character CJK atlas limit reached");
-            continue;
-        }
-        codepoints_.insert(rune);
-        dirty_ = true;
+        observe(rune);
     }
+}
+
+void editor_font_t::observe(nk_rune rune) {
+    if (is_latin(rune) || rune < 0x20 || codepoints_.contains(rune)) return;
+    if (!supported(rune)) { warn("text contains an unsupported character"); return; }
+    if (codepoints_.size() >= glyph_limit) {
+        limited_ = true;
+        warn("4096-character CJK atlas limit reached");
+        return;
+    }
+    codepoints_.insert(rune);
+    dirty_ = true;
+}
+
+void editor_font_t::adopt_drawn(nk_context* context) {
+    if (missing_.empty()) return;
+    for (const auto rune : missing_) observe(rune);
+    missing_.clear();
+    if (dirty_) rebuild(context);
 }
 
 void editor_font_t::discover(nk_context* context) {
@@ -236,8 +248,9 @@ auto editor_font_t::width(nk_handle self, float height, const char* text, int le
 
 void editor_font_t::query(nk_handle self, float height, nk_user_font_glyph* glyph,
                           nk_rune codepoint, nk_rune next) {
-    const auto& font = *static_cast<editor_font_t*>(self.ptr);
+    auto& font = *static_cast<editor_font_t*>(self.ptr);
     (void)next;
+    if (!is_latin(codepoint) && !font.codepoints_.contains(codepoint)) font.missing_.insert(codepoint);
     const auto* baked = font.glyph(codepoint);
     const auto scale = height / (font.handle_.height * font.raster_scale_);
     glyph->width = (baked->x1 - baked->x0) * scale;

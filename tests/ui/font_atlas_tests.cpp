@@ -99,6 +99,24 @@ TEST_CASE("Bundled CJK fallback covers Japanese Chinese and Hangul before submis
     nk_free(&overlay);
 }
 
+TEST_CASE("text drawn straight from the font bakes its characters for the next frame", "[font][cjk]") {
+    font_fixture_t fixture;
+    auto& font = fixture.font;
+    const auto* handle = font.handle();
+    // The Compose canvas asks for glyphs this way; nothing reaches Nuklear's command list.
+    nk_user_font_glyph drawn{};
+    handle->query(handle->userdata, handle->height, &drawn, 0x65e5, 0);
+    font.refresh(fixture.context);
+    CHECK(font.glyph(0x65e5)->codepoint == 0x25a1);
+    font.adopt_drawn(fixture.context);
+    CHECK(font.handle() == handle);
+    check_glyph(font, 0x65e5);
+    // Characters the font lacks keep the box without another bake.
+    handle->query(handle->userdata, handle->height, &drawn, 0x1f600, 0);
+    font.adopt_drawn(fixture.context);
+    CHECK(font.glyph_count() == 2);
+}
+
 TEST_CASE("CJK discovery bounds unsupported invalid and excessive text", "[font][cjk]") {
     font_fixture_t fixture;
     auto& font = fixture.font;

@@ -371,6 +371,7 @@ void worm_ui_frontend_render(int window_width, int window_height) {
             notification_overlay_context());
         wormedit::ui::nuklear::render_sdl_backend(platform_state.context, NK_ANTI_ALIASING_ON,
             notification_overlay_context());
+        platform_state.editor_font.adopt_drawn(platform_state.context);
     }
 }
 

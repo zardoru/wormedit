@@ -3,6 +3,7 @@
 #include <wormedit/core/bms_program_edit.h>
 #include "chart_object_ids.h"
 #include "bms_native_content_internal.h"
+#include "bms_program_sounds.h"
 #include "resource_assignment_internal.h"
 #include "resource_asset_relinks.h"
 #include "text_util.h"
@@ -2264,20 +2265,6 @@ auto remove_empty_sound_groups(song_document_t& document) -> void {
     });
 }
 
-void append_program_reference_counts(const bms_prepared_program_t& prepared, resource_reference_counts_t& counts) {
-        for (const auto& node : prepared.program.nodes()) {
-            const auto* chart = std::get_if<bms_chart_content_t>(&node.value);
-            if (!chart) continue;
-            for (const auto& item : chart->items) {
-                if (const auto* declaration = std::get_if<bms_resource_declaration_t>(&item.value))
-                    ++counts[declaration->resource.value];
-                if (const auto* native = std::get_if<bms_native_content_t>(&item.value))
-                    if (const auto id = event_resource(native->payload())) ++counts[id->value];
-            }
-        }
-        for (const auto& defaults : prepared.sound_layer_defaults) ++counts[defaults.resource.value];
-}
-
 } // namespace
 
 auto count_chart_resource_references(const chart_document_t& chart) -> resource_reference_counts_t {
@@ -2289,7 +2276,8 @@ auto count_chart_resource_references(const chart_document_t& chart) -> resource_
 auto count_resource_references(const song_document_t& document) -> resource_reference_counts_t {
     resource_reference_counts_t counts, retained;
     for (const auto& chart : document.charts) append_chart_reference_counts(chart, counts, retained);
-    for (const auto& owner : document.prepared_bms_programs) append_program_reference_counts(owner->prepared(), counts);
+    for (const auto& owner : document.prepared_bms_programs)
+        for (const auto& [resource, uses] : count_program_uses(owner->prepared().program)) counts[resource] += uses;
     for (const auto& resource : document.resources) {
         const auto found = retained.find(resource.asset.value);
         if (found != retained.end()) counts[resource.id.value] += found->second;
@@ -2350,7 +2338,7 @@ auto apply_resource_deletions(document_history_t& history,
         return result;
     }
     const auto reference_counts = count_resource_references(history.document);
-    std::unordered_set<std::uint64_t> doomed;
+    std::set<resource_id_t> doomed;
     for (const auto resource_id : resources) {
         const auto resource = std::ranges::find(history.document.resources, resource_id,
                                                 &resource_entry_t::id);
@@ -2359,7 +2347,7 @@ auto apply_resource_deletions(document_history_t& history,
                    "resource deletion refers to an unknown catalog resource");
             return result;
         }
-        if (!doomed.insert(resource_id.value).second) {
+        if (!doomed.insert(resource_id).second) {
             reject(result, diagnostic_code_t::invalid_id,
                    "resource deletion lists a catalog resource twice");
             return result;
@@ -2378,11 +2366,18 @@ auto apply_resource_deletions(document_history_t& history,
     auto transaction = document_command_transaction_t(history);
     auto& proposed = transaction.document();
     std::erase_if(proposed.resources,
-                  [&](const auto& entry) { return doomed.contains(entry.id.value); });
+                  [&](const auto& entry) { return doomed.contains(entry.id); });
+    for (auto& owner : proposed.prepared_bms_programs) {
+        const auto& known = owner->prepared().resources;
+        if (std::ranges::none_of(known, [&](const auto& entry) { return doomed.contains(entry.id); })) continue;
+        auto remaining = without_resources(*owner, doomed);
+        if (!remaining) return transaction.reject(diagnostic_code_t::unsupported_feature, std::move(remaining.error()));
+        owner = std::move(*remaining);
+    }
     remove_empty_sound_groups(proposed);
     for (auto& chart : proposed.charts) {
         std::erase_if(chart.sound_layer_defaults,
-                      [&](const auto& entry) { return doomed.contains(entry.resource.value); });
+                      [&](const auto& entry) { return doomed.contains(entry.resource); });
     }
     return transaction.commit(resources.size() == 1 ? "Delete resource" : "Delete resources");
 }

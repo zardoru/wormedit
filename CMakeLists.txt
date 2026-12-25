@@ -138,6 +138,7 @@ add_library(wormedit_core
     src/core/bms_program_evaluations.cpp
     src/core/bms_program_identity.cpp
     src/core/bms_program_catalog.cpp
+    src/core/bms_program_sounds.cpp
     src/core/bms_program_timing.cpp
     src/core/bms_branch_view.cpp
     src/core/bmson_lane_mode.cpp

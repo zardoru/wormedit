@@ -209,6 +209,22 @@ TEST_CASE("A slice gets its WAV ID when a note changes to it", "[unit][sound-pie
     check(project.view().measures.front().notes.front().sound == slice);
 }
 
+TEST_CASE("A sound that only has a WAV ID is unused and can be deleted", "[unit][sound-pieces][bms-program]") {
+    drawn_project_t project;
+    const auto slice = project.history.document.resources[2].id;
+    const auto uses = [&](resource_id_t sound) { return count_resource_references(project.history.document)[sound.value]; };
+    check(uses(slice) == 1 && uses(project.loop) == 1);
+    check(!apply_resource_deletion(project.history, slice).applied);
+
+    REQUIRE(apply_resource_assignment(project.history, {.chart = project.id, .resource = project.history.document.resources[3].id,
+        .objects = {{editor_selection_object_kind_t::note, project.view().measures.front().notes.front().id}}}).applied);
+    check(uses(slice) == 0 && project.wav_ids() == ids_t{"", "02", "03"});
+    REQUIRE(apply_resource_deletion(project.history, slice).applied);
+    check(project.wav_ids() == ids_t{"", "03"} && !project.exported().contains("#WAV02"));
+    REQUIRE(undo_document_command(project.history));
+    check(project.wav_ids() == ids_t{"", "02", "03"});
+}
+
 TEST_CASE("A slice that is not played yet takes layers", "[unit][sound-pieces][bms-program]") {
     loop_project_t project;
     project.slice_loop();

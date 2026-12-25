@@ -1,5 +1,7 @@
 #include <wormedit/audio/slice_render.h>
 
+#include "slice_reading.h"
+
 #include <wormedit/core/atomic_file_storage.h>
 
 #include <algorithm>
@@ -78,7 +80,16 @@ auto prime_float_range(decoder_t& decoder, std::uint64_t begin) -> bool {
     return true;
 }
 
-auto read_range(decoder_t& decoder, const audio_slice_range_t& range, std::vector<float>& samples)
+void remove_all(const std::vector<std::filesystem::path>& files) {
+    for (const auto& file : files) {
+        std::error_code ignored;
+        std::filesystem::remove(file, ignored);
+    }
+}
+
+} // namespace
+
+auto read_slice(decoder_t& decoder, const audio_slice_range_t& range, std::vector<float>& samples)
     -> bool {
     const auto frames = static_cast<std::size_t>(range.end_frame - range.begin_frame);
     samples.assign(frames * output_channel_count, 0.0F);
@@ -94,15 +105,6 @@ auto read_range(decoder_t& decoder, const audio_slice_range_t& range, std::vecto
     }
     return true;
 }
-
-void remove_all(const std::vector<std::filesystem::path>& files) {
-    for (const auto& file : files) {
-        std::error_code ignored;
-        std::filesystem::remove(file, ignored);
-    }
-}
-
-} // namespace
 
 auto encode_wav_pcm16(std::span<const float> interleaved_stereo, std::uint32_t sample_rate)
     -> std::string {
@@ -196,7 +198,7 @@ auto rendered_audio_slices_t::from(decoder_t& decoder, std::span<const audio_sli
         }
         if ((options.encoding == slice_wav_encoding_t::float32 &&
              !prime_float_range(decoder, ranges[index].begin_frame)) ||
-            !read_range(decoder, ranges[index], samples)) {
+            !read_slice(decoder, ranges[index], samples)) {
             remove_all(published);
             return std::unexpected(error_t<failure_code_t>{failure_code_t::decode_failed,
                 "decoding failed inside slice " + std::to_string(index + 1)});

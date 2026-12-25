@@ -396,6 +396,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
         core/audio_chart_export_tests.cpp
         core/audio_waveform_viewport_tests.cpp
         sys/audio_slicer_runtime_tests.cpp
+        core/audio_slice_content_tests.cpp
         core/audio_slice_render_tests.cpp
         formats/slice_span_render_tests.cpp
         audio/export_cut_audio_tests.cpp

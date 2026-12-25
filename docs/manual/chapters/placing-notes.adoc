@@ -103,7 +103,8 @@ notes copied in iBMSC or BMSE (see <<pasting-from-bms-editors>>).
 note on the active lane at the cursor.
 * *Undo*: kbd:[Ctrl+Z]; *Redo*: kbd:[Ctrl+Shift+Z].
 Selection changes use the same chronological Undo/Redo stream, but are editor-only: they do not
-mark the project as modified. A mouse press keeps the current selection until release commits
+mark the project as modified. After you undo or redo an edit, the objects that still exist stay selected, so
+you can try something else on them. A mouse press keeps the current selection until release commits
 the click or area selection. During a selection gesture, kbd:[Escape] cancels the gesture and
 keeps the previous selection; with no gesture active, it clears the selection.
 

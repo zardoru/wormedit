@@ -88,11 +88,15 @@ auto apply_editor_history(document_history_t& history, editor_interaction_state_
     }
     const auto changed = undo ? undo_document_command(history) : redo_document_command(history);
     if (changed) {
-        state.clear_object_selection();
         state.retained_selection_range.reset();
         state.retained_canvas_selection_range.reset();
         state.selected_canvas_measure.reset();
+        // The objects that still exist stay selected, so an edit can be undone and tried again.
         state.selection_checked_revision.reset();
+        if (const auto* chart = history.read_chart(state.chart))
+            (void)prune_stale_selection(*chart, history.document.revision, state);
+        else
+            state.clear_object_selection();
     }
     return {.changed = changed, .document_changed = changed};
 }

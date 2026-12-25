@@ -3,11 +3,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <wormedit/core/interaction_dispatch.h>
 #include <wormedit/core/interaction_state.h>
 #include <wormedit/core/command.h>
 #include <wormedit/core/selection_transform.h>
 #include <algorithm>
 #include <array>
+#include <vector>
 
 using namespace wormedit;
 using namespace wormedit::sys;
@@ -124,4 +126,20 @@ TEST_CASE("a random transform moves the note and undoes", "[sys][selection-trans
     CHECK(fixture.note().lane != lane_id_t{1});
     REQUIRE(undo_document_command(fixture.history));
     CHECK(fixture.note().lane == lane_id_t{1});
+}
+
+TEST_CASE("undoing an edit keeps the selection, without objects that no longer exist",
+          "[sys][selection-transform][selection-history]") {
+    fixture_t fixture;
+    REQUIRE(fixture.transform("mirror-lanes") == "Selection mirrored.");
+    REQUIRE(apply_editor_history(fixture.history, fixture.state, true).changed);
+    CHECK(fixture.state.selected_note_ids() == std::vector{object_id_t{40}});
+
+    auto song = fixture.history.document;
+    song.charts[0].measures[0].notes.push_back({.id = object_id_t{41},
+        .position = {measure_id_t{3}, 240}, .lane = lane_id_t{2}});
+    REQUIRE(commit_document_command(fixture.history, std::move(song), "Add note"));
+    fixture.state.set_selected_notes({object_id_t{40}, object_id_t{41}});
+    REQUIRE(apply_editor_history(fixture.history, fixture.state, true).changed);
+    CHECK(fixture.state.selected_note_ids() == std::vector{object_id_t{40}});
 }

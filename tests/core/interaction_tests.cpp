@@ -2437,7 +2437,7 @@ TEST_CASE("Selection history shares document chronology without changing saved r
     f.select(object_id_t{102});
     f.step(true); f.check({object_id_t{101}});
     CHECK(f.history.document.metadata.title == "Edited title");
-    f.step(true, true);
+    f.step(true, true); f.check({object_id_t{101}});
     CHECK(f.history.document.revision == 1);
     f.step(true); f.check({});
     f.check_navigation(false, true);

@@ -1051,7 +1051,7 @@ TEST_CASE("Catalog counts and capacity keep formatting and the strict warning th
     check_catalog(!catalog::catalog_capacity_t{.used = maximum, .total = maximum}.is_near_capacity());
 }
 
-TEST_CASE("Catalog capacity footer keeps two rows text and colors",
+TEST_CASE("Catalog capacity footer keeps one row, its text and its colors",
           "[components][catalog-chrome]") {
     fixture_t fixture;
     const bool amber = GENERATE(false, true);
@@ -1063,8 +1063,8 @@ TEST_CASE("Catalog capacity footer keeps two rows text and colors",
     });
     require_catalog(labels.size() == 2);
     check_catalog(labels[0].text == (amber ? "1,000 / 1,000 IDs" : "900 / 1,000 IDs"));
-    check_catalog(labels[1].text == "Largest free run: 1234");
-    check_catalog(labels[1].y - labels[0].y == 20 + fixture.context.style.window.spacing.y);
+    check_catalog(labels[1].text == "1,234 free in a row");
+    check_catalog(labels[1].y == labels[0].y);
     check_catalog(labels[0].foreground == nk_color_u32(amber ? nk_rgb(226, 166, 64)
         : fixture.context.style.text.color));
     check_catalog(labels[1].foreground == nk_color_u32(fixture.context.style.text.color));

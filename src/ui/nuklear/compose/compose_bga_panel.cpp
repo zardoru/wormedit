@@ -403,7 +403,7 @@ void worm_ui_nuklear_render_compose_bga(nk_context* context, const compose_bga_c
     wormedit::ui::nuklear::render_catalog_header(context,
         wormedit::ui::nuklear::catalog_layout_t::bga);
     const auto height = wormedit::ui::layout::remaining_content_height(context,
-        {.minimum = 60.0f, .reserved = (view.ids_available ? 45.0f : 5.0f) + 30.0f +
+        {.minimum = 60.0f, .reserved = (view.ids_available ? wormedit::ui::nuklear::catalog_capacity_height + 5.0f : 5.0f) + 30.0f +
                     (state.find_uses_open ? 148.0f : 0.0f)});
     const auto block_list_pointer = panel.is_renumbering();
     if (block_list_pointer) nk_widget_disable_begin(context);

@@ -877,11 +877,12 @@ void render_layer_filter_choice(const SoundsPanel& panel) {
 void clear_sound_filters(const SoundsPanel& panel) {
     auto& filters = panel.state.filters.keysound_filters;
     auto* context = panel.context;
-    nk_layout_row_dynamic(context, 23, 1);
-    const auto clear_enabled = filters.group_filter_active ||
+    const auto has_filters = filters.group_filter_active ||
         filters.layer_filter_kind != keysound_layer_filter_kind_t::any ||
         panel.state.catalog.keysound_search[0] != '\0' || filters.use_filter != 0;
-    if (wormedit::ui::chrome::button_label(context, "Clear filters", wormedit::ui::chrome::ButtonKind::secondary, clear_enabled)) {
+    if (!has_filters) return;
+    nk_layout_row_dynamic(context, 23, 1);
+    if (wormedit::ui::chrome::button_label(context, "Clear filters", wormedit::ui::chrome::ButtonKind::secondary)) {
         panel.state.catalog.keysound_search.fill(0);
         filters.search.fill(0);
         filters.use_filter = 0;
@@ -1520,7 +1521,8 @@ void worm_ui_nuklear_render_compose_sounds(
     process_pending_slot_file(panel);
     render_sound_panel_controls(panel);
     render_section_add_buttons(panel);
-    const auto footer_height = (view.keysound_ids_available ? 44.0f : 0.0f) +
+    const auto footer_height = (view.keysound_ids_available
+        ? wormedit::ui::nuklear::catalog_capacity_height + context->style.window.spacing.y : 0.0f) +
                                (state.slots.keysound_slot_feedback.empty() ? 0.0f : 24.0f);
     if (state.dock.sounds_layers_open) {
         const auto free_height = wormedit::ui::layout::remaining_content_height(context,

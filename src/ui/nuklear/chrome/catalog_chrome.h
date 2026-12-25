@@ -90,18 +90,19 @@ inline auto grouped_catalog_count(std::size_t value) -> std::string {
     return text;
 }
 
+inline constexpr float catalog_capacity_height = 20.0f;
+
+// One footer row, so a short dock keeps its height for the list.
 inline void render_catalog_capacity(nk_context* context, const catalog_capacity_t& capacity) {
-    nk_layout_row_dynamic(context, 20, 1);
+    nk_layout_row_dynamic(context, catalog_capacity_height, 2);
     char label[64];
     const auto used = grouped_catalog_count(capacity.used);
     const auto total = grouped_catalog_count(capacity.total);
     std::snprintf(label, sizeof(label), "%s / %s IDs", used.c_str(), total.c_str());
     nk_label_colored(context, label, NK_TEXT_LEFT,
         capacity.is_near_capacity() ? nk_rgb(226, 166, 64) : context->style.text.color);
-    nk_layout_row_dynamic(context, 20, 1);
-    char free_run[64];
-    std::snprintf(free_run, sizeof(free_run), "Largest free run: %zu", capacity.largest_free_run);
-    nk_label(context, free_run, NK_TEXT_LEFT);
+    const auto free_run = grouped_catalog_count(capacity.largest_free_run) + " free in a row";
+    nk_label(context, free_run.c_str(), NK_TEXT_RIGHT);
 }
 
 } // namespace wormedit::ui::nuklear

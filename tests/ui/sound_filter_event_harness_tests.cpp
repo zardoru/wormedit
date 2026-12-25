@@ -207,9 +207,9 @@ TEST_CASE("Sounds layer filter offers no layer and Clear filters resets it",
     auto clear = harness.drawn_text_center("Clear filters");
     require_filter(clear.has_value());
     (void)click_filter(harness, clear->first, clear->second);
-    clear = harness.drawn_text_center("Clear filters");
-    require_filter(clear.has_value());
-    (void)click_filter(harness, clear->first, clear->second);
+    (void)harness.frame();
+    // The button takes a row only while there is a filter to clear.
+    check_filter(!harness.drawn_text_center("Clear filters"));
     worm_ui_frontend_keysound_dock_request(&request);
     check_filter(request.layer_filter_kind == wormedit::keysound_layer_filter_kind_t::any);
     auto& filters = worm_ui_nuklear_compose_state().sounds->filters.keysound_filters;

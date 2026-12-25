@@ -9,6 +9,7 @@
 #include "common/browser_wheel.h"
 #include "ui/frontend/actions.h"
 #include "ui/frontend/common.h"
+#include "ui/frontend/lane_keys.h"
 #include "ui/frontend/runtime.h"
 #include "ui/frontend/compose.h"
 #include "ui/frontend/workspace.h"
@@ -30,7 +31,6 @@
 #include "ui/nuklear/compose/compose_panel.h"
 #include "ui/nuklear/compose/compose_state.h"
 #include "ui/nuklear/metadata/metadata_state.h"
-#include "ui/nuklear/metadata/metadata_timing_links_section.h"
 #include "ui/nuklear/preferences/options_window.h"
 #include "ui/nuklear/project/setup_panel.h"
 #include "ui/nuklear/resources/sound_import_runtime.h"
@@ -194,14 +194,23 @@ static void drop_lane_key_presses(std::vector<wormedit::ui::shortcut_event_t>& e
     lane_keys.end_frame();
 }
 
-void frontend::expose_shortcut_input(wormedit::ui::workspace_action_t* action, bool compose_lane_focused,
-                                  uint64_t focused_lane_id) {
+// A dialog keeps every shortcut from the document behind it. Lane keys is the exception: it reads
+// the frame's shortcuts itself to capture the key being assigned.
+static bool dialog_blocks_shortcuts(const wormedit::ui::workspace_view_t* view) {
+    if (!view) return has_help_dialog() || is_new_project_wizard_open();
+    if (view->lane_keys && view->lane_keys->visible) return false;
+    return external_project_modal_active(*view) || has_bms_encoding_dialog() ||
+        worm_ui_nuklear_setup_popup_owns_input();
+}
+
+void frontend::expose_shortcut_input(wormedit::ui::workspace_action_t* action,
+                                     const wormedit::ui::workspace_view_t* view, bool compose_lane_focused,
+                                     uint64_t focused_lane_id) {
     if (!action) {
         worm_ui_nuklear_compose_state().keyboard_navigation.lane_keys.end_frame();
         return;
     }
-    action->input.shortcuts.events.resize(has_help_dialog() || is_new_project_wizard_open() || has_bms_encoding_dialog() || worm_ui_nuklear_setup_popup_owns_input() || metadata_timing_links_own_input()
-                                       ? 0 : events_state.shortcut_event_count);
+    action->input.shortcuts.events.resize(dialog_blocks_shortcuts(view) ? 0 : events_state.shortcut_event_count);
     for (size_t index = 0; index < action->input.shortcuts.events.size(); ++index) {
         action->input.shortcuts.events[index] = events_state.shortcut_events[index];
     }

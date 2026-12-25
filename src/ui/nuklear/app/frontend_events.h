@@ -20,8 +20,9 @@ auto shortcut_event_count() -> std::size_t;
 void discard_compose_text_hotkeys();
 void queue_shortcut_key_event(const SDL_KeyboardEvent* event, bool tap_capture = false, std::uint64_t sequence = 0);
 bool nuklear_text_entry_active();
-void expose_shortcut_input(wormedit::ui::workspace_action_t* action, bool compose_lane_focused = false,
-                                  uint64_t focused_lane_id = 0);
+// `view` is null while no project view exists yet.
+void expose_shortcut_input(wormedit::ui::workspace_action_t* action, const workspace_view_t* view,
+                           bool compose_lane_focused = false, uint64_t focused_lane_id = 0);
 void consume_compose_text_hotkeys(wormedit::ui::workspace_action_t& action);
 void render_tap_timing_tool(const WorkspaceRenderContext& frame);
 void remember_keyboard_frame(const workspace_view_t* view);

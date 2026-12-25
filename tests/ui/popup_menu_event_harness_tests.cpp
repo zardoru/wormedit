@@ -346,6 +346,19 @@ TEST_CASE("Opening project modals retires context menus and keeps closing keys c
     check_popup(reopening.get().compose.kind != WORM_UI_COMPOSE_ACTION_OPEN_NOTE_LAYER_MENU);
 }
 
+TEST_CASE("An open dialog keeps shortcuts from the chart behind it",
+          "[frontend-state][event-harness][keyboard-context]") {
+    nuklear_event_harness_t harness{1280, 900};
+    (void)harness.frame();
+    const auto press = context_key_event(SDLK_DELETE, SDL_SCANCODE_DELETE);
+    check_popup(harness.frame(std::span{&press, 1}).get().input.shortcuts.events.size() == 1);
+    SECTION("First-run question") { harness.view().updates.first_run_step = "updates"; }
+    SECTION("Unsaved changes") { harness.view().close_confirmation.visible = true; }
+    SECTION("Chart import") { harness.view().chart_import.visible = true; }
+    (void)harness.frame();
+    check_popup(harness.frame(std::span{&press, 1}).get().input.shortcuts.events.empty());
+}
+
 TEST_CASE("Context menu row focus clears across project tab and focus changes",
           "[frontend-state][event-harness][keyboard-context]") {
     nuklear_event_harness_t harness{1280, 900};

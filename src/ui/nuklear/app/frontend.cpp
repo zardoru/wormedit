@@ -91,7 +91,7 @@ static void render_workspace_error(wormedit::ui::workspace_action_t* action, int
         }
     }
     nk_end(ui_context());
-    expose_shortcut_input(action);
+    expose_shortcut_input(action, nullptr);
 }
 
 wormedit::ui::workspace_action_t worm_ui_frontend_workspace_error(
@@ -411,7 +411,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     if (!ui_context() || (!ui_window() && !headless()) || !view) {
         worm_ui_nuklear_compose_state().layer_editor->layer_creation_request.reset();
         worm_ui_nuklear_compose_discard_frame_input();
-        expose_shortcut_input(&action);
+        expose_shortcut_input(&action, view);
         return action;
     }
     (void)wormedit::ui::chrome::popup_update_release_pending(
@@ -435,7 +435,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     int height = 0;
     if (!frontend_window_size(&width, &height)) {
         worm_ui_nuklear_compose_discard_frame_input();
-        expose_shortcut_input(&action);
+        expose_shortcut_input(&action, view);
         return action;
     }
     wormedit::ui::nuklear::tooltip::set_viewport(
@@ -471,7 +471,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
         render_auxiliary_windows(WorkspaceRenderContext{*view, action, width, height});
         render_command_menu(ui_context(), *view, action, width, height);
         render_frame_overlays(*view, action, width, height);
-        expose_shortcut_input(&action);
+        expose_shortcut_input(&action, view);
         worm_ui_nuklear_audio_state().offset_escape_pending = false;
         return action;
     }
@@ -510,7 +510,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
         worm_ui_nuklear_compose_lane_focused(&view->compose, compose_tab_active, window_focused());
     if (compose_tab_active) consume_compose_text_hotkeys(action);
     else discard_compose_text_hotkeys();
-    expose_shortcut_input(&action, compose_lane_focused,
+    expose_shortcut_input(&action, view, compose_lane_focused,
                           compose_lane_focused ? view->compose.cursor->lane_id.value : 0);
     if (view->active_tab == wormedit::workspace_tab_t::setup && !context_invocation_blocked() &&
         !command_menu_owns_input() && !worm_ui_nuklear_setup_popup_owns_input())

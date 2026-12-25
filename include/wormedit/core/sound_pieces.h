@@ -89,6 +89,11 @@ struct place_sound_pieces_action_t {
 [[nodiscard]] auto recut_bmson_stem(document_history_t& history, chart_id_t chart, object_id_t event,
                                     std::vector<std::uint64_t> cut_frames) -> placed_sound_pieces_t;
 
+// Stores cuts on a BMSON chart's sound, so that every copy drawn from now on is cut like this. Its
+// channel becomes a stem column when it was not one. One history step.
+[[nodiscard]] auto save_bmson_stem_cuts(document_history_t& history, chart_id_t chart, resource_id_t sound,
+                                        std::vector<std::uint64_t> cut_frames) -> document_command_result_t;
+
 // Stores the cuts of a stem on its sound, so that the next copies are cut the same. They are those of
 // the copy with the given BGM event, or of the first copy, also where a playable lane plays them.
 [[nodiscard]] auto keep_bmson_stem_cuts(document_history_t& history, chart_id_t chart, object_id_t channel,

@@ -369,6 +369,20 @@ auto recut_bmson_stem(document_history_t& history, chart_id_t chart_id, object_i
                    : refuse(transaction, std::move(cuts.diagnostics)));
 }
 
+auto save_bmson_stem_cuts(document_history_t& history, chart_id_t chart, resource_id_t sound,
+                          std::vector<std::uint64_t> cut_frames) -> document_command_result_t {
+    const auto bindings = bmson_lane_mode_resource_bindings(history.document, chart);
+    const auto binding = std::ranges::find(bindings, sound, &bmson_channel_resource_binding_t::resource);
+    document_command_transaction_t transaction(history);
+    if (binding == bindings.end() || !binding->channel)
+        return transaction.reject(diagnostic_code_t::invalid_id, "The stem is not in this chart.");
+    auto cuts = stage_sound_cuts(transaction, {.sound = sound, .cut_frames = std::move(cut_frames)});
+    if (!cuts.value) return refuse(transaction, std::move(cuts.diagnostics));
+    auto lane = stage_bmson_stem_lane(transaction, chart, *binding->channel);
+    if (!lane.value) return refuse(transaction, std::move(lane.diagnostics));
+    return transaction.commit("Cut new copies of a stem");
+}
+
 auto keep_bmson_stem_cuts(document_history_t& history, chart_id_t chart_id, object_id_t channel_id,
                           std::optional<object_id_t> bgm_event) -> document_command_result_t {
     const auto* chart = history.document.read_chart(chart_id);

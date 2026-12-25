@@ -186,11 +186,11 @@ void render_audio_midi_settings(nk_context* context, audio_slicer_settings_t& dr
 }
 
 void render_audio_midi_placement(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
-    const auto& blocked = view.placement.blocked;
+    if (!view.placement.blocked.empty()) return;
     nk_layout_row_dynamic(context, metrics::control_compact, 1);
     render_setting_checkbox(context, "Place in BGM",
-                            blocked.empty() ? "Puts every note of the MIDI file at its place in the chart, in empty BGM columns."
-                                            : blocked.c_str(), draft.place_in_chart, blocked.empty());
+                            "Puts every note of the MIDI file at its place in the chart, in empty BGM columns.",
+                            draft.place_in_chart);
     nk_layout_row_template_begin(context, metrics::control_default);
     nk_layout_row_template_push_static(context, 96.0f);
     nk_layout_row_template_push_static(context, 56.0f);

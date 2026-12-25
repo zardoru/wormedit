@@ -222,11 +222,19 @@ slices only become sounds: cut a stem there instead, see <<midi-part>>.
 [#bmson-stem-cuts]
 === In a BMSON chart: cut the stem where it plays
 
-A BMSON chart can play parts of one recording, so the stem stays whole. Place it once in the chart,
-then slice it: *Cut the stem in the chart* adds an event at the start of every piece, and each one continues the
-recording. Everything in the recording is kept, such as a compressor ducking the instrument under
-the kick, and it is one Undo step. A sound from a shared BGM column gets a stem lane of its own. From
-there, move the notes the player should hit onto lanes. Until then the line under the waveform says that
+A BMSON chart can play parts of one recording, so the stem stays whole and no new files are needed.
+Under *Result*, *Cut the stem* is chosen. What the large button does depends on where the stem is:
+
+* Not in the chart yet, for example a loop you are about to place: *Use these cuts for new copies* keeps
+  the cuts with the stem. Every copy you draw comes down cut.
+* Already in the chart: *Cut the stem in the chart* also adds an event at the start of every piece, and
+  each one continues the recording. When the stem plays several times, all the copies that are still
+  whole are cut. Copies that have cuts already, or that notes play, stay as they are.
+* To keep the cuts for later and leave the chart alone, turn off *Also cut the copies in the chart*.
+
+Everything in the recording is kept, such as a compressor ducking the instrument under the kick, and it
+is one Undo step. A sound from a shared BGM column gets a stem lane of its own. From
+there, move the notes the player should hit onto lanes. The line under the waveform says when
 the cuts are not in the chart yet.
 
 The stem keeps the cuts, as a template for its next copies. With the *Draw* tool over the stem's lane,
@@ -239,7 +247,8 @@ these cuts for new copies*. The copies already in the chart stay as they are. *E
 sets the template of a stem that is not in the chart yet, and *Clear cuts* makes the next copies whole
 again.
 
-Turn off *Cut where it plays* to make a sound of every piece instead.
+Choose *Make sounds* instead to get a sound of every piece, for example so that repeats share one short
+file in the export. A BMSON chart does not get these placed for you: draw them in Compose.
 
 === In other charts: make a sound of every piece
 

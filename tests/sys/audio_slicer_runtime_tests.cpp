@@ -244,10 +244,10 @@ TEST_CASE("Slicer says before slicing when a BMS chart has too few WAV IDs left"
 
 namespace {
 // The stem plays once, from the second beat of a 120 BPM chart.
-auto stem_document() -> song_document_t {
+auto stem_document(const std::string& notes = R"({"x":0,"y":240,"l":0,"c":false})") -> song_document_t {
     const std::string source = R"({"version":"1.0.0","info":{"title":"t","artist":"a","genre":"g","level":1,
-        "init_bpm":120,"resolution":240,"mode_hint":"beat-7k"},"lines":[{"y":960}],
-        "sound_channels":[{"name":"keysound-c4.ogg","notes":[{"x":0,"y":240,"l":0,"c":false}]}]})";
+        "init_bpm":120,"resolution":240,"mode_hint":"beat-7k"},"lines":[{"y":960},{"y":1920}],
+        "sound_channels":[{"name":"keysound-c4.ogg","notes":[)" + notes + "]}]}";
     auto parsed = parse_bmson_bytes(std::as_bytes(std::span{source.data(), source.size()}));
     REQUIRE(parsed.value);
     return std::move(*parsed.value);
@@ -268,6 +268,13 @@ struct stem_session_t {
         populate_until_read(runtime, view, history.document, slicer_source().parent_path());
         return std::move(view.slicer);
     }
+    auto slice() -> ui::audio_slicer_view_t {
+        auto plan = read_plan();
+        REQUIRE(plan.can_slice);
+        runtime.slice(history, workspace, *plan.plan_key);
+        return plan;
+    }
+    [[nodiscard]] auto sound() const -> const resource_entry_t& { return history.document.resources.front(); }
 };
 auto audible_pieces(const ui::audio_slicer_view_t& view) -> std::size_t {
     return view.pieces.size() - static_cast<std::size_t>(std::ranges::count(
@@ -290,7 +297,61 @@ TEST_CASE("Slicer cuts a BMSON stem where it plays, without new sounds", "[unit]
 
     // Reading the same grid again finds nothing left to cut.
     const auto again = session.read_plan();
-    CHECK((!again.can_slice && again.message == "The stem in the chart already has these cuts."));
+    CHECK((!again.can_slice && again.message.starts_with("New copies of the stem come with these cuts.")));
+}
+
+TEST_CASE("Slicer keeps cuts for a stem that is not in the chart yet", "[unit][audio][slicer-ui]") {
+    stem_session_t session{.history = document_history_t::from(stem_document(""))};
+    session.runtime.revise_draft({.division = 64});
+    const auto plan = session.slice();
+    CHECK(plan.slice_label == "Use these cuts for new copies");
+    CHECK(plan.placement.blocked.starts_with("The stem is not in this chart yet."));
+    CHECK(session.sound().cut_frames.size() == audible_pieces(plan) - 1);
+    CHECK(session.sound().sound_kind == sound_kind_t::stem);
+    CHECK(bgm_event_count(session.history.document) == 0);
+    CHECK_FALSE(session.read_plan().can_slice);
+}
+
+namespace {
+// Two whole copies of the stem, and one that has a cut of its own.
+struct copies_session_t : stem_session_t {
+    copies_session_t() : stem_session_t{.history = document_history_t::from(stem_document(
+        R"({"x":0,"y":0,"l":0,"c":false},{"x":0,"y":480,"l":0,"c":false},{"x":0,"y":960,"l":0,"c":false},{"x":0,"y":1000,"l":0,"c":true})"))} {}
+    [[nodiscard]] auto events() const -> std::size_t { return bgm_event_count(history.document); }
+};
+} // namespace
+
+TEST_CASE("Slicer cuts every whole copy of a stem", "[unit][audio][slicer-ui]") {
+    copies_session_t session;
+    const auto before = session.events();
+    session.runtime.revise_draft({.division = 64});
+    const auto plan = session.slice();
+    const auto cuts = audible_pieces(plan) - 1;
+    CHECK(plan.slice_label == "Cut 2 copies in the chart · " + std::to_string(2 * cuts) + " places");
+    CHECK(session.events() == before + 2 * cuts);
+    CHECK(session.sound().cut_frames.size() == cuts);
+    CHECK(undo_document_command(session.history));
+    CHECK(session.events() == before);
+}
+
+TEST_CASE("Slicer leaves the copies of a stem in the chart alone on request", "[unit][audio][slicer-ui]") {
+    copies_session_t session;
+    const auto before = session.events();
+    session.runtime.revise_draft({.division = 64, .place_in_chart = false});
+    CHECK(session.slice().slice_label == "Use these cuts for new copies");
+    CHECK(session.events() == before);
+    CHECK_FALSE(session.sound().cut_frames.empty());
+}
+
+TEST_CASE("Slicer makes sounds of a stem on request", "[unit][audio][slicer-ui]") {
+    stem_session_t session;
+    session.runtime.revise_draft({.division = 64, .makes_sounds = true});
+    const auto sounds = session.history.document.resources.size();
+    const auto plan = session.slice();
+    CHECK(plan.slice_label.starts_with("Slice into "));
+    CHECK(plan.message.contains("one WAV each on export · place them yourself in Compose"));
+    CHECK(session.history.document.resources.size() == sounds + shown_sounds(plan));
+    CHECK(bgm_event_count(session.history.document) == 1);
 }
 
 TEST_CASE("Slicer finds where a chart plays a whole recording", "[unit][audio][slicer-ui]") {

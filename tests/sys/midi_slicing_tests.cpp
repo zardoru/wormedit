@@ -221,7 +221,7 @@ TEST_CASE("A MIDI recording becomes sounds only in a BMSON chart", "[unit][audio
     const auto before = played_sounds(session.document());
     const auto plan = session.review();
     CHECK_FALSE(plan.placement.blocked.empty());
-    CHECK_FALSE(plan.placement.in_stem);
+    CHECK_FALSE(plan.placement.offers_stem);
     REQUIRE(plan.can_slice);
     session.runtime.slice(session.history, session.workspace, *plan.plan_key);
     CHECK(session.document().resources.size() == 5);

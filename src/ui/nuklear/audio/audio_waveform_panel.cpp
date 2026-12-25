@@ -321,7 +321,7 @@ void update_slice_pointer(nk_context* context, const audio_slices_view_t& view,
 // nothing to tell.
 auto describe_cut_state(const audio_slicer_view_t& slicer) -> const char* {
     if (!slicer.can_place_cuts() || slicer.cut_frames.empty()) return nullptr;
-    const bool awaits_cut = slicer.cuts_stem() && slicer.can_slice;
+    const bool awaits_cut = slicer.placement.missing_cuts > 0;
     if (slicer.has_placed_cuts) return awaits_cut ? "Your cuts, not in the chart yet" : nullptr;
     return awaits_cut ? "Dotted lines: proposed cuts, not in the chart yet" : "Dotted lines: proposed cuts";
 }

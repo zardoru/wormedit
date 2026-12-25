@@ -30,6 +30,18 @@ struct whole_playback_t {
     std::vector<std::uint64_t> stem_rows;
 };
 
+// A place where a BMSON chart plays a stem from its start and can cut it.
+struct stem_copy_t {
+    // The copies of a sound that have no cuts yet; with a single copy that one, cut or not.
+    [[nodiscard]] static auto find_all(const song_document_t&, const chart_document_t&, resource_id_t,
+                                       const std::optional<whole_playback_t>&) -> std::vector<stem_copy_t>;
+    object_id_t event; // in the BGM area
+    std::uint64_t row{};
+    std::vector<std::uint64_t> taken_rows; // where the stem has events already
+    std::optional<std::uint64_t> end_row; // where the next copy starts
+    std::vector<std::uint64_t> cut_rows{}; // one per cut of the plan
+};
+
 // The cuts for one sound. `chart` supplies the grid unless the settings type a tempo. The sound
 // starts at `source_row`, or with the song audio.
 [[nodiscard]] auto build_audio_slicer_plan(const ui::audio_slicer_settings_t&, const chart_document_t* chart,
@@ -82,11 +94,24 @@ private:
     void plan_placement(const chart_document_t&);
     // The audio in front of the start is wanted: it becomes a slice of its own.
     [[nodiscard]] auto keeps_lead_in() const -> bool;
-    // How many cuts a stem gets, the one at its start included.
-    [[nodiscard]] auto stem_cut_count() const -> std::size_t { return stem_cut_rows().size() + (start_ ? 1 : 0); }
+    // The only copy of the stem moves, so that the start takes its place, and is then cut.
+    [[nodiscard]] auto recuts_copy() const -> bool { return cuts_copies() && playback_ && start_; }
+    // How many cuts the copies in the chart get, the one at a start included.
+    [[nodiscard]] auto stem_cut_count() const -> std::size_t { return stem_cut_rows().size() + (recuts_copy() ? 1 : 0); }
+    // The copies drawn from now on do not come with these cuts yet.
+    [[nodiscard]] auto lacks_stem_template() const -> bool;
     // The draft, less what does not apply to cuts placed by hand.
     [[nodiscard]] auto effective_settings() const -> ui::audio_slicer_settings_t;
-    [[nodiscard]] auto cuts_stem() const -> bool { return !draft_.cuts_recorded_notes() && draft_.place_in_chart && playback_ && playback_->is_stem(); }
+    [[nodiscard]] auto offers_stem() const -> bool { return is_bmson_ && !draft_.cuts_recorded_notes(); }
+    // The slices are cuts of a stem and not sounds.
+    [[nodiscard]] auto cuts_stem() const -> bool { return offers_stem() && !draft_.makes_sounds; }
+    [[nodiscard]] auto cuts_copies() const -> bool { return cuts_stem() && draft_.place_in_chart && !stem_copies_.empty(); }
+    // The cuts of the only copy hold the stem in place, so its start cannot move.
+    [[nodiscard]] auto holds_start() const -> bool { return cuts_copies() && playback_ && playback_->is_cut_stem(); }
+    // Where the chart starts to play the sound, if it does.
+    [[nodiscard]] auto source_row() const -> std::optional<std::uint64_t>;
+    void find_stem(const song_document_t&, const chart_document_t&);
+    void plan_stem_copies(const chart_document_t&);
     void cut_stem(document_history_t&, workspace_controller_t&);
     void add_slices(document_history_t&, workspace_controller_t&);
     void publish(document_history_t&, workspace_controller_t&, const document_command_result_t&, std::string_view success);
@@ -107,13 +132,17 @@ private:
     [[nodiscard]] auto sound_count() const -> std::size_t;
     // Which of the plan's cuts a piece starts at.
     [[nodiscard]] auto cut_of(std::uint64_t begin_frame) const -> std::size_t;
-    // The chart rows where the stem gets a new event.
+    // The chart rows where a copy of the stem, or all of them, get a new event.
+    [[nodiscard]] auto missing_rows(const stem_copy_t&) const -> std::vector<std::uint64_t>;
     [[nodiscard]] auto stem_cut_rows() const -> std::vector<std::uint64_t>;
     // Where the pieces of the read sound begin, less its own start.
     [[nodiscard]] auto piece_frames() const -> std::vector<std::uint64_t>;
     [[nodiscard]] auto plan_message() const -> std::string;
     [[nodiscard]] auto midi_message() const -> std::string;
     [[nodiscard]] auto pieces_message() const -> std::string;
+    [[nodiscard]] auto stem_message() const -> std::string;
+    // Why the stem cannot be cut with these settings, or that it already is; empty when it can.
+    [[nodiscard]] auto stem_problem() const -> std::string;
     [[nodiscard]] auto slice_label() const -> std::string;
     // The slices the sound has already are the ones these settings make, and the chart does not play it whole.
     [[nodiscard]] auto is_already_sliced() const -> bool;
@@ -136,6 +165,10 @@ private:
     bool is_bms_grid_{};
     std::optional<whole_playback_t> playback_;
     std::vector<sound_piece_t> existing_pieces_; // from the newest slicing of the sound
+    bool is_bmson_{};
+    std::vector<stem_copy_t> stem_copies_;
+    // The sound's channel in the chart: whether it has one, a column of its own, and any event.
+    bool has_channel_{}, has_stem_lane_{}, is_stem_played_{};
     // One per cut, or one per note of the MIDI file, when the result goes into the chart.
     std::vector<std::uint64_t> cut_rows_;
     std::optional<midi_slicing_t> midi_;

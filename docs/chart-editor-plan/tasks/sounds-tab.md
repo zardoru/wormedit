@@ -41,6 +41,9 @@ is not stored: `find_sound_pieces` derives it from the parts, whose `repeat_fram
 slice plays again. Cuts and parts came with native schema 30, so an older build refuses the project
 instead of dropping them. Schema 31 added `resource_entry_t::start_frame`: the first slice begins there, and
 the grid counts from there, so a gap in front of a recording moves no slice off its beat. A BMSON stem uses its own `cut_frames` instead, which cutting it in place stores.
+Decision (2026-12-25): in a BMSON chart *Result* is *Cut the stem* by default, also when the stem is not placed
+or plays several times: the cuts are kept for new copies, and the whole copies in the chart are cut
+too unless that is turned off. *Make sounds* is the other choice, for sharing repeats in an export.
 *MIDI notes* follows bmhelper: `midi_division_t` picks the different notes of a MIDI file, the author
 records them in the DAW, and the slicer cuts that recording at the known places and plays the phrase in
 the BGM area. The MIDI file is session state, not project data; nothing needs it after slicing.

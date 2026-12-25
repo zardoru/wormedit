@@ -35,6 +35,8 @@ struct audio_slicer_settings_t {
     // What sounds before Start, such as a reverse reverb, gets a slice of its own.
     bool keep_lead_in{true};
     bool place_in_chart{true};
+    // In a BMSON chart: slices become sounds instead of cuts of the stem.
+    bool makes_sounds{};
     audio_midi_sound_t midi_sound{audio_midi_sound_t::recorded_notes};
     // For the whole part: notes that start less than this many beats apart make one cut.
     rational_t chord_spread{1, 16};
@@ -133,9 +135,12 @@ struct audio_slicer_view_t {
         if (draft.tempo != audio_slicer_tempo_t::midi) return none;
         return draft.cuts_whole_part() ? midi.file : midi.recording;
     }
-    [[nodiscard]] auto cuts_stem() const -> bool { return placement.in_stem && draft.place_in_chart; }
+    // The slices are cuts of the stem, for the copies drawn later and, if wanted, those in the chart.
+    [[nodiscard]] auto cuts_stem() const -> bool { return placement.offers_stem && !draft.makes_sounds; }
     // The events of a BMSON stem that is already cut hold it in place.
-    [[nodiscard]] auto can_move_start() const -> bool { return can_place_cuts() && !(cuts_stem() && placement.is_cut_stem); }
+    [[nodiscard]] auto can_move_start() const -> bool {
+        return can_place_cuts() && !(cuts_stem() && draft.place_in_chart && placement.is_cut_stem);
+    }
 
     audio_grid_view_t grid;
     // Where the first slice begins. The grid and the proposed cuts count from here.
@@ -158,9 +163,11 @@ struct audio_slicer_view_t {
     struct placement_t {
         // Why it cannot; empty when it can.
         std::string blocked;
-        // The chart plays this stem's own audio, so cutting it adds no sounds.
-        bool in_stem{};
-        bool is_cut_stem{};
+        // The chart can play parts of this recording, so cutting it needs no new sounds.
+        bool offers_stem{};
+        // How many copies of the stem in the chart can be cut, and how many cuts they still lack.
+        std::size_t stem_copies{}, missing_cuts{};
+        bool is_cut_stem{}; // the only copy, which has cuts
     } placement;
     audio_slicer_settings_t draft;
     std::optional<audio_slicer_plan_key_t> plan_key;

@@ -74,14 +74,14 @@ void render_divisions(nk_context* context, audio_slicer_settings_t& draft) {
 
 void render_piece_options(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
     nk_layout_row_dynamic(context, metrics::control_compact, 1);
-    const bool cuts_stem = view.placement.in_stem && draft.place_in_chart;
+    const bool cuts_stem = view.cuts_stem();
     render_setting_checkbox(context, "Skip silence", "Silent slices get no sound and no event.", draft.skip_silence);
     render_setting_checkbox(context, "Keep held notes whole",
                   view.has_placed_cuts ? "Your own cuts all stay."
                                        : "Cuts only where a sound starts, so a note that lasts several steps stays one slice.",
                   draft.join_held, !view.has_placed_cuts);
     render_setting_checkbox(context, "Reuse repeats",
-                  cuts_stem ? "A stem cut where it plays stays one sound."
+                  cuts_stem ? "A stem that is cut stays one sound."
                             : "Slices that sound the same become one sound. Suits an instrument whose notes always sound alike.", draft.reuse_repeats, !cuts_stem);
     render_setting_checkbox(context, "Keep the lead-in",
                   cuts_stem ? "A stem always plays what comes before Start."
@@ -90,16 +90,32 @@ void render_piece_options(nk_context* context, const audio_slicer_view_t& view, 
                   draft.keep_lead_in, !cuts_stem);
 }
 
-void render_placement(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
-    const auto& placement = view.placement;
-    const auto* place = placement.in_stem
-        ? "Splits the stem's own event in the chart, and the stem stays one sound. Turn off to make a sound of every slice instead."
-        : "Puts every slice at its place in the chart, in an empty BGM column. An event that plays the whole "
-          "sound makes way for them.";
+void render_result_kind(nk_context* context, audio_slicer_settings_t& draft) {
+    constexpr std::array<const char*, 2> kinds{"Cut the stem", "Make sounds"};
+    nk_layout_row_dynamic(context, metrics::control_default, 1);
+    draft.makes_sounds = chrome::Segmented{.labels = kinds.data(), .count = static_cast<int>(kinds.size()),
+        .selected = draft.makes_sounds ? 1 : 0,
+        .tooltip = "Cut the stem: the chart plays parts of the one recording, and every copy you draw comes down cut.\n"
+                   "Make sounds: every slice becomes a sound, and repeats share one. An export writes a WAV for each."}.render(context) == 1;
+}
+
+void render_place_checkbox(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft,
+                           const char* label, const char* tooltip) {
+    const auto& blocked = view.placement.blocked;
     nk_layout_row_dynamic(context, metrics::control_compact, 1);
-    render_setting_checkbox(context, placement.in_stem ? "Cut where it plays" : "Place in BGM",
-                  placement.blocked.empty() ? place : placement.blocked.c_str(), draft.place_in_chart,
-                  placement.blocked.empty());
+    render_setting_checkbox(context, label, blocked.empty() ? tooltip : blocked.c_str(), draft.place_in_chart, blocked.empty());
+}
+
+void render_placement(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
+    if (view.placement.offers_stem) render_result_kind(context, draft);
+    if (view.cuts_stem())
+        render_place_checkbox(context, view, draft, view.placement.stem_copies == 1 ? "Also cut the copy in the chart"
+                                                                                    : "Also cut the copies in the chart",
+            "Splits the stem's own events where it plays. Off: only the copies you draw from now on are cut.");
+    else if (!view.placement.offers_stem)
+        render_place_checkbox(context, view, draft, "Place in BGM",
+            "Puts every slice at its place in the chart, in an empty BGM column. An event that plays the whole "
+            "sound makes way for them.");
 }
 
 // The grid's cuts, less those that joined or silent pieces make needless.
@@ -237,7 +253,8 @@ auto audio_slicer_form_t::heights(const nk_context* context) const -> heights_t 
                                                                     : tempo + grid;
     const auto options = records_notes() ? stacked_height(context, {field, field, field, field, field, field})
                                                       : stacked_height(context, {compact, compact, compact, compact});
-    const auto placement = stacked_height(context, {compact}) + (records_notes() ? stacked_height(context, {field}) : 0.0f);
+    const bool has_second_row = records_notes() || view_.slicer.placement.offers_stem;
+    const auto placement = stacked_height(context, {compact}) + (has_second_row ? stacked_height(context, {field}) : 0.0f);
     return {.source = source, .options = options,
             .result = placement + stacked_height(context, {message_height, metrics::control_primary})};
 }

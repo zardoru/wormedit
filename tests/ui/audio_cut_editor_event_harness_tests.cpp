@@ -247,7 +247,7 @@ TEST_CASE("The first slice shows its start, and dragging it takes the cuts along
     check(near(alone->first, 20'000) && alone->second == cuts_t{96'000, 288'000});
 
     auto& slicer = fixture.audio().slicer;
-    slicer.placement.in_stem = slicer.draft.place_in_chart = true;
+    slicer.placement.offers_stem = slicer.draft.place_in_chart = true;
     (void)fixture.harness.frame();
     check(fixture.drag_start(0, 20'000).has_value());
     slicer.placement.is_cut_stem = true;
@@ -381,7 +381,7 @@ TEST_CASE("The waveform says when a stem's cuts are not in the chart yet",
           "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
     fixture_t fixture;
     auto& slicer = fixture.audio().slicer;
-    slicer.placement.in_stem = slicer.can_slice = true;
+    slicer.placement.missing_cuts = 9;
     const auto shows = [&](const char* text) {
         (void)fixture.harness.frame();
         return fixture.harness.drawn_text_center(text).has_value();
@@ -389,6 +389,6 @@ TEST_CASE("The waveform says when a stem's cuts are not in the chart yet",
     check(shows("Dotted lines: proposed cuts, not in the chart yet"));
     fixture.place({96'000});
     check(shows("Your cuts, not in the chart yet"));
-    slicer.can_slice = false; // the stem has them
+    slicer.placement.missing_cuts = 0;
     check(!shows("Your cuts, not in the chart yet"));
 }

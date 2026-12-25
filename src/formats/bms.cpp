@@ -477,6 +477,13 @@ auto parse_positive_rational(std::string_view text) -> std::optional<signed_rati
                              *denominator / divisor};
 }
 
+auto parse_bpm(std::string_view text) -> std::optional<signed_rational_t> {
+    if (!text.starts_with('-')) return parse_positive_rational(text);
+    const auto magnitude = parse_positive_rational(text.substr(1));
+    if (!magnitude) return std::nullopt;
+    return signed_rational_t{-magnitude->numerator, magnitude->denominator};
+}
+
 auto source_provenance(std::string_view field, std::string_view spelling, std::size_t order,
                        std::string_view profile = "bms-byte-parser") -> source_provenance_t {
     return {
@@ -1859,7 +1866,7 @@ auto collect_bpm_statement(active_statement_scan_context_t& context,
     if (!parsed_value.has_value()) {
         context.diagnose(node, diagnostic_severity_t::warning,
                          bms_parse_diagnostic_code_t::invalid_number,
-                         "BPM declaration is not a positive exact number; raw text is retained");
+                         "BPM declaration is not a nonzero exact number; raw text is retained");
         return true;
     }
     if (token == "BPM") {
@@ -1892,7 +1899,7 @@ auto collect_stop_statement(active_statement_scan_context_t& context,
     if (!is_stop_definition(token)) {
         return false;
     }
-    const auto parsed_value = parse_positive_rational(value);
+    const auto parsed_value = parse_bpm(value);
     if (!parsed_value.has_value()) {
         context.diagnose(node, diagnostic_severity_t::warning,
                          bms_parse_diagnostic_code_t::invalid_number,
@@ -2483,6 +2490,9 @@ auto bms_source_statement_t::from(std::string_view line) -> bms_source_statement
 }
 auto bms_source_statement_t::positive_number() const -> std::optional<signed_rational_t> {
     return parse_positive_rational(value);
+}
+auto bms_source_statement_t::tempo() const -> std::optional<signed_rational_t> {
+    return parse_bpm(value);
 }
 auto bms_source_statement_t::measure_length() const -> std::optional<rational_t> {
     return parse_bms_measure_length(value);

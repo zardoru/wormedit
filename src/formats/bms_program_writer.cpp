@@ -628,8 +628,10 @@ void program_emission_t::emit(const bms_timing_definition_t& value) {
     const auto& directive = timing_directive(value.kind);
     if (!value.identifier && value.kind != bms_timing_definition_kind_t::bpm)
         fail(bms_write_diagnostic_code_t::invalid_document, "Only initial BPM can omit a definition identifier.", "$.program.timing");
+    if (!value.is_valid())
+        fail(bms_write_diagnostic_code_t::unrepresentable_number, "Invalid exact BMS timing value.", "$.program.timing");
     statement(std::string(directive.name) + (value.identifier ? identifier(*value.identifier, true) : ""),
-        number(value.value, value.kind != bms_timing_definition_kind_t::scroll));
+        number(value.value));
 }
 void program_emission_t::emit(const bms_timing_reference_t& value) {
     slot(value.position, std::string(timing_directive(value.kind).channel), identifier(value.identifier));

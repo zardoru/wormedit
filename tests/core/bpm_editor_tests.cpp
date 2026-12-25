@@ -129,7 +129,7 @@ TEST_CASE("BPM text parsing is decimal-first and retains a lossless fraction",
     CHECK(parse_bpm_text(" 123.4500 ") == signed_rational_t{2469, 20});
     CHECK(parse_bpm_text("7/3") == signed_rational_t{7, 3});
     CHECK_FALSE(parse_bpm_text("0"));
-    CHECK_FALSE(parse_bpm_text("-120"));
+    CHECK_FALSE(parse_bpm_text("-0"));
     CHECK_FALSE(parse_bpm_text("9223372036854775808"));
 
     const auto terminating = format_bpm_text({2469, 20});

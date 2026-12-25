@@ -389,17 +389,20 @@ auto scroll_speed_fingerprint(const chart_document_t& chart) -> std::uint64_t {
 
 auto row_duration(std::uint64_t rows, std::uint64_t resolution, signed_rational_t bpm)
     -> std::optional<signed_rational_t> {
-    if (bpm.numerator <= 0 || bpm.denominator == 0 || resolution == 0) {
+    if (!bpm_event_t::is_valid_tempo(bpm) || resolution == 0) {
         return std::nullopt;
     }
-    return positive_fraction({rows, 240, bpm.denominator},
-                             {resolution, static_cast<std::uint64_t>(bpm.numerator)});
+    const auto duration =
+        positive_fraction({rows, 240, bpm.denominator}, {resolution, magnitude(bpm.numerator)});
+    if (!duration || bpm.numerator > 0) return duration;
+    return signed_rational_t{-duration->numerator, duration->denominator};
 }
 
+// A pause waits, so it takes the tempo's magnitude: a negative BPM cannot shorten the song.
 auto pause_duration(const pause_event_t& pause, signed_rational_t bpm)
     -> std::optional<signed_rational_t> {
-    if (pause.duration.numerator < 0 || pause.duration.denominator == 0 || bpm.numerator <= 0 ||
-        bpm.denominator == 0) {
+    if (pause.duration.numerator < 0 || pause.duration.denominator == 0 ||
+        !bpm_event_t::is_valid_tempo(bpm)) {
         return std::nullopt;
     }
     const auto duration = static_cast<std::uint64_t>(pause.duration.numerator);
@@ -411,12 +414,12 @@ auto pause_duration(const pause_event_t& pause, signed_rational_t bpm)
     case pause_unit_t::beats:
         return positive_fraction(
             {duration, 60, bpm.denominator},
-            {pause.duration.denominator, static_cast<std::uint64_t>(bpm.numerator)});
+            {pause.duration.denominator, magnitude(bpm.numerator)});
     case pause_unit_t::bms_stop_ticks:
         // One BMS STOP tick is 1/192 of a whole note, or 1/48 quarter beat.
         return positive_fraction(
             {duration, 5, bpm.denominator},
-            {pause.duration.denominator, 4, static_cast<std::uint64_t>(bpm.numerator)});
+            {pause.duration.denominator, 4, magnitude(bpm.numerator)});
     }
     return std::nullopt;
 }
@@ -617,9 +620,9 @@ auto collect_timing_bpms(timing_build_context_t& context) -> bool {
                                                 "BPM position is outside chart geometry", bpm.id));
             continue;
         }
-        if (bpm.beats_per_minute.numerator <= 0 || bpm.beats_per_minute.denominator == 0) {
+        if (!bpm_event_t::is_valid_tempo(bpm.beats_per_minute)) {
             context.diagnostics.push_back(
-                error(timing_error_code_t::invalid_bpm, "BPM must be a positive rational", bpm.id));
+                error(timing_error_code_t::invalid_bpm, "BPM must be a nonzero rational", bpm.id));
             continue;
         }
         if (!insert_timing_boundary(context, *row)) {
@@ -635,7 +638,7 @@ auto collect_timing_bpms(timing_build_context_t& context) -> bool {
     });
     if (context.bpms.empty() || context.bpms.front().row != 0) {
         context.diagnostics.push_back(error(timing_error_code_t::missing_initial_bpm,
-                                            "timing requires a positive BPM at chart row zero"));
+                                            "timing requires a BPM at chart row zero"));
     }
     return true;
 }
@@ -723,14 +726,14 @@ auto accumulate_timing_interval(timing_compile_context_t& context, signed_ration
         }
         const auto interval_ticks = timing_arithmetic::clock_ticks(duration);
         const auto current_ticks = timing_arithmetic::clock_ticks(context.current_time);
-        if (!interval_ticks || *interval_ticks < 0 || !current_ticks ||
-            (duration.numerator > 0 && *interval_ticks == 0)) {
+        if (!interval_ticks || !current_ticks || (duration.numerator != 0 && *interval_ticks == 0)) {
             context.source.diagnostics.push_back(error(timing_error_code_t::arithmetic_overflow,
                 "bounded timing interval is outside the clock's precision or range", object));
             return false;
         }
-        const auto advanced = timing_arithmetic::advance_ticks(
-            *current_ticks, static_cast<std::uint64_t>(*interval_ticks));
+        const auto advanced = *interval_ticks < 0
+            ? timing_arithmetic::retreat_ticks(*current_ticks, magnitude(*interval_ticks))
+            : timing_arithmetic::advance_ticks(*current_ticks, magnitude(*interval_ticks));
         if (!advanced) {
             context.source.diagnostics.push_back(error(timing_error_code_t::arithmetic_overflow,
                 "bounded timing clock exceeds its signed tick range", object));
@@ -783,7 +786,7 @@ auto advance_timing_boundary(timing_compile_context_t& context, std::uint64_t ro
             *try_normalize(context.source.bpms[context.bpm_cursor].event->beats_per_minute);
         ++context.bpm_cursor;
     }
-    if (context.current_bpm.numerator <= 0) {
+    if (context.current_bpm.numerator == 0) {
         context.source.diagnostics.push_back(
             error(timing_error_code_t::missing_initial_bpm,
                   "no effective BPM exists at this timing boundary"));
@@ -877,6 +880,18 @@ auto compile_timing_rows(timing_compile_context_t& context) -> bool {
     return true;
 }
 
+// Lists the latest time reached up to each row, for a chart whose time runs backwards somewhere.
+auto latest_departures_of(const std::vector<timing_row_state_t>& rows) -> std::vector<signed_rational_t> {
+    std::vector<signed_rational_t> latest;
+    latest.reserve(rows.size());
+    for (const auto& row : rows) {
+        const auto passed = latest.empty() ? std::nullopt
+                                           : compare_exact(row.after_stops_seconds, latest.back());
+        latest.push_back(passed && *passed < 0 ? latest.back() : row.after_stops_seconds);
+    }
+    return latest;
+}
+
 struct timing_compile_attempt_t {
     std::optional<timing_index_t> index;
     bool accumulation_overflow{};
@@ -920,6 +935,10 @@ auto compile_timing_attempt(timing_build_context_t& source, signed_rational_t of
         return {.accumulation_overflow = compilation.accumulation_overflow};
     }
     index.bounded_clock_roundings = compilation.bounded_clock_roundings;
+    if (std::ranges::any_of(source.bpms, [](const auto& bpm) {
+            return bpm.event->beats_per_minute.numerator < 0;
+        }))
+        index.latest_departures = latest_departures_of(index.rows);
     return {.index = std::move(index)};
 }
 
@@ -1381,7 +1400,7 @@ auto extrapolated_row_before_chart(const timing_index_t& index, signed_rational_
     const auto elapsed = subtract_exact(query, index.rows.front().before_delays_seconds);
     const auto bpm = try_normalize(index.rows.front().effective_bpm);
     const auto row_magnitude =
-        elapsed && elapsed->numerator < 0 && bpm && bpm->numerator > 0
+        elapsed && elapsed->numerator < 0 && bpm && bpm->numerator != 0
             ? positive_fraction({magnitude(elapsed->numerator), magnitude(bpm->numerator),
                                  index.divisions_per_standard_measure},
                                 {elapsed->denominator, bpm->denominator, 240})
@@ -1401,7 +1420,7 @@ auto extrapolated_row_before_bounded_clock(const timing_index_t& index,
     const auto reference_ticks = timing_arithmetic::clock_ticks(
         index.rows.front().before_delays_seconds);
     const auto bpm = try_normalize(index.rows.front().effective_bpm);
-    if (!query_ticks || !reference_ticks || !bpm || bpm->numerator <= 0 ||
+    if (!query_ticks || !reference_ticks || !bpm || bpm->numerator == 0 ||
         index.divisions_per_standard_measure == 0) {
         return {.error = error(timing_error_code_t::arithmetic_overflow,
                                "pre-zero bounded timing input exceeds clock bounds")};
@@ -1410,7 +1429,7 @@ auto extrapolated_row_before_bounded_clock(const timing_index_t& index,
     const auto elapsed_ticks = static_cast<std::uint64_t>(*reference_ticks) -
                                static_cast<std::uint64_t>(*query_ticks);
     const auto row_ticks = timing_arithmetic::rounded_factor_ratio(
-        {elapsed_ticks, static_cast<std::uint64_t>(bpm->numerator),
+        {elapsed_ticks, magnitude(bpm->numerator),
          index.divisions_per_standard_measure, timing_arithmetic::row_quantum},
         {timing_arithmetic::clock_quantum, bpm->denominator, 240});
     if (!row_ticks || *row_ticks > maximum_i64_magnitude) {
@@ -1473,25 +1492,38 @@ auto row_inside_segment(const timing_index_t& index, const timing_segment_t& seg
                                : row_inside_exact_segment(index, segment, query);
 }
 
+// The first row whose departure is not before this time.
+auto first_row_reaching(const timing_index_t& index, signed_rational_t query)
+    -> std::vector<timing_row_state_t>::const_iterator {
+    if (index.latest_departures.empty())
+        return std::lower_bound(index.rows.begin(), index.rows.end(), query,
+                                timing_row_state_t::departure_less);
+    const auto latest = std::lower_bound(
+        index.latest_departures.begin(), index.latest_departures.end(), query,
+        [](signed_rational_t departure, signed_rational_t value) {
+            const auto comparison = compare_exact(departure, value);
+            return comparison && *comparison < 0;
+        });
+    return index.rows.begin() + (latest - index.latest_departures.begin());
+}
+
 auto warp_position_at(const timing_index_t& index, signed_rational_t query,
                       timing_warp_inverse_side_t side)
     -> std::optional<timing_position_query_result_t> {
-    const auto first_segment =
-        std::lower_bound(index.segments.begin(), index.segments.end(), query,
-                         [](const timing_segment_t& segment, signed_rational_t value) {
-                             const auto comparison = compare_exact(segment.end_seconds, value);
-                             return comparison && *comparison < 0;
-                         });
-    if (first_segment == index.segments.end()) {
+    const auto reached = first_row_reaching(index, query);
+    if (reached == index.rows.end()) {
         return std::nullopt;
     }
-    const auto first_index = static_cast<std::size_t>(first_segment - index.segments.begin());
+    // The segment that arrives at this row may end on the plateau's time as well.
+    const auto reached_index = static_cast<std::size_t>(reached - index.rows.begin());
+    const auto first_index = reached_index == 0 ? 0 : reached_index - 1;
     auto warp_entry = std::optional<std::uint64_t>{};
     auto warp_exit = std::optional<std::uint64_t>{};
     for (auto segment_index = first_index; segment_index < index.segments.size(); ++segment_index) {
         const auto& segment = index.segments[segment_index];
         const auto begin_comparison = compare_exact(segment.begin_seconds, query);
-        if (!begin_comparison || *begin_comparison > 0) {
+        const auto is_backwards = !segment.warped && segment.effective_bpm.numerator < 0;
+        if (!begin_comparison || *begin_comparison > 0 || is_backwards) {
             break;
         }
         if (!segment.warped) {
@@ -1546,7 +1578,7 @@ auto prepare_inverse_query(const timing_index_t& index, signed_rational_t query,
             "inverse timing query requires a complete timing index")}};
     }
     const auto before = compare_exact(query, index.rows.front().before_delays_seconds);
-    const auto after = compare_exact(query, index.rows.back().after_stops_seconds);
+    const auto after = compare_exact(query, index.latest_seconds());
     if (!before || !after) {
         return {.result = timing_position_query_result_t{.error = error(
             timing_error_code_t::invalid_document,
@@ -1602,9 +1634,7 @@ auto timing_index_t::query_position(signed_rational_t seconds, timing_inverse_op
         return std::move(*warp).into_outcome();
     }
 
-    const auto row =
-        std::lower_bound(index.rows.begin(), index.rows.end(), *query,
-                         timing_row_state_t::departure_less);
+    const auto row = first_row_reaching(index, *query);
     if (row == index.rows.end()) {
         return std::unexpected(timing_coordinate_metadata_t{.diagnostic = error(timing_error_code_t::position_out_of_range,
                                "audio time lies outside chart timing bounds")});
@@ -3261,10 +3291,15 @@ auto timing_index_t::row_at(signed_rational_t seconds, timing_inverse_options_t 
     return timing_position_query_result_t::from(query_position(seconds, options));
 }
 
+auto timing_index_t::latest_seconds() const -> signed_rational_t {
+    if (!latest_departures.empty()) return latest_departures.back();
+    return rows.empty() ? signed_rational_t{} : rows.back().after_stops_seconds;
+}
+
 auto timing_index_t::tail_seconds_per_row() const -> std::optional<double> {
     if (rows.empty() || divisions_per_standard_measure == 0) return std::nullopt;
     const auto bpm = rows.back().effective_bpm;
-    if (bpm.numerator <= 0 || bpm.denominator == 0) return std::nullopt;
+    if (!bpm_event_t::is_valid_tempo(bpm)) return std::nullopt;
     return 240.0 * static_cast<double>(bpm.denominator) / bpm.numerator /
            divisions_per_standard_measure;
 }
@@ -3344,9 +3379,10 @@ auto tail_row_delta(const timing_index_t& timing, signed_rational_t seconds)
     const auto delta = tail_delta(timing, seconds);
     if (!delta || timing.divisions_per_standard_measure == 0) return std::nullopt;
     const auto& bpm = timing.rows.back().effective_bpm;
-    if (bpm.numerator <= 0 || bpm.denominator == 0) return std::nullopt;
+    // Time past the end moves on, whichever way the last tempo runs.
+    if (!bpm_event_t::is_valid_tempo(bpm)) return std::nullopt;
     wide_unsigned_t numerator_factors[]{delta->first,
-        static_cast<wide_unsigned_t>(bpm.numerator), timing.divisions_per_standard_measure};
+        static_cast<wide_unsigned_t>(magnitude(bpm.numerator)), timing.divisions_per_standard_measure};
     wide_unsigned_t denominator_factors[]{delta->second, bpm.denominator, 240};
     for (auto& numerator_factor : numerator_factors) {
         for (auto& denominator_factor : denominator_factors) {

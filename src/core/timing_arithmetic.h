@@ -4,6 +4,7 @@
 #include "wide_math.h"
 #include "checked_math.h"
 
+#include <algorithm>
 #include <array>
 #include <limits>
 #include <span>
@@ -197,19 +198,27 @@ inline auto advance_ticks(std::int64_t begin, std::uint64_t delta)
     return static_cast<std::int64_t>(static_cast<std::uint64_t>(begin) + delta);
 }
 
+inline auto retreat_ticks(std::int64_t begin, std::uint64_t delta) -> std::optional<std::int64_t> {
+    if (begin == std::numeric_limits<std::int64_t>::min()) return std::nullopt;
+    const auto ticks = advance_ticks(-begin, delta);
+    return ticks ? std::optional{-*ticks} : std::nullopt;
+}
+
 // Fractions are nonnegative offsets within a segment. Both products fit 128
 // bits under the signed tick and nanorow bounds enforced by compilation.
 inline auto interpolate_clock(std::int64_t begin, std::int64_t end,
                                signed_rational_t offset, std::uint64_t width)
     -> std::optional<signed_rational_t> {
-    if (end < begin || offset.numerator < 0 || offset.denominator == 0 || width == 0)
+    if (offset.numerator < 0 || offset.denominator == 0 || width == 0)
         return std::nullopt;
-    const auto duration = static_cast<std::uint64_t>(end) - static_cast<std::uint64_t>(begin);
+    const auto is_backwards = end < begin;
+    const auto [low, high] = std::minmax(begin, end);
+    const auto duration = static_cast<std::uint64_t>(high) - static_cast<std::uint64_t>(low);
     const auto elapsed = rounded_quotient(
         wide_math::multiply(duration, static_cast<std::uint64_t>(offset.numerator)),
         wide_math::multiply(width, offset.denominator));
     if (!elapsed || *elapsed > duration) return std::nullopt;
-    const auto ticks = advance_ticks(begin, *elapsed);
+    const auto ticks = is_backwards ? retreat_ticks(begin, *elapsed) : advance_ticks(begin, *elapsed);
     return ticks ? std::optional{clock_value(*ticks)} : std::nullopt;
 }
 

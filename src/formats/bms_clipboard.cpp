@@ -316,8 +316,8 @@ auto base36_digit(char byte) -> std::optional<std::uint32_t> {
         record.sound = *resource;
         return {};
     }
-    if (record.kind == object_kind_t::bpm && record.value.numerator <= 0)
-        return "BMS clipboard BPM must be positive.";
+    if (record.kind == object_kind_t::bpm && record.value.numerator == 0)
+        return "BMS clipboard BPM cannot be zero.";
     if (record.kind == object_kind_t::stop && record.value.numerator < 0)
         return "BMS clipboard STOP duration cannot be negative.";
     return {};

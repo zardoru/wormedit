@@ -16,7 +16,7 @@ auto boundary_row(const timing_index_t& timing, std::int64_t milliseconds,
     if (timing.rows.empty()) return std::nullopt;
     const signed_rational_t seconds{milliseconds, 1'000};
     if (to_long_double(seconds) <= to_long_double(timing.rows.front().before_delays_seconds)) return 0;
-    if (to_long_double(seconds) >= to_long_double(timing.rows.back().after_stops_seconds))
+    if (to_long_double(seconds) >= to_long_double(timing.latest_seconds()))
         return timing.total_rows;
     const auto position = timing.query_position(seconds, {.warp_side = side});
     if (!position) return std::nullopt;

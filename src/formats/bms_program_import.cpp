@@ -220,8 +220,8 @@ auto program_import_t::import_resource(import_scope_t parent, const bms_control_
 }
 auto program_import_t::import_timing(import_scope_t parent, const bms_control_node_t& source,
     const bms_source_statement_t& statement, bms_timing_definition_kind_t kind) -> bool {
-    const auto value = kind == bms_timing_definition_kind_t::scroll
-        ? parse_exact_decimal(statement.value, 38) : statement.positive_number();
+    const auto value = kind == bms_timing_definition_kind_t::scroll ? parse_exact_decimal(statement.value, 38)
+        : kind == bms_timing_definition_kind_t::bpm ? statement.tempo() : statement.positive_number();
     if (!value) {
         diagnose(source, bms_parse_diagnostic_code_t::invalid_number, "Scoped timing declaration has an invalid exact value.");
         return false;

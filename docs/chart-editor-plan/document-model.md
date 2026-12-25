@@ -185,6 +185,8 @@ Stage 0 must use `libotoworm` behavior as one reference for stop/delay fixtures 
 
 `warp_event_t` is a native timing event with an exact musical start and exact skipped beat length/end. Timing evaluation maps both edges of the discontinuity and defines the visibility, seeking, and judgement treatment of notes and other events within the skipped interval. Keep a derived audio-time representation in the timing index where useful, but do not make seconds the editable source of truth.
 
+A BMS chart keeps its negative BPM in the BPM lane: time runs backwards while notes keep their measure (see [the command memo notes](../references/bms-command-memo.md#files-that-break-the-rules)). StepMania is different.
+
 StepMania 3.9-style negative BPM is an interchange encoding, not a negative value retained in the ordinary BPM lane. Import consecutive legacy negative-BPM regions as canonical `warp_event_t` values and convert their remaining positive timing sections to normal `bpm_event_t` values. Retain source entries, ordering, dialect/profile, and a provenance link on the generated warp so an unchanged chart can be exported stably or diagnosed precisely. Apply the same canonicalization, with distinct provenance, to negative stops used as legacy warps.
 
 Warp import and export are selected by an explicit target-profile policy:

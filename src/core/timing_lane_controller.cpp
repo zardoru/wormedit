@@ -43,7 +43,7 @@ auto is_fixed_initial_bpm(const chart_document_t& chart, object_id_t event) -> b
     const bpm_event_t* initial = nullptr;
     for (const auto& bpm : chart.bpms) {
         if (bpm.position.measure == first_measure && bpm.position.row == 0 &&
-            bpm.beats_per_minute.numerator > 0 && bpm.beats_per_minute.denominator != 0 &&
+            bpm_event_t::is_valid_tempo(bpm.beats_per_minute) &&
             (initial == nullptr ||
              bpm.provenance.source_order >= initial->provenance.source_order)) {
             initial = &bpm;
@@ -286,7 +286,7 @@ auto timing_lane_pseudonote_state_t::validate_value(const chart_document_t& char
     }
 
     if (const auto* bpm = std::get_if<timing_bpm_value_t>(&value)) {
-        if (bpm->beats_per_minute.denominator == 0 || bpm->beats_per_minute.numerator <= 0) {
+        if (!chart.accepts_tempo(bpm->beats_per_minute)) {
             diagnostics.push_back(error(diagnostic_code_t::invalid_rational,
                                         "BPM must be a positive exact rational"));
             return false;
@@ -346,7 +346,7 @@ auto effective_bpm_at(const chart_document_t& chart, local_position_t position)
     const bpm_event_t* best = nullptr;
     std::uint64_t best_row = 0;
     for (const auto& bpm : chart.bpms) {
-        if (bpm.beats_per_minute.numerator <= 0 || bpm.beats_per_minute.denominator == 0) {
+        if (!bpm_event_t::is_valid_tempo(bpm.beats_per_minute)) {
             continue;
         }
         const auto row = measures_result->row_of(bpm.position);

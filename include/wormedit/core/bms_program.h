@@ -64,6 +64,11 @@ struct bms_timing_definition_t {
     // No identifier is the initial BPM declaration, not an extended reference.
     std::optional<std::string> identifier;
     signed_rational_t value;
+    // A tempo may be negative, a STOP may not, and only #SCROLL may be zero.
+    [[nodiscard]] auto is_valid() const -> bool {
+        if (kind == bms_timing_definition_kind_t::bpm) return bpm_event_t::is_valid_tempo(value);
+        return value.denominator != 0 && (kind == bms_timing_definition_kind_t::scroll || value.numerator > 0);
+    }
     auto operator==(const bms_timing_definition_t&) const -> bool = default;
 };
 struct bms_timing_reference_t {

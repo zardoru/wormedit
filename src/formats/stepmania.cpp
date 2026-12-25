@@ -1654,6 +1654,10 @@ struct timing_fields_builder_t {
                 "This SM writer profile requires an explicit legacy strategy for warps", "WARPS");
     }
     void collect_bpms() {
+        // StepMania reads these as warps, so writing them would change the chart.
+        if (std::ranges::any_of(chart.bpms, [](const auto& event) { return event.beats_per_minute.numerator < 0; }))
+            report(stepmania_write_diagnostic_code_t::unsupported_feature,
+                "StepMania cannot represent a negative BPM", "BPMS");
         for (const auto& event : chart.bpms) {
             const auto row = position_for(event.position, "BPMS");
             const auto beat = row ? beat_text(*row, "BPMS") : std::nullopt;

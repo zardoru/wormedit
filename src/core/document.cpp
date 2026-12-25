@@ -1114,9 +1114,9 @@ auto validate_bpm_pause_rationals(std::span<const bpm_event_t> bpms,
                                   std::span<const pause_event_t> pauses,
                                   diagnostic_list_t& diagnostics) -> void {
     for (const auto& bpm : bpms) {
-        if (bpm.beats_per_minute.denominator == 0 || bpm.beats_per_minute.numerator <= 0) {
+        if (!bpm_event_t::is_valid_tempo(bpm.beats_per_minute)) {
             add_diagnostic(diagnostics, diagnostic_code_t::invalid_rational,
-                           "BPM must be a positive rational", bpm.id);
+                           "BPM must be a nonzero rational", bpm.id);
         }
     }
     for (const auto& pause : pauses) {
@@ -1143,10 +1143,9 @@ auto validate_bms_timing_projections(chart_object_validation_t& context) -> void
                            "BMS BPM projection source identity does not match its event",
                            projection.event);
         }
-        if (projection.imported_beats_per_minute.denominator == 0 ||
-            projection.imported_beats_per_minute.numerator <= 0) {
+        if (!bpm_event_t::is_valid_tempo(projection.imported_beats_per_minute)) {
             add_diagnostic(context.diagnostics, diagnostic_code_t::invalid_rational,
-                           "BMS imported BPM baseline must be positive", projection.event);
+                           "BMS imported BPM baseline must not be zero", projection.event);
         }
     }
     std::unordered_set<std::uint64_t> projected_pause_ids;

@@ -1228,10 +1228,12 @@ auto extend_chart_to_audio_end(chart_document_t& chart, const audio_stream_info_
     const auto timing = timing_index_t::from(chart);
     if (!timing.value || timing.value->rows.empty()) return false;
     const auto& end = timing.value->rows.back();
-    const auto end_seconds = to_long_double(end.after_stops_seconds);
+    const auto end_seconds = to_long_double(timing.value->latest_seconds());
     const auto audio_seconds = static_cast<long double>(*stream.frame_count) / stream.sample_rate;
     if (audio_seconds <= end_seconds) return true;
     const auto bpm = to_long_double(end.effective_bpm);
+    // A chart that ends running backwards never gets there.
+    if (bpm < 0) return true;
     const auto extra = std::ceil((audio_seconds - end_seconds) * bpm / 240.0L);
     if (!std::isfinite(extra) || extra < 1 || chart.measures.size() > limits.maximum_measures ||
         extra > limits.maximum_measures - chart.measures.size() ||

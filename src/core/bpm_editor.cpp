@@ -27,13 +27,12 @@
 namespace wormedit {
 namespace {
 
-auto validate_bpm_value(signed_rational_t bpm, document_command_result_t& result) -> bool {
-    if (bpm.numerator <= 0 || bpm.denominator == 0) {
-        reject(result, diagnostic_code_t::invalid_rational,
-               "BPM event requires a positive exact rational value");
-        return false;
-    }
-    return true;
+auto validate_bpm_value(const chart_document_t& chart, signed_rational_t bpm,
+                        document_command_result_t& result) -> bool {
+    if (chart.accepts_tempo(bpm)) return true;
+    reject(result, diagnostic_code_t::invalid_rational,
+           "BPM event requires a positive exact rational value");
+    return false;
 }
 
 auto validate_bpm_position(const chart_document_t& chart, local_position_t position,
@@ -69,7 +68,7 @@ struct bpm_operation_visitor_t : chart_edit_context_t<bpm_edit_limits_t> {
             return {};
         }
         if (!validate_bpm_position(chart, edit.value.position, result) ||
-            !validate_bpm_value(edit.value.settings.beats_per_minute, result)) {
+            !validate_bpm_value(chart, edit.value.settings.beats_per_minute, result)) {
             return {};
         }
         const auto allocation = next_chart_object_id(chart, limits.maximum_chart_objects);
@@ -104,7 +103,7 @@ struct bpm_operation_visitor_t : chart_edit_context_t<bpm_edit_limits_t> {
         auto* event = chart.unique_target(&chart_document_t::bpms, edit.id, result.diagnostics,
                                           bpm_target_policy);
         if (event == nullptr || !validate_bpm_position(chart, edit.value.position, result) ||
-            !validate_bpm_value(edit.value.settings.beats_per_minute, result)) {
+            !validate_bpm_value(chart, edit.value.settings.beats_per_minute, result)) {
             return {};
         }
         if (event->position == edit.value.position &&
@@ -152,26 +151,27 @@ auto parse_bpm_text(std::string_view text) -> std::optional<signed_rational_t> {
     if (text.empty()) return std::nullopt;
     if (text.find('/') == std::string_view::npos) {
         const auto parsed = parse_exact_decimal(text);
-        return parsed && parsed->numerator > 0 ? parsed : std::nullopt;
+        return parsed && bpm_event_t::is_valid_tempo(*parsed) ? parsed : std::nullopt;
     }
-    const auto parsed = parse_measure_length(text);
+    const bool is_negative = text.starts_with('-');
+    const auto parsed = parse_measure_length(is_negative ? text.substr(1) : text);
     if (!parsed || parsed->numerator >
                        static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
         return std::nullopt;
     }
-    return signed_rational_t{static_cast<std::int64_t>(parsed->numerator),
-                             parsed->denominator};
+    const auto numerator = static_cast<std::int64_t>(parsed->numerator);
+    return signed_rational_t{is_negative ? -numerator : numerator, parsed->denominator};
 }
 
 auto format_bpm_text(signed_rational_t bpm)
     -> std::optional<bpm_text_format_t> {
     constexpr std::size_t maximum_fraction_digits = 18;
-    if (bpm.numerator <= 0 || bpm.denominator == 0)
+    if (!bpm_event_t::is_valid_tempo(bpm))
         return std::nullopt;
     bpm_text_format_t result;
     result.fraction = std::to_string(bpm.numerator) + "/" + std::to_string(bpm.denominator);
-    const auto numerator = static_cast<std::uint64_t>(bpm.numerator);
-    result.decimal = std::to_string(numerator / bpm.denominator);
+    const auto numerator = timing_arithmetic::magnitude(bpm.numerator);
+    result.decimal = (bpm.numerator < 0 ? "-" : "") + std::to_string(numerator / bpm.denominator);
     auto remainder = numerator % bpm.denominator;
     if (remainder == 0) {
         result.decimal_exact = true;
@@ -202,19 +202,12 @@ auto format_bpm_text(signed_rational_t bpm)
 
 auto step_bpm_by_one(signed_rational_t bpm, bpm_step_direction_t direction)
     -> std::optional<signed_rational_t> {
-    if (bpm.numerator <= 0 || bpm.denominator == 0 ||
-        bpm.denominator > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+    const signed_rational_t step{direction == bpm_step_direction_t::increment ? 1 : -1, 1};
+    const auto stepped = bpm_event_t::is_valid_tempo(bpm) ? timing_arithmetic::add_exact(bpm, step) : std::nullopt;
+    // A step never turns the direction of time around.
+    if (!stepped || stepped->numerator == 0 || (stepped->numerator < 0) != (bpm.numerator < 0))
         return std::nullopt;
-    }
-    const auto denominator = static_cast<std::int64_t>(bpm.denominator);
-    if (direction == bpm_step_direction_t::increment) {
-        if (bpm.numerator > std::numeric_limits<std::int64_t>::max() - denominator)
-            return std::nullopt;
-        return signed_rational_t{bpm.numerator + denominator, bpm.denominator};
-    }
-    if (bpm.numerator <= denominator)
-        return std::nullopt;
-    return signed_rational_t{bpm.numerator - denominator, bpm.denominator};
+    return stepped;
 }
 
 auto apply_bpm_edit(document_history_t& history,
@@ -245,7 +238,7 @@ struct bpm_range_warp_plan_t {
     auto add(local_position_t position, signed_rational_t bpm, object_id_t id = {}) -> bool {
         const auto scaled = position == range.end ? std::optional{bpm}
                                                   : timing_arithmetic::multiply(bpm, multiplier);
-        if (!scaled || scaled->numerator <= 0) return false;
+        if (!scaled || !bpm_event_t::is_valid_tempo(*scaled)) return false;
         const auto value = bpm_edit_value_t::from(position, timing_bpm_value_t{*scaled});
         if (id.value) edits.emplace_back(update_edit_t<bpm_edit_value_t>{chart, id, value});
         else edits.emplace_back(insert_edit_t<bpm_edit_value_t>{chart, value});

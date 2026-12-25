@@ -279,8 +279,13 @@ struct bgm_source_lane_t {
 struct bpm_event_t {
     object_id_t id;
     local_position_t position;
+    // Negative in some BMS charts: time then runs backwards, while every note
+    // keeps the measure it is written in.
     signed_rational_t beats_per_minute;
     source_provenance_t provenance;
+    [[nodiscard]] static auto is_valid_tempo(signed_rational_t bpm) -> bool {
+        return bpm.denominator != 0 && bpm.numerator != 0;
+    }
     auto operator==(const bpm_event_t&) const -> bool = default;
 };
 
@@ -918,6 +923,11 @@ struct chart_document_t {
     std::unordered_set<std::uint64_t> bms_authoring_read_only;
     [[nodiscard]] auto is_bms_authoring_read_only(object_id_t id) const -> bool {
         return bms_authoring_chart && bms_authoring_read_only.contains(id.value);
+    }
+    // Only BMS has a BPM below zero; StepMania's become warps on import.
+    [[nodiscard]] auto accepts_tempo(signed_rational_t bpm) const -> bool {
+        return bpm_event_t::is_valid_tempo(bpm) &&
+               (bpm.numerator > 0 || source_family == format_family_t::bms);
     }
     [[nodiscard]] auto query_object_id(object_id_t id) const -> target_identity_query_t;
     template <class Value>

@@ -80,9 +80,9 @@ inline auto packed_measure_seconds(const timing_index_t& timing,
     if (after == timing.rows.begin() || timing.divisions_per_standard_measure == 0)
         return std::nullopt;
     const auto bpm = std::prev(after)->effective_bpm;
-    if (bpm.numerator <= 0 || bpm.denominator == 0) return std::nullopt;
+    if (!bpm_event_t::is_valid_tempo(bpm)) return std::nullopt;
     return 240.0 * static_cast<double>(measure.row_capacity) / timing.divisions_per_standard_measure *
-           static_cast<double>(bpm.denominator) / static_cast<double>(bpm.numerator);
+           static_cast<double>(bpm.denominator) / std::abs(static_cast<double>(bpm.numerator));
 }
 struct packed_geometry_builder_t {
     const song_document_t& document;

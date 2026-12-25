@@ -292,9 +292,8 @@ auto frames_per_measure_at(const chart_slicer_request_t& request) -> double {
     const auto& rows = request.timing.rows;
     const auto after = std::ranges::upper_bound(rows, request.source_row.value_or(0), {}, &timing_row_state_t::absolute_row);
     const auto& state = after == rows.begin() ? *after : *std::prev(after);
-    if (state.effective_bpm.numerator <= 0) return 0.0;
     return 240.0 * static_cast<double>(state.effective_bpm.denominator) /
-           static_cast<double>(state.effective_bpm.numerator) * request.sample_rate;
+           std::abs(static_cast<double>(state.effective_bpm.numerator)) * request.sample_rate;
 }
 
 constexpr std::uint32_t beats_per_measure = 4;

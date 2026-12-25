@@ -1099,6 +1099,7 @@ auto area_bpm_warp_moving_seconds(const wormedit::measure_index_t& measures,
         &wormedit::timing_segment_t::end_row);
     for (auto it = first_segment; it != segments.end() && it->begin_row < end; ++it) {
         if (it->warped) continue;
+        if (it->effective_bpm.numerator < 0) return std::nullopt;
         const auto rows = std::min(it->end_row, end) - std::max(it->begin_row, begin);
         seconds += 240.0 * static_cast<double>(rows) /
             (static_cast<double>(timing->divisions_per_standard_measure) *

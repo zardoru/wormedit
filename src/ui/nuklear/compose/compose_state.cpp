@@ -249,7 +249,7 @@ auto timing_stage_primary_text(const wormedit::ui::timing_view_t& view) -> const
 auto inline_timing_number_allowed(wormedit::timing_lane_kind_t lane, inline_timing_rational_t value)
     -> bool {
     switch (lane) {
-    case wormedit::timing_lane_kind_t::bpm: return value.numerator > 0;
+    case wormedit::timing_lane_kind_t::bpm: return value.numerator != 0; // The chart decides on a negative one.
     case wormedit::timing_lane_kind_t::speed:
     case wormedit::timing_lane_kind_t::stop:
     case wormedit::timing_lane_kind_t::delay: return value.numerator >= 0;

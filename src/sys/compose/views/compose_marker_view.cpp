@@ -274,7 +274,7 @@ auto compose_initial_bpm(const wormedit::chart_document_t& chart,
     const wormedit::bpm_event_t* initial = nullptr;
     for (const auto& bpm : chart.bpms) {
         if ((measures).row_of(bpm.position) == 0 &&
-            bpm.beats_per_minute.numerator > 0 && bpm.beats_per_minute.denominator != 0 &&
+            wormedit::bpm_event_t::is_valid_tempo(bpm.beats_per_minute) &&
             (!initial || bpm.provenance.source_order >= initial->provenance.source_order)) {
             initial = &bpm;
         }

@@ -409,7 +409,7 @@ void projection_builder_t::declaration(contribution_t entry, const bms_resource_
 }
 
 void projection_builder_t::declaration(contribution_t entry, const bms_timing_definition_t& value) {
-    if (!value.value.denominator || (value.kind != bms_timing_definition_kind_t::scroll && value.value.numerator <= 0)) {
+    if (!value.is_valid()) {
         diagnose(failure_code_t::invalid_data, "Invalid timing definition.", entry.owner.chart, entry.item->id);
         return;
     }

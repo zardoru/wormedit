@@ -215,6 +215,12 @@ auto timing_ratio_in_bounds(std::int64_t numerator, std::uint64_t denominator, l
     return value >= minimum && value <= maximum;
 }
 
+// A new BPM event stays in a playable range; an imported one may be anything.
+auto is_new_bpm_in_bounds(wormedit::signed_rational_t bpm) -> bool {
+    return timing_ratio_in_bounds(bpm.numerator, bpm.denominator, 1.0L, 1000.0L) ||
+           timing_ratio_in_bounds(bpm.numerator, bpm.denominator, -1000.0L, -1.0L);
+}
+
 auto timing_unsigned_ratio_in_bounds(std::uint64_t numerator, std::uint64_t denominator,
                                      long double maximum) -> bool {
     if (denominator == 0) {
@@ -247,29 +253,23 @@ auto timing_stage_bpm_value(const TimingStageInput& input)
         const auto stepped = current && direction
                                  ? step_bpm_by_one(current->beats_per_minute, *direction)
                                  : std::nullopt;
-        if (!stepped ||
-            (!preview.existing_event &&
-             !timing_ratio_in_bounds(stepped->numerator, stepped->denominator, 1.0L, 1000.0L))) {
+        if (!stepped || (!preview.existing_event && !is_new_bpm_in_bounds(*stepped))) {
             return std::nullopt;
         }
         return timing_lane_value_t{timing_bpm_value_t{*stepped}};
     }
     if (edit.bpm_decimal_edited) {
         const auto bpm = parse_bpm_text(edit.bpm_decimal_text);
-        if (!bpm || (!preview.existing_event &&
-                     !timing_ratio_in_bounds(bpm->numerator, bpm->denominator, 1.0L, 1000.0L))) {
+        if (!bpm || (!preview.existing_event && !is_new_bpm_in_bounds(*bpm))) {
             return std::nullopt;
         }
         return timing_lane_value_t{timing_bpm_value_t{*bpm}};
     }
-    if (!input.primary_numerator || !input.primary_denominator || *input.primary_numerator <= 0 ||
-        (!preview.existing_event &&
-         !timing_ratio_in_bounds(*input.primary_numerator, *input.primary_denominator, 1.0L,
-                                 1000.0L))) {
+    if (!input.primary_numerator || !input.primary_denominator) return std::nullopt;
+    const signed_rational_t bpm{*input.primary_numerator, *input.primary_denominator};
+    if (!bpm_event_t::is_valid_tempo(bpm) || (!preview.existing_event && !is_new_bpm_in_bounds(bpm)))
         return std::nullopt;
-    }
-    return timing_lane_value_t{
-        timing_bpm_value_t{{*input.primary_numerator, *input.primary_denominator}}};
+    return timing_lane_value_t{timing_bpm_value_t{bpm}};
 }
 
 auto timing_stage_scroll_value(const TimingStageInput& input)

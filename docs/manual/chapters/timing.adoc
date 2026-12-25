@@ -72,6 +72,8 @@ event*, and kbd:[Escape] discards it.
 that came from an imported chart and have no exact decimal show a rounded decimal marked as
 approximate; *Advanced exact fraction* shows and edits the exact value. Opening and closing the
 editor never rounds the stored value.
+* A *negative BPM* works in BMS charts only. Time runs backwards from there to the next positive BPM,
+while every note keeps the measure it is written in. StepMania's negative BPMs import as warps.
 * *Stops* and *delays* take a duration in seconds or, for BMS, in `#STOP` ticks. *SV* and *SPD*
 take a multiplier; *SPD* also takes a transition length.
 * In Timing focus (kbd:[F3]), kbd:[Ctrl]-click an empty BPM row to add a change with the current

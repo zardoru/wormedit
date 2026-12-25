@@ -169,7 +169,12 @@ struct timing_index_t {
     bool bounded_clock{};
     std::size_t bounded_clock_roundings{};
     std::vector<timing_row_state_t> rows;
+    // A negative BPM makes time run backwards, so end_seconds may precede begin_seconds.
     std::vector<timing_segment_t> segments;
+    // The latest time reached up to each row. Empty while time only moves forward.
+    // Playback time only moves forward, so a time names the first row that reaches it.
+    std::vector<signed_rational_t> latest_departures;
+    [[nodiscard]] auto latest_seconds() const -> signed_rational_t;
     [[nodiscard]] auto seconds_at(std::uint64_t row,
         timing_boundary_side_t side = timing_boundary_side_t::event) const -> timing_query_result_t;
     [[nodiscard]] auto seconds_at(exact_chart_row_t row,

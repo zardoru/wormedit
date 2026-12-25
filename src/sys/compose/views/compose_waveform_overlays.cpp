@@ -47,7 +47,7 @@ auto proposed_visible_source_rows(const wormedit::timing_index_t& original,
         const auto time = to_long_double(seconds);
         if (time < to_long_double(proposed.rows.front().before_delays_seconds))
             return 0.0L;
-        if (time > to_long_double(proposed.rows.back().after_stops_seconds))
+        if (time > to_long_double(proposed.latest_seconds()))
             return static_cast<long double>(proposed.total_rows);
         return std::nullopt;
     };
@@ -56,9 +56,9 @@ auto proposed_visible_source_rows(const wormedit::timing_index_t& original,
     if (!first || !last)
         return std::nullopt;
     const auto padding = std::ceil(16.0 / pixels_per_row) + 2.0;
-    const auto begin = static_cast<std::uint64_t>(std::max(0.0L, std::floor(*first - padding)));
+    const auto begin = static_cast<std::uint64_t>(std::max(0.0L, std::floor(std::min(*first, *last) - padding)));
     const auto end = static_cast<std::uint64_t>(
-        std::min(static_cast<long double>(proposed.total_rows), std::ceil(*last + padding)));
+        std::min(static_cast<long double>(proposed.total_rows), std::ceil(std::max(*first, *last) + padding)));
     return std::pair{
         std::min(begin, proposed.total_rows - 1),
         std::max(std::min(end, proposed.total_rows), std::min(begin, proposed.total_rows - 1) + 1)};

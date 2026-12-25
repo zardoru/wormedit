@@ -52,3 +52,16 @@ TEST_CASE("A chart type without lanes is left out with a warning", "[unit][forma
     }));
     CHECK_FALSE(parsed(header + std::string{lights}).value);
 }
+
+TEST_CASE("StepMania files take no negative BPM, which would read back as a warp", "[unit][format][stepmania][negative-bpm]") {
+    auto result = parsed("#TITLE:t;\n#BPMS:0=120;\n" + std::string{playable});
+    REQUIRE(result.value);
+    auto& chart = result.value->charts.front();
+    chart.bpms.push_back({.id = object_id_t{900'000}, .position = {chart.measures.front().id, chart.divisions_per_standard_measure / 2},
+        .beats_per_minute = {-120, 1}, .provenance = {.source_order = 900'000}});
+    const auto written = write_stepmania(*result.value);
+    CHECK_FALSE(written.value);
+    CHECK(std::ranges::any_of(written.diagnostics, [](const auto& diagnostic) {
+        return diagnostic.message == "StepMania cannot represent a negative BPM";
+    }));
+}

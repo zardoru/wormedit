@@ -9,7 +9,7 @@ namespace wormedit::sys::compose_projection_detail {
 namespace {
 
 auto cut_source_duration(const song_document_t& document, const timing_index_t& timing) -> double {
-    auto seconds = timing.rows.empty() ? 0.0 : to_double(timing.rows.back().after_stops_seconds);
+    auto seconds = to_double(timing.latest_seconds());
     if (const auto* stream = document.longest_music_or_bgm_stream(); stream && stream->frame_count && stream->sample_rate)
         seconds = std::max(seconds, static_cast<double>(*stream->frame_count) / stream->sample_rate);
     return std::max(0.0, seconds);

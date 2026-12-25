@@ -287,7 +287,7 @@ TEST_CASE("NULCTRL: stops end when a real player says they do",
     REQUIRE(chart.pauses.size() == 1);
     CHECK((chart.pauses[0].duration == wormedit::signed_rational_t{47, 1}));
     const auto invalid = std::ranges::count_if(parsed.diagnostics, [](const auto& diagnostic) {
-        return diagnostic.message.starts_with("BPM declaration is not a positive exact number");
+        return diagnostic.message.starts_with("BPM declaration is not a nonzero exact number");
     });
     CHECK(invalid == 2); // 1E+39 overflows; "1e" has no exponent digits.
 

@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <numeric>
+#include <ranges>
 #include <type_traits>
 #include <utility>
 
@@ -248,7 +249,7 @@ auto runtime::audio_slicer_t::effective_settings() const -> ui::audio_slicer_set
     auto settings = draft_;
     // A cut placed by hand stays, whether or not a sound starts there.
     if (has_placed_cuts_) settings.join_held = false;
-    if (uses_midi()) {
+    if (draft_.cuts_recorded_notes()) {
         // Every recorded note is a sound of its own.
         settings.skip_silence = true;
         settings.reuse_repeats = settings.join_held = false;
@@ -267,9 +268,20 @@ void group_slices(bulk_sound_import_action_t& action, const song_document_t& doc
 }
 } // namespace
 
-void runtime::audio_slicer_t::divide_midi() {
+auto runtime::audio_slicer_t::midi_part() const -> std::optional<midi_part_t> {
+    const auto tempo = typed_tempo_t::from(draft_);
+    if (!draft_.cuts_whole_part() || !midi_ || !tempo || !source_.rate) return std::nullopt;
+    return midi_part_t::from(midi_->phrase, *tempo, source_.rate, start_);
+}
+
+void runtime::audio_slicer_t::read_midi_notes() {
     midi_view_ = {};
     if (!midi_) return;
+    if (draft_.cuts_whole_part()) {
+        if (const auto part = midi_part()) midi_view_ = part->build_view(draft_.chord_spread);
+        midi_view_.summary = midi_->name + " · " + count_text(midi_->phrase.notes.size(), "note", "notes");
+        return;
+    }
     midi_->divide(draft_);
     constexpr std::uint32_t common_rate = 48'000;
     if (const auto tempo = typed_tempo_t::from(draft_))
@@ -305,15 +317,15 @@ void runtime::audio_slicer_t::save_midi(const ui::audio_midi_save_t& request) {
 }
 
 void runtime::audio_slicer_t::plan_placement(const chart_document_t& chart) {
-    if (uses_midi() && chart.source_family == format_family_t::bmson)
-        placement_blocked_ = "A BMSON chart plays sounds from stems. The slices become sounds only.";
+    if (draft_.cuts_recorded_notes() && chart.source_family == format_family_t::bmson)
+        placement_blocked_ = "A BMSON chart plays sounds from stems. The slices become sounds only. To cut a stem, choose Whole part.";
     else if (chart.source_family == format_family_t::bmson && !playback_)
         placement_blocked_ = "Place the stem once in the chart, and nothing else, to cut it there.";
     if (!draft_.place_in_chart || !placement_blocked_.empty()) return;
     lacks_room_for_start_ = cuts_stem() && start_ && !row_before_sound(chart, start_, source_.rate, playback_->row);
     std::vector<std::uint64_t> begins(plan_.ranges.size());
     std::ranges::transform(plan_.ranges, begins.begin(), [&](const auto& range) { return range.begin_frame - start_; });
-    auto rows = uses_midi() ? midi_->build_rows(chart, draft_.start_measure)
+    auto rows = draft_.cuts_recorded_notes() ? midi_->build_rows(chart, draft_.start_measure)
                             : rows_of_sound_frames(chart, begins, source_.rate,
                                                    playback_ ? std::optional{playback_->row} : std::nullopt);
     if (rows) cut_rows_ = std::move(*rows);
@@ -346,7 +358,7 @@ auto runtime::audio_slicer_t::bgm_events() const -> std::vector<imported_sound_e
     std::vector<imported_sound_event_t> events;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (cut_rows_.empty()) return events;
-    if (uses_midi()) return midi_events();
+    if (draft_.cuts_recorded_notes()) return midi_events();
     const auto* lead_in = lead_in_piece();
     if (lead_in && lead_in_) events.push_back({.row = lead_in_->row, .entry = lead_in->sound});
     for (const auto& event : content_->events)
@@ -364,7 +376,7 @@ auto runtime::audio_slicer_t::sound_copies() const -> std::vector<std::size_t> {
     std::vector<std::size_t> copies;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     for (const auto& sound : content_->sounds)
-        copies.push_back(uses_midi() ? midi_->division.voices[cut_of(sound.begin_frame)] : 1);
+        copies.push_back(draft_.cuts_recorded_notes() ? midi_->division.voices[cut_of(sound.begin_frame)] : 1);
 #endif
     return copies;
 }
@@ -460,7 +472,6 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
     grid_ = {};
     plan_error_.clear();
     playback_.reset();
-    divide_midi();
     cut_rows_.clear();
     placement_blocked_.clear();
     lacks_room_for_start_ = false;
@@ -473,15 +484,17 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
         const auto capacity = bms_identifier_capacity(document, bms_resource_namespace_t::wav);
         free_ids_ = capacity.total - capacity.used;
     }
+    if (chart) playback_ = whole_playback_t::find(*chart, source.resource);
+    start_ = find_start(document);
+    read_midi_notes();
     if (!source.rate || !source.frames) {
         plan_error_ = "Select an available sound to slice.";
         return;
     }
-    if (chart) playback_ = whole_playback_t::find(*chart, source.resource);
     const auto source_row = playback_ ? std::optional{playback_->row} : std::nullopt;
-    start_ = find_start(document);
     grid_ = build_audio_slicer_grid(draft_, chart, source.rate, source.frames - start_, source_row);
     for (auto& line : grid_.lines) line.frame += start_;
+    if (follows_tempo_changes()) grid_.lines.clear();
     is_bms_grid_ = chart && chart->source_family == format_family_t::bms && draft_.tempo == ui::audio_slicer_tempo_t::chart;
     if (const auto planned = plan_cuts(document, chart); !planned) plan_error_ = planned.error();
     else if (chart) plan_placement(*chart);
@@ -489,14 +502,14 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
 
 auto runtime::audio_slicer_t::find_start(const song_document_t& document) const -> std::uint64_t {
     const auto sound = std::ranges::find(document.resources, source_.resource, &resource_entry_t::id);
-    if (sound == document.resources.end() || uses_midi() ||
+    if (sound == document.resources.end() || draft_.cuts_recorded_notes() ||
         (cuts_stem() && playback_->is_cut_stem())) return 0;
     return sound->start_frame < source_.frames ? sound->start_frame : 0;
 }
 
 auto runtime::audio_slicer_t::aligned_start() const -> std::optional<std::uint64_t> {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    if (!content_ || !content_->first_attack_frame || uses_midi() || (cuts_stem() && playback_->is_cut_stem()))
+    if (!content_ || !content_->first_attack_frame || draft_.cuts_recorded_notes() || (cuts_stem() && playback_->is_cut_stem()))
         return std::nullopt;
     const auto sound = *content_->first_attack_frame;
     if (sound == start_) return std::nullopt;
@@ -520,7 +533,7 @@ auto runtime::audio_slicer_t::first_note_frame() const -> std::optional<std::uin
 
 auto runtime::audio_slicer_t::plan_cuts(const song_document_t& document, const chart_document_t* chart)
     -> result_t<void, std::string> {
-    if (uses_midi()) {
+    if (draft_.cuts_recorded_notes()) {
         if (!midi_) return std::unexpected("Choose the MIDI file the sound was recorded from.");
         const auto tempo = typed_tempo_t::from(draft_);
         if (!tempo) return std::unexpected(tempo.error());
@@ -531,12 +544,21 @@ auto runtime::audio_slicer_t::plan_cuts(const song_document_t& document, const c
     }
     auto plan = build_audio_slicer_plan(draft_, chart, source_.rate, source_.frames - start_,
                                         playback_ ? std::optional{playback_->row} : std::nullopt);
-    if (plan)
+    if (plan && !follows_tempo_changes())
         for (auto& range : plan->ranges) {
             range.begin_frame += start_;
             range.end_frame += start_;
             if (range.begin_frame > start_) snap_frames_.push_back(range.begin_frame);
         }
+    if (draft_.cuts_whole_part()) {
+        // A cut placed by hand lands on a note or on the grid.
+        plan = plan_part_cuts();
+        if (plan)
+            for (const auto& range : plan->ranges | std::views::drop(1)) snap_frames_.push_back(range.begin_frame);
+        std::ranges::sort(snap_frames_);
+        const auto doubled = std::ranges::unique(snap_frames_);
+        snap_frames_.erase(doubled.begin(), doubled.end());
+    }
     const auto sound = std::ranges::find(document.resources, source_.resource, &resource_entry_t::id);
     if (sound != document.resources.end()) plan_ = build_placed_slicer_plan(sound->cut_frames, source_.frames, start_);
     has_placed_cuts_ = !plan_.ranges.empty();
@@ -544,6 +566,21 @@ auto runtime::audio_slicer_t::plan_cuts(const song_document_t& document, const c
     if (!plan) return std::unexpected(plan.error());
     plan_ = std::move(*plan);
     return {};
+}
+
+auto runtime::audio_slicer_t::follows_tempo_changes() const -> bool {
+    return draft_.cuts_whole_part() && midi_ && !midi_->phrase.tempo_changes.empty();
+}
+
+auto runtime::audio_slicer_t::plan_part_cuts() const -> result_t<audio_slice_plan_t, std::string> {
+    if (!midi_) return std::unexpected("Choose the MIDI file of the part this sound plays.");
+    if (const auto tempo = typed_tempo_t::from(draft_); !tempo) return std::unexpected(tempo.error());
+    const auto cuts = midi_part()->cut_frames(draft_.chord_spread);
+    if (cuts.size() > maximum_slicer_cuts) return std::unexpected("The MIDI file has too many notes to cut at.");
+    auto plan = build_placed_slicer_plan(cuts, source_.frames, start_);
+    if (plan.ranges.empty())
+        return std::unexpected("No note of the MIDI file starts inside the sound. Check the BPM and the offset.");
+    return plan;
 }
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
@@ -577,7 +614,7 @@ void runtime::audio_slicer_t::refresh_content(const session_t& session) {
     if (lead_in_end) cuts.insert(cuts.begin(), {0, *lead_in_end});
     content_request_t wanted{.source = std::move(source), .cuts = std::move(cuts),
         .skip_silence = settings.skip_silence, .reuse_repeats = settings.reuse_repeats && !cuts_stem(),
-        .join_held = settings.join_held, .trim_tails = uses_midi(), .lead_in_end = lead_in_end};
+        .join_held = settings.join_held, .trim_tails = draft_.cuts_recorded_notes(), .lead_in_end = lead_in_end};
     if (content_request_ == wanted) return;
     content_.reset();
     content_error_.clear();
@@ -605,7 +642,7 @@ void runtime::audio_slicer_t::place_lead_in(const chart_document_t* chart) {
 
 auto runtime::audio_slicer_t::keeps_lead_in() const -> bool {
     // A stem plays on from its first sample.
-    return start_ && !uses_midi() && (draft_.keep_lead_in || cuts_stem());
+    return start_ && !draft_.cuts_recorded_notes() && (draft_.keep_lead_in || cuts_stem());
 }
 
 auto runtime::audio_slicer_t::slice_label() const -> std::string {
@@ -660,7 +697,7 @@ auto runtime::audio_slicer_t::plan_message() const -> std::string {
         if (auto problem = content_problem(); !problem.empty()) return problem;
         message = cuts_stem() ? "Cuts the stem where it plays · no new sounds"
                               : count_text(sound_count(), "sound", "sounds");
-        if (uses_midi()) return message + midi_message();
+        if (draft_.cuts_recorded_notes()) return message + midi_message();
         if (const auto repeats = content_->events.size() - content_->sounds.size())
             message += " · " + count_text(repeats, "repeat reuses", "repeats reuse") + " them";
         if (lead_in_piece() && !cuts_stem())
@@ -719,7 +756,12 @@ void runtime::audio_slicer_t::populate(ui::audio_slices_view_t& audio, const ses
     view.message = plan_message();
     view.slice_label = slice_label();
     view.midi = midi_view_;
-    view.placement = {.blocked = placement_blocked_, .in_stem = !uses_midi() && playback_ && playback_->is_stem(),
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    if (const auto part = midi_part(); part && content_ && content_->first_attack_frame)
+        view.midi.aligned_offset = part->aligned_offset(*content_->first_sound_frame, *content_->first_attack_frame,
+                                                        draft_.chord_spread);
+#endif
+    view.placement = {.blocked = placement_blocked_, .in_stem = !draft_.cuts_recorded_notes() && playback_ && playback_->is_stem(),
                       .is_cut_stem = playback_ && playback_->is_cut_stem()};
     view.draft = draft_;
     view.plan_key = plan_key_;

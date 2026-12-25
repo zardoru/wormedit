@@ -11,7 +11,18 @@ namespace wormedit::ui {
 // Where the cuts come from: a grid at the chart's or a typed tempo, or the notes of a MIDI file.
 enum class audio_slicer_tempo_t : std::uint8_t { chart, typed, midi };
 
+// What the selected sound is to a MIDI file: a recording of the notes the slicer asked for, or of the
+// whole part as the song plays it, which is cut where its notes start.
+enum class audio_midi_sound_t : std::uint8_t { recorded_notes, whole_part };
+
 struct audio_slicer_settings_t {
+    [[nodiscard]] auto cuts_recorded_notes() const -> bool {
+        return tempo == audio_slicer_tempo_t::midi && midi_sound == audio_midi_sound_t::recorded_notes;
+    }
+    [[nodiscard]] auto cuts_whole_part() const -> bool {
+        return tempo == audio_slicer_tempo_t::midi && midi_sound == audio_midi_sound_t::whole_part;
+    }
+
     audio_slicer_tempo_t tempo{audio_slicer_tempo_t::chart};
     // Cuts per whole note: 16 cuts sixteenth notes.
     std::uint32_t division{16};
@@ -24,8 +35,11 @@ struct audio_slicer_settings_t {
     // What sounds before Start, such as a reverse reverb, gets a slice of its own.
     bool keep_lead_in{true};
     bool place_in_chart{true};
-    // For a MIDI file: which of its notes to record and how, and the measure it starts at (empty:
-    // the chart's first).
+    audio_midi_sound_t midi_sound{audio_midi_sound_t::recorded_notes};
+    // For the whole part: notes that start less than this many beats apart make one cut.
+    rational_t chord_spread{1, 16};
+    // For recorded notes: which to record and how, and the measure the file starts at (empty: the
+    // chart's first).
     midi_division_options_t midi;
     std::string start_measure;
     auto operator==(const audio_slicer_settings_t&) const -> bool = default;
@@ -82,19 +96,20 @@ struct audio_grid_view_t {
     bool bms_measure_labels{};
 };
 
-// The open MIDI file, and which of its notes to record.
+// The open MIDI file, and which of its notes to record. Over a whole part, its notes as the sound has
+// them and no recording.
 struct audio_midi_view_t {
     struct note_t {
         std::uint64_t begin_frame{}, end_frame{};
         std::uint8_t pitch{}, velocity{};
-        std::size_t recorded_note{}; // the note to record that stands for it, by index
+        std::size_t group{}; // the note to record that stands for it, or the cut it makes, by index
         auto operator==(const note_t&) const -> bool = default;
     };
     struct roll_t {
         std::vector<note_t> notes; // by begin
         std::uint64_t end_frame{};
     };
-    // How many notes of the file a recorded note plays, with how many copies for repeats that overlap.
+    // How many notes of the file a group has, with how many copies for repeats that overlap.
     struct use_t {
         std::size_t notes{}, sounds{};
         auto operator==(const use_t&) const -> bool = default;
@@ -102,14 +117,16 @@ struct audio_midi_view_t {
     std::string summary; // names the file; empty without one
     // Empty without a tempo. The recording starts late by the offset and ends with the last note's tail.
     roll_t file, recording;
-    std::vector<use_t> uses; // one per note to record
+    std::vector<use_t> uses; // one per group
+    // Over a whole part, the offset that puts the file's first note on the first one heard; empty while it is there.
+    std::string aligned_offset;
     double frames_per_beat{};
     std::uint32_t sample_rate{}; // of the selected sound, or a common one
 };
 
 struct audio_slicer_view_t {
-    // The notes of a MIDI file decide their own cuts.
-    [[nodiscard]] auto can_place_cuts() const -> bool { return draft.tempo != audio_slicer_tempo_t::midi; }
+    // A recording of single notes is cut between them and nowhere else.
+    [[nodiscard]] auto can_place_cuts() const -> bool { return !draft.cuts_recorded_notes(); }
     [[nodiscard]] auto cuts_stem() const -> bool { return placement.in_stem && draft.place_in_chart; }
     // The events of a BMSON stem that is already cut hold it in place.
     [[nodiscard]] auto can_move_start() const -> bool { return can_place_cuts() && !(cuts_stem() && placement.is_cut_stem); }

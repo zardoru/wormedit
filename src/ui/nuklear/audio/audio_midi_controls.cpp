@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace wormedit::ui {
 namespace {
@@ -94,6 +95,13 @@ constexpr std::array velocity_tolerances{
     setting_choice_t<std::uint8_t>{"equal within 10", 10}, setting_choice_t<std::uint8_t>{"equal within 20", 20},
     setting_choice_t<std::uint8_t>{"equal within 40", 40}, setting_choice_t<std::uint8_t>{"any", 127}};
 
+constexpr std::array chord_spreads{
+    setting_choice_t<rational_t>{"start at the same time", rational_t{0, 1}},
+    setting_choice_t<rational_t>{"start within 1/32 beat", rational_t{1, 32}},
+    setting_choice_t<rational_t>{"start within 1/16 beat", rational_t{1, 16}},
+    setting_choice_t<rational_t>{"start within 1/8 beat", rational_t{1, 8}},
+    setting_choice_t<rational_t>{"start within 1/4 beat", rational_t{1, 4}}};
+
 // Two labels with a field each.
 void begin_choice_row(nk_context* context) {
     nk_layout_row_template_begin(context, metrics::control_default);
@@ -131,20 +139,29 @@ auto with_midi_extension(std::string path) -> std::string {
 
 } // namespace
 
-auto render_audio_midi_files(nk_context* context, const audio_slicer_view_t& view)
+auto render_audio_midi_files(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft)
     -> std::optional<audio_slicer_action_t> {
-    nk_layout_row_dynamic(context, metrics::control_default, 2);
+    constexpr std::array<const char*, 2> sounds{"Notes to record", "Whole part"};
+    nk_layout_row_dynamic(context, metrics::control_default, 1);
+    draft.midi_sound = static_cast<audio_midi_sound_t>(chrome::Segmented{.labels = sounds.data(),
+        .count = static_cast<int>(sounds.size()), .selected = std::to_underlying(draft.midi_sound),
+        .tooltip = "Notes to record: you record each different note once, and the slices play every note of the file.\n"
+                   "Whole part: you have the part as the song plays it, such as a stem. It is cut where a note starts."}.render(context));
+    const bool records_notes = draft.midi_sound == audio_midi_sound_t::recorded_notes;
+    nk_layout_row_dynamic(context, metrics::control_default, records_notes ? 2 : 1);
     if (chrome::Button{.label = "Choose MIDI…",
             .tooltip = "The notes one instrument plays. All tracks of the file count as that instrument."}.render(context))
         show_open_dialog();
-    if (chrome::Button{.label = "Save notes to record…",
+    if (records_notes && chrome::Button{.label = "Save notes to record…",
             .tooltip = "Writes a MIDI file with every different note once, sorted and spaced out. Play it with the instrument and record it.\n"
                        "Choose the settings below first: the recording is cut by them too.",
             .enabled = !view.midi.summary.empty()}.render(context))
         show_save_dialog();
     nk_layout_row_dynamic(context, metrics::row_text, 1);
     const auto* status = !dialog_error.empty() ? dialog_error.c_str()
-        : view.midi.summary.empty() ? "Records each different note once and plays it for all." : view.midi.summary.c_str();
+        : !view.midi.summary.empty() ? view.midi.summary.c_str()
+        : records_notes ? "Records each different note once and plays it for all."
+                        : "Cuts the sound where a note of the file starts.";
     nk_label(context, status, NK_TEXT_LEFT);
     if (auto path = take_path(open_picker)) {
         opened_path = *path;
@@ -152,6 +169,16 @@ auto render_audio_midi_files(nk_context* context, const audio_slicer_view_t& vie
     }
     if (auto path = take_path(save_picker)) return audio_midi_save_t{with_midi_extension(std::move(*path))};
     return std::nullopt;
+}
+
+void render_audio_chord_setting(nk_context* context, audio_slicer_settings_t& draft) {
+    nk_layout_row_template_begin(context, metrics::control_default);
+    nk_layout_row_template_push_static(context, 64.0f);
+    nk_layout_row_template_push_dynamic(context);
+    nk_layout_row_template_end(context);
+    render_setting_choice<rational_t>(context, "Chords",
+        "Notes that make one cut together, at the first of them. Use more for chords played by hand or strummed.",
+        chord_spreads, draft.chord_spread);
 }
 
 void render_audio_midi_settings(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
@@ -184,6 +211,6 @@ auto audio_midi_settings_height() -> float {
     return static_cast<float>(audio_midi_setting_rows) * metrics::control_default;
 }
 
-auto audio_midi_files_height() -> float { return metrics::control_default + metrics::row_text; }
+auto audio_midi_files_height() -> float { return 2.0f * metrics::control_default + metrics::row_text; }
 
 } // namespace wormedit::ui

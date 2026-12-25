@@ -369,6 +369,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
         ../src/sys/audio/chart_audio_export.cpp
         ../src/sys/audio/audio_slicer_runtime.cpp
         ../src/sys/project/output_group_export.cpp
+        ../src/sys/audio/midi_part.cpp
         ../src/sys/audio/midi_slicing.cpp
         ../src/sys/audio/sound_cut_actions.cpp
         ../src/sys/project/project_open.cpp

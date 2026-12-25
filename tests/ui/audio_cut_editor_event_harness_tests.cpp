@@ -18,6 +18,7 @@ void check(bool condition, std::source_location at = std::source_location::curre
 // Ten seconds of sound with a grid line every second.
 struct fixture_t {
     nuklear_event_harness_t harness{1280, 900};
+    float below_header{100.0f}; // inside the waveform
 
     fixture_t() {
         auto& workspace = harness.view();
@@ -57,7 +58,7 @@ struct fixture_t {
         REQUIRE(fit);
         const auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
         const auto left = fit->first + 22.0f - static_cast<float>(viewport.pixel_width);
-        return {left + static_cast<float>(frame / viewport.frames_per_pixel), fit->second + 100.0f};
+        return {left + static_cast<float>(frame / viewport.frames_per_pixel), fit->second + below_header};
     }
     static auto edit_of(const workspace_action_snapshot_t& snapshot) -> const wormedit::ui::audio_cuts_edit_t* {
         const auto& action = snapshot.get().audio_slicer;
@@ -284,4 +285,36 @@ TEST_CASE("The scroll bar under the waveform moves the view",
     const auto scrolled = viewport.begin_frame;
     send(wormedit::test::mouse_motion(left + 20.0f, y));
     check(viewport.begin_frame == scrolled);
+}
+
+TEST_CASE("The notes of a whole part show over its waveform, and line up with it",
+          "[event-harness][sounds-workflow][slicer-ui][slicer-midi]") {
+    using namespace wormedit::ui;
+    fixture_t fixture;
+    auto& slicer = fixture.audio().slicer;
+    slicer.draft.tempo = audio_slicer_tempo_t::midi;
+    slicer.draft.midi_sound = audio_midi_sound_t::whole_part;
+    slicer.midi = {.summary = "lead.mid · 3 notes",
+        .file = {.notes = {{48'000, 96'000, 60, 100, 0}, {48'000, 96'000, 64, 90, 0}, {96'000, 144'000, 62, 100, 1}}, .end_frame = 144'000},
+        .uses = {{2, 1}, {1, 1}}, .frames_per_beat = 24'000, .sample_rate = 48'000, .aligned_offset = "0.2500"};
+    (void)fixture.harness.frame();
+    check(!fixture.harness.drawn_text_center("Save notes to record…"));
+    // Right above the waveform, in step with it.
+    fixture.below_header = 45.0f;
+    const auto [x, y] = fixture.point(50'000);
+    const auto motion = wormedit::test::mouse_motion(x, y);
+    (void)fixture.harness.frame({&motion, 1});
+    (void)fixture.harness.frame();
+    check(fixture.harness.drawn_text().contains("Cut 1 of 2, for 2 notes"));
+    fixture.below_header = 190.0f;
+    fixture.place({96'000});
+    check(fixture.double_click(300'000) == cuts_t{96'000, 288'000});
+
+    const auto button = fixture.harness.drawn_text_center("Line up first note");
+    REQUIRE(button);
+    std::optional<audio_slicer_settings_t> chosen;
+    for (const auto& snapshot : wormedit::test::click_at(fixture.harness, button->first, button->second))
+        if (const auto& action = snapshot.get().audio_slicer) chosen = std::get<audio_slicer_settings_t>(*action);
+    REQUIRE(chosen);
+    check(chosen->offset == "0.2500");
 }

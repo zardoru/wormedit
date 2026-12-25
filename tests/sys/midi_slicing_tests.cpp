@@ -248,7 +248,7 @@ TEST_CASE("The slicer shows the notes of a MIDI file and where each is recorded"
     CHECK(midi.recording.notes.front() == ui::audio_midi_view_t::note_t{rate, rate + rate / 2, 69, 100, 0});
     CHECK(plan.cut_frames.front() == rate);
     using note_t = ui::audio_midi_view_t::note_t;
-    CHECK(std::ranges::equal(midi.file.notes, std::vector<std::size_t>{0, 1, 2, 2, 0}, {}, &note_t::recorded_note));
+    CHECK(std::ranges::equal(midi.file.notes, std::vector<std::size_t>{0, 1, 2, 2, 0}, {}, &note_t::group));
     CHECK(midi.uses == std::vector<ui::audio_midi_view_t::use_t>{{2, 1}, {1, 1}, {2, 2}});
     CHECK(plan.message == "4 sounds · plays 5 notes");
 }
@@ -266,4 +266,80 @@ TEST_CASE("The notes to record show before there is a recording", "[unit][audio]
     session.runtime.populate(view, {.document = session.document(), .asset_base = session.base()});
     CHECK(view.slicer.midi.recording.notes.empty());
     CHECK(view.slicer.midi.summary == "lead.mid · 5 notes, 3 to record");
+}
+
+namespace {
+// Records the whole part, `delay` ticks into the sound, and says so to the slicer.
+void record_part(midi_session_t& session, std::uint64_t delay = 0) {
+    auto part = lead_phrase();
+    for (auto& note : part.notes) note.tick += delay;
+    write_file(session.base() / "lead.wav", audio::encode_wav_pcm16(record(part), rate));
+    session.settings.midi_sound = ui::audio_midi_sound_t::whole_part;
+    session.runtime.revise_draft(session.settings);
+}
+} // namespace
+
+TEST_CASE("A stem of the whole part is cut where the notes of its MIDI file start", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bmson_song()};
+    record_part(session);
+    const auto plan = session.review();
+    // The first two notes start together, where the stem does.
+    CHECK(plan.cut_frames == std::vector<std::uint64_t>{rate / 2, (rate * 5 + 4) / 8, rate});
+    CHECK(plan.midi.uses == std::vector<ui::audio_midi_view_t::use_t>{{2, 1}, {1, 1}, {1, 1}, {1, 1}});
+    CHECK(plan.midi.aligned_offset.empty());
+}
+
+TEST_CASE("Cutting a stem at its MIDI notes adds events and no sounds", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bmson_song()};
+    record_part(session);
+    const auto plan = session.review();
+    REQUIRE(plan.can_slice);
+    const auto sounds = session.document().resources.size();
+    session.runtime.slice(session.history, session.workspace, *plan.plan_key);
+    CHECK(session.document().resources.size() == sounds);
+    const auto playback = sys::whole_playback_t::find(session.chart(), session.document().resources.front().id);
+    REQUIRE(playback);
+    CHECK(playback->stem_rows == std::vector<std::uint64_t>{240, 480, 540, 720});
+}
+
+TEST_CASE("A recording of the whole part becomes sounds in a BMS chart", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bms_song()};
+    record_part(session);
+    const auto plan = session.review();
+    REQUIRE(plan.can_slice);
+    session.runtime.slice(session.history, session.workspace, *plan.plan_key);
+    const auto played = played_sounds(session.document());
+    CHECK(std::ranges::equal(played, std::vector<std::uint64_t>{0, 4, 5, 8}, {}, &played_t::sixteenth));
+}
+
+TEST_CASE("A MIDI file is lined up with the first note a stem plays", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bmson_song()};
+    record_part(session, 96);
+    const auto offset = session.review().midi.aligned_offset;
+    REQUIRE_FALSE(offset.empty());
+    CHECK(std::abs(std::stod(offset) - 0.5) < 0.005);
+    session.settings.offset = offset;
+    session.runtime.revise_draft(session.settings);
+    const auto plan = session.review();
+    CHECK(plan.midi.aligned_offset.empty());
+    CHECK(plan.midi.file.notes.front().begin_frame == plan.cut_frames.front());
+    CHECK(plan.cut_frames.size() == 4);
+}
+
+TEST_CASE("A strummed chord is lined up by its first note", "[unit][audio][slicer-midi]") {
+    auto strummed = lead_phrase();
+    strummed.notes[1].tick = 3; // 16 ms later
+    const auto tempo = sys::typed_tempo_t{.beats_per_minute = {120, 1}};
+    const auto part = sys::midi_part_t::from(strummed, tempo, 1'000, 0);
+    CHECK(part.aligned_offset(200, 216, {1, 16}) == "0.2000");
+    CHECK(part.aligned_offset(200, 400, {1, 16}) == "0.4000"); // a swell, and then the chord
+    CHECK(part.aligned_offset(200, 216, {0, 1}) == "0.2160");  // two notes, not a chord
+}
+
+TEST_CASE("The slicer says why a MIDI file does not cut a stem", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bmson_song()};
+    record_part(session);
+    session.settings.offset = "60";
+    session.runtime.revise_draft(session.settings);
+    CHECK(session.review().message == "No note of the MIDI file starts inside the sound. Check the BPM and the offset.");
 }

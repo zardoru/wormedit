@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <tuple>
 #include <utility>
 
@@ -93,9 +94,9 @@ class track_reader_t {
         midi_reader_t data{reader_.take(reader_.take_variable_length())};
         status_ = 0; // running status ends here
         is_ended_ = is_meta && type == end_of_track_meta;
-        if (!is_meta || type != tempo_meta || phrase_.beats_per_minute) return;
+        if (!is_meta || type != tempo_meta) return;
         if (const auto microseconds_per_beat = data.take_number(3))
-            phrase_.beats_per_minute = microseconds_per_minute / microseconds_per_beat;
+            phrase_.tempo_changes.push_back({.tick = tick_, .beats_per_minute = microseconds_per_minute / microseconds_per_beat});
     }
 
     void end_note(std::size_t key) {
@@ -121,6 +122,23 @@ void merge_doubled_notes(std::vector<midi_note_t>& notes) {
     });
     const auto doubled = std::ranges::unique(notes, {}, [](const auto& note) { return std::pair{note.tick, note.pitch}; });
     notes.erase(doubled.begin(), doubled.end());
+}
+
+// Takes the first tempo out of all those read, and times the others by it.
+void settle_tempos(midi_phrase_t& phrase) {
+    auto read = std::exchange(phrase.tempo_changes, {});
+    if (read.empty()) return;
+    std::ranges::stable_sort(read, {}, &midi_tempo_change_t::tick);
+    const auto first = read.front().beats_per_minute;
+    phrase.beats_per_minute = first;
+    midi_tempo_change_t previous{.beats_per_minute = first};
+    for (auto& change : read) {
+        if (change.beats_per_minute == previous.beats_per_minute) continue;
+        const auto beats = static_cast<double>(change.tick - previous.tick) / phrase.ticks_per_beat;
+        change.elapsed_beats = previous.elapsed_beats + beats * first / previous.beats_per_minute;
+        phrase.tempo_changes.push_back(change);
+        previous = change;
+    }
 }
 
 void append_number(std::string& bytes, std::uint32_t value, int count) {
@@ -248,7 +266,24 @@ auto midi_phrase_t::from(std::span<const std::byte> bytes) -> result_t<midi_phra
     }
     if (phrase.notes.empty()) return std::unexpected("The MIDI file has no notes.");
     merge_doubled_notes(phrase.notes);
+    settle_tempos(phrase);
     return phrase;
+}
+
+auto midi_phrase_t::elapsed_beats(std::uint64_t tick) const -> double {
+    const auto after = std::ranges::upper_bound(tempo_changes, tick, {}, &midi_tempo_change_t::tick);
+    if (after == tempo_changes.begin()) return static_cast<double>(tick) / ticks_per_beat;
+    const auto& tempo = *std::prev(after);
+    return tempo.elapsed_beats +
+           static_cast<double>(tick - tempo.tick) / ticks_per_beat * *beats_per_minute / tempo.beats_per_minute;
+}
+
+auto midi_phrase_t::chord_starts(const rational_t& spread) const -> std::vector<std::size_t> {
+    std::vector<std::size_t> starts;
+    const auto ticks = std::max<std::uint64_t>(1, ticks_of(spread, *this));
+    for (std::size_t index = 0; index < notes.size(); ++index)
+        if (starts.empty() || notes[index].tick - notes[starts.back()].tick >= ticks) starts.push_back(index);
+    return starts;
 }
 
 auto midi_phrase_t::to_bytes() const -> std::string {

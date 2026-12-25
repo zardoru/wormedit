@@ -43,7 +43,7 @@ void render_tempo_source(nk_context* context, audio_slicer_settings_t& draft) {
     const int chosen = chrome::Segmented{.labels = sources.data(), .count = static_cast<int>(sources.size()),
         .selected = std::to_underlying(draft.tempo),
         .tooltip = "Chart tempo cuts on the chart's own grid, through every BPM change and stop.\n"
-                   "MIDI notes cuts a recording of the notes in a MIDI file, and plays them as the file does."}.render(context);
+                   "MIDI notes cuts where the notes of a MIDI file are."}.render(context);
     draft.tempo = static_cast<audio_slicer_tempo_t>(chosen);
 }
 
@@ -177,6 +177,16 @@ void render_cut_buttons(nk_context* context, const audio_slices_view_t& view, au
         request(proposed_cuts(slicer));
     if (chrome::Button{.label = "Clear cuts", .tooltip = "Removes the sound's own cuts and goes back to the grid's.",
             .enabled = enabled && slicer.has_placed_cuts}.render(context)) request({});
+    if (slicer.draft.cuts_whole_part()) {
+        if (chrome::Button{.label = "Line up first note",
+                .tooltip = "Changes the offset, so that the first note of the MIDI file is where the sound's first note is heard.",
+                .enabled = enabled && !slicer.midi.aligned_offset.empty()}.render(context)) {
+            auto draft = slicer.draft;
+            draft.offset = slicer.midi.aligned_offset;
+            action.audio_slicer = std::move(draft);
+        }
+        return;
+    }
     const auto* skip = slicer.can_move_start()
         ? "For a recording with a gap in front of its first note: moves Start, and the cuts with it, so that the note "
           "begins on the grid line before it. Choose a grid that note can be on first.\n"
@@ -191,16 +201,24 @@ void render_cut_buttons(nk_context* context, const audio_slices_view_t& view, au
 
 auto audio_slicer_controls_height(nk_context* context, const audio_slicer_view_t& view) -> float {
     const auto& pending = worm_ui_nuklear_audio_state().slicer_pending_draft;
-    const auto tempo = pending ? pending->tempo : view.draft.tempo;
+    const auto& draft = pending ? *pending : view.draft;
     const auto spacing = context->style.window.spacing.y;
-    if (tempo == audio_slicer_tempo_t::midi) {
+    constexpr int option_rows = 3;
+    if (draft.cuts_whole_part()) {
+        constexpr int default_rows = 3; // the tempo's source, the tempo and the chords
+        constexpr int rows = default_rows + audio_midi_file_rows + option_rows + 1 + 1 + 1;
+        return default_rows * metrics::control_default + audio_midi_files_height() +
+               (option_rows + 1) * metrics::control_compact + metrics::row_text + metrics::control_primary +
+               static_cast<float>(rows) * spacing;
+    }
+    if (draft.cuts_recorded_notes()) {
         constexpr int own_rows = 4; // the tempo's source, the tempo, the message and the button
         return 2.0f * metrics::control_default + audio_midi_files_height() + audio_midi_settings_height() +
                metrics::row_text + metrics::control_primary +
                static_cast<float>(own_rows + audio_midi_file_rows + audio_midi_setting_rows) * spacing;
     }
-    const int default_rows = tempo == audio_slicer_tempo_t::typed ? 2 : 1;
-    constexpr int compact_rows = division_rows + 4;
+    const int default_rows = draft.tempo == audio_slicer_tempo_t::typed ? 2 : 1;
+    constexpr int compact_rows = division_rows + option_rows + 1;
     const int rows = default_rows + compact_rows + 1 + 1;
     return static_cast<float>(default_rows) * metrics::control_default +
            static_cast<float>(compact_rows) * metrics::control_compact + metrics::row_text +
@@ -214,22 +232,21 @@ void render_audio_slicer_controls(nk_context* context, const audio_slices_view_t
     auto draft = pending.value_or(view.draft);
 
     render_tempo_source(context, draft);
-    const bool uses_midi = draft.tempo == audio_slicer_tempo_t::midi;
     std::optional<audio_slicer_action_t> midi_file;
-    if (uses_midi) {
-        midi_file = render_audio_midi_files(context, view);
-        render_typed_tempo(context, draft);
-        render_audio_midi_settings(context, view, draft);
-    } else {
-        if (draft.tempo == audio_slicer_tempo_t::typed) render_typed_tempo(context, draft);
-        render_divisions(context, draft);
+    if (draft.tempo == audio_slicer_tempo_t::midi) midi_file = render_audio_midi_files(context, view, draft);
+    if (draft.tempo != audio_slicer_tempo_t::chart) render_typed_tempo(context, draft);
+    const bool cuts_recorded_notes = draft.cuts_recorded_notes();
+    if (cuts_recorded_notes) render_audio_midi_settings(context, view, draft);
+    else {
+        if (draft.cuts_whole_part()) render_audio_chord_setting(context, draft);
+        else render_divisions(context, draft);
         render_options(context, view, draft);
     }
     if (draft == view.draft) pending.reset();
     else pending = std::move(draft);
     if (pending) action.audio_slicer = *pending;
     if (midi_file) action.audio_slicer = std::move(midi_file);
-    if (!uses_midi) render_cut_buttons(context, audio, action, !pending);
+    if (!cuts_recorded_notes) render_cut_buttons(context, audio, action, !pending);
 
     nk_layout_row_dynamic(context, metrics::row_text, 1);
     nk_label(context, view.message.c_str(), NK_TEXT_LEFT);

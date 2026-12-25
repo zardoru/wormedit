@@ -372,7 +372,7 @@ void draw_waveform(nk_context* context, struct nk_rect bounds, const audio_slice
 }
 
 auto shows_midi_notes(const audio_slices_view_t& view) -> bool {
-    return view.slicer.draft.tempo == audio_slicer_tempo_t::midi && !view.slicer.midi.recording.notes.empty();
+    return view.slicer.draft.cuts_recorded_notes() && !view.slicer.midi.recording.notes.empty();
 }
 
 auto missing_waveform_text(const audio_slices_view_t& view) -> const char* {
@@ -397,6 +397,16 @@ void render_midi_notes(nk_context* context, const audio_slices_view_t& view, boo
     render_audio_midi_rolls(context, midi, has_waveform ? beside_waveform : free_height, !has_waveform);
 }
 
+// The place for the notes of a whole part, right above its waveform; none without a file.
+auto next_part_roll(nk_context* context, const audio_slices_view_t& view) -> std::optional<struct nk_rect> {
+    constexpr float part_roll_height = 84.0f;
+    if (!view.slicer.draft.cuts_whole_part() || view.slicer.midi.file.notes.empty()) return std::nullopt;
+    nk_layout_row_dynamic(context, part_roll_height, 1);
+    struct nk_rect bounds{};
+    if (nk_widget(&bounds, context) == NK_WIDGET_INVALID || bounds.w <= 1.0f) return std::nullopt;
+    return bounds;
+}
+
 } // namespace
 
 void render_audio_waveform_panel(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action,
@@ -409,6 +419,7 @@ void render_audio_waveform_panel(nk_context* context, const audio_slices_view_t&
         return;
     }
     render_waveform_header(context, view);
+    const auto part_roll = host == audio_waveform_host_t::audio_slices ? next_part_roll(context, view) : std::nullopt;
     nk_layout_row_dynamic(context, waveform_height(context, host), 1);
     struct nk_rect bounds{};
     if (nk_widget(&bounds, context) == NK_WIDGET_INVALID || bounds.w <= 1.0f || bounds.h <= 1.0f) return;
@@ -423,6 +434,9 @@ void render_audio_waveform_panel(nk_context* context, const audio_slices_view_t&
     const auto delta = displayed_offset_delta(view);
     const auto shift = static_cast<float>(static_cast<double>(delta) / state.waveform_viewport.frames_per_pixel);
     draw_waveform(context, bounds, view, shift, host, rows);
+    // After the waveform, which may just have moved.
+    if (part_roll)
+        render_audio_part_roll(context, view.slicer.midi, *part_roll, {.left = bounds.x, .viewport = state.waveform_viewport});
     if (host == audio_waveform_host_t::audio_slices) render_audio_scroll_bar(context, state.waveform_viewport);
     render_waveform_status(context, view, delta, host);
 }

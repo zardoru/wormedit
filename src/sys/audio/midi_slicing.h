@@ -14,6 +14,9 @@ namespace wormedit::sys {
 struct typed_tempo_t {
     [[nodiscard]] static auto from(const ui::audio_slicer_settings_t& settings) -> result_t<typed_tempo_t, std::string>;
 
+    [[nodiscard]] auto frames_per_beat(std::uint32_t rate) const -> double;
+    [[nodiscard]] auto offset_frames(std::uint32_t rate) const -> double;
+
     rational_t beats_per_minute;
     signed_rational_t offset_seconds; // where the first beat falls in the sound
 };

@@ -22,14 +22,28 @@ struct midi_note_t {
     auto operator==(const midi_note_t&) const -> bool = default;
 };
 
+struct midi_tempo_change_t {
+    std::uint64_t tick{};
+    double beats_per_minute{};
+    double elapsed_beats{}; // up to here, counted in beats of the phrase's first tempo
+    auto operator==(const midi_tempo_change_t&) const -> bool = default;
+};
+
 // The notes of a Standard MIDI File. All tracks and channels count as one instrument, and
-// everything that is not a note or the first tempo is left out.
+// everything that is not a note or a tempo is left out.
 struct midi_phrase_t {
     [[nodiscard]] static auto from(std::span<const std::byte> bytes) -> result_t<midi_phrase_t, std::string>;
+    // Writes the notes at the first tempo.
     [[nodiscard]] auto to_bytes() const -> std::string;
+    // The time from the start to a tick, counted in beats of the first tempo.
+    [[nodiscard]] auto elapsed_beats(std::uint64_t tick) const -> double;
+    // The first note of every chord, by index. A chord's notes all start less than `spread` beats
+    // after its first.
+    [[nodiscard]] auto chord_starts(const rational_t& spread) const -> std::vector<std::size_t>;
 
     std::uint32_t ticks_per_beat{480};
-    std::optional<double> beats_per_minute;
+    std::optional<double> beats_per_minute; // the first tempo
+    std::vector<midi_tempo_change_t> tempo_changes; // after it, by tick
     std::vector<midi_note_t> notes; // by tick, then pitch; at most one per tick and pitch
     auto operator==(const midi_phrase_t&) const -> bool = default;
 };

@@ -162,3 +162,24 @@ TEST_CASE("the first note to record can wait, and tails can end on the next beat
     CHECK(division.recording.notes == std::vector<midi_note_t>{{192, 90, 60, 100}, {288, 96, 62, 100}});
     CHECK(division.end_tick == 384);
 }
+
+TEST_CASE("the time of a tick follows the tempo changes of the file", "[core][midi]") {
+    // 120 BPM, 60 from the second beat on and 240 from the fourth; a repeated tempo is no change.
+    const auto conductor = track(raw("\0\xFF\x51\3\x07\xA1\x20\x60\xFF\x51\3\x0F\x42\x40\x60\xFF\x51\3\x0F\x42\x40"
+                                     "\x60\xFF\x51\3\x03\xD0\x90\0\xFF\x2F\0"));
+    const auto read_phrase = read(header + conductor + track(raw("\0\x90\x3C\x64\x60\x3C\0")));
+    REQUIRE(read_phrase);
+    CHECK(read_phrase->beats_per_minute == 120.0);
+    CHECK(read_phrase->tempo_changes == std::vector<midi_tempo_change_t>{{96, 60.0, 1.0}, {288, 240.0, 5.0}});
+    CHECK(read_phrase->elapsed_beats(48) == 0.5);
+    CHECK(read_phrase->elapsed_beats(192) == 3.0);
+    CHECK(read_phrase->elapsed_beats(384) == 5.5);
+}
+
+TEST_CASE("notes that start nearly together are one chord", "[core][midi]") {
+    // The third note is near the second, but not near the first of its chord.
+    const auto notes = phrase({{0, 48, 60, 100}, {5, 48, 64, 100}, {8, 48, 67, 100}, {96, 48, 60, 100}, {96, 48, 72, 100}});
+    CHECK(notes.chord_starts({1, 16}) == std::vector<std::size_t>{0, 2, 3});
+    CHECK(notes.chord_starts({1, 8}) == std::vector<std::size_t>{0, 3});
+    CHECK(notes.chord_starts({0, 1}) == std::vector<std::size_t>{0, 1, 2, 3});
+}

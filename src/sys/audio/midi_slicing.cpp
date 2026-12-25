@@ -30,10 +30,7 @@ auto parse_start_measure(const chart_document_t& chart, std::string_view text) -
 struct recording_scale_t {
     [[nodiscard]] static auto from(const typed_tempo_t& tempo, std::uint32_t rate, std::uint32_t ticks_per_beat)
         -> recording_scale_t {
-        return {.frames_per_tick = 60.0 * rate * static_cast<double>(tempo.beats_per_minute.denominator) /
-                                   static_cast<double>(tempo.beats_per_minute.numerator) / ticks_per_beat,
-                .offset = static_cast<double>(tempo.offset_seconds.numerator) * rate /
-                          static_cast<double>(tempo.offset_seconds.denominator)};
+        return {.frames_per_tick = tempo.frames_per_beat(rate) / ticks_per_beat, .offset = tempo.offset_frames(rate)};
     }
     // Past the largest frame any sound has it stays there.
     [[nodiscard]] auto frame_at(std::uint64_t tick) const -> std::uint64_t {
@@ -55,6 +52,14 @@ auto typed_tempo_t::from(const ui::audio_slicer_settings_t& settings) -> result_
     if (!offset) return std::unexpected("Enter the offset in seconds.");
     return typed_tempo_t{.beats_per_minute = {static_cast<std::uint64_t>(bpm->numerator), bpm->denominator},
                          .offset_seconds = *offset};
+}
+
+auto typed_tempo_t::frames_per_beat(std::uint32_t rate) const -> double {
+    return 60.0 * rate * static_cast<double>(beats_per_minute.denominator) / static_cast<double>(beats_per_minute.numerator);
+}
+
+auto typed_tempo_t::offset_frames(std::uint32_t rate) const -> double {
+    return static_cast<double>(offset_seconds.numerator) * rate / static_cast<double>(offset_seconds.denominator);
 }
 
 auto midi_slicing_t::open(const std::filesystem::path& path) -> result_t<midi_slicing_t, std::string> {
@@ -120,7 +125,7 @@ auto midi_slicing_t::build_view(const typed_tempo_t& tempo, std::uint32_t rate) 
     const recording_scale_t file_scale{.frames_per_tick = scale.frames_per_tick};
     const auto view_of = [](const midi_note_t& note, const recording_scale_t& at, std::size_t recorded) {
         return ui::audio_midi_view_t::note_t{.begin_frame = at.frame_at(note.tick), .end_frame = at.frame_at(note.tick + note.length),
-                                             .pitch = note.pitch, .velocity = note.velocity, .recorded_note = recorded};
+                                             .pitch = note.pitch, .velocity = note.velocity, .group = recorded};
     };
     ui::audio_midi_view_t view{.summary = summary(), .recording = {.end_frame = scale.frame_at(division.end_tick)},
         .frames_per_beat = scale.frames_per_tick * phrase.ticks_per_beat, .sample_rate = rate};

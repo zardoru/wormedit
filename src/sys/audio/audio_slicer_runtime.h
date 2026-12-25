@@ -1,4 +1,5 @@
 #pragma once
+#include "sys/audio/midi_part.h"
 #include "sys/audio/midi_slicing.h"
 #include "ui/frontend/audio_slicer.h"
 #include <wormedit/core/async_job.h>
@@ -83,17 +84,22 @@ private:
     [[nodiscard]] auto keeps_lead_in() const -> bool;
     // How many cuts a stem gets, the one at its start included.
     [[nodiscard]] auto stem_cut_count() const -> std::size_t { return stem_cut_rows().size() + (start_ ? 1 : 0); }
-    // The recording of a MIDI file's notes is being cut.
-    [[nodiscard]] auto uses_midi() const -> bool { return draft_.tempo == ui::audio_slicer_tempo_t::midi; }
     // The draft, less what does not apply to cuts placed by hand.
     [[nodiscard]] auto effective_settings() const -> ui::audio_slicer_settings_t;
-    [[nodiscard]] auto cuts_stem() const -> bool { return !uses_midi() && draft_.place_in_chart && playback_ && playback_->is_stem(); }
+    [[nodiscard]] auto cuts_stem() const -> bool { return !draft_.cuts_recorded_notes() && draft_.place_in_chart && playback_ && playback_->is_stem(); }
     void cut_stem(document_history_t&, workspace_controller_t&);
     void add_slices(document_history_t&, workspace_controller_t&);
     void publish(document_history_t&, workspace_controller_t&, const document_command_result_t&, std::string_view success);
     // Where the slices play; empty when they are not placed in the chart.
     [[nodiscard]] auto bgm_events() const -> std::vector<imported_sound_event_t>;
-    void divide_midi();
+    // Decides which notes to record, or where a whole part is cut, and shows them.
+    void read_midi_notes();
+    // The open MIDI file over the read sound, when that is a whole part. Borrows the file.
+    [[nodiscard]] auto midi_part() const -> std::optional<midi_part_t>;
+    // The tempo typed is only the first of the file's, so its grid would not fit.
+    [[nodiscard]] auto follows_tempo_changes() const -> bool;
+    // The proposed cuts of a whole part: one per chord.
+    [[nodiscard]] auto plan_part_cuts() const -> result_t<audio_slice_plan_t, std::string>;
     [[nodiscard]] auto midi_events() const -> std::vector<imported_sound_event_t>;
     // How many copies each audible sound needs, for repeats that overlap.
     [[nodiscard]] auto sound_copies() const -> std::vector<std::size_t>;

@@ -102,7 +102,8 @@ below shows the result before anything changes:
 * *Chart tempo* cuts on the selected difficulty's own grid, through every BPM change and stop. If the
   chart plays the sound exactly once in the BGM area, the grid counts from there. Otherwise the
   recording must start where the song starts. For audio at another tempo, *Typed tempo* takes a BPM
-  and the time of its first beat in seconds, which can be negative.
+  and the time of its first beat in seconds, which can be negative. *MIDI notes* cuts where the notes of
+  a MIDI file are, see <<midi-part>> and <<midi-record>>.
 * The grid buttons choose the note length: `1/16` cuts sixteenth notes.
 * *Skip silence* leaves out the pieces where nothing plays. It never moves a cut; for silence in front
   of the first note, see <<slice-start>>.
@@ -156,6 +157,26 @@ plays just before the beat and ends exactly on it. *Skip gap in front* does not 
 the first note. Silence is never kept. A lead-in needs room in the chart: a note on the very first row
 has none, so the slice is made but not placed. Clear *Keep the lead-in* to leave it out.
 
+[#midi-part]
+=== Cut a stem where its MIDI notes start
+
+With the MIDI file of a part you need no grid: swung, uneven and off-beat notes are all cut where they
+start, and the recording stays as it is, with its dynamics and effects.
+
+. In your DAW, export the part as a MIDI file, from the same point in the song as the stem.
+. On *Audio Slices*, select the stem, choose *MIDI notes* and then *Whole part*, and click *Choose MIDI…*.
+. The notes show above the waveform, in step with it. If they are early or late, click *Line up first
+  note*, or type the *Offset* yourself: the time in seconds where the MIDI file begins in the sound.
+. Click the button. In a BMSON chart it cuts the stem where it plays, see <<bmson-stem-cuts>>; in other
+  charts every slice becomes a sound.
+
+Notes that start together make one cut. For chords that were played by hand or strummed, *Chords* says how
+far apart their notes may start. Point at a note to see which cut it makes and which notes share it.
+
+*BPM* comes from the file. When the file changes tempo the cuts follow, but the measure lines are left
+out. The proposed cuts can be corrected like any others: *Apply proposed cuts* makes them your own.
+
+[#midi-record]
 === Record each note of an instrument once
 
 An instrument that always sounds the same for the same note, such as a synth without effects over
@@ -164,7 +185,7 @@ does this from the MIDI file of the part. It finds the different notes, writes t
 sorted and with room for each tail, and slices what your DAW makes of that file:
 
 . In your DAW, export the part as a MIDI file, one instrument per file. On *Audio Slices*, choose *MIDI
-  notes* and click *Choose MIDI…*. No sound needs to be selected yet. The line below says how many notes
+  notes* and *Notes to record*, and click *Choose MIDI…*. No sound needs to be selected yet. The line below says how many notes
   the file has and how many are left to record.
 . Look at the two rolls: the file above, the notes to record below. Point at a note to light up every
   note that shares its recording. Change the settings until you like the result.
@@ -191,7 +212,7 @@ end than this gets another WAV ID, so that its tail rings on. *share one sound* 
 The recording is cut by the same settings, so choose them before you save the notes and leave them
 alone until the slices are made. Wormedit does not keep the MIDI file in the project: to slice another
 recording of the part later, choose the same file and the same settings again. In a BMSON chart the
-slices only become sounds: cut a stem there instead.
+slices only become sounds: cut a stem there instead, see <<midi-part>>.
 
 [#bmson-stem-cuts]
 === In a BMSON chart: cut the stem where it plays

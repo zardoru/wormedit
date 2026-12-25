@@ -50,8 +50,13 @@ struct audio_slicer_view_t {
     std::vector<audio_slicer_piece_t> pieces;
     std::string message;
     std::string slice_label;
-    // Why slices cannot be placed in this chart; empty when they can.
-    std::string placement_blocked;
+    // How a slice reaches the selected chart.
+    struct placement_t {
+        // Why it cannot; empty when it can.
+        std::string blocked;
+        // The chart plays this stem's own audio, so cutting it writes no files.
+        bool in_stem{};
+    } placement;
     audio_slicer_settings_t draft;
     std::optional<audio_slicer_plan_key_t> plan_key;
     bool can_slice{};

@@ -303,6 +303,13 @@ TEST_CASE("sound list shows audio resources only, with counts and inferred kinds
     CHECK(list.rows[2].duration_frames == 0);
 }
 
+TEST_CASE("sound list counts a BMSON event once, not again for its channel", "[unit][sys][sounds]") {
+    auto song = catalog();
+    song.charts[0].sound_channels = {{.source_clip = {.source = asset_id_t{2}}, .events = {{}, {}}}};
+    CHECK(sound_list_view_t::from(song, {}).rows[1].use_count == 2);
+    CHECK(sound_properties_view_t::from(song, resource_id_t{2}).use_count == 2);
+}
+
 TEST_CASE("sound list filters by name, tag and exact tag ignoring case", "[unit][sys][sounds]") {
     auto list = sound_list_view_t::from(catalog(), {.search = "KI"});
     REQUIRE(list.rows.size() == 1);

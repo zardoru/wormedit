@@ -1,6 +1,7 @@
 #include "sys/audio/audio_slicer_runtime.h"
 #include "sys/commands/document_edit_feedback.h"
 #include "ui/frontend/audio_slices_view.h"
+#include <wormedit/core/bmson_sound_channel_editor.h>
 #include <wormedit/core/numeric_text.h>
 #include <wormedit/core/resource_assignment.h>
 #include <wormedit/core/sound_groups.h>
@@ -25,13 +26,14 @@ auto finish_plan(audio_slicer_outcome_t outcome) -> result_t<audio_slice_plan_t,
 }
 
 auto plan_on_chart(const ui::audio_slicer_settings_t& settings, const chart_document_t& chart,
-    std::uint32_t rate, std::uint64_t frames) -> result_t<audio_slice_plan_t, std::string> {
+    std::uint32_t rate, std::uint64_t frames, std::optional<std::uint64_t> source_row) -> result_t<audio_slice_plan_t, std::string> {
     const auto measures = measure_index_t::from(chart);
     const auto timing = timing_index_t::from(chart);
     if (!measures || !timing.value) return std::unexpected("The chart's timing has errors. Fix them or type a tempo.");
     return finish_plan(audio_slice_plan_t::from(chart_slicer_request_t{
         .measures = *measures, .timing = *timing.value, .division = settings.division,
-        .sample_rate = rate, .source_frames = frames, .maximum_slices = maximum_slicer_cuts}));
+        .sample_rate = rate, .source_frames = frames, .source_row = source_row,
+        .maximum_slices = maximum_slicer_cuts}));
 }
 
 auto count_text(std::size_t count, std::string_view one, std::string_view many) -> std::string {
@@ -43,13 +45,62 @@ auto silence_text(double seconds) -> std::string {
     std::snprintf(text.data(), text.size(), " · %.1f s of silence skipped", seconds);
     return text.data();
 }
+
+// Every BGM event that plays the sound; nothing when a note plays it too.
+auto bgm_uses(const chart_document_t& chart, resource_id_t sound) -> std::vector<const bgm_event_t*> {
+    std::vector<const bgm_event_t*> uses;
+    for (const auto& measure : chart.measures) {
+        if (std::ranges::contains(measure.notes, sound, &note_t::sound)) return {};
+        for (const auto& event : measure.bgm_events)
+            if (event.sound == sound) uses.push_back(&event);
+    }
+    return uses;
+}
+
+// The channel all these events belong to, when it plays its recording from start to end once.
+auto find_whole_stem(const chart_document_t& chart, std::span<const bgm_event_t* const> uses)
+    -> const sound_channel_t* {
+    const auto channel = std::ranges::find_if(chart.sound_channels, [&](const auto& candidate) {
+        return std::ranges::contains(candidate.events, uses.front()->sound_channel_event,
+                                     &sound_channel_event_t::id);
+    });
+    if (channel == chart.sound_channels.end() || channel->source_clip.begin_frame != 0 ||
+        channel->events.size() != uses.size()) return nullptr;
+    const auto restarts = std::ranges::count(channel->events, false, &sound_channel_event_t::continuation);
+    return restarts <= 1 ? &*channel : nullptr;
+}
 } // namespace
 
+auto whole_playback_t::find(const chart_document_t& chart, resource_id_t sound) -> std::optional<whole_playback_t> {
+    const auto uses = bgm_uses(chart, sound);
+    const auto measures = measure_index_t::from(chart);
+    if (uses.empty() || !measures) return std::nullopt;
+    if (chart.source_family != format_family_t::bmson) {
+        const auto row = measures->row_of(uses.front()->position);
+        if (uses.size() != 1 || !row) return std::nullopt;
+        return whole_playback_t{.event = uses.front()->id, .row = *row};
+    }
+    const auto* stem = find_whole_stem(chart, uses);
+    if (!stem) return std::nullopt;
+    whole_playback_t result{.event = uses.front()->id};
+    std::optional<std::uint64_t> restart;
+    for (const auto& event : stem->events) {
+        const auto row = measures->row_of(event.position);
+        if (!row) return std::nullopt;
+        result.stem_rows.push_back(*row);
+        if (!event.continuation) restart = *row;
+    }
+    std::ranges::sort(result.stem_rows);
+    result.row = result.stem_rows.front();
+    if (restart && *restart != result.row) return std::nullopt;
+    return result;
+}
+
 auto build_audio_slicer_plan(const ui::audio_slicer_settings_t& settings, const chart_document_t* chart,
-    std::uint32_t rate, std::uint64_t frames) -> result_t<audio_slice_plan_t, std::string> {
+    std::uint32_t rate, std::uint64_t frames, std::optional<std::uint64_t> source_row) -> result_t<audio_slice_plan_t, std::string> {
     if (settings.tempo == ui::audio_slicer_tempo_t::chart) {
         if (!chart) return std::unexpected("Select a difficulty, or type a tempo.");
-        return plan_on_chart(settings, *chart, rate, frames);
+        return plan_on_chart(settings, *chart, rate, frames, source_row);
     }
     constexpr std::int64_t maximum_bpm_numerator = std::int64_t{1} << 40;
     const auto bpm = parse_exact_decimal(settings.bpm);
@@ -114,6 +165,7 @@ auto build_import(const sys::audio_slicer_request_t& request, const audio::slice
             .kind = sound_kind_t::keysound});
     }
     if (request.cut_rows.empty()) return action;
+    action.replaced_event = request.replaced_event;
     for (const auto& event : content.events) {
         const auto cut = std::ranges::lower_bound(request.cuts, event.range.begin_frame, {},
                                                   &audio_slice_range_t::begin_frame);
@@ -174,16 +226,20 @@ void runtime::audio_slicer_t::revise_draft(const ui::audio_slicer_settings_t& dr
 }
 
 namespace {
-// The chart row nearest to each cut. The sound starts with the song audio.
-auto rows_of_cuts(const chart_document_t& chart, std::span<const audio_slice_range_t> cuts, std::uint32_t rate)
-    -> result_t<std::vector<std::uint64_t>, std::string> {
+// The chart row nearest to each cut of a sound that starts at `source_row`, or with the song audio.
+auto rows_of_cuts(const chart_document_t& chart, std::span<const audio_slice_range_t> cuts, std::uint32_t rate,
+    std::optional<std::uint64_t> source_row) -> result_t<std::vector<std::uint64_t>, std::string> {
     const auto timing = timing_index_t::from(chart);
-    if (!timing.value) return std::unexpected("The chart's timing has errors, so slices cannot be placed in it.");
+    const auto source_start = timing.value && source_row ? timing.value->seconds_at_approx(*source_row)
+                                                         : std::optional{0.0};
+    if (!timing.value || !source_start)
+        return std::unexpected("The chart's timing has errors, so slices cannot be placed in it.");
+    const auto start_frame = std::llround(*source_start * rate);
     std::vector<std::uint64_t> rows;
     rows.reserve(cuts.size());
     for (const auto& cut : cuts) {
-        const auto row = timing.value->row_at_frame(cut.begin_frame, rate, chart_end_policy_t::extrapolate_tail,
-                                                    {.extrapolate_before_chart = true});
+        const auto row = timing.value->row_at_approx({start_frame + static_cast<std::int64_t>(cut.begin_frame), rate},
+            chart_end_policy_t::extrapolate_tail, {.extrapolate_before_chart = true});
         if (!row) return std::unexpected("A slice falls outside the chart's timing.");
         rows.push_back(static_cast<std::uint64_t>(std::max(0.0, std::round(*row))));
     }
@@ -203,8 +259,51 @@ void group_slices(bulk_sound_import_action_t& action, const song_document_t& doc
 }
 } // namespace
 
-auto runtime::audio_slicer_t::places_in(const chart_document_t* chart) const -> bool {
-    return draft_.place_in_chart && chart && chart->source_family != format_family_t::bmson;
+void runtime::audio_slicer_t::plan_placement(const chart_document_t& chart) {
+    if (chart.source_family == format_family_t::bmson && !playback_)
+        placement_blocked_ = "Place the stem once in the chart, and nothing else, to cut it there.";
+    if (!draft_.place_in_chart || !placement_blocked_.empty()) return;
+    auto rows = rows_of_cuts(chart, plan_.ranges, source_.rate,
+                             playback_ ? std::optional{playback_->row} : std::nullopt);
+    if (rows) cut_rows_ = std::move(*rows);
+    else plan_error_ = rows.error();
+}
+
+auto runtime::audio_slicer_t::stem_cut_rows() const -> std::vector<std::uint64_t> {
+    std::vector<std::uint64_t> rows;
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    if (!cuts_stem() || !content_ || cut_rows_.size() != plan_.ranges.size()) return rows;
+    for (const auto& event : content_->events) {
+        const auto cut = std::ranges::lower_bound(plan_.ranges, event.range.begin_frame, {},
+                                                  &audio_slice_range_t::begin_frame);
+        const auto row = cut_rows_[static_cast<std::size_t>(cut - plan_.ranges.begin())];
+        if (!std::ranges::binary_search(playback_->stem_rows, row)) rows.push_back(row);
+    }
+#endif
+    return rows;
+}
+
+void runtime::audio_slicer_t::cut_stem(document_history_t& history, workspace_controller_t& workspace,
+    ui::audio_slicer_plan_key_t key) {
+    const auto rows = stem_cut_rows();
+    if (plan_key_ != key || !available_ || rows.empty() ||
+        !source_.chart.is_current(history.document, workspace.selected_chart.value_or(chart_id_t{}))) {
+        notifications_.post(notification_severity_t::warning, notification_source_t::edit,
+                            "Review the current cuts before cutting the stem.");
+        return;
+    }
+    const auto result = cut_bmson_stem(history, source_.chart.chart, playback_->event, rows);
+    if (!result.applied) {
+        notifications_.post(notification_severity_t::warning, notification_source_t::edit,
+            result.diagnostics.empty() ? "The stem was not cut." : result.diagnostics.front().message);
+        return;
+    }
+    const auto success = "Cut the stem in " + count_text(rows.size(), "place", "places") + ".";
+    const auto feedback = rebind_document_edit(workspace, history,
+        {.success = success,
+         .rebind_failure = "Stem cut, but workspace rebinding failed.",
+         .is_message_diagnostic = false, .source = notification_source_t::edit});
+    notifications_.post(feedback.severity, notification_source_t::edit, feedback.message_text());
 }
 
 auto runtime::audio_slicer_t::start(const song_document_t& document, ui::audio_slicer_plan_key_t key,
@@ -219,18 +318,13 @@ auto runtime::audio_slicer_t::start(const song_document_t& document, ui::audio_s
     if (is_busy() || !available_ || !stamp.is_current(document, selected_chart) || !chart ||
         resource == document.resources.end() || !asset || resource->asset != source_.asset || base.empty())
         return std::unexpected(error_t<failure_code_t>{failure_code_t::conflict, "Save the project and select a current sound before slicing."});
-    std::vector<std::uint64_t> rows;
-    if (places_in(chart)) {
-        auto placed = rows_of_cuts(*chart, plan_.ranges, source_.rate);
-        if (!placed) return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request, placed.error()});
-        rows = std::move(*placed);
-    }
     auto progress = std::make_shared<job_progress_t>();
     auto started = job_.request([&] {
         return audio_slicer_request_t{.settings = draft_, .source = base / asset->source_path,
             .project_directory = base, .relative_directory = document.settings.audio_directory(),
-            .cuts = plan_.ranges, .cut_rows = std::move(rows),
-            .chart = stamp.chart, .allocate_bms_ids = chart->source_family == format_family_t::bms,
+            .cuts = plan_.ranges, .cut_rows = cut_rows_, .chart = stamp.chart,
+            .replaced_event = playback_ ? std::optional{playback_->event} : std::nullopt,
+            .allocate_bms_ids = chart->source_family == format_family_t::bms,
             .progress = progress};
     }, stamp, prepare_audio_slices);
     if (started) progress_ = std::move(progress);
@@ -276,6 +370,9 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
     plan_key_ = ui::audio_slicer_plan_key_t{++generation_};
     plan_ = {};
     plan_error_.clear();
+    playback_.reset();
+    cut_rows_.clear();
+    placement_blocked_.clear();
     free_ids_.reset();
     const auto* chart = document.read_chart(source.chart.chart);
     if (chart && chart->source_family == format_family_t::bms) {
@@ -286,9 +383,15 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
         plan_error_ = "Select an available sound to slice.";
         return;
     }
-    auto plan = build_audio_slicer_plan(draft_, chart, source.rate, source.frames);
-    if (plan) plan_ = std::move(*plan);
-    else plan_error_ = plan.error();
+    if (chart) playback_ = whole_playback_t::find(*chart, source.resource);
+    auto plan = build_audio_slicer_plan(draft_, chart, source.rate, source.frames,
+                                        playback_ ? std::optional{playback_->row} : std::nullopt);
+    if (!plan) {
+        plan_error_ = plan.error();
+        return;
+    }
+    plan_ = std::move(*plan);
+    if (chart) plan_placement(*chart);
 }
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
@@ -315,7 +418,8 @@ void runtime::audio_slicer_t::refresh_content(const session_t& session) {
         return;
     }
     content_request_t wanted{.source = session.asset_base / asset->source_path, .cuts = plan_.ranges,
-        .skip_silence = draft_.skip_silence, .reuse_repeats = draft_.reuse_repeats, .join_held = draft_.join_held};
+        .skip_silence = draft_.skip_silence, .reuse_repeats = draft_.reuse_repeats && !cuts_stem(),
+        .join_held = draft_.join_held};
     if (content_request_ == wanted) return;
     content_.reset();
     content_error_.clear();
@@ -327,16 +431,27 @@ void runtime::audio_slicer_t::refresh_content(const session_t& session) {
 }
 #endif
 
-auto runtime::audio_slicer_t::sound_count() const -> std::size_t {
+auto runtime::audio_slicer_t::slice_label() const -> std::string {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    if (content_) return content_->sounds.size();
+    if (cuts_stem()) {
+        const auto cuts = stem_cut_rows().size();
+        return cuts ? "Cut the stem in " + count_text(cuts, "place", "places") : "Cut the stem";
+    }
+    if (content_) return "Slice into " + count_text(content_->sounds.size(), "sound", "sounds");
 #endif
-    return 0;
+    return "Slice";
 }
 
 auto runtime::audio_slicer_t::content_problem() const -> std::string {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (!content_) return {};
+    if (cuts_stem() && !content_->events.empty()) {
+        const auto cuts = stem_cut_rows().size();
+        if (cuts > maximum_bmson_sound_markers)
+            return std::to_string(cuts) + " cuts, and one step makes at most " +
+                   std::to_string(maximum_bmson_sound_markers) + ". Use a coarser grid.";
+        return cuts ? std::string{} : "The stem is already cut on this grid.";
+    }
     if (auto problem = check_content(*content_); !problem.empty()) return problem;
     if (free_ids_ && content_->sounds.size() > *free_ids_)
         return count_text(content_->sounds.size(), "sound needs", "sounds need") + " a WAV ID each, and the chart has " +
@@ -352,7 +467,8 @@ auto runtime::audio_slicer_t::plan_message(const session_t& session) const -> st
     if (!content_error_.empty()) return content_error_;
     if (content_) {
         if (auto problem = content_problem(); !problem.empty()) return problem;
-        message = count_text(content_->sounds.size(), "sound", "sounds");
+        message = cuts_stem() ? "Cuts the stem where it plays · no new files"
+                              : count_text(content_->sounds.size(), "sound", "sounds");
         if (const auto repeats = content_->events.size() - content_->sounds.size())
             message += " · " + count_text(repeats, "repeat reuses", "repeats reuse") + " them";
         std::uint64_t silent{};
@@ -360,7 +476,7 @@ auto runtime::audio_slicer_t::plan_message(const session_t& session) const -> st
         if (silent * 10 >= source_.rate) message += silence_text(static_cast<double>(silent) / source_.rate);
     } else if (content_request_) message += " · reading the sound…";
 #endif
-    if (!session.available) message += " · save the project and wait for file jobs to finish";
+    if (!session.can_write_files && !cuts_stem()) message += " · save the project and wait for file jobs to finish";
     return message;
 }
 
@@ -381,7 +497,7 @@ void runtime::audio_slicer_t::populate_pieces(ui::audio_slicer_view_t& view) con
 void runtime::audio_slicer_t::populate(ui::audio_slices_view_t& audio, const session_t& session) {
     const auto source = source_t::from(audio);
     if (!plan_key_ || source != source_) rebuild_plan(source, session.document);
-    available_ = session.available && plan_error_.empty() && source.resource && source.asset;
+    available_ = (session.can_write_files || cuts_stem()) && plan_error_.empty() && source.resource && source.asset;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (audio.visible) refresh_content(session);
     if (!content_problem().empty()) available_ = false;
@@ -393,10 +509,8 @@ void runtime::audio_slicer_t::populate(ui::audio_slices_view_t& audio, const ses
         if (range.begin_frame) view.cut_frames.push_back(range.begin_frame);
     populate_pieces(view);
     view.message = plan_message(session);
-    view.slice_label = sound_count() ? "Slice into " + count_text(sound_count(), "sound", "sounds") : "Slice";
-    const auto* chart = session.document.read_chart(source.chart.chart);
-    view.placement_blocked = chart && chart->source_family == format_family_t::bmson
-        ? "BMSON charts play slices from the stem itself. Cut it in Compose instead." : "";
+    view.slice_label = slice_label();
+    view.placement = {.blocked = placement_blocked_, .in_stem = playback_ && playback_->is_stem()};
     view.draft = draft_;
     view.plan_key = plan_key_;
     view.can_slice = available_;

@@ -3,6 +3,7 @@
 #include "timing_arithmetic.h"
 #include <wormedit/core/bmson_sound_channel_editor.h>
 #include <wormedit/core/measure.h>
+#include <wormedit/core/measure_editor.h>
 #include <wormedit/core/resource_assignment.h>
 #include <wormedit/core/sound_slice.h>
 #include <wormedit/core/snap.h>
@@ -504,11 +505,13 @@ auto run_insert_bmson_sound_markers(document_command_transaction_t& transaction,
                                 chart_id_t chart, object_id_t reference_bgm_event,
                                 std::span<const bmson_sound_marker_insertion_t> markers)
     -> document_command_result_t {
-    const auto& source_document = transaction.source_document();
+    // A caller may have staged more measures already.
+    const auto& source_document = transaction.current_document();
     const auto revision = source_document.revision;
-    if (markers.empty() || markers.size() > 256)
+    if (markers.empty() || markers.size() > maximum_bmson_sound_markers)
         return document_command_transaction_t::rejection(revision, diagnostic_code_t::invalid_id,
-                        "BMSON marker insertion requires 1 to 256 markers");
+                        "BMSON marker insertion requires 1 to " +
+                            std::to_string(maximum_bmson_sound_markers) + " markers");
     const auto found_chart = source_document.find_chart(chart);
     if (!chart || found_chart == nullptr ||
         found_chart->source_family != format_family_t::bmson || !reference_bgm_event)
@@ -535,16 +538,17 @@ auto run_insert_bmson_sound_markers(document_command_transaction_t& transaction,
         return document_command_transaction_t::rejection(revision, diagnostic_code_t::invalid_id,
                         "BMSON chart object ID space is exhausted");
 
-    auto& proposed = transaction.document();
-    const auto chart_offset = static_cast<std::size_t>(found_chart - source_document.charts.data());
-    auto& changed_chart = proposed.charts[chart_offset];
+    const auto marker_template = source.marker;
     const auto channel_offset = static_cast<std::size_t>(
         &source.channel - found_chart->sound_channels.data());
+    const auto chart_offset = static_cast<std::size_t>(found_chart - source_document.charts.data());
+    auto& proposed = transaction.document();
+    auto& changed_chart = proposed.charts[chart_offset];
     auto& changed_channel = changed_chart.sound_channels[channel_offset];
     auto largest = first_id->value - 1;
     for (const auto& marker : markers) {
         if (auto failure = append_marker(changed_chart, changed_channel, marker,
-                                         source.marker, largest, revision)) return *failure;
+                                         marker_template, largest, revision)) return *failure;
     }
     if (auto failure = validate_channel_slices(proposed, changed_chart, changed_channel, revision))
         return *failure;
@@ -567,6 +571,41 @@ auto insert_bmson_sound_markers(document_history_t& history,
     -> document_command_result_t {
     auto transaction = document_command_transaction_t(history);
     return insert_bmson_sound_markers(transaction, chart, reference_bgm_event, markers);
+}
+
+auto cut_bmson_stem(document_history_t& history, chart_id_t chart_id,
+                    object_id_t reference_bgm_event, std::span<const std::uint64_t> rows)
+    -> document_command_result_t {
+    document_command_transaction_t transaction(history);
+    const auto* chart = transaction.read_chart(chart_id);
+    const auto* reference = chart ? chart->find_bgm_event(reference_bgm_event) : nullptr;
+    const auto source = reference && reference->sound_channel_event
+        ? linked_sound_source_t::from(chart->sound_channels, *reference->sound_channel_event) : std::nullopt;
+    if (!source || rows.empty())
+        return transaction.reject(diagnostic_code_t::invalid_id, "The stem to cut is not in this chart.");
+    std::vector<local_position_t> occupied;
+    for (const auto& event : source->channel.events) occupied.push_back(event.position);
+
+    const auto extended = transaction.stage(chart_id, "The stem's chart is unknown.",
+        [&](chart_document_t& target, song_document_t&) -> attempt_t<document_edit_effect_t> {
+            if (!extend_chart_to_row(target, std::ranges::max(rows)))
+                return {.diagnostics = {error(diagnostic_code_t::invalid_measure,
+                    "The stem reaches past the chart's measure limit.")}};
+            return {.value = document_edit_effect_t{.changed = true}};
+        });
+    if (!extended.value) return transaction.finish_without_commit();
+    const auto index = measure_index_t::from(*transaction.read_chart(chart_id));
+    if (!index) return transaction.reject(diagnostic_code_t::invalid_measure, "The chart has invalid measures.");
+    std::vector<bmson_sound_marker_insertion_t> markers;
+    for (const auto row : rows) {
+        const auto position = index->position_at(row);
+        if (!position || std::ranges::contains(occupied, *position)) continue;
+        markers.push_back({.position = *position});
+        occupied.push_back(*position);
+    }
+    if (markers.empty())
+        return transaction.reject(diagnostic_code_t::collision, "The stem is already cut at every one of these places.");
+    return insert_bmson_sound_markers(transaction, chart_id, reference_bgm_event, markers);
 }
 
 auto stage_delete_bmson_bgm_marker(document_command_transaction_t& transaction, chart_id_t chart,

@@ -132,6 +132,7 @@ add_executable(wormedit_core_tests
     core/snap_cycle_tests.cpp
     core/bms_note_transfer_tests.cpp
     core/bmson_sound_channel_editor_tests.cpp
+    core/bmson_stem_cut_tests.cpp
     core/note_to_bgm_tests.cpp
     core/bmson_lane_mode_tests.cpp
     core/bmson_packed_move_tests.cpp

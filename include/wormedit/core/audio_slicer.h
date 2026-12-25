@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -55,6 +56,8 @@ struct chart_slicer_request_t {
     std::uint32_t division{16};
     std::uint32_t sample_rate{48'000};
     std::uint64_t source_frames{};
+    // The chart row where the source starts to play; empty when it starts with the song audio.
+    std::optional<std::uint64_t> source_row;
     std::size_t maximum_slices{10'000};
 };
 
@@ -73,7 +76,7 @@ struct audio_slice_range_t {
 struct audio_slice_plan_t {
     [[nodiscard]] static auto from(const audio_slicer_request_t& request)
         -> diagnosed_t<audio_slice_plan_t, std::vector<audio_slicer_diagnostic_t>>;
-    // The source starts with the song audio. Past the chart's end the last tempo goes on.
+    // Past the chart's end the last tempo goes on.
     [[nodiscard]] static auto from(const chart_slicer_request_t& request)
         -> diagnosed_t<audio_slice_plan_t, std::vector<audio_slicer_diagnostic_t>>;
 

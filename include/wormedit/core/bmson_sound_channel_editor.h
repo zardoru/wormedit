@@ -10,6 +10,13 @@
 
 namespace wormedit {
 
+// Cuts a stem where it plays: the marker's channel continues in a new BGM event at each absolute
+// row, so no audio file is written. Rows the channel already marks stay as they are, and the chart
+// grows as far as the last row. One history step.
+[[nodiscard]] auto cut_bmson_stem(document_history_t& history, chart_id_t chart,
+                                  object_id_t reference_bgm_event, std::span<const std::uint64_t> rows)
+    -> document_command_result_t;
+
 // Toggles continuation/restart for every retained event at one pulse in a
 // BMSON sound channel. The semantic BGM projection retains its stable IDs.
 [[nodiscard]] auto toggle_bmson_sound_channel_restart(
@@ -104,7 +111,9 @@ struct bmson_razor_path_t {
     snap_grid_t snap, std::size_t maximum_positions = 256)
     -> bmson_razor_path_t;
 
-// Commits up to 256 BGM/playable markers in one history step after validating
+inline constexpr std::size_t maximum_bmson_sound_markers = 4'096;
+
+// Commits up to maximum_bmson_sound_markers BGM/playable markers in one history step after validating
 // every target and linked source-channel pulse.
 [[nodiscard]] auto
 insert_bmson_sound_markers(document_command_transaction_t& transaction,

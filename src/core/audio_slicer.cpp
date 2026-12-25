@@ -1,4 +1,5 @@
 #include "checked_math.h"
+#include "timing_arithmetic.h"
 #include <wormedit/core/audio_slicer.h>
 
 #include "wide_math.h"
@@ -30,6 +31,7 @@ struct grid_t {
 };
 
 using checked_math::checked_multiply;
+using timing_arithmetic::subtract_exact;
 
 auto product(std::initializer_list<std::uint64_t> factors) -> std::optional<u128_t> {
     u128_t result{0, 1};
@@ -231,7 +233,8 @@ class cut_collector_t {
 };
 
 // Cuts on the chart's measures. Returns false when no cut is left to make.
-auto add_measure_cuts(const chart_slicer_request_t& request, cut_collector_t& cuts) -> bool {
+auto add_measure_cuts(const chart_slicer_request_t& request, signed_rational_t source_start,
+                      cut_collector_t& cuts) -> bool {
     const auto resolution = request.timing.divisions_per_standard_measure;
     for (const auto& measure : request.measures.entries) {
         for (std::uint64_t step = 0;; ++step) {
@@ -240,15 +243,16 @@ auto add_measure_cuts(const chart_slicer_request_t& request, cut_collector_t& cu
             const auto row = measure.absolute_begin_row + scaled / request.division;
             const auto time = request.timing.seconds_at(
                 exact_chart_row_t{row, {scaled % request.division, request.division}});
-            const auto frame = time ? sample_frame_at(*time.seconds, request.sample_rate).frame : std::nullopt;
-            // A cut before the audio starts has no frame.
+            const auto elapsed = time ? subtract_exact(*time.seconds, source_start) : std::nullopt;
+            const auto frame = elapsed ? sample_frame_at(*elapsed, request.sample_rate).frame : std::nullopt;
+            // A cut before the source starts has no frame.
             if (frame && !cuts.add(*frame)) return false;
         }
     }
     return true;
 }
 
-void add_tail_cuts(const chart_slicer_request_t& request, cut_collector_t& cuts) {
+void add_tail_cuts(const chart_slicer_request_t& request, double source_start, cut_collector_t& cuts) {
     const auto end = request.timing.seconds_at_approx(request.timing.total_rows,
                                                       chart_end_policy_t::extrapolate_tail);
     const auto row_seconds = request.timing.tail_seconds_per_row();
@@ -257,7 +261,7 @@ void add_tail_cuts(const chart_slicer_request_t& request, cut_collector_t& cuts)
                       request.division * request.sample_rate;
     if (step < 1.0) return;
     for (std::uint64_t index = 0;; ++index) {
-        const auto frame = *end * request.sample_rate + static_cast<double>(index) * step;
+        const auto frame = (*end - source_start) * request.sample_rate + static_cast<double>(index) * step;
         if (frame >= 0.0 && !cuts.add(static_cast<std::uint64_t>(std::llround(frame)))) return;
     }
 }
@@ -267,8 +271,18 @@ void add_tail_cuts(const chart_slicer_request_t& request, cut_collector_t& cuts)
 auto audio_slice_plan_t::from(const chart_slicer_request_t& request) -> audio_slicer_outcome_t {
     if (auto diagnostics = validate(request); !diagnostics.empty())
         return {.value = {}, .diagnostics = std::move(diagnostics)};
+    signed_rational_t source_start{0, 1};
+    if (request.source_row) {
+        const auto time = request.timing.seconds_at(*request.source_row);
+        if (!time)
+            return {.value = {}, .diagnostics = {{audio_slicer_error_code_t::invalid_offset,
+                                                  "the source starts outside the chart's timing"}}};
+        source_start = *time.seconds;
+    }
     cut_collector_t cuts{request};
-    if (add_measure_cuts(request, cuts)) add_tail_cuts(request, cuts);
+    if (add_measure_cuts(request, source_start, cuts))
+        add_tail_cuts(request, static_cast<double>(source_start.numerator) /
+                               static_cast<double>(source_start.denominator), cuts);
     return cuts.finish();
 }
 

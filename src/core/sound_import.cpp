@@ -466,6 +466,9 @@ auto stage_imported_events(document_command_transaction_t& transaction,
     if (!chart || chart->source_family == format_family_t::bmson)
         return {.diagnostics = {error(diagnostic_code_t::unsupported_feature,
             "Imported sounds can be placed in the BGM area of a chart other than BMSON.")}};
+    if (action.replaced_event && !chart->find_bgm_event(*action.replaced_event))
+        return {.diagnostics = {error(diagnostic_code_t::invalid_id,
+            "The BGM event the imported sounds replace is gone.")}};
     const auto last = std::ranges::max(action.bgm_events, {}, &imported_sound_event_t::row).row;
     if (auto extent = stage_chart_extent(transaction, action.chart, last); !extent.value || !extent.ok())
         return extent;
@@ -475,7 +478,9 @@ auto stage_imported_events(document_command_transaction_t& transaction,
     if (!events.value) return {.diagnostics = std::move(events.diagnostics)};
     if (transaction.has_bms_program(action.chart)) {
         const std::vector<bms_native_event_t> additions(events.value->begin(), events.value->end());
-        const auto placed = transaction.stage_bms_native_events(action.chart, {}, additions, "Import sounds");
+        const auto placed = transaction.stage_bms_native_events(action.chart,
+            action.replaced_event ? std::span{&*action.replaced_event, 1} : std::span<const object_id_t>{},
+            additions, "Import sounds");
         if (!placed.value || !placed.ok()) return {.diagnostics = placed.diagnostics};
         return {.value = document_edit_effect_t{.changed = true}};
     }
@@ -485,6 +490,9 @@ auto stage_imported_events(document_command_transaction_t& transaction,
             const auto first = ids.next(events.value->size());
             if (!first) return {.diagnostics = {error(diagnostic_code_t::invalid_id,
                 "The chart cannot hold more events.")}};
+            for (auto& measure : target.measures)
+                std::erase_if(measure.bgm_events,
+                              [&](const auto& event) { return event.id == action.replaced_event; });
             auto next = first->value;
             for (auto& event : *events.value) {
                 event.id = object_id_t{next++};

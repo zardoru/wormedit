@@ -3696,7 +3696,7 @@ struct application_t::implementation_t {
         flattened.view.compose.chart_audio_codecs = jobs.rendered_audio_runtime.codecs();
         auto& audio = *flattened.view.audio_slices;
         jobs.audio_slicer_runtime.populate(audio, {session.history.document,
-            session.project_identity.asset_base, can_slice_audio(audio.has_chart)});
+            session.project_identity.asset_base, can_write_slices(audio.has_chart)});
         flattened.view.file_jobs.preview = views.project_chart_runtime.preview_view();
         const auto export_confirmation = jobs.export_runtime.confirmation_view();
         flattened.view.compose.export_confirmation_required = export_confirmation.required;
@@ -3765,7 +3765,7 @@ struct application_t::implementation_t {
                          views.project_chart_runtime.session_generation);
     }
 
-    [[nodiscard]] auto can_slice_audio(bool has_chart) const -> bool {
+    [[nodiscard]] auto can_write_slices(bool has_chart) const -> bool {
         return session.project_identity.has_native_path() && has_chart && !jobs.is_file_job_busy();
     }
 
@@ -3780,14 +3780,18 @@ struct application_t::implementation_t {
                 .frames = catalog_audition_request_t::frames_t{piece->begin_frame, piece->end_frame}});
             return;
         }
+        const auto key = std::get<wormedit::ui::audio_slicer_plan_key_t>(*action.audio_slicer);
+        if (jobs.audio_slicer_runtime.cuts_stem()) {
+            jobs.audio_slicer_runtime.cut_stem(session.history, session.workspace, key);
+            return;
+        }
         const auto selected_chart = session.workspace.selected_chart;
-        if (!can_slice_audio(selected_chart.has_value())) {
+        if (!can_write_slices(selected_chart.has_value())) {
             platform.notification_sink.post(notification_severity_t::warning, notification_source_t::import_,
                 "Save the project and wait for current file jobs before slicing.");
             return;
         }
-        const auto started = jobs.audio_slicer_runtime.start(session.history.document,
-            std::get<wormedit::ui::audio_slicer_plan_key_t>(*action.audio_slicer),
+        const auto started = jobs.audio_slicer_runtime.start(session.history.document, key,
             *selected_chart, session.project_identity.asset_base);
         platform.notification_sink.post(started ? notification_severity_t::info : notification_severity_t::warning,
             notification_source_t::import_, started ? "Audio slicing started." : started.error().message);

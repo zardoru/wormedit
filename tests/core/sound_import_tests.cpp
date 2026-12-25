@@ -666,6 +666,32 @@ TEST_CASE("imported sounds share one empty BGM column", "[core][sounds][import][
     CHECK(bgm_columns(chart, kick) != once);
 }
 
+namespace {
+auto event_playing(const chart_document_t& chart, resource_id_t sound) -> std::optional<object_id_t> {
+    for (const auto& measure : chart.measures)
+        for (const auto& event : measure.bgm_events)
+            if (event.sound == sound) return event.id;
+    return std::nullopt;
+}
+} // namespace
+
+TEST_CASE("imported slices take over from the event that played the whole sound",
+          "[core][sounds][import][slicer]") {
+    auto history = one_measure_history();
+    const auto before = write_native_project(history.document).value;
+    const auto kick = history.document.resources.front().id;
+    auto action = placed_import(history.document);
+    action.replaced_event = event_playing(*history.document.read_charts().front(), kick);
+    REQUIRE(action.replaced_event);
+    REQUIRE(apply_bulk_sound_import(history, action));
+    CHECK(bgm_columns(*history.document.read_charts().front(), kick).empty());
+    REQUIRE(undo_document_command(history));
+    CHECK(write_native_project(history.document).value == before);
+
+    action.replaced_event = object_id_t{999'999};
+    CHECK_FALSE(apply_bulk_sound_import(history, action));
+}
+
 TEST_CASE("imported sounds and their events undo in one step, with the measures they added",
           "[core][sounds][import][slicer]") {
     auto history = one_measure_history();

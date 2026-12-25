@@ -75,14 +75,21 @@ void render_option(nk_context* context, const char* label, const char* tooltip, 
 
 void render_options(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
     nk_layout_row_dynamic(context, metrics::control_compact, 2);
-    render_option(context, "Skip silence", "Silent slices get no file.", draft.skip_silence);
-    render_option(context, "Reuse repeats", "Slices that sound the same share one file.", draft.reuse_repeats);
+    const auto& placement = view.placement;
+    const bool cuts_stem = placement.in_stem && draft.place_in_chart;
+    render_option(context, "Skip silence", "Silent slices get no file and no event.", draft.skip_silence);
+    render_option(context, "Reuse repeats",
+                  cuts_stem ? "A stem cut where it plays has no files to share."
+                            : "Slices that sound the same share one file. Suits an instrument whose notes always sound alike.", draft.reuse_repeats, !cuts_stem);
     render_option(context, "Keep held notes whole",
                   "Cuts only where a sound starts, so a note that lasts several steps stays one slice.", draft.join_held);
-    render_option(context, "Place in BGM",
-                  view.placement_blocked.empty() ? "Puts every slice at its place in the chart, in an empty BGM column."
-                                                 : view.placement_blocked.c_str(),
-                  draft.place_in_chart, view.placement_blocked.empty());
+    const auto* place = placement.in_stem
+        ? "Splits the stem's own event in the chart and writes no files. Turn off to make sound files instead."
+        : "Puts every slice at its place in the chart, in an empty BGM column. An event that plays the whole "
+          "sound makes way for them.";
+    render_option(context, placement.in_stem ? "Cut where it plays" : "Place in BGM",
+                  placement.blocked.empty() ? place : placement.blocked.c_str(), draft.place_in_chart,
+                  placement.blocked.empty());
 }
 
 auto screen_x(std::uint64_t frame, struct nk_rect bounds, const audio::waveform_viewport_t& viewport, float shift) -> float {

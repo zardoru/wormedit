@@ -4,6 +4,7 @@
 #include <wormedit/audio/decoder.h>
 #include <wormedit/core/bms_slot.h>
 #include <wormedit/formats/bms.h>
+#include <wormedit/formats/bmson.h>
 #include <wormedit/formats/osu_mania.h>
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
@@ -51,7 +52,7 @@ void check_preview(const ui::audio_slicer_settings_t& settings) {
     ui::audio_slices_view_t view{.selected_resource_id = {1}, .selected_asset_id = {1},
                                   .total_frames = 48'000, .sample_rate = 48'000};
     const song_document_t document;
-    runtime.populate(view, {.document = document, .asset_base = {}, .available = true});
+    runtime.populate(view, {.document = document, .asset_base = {}, .can_write_files = true});
     CHECK(view.slicer.can_slice);
     CHECK(view.slicer.draft == settings);
     REQUIRE(view.slicer.cut_frames.size() == 8);
@@ -158,11 +159,12 @@ auto slicer_source_view(const song_document_t& document) -> ui::audio_slices_vie
 }
 // Shows the plan until the sound has been read, as the open tab does each frame.
 void populate_until_read(sys::runtime::audio_slicer_t& runtime, ui::audio_slices_view_t& view,
-                         const song_document_t& document, const std::filesystem::path& base) {
+                         const song_document_t& document, const std::filesystem::path& base,
+                         bool can_write_files = true) {
     view.visible = true;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
     do {
-        runtime.populate(view, {.document = document, .asset_base = base, .available = true});
+    runtime.populate(view, {.document = document, .asset_base = base, .can_write_files = can_write_files});
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
     } while (view.slicer.pieces.empty() && std::chrono::steady_clock::now() < deadline);
     REQUIRE_FALSE(view.slicer.pieces.empty());
@@ -252,4 +254,73 @@ TEST_CASE("Slicer says before slicing when a BMS chart has too few WAV IDs left"
     populate_until_read(runtime, view, document, slicer_source().parent_path());
     CHECK_FALSE(view.slicer.can_slice);
     CHECK(view.slicer.message == "2 sounds need a WAV ID each, and the chart has 1 free. Use a coarser grid.");
+}
+
+namespace {
+// The stem plays once, from the second beat of a 120 BPM chart.
+auto stem_document() -> song_document_t {
+    const std::string source = R"({"version":"1.0.0","info":{"title":"t","artist":"a","genre":"g","level":1,
+        "init_bpm":120,"resolution":240,"mode_hint":"beat-7k"},"lines":[{"y":960}],
+        "sound_channels":[{"name":"keysound-c4.ogg","notes":[{"x":0,"y":240,"l":0,"c":false}]}]})";
+    auto parsed = parse_bmson_bytes(std::as_bytes(std::span{source.data(), source.size()}));
+    REQUIRE(parsed.value);
+    return std::move(*parsed.value);
+}
+auto open_workspace(document_history_t& history) -> workspace_controller_t {
+    auto bound = workspace_controller_t::from(history);
+    REQUIRE(bound.value);
+    return std::move(*bound.value);
+}
+struct stem_session_t {
+    document_history_t history = document_history_t::from(stem_document());
+    workspace_controller_t workspace = open_workspace(history);
+    task_scheduler_t scheduler{1, 1};
+    sys::runtime::audio_slicer_t runtime{scheduler};
+
+    [[nodiscard]] auto read_plan() -> ui::audio_slicer_view_t {
+        auto view = slicer_source_view(history.document);
+        // Cutting a stem writes nothing, so an unsaved project will do.
+        populate_until_read(runtime, view, history.document, slicer_source().parent_path(), false);
+        return std::move(view.slicer);
+    }
+};
+auto audible_pieces(const ui::audio_slicer_view_t& view) -> std::size_t {
+    return view.pieces.size() - static_cast<std::size_t>(std::ranges::count(
+        view.pieces, ui::audio_slicer_piece_kind_t::silence, &ui::audio_slicer_piece_t::kind));
+}
+} // namespace
+
+TEST_CASE("Slicer cuts a BMSON stem where it plays, without files", "[unit][audio][slicer-ui]") {
+    stem_session_t session;
+    session.runtime.revise_draft({.division = 64});
+    const auto plan = session.read_plan();
+    REQUIRE(plan.can_slice);
+
+    const auto sounds = session.history.document.resources.size();
+    session.runtime.cut_stem(session.history, session.workspace, *plan.plan_key);
+    // The first piece keeps the event the stem already had.
+    CHECK(bgm_event_count(session.history.document) == audible_pieces(plan));
+    CHECK(plan.slice_label == "Cut the stem in " + std::to_string(audible_pieces(plan) - 1) + " places");
+    CHECK(session.history.document.resources.size() == sounds);
+
+    // Reading the same grid again finds nothing left to cut.
+    const auto again = session.read_plan();
+    CHECK((!again.can_slice && again.message == "The stem is already cut on this grid."));
+}
+
+TEST_CASE("Slicer finds where a chart plays a whole recording", "[unit][audio][slicer-ui]") {
+    auto document = stem_document();
+    auto& chart = document.charts.front();
+    const auto sound = document.resources.front().id;
+    const auto playback = sys::whole_playback_t::find(chart, sound);
+    REQUIRE(playback);
+    CHECK((playback->row == 240 && playback->is_stem()));
+
+    // A recording that starts over has no single place in the chart.
+    auto again = chart.sound_channels.front().events.front();
+    again.id = object_id_t{90'000};
+    again.position.row = 480;
+    chart.sound_channels.front().events.push_back(again);
+    CHECK_FALSE(sys::whole_playback_t::find(chart, sound));
+    CHECK_FALSE(sys::whole_playback_t::find(chart, resource_id_t{999}));
 }

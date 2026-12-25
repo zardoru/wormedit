@@ -1242,7 +1242,7 @@ TEST_CASE("BMSON marker batch validates every pulse and commits one history step
         {{reference_measure_id, 840}, false},
     };
     const auto revision = history.document.revision;
-    const std::vector<wormedit::bmson_sound_marker_insertion_t> too_many(257, markers.front());
+    const std::vector<wormedit::bmson_sound_marker_insertion_t> too_many(wormedit::maximum_bmson_sound_markers + 1, markers.front());
     CHECK_FALSE(
         wormedit::insert_bmson_sound_markers(history, chart_id, reference, too_many));
     auto duplicates = markers;

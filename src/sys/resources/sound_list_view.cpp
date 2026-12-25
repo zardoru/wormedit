@@ -49,6 +49,15 @@ void append_keysound_metadata(keysound_list_view_t& list, const song_document_t&
     for (auto& row : list.selected_rows) append(row);
 }
 
+// How often the charts play each resource. References that only protect a resource from deletion,
+// such as a WAV declaration or the channel behind a BMSON event, are not plays.
+auto count_plays(const song_document_t& document) -> resource_reference_counts_t {
+    resource_reference_counts_t plays;
+    for (const auto* chart : document.read_charts())
+        for (const auto& [resource, count] : count_chart_resource_references(*chart)) plays[resource] += count;
+    return plays;
+}
+
 auto joined(const std::vector<std::string>& tags) -> std::string {
     std::string text;
     for (const auto& tag : tags) {
@@ -88,7 +97,7 @@ auto sound_list_view_t::from(const song_document_t& document, const sound_list_r
     sound_list_view_t list;
     const auto search = ascii_lowercase(request.search);
     const auto tag = ascii_lowercase(request.tag);
-    const auto counts = count_resource_references(document);
+    const auto counts = count_plays(document);
     std::vector<const resource_entry_t*> matched;
     for (const auto& resource : document.resources) {
         const auto* asset = document.find_audio_asset(resource.asset);
@@ -138,7 +147,7 @@ auto sound_properties_view_t::from(const song_document_t& document, resource_id_
     if (!resource_id || resource == document.resources.end()) return {};
     const auto* asset = document.find_audio_asset(resource->asset);
     if (!asset) return {};
-    const auto counts = count_resource_references(document);
+    const auto counts = count_plays(document);
     const auto count = counts.find(resource->id.value);
     return {.valid = true,
             .resource = resource->id,

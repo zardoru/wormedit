@@ -14,9 +14,23 @@
 namespace wormedit::ui { struct audio_slices_view_t; }
 
 namespace wormedit::sys {
-// The cuts for one sound. `chart` supplies the grid unless the settings type a tempo.
+// Where a chart starts to play a whole recording, when it does so exactly once.
+struct whole_playback_t {
+    [[nodiscard]] static auto find(const chart_document_t&, resource_id_t) -> std::optional<whole_playback_t>;
+
+    [[nodiscard]] auto is_stem() const -> bool { return !stem_rows.empty(); }
+
+    object_id_t event; // in the BGM area
+    std::uint64_t row{};
+    // A BMSON stem's events, which start or continue the recording. Empty in other charts.
+    std::vector<std::uint64_t> stem_rows;
+};
+
+// The cuts for one sound. `chart` supplies the grid unless the settings type a tempo. The sound
+// starts at `source_row`, or with the song audio.
 [[nodiscard]] auto build_audio_slicer_plan(const ui::audio_slicer_settings_t&, const chart_document_t* chart,
-    std::uint32_t rate, std::uint64_t frames) -> result_t<audio_slice_plan_t, std::string>;
+    std::uint32_t rate, std::uint64_t frames, std::optional<std::uint64_t> source_row = {})
+    -> result_t<audio_slice_plan_t, std::string>;
 
 struct audio_slicer_request_t {
     ui::audio_slicer_settings_t settings;
@@ -25,6 +39,8 @@ struct audio_slicer_request_t {
     // The chart row of each cut; empty when the slices are not placed in the chart.
     std::vector<std::uint64_t> cut_rows;
     chart_id_t chart;
+    // The event that plays the whole sound now; the placed slices take over from it.
+    std::optional<object_id_t> replaced_event;
     bool allocate_bms_ids{};
     std::shared_ptr<job_progress_t> progress;
 };
@@ -42,11 +58,11 @@ using audio_slicer_job_t = async_job_t<audio_slicer_request_t,
 namespace runtime {
 class audio_slicer_t {
 public:
-    // The open project the view shows, and whether slicing may start now.
+    // The open project the view shows, and whether slicing may write into its folder now.
     struct session_t {
         const song_document_t& document;
         const std::filesystem::path& asset_base;
-        bool available{};
+        bool can_write_files{};
     };
 
     explicit audio_slicer_t(task_scheduler_t&, notification_sink_t = notification_sink_t::muted());
@@ -54,6 +70,9 @@ public:
     void revise_draft(const ui::audio_slicer_settings_t&);
     [[nodiscard]] auto start(const song_document_t&, ui::audio_slicer_plan_key_t,
         chart_id_t selected_chart, const std::filesystem::path&) -> async_job_start_outcome_t;
+    // Cuts a BMSON stem where it plays, at once and without files.
+    void cut_stem(document_history_t&, workspace_controller_t&, ui::audio_slicer_plan_key_t);
+    [[nodiscard]] auto cuts_stem() const -> bool { return draft_.place_in_chart && playback_ && playback_->is_stem(); }
     void poll(document_history_t&, workspace_controller_t&);
     void cancel();
     void populate(ui::audio_slices_view_t&, const session_t&);
@@ -72,9 +91,11 @@ private:
         auto operator==(const source_t&) const -> bool = default;
     };
     void rebuild_plan(const source_t&, const song_document_t&);
-    [[nodiscard]] auto places_in(const chart_document_t* chart) const -> bool;
+    void plan_placement(const chart_document_t&);
+    // The chart rows where the stem gets a new event.
+    [[nodiscard]] auto stem_cut_rows() const -> std::vector<std::uint64_t>;
     [[nodiscard]] auto plan_message(const session_t&) const -> std::string;
-    [[nodiscard]] auto sound_count() const -> std::size_t;
+    [[nodiscard]] auto slice_label() const -> std::string;
     // Why the read sound cannot become keysounds with these settings; empty when it can.
     [[nodiscard]] auto content_problem() const -> std::string;
     void populate_pieces(ui::audio_slicer_view_t&) const;
@@ -84,6 +105,9 @@ private:
     std::uint64_t generation_{};
     std::optional<ui::audio_slicer_plan_key_t> plan_key_;
     audio_slice_plan_t plan_;
+    std::optional<whole_playback_t> playback_;
+    std::vector<std::uint64_t> cut_rows_; // one per cut, when the result goes into the chart
+    std::string placement_blocked_;
     std::string plan_error_;
     // WAV IDs left in a BMS chart; other charts have no such limit.
     std::optional<std::size_t> free_ids_;

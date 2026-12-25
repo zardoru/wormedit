@@ -188,10 +188,12 @@ struct chart_grid_t {
         REQUIRE(timing.value);
         return {std::move(*measures), std::move(*timing.value)};
     }
-    [[nodiscard]] auto cuts(std::uint32_t division, std::uint64_t frames, std::size_t maximum = 1'000) const
+    [[nodiscard]] auto cuts(std::uint32_t division, std::uint64_t frames, std::size_t maximum = 1'000,
+        std::optional<std::uint64_t> source_row = {}) const
         -> audio_slicer_outcome_t {
         return audio_slice_plan_t::from(chart_slicer_request_t{.measures = measures, .timing = timing,
-            .division = division, .sample_rate = 48'000, .source_frames = frames, .maximum_slices = maximum});
+            .division = division, .sample_rate = 48'000, .source_frames = frames,
+            .source_row = source_row, .maximum_slices = maximum});
     }
 };
 
@@ -220,4 +222,18 @@ TEST_CASE("chart cuts reject an unusable division and too many slices", "[unit][
     const auto crowded = grid.cuts(16, 480'000, 10);
     CHECK(crowded.value.ranges.empty());
     CHECK(crowded.diagnostics.front().code == audio_slicer_error_code_t::capacity_exceeded);
+}
+
+TEST_CASE("chart cuts count from where the chart starts the sound", "[unit][core][slicer]") {
+    const auto grid = chart_grid_t::from("#PLAYER 1\n#BPM 120\n#WAV01 a.wav\n#00011:01\n#00103:F0\n#00111:01\n");
+    const auto rows = grid.measures.entries.front().row_capacity;
+    // An eighth note after the first beat, so the first quarter is cut short.
+    const auto plan = grid.cuts(4, 96'000, 1'000, rows / 8);
+    REQUIRE(plan.ok());
+    CHECK(std::vector(plan.value.ranges.begin(), plan.value.ranges.begin() + 5) ==
+          std::vector<audio_slice_range_t>{{0, 12'000}, {12'000, 36'000}, {36'000, 60'000},
+                                          {60'000, 84'000}, {84'000, 96'000}});
+    // From the second measure on, only its faster tempo is left.
+    CHECK(grid.cuts(4, 24'000, 1'000, rows).value.ranges ==
+          std::vector<audio_slice_range_t>{{0, 12'000}, {12'000, 24'000}});
 }

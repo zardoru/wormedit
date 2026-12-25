@@ -41,6 +41,8 @@ struct bulk_sound_import_action_t {
     // The chart grows as far as the last one. BMSON charts reject them: a stem plays its own
     // slices there.
     std::vector<imported_sound_event_t> bgm_events;
+    // The BGM event whose sound `bgm_events` play instead: it goes in the same history step.
+    std::optional<object_id_t> replaced_event;
 };
 
 // Registers 1..1295 probed audio files as assets and resources in one history

@@ -649,7 +649,7 @@ auto runtime::audio_slicer_t::slice_label() const -> std::string {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (cuts_stem()) {
         const auto cuts = stem_cut_count();
-        return cuts ? "Cut the stem in " + count_text(cuts, "place", "places") : "Cut the stem";
+        return "Cut the stem in the chart" + (cuts ? " · " + count_text(cuts, "place", "places") : std::string{});
     }
     if (content_) return "Slice into " + count_text(sound_count(), "sound", "sounds");
 #endif
@@ -666,7 +666,7 @@ auto runtime::audio_slicer_t::content_problem() const -> std::string {
         if (cuts > maximum_bmson_sound_markers)
             return std::to_string(cuts) + " cuts, and one step makes at most " +
                    std::to_string(maximum_bmson_sound_markers) + ". Use fewer cuts.";
-        return cuts ? std::string{} : "The stem already has these cuts.";
+        return cuts ? std::string{} : "The stem in the chart already has these cuts.";
     }
     const auto count = sound_count();
     if (auto problem = check_sound_count(count); !problem.empty()) return problem;

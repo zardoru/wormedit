@@ -257,6 +257,15 @@ void update_slice_pointer(nk_context* context, const audio_slices_view_t& view,
     nuklear::tooltip::text(context, text.data());
 }
 
+// Whose the cuts on the waveform are, and whether a stem still has to be cut there; null when there is
+// nothing to tell.
+auto describe_cut_state(const audio_slicer_view_t& slicer) -> const char* {
+    if (!slicer.can_place_cuts() || slicer.cut_frames.empty()) return nullptr;
+    const bool awaits_cut = slicer.cuts_stem() && slicer.can_slice;
+    if (slicer.has_placed_cuts) return awaits_cut ? "Your cuts, not in the chart yet" : nullptr;
+    return awaits_cut ? "Dotted lines: proposed cuts, not in the chart yet" : "Dotted lines: proposed cuts";
+}
+
 // The offset preview while dragging, otherwise the navigation hint and what a drag would do.
 void render_waveform_status(nk_context* context, const audio_slices_view_t& view, std::int64_t displayed_delta,
                             audio_waveform_host_t host) {
@@ -274,13 +283,10 @@ void render_waveform_status(nk_context* context, const audio_slices_view_t& view
         std::snprintf(text.data(), text.size(), "%s%s", waveform_navigation_hint(host, view.slicer.can_place_cuts()), align);
     }
     const auto& slicer = view.slicer;
-    const bool has_proposal = host == audio_waveform_host_t::audio_slices && slicer.can_place_cuts() &&
-                              !slicer.has_placed_cuts && !slicer.cut_frames.empty();
-    nk_layout_row_dynamic(context, metrics::row_text, has_proposal ? 2 : 1);
+    const auto* cuts = host == audio_waveform_host_t::audio_slices ? describe_cut_state(slicer) : nullptr;
+    nk_layout_row_dynamic(context, metrics::row_text, cuts ? 2 : 1);
     nk_label(context, text.data(), NK_TEXT_LEFT);
-    if (has_proposal)
-        nk_label_colored(context, "Dotted lines: proposed cuts, not applied yet", NK_TEXT_RIGHT,
-                         theme::ui(theme::UiColor::waveform_playhead));
+    if (cuts) nk_label_colored(context, cuts, NK_TEXT_RIGHT, theme::ui(theme::UiColor::waveform_playhead));
 }
 
 // Compose's song waveform turned on its side, through the same field renderer: the left

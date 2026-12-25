@@ -243,12 +243,12 @@ TEST_CASE("Slicer cuts a BMSON stem where it plays, without new sounds", "[unit]
     session.runtime.slice(session.history, session.workspace, *plan.plan_key);
     // The first piece keeps the event the stem already had.
     CHECK(bgm_event_count(session.history.document) == audible_pieces(plan));
-    CHECK(plan.slice_label == "Cut the stem in " + std::to_string(audible_pieces(plan) - 1) + " places");
+    CHECK(plan.slice_label == "Cut the stem in the chart · " + std::to_string(audible_pieces(plan) - 1) + " places");
     CHECK(session.history.document.resources.size() == sounds);
 
     // Reading the same grid again finds nothing left to cut.
     const auto again = session.read_plan();
-    CHECK((!again.can_slice && again.message == "The stem already has these cuts."));
+    CHECK((!again.can_slice && again.message == "The stem in the chart already has these cuts."));
 }
 
 TEST_CASE("Slicer finds where a chart plays a whole recording", "[unit][audio][slicer-ui]") {

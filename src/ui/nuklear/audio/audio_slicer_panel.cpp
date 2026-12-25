@@ -171,11 +171,12 @@ void render_cut_buttons(nk_context* context, const audio_slices_view_t& view, au
         action.audio_slicer = audio_cuts_edit_t{view.selected_resource_id, view.document_revision, std::move(cuts)};
     };
     nk_layout_row_dynamic(context, metrics::control_compact, 3);
-    if (chrome::Button{.label = "Apply proposed cuts",
-            .tooltip = "The dotted lines are only a proposal. This makes them cuts of the sound's own, to move, add and remove by hand.",
+    if (chrome::Button{.label = "Edit cuts by hand",
+            .tooltip = "Turns the dotted lines into cuts of your own, to move, add and remove on the waveform.\n"
+                       "The chart changes only with the large button below.",
             .enabled = enabled && !slicer.has_placed_cuts && !slicer.cut_frames.empty()}.render(context))
         request(proposed_cuts(slicer));
-    if (chrome::Button{.label = "Clear cuts", .tooltip = "Removes the sound's own cuts and goes back to the grid's.",
+    if (chrome::Button{.label = "Clear cuts", .tooltip = "Removes your own cuts and goes back to the proposed ones. The chart stays as it is.",
             .enabled = enabled && slicer.has_placed_cuts}.render(context)) request({});
     if (slicer.draft.cuts_whole_part()) {
         if (chrome::Button{.label = "Line up first note",

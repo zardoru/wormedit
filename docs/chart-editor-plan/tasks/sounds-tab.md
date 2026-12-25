@@ -26,7 +26,7 @@ beat lines, dotted lines for the cuts a tool proposes and bright lines for the c
 The sound list is Compose's Sounds dock (`sound_list_host_t`), not a second, poorer list.
 Manual cuts are stored on the sound (`resource_entry_t::cut_frames`, optional `cuts` in the project
 file), so a sound can be cut before it is placed. While a sound has any, the slicer uses them and the
-grid only says where a new one snaps; the grid's own cuts stay proposals until *Apply proposed cuts*.
+grid only says where a new one snaps; the grid's own cuts stay proposals until *Edit cuts by hand*.
 Slicing writes no files. A slice is an audio asset whose `part` names a file and a stretch of it;
 its `source_path` is only the name it gets in an export. Playback reads the stretch
 (`decoder_t::open_range`), and `song_with_part_files_t` writes real WAVs for chart exports, the

@@ -150,16 +150,16 @@ TEST_CASE("Dragging a placed cut moves it and leaves the view alone",
     check(!fixture.cuts_of(fixture.button(false, 400'000, 1, SDL_KMOD_NONE)));
 }
 
-TEST_CASE("Apply proposed cuts stores the grid's proposals and Clear cuts drops them",
+TEST_CASE("Edit cuts by hand stores the grid's proposals and Clear cuts drops them",
           "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
     fixture_t fixture;
     using enum wormedit::ui::audio_slicer_piece_kind_t;
     check(!fixture.click_label("Clear cuts"));
     fixture.audio().slicer.pieces = {{0, 144'000, sound}, {144'000, 288'000, silence}, {288'000, 480'000, sound}};
     (void)fixture.harness.frame();
-    check(fixture.click_label("Apply proposed cuts") == cuts_t{144'000, 288'000});
+    check(fixture.click_label("Edit cuts by hand") == cuts_t{144'000, 288'000});
     fixture.place({144'000, 288'000});
-    check(!fixture.click_label("Apply proposed cuts"));
+    check(!fixture.click_label("Edit cuts by hand"));
     check(fixture.click_label("Clear cuts") == cuts_t{});
 }
 
@@ -181,7 +181,7 @@ TEST_CASE("The notes of a MIDI file leave no cuts to place by hand",
     (void)fixture.harness.frame();
     check(fixture.harness.drawn_text_center("lead.mid · 5 notes, 3 to record").has_value());
     check(fixture.harness.drawn_text_center("Save notes to record…").has_value());
-    check(!fixture.harness.drawn_text_center("Apply proposed cuts"));
+    check(!fixture.harness.drawn_text_center("Edit cuts by hand"));
     check(!fixture.double_click(100'000));
 }
 
@@ -270,7 +270,7 @@ TEST_CASE("The scroll bar under the waveform moves the view",
     viewport.frames_per_pixel /= 8.0;
     viewport.begin_frame = 0;
     (void)fixture.harness.frame();
-    const auto status = fixture.harness.drawn_text_center("Dotted lines: proposed cuts, not applied yet");
+    const auto status = fixture.harness.drawn_text_center("Dotted lines: proposed cuts");
     const auto fit = fixture.harness.drawn_text_center("Fit");
     REQUIRE((status && fit));
     const auto left = fit->first + 22.0f - static_cast<float>(viewport.pixel_width);
@@ -317,4 +317,20 @@ TEST_CASE("The notes of a whole part show over its waveform, and line up with it
         if (const auto& action = snapshot.get().audio_slicer) chosen = std::get<audio_slicer_settings_t>(*action);
     REQUIRE(chosen);
     check(chosen->offset == "0.2500");
+}
+
+TEST_CASE("The waveform says when a stem's cuts are not in the chart yet",
+          "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
+    fixture_t fixture;
+    auto& slicer = fixture.audio().slicer;
+    slicer.placement.in_stem = slicer.can_slice = true;
+    const auto shows = [&](const char* text) {
+        (void)fixture.harness.frame();
+        return fixture.harness.drawn_text_center(text).has_value();
+    };
+    check(shows("Dotted lines: proposed cuts, not in the chart yet"));
+    fixture.place({96'000});
+    check(shows("Your cuts, not in the chart yet"));
+    slicer.can_slice = false; // the stem has them
+    check(!shows("Your cuts, not in the chart yet"));
 }

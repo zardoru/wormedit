@@ -1140,7 +1140,7 @@ auto layer_members_blocked(const song_document_t& document, const delete_semanti
 auto delete_semantic_layer_members(document_history_t& history, editor_interaction_state_t& state,
                                    const delete_semantic_layer_members_action_t& action,
                                    semantic_layer_edit_limits_t limits) -> editor_interaction_result_t {
-    const auto* chart = history.document.find_chart(action.chart);
+    const auto* chart = history.read_chart(action.chart);
     if (!action.chart || chart == nullptr)
         return layer_members_rejection(diagnostic_code_t::invalid_id,
                                        "Semantic layer deletion refers to an unknown chart.");

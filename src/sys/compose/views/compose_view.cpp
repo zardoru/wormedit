@@ -522,12 +522,12 @@ void populate_lane_layout_editor(wormedit::ui::compose_view_t& view, const worme
     view.lane_layout_profile_current = -1;
     view.lane_layout_edit_segment_id.value = 0;
     view.lane_layout_edit_is_update = false;
-    view.lane_layout_edit_available = true;
+    view.lane_layout_edit_blocked.clear();
     const auto* measure = measures.entry_for(cursor.measure);
     // At a virtual-only cursor the target is the selected canvas measure, created on apply.
     const auto virtual_target = virtual_cursor || !measure;
     if (virtual_target && !selected_canvas_measure) {
-        view.lane_layout_edit_available = false;
+        view.lane_layout_edit_blocked = "Layout changes are unavailable at a virtual-only cursor measure.";
         return;
     }
     const auto measure_number = virtual_target
@@ -1750,11 +1750,17 @@ bool compose_project_scene(const compose_projection_context_t<wormedit::editor_i
     view.bms_measure_labels = chart.source_family == wormedit::format_family_t::bms;
     view.bmson_tools_available = chart.source_family == wormedit::format_family_t::bmson;
     view.sounds->show_bmson_tools = view.bmson_tools_available;
-    populate_lane_profile_choices(view, chart, interaction_view.cursor);
-    populate_lane_layout_editor(
-        view, chart, input.scope.chart_scope.measures, interaction_view.cursor,
-        retained_state && retained_state->virtual_bms_cursor_row.has_value(),
-        interaction_view.selected_canvas_measure);
+    if (history.document.find_bms_program(chart.id)) {
+        // Its channels are the lanes, so one layout covers the whole chart.
+        view.lane_profile_names.clear();
+        view.lane_layout_edit_blocked = "Change the layout of this BMS chart in Metadata > Key count.";
+    } else {
+        populate_lane_profile_choices(view, chart, interaction_view.cursor);
+        populate_lane_layout_editor(
+            view, chart, input.scope.chart_scope.measures, interaction_view.cursor,
+            retained_state && retained_state->virtual_bms_cursor_row.has_value(),
+            interaction_view.selected_canvas_measure);
+    }
     populate_measure_removal(view, history.document, chart, interaction_view.cursor,
                              retained_state && retained_state->virtual_bms_cursor_row.has_value());
     populate_lane_layout_segments(flattened, chart, input.scope.chart_scope.measures,

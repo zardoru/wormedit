@@ -886,7 +886,7 @@ struct compose_view_t {
     uint32_t lane_layout_edit_measure_number{};
     wormedit::object_id_t lane_layout_edit_segment_id{};
     bool lane_layout_edit_is_update{};
-    bool lane_layout_edit_available{};
+    std::string lane_layout_edit_blocked; // Why the layout can't change here; empty when it can.
     // Removing the cursor measure: `measure_removal_available` is false at a virtual cursor.
     // Nonempty measures confirm first, and `measure_removal_message` explains a blocked removal.
     bool measure_removal_available{};

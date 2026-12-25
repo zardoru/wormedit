@@ -88,9 +88,9 @@ static void render_lane_layout_editor(const ComposeInspectorContext& inspector) 
     auto* context = inspector.context;
     auto* action = inspector.action;
     if (!wormedit::ui::chrome::section_push(context, NK_TREE_TAB, "Lane layout segment", NK_MAXIMIZED, true)) return;
-    if (!view->lane_layout_edit_available) {
+    if (!view->lane_layout_edit_blocked.empty()) {
         nk_layout_row_dynamic(context, wormedit::ui::metrics::control_primary, 1);
-        nk_label_wrap(context, "Layout changes are unavailable at a virtual-only cursor measure.");
+        nk_label_wrap(context, view->lane_layout_edit_blocked.c_str());
         wormedit::ui::chrome::section_pop(context);
         return;
     }

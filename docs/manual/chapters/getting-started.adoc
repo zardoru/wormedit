@@ -64,9 +64,11 @@ You can add more charts to the project later from the *Project* tab (kbd:[F1]): 
 === Changing the layout later
 
 In Compose, the inspector's *Lane profile* section switches the chart between layouts with the same
-number of lanes, for example BME 7K with the scratch outside or inside. The *Lane layout segment*
-section changes the layout from the measure at the cursor onward, for charts that change key count
-partway through.
+number of lanes. The *Lane layout segment* section changes the layout from the measure at the cursor
+onward, for charts that change key count partway through.
+
+A BMS chart keeps one layout from start to end. Change it with *Metadata → Key count*, which shows how
+many notes would be dropped before you apply it.
 
 [#opening]
 == Opening charts and projects

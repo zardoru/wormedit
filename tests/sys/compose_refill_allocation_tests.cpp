@@ -7,6 +7,7 @@
 #include "sys/compose/generator_runtime.h"
 #include "sys/resources/bga_dock_runtime.h"
 #include <catch2/catch_test_macros.hpp>
+#include <wormedit/formats/bms.h>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -551,3 +552,18 @@ TEST_CASE("Warmed generator ghost field scenes reuse their owned geometry and pr
     CHECK(fixture.compose.flattened.view.compose.generator_ghosts.data() == ghosts);
 }
 #endif
+
+TEST_CASE("The inspector offers no layout change on an imported BMS chart", "[sys][lane-layout]") {
+    constexpr std::string_view source = "#PLAYER 1\n#BPM 120\n#WAV01 a.wav\n#00111:0100\n";
+    auto parsed = parse_bms_bytes(std::as_bytes(std::span{source.data(), source.size()}),
+                                  {.lane_profile_id = "bme-7k-outside-scratch"});
+    REQUIRE(parsed.value.song);
+    compose_test_fixture_t imported{std::move(*parsed.value.song)};
+    imported.project();
+    expect_compose_test(!imported.flattened.view.compose.lane_layout_edit_blocked.empty());
+    expect_compose_test(imported.flattened.view.compose.lane_profile_names.empty());
+
+    compose_test_fixture_t native;
+    native.project();
+    expect_compose_test(native.flattened.view.compose.lane_layout_edit_blocked.empty());
+}

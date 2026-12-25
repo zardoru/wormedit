@@ -567,8 +567,9 @@ TEST_CASE("Compose layer target arms new pointer keyboard and resource notes wit
 
 TEST_CASE("Compose BMS layout picker includes DP5 without free zones",
           "[sys][compose][dp5-standard]") {
-    compose_test_fixture_t fixture{cursor_placement_song()};
-    fixture.binding.value->selected_chart = (*fixture.history.read_chart(*fixture.binding.value->selected_chart)).id;
+    auto song = compose_test_song();
+    song.charts.front().source_family = format_family_t::bms;
+    compose_test_fixture_t fixture{std::move(song)};
     fixture.project();
     const auto& view = fixture.flattened.view.compose;
     const auto names = std::span(view.lane_layout_profile_names);

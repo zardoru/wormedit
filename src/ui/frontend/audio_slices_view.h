@@ -51,8 +51,17 @@ struct sound_usage_row_view_t {
 } // namespace wormedit::ui
 
 namespace wormedit::ui {
+// The stretch of the shown sound that is playing, and where it is.
+struct audio_playhead_view_t {
+    uint64_t begin_frame{};
+    uint64_t end_frame{};
+    uint64_t frame{};
+    auto operator==(const audio_playhead_view_t&) const -> bool = default;
+};
+
 struct audio_slices_view_t {
     audio_slicer_view_t slicer;
+    std::optional<audio_playhead_view_t> playhead;
     std::vector<wormedit::ui::sound_row_view_t> sound_rows;
     resource_id_t selected_resource_id;
     object_id_t selected_channel_id;

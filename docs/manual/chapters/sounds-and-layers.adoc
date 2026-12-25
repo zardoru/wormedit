@@ -112,12 +112,12 @@ below shows the result before anything changes:
 The waveform opens at Compose's px/measure and is controlled like Compose: the wheel scrolls,
 kbd:[Ctrl] + wheel or the zoom buttons zoom, and *Reset view* goes back to the start at the usual
 zoom. *Fit* shows the whole sound, and dragging pans. The scroll bar under the waveform shows which
-part you see: drag it, or click beside it to go there. The faint lines are the measures and beats;
-the dotted ones are cuts the grid only proposes. Where they would crowd together only their ends are
-drawn.
+part you see: drag it, or click beside it to go there. The solid grey lines are the grid that cuts snap
+to, brighter on beats and measures; the dotted ones are cuts the grid only proposes. Where they would
+crowd together only their ends are drawn.
 
-Blue pieces repeat an earlier one and dark stretches are silence. Point at a piece
-to see its times, and click it to hear it. The line above the button says what the button will do.
+Blue pieces repeat an earlier one and dark stretches are silence. The piece under the pointer is
+lit up, with its times. Click it to hear it: a white playhead runs through it. The line above the button says what the button will do.
 The other two options depend on the chart's format.
 
 === Place the cuts by hand

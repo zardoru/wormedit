@@ -10,6 +10,7 @@
 #include "ui/nuklear/audio/audio_ui_window.h"
 #include "ui/nuklear/audio/audio_waveform_axis.h"
 #include "ui/nuklear/chrome/chrome.h"
+#include "ui/nuklear/chrome/color.h"
 #include "ui/nuklear/chrome/content_layout.h"
 #include "ui/nuklear/compose/compose_pointer_chords.h"
 #include "ui/nuklear/pointer_drag_anchor.h"
@@ -310,6 +311,34 @@ auto displayed_offset_delta(const audio_slices_view_t& view) -> std::int64_t {
     return view.offset_drag_active ? view.offset_drag_delta_frames : 0;
 }
 
+void fill_stretch(nk_command_buffer* canvas, struct nk_rect bounds, const audio_waveform_axis_t& axis,
+                  std::uint64_t begin_frame, std::uint64_t end_frame, nk_color color) {
+    const auto left = std::max(bounds.x, axis.x_of(begin_frame));
+    const auto right = std::min(bounds.x + bounds.w, axis.x_of(end_frame));
+    if (right > left) nk_fill_rect(canvas, nk_rect(left, bounds.y, right - left, bounds.h), 0.0f, color);
+}
+
+// The slice a click would play, and while a sound plays, its stretch and how far it is.
+void draw_played_slice(nk_context* context, nk_command_buffer* canvas, struct nk_rect bounds,
+                       const audio_slices_view_t& view, const audio_waveform_axis_t& axis, bool is_sliced) {
+    const auto color = theme::ui(theme::UiColor::text_bright);
+    if (view.playhead) {
+        fill_stretch(canvas, bounds, axis, view.playhead->begin_frame, view.playhead->end_frame, chrome::with_alpha(color, 26));
+        const auto x = axis.x_of(view.playhead->frame);
+        if (x >= bounds.x && x <= bounds.x + bounds.w) {
+            constexpr float handle = 5.0f;
+            nk_stroke_line(canvas, x, bounds.y, x, bounds.y + bounds.h, 2.0f, color);
+            nk_fill_triangle(canvas, x - handle, bounds.y, x + handle, bounds.y, x, bounds.y + handle * 1.6f, color);
+        }
+        return;
+    }
+    if (!is_sliced || state.waveform_pan_active || state.cut_drag || (context->current->flags & NK_WINDOW_NO_INPUT) ||
+        !nk_input_is_mouse_hovering_rect(&context->input, bounds)) return;
+    const auto piece = audio_slicer_piece_at(view.slicer, axis.frame_at(context->input.mouse.pos.x), view.total_frames);
+    if (piece && piece->kind != audio_slicer_piece_kind_t::silence)
+        fill_stretch(canvas, bounds, axis, piece->begin_frame, piece->end_frame, chrome::with_alpha(color, 16));
+}
+
 void draw_waveform(nk_context* context, struct nk_rect bounds, const audio_slices_view_t& view, float shift,
                    audio_waveform_host_t host, std::span<const waveform_row_view_t> rows) {
     auto* canvas = nk_window_get_canvas(context);
@@ -329,10 +358,11 @@ void draw_waveform(nk_context* context, struct nk_rect bounds, const audio_slice
     if (sliced) {
         const audio_cut_editor_t cuts{view, axis, bounds};
         const auto grid_axis = axis.shifted(cuts.dragged_pixels(context));
-        draw_audio_grid(context, canvas, bounds, view.slicer.grid, grid_axis);
+        draw_audio_grid(context, canvas, bounds, view.slicer, grid_axis);
         draw_audio_slicer_cuts(canvas, bounds, view.slicer, grid_axis);
         cuts.draw(context, canvas);
     }
+    draw_played_slice(context, canvas, bounds, view, axis, sliced);
     if (state.offset_drag_active || view.offset_drag_active)
         nk_stroke_line(canvas, state.offset_drag_anchor_x, bounds.y, state.offset_drag_anchor_x,
                        bounds.y + bounds.h, 1.0f, theme::ui(theme::UiColor::waveform_playhead));

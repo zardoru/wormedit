@@ -175,6 +175,21 @@ void draw_proposed_cuts(nk_command_buffer* canvas, struct nk_rect bounds, std::s
         draw_proposed_cut(canvas, bounds, axis.x_of(frame), spacing < crowded_pixels);
 }
 
+// The grid that cuts snap to, as solid lines behind the beats. Left out where it is too fine to read.
+void draw_snap_lines(nk_command_buffer* canvas, struct nk_rect bounds, std::span<const std::uint64_t> frames,
+                     const audio_waveform_axis_t& axis) {
+    constexpr double minimum_line_pixels = 6.0;
+    if (frames.size() < 2 || axis.viewport.frames_per_pixel <= 0) return;
+    const auto spacing = static_cast<double>(frames.back() - frames.front()) / static_cast<double>(frames.size() - 1);
+    if (spacing / axis.viewport.frames_per_pixel < minimum_line_pixels) return;
+    const auto color = chrome::with_alpha(theme::ui(theme::UiColor::text_muted), 70);
+    for (auto frame = std::ranges::lower_bound(frames, axis.frame_at(bounds.x)); frame != frames.end(); ++frame) {
+        const auto x = axis.x_of(*frame);
+        if (x > bounds.x + bounds.w) break;
+        nk_stroke_line(canvas, x, bounds.y, x, bounds.y + bounds.h, 1.0f, color);
+    }
+}
+
 // Every how many lines to draw one, so that drawn lines stay at least `minimum` pixels apart.
 auto line_stride(double spacing_pixels, double minimum) -> std::uint64_t {
     std::uint64_t stride = 1;
@@ -292,8 +307,10 @@ void draw_audio_slicer_cuts(nk_command_buffer* canvas, struct nk_rect bounds, co
     if (!view.has_placed_cuts) draw_proposed_cuts(canvas, bounds, proposed_cuts(view), axis);
 }
 
-void draw_audio_grid(nk_context* context, nk_command_buffer* canvas, struct nk_rect bounds, const audio_grid_view_t& grid,
+void draw_audio_grid(nk_context* context, nk_command_buffer* canvas, struct nk_rect bounds, const audio_slicer_view_t& view,
                      const audio_waveform_axis_t& axis) {
+    const auto& grid = view.grid;
+    draw_snap_lines(canvas, bounds, view.snap_frames, axis);
     if (axis.viewport.frames_per_pixel <= 0 || grid.frames_per_measure <= 0) return;
     constexpr double minimum_line_pixels = 12.0;
     constexpr double minimum_label_pixels = 64.0;
@@ -301,8 +318,8 @@ void draw_audio_grid(nk_context* context, nk_command_buffer* canvas, struct nk_r
     const bool shows_beats = measure_pixels / 4.0 >= minimum_line_pixels;
     const auto stride = line_stride(measure_pixels, minimum_line_pixels);
     const auto label_stride = line_stride(measure_pixels, minimum_label_pixels);
-    const auto beat_color = chrome::with_alpha(theme::compose(theme::ComposeColor::beat_line), 70);
-    const auto measure_color = chrome::with_alpha(theme::compose(theme::ComposeColor::measure_line), 130);
+    const auto beat_color = chrome::with_alpha(theme::ui(theme::UiColor::text_muted), 120);
+    const auto measure_color = chrome::with_alpha(theme::ui(theme::UiColor::text_muted), 210);
     for (const auto& line : grid.lines) {
         const bool starts_measure = line.measure_number != 0;
         if (starts_measure ? (line.measure_number - 1) % stride != 0 : !shows_beats) continue;

@@ -5,6 +5,7 @@
 #include <wormedit/core/notifications.h>
 
 #include <array>
+#include <cstdint>
 #include <optional>
 
 #include <variant>
@@ -12,6 +13,7 @@
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 // Borrowed by reference only; the audio runtime headers stay out of Compose's includes.
 namespace wormedit::audio {
+class audition_session_t;
 class object_audition_controller_t;
 class preview_session_t;
 } // namespace wormedit::audio
@@ -67,6 +69,16 @@ class compose_auditions_t {
     [[nodiscard]] auto catalog_scope(compose_audition_inputs_t inputs) -> scope_t;
     [[nodiscard]] auto has_pending_request() const -> bool;
     [[nodiscard]] auto has_pending_request(const audition_request_t& request) const -> bool;
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    // The stretch of a listed sound that is playing, and the frame it has reached. Empty while nothing
+    // plays, and while a note or BGM event does.
+    struct playing_t {
+        asset_id_t asset;
+        std::uint64_t begin_frame{}, end_frame{};
+        std::uint64_t frame{};
+    };
+    [[nodiscard]] auto find_playing(const audio::audition_session_t& session) const -> std::optional<playing_t>;
+#endif
 
   private:
     using pending_t = std::array<std::optional<audition_request_t>,
@@ -81,12 +93,13 @@ class compose_auditions_t {
     void begin(phase_t phase);
     void finish(phase_t phase, const compose_audition_inputs_t& inputs);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    static void process_object_request(const editor_object_audition_request_t& request,
-                                      const compose_audition_inputs_t& inputs);
-    static void process_draft_request(const bmson_draft_audition_request_t& request,
-                                     const compose_audition_inputs_t& inputs);
-    static void process_catalog_request(const catalog_audition_request_t& request,
-                                       const compose_audition_inputs_t& inputs);
+    void process_object_request(const editor_object_audition_request_t& request,
+                                const compose_audition_inputs_t& inputs);
+    void process_draft_request(const bmson_draft_audition_request_t& request,
+                               const compose_audition_inputs_t& inputs);
+    void process_catalog_request(const catalog_audition_request_t& request,
+                                 const compose_audition_inputs_t& inputs);
+    std::optional<playing_t> started_; // as it started
 #endif
 };
 

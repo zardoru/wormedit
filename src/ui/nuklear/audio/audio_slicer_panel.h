@@ -24,7 +24,7 @@ void draw_audio_slicer_cuts(nk_command_buffer* canvas, struct nk_rect bounds, co
                             const audio_waveform_axis_t& axis);
 
 // The dim measure and beat lines over the waveform.
-void draw_audio_grid(nk_context* context, nk_command_buffer* canvas, struct nk_rect bounds, const audio_grid_view_t& grid,
+void draw_audio_grid(nk_context* context, nk_command_buffer* canvas, struct nk_rect bounds, const audio_slicer_view_t& view,
                      const audio_waveform_axis_t& axis);
 
 // The slice under a source frame: a found piece, or a grid cell while the sound is still being read.

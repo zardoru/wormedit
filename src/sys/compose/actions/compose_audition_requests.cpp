@@ -83,6 +83,7 @@ void compose_auditions_t::process_object_request(const editor_object_audition_re
         }
         pause_preview(inputs.preview.session, inputs.preview.output, inputs.preview.state);
         const auto started = inputs.audition.output.start(prepared->prepared->clips);
+        if (started) started_.reset();
         post_audition_started(inputs.notifications, static_cast<bool>(started), started.message(),
                               "Audio preview started.", "Audio preview could not start.");
         return;
@@ -120,6 +121,7 @@ void compose_auditions_t::process_draft_request(const bmson_draft_audition_reque
     if (resolved) {
         pause_preview(inputs.preview.session, inputs.preview.output, inputs.preview.state);
         const auto started = inputs.audition.output.start(resolved.clips);
+        if (started) started_.reset();
         post_audition_started(inputs.notifications, static_cast<bool>(started), started.message(),
                               "Staged BMSON region audition started.",
                               "Staged BMSON region audition could not start.");
@@ -166,8 +168,16 @@ void compose_auditions_t::process_catalog_request(const catalog_audition_request
     }
     pause_preview(inputs.preview.session, inputs.preview.output, inputs.preview.state);
     const auto started = inputs.audition.output.start(clips);
+    if (started) started_ = playing_t{.asset = resource->asset, .begin_frame = begin, .end_frame = end, .frame = begin};
     post_audition_started(inputs.notifications, static_cast<bool>(started), started.message(),
                           "Audio preview started.", "Audio preview could not start.");
+}
+
+auto compose_auditions_t::find_playing(const audio::audition_session_t& session) const -> std::optional<playing_t> {
+    if (!started_ || !session.is_active()) return std::nullopt;
+    auto playing = *started_;
+    playing.frame = std::min(playing.begin_frame + session.timeline_frame(), playing.end_frame);
+    return playing;
 }
 
 } // namespace wormedit::sys
@@ -219,7 +229,7 @@ void compose_auditions_t::finish(phase_t phase, const compose_audition_inputs_t&
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     for (const auto& request : requests) {
         if (!request) continue;
-        std::visit([&inputs](const auto& value) {
+        std::visit([this, &inputs](const auto& value) {
             using request_t = std::remove_cvref_t<decltype(value)>;
             if constexpr (std::same_as<request_t, editor_object_audition_request_t>)
                 process_object_request(value, inputs);

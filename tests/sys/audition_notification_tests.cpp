@@ -139,6 +139,29 @@ TEST_CASE("Catalog SDL start failure and real dummy success use typed audition f
     expect_audition(fixture.center.current_line()->message == "Edit applied.");
 }
 
+TEST_CASE("A playing stretch of a listed sound says how far it is", "[audio][audition-notification]") {
+    expect_audition(SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy"));
+    expect_audition(SDL_InitSubSystem(SDL_INIT_AUDIO));
+    audio_lifetime_t lifetime;
+    audition_fixture_t fixture;
+    expect_audition(static_cast<bool>(fixture.sources.create_source({.asset = asset_id_t{1},
+        .path = std::filesystem::path(WORMEDIT_FIXTURE_DIR) / "audio/keysound-c4.ogg",
+        .source = {"fixture:keysound-c4.ogg", "playhead-test"}})));
+    fixture.history.document.resources = {{.id = resource_id_t{1}, .asset = asset_id_t{1}}};
+    expect_audition(fixture.output.open());
+    const auto playing = [&] { return fixture.auditions.find_playing(fixture.audition_session); };
+    expect_audition(!playing());
+    fixture.auditions.submit(catalog_audition_request_t{.resource = resource_id_t{1},
+        .frames = catalog_audition_request_t::frames_t{1'000, 8'000}});
+    { auto scope = fixture.auditions.catalog_scope(fixture.inputs()); }
+    const auto started = playing();
+    expect_audition(started && started->asset == asset_id_t{1});
+    expect_audition(started->begin_frame == 1'000 && started->end_frame == 8'000);
+    expect_audition(started->frame >= 1'000 && started->frame <= 8'000);
+    static_cast<void>(fixture.output.stop());
+    expect_audition(!playing());
+}
+
 TEST_CASE("Native hitsound note click reaches dummy output independently of playback mute",
           "[audio][audition-notification][hitsound]") {
     expect_audition(SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy"));

@@ -3695,6 +3695,12 @@ struct application_t::implementation_t {
         flattened.view.compose.chart_audio_codecs = jobs.rendered_audio_runtime.codecs();
         auto& audio = *flattened.view.audio_slices;
         jobs.audio_slicer_runtime.populate(audio, {session.history.document, session.project_identity.asset_base});
+        audio.playhead.reset();
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+        const auto playing = commands.project.auditions.find_playing(transport.audition_session());
+        if (playing && playing->asset == audio.selected_asset_id)
+            audio.playhead = {playing->begin_frame, playing->end_frame, playing->frame};
+#endif
         flattened.view.file_jobs.preview = views.project_chart_runtime.preview_view();
         const auto export_confirmation = jobs.export_runtime.confirmation_view();
         flattened.view.compose.export_confirmation_required = export_confirmation.required;

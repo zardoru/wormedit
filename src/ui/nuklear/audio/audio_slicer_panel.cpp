@@ -3,15 +3,19 @@
 #include "ui/nuklear/audio/audio_state.h"
 #include "ui/nuklear/audio/audio_ui_window.h"
 #include "ui/nuklear/chrome/chrome.h"
+#include "ui/nuklear/chrome/color.h"
 #include "ui/nuklear/chrome/ui_metrics.h"
 #include "ui/nuklear/render/theme.h"
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace wormedit::ui {
 namespace {
@@ -97,20 +101,48 @@ auto screen_x(std::uint64_t frame, struct nk_rect bounds, const audio::waveform_
         (static_cast<double>(frame) - viewport.begin_frame) / viewport.frames_per_pixel);
 }
 
-void draw_cut(nk_command_buffer* canvas, struct nk_rect bounds, float x, nk_color color) {
-    if (x >= bounds.x && x <= bounds.x + bounds.w)
-        nk_stroke_line(canvas, x, bounds.y, x, bounds.y + bounds.h, 1.0f, color);
+// A dotted line; where neighbours are only pixels apart, just its ends, so the waveform stays readable.
+void draw_proposed_cut(nk_command_buffer* canvas, struct nk_rect bounds, float x, bool is_crowded) {
+    if (x < bounds.x || x > bounds.x + bounds.w) return;
+    constexpr float dot = 5.0f;
+    constexpr float gap = 5.0f;
+    constexpr float tick = 7.0f;
+    const auto color = chrome::with_alpha(theme::ui(theme::UiColor::waveform_playhead), 150);
+    const auto bottom = bounds.y + bounds.h;
+    if (is_crowded) {
+        nk_stroke_line(canvas, x, bounds.y, x, bounds.y + tick, 1.0f, color);
+        nk_stroke_line(canvas, x, bottom - tick, x, bottom, 1.0f, color);
+        return;
+    }
+    for (auto y = bounds.y; y < bottom; y += dot + gap)
+        nk_stroke_line(canvas, x, y, x, std::min(y + dot, bottom), 1.0f, color);
 }
 
-// Cuts closer than a few pixels fade, so a long view still shows the waveform.
-auto cut_color(double cuts, const audio_slicer_view_t& view, const audio::waveform_viewport_t& viewport) -> nk_color {
-    auto color = theme::ui(theme::UiColor::waveform_playhead);
-    const auto frames = view.pieces.empty()
-        ? (view.cut_frames.empty() ? 0.0 : static_cast<double>(view.cut_frames.back()))
-        : static_cast<double>(view.pieces.back().end_frame);
-    const auto spacing = cuts > 0 ? frames / cuts / viewport.frames_per_pixel : 0.0;
-    color.a = static_cast<nk_byte>(std::clamp(spacing * 14.0, 36.0, 220.0));
-    return color;
+void draw_proposed_cuts(nk_command_buffer* canvas, struct nk_rect bounds, std::span<const std::uint64_t> frames,
+                        const audio::waveform_viewport_t& viewport, float shift) {
+    constexpr double crowded_pixels = 9.0;
+    if (frames.empty()) return;
+    const auto spacing = static_cast<double>(frames.back()) / static_cast<double>(frames.size()) / viewport.frames_per_pixel;
+    for (const auto frame : frames)
+        draw_proposed_cut(canvas, bounds, screen_x(frame, bounds, viewport, shift), spacing < crowded_pixels);
+}
+
+// Every how many lines to draw one, so that drawn lines stay at least `minimum` pixels apart.
+auto line_stride(double spacing_pixels, double minimum) -> std::uint64_t {
+    std::uint64_t stride = 1;
+    while (spacing_pixels * static_cast<double>(stride) < minimum && stride < 65'536) stride *= 2;
+    return stride;
+}
+
+void draw_measure_label(nk_context* context, nk_command_buffer* canvas, struct nk_rect bounds, float x,
+                        const audio_grid_view_t& grid, std::uint64_t measure_number) {
+    std::array<char, 24> label{};
+    const auto number = static_cast<unsigned long long>(measure_number);
+    const auto length = grid.bms_measure_labels ? std::snprintf(label.data(), label.size(), "#%03llu", number - 1)
+                                                : std::snprintf(label.data(), label.size(), "M%llu", number);
+    const auto* font = context->style.font;
+    nk_draw_text(canvas, nk_rect(x + 4.0f, bounds.y + 2.0f, 56.0f, font->height), label.data(), length, font,
+                 nk_rgba(0, 0, 0, 0), chrome::text_faint());
 }
 
 } // namespace
@@ -119,7 +151,7 @@ auto audio_slicer_controls_height(nk_context* context, const audio_slicer_view_t
     const auto& pending = worm_ui_nuklear_audio_state().slicer_pending_draft;
     const auto tempo = pending ? pending->tempo : view.draft.tempo;
     const int default_rows = tempo == audio_slicer_tempo_t::typed ? 2 : 1;
-    constexpr int compact_rows = 1 + division_rows + 2;
+    constexpr int compact_rows = division_rows + 2;
     const int rows = default_rows + compact_rows + 1 + 1;
     return static_cast<float>(default_rows) * metrics::control_default +
            static_cast<float>(compact_rows) * metrics::control_compact + metrics::row_text +
@@ -131,8 +163,6 @@ void render_audio_slicer_controls(nk_context* context, const audio_slicer_view_t
     if (pending == view.draft) pending.reset();
     auto draft = pending.value_or(view.draft);
 
-    nk_layout_row_dynamic(context, metrics::control_compact, 1);
-    nk_label(context, "Slice into keysounds", NK_TEXT_LEFT);
     render_tempo(context, draft);
     render_divisions(context, draft);
     render_options(context, view, draft);
@@ -169,13 +199,36 @@ void draw_audio_slicer_cuts(nk_command_buffer* canvas, struct nk_rect bounds, co
                             const audio::waveform_viewport_t& viewport, float shift) {
     if (viewport.frames_per_pixel <= 0) return;
     if (view.pieces.empty()) {
-        const auto color = cut_color(static_cast<double>(view.cut_frames.size()), view, viewport);
-        for (const auto frame : view.cut_frames) draw_cut(canvas, bounds, screen_x(frame, bounds, viewport, shift), color);
+        draw_proposed_cuts(canvas, bounds, view.cut_frames, viewport, shift);
         return;
     }
-    const auto color = cut_color(static_cast<double>(view.pieces.size()), view, viewport);
+    std::vector<std::uint64_t> frames;
     for (const auto& piece : view.pieces)
-        if (piece.begin_frame) draw_cut(canvas, bounds, screen_x(piece.begin_frame, bounds, viewport, shift), color);
+        if (piece.begin_frame) frames.push_back(piece.begin_frame);
+    draw_proposed_cuts(canvas, bounds, frames, viewport, shift);
+}
+
+void draw_audio_grid(nk_context* context, nk_command_buffer* canvas, struct nk_rect bounds, const audio_grid_view_t& grid,
+                     const audio::waveform_viewport_t& viewport, float shift) {
+    if (viewport.frames_per_pixel <= 0 || grid.frames_per_measure <= 0) return;
+    constexpr double minimum_line_pixels = 12.0;
+    constexpr double minimum_label_pixels = 64.0;
+    const auto measure_pixels = grid.frames_per_measure / viewport.frames_per_pixel;
+    const bool shows_beats = measure_pixels / 4.0 >= minimum_line_pixels;
+    const auto stride = line_stride(measure_pixels, minimum_line_pixels);
+    const auto label_stride = line_stride(measure_pixels, minimum_label_pixels);
+    const auto beat_color = chrome::with_alpha(theme::compose(theme::ComposeColor::beat_line), 70);
+    const auto measure_color = chrome::with_alpha(theme::compose(theme::ComposeColor::measure_line), 130);
+    for (const auto& line : grid.lines) {
+        const bool starts_measure = line.measure_number != 0;
+        if (starts_measure ? (line.measure_number - 1) % stride != 0 : !shows_beats) continue;
+        const auto x = screen_x(line.frame, bounds, viewport, shift);
+        if (x < bounds.x) continue;
+        if (x > bounds.x + bounds.w) break;
+        nk_stroke_line(canvas, x, bounds.y, x, bounds.y + bounds.h, 1.0f, starts_measure ? measure_color : beat_color);
+        if (starts_measure && (line.measure_number - 1) % label_stride == 0)
+            draw_measure_label(context, canvas, bounds, x, grid, line.measure_number);
+    }
 }
 
 auto audio_slicer_piece_at(const audio_slicer_view_t& view, std::uint64_t frame, std::uint64_t total_frames)

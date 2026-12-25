@@ -9,6 +9,8 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <type_traits>
+#include <utility>
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 #include <wormedit/audio/slice_render.h>
 #endif
@@ -25,16 +27,45 @@ auto finish_plan(audio_slicer_outcome_t outcome) -> result_t<audio_slice_plan_t,
     return std::unexpected(outcome.diagnostics.front().message);
 }
 
-auto plan_on_chart(const ui::audio_slicer_settings_t& settings, const chart_document_t& chart,
-    std::uint32_t rate, std::uint64_t frames, std::optional<std::uint64_t> source_row) -> result_t<audio_slice_plan_t, std::string> {
-    const auto measures = measure_index_t::from(chart);
-    const auto timing = timing_index_t::from(chart);
-    if (!measures || !timing.value) return std::unexpected("The chart's timing has errors. Fix them or type a tempo.");
-    return finish_plan(audio_slice_plan_t::from(chart_slicer_request_t{
-        .measures = *measures, .timing = *timing.value, .division = settings.division,
-        .sample_rate = rate, .source_frames = frames, .source_row = source_row,
-        .maximum_slices = maximum_slicer_cuts}));
+// Hands the settings to `use` as a request on the chart's tempo or on the typed one.
+template <typename Use>
+auto with_grid_request(const ui::audio_slicer_settings_t& settings, const chart_document_t* chart,
+    std::uint32_t rate, std::uint64_t frames, std::optional<std::uint64_t> source_row, Use use)
+    -> result_t<std::invoke_result_t<Use, const chart_slicer_request_t&>, std::string> {
+    if (settings.tempo == ui::audio_slicer_tempo_t::chart) {
+        if (!chart) return std::unexpected("Select a difficulty, or type a tempo.");
+        const auto measures = measure_index_t::from(*chart);
+        const auto timing = timing_index_t::from(*chart);
+        if (!measures || !timing.value)
+            return std::unexpected("The chart's timing has errors. Fix them or type a tempo.");
+        return use(chart_slicer_request_t{.measures = *measures, .timing = *timing.value,
+            .division = settings.division, .sample_rate = rate, .source_frames = frames,
+            .source_row = source_row, .maximum_slices = maximum_slicer_cuts});
+    }
+    constexpr std::int64_t maximum_bpm_numerator = std::int64_t{1} << 40;
+    const auto bpm = parse_exact_decimal(settings.bpm);
+    const auto offset = parse_exact_decimal(settings.offset);
+    if (!bpm || bpm->numerator <= 0 || bpm->numerator > maximum_bpm_numerator)
+        return std::unexpected("Enter a positive BPM.");
+    if (!offset) return std::unexpected("Enter the offset in seconds.");
+    return use(::wormedit::audio_slicer_request_t{
+        .beats_per_minute = {static_cast<std::uint64_t>(bpm->numerator), bpm->denominator},
+        .offset_seconds = *offset, .sample_rate = rate,
+        .source_frames = frames, .maximum_slices = maximum_slicer_cuts});
 }
+
+struct cuts_of_grid_t {
+    std::uint32_t division;
+    auto operator()(const chart_slicer_request_t& request) const -> audio_slicer_outcome_t {
+        return audio_slice_plan_t::from(request);
+    }
+    // BPM counts quarter notes and the division counts cuts per whole note.
+    auto operator()(::wormedit::audio_slicer_request_t request) const -> audio_slicer_outcome_t {
+        request.beats_per_minute.numerator *= division;
+        request.beats_per_minute.denominator *= 4;
+        return audio_slice_plan_t::from(request);
+    }
+};
 
 auto count_text(std::size_t count, std::string_view one, std::string_view many) -> std::string {
     return std::to_string(count).append(" ").append(count == 1 ? one : many);
@@ -98,21 +129,15 @@ auto whole_playback_t::find(const chart_document_t& chart, resource_id_t sound) 
 
 auto build_audio_slicer_plan(const ui::audio_slicer_settings_t& settings, const chart_document_t* chart,
     std::uint32_t rate, std::uint64_t frames, std::optional<std::uint64_t> source_row) -> result_t<audio_slice_plan_t, std::string> {
-    if (settings.tempo == ui::audio_slicer_tempo_t::chart) {
-        if (!chart) return std::unexpected("Select a difficulty, or type a tempo.");
-        return plan_on_chart(settings, *chart, rate, frames, source_row);
-    }
-    constexpr std::int64_t maximum_bpm_numerator = std::int64_t{1} << 40;
-    const auto bpm = parse_exact_decimal(settings.bpm);
-    const auto offset = parse_exact_decimal(settings.offset);
-    if (!bpm || bpm->numerator <= 0 || bpm->numerator > maximum_bpm_numerator)
-        return std::unexpected("Enter a positive BPM.");
-    if (!offset) return std::unexpected("Enter the offset in seconds.");
-    // BPM counts quarter notes and the division counts cuts per whole note.
-    return finish_plan(audio_slice_plan_t::from(::wormedit::audio_slicer_request_t{
-        .beats_per_minute = {static_cast<std::uint64_t>(bpm->numerator) * settings.division, bpm->denominator * 4},
-        .division = 1, .offset_seconds = *offset, .sample_rate = rate,
-        .source_frames = frames, .maximum_slices = maximum_slicer_cuts}));
+    auto outcome = with_grid_request(settings, chart, rate, frames, source_row, cuts_of_grid_t{settings.division});
+    if (!outcome) return std::unexpected(outcome.error());
+    return finish_plan(std::move(*outcome));
+}
+
+auto build_audio_slicer_grid(const ui::audio_slicer_settings_t& settings, const chart_document_t* chart,
+    std::uint32_t rate, std::uint64_t frames, std::optional<std::uint64_t> source_row) -> source_grid_t {
+    return with_grid_request(settings, chart, rate, frames, source_row,
+        [](const auto& request) { return source_grid_t::from(request); }).value_or(source_grid_t{});
 }
 audio_slicer_files_t::~audio_slicer_files_t() {
     if (retained || directory.empty()) return;
@@ -369,6 +394,7 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
     source_ = source;
     plan_key_ = ui::audio_slicer_plan_key_t{++generation_};
     plan_ = {};
+    grid_ = {};
     plan_error_.clear();
     playback_.reset();
     cut_rows_.clear();
@@ -384,8 +410,10 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
         return;
     }
     if (chart) playback_ = whole_playback_t::find(*chart, source.resource);
-    auto plan = build_audio_slicer_plan(draft_, chart, source.rate, source.frames,
-                                        playback_ ? std::optional{playback_->row} : std::nullopt);
+    const auto source_row = playback_ ? std::optional{playback_->row} : std::nullopt;
+    grid_ = build_audio_slicer_grid(draft_, chart, source.rate, source.frames, source_row);
+    is_bms_grid_ = chart && chart->source_family == format_family_t::bms && draft_.tempo == ui::audio_slicer_tempo_t::chart;
+    auto plan = build_audio_slicer_plan(draft_, chart, source.rate, source.frames, source_row);
     if (!plan) {
         plan_error_ = plan.error();
         return;
@@ -494,6 +522,13 @@ void runtime::audio_slicer_t::populate_pieces(ui::audio_slicer_view_t& view) con
 #endif
 }
 
+void runtime::audio_slicer_t::populate_grid(ui::audio_grid_view_t& view) const {
+    view = {.frames_per_measure = grid_.frames_per_measure, .bms_measure_labels = is_bms_grid_};
+    view.lines.reserve(grid_.lines.size());
+    for (const auto& line : grid_.lines)
+        view.lines.push_back({line.frame, line.measure ? *line.measure + 1 : 0});
+}
+
 void runtime::audio_slicer_t::populate(ui::audio_slices_view_t& audio, const session_t& session) {
     const auto source = source_t::from(audio);
     if (!plan_key_ || source != source_) rebuild_plan(source, session.document);
@@ -508,6 +543,7 @@ void runtime::audio_slicer_t::populate(ui::audio_slices_view_t& audio, const ses
     for (const auto& range : plan_.ranges)
         if (range.begin_frame) view.cut_frames.push_back(range.begin_frame);
     populate_pieces(view);
+    populate_grid(view.grid);
     view.message = plan_message(session);
     view.slice_label = slice_label();
     view.placement = {.blocked = placement_blocked_, .in_stem = playback_ && playback_->is_stem()};

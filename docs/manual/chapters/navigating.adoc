@@ -139,6 +139,8 @@ diagnostic identifies the timing event to adjust.
 * kbd:[Ctrl] + wheel zooms around the pointer. The zoom buttons and *Reset view* are at the left
 of the toolbar.
 
+The waveform on *Audio Slices* scrolls and zooms the same way, sideways.
+
 == Playback
 
 [cols="2,3",options="header"]

@@ -86,4 +86,23 @@ struct audio_slice_plan_t {
 using audio_slicer_outcome_t =
     diagnosed_t<audio_slice_plan_t, std::vector<audio_slicer_diagnostic_t>>;
 
+// The measures and beats that fall on a source, to draw behind its waveform. Empty when the
+// tempo is unusable; the slice plan for the same request says why.
+struct source_grid_t {
+    struct line_t {
+        std::uint64_t frame{};
+        // The measure this line starts, counted from 0; empty on the beats inside a measure.
+        std::optional<std::uint64_t> measure;
+
+        auto operator==(const line_t&) const -> bool = default;
+    };
+    [[nodiscard]] static auto from(const audio_slicer_request_t& request) -> source_grid_t;
+    [[nodiscard]] static auto from(const chart_slicer_request_t& request) -> source_grid_t;
+
+    std::vector<line_t> lines;
+    // Length of a standard measure at the tempo the source starts with.
+    double frames_per_measure{};
+    auto operator==(const source_grid_t&) const -> bool = default;
+};
+
 } // namespace wormedit

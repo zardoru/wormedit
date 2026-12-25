@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <optional>
 #include <utility>
 
@@ -232,58 +233,120 @@ class cut_collector_t {
     std::uint64_t previous_{};
 };
 
-// Cuts on the chart's measures. Returns false when no cut is left to make.
-auto add_measure_cuts(const chart_slicer_request_t& request, signed_rational_t source_start,
-                      cut_collector_t& cuts) -> bool {
+// Visits the chart's grid of `division` steps per whole note as (source frame, measure, step),
+// each measure starting it again. Stops and returns false once the visitor does.
+template <typename Visit>
+auto visit_chart_grid(const chart_slicer_request_t& request, std::uint32_t division,
+                      signed_rational_t source_start, Visit visit) -> bool {
     const auto resolution = request.timing.divisions_per_standard_measure;
-    for (const auto& measure : request.measures.entries) {
+    for (std::uint64_t index = 0; index < request.measures.entries.size(); ++index) {
+        const auto& measure = request.measures.entries[index];
         for (std::uint64_t step = 0;; ++step) {
             const auto scaled = step * resolution;
-            if (scaled / request.division >= measure.row_capacity) break;
-            const auto row = measure.absolute_begin_row + scaled / request.division;
-            const auto time = request.timing.seconds_at(
-                exact_chart_row_t{row, {scaled % request.division, request.division}});
+            if (scaled / division >= measure.row_capacity) break;
+            const auto row = measure.absolute_begin_row + scaled / division;
+            const auto time = request.timing.seconds_at(exact_chart_row_t{row, {scaled % division, division}});
             const auto elapsed = time ? subtract_exact(*time.seconds, source_start) : std::nullopt;
             const auto frame = elapsed ? sample_frame_at(*elapsed, request.sample_rate).frame : std::nullopt;
-            // A cut before the source starts has no frame.
-            if (frame && !cuts.add(*frame)) return false;
+            // A step before the source starts has no frame.
+            if (frame && !visit(*frame, index, step)) return false;
         }
     }
     return true;
 }
 
-void add_tail_cuts(const chart_slicer_request_t& request, double source_start, cut_collector_t& cuts) {
+// The same past the chart's end, in standard measures at the last tempo.
+template <typename Visit>
+void visit_tail_grid(const chart_slicer_request_t& request, std::uint32_t division,
+                     signed_rational_t source_start, Visit visit) {
     const auto end = request.timing.seconds_at_approx(request.timing.total_rows,
                                                       chart_end_policy_t::extrapolate_tail);
     const auto row_seconds = request.timing.tail_seconds_per_row();
     if (!end || !row_seconds) return;
-    const auto step = *row_seconds * static_cast<double>(request.timing.divisions_per_standard_measure) /
-                      request.division * request.sample_rate;
-    if (step < 1.0) return;
+    const auto length = *row_seconds * static_cast<double>(request.timing.divisions_per_standard_measure) /
+                        division * request.sample_rate;
+    if (length < 1.0) return;
+    const auto start = static_cast<double>(source_start.numerator) / static_cast<double>(source_start.denominator);
     for (std::uint64_t index = 0;; ++index) {
-        const auto frame = (*end - source_start) * request.sample_rate + static_cast<double>(index) * step;
-        if (frame >= 0.0 && !cuts.add(static_cast<std::uint64_t>(std::llround(frame)))) return;
+        const auto frame = (*end - start) * request.sample_rate + static_cast<double>(index) * length;
+        if (frame >= 0.0 && !visit(static_cast<std::uint64_t>(std::llround(frame)),
+                                   request.measures.entries.size() + index / division, index % division)) return;
     }
 }
+
+template <typename Visit>
+void visit_grid(const chart_slicer_request_t& request, std::uint32_t division, signed_rational_t source_start,
+                Visit visit) {
+    if (visit_chart_grid(request, division, source_start, visit))
+        visit_tail_grid(request, division, source_start, visit);
+}
+
+// When the source starts to play; nothing when that row has no time.
+auto source_start_of(const chart_slicer_request_t& request) -> std::optional<signed_rational_t> {
+    if (!request.source_row) return signed_rational_t{0, 1};
+    return request.timing.seconds_at(*request.source_row).seconds;
+}
+
+// The timing must have rows.
+auto frames_per_measure_at(const chart_slicer_request_t& request) -> double {
+    const auto& rows = request.timing.rows;
+    const auto after = std::ranges::upper_bound(rows, request.source_row.value_or(0), {}, &timing_row_state_t::absolute_row);
+    const auto& state = after == rows.begin() ? *after : *std::prev(after);
+    if (state.effective_bpm.numerator <= 0) return 0.0;
+    return 240.0 * static_cast<double>(state.effective_bpm.denominator) /
+           static_cast<double>(state.effective_bpm.numerator) * request.sample_rate;
+}
+
+constexpr std::uint32_t beats_per_measure = 4;
+// Far more lines than a song has beats; a tiny typed tempo step cannot fill memory.
+constexpr std::size_t maximum_grid_lines = 50'000;
 
 } // namespace
 
 auto audio_slice_plan_t::from(const chart_slicer_request_t& request) -> audio_slicer_outcome_t {
     if (auto diagnostics = validate(request); !diagnostics.empty())
         return {.value = {}, .diagnostics = std::move(diagnostics)};
-    signed_rational_t source_start{0, 1};
-    if (request.source_row) {
-        const auto time = request.timing.seconds_at(*request.source_row);
-        if (!time)
-            return {.value = {}, .diagnostics = {{audio_slicer_error_code_t::invalid_offset,
-                                                  "the source starts outside the chart's timing"}}};
-        source_start = *time.seconds;
-    }
+    const auto source_start = source_start_of(request);
+    if (!source_start)
+        return {.value = {}, .diagnostics = {{audio_slicer_error_code_t::invalid_offset,
+                                              "the source starts outside the chart's timing"}}};
     cut_collector_t cuts{request};
-    if (add_measure_cuts(request, source_start, cuts))
-        add_tail_cuts(request, static_cast<double>(source_start.numerator) /
-                               static_cast<double>(source_start.denominator), cuts);
+    visit_grid(request, request.division, *source_start,
+               [&cuts](std::uint64_t frame, std::uint64_t, std::uint64_t) { return cuts.add(frame); });
     return cuts.finish();
+}
+
+auto source_grid_t::from(const chart_slicer_request_t& request) -> source_grid_t {
+    if (!validate(request).empty() || request.timing.rows.empty()) return {};
+    const auto source_start = source_start_of(request);
+    if (!source_start) return {};
+    source_grid_t grid{.frames_per_measure = frames_per_measure_at(request)};
+    visit_grid(request, beats_per_measure, *source_start,
+        [&](std::uint64_t frame, std::uint64_t measure, std::uint64_t beat) {
+            if (frame >= request.source_frames || grid.lines.size() >= maximum_grid_lines) return false;
+            grid.lines.push_back({frame, beat == 0 ? std::optional{measure} : std::nullopt});
+            return true;
+        });
+    return grid;
+}
+
+auto source_grid_t::from(const audio_slicer_request_t& request) -> source_grid_t {
+    if (!validate(request).empty()) return {};
+    const auto beat = 60.0 * static_cast<double>(request.beats_per_minute.denominator) /
+                      static_cast<double>(request.beats_per_minute.numerator) * request.sample_rate;
+    if (beat < 1.0) return {};
+    const auto offset = static_cast<double>(request.offset_seconds.numerator) /
+                        static_cast<double>(request.offset_seconds.denominator) * request.sample_rate;
+    source_grid_t grid{.frames_per_measure = beat * beats_per_measure};
+    // Beats before the source keep their numbers: an early offset starts inside a later measure.
+    const auto first = offset < 0.0 ? static_cast<std::uint64_t>(std::ceil(-offset / beat)) : 0U;
+    for (auto index = first; grid.lines.size() < maximum_grid_lines; ++index) {
+        const auto frame = std::max(0.0, std::round(offset + static_cast<double>(index) * beat));
+        if (frame >= static_cast<double>(request.source_frames)) break;
+        grid.lines.push_back({static_cast<std::uint64_t>(frame),
+                              index % beats_per_measure == 0 ? std::optional{index / beats_per_measure} : std::nullopt});
+    }
+    return grid;
 }
 
 } // namespace wormedit

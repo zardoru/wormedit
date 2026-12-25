@@ -44,7 +44,21 @@ struct audio_slicer_piece_t {
     auto operator==(const audio_slicer_piece_t&) const -> bool = default;
 };
 
+// The measures and beats behind a waveform.
+struct audio_grid_line_t {
+    std::uint64_t frame{};
+    std::uint64_t measure_number{}; // of the measure it starts, from 1; 0 on beats
+    auto operator==(const audio_grid_line_t&) const -> bool = default;
+};
+struct audio_grid_view_t {
+    std::vector<audio_grid_line_t> lines;
+    // A standard measure at the tempo the sound starts with; 0 without a tempo.
+    double frames_per_measure{};
+    bool bms_measure_labels{};
+};
+
 struct audio_slicer_view_t {
+    audio_grid_view_t grid;
     // The grid's cuts, and once the audio has been read, the pieces they leave.
     std::vector<std::uint64_t> cut_frames;
     std::vector<audio_slicer_piece_t> pieces;

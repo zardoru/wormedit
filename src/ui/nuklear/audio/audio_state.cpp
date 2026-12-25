@@ -27,3 +27,8 @@ auto worm_ui_nuklear_audio_list_key_command(int direction, bool audition) noexce
     state.list_audition_pending = state.list_audition_pending || audition;
     return true;
 }
+
+void worm_ui_nuklear_audio_zoom_text(const char* text) noexcept {
+    for (const char* character = text; character && *character != '\0'; ++character)
+        worm_ui_nuklear_audio_state().waveform_zoom_steps_pending += *character == '+' ? 1 : *character == '-' ? -1 : 0;
+}

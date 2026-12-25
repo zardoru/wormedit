@@ -31,6 +31,9 @@ struct whole_playback_t {
 [[nodiscard]] auto build_audio_slicer_plan(const ui::audio_slicer_settings_t&, const chart_document_t* chart,
     std::uint32_t rate, std::uint64_t frames, std::optional<std::uint64_t> source_row = {})
     -> result_t<audio_slice_plan_t, std::string>;
+// The measures and beats of the same tempo; empty when the settings give none.
+[[nodiscard]] auto build_audio_slicer_grid(const ui::audio_slicer_settings_t&, const chart_document_t* chart,
+    std::uint32_t rate, std::uint64_t frames, std::optional<std::uint64_t> source_row = {}) -> source_grid_t;
 
 struct audio_slicer_request_t {
     ui::audio_slicer_settings_t settings;
@@ -99,12 +102,15 @@ private:
     // Why the read sound cannot become keysounds with these settings; empty when it can.
     [[nodiscard]] auto content_problem() const -> std::string;
     void populate_pieces(ui::audio_slicer_view_t&) const;
+    void populate_grid(ui::audio_grid_view_t&) const;
 
     ui::audio_slicer_settings_t draft_;
     source_t source_;
     std::uint64_t generation_{};
     std::optional<ui::audio_slicer_plan_key_t> plan_key_;
     audio_slice_plan_t plan_;
+    source_grid_t grid_;
+    bool is_bms_grid_{};
     std::optional<whole_playback_t> playback_;
     std::vector<std::uint64_t> cut_rows_; // one per cut, when the result goes into the chart
     std::string placement_blocked_;

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <cmath>
 #include <source_location>
+#include <utility>
 
 namespace {
 template<class T>
@@ -70,6 +71,24 @@ struct fixture_t {
         release_compose_inputs=released.get().input.compose_inputs.size();
         return result;
     }
+    // Screen position of a source frame in the drawn waveform, whose right edge is the Fit button's.
+    auto waveform_point(double frame) -> std::pair<float, float> {
+        const auto fit = harness.drawn_text_center("Fit");
+        expect(fit);
+        const auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
+        const auto left = fit->first + 22.0f - static_cast<float>(viewport.pixel_width);
+        return {left + static_cast<float>((frame - static_cast<double>(viewport.begin_frame)) / viewport.frames_per_pixel),
+                fit->second + 100.0f};
+    }
+    void wheel_at(double frame, float steps, SDL_Keymod modifiers = SDL_KMOD_NONE) {
+        const auto [x, y] = waveform_point(frame);
+        SDL_Event motion{}; motion.type = SDL_EVENT_MOUSE_MOTION;
+        motion.motion.x = x; motion.motion.y = y;
+        (void)harness.frame({&motion, 1});
+        SDL_Event wheel{}; wheel.type = SDL_EVENT_MOUSE_WHEEL;
+        wheel.wheel.y = steps; wheel.wheel.mouse_x = x; wheel.wheel.mouse_y = y;
+        (void)harness.frame({&wheel, 1}, modifiers);
+    }
     void focus_list() {
         const auto bounds=harness.drawn_text_center("Kick  ·  Keysound");
         expect(bounds); (void)click(bounds->first,bounds->second);
@@ -101,10 +120,11 @@ TEST_CASE("Sounds waveform zoom retains pointer anchor and asset change resets v
     fixture_t fixture;
     auto& state=worm_ui_nuklear_audio_state();
     const auto before=state.waveform_viewport;
-    const auto plus=fixture.harness.drawn_text_center("+"); expect(plus);
-    (void)fixture.click(plus->first,plus->second);
+    const auto anchor=fixture.waveform_point(300'000);
+    fixture.wheel_at(300'000, 1.0f, SDL_KMOD_LCTRL);
     expect(state.waveform_viewport.frames_per_pixel<before.frames_per_pixel);
     expect(state.waveform_viewport.begin_frame>0);
+    expect(std::abs(fixture.waveform_point(300'000).first-anchor.first)<1.5f);
     wormedit::ui::audio_waveform_viewport_request_t request{};
     worm_ui_nuklear_audio_waveform_viewport_request(request);
     expect(request.valid); expect(request.asset_id==wormedit::asset_id_t{11});
@@ -113,6 +133,33 @@ TEST_CASE("Sounds waveform zoom retains pointer anchor and asset change resets v
     (void)fixture.harness.frame();
     expect(state.waveform_viewport.begin_frame==0);
     expect(state.waveform_asset_id==22);
+}
+
+TEST_CASE("Sounds waveform opens at Compose's px/measure, scrolls by wheel and keeps its zoom",
+          "[event-harness][sounds-workflow]") {
+    fixture_t fixture;
+    auto& state = worm_ui_nuklear_audio_state();
+    auto& view = *fixture.harness.view().audio_slices;
+    // Forty measures of one second each do not fit at 192 px/measure.
+    view.total_frames = view.waveform_end_frame = 40 * 48'000;
+    view.slicer.grid.frames_per_measure = 48'000;
+    (void)fixture.harness.frame(); (void)fixture.harness.frame();
+    expect(fixture.harness.drawn_text_center("192 px/measure"));
+    expect(state.waveform_viewport.frames_per_pixel == 250.0);
+    fixture.wheel_at(48'000, -2.0f);
+    expect(state.waveform_viewport.begin_frame == 2 * 48 * 250);
+    fixture.wheel_at(48'000, 5.0f);
+    expect(state.waveform_viewport.begin_frame == 0);
+
+    SDL_Event plus{};
+    plus.type = plus.text.type = SDL_EVENT_TEXT_INPUT;
+    plus.text.text = "+";
+    (void)fixture.harness.frame({&plus, 1});
+    (void)fixture.harness.frame();
+    expect(fixture.harness.drawn_text_center("240 px/measure"));
+    view.selected_asset_id = wormedit::asset_id_t{22};
+    (void)fixture.harness.frame(); (void)fixture.harness.frame();
+    expect(fixture.harness.drawn_text_center("240 px/measure"));
 }
 
 TEST_CASE("Sounds properties are staged, revertible and stamped before Apply",
@@ -169,10 +216,9 @@ TEST_CASE("Sounds pan and alignment drag are separate zoom-aware gestures",
           "[event-harness][sounds-workflow]") {
     fixture_t fixture;
     auto& state=worm_ui_nuklear_audio_state();
-    const auto plus=fixture.harness.drawn_text_center("+"); expect(plus);
-    (void)fixture.click(plus->first,plus->second);
+    fixture.wheel_at(240'000, 1.0f, SDL_KMOD_LCTRL);
     const auto before=state.waveform_viewport;
-    const auto x=plus->first, y=plus->second+100;
+    const auto [x,y]=fixture.waveform_point(240'000);
     const auto down=pointer(x,y,true);
     expect(fixture.harness.frame({&down,1}).get().audio_offset_drag.action==WORM_UI_AUDIO_OFFSET_DRAG_NONE);
     SDL_Event move{}; move.type=SDL_EVENT_MOUSE_MOTION;
@@ -265,25 +311,23 @@ TEST_CASE("Sounds double click cannot audition through Options",
 TEST_CASE("Sounds waveform instructions remain visible at narrow workspace size",
           "[event-harness][sounds-workflow]") {
     fixture_t fixture{800,720};
-    const auto pan=fixture.harness.drawn_text_center("Wheel: zoom · Drag: pan");
-    const auto align=fixture.harness.drawn_text_center("Shift-drag: align");
-    expect(pan); expect(align);
-    expect(pan->second<680); expect(align->second<680);
-    expect(align->second>pan->second);
+    const auto pan=fixture.harness.drawn_text_center("Wheel: scroll · Ctrl+wheel: zoom · Drag: pan · Shift-drag: align");
+    expect(pan);
+    expect(pan->second<680);
     expect(worm_ui_nuklear_audio_state().waveform_viewport.pixel_width>0);
 }
 
 TEST_CASE("Sounds alignment release commits without a movement threshold",
           "[event-harness][sounds-workflow][capture-continuation]") {
     fixture_t fixture;
-    const auto plus = fixture.harness.drawn_text_center("+"); expect(plus);
-    const auto down = pointer(plus->first, plus->second + 100, true);
+    const auto [x, y] = fixture.waveform_point(240'000);
+    const auto down = pointer(x, y, true);
     const std::array press{key(SDLK_LSHIFT, SDL_SCANCODE_LSHIFT, true), down};
     const auto started = fixture.harness.frame(press, SDL_KMOD_SHIFT);
     expect(started.get().audio_offset_drag.action == WORM_UI_AUDIO_OFFSET_DRAG_BEGIN);
     fixture.harness.view().audio_slices->offset_drag_active = true;
     fixture.harness.view().audio_slices->proposed_offset_denominator = 1;
-    const auto up = pointer(plus->first, plus->second + 100, false);
+    const auto up = pointer(x, y, false);
     const auto released = fixture.harness.frame(std::span{&up, 1}, SDL_KMOD_SHIFT);
     expect(released.get().audio_offset_drag.action == WORM_UI_AUDIO_OFFSET_DRAG_COMMIT);
     expect(released.get().audio_offset_drag.delta_frames == 0);
@@ -340,12 +384,8 @@ void show_slice_pieces(fixture_t& fixture) {
     (void)fixture.harness.frame();
 }
 auto auditioned_slice(fixture_t& fixture, double frame) -> std::optional<wormedit::ui::audio_slicer_audition_t> {
-    const auto plus = fixture.harness.drawn_text_center("+");
-    expect(plus);
-    const auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
-    // The waveform is centred on the window, so its middle frame is at the window's centre.
-    const auto x = 640.0f + static_cast<float>((frame - 240'000.0) / viewport.frames_per_pixel);
-    for (const auto& snapshot : wormedit::test::click_at(fixture.harness, x, plus->second + 100)) {
+    const auto [x, y] = fixture.waveform_point(frame);
+    for (const auto& snapshot : wormedit::test::click_at(fixture.harness, x, y)) {
         if (!snapshot.get().audio_slicer) continue;
         if (const auto* heard = std::get_if<wormedit::ui::audio_slicer_audition_t>(&*snapshot.get().audio_slicer))
             return *heard;

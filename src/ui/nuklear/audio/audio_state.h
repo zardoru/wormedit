@@ -7,6 +7,7 @@
 #include <string_view>
 #include <string>
 #include <wormedit/audio/waveform_viewport.h>
+#include <wormedit/core/vocabulary.h>
 
 struct worm_ui_nuklear_audio_state_t {
     wormedit::audio::waveform_viewport_t waveform_viewport{};
@@ -15,6 +16,9 @@ struct worm_ui_nuklear_audio_state_t {
     float waveform_pan_anchor_x{};
     wormedit::audio::waveform_viewport_t waveform_pan_origin{};
     std::uint64_t waveform_revision{};
+    // The zoom kept from sound to sound, in Compose's unit.
+    double waveform_pixels_per_measure{wormedit::default_pixels_per_standard_measure};
+    int waveform_zoom_steps_pending{}; // from the + and - keys
     bool sound_list_focused{};
     int list_move_pending{};
     bool list_audition_pending{};
@@ -58,5 +62,7 @@ void worm_ui_nuklear_reset_audio_state();
 
 // The native adapter guards text, IME, modal, and tab ownership before queuing.
 [[nodiscard]] auto worm_ui_nuklear_audio_list_key_command(int direction, bool audition) noexcept -> bool;
+// The + and - keys zoom the waveform as they zoom Compose's field.
+void worm_ui_nuklear_audio_zoom_text(const char* text) noexcept;
 namespace wormedit::ui { struct audio_waveform_viewport_request_t; }
 void worm_ui_nuklear_audio_waveform_viewport_request(wormedit::ui::audio_waveform_viewport_request_t& request) noexcept;

@@ -468,6 +468,9 @@ static bool handle_frontend_text_input(const SDL_Event& event) {
     events_state.ime_composition_active = false;
     if (wormedit::ui::chrome::context_menu_keyboard_owned()) return true;
     queue_compose_text_hotkeys(event.text.text);
+    if (context_tab() == wormedit::workspace_tab_t::audio_slices && events_state.window_focused &&
+        !nuklear_text_entry_active() && !notification_modal() && !project_dialog_active())
+        worm_ui_nuklear_audio_zoom_text(event.text.text);
     auto copy = event;
     return nk_sdl_handle_event(ui_context(), &copy) != 0;
 }

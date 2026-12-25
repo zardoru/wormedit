@@ -19,6 +19,11 @@ sample). Users can tag sounds. A Woslicer/bmhelper-style slicer lives here
 (a long DAW export cut at BPM, beat division and offset), with the aim of
 later covering more bmhelper functions.
 
+Decision (Zar, 2026-12-25), replacing the three-column layout above: the waveform is a second row,
+not a middle column. Sounds run down the left; the slicer and the properties sit side by side above
+the waveform. The waveform follows Compose's controls and its px/measure zoom, with dim measure and
+beat lines, dotted lines for the cuts a tool proposes and bright lines for the cuts the sound has.
+
 ## T-324 Add sound kind and free tags to the resource catalog
 
 - **Status:** done

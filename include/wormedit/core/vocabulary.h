@@ -529,4 +529,9 @@ enum class sv_curve_preset_t { custom, wave, bounce, stutter, ramp, random, stea
 
 enum class note_move_conflict_t { none, occupied, out_of_lane, out_of_chart, other };
 
+// Zoom of a chart field or a waveform.
+inline constexpr double minimum_pixels_per_standard_measure = 24.0;
+inline constexpr double maximum_pixels_per_standard_measure = 4096.0;
+inline constexpr double default_pixels_per_standard_measure = 192.0;
+
 } // namespace wormedit

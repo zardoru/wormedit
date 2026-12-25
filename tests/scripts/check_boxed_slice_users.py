@@ -233,6 +233,7 @@ BOXED_SLICES = {
         "src/ui/nuklear/app/frontend.cpp",
         "src/ui/nuklear/app/frontend_modal_input.cpp",
         "src/ui/nuklear/audio/audio_panel.cpp",
+        "src/ui/nuklear/audio/audio_waveform_panel.cpp",
         "src/ui/nuklear/metadata/metadata_audio_section.cpp",
         "tests/sys/audio_slicer_runtime_tests.cpp",
         "tests/sys/audio_waveform_projection_tests.cpp",

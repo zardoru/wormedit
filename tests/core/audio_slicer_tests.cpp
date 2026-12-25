@@ -237,3 +237,34 @@ TEST_CASE("chart cuts count from where the chart starts the sound", "[unit][core
     CHECK(grid.cuts(4, 24'000, 1'000, rows).value.ranges ==
           std::vector<audio_slice_range_t>{{0, 12'000}, {12'000, 24'000}});
 }
+
+TEST_CASE("the grid behind a waveform numbers the chart's measures through a tempo change", "[unit][core][slicer]") {
+    using lines_t = std::vector<source_grid_t::line_t>;
+    const auto chart = chart_grid_t::from("#PLAYER 1\n#BPM 120\n#WAV01 a.wav\n#00011:01\n#00103:F0\n#00111:01\n");
+    const auto request = [&](std::optional<std::uint64_t> source_row) {
+        return chart_slicer_request_t{.measures = chart.measures, .timing = chart.timing, .division = 64,
+                                      .sample_rate = 48'000, .source_frames = 130'000, .source_row = source_row};
+    };
+    const auto grid = source_grid_t::from(request({}));
+    CHECK(grid.frames_per_measure == 96'000.0);
+    CHECK(grid.lines == lines_t{{0, 0}, {24'000, {}}, {48'000, {}}, {72'000, {}},
+                                {96'000, 1}, {108'000, {}}, {120'000, {}}});
+
+    const auto later = source_grid_t::from(request(chart.measures.entries[1].absolute_begin_row));
+    CHECK(later.frames_per_measure == 48'000.0);
+    REQUIRE(later.lines.size() == 11);
+    CHECK(later.lines.front() == source_grid_t::line_t{0, 1});
+}
+
+TEST_CASE("the grid of a typed tempo starts at its first beat", "[unit][core][slicer]") {
+    auto request = base_request();
+    request.source_frames = 100'000;
+    request.offset_seconds = {1, 4};
+    const auto grid = source_grid_t::from(request);
+    CHECK(grid.frames_per_measure == 96'000.0);
+    CHECK(grid.lines == std::vector<source_grid_t::line_t>{{12'000, 0}, {36'000, {}}, {60'000, {}}, {84'000, {}}});
+
+    request.offset_seconds = {-3, 2}; // three beats before the source
+    CHECK(source_grid_t::from(request).lines.front() == source_grid_t::line_t{0, {}});
+    CHECK(source_grid_t::from(request).lines[1] == source_grid_t::line_t{24'000, 1});
+}

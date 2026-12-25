@@ -30,9 +30,6 @@ enum class editor_gesture_kind_t {
                                                std::uint8_t revealed,
                                                std::uint8_t hidden = 0) -> std::uint8_t;
 
-inline constexpr double minimum_pixels_per_standard_measure = 24.0;
-inline constexpr double maximum_pixels_per_standard_measure = 4096.0;
-inline constexpr double default_pixels_per_standard_measure = 192.0;
 inline constexpr double editor_cursor_edge_margin_fraction = 0.2;
 
 // Scrolling may run past either end of the chart by the edge margin, so the playback

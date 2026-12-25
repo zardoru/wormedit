@@ -1,6 +1,13 @@
 #include <wormedit/core/audio_slicer.h>
+#include <wormedit/formats/bms.h>
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
 
 using namespace wormedit;
 
@@ -162,4 +169,55 @@ auto diagnosed_slice_plans_preserve_error_only_reports() -> bool {
 TEST_CASE("diagnosed slicer plans preserve exact ranges and error-only diagnostic metadata",
           "[unit][core][slicer][result]") {
     CHECK(diagnosed_slice_plans_preserve_error_only_reports());
+}
+
+namespace {
+
+struct chart_grid_t {
+    measure_index_t measures;
+    timing_index_t timing;
+
+    static auto from(const std::string& bms) -> chart_grid_t {
+        const auto parsed = parse_bms_bytes(std::as_bytes(std::span{bms.data(), bms.size()}),
+            {.lane_profile_id = "bme-7k-outside-scratch"});
+        REQUIRE(parsed.value.song);
+        const auto& chart = *parsed.value.song->read_charts().front();
+        auto measures = measure_index_t::from(chart);
+        auto timing = timing_index_t::from(chart);
+        REQUIRE(measures);
+        REQUIRE(timing.value);
+        return {std::move(*measures), std::move(*timing.value)};
+    }
+    [[nodiscard]] auto cuts(std::uint32_t division, std::uint64_t frames, std::size_t maximum = 1'000) const
+        -> audio_slicer_outcome_t {
+        return audio_slice_plan_t::from(chart_slicer_request_t{.measures = measures, .timing = timing,
+            .division = division, .sample_rate = 48'000, .source_frames = frames, .maximum_slices = maximum});
+    }
+};
+
+} // namespace
+
+TEST_CASE("chart cuts follow a tempo change", "[unit][core][slicer]") {
+    // One measure at 120 BPM, then 240 BPM.
+    const auto grid = chart_grid_t::from("#PLAYER 1\n#BPM 120\n#WAV01 a.wav\n#00011:01\n#00103:F0\n#00111:01\n");
+    const auto plan = grid.cuts(4, 120'000);
+    REQUIRE(plan.ok());
+    CHECK(plan.value.ranges == std::vector<audio_slice_range_t>{{0, 24'000}, {24'000, 48'000}, {48'000, 72'000},
+        {72'000, 96'000}, {96'000, 108'000}, {108'000, 120'000}});
+}
+
+TEST_CASE("chart cuts go on at the last tempo past the chart's end", "[unit][core][slicer]") {
+    const auto grid = chart_grid_t::from("#PLAYER 1\n#BPM 120\n#WAV01 a.wav\n#00011:01\n#00103:F0\n#00111:01\n");
+    const auto plan = grid.cuts(4, 960'000);
+    REQUIRE(plan.ok());
+    CHECK(plan.value.ranges.size() == 4 + (960'000 - 96'000) / 12'000);
+    CHECK(plan.value.ranges.back() == audio_slice_range_t{948'000, 960'000});
+}
+
+TEST_CASE("chart cuts reject an unusable division and too many slices", "[unit][core][slicer]") {
+    const auto grid = chart_grid_t::from("#PLAYER 1\n#BPM 120\n#WAV01 a.wav\n#00011:01\n");
+    CHECK(grid.cuts(0, 48'000).diagnostics.front().code == audio_slicer_error_code_t::invalid_division);
+    const auto crowded = grid.cuts(16, 480'000, 10);
+    CHECK(crowded.value.ranges.empty());
+    CHECK(crowded.diagnostics.front().code == audio_slicer_error_code_t::capacity_exceeded);
 }

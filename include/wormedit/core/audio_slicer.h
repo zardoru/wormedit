@@ -47,6 +47,17 @@ struct audio_slicer_request_t {
     std::size_t maximum_slices{10'000};
 };
 
+// Cuts along a chart's own grid instead of a typed tempo, through every BPM change and stop.
+struct chart_slicer_request_t {
+    const measure_index_t& measures;
+    const timing_index_t& timing;
+    // Cuts per whole note: 16 cuts sixteenth notes. Each measure starts the grid again.
+    std::uint32_t division{16};
+    std::uint32_t sample_rate{48'000};
+    std::uint64_t source_frames{};
+    std::size_t maximum_slices{10'000};
+};
+
 struct audio_slice_range_t {
     std::uint64_t begin_frame{};
     std::uint64_t end_frame{};
@@ -61,6 +72,9 @@ struct audio_slice_range_t {
 // ranges.
 struct audio_slice_plan_t {
     [[nodiscard]] static auto from(const audio_slicer_request_t& request)
+        -> diagnosed_t<audio_slice_plan_t, std::vector<audio_slicer_diagnostic_t>>;
+    // The source starts with the song audio. Past the chart's end the last tempo goes on.
+    [[nodiscard]] static auto from(const chart_slicer_request_t& request)
         -> diagnosed_t<audio_slice_plan_t, std::vector<audio_slicer_diagnostic_t>>;
 
     std::vector<audio_slice_range_t> ranges;

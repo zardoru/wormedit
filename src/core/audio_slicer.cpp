@@ -4,6 +4,7 @@
 #include "wide_math.h"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <utility>
 
@@ -181,6 +182,94 @@ auto audio_slice_plan_t::from(const audio_slicer_request_t& request) -> audio_sl
         previous = next;
     }
     return result;
+}
+
+namespace {
+
+auto validate(const chart_slicer_request_t& request) -> std::vector<audio_slicer_diagnostic_t> {
+    using code_t = audio_slicer_error_code_t;
+    std::vector<audio_slicer_diagnostic_t> out;
+    if (request.division == 0 || request.division > maximum_division)
+        out.push_back({code_t::invalid_division, "division must be between 1 and 1024"});
+    if (request.sample_rate == 0 || request.sample_rate > maximum_sample_rate)
+        out.push_back({code_t::invalid_sample_rate, "sample rate is out of range"});
+    if (request.source_frames == 0 || request.source_frames > maximum_source_frames)
+        out.push_back({code_t::invalid_source_length, "source length is out of range"});
+    if (request.timing.divisions_per_standard_measure == 0 || request.measures.entries.empty())
+        out.push_back({code_t::invalid_tempo, "the chart has no usable timing"});
+    return out;
+}
+
+// Collects cuts in time order. A cut at or before the previous one (a warp, or a step shorter
+// than a frame) adds nothing.
+class cut_collector_t {
+  public:
+    explicit cut_collector_t(const chart_slicer_request_t& request) : request_(request) {}
+
+    // False once the source is covered or the plan is full.
+    auto add(std::uint64_t frame) -> bool {
+        if (frame <= previous_) return true;
+        const auto end = std::min(frame, request_.source_frames);
+        if (ranges_.size() >= request_.maximum_slices) return false;
+        ranges_.push_back({previous_, end});
+        previous_ = end;
+        return previous_ < request_.source_frames;
+    }
+    [[nodiscard]] auto finish() -> audio_slicer_outcome_t {
+        audio_slicer_outcome_t result;
+        if (previous_ < request_.source_frames)
+            result.diagnostics.push_back({audio_slicer_error_code_t::capacity_exceeded,
+                                          "the grid produces more slices than allowed"});
+        else result.value.ranges = std::move(ranges_);
+        return result;
+    }
+
+  private:
+    const chart_slicer_request_t& request_;
+    std::vector<audio_slice_range_t> ranges_;
+    std::uint64_t previous_{};
+};
+
+// Cuts on the chart's measures. Returns false when no cut is left to make.
+auto add_measure_cuts(const chart_slicer_request_t& request, cut_collector_t& cuts) -> bool {
+    const auto resolution = request.timing.divisions_per_standard_measure;
+    for (const auto& measure : request.measures.entries) {
+        for (std::uint64_t step = 0;; ++step) {
+            const auto scaled = step * resolution;
+            if (scaled / request.division >= measure.row_capacity) break;
+            const auto row = measure.absolute_begin_row + scaled / request.division;
+            const auto time = request.timing.seconds_at(
+                exact_chart_row_t{row, {scaled % request.division, request.division}});
+            const auto frame = time ? sample_frame_at(*time.seconds, request.sample_rate).frame : std::nullopt;
+            // A cut before the audio starts has no frame.
+            if (frame && !cuts.add(*frame)) return false;
+        }
+    }
+    return true;
+}
+
+void add_tail_cuts(const chart_slicer_request_t& request, cut_collector_t& cuts) {
+    const auto end = request.timing.seconds_at_approx(request.timing.total_rows,
+                                                      chart_end_policy_t::extrapolate_tail);
+    const auto row_seconds = request.timing.tail_seconds_per_row();
+    if (!end || !row_seconds) return;
+    const auto step = *row_seconds * static_cast<double>(request.timing.divisions_per_standard_measure) /
+                      request.division * request.sample_rate;
+    if (step < 1.0) return;
+    for (std::uint64_t index = 0;; ++index) {
+        const auto frame = *end * request.sample_rate + static_cast<double>(index) * step;
+        if (frame >= 0.0 && !cuts.add(static_cast<std::uint64_t>(std::llround(frame)))) return;
+    }
+}
+
+} // namespace
+
+auto audio_slice_plan_t::from(const chart_slicer_request_t& request) -> audio_slicer_outcome_t {
+    if (auto diagnostics = validate(request); !diagnostics.empty())
+        return {.value = {}, .diagnostics = std::move(diagnostics)};
+    cut_collector_t cuts{request};
+    if (add_measure_cuts(request, cuts)) add_tail_cuts(request, cuts);
+    return cuts.finish();
 }
 
 } // namespace wormedit

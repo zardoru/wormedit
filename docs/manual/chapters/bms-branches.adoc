@@ -27,6 +27,11 @@ branch does not invent a hold pairing.
 A flat BMS imports into one Chart selected through Root. Blank lines, comments and unknown
 statements retain their source order without dividing the notes into separate edit targets.
 
+Many BMS files leave out `#ENDRANDOM`, and some leave out `#ENDIF`. WormEdit ends those blocks
+where LR2 and beatoraja do: a `#RANDOM` after its last `#IF` block, and an `#IF` at the next `#IF`
+or `#RANDOM`. Saving or exporting the chart writes the missing lines. `#SWITCH` needs its `#ENDSW`;
+a file without it is not opened.
+
 Changing the content target clears object and range selection, keeping the cursor and viewport.
 Tree selection is navigation: Undo does not restore an earlier selection.
 

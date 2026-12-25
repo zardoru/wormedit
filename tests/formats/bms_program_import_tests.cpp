@@ -225,7 +225,7 @@ TEST_CASE("Scoped BMS import is independent of requested legacy preview selectio
 TEST_CASE("Scoped BMS malformed known commands keep backing and reject partial preparation", "[bms-program-import]") {
     std::string source;
     SECTION("invalid control setting") { source = "#RANDOM nope\n#ENDRANDOM\n"; }
-    SECTION("unclosed scope") { source = "#RANDOM 2\n#IF 1\n#TITLE A\n"; }
+    SECTION("unclosed scope") { source = "#SWITCH 2\n#CASE 1\n#TITLE A\n"; }
     SECTION("orphan marker") { source = "#ELSE\n#TITLE A\n"; }
     SECTION("empty WAV path") { source = "#WAV01\n"; }
     SECTION("invalid WAV identifier") { source = "#WAV?1 x.wav\n"; }

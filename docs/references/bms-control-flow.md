@@ -35,6 +35,19 @@ It is incomplete for wormedit's editing contract:
 
 Stage 0 should lock these observations down with direct library tests before deciding whether to extend the library API or build a wormedit-owned byte-preserving BMS program layer.
 
+## Blocks without a closing line
+
+Of 91,606 BMS files checked on 2026-12-25, 608 use control flow, 556 of them leave a `#RANDOM`
+open, and 23 leave an `#IF` open.
+
+- LR2 and beatoraja do not need `#ENDRANDOM`. A `#RANDOM` lasts until the next one, and only
+  `#IF` reads its value, so ending it after its last `#IF` block changes nothing.
+- An `#IF` before the previous `#ENDIF` starts a sibling block, not a nested one.
+- After `#IF 1 … #IF 2 … #ENDIF`, beatoraja still applies the condition of `#IF 1`. LR2 has one
+  level and does not. Import follows LR2, so the chart after the block always plays.
+- `#END IF` is a common typo. LR2 reads it as `#ENDIF`; beatoraja ignores it. Import follows LR2.
+- `#ENDSW` may not be left out.
+
 ## Required editor contract
 
 - Keep stable IDs and ordered raw spans for every structural node and command.

@@ -24,6 +24,7 @@ enum class bms_parse_diagnostic_code_t {
     unresolved_reference,
     invalid_branch_selection,
     unpaired_long_note,
+    missing_scope_close,
 };
 
 struct bms_source_location_t {

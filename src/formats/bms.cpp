@@ -1,6 +1,7 @@
 #include "bms_timing_directive.h"
 #include "bms_channel.h"
 #include "bms_program_import_internal.h"
+#include "bms_scope_closing.h"
 #include <wormedit/core/catalogs.h>
 #include "text_codec_result.h"
 #include <wormedit/core/bms_source_slot.h>
@@ -2212,6 +2213,59 @@ auto ensure_bms_source_measure(chart_document_t& chart, std::size_t index, id_al
     return chart.measures[index];
 }
 
+namespace {
+auto find_missing_closes(const std::vector<source_line_t>& lines) -> std::vector<bms_missing_close_t> {
+    bms_scope_closing_t closing;
+    for (std::size_t index = 0; index < lines.size(); ++index) {
+        const std::string_view text = lines[index].text;
+        // Channel data is most of a chart and never opens a block.
+        if (text.size() < 2 || text.front() != '#' || (text[1] >= '0' && text[1] <= '9')) continue;
+        const auto parsed = parse_line(text);
+        closing.read(index, parsed.token, parsed.semantic_value);
+    }
+    return std::move(closing).finish(lines.size());
+}
+
+auto with_scopes_closed(std::span<const std::byte> bytes, const std::vector<source_line_t>& lines,
+                        const std::vector<bms_missing_close_t>& missing) -> std::vector<std::byte> {
+    const auto ending = lines.front().ending == bms_line_ending_t::crlf ? "\r\n"
+                        : lines.front().ending == bms_line_ending_t::cr ? "\r" : "\n";
+    std::vector<std::byte> closed;
+    closed.reserve(bytes.size() + missing.size() * 16);
+    const auto append = [&](std::string_view text) {
+        closed.append_range(std::as_bytes(std::span{text}));
+    };
+    std::size_t copied{};
+    for (const auto& close : missing) {
+        const auto at = close.before_line < lines.size() ? lines[close.before_line].span.byte_begin : bytes.size();
+        closed.append_range(bytes.subspan(copied, at - copied));
+        copied = at;
+        if (at == bytes.size() && lines.back().ending == bms_line_ending_t::none) {
+            append(ending);
+            append(close.directive);
+            continue;
+        }
+        append(close.directive);
+        append(ending);
+    }
+    closed.append_range(bytes.subspan(copied));
+    return closed;
+}
+
+auto missing_close_diagnostic(const std::vector<bms_missing_close_t>& missing) -> bms_parse_diagnostic_t {
+    const auto randoms = std::ranges::count(missing, "#ENDRANDOM", &bms_missing_close_t::directive);
+    const auto groups = std::ssize(missing) - randoms;
+    std::string added;
+    if (groups) added += std::to_string(groups) + " missing #ENDIF";
+    if (groups && randoms) added += " and ";
+    if (randoms) added += std::to_string(randoms) + " missing #ENDRANDOM";
+    return {.severity = diagnostic_severity_t::warning,
+            .code = bms_parse_diagnostic_code_t::missing_scope_close,
+            .message = "Added " + added + " where LR2 and beatoraja end those blocks.",
+            .location = {.line = missing.front().before_line + 1, .column = 1}};
+}
+} // namespace
+
 auto parse_bms_source(std::span<const std::byte> bytes, const bms_parse_options_t& options,
                       id_allocator_t& ids)
     -> bms_parse_outcome_t {
@@ -2219,6 +2273,16 @@ auto parse_bms_source(std::span<const std::byte> bytes, const bms_parse_options_
     auto lines = prepare_bms_source_lines(bytes, options, result);
     if (!lines.has_value()) {
         return result;
+    }
+    // Everything after this point, saving and export included, sees closed blocks only.
+    std::vector<std::byte> closed;
+    if (const auto missing = find_missing_closes(*lines); !missing.empty()) {
+        closed = with_scopes_closed(bytes, *lines, missing);
+        bytes = closed;
+        result = {};
+        lines = prepare_bms_source_lines(bytes, options, result);
+        if (!lines.has_value()) return result;
+        result.diagnostics.push_back(missing_close_diagnostic(missing));
     }
 
     song_document_t song;

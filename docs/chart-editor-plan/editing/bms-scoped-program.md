@@ -173,6 +173,9 @@ structure, typed content in every scope, opaque text, order and exact musical
 positions. Identical modeled source lines must not create duplicate semantic owners.
 Malformed constructs remain losslessly recoverable with diagnostics; this feature
 does not silently repair them or replace the opt-out repair work in T-287.
+The one exception (owner, 2026-12-25): a missing `#ENDRANDOM` or `#ENDIF` is not
+malformed. Import adds the line where LR2 and beatoraja end the block
+(`bms_scope_closing_t`), and no output leaves a block open.
 
 Native persistence versions the scoped program and migrates existing projects,
 including their inactive branches. Do not hardcode the next schema version in this

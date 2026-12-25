@@ -293,7 +293,7 @@ TEST_CASE("Explicit legacy migration retains inactive scopes and is one Undo ste
 }
 TEST_CASE("Legacy native edits migrate while malformed backing refuses without loss", "[bms-program-migration]") {
     const auto fault = GENERATE(0, 1, 2);
-    auto history = legacy(fault == 2 ? "#BPM 120\n#WAV01 a.wav\n#RANDOM 2\n#IF 1\n#00011:01\n" : source);
+    auto history = legacy(fault == 2 ? "#BPM 120\n#WAV01 a.wav\n#SWITCH 2\n#CASE 1\n#00011:01\n" : source);
     auto& chart = history.document.charts.front();
     if (fault == 0) chart.measures.front().notes.front().position.row = 1;
     if (fault == 1) history.document.resources.front().name = "native resource edit";

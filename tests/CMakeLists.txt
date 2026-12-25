@@ -279,6 +279,7 @@ add_executable(wormedit_core_tests
     core/workspace_tests.cpp
     core/sv_recipe_sampling_tests.cpp
     formats/bms_encoding_guess_tests.cpp
+    formats/bms_scope_closing_tests.cpp
     formats/bms_tests.cpp
     formats/bms_program_import_tests.cpp
     formats/bms_clipboard_tests.cpp

@@ -84,6 +84,9 @@ You can also drop any of these files onto the window. A BMS file with non-ASCII 
 marker asks which text encoding it uses. The likeliest one is already chosen, and the chart's title
 and names are shown as they would read: pick another encoding if they look like gibberish.
 
+A StepMania song may hold a chart Wormedit has no lanes for, such as `lights-cabinet`. The other
+charts open and a warning says what was left out, so an export of that project lacks it.
+
 An opened chart becomes a new, unsaved project that keeps reading its sounds from the chart's
 folder. Save it with kbd:[Ctrl+S] to get a `.wormedit` project; exporting needs a saved project
 (see <<walkthrough-bms>>).

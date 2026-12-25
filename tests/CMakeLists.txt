@@ -303,6 +303,7 @@ add_executable(wormedit_core_tests
     formats/native_project_lua_recipe_tests.cpp
     formats/native_project_storage_tests.cpp
     formats/osu_mania_tests.cpp
+    formats/stepmania_import_tests.cpp
     formats/stepmania_tests.cpp
     formats/song_preview_tests.cpp
     formats/native_project_export_cut_tests.cpp

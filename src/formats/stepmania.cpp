@@ -129,16 +129,36 @@ auto split(std::string_view value, char delimiter) -> std::vector<std::string_vi
     }
 }
 
+auto end_of_comment(std::string_view source, std::size_t at) -> std::size_t {
+    return std::min(source.find('\n', at), source.size());
+}
+
 void skip_source_space_and_comments(std::string_view source, std::size_t& at) {
     while (at < source.size()) {
         if (std::isspace(static_cast<unsigned char>(source[at]))) {
             ++at;
         } else if (source.substr(at, 2) == "//") {
-            const auto end = source.find('\n', at + 2);
-            at = end == std::string_view::npos ? source.size() : end + 1;
+            at = end_of_comment(source, at);
         } else {
             return;
         }
+    }
+}
+
+// Reads a tag value up to its ';', which stays unread. Note data has comments on
+// any line ("," is often followed by "// measure 5"); other values may hold a URL.
+auto read_tag_value(std::string_view source, std::size_t& at, bool has_comments)
+    -> std::optional<std::string> {
+    std::string value;
+    while (true) {
+        const auto terminator = source.find(';', at);
+        const auto comment = has_comments ? source.find("//", at) : std::string_view::npos;
+        if (std::min(terminator, comment) == std::string_view::npos) return std::nullopt;
+        const auto end = std::min(terminator, comment);
+        value.append(source.substr(at, end - at));
+        at = end;
+        if (end == terminator) return value;
+        at = end_of_comment(source, comment);
     }
 }
 
@@ -162,18 +182,16 @@ auto parse_source(std::string_view source, std::size_t max_fields) -> std::vecto
                  "Tag name must be followed by ':'", fields.size(), tag_offset);
         std::string key(source.substr(key_begin, at - key_begin));
         ++at;
-        const auto value_begin = at;
-        const auto terminator = source.find(';', at);
-        if (terminator == std::string_view::npos)
+        const auto name = text_util::ascii_upper(std::string_view{key});
+        auto value = read_tag_value(source, at, name == "NOTES" || name == "NOTES2");
+        if (!value)
             fail(stepmania_parse_diagnostic_code_t::malformed_tag,
                  "Tag value is missing its terminating semicolon", fields.size(), tag_offset);
-        fields.push_back({std::move(key),
-                          std::string(source.substr(value_begin, terminator - value_begin)),
-                          fields.size(), tag_offset});
+        fields.push_back({std::move(key), std::move(*value), fields.size(), tag_offset});
         if (fields.size() > max_fields)
             fail(stepmania_parse_diagnostic_code_t::source_limit,
                  "StepMania source exceeds the configured tag limit", fields.size(), tag_offset);
-        at = terminator + 1;
+        ++at;
     }
     return fields;
 }
@@ -1289,6 +1307,27 @@ void append_duplicate_song_field_warnings(const std::vector<field_t>& song_field
     }
 }
 
+// Songs often carry a chart the editor has no lanes for beside the playable ones,
+// such as lights-cabinet lighting data. A song with only such charts is refused later.
+void leave_out_unsupported_charts(std::vector<chart_source_t>& charts, stepmania_profile_t profile,
+                                  std::vector<stepmania_parse_diagnostic_t>& diagnostics) {
+    std::map<std::string, std::size_t> left_out;
+    std::vector<chart_source_t> supported;
+    for (std::size_t index = 0; index < charts.size(); ++index) {
+        const auto step_type = parse_note_source(charts[index], profile, index).step_type;
+        if (note_column_count(step_type)) supported.push_back(charts[index]);
+        else ++left_out[step_type];
+    }
+    if (supported.empty()) return;
+    charts = std::move(supported);
+    for (const auto& [step_type, count] : left_out)
+        diagnostics.push_back({diagnostic_severity_t::warning,
+            stepmania_parse_diagnostic_code_t::unsupported_step_type,
+            "Left out " + std::to_string(count) + " " + step_type +
+                (count == 1 ? " chart" : " charts") + ": Wormedit has no lanes for this type.",
+            {}});
+}
+
 auto parse_stepmania_document(std::span<const std::byte> bytes, std::string_view source,
                              const stepmania_parse_options_t& options,
                              std::vector<stepmania_parse_diagnostic_t>& diagnostics)
@@ -1300,6 +1339,7 @@ auto parse_stepmania_document(std::span<const std::byte> bytes, std::string_view
     if (charts.empty())
         fail(stepmania_parse_diagnostic_code_t::invalid_notes,
              "StepMania source contains no chart note maps", fields.size());
+    leave_out_unsupported_charts(charts, options.profile, diagnostics);
     const auto source_bytes = std::make_shared<const std::vector<std::byte>>(bytes.begin(), bytes.end());
     auto song = make_stepmania_song(song_fields, options.profile, source_bytes);
     id_source_t ids;

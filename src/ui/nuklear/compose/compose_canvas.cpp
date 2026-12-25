@@ -450,7 +450,7 @@ struct ToolChip {
     struct nk_rect bounds{}, source_bounds{};
     std::array<char, 516> source{};
     std::string prefix;
-    const char* suffix{};
+    std::string suffix;
     bool layer{}, warning{};
 };
 
@@ -483,6 +483,16 @@ void set_paint_chip_source(ToolChip& chip, const wormedit::ui::compose_view_t& v
     if (!view.resource_paint_has_sample) { source = "osu! hitsound palette"; chip.warning = false; }
 }
 
+// Over a BGM column the chip says what a click does there: a stem's lane draws that stem, whatever is armed.
+void describe_bgm_draw(ToolChip& chip, const wormedit::ui::bgm_draw_ghost_t& ghost, const char*& source) {
+    if (!ghost.stem_name.empty()) source = ghost.stem_name.c_str();
+    if (ghost.continues) {
+        chip.prefix = "Cut the playing stem · ";
+        chip.suffix = " · Shift+click starts it again";
+        if (ghost.restart_piece_count > 1) chip.suffix += " in " + std::to_string(ghost.restart_piece_count) + " slices";
+    } else if (ghost.piece_count > 1) chip.prefix = "Draw " + std::to_string(ghost.piece_count) + " slices · ";
+}
+
 auto tool_chip(nk_context* context, const wormedit::ui::compose_view_t& view, struct nk_rect field) -> ToolChip {
     ToolChip chip;
     const auto* font = context->style.font;
@@ -501,9 +511,10 @@ auto tool_chip(nk_context* context, const wormedit::ui::compose_view_t& view, st
     chip.warning = !chip.layer && view.draw_source_missing;
     const auto* source = chip.layer ? view.semantic_layers->target.name.data() : view.draw_source_label.c_str();
     set_paint_chip_source(chip, view, source);
+    if (!chip.layer && view.bgm_draw_ghost) describe_bgm_draw(chip, *view.bgm_draw_ghost, source);
     if (!source) source = chip.layer ? "Pick a layer" : wormedit::ui::no_draw_sound_resource_label;
     const auto prefix_width = chip_text_width(font, chip.prefix.c_str());
-    const auto suffix_width = chip_text_width(font, chip.suffix);
+    const auto suffix_width = chip_text_width(font, chip.suffix.c_str());
     const auto source_width = std::max(0.0f, available - 40 - prefix_width - suffix_width);
     fit_chip_source(chip, font, source, source_width);
     const auto shown = chip_text_width(font, chip.source.data());
@@ -564,7 +575,7 @@ void draw_compose_tool_chip(nk_context* context, const wormedit::ui::compose_vie
                     ? wormedit::ui::theme::ui(wormedit::ui::theme::UiColor::text_bright) : text);
     bounds.x += bounds.w;
     bounds.w = std::max(0.0f, chip.bounds.x + chip.bounds.w - bounds.x - 4);
-    nk_draw_text(canvas, bounds, chip.suffix, static_cast<int>(std::strlen(chip.suffix)),
+    nk_draw_text(canvas, bounds, chip.suffix.c_str(), static_cast<int>(chip.suffix.size()),
                  context->style.font, nk_rgba(0,0,0,0), text);
     nk_push_scissor(canvas, clip);
 }

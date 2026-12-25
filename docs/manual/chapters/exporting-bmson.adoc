@@ -111,6 +111,7 @@ lane, and places nothing.
 place a marker at the cursor, and *Razor continue* and *Razor restart* cut by clicking the
 lane. A _continue_ marker (`c: true`) plays on from where the previous slice stopped. A
 _restart_ marker (`c: false`) plays the file again from its start.
+. To cut a stem on a grid, or to draw more copies that come already cut, see <<bmson-stem-cuts>>.
 . Playable notes you link to a slice keep their sound. kbd:[`] returns a linked playable note
 to its stem.
 

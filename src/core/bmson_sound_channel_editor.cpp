@@ -590,6 +590,7 @@ auto cut_bmson_stem(document_command_transaction_t& transaction, chart_id_t char
         ? linked_sound_source_t::from(chart->sound_channels, *reference->sound_channel_event) : std::nullopt;
     if (!source || rows.empty())
         return transaction.reject(diagnostic_code_t::invalid_id, "The stem to cut is not in this chart.");
+    const auto channel = source->channel.id;
     std::vector<local_position_t> occupied;
     for (const auto& event : source->channel.events) occupied.push_back(event.position);
     if (!kept_frames.empty() &&
@@ -603,7 +604,8 @@ auto cut_bmson_stem(document_command_transaction_t& transaction, chart_id_t char
                     "The stem reaches past the chart's measure limit.")}};
             return {.value = document_edit_effect_t{.changed = true}};
         });
-    if (!extended.value) return transaction.finish_without_commit();
+    if (!extended.value || !stage_bmson_stem_lane(transaction, chart_id, channel).value)
+        return transaction.finish_without_commit();
     const auto index = measure_index_t::from(*transaction.read_chart(chart_id));
     if (!index) return transaction.reject(diagnostic_code_t::invalid_measure, "The chart has invalid measures.");
     std::vector<bmson_sound_marker_insertion_t> markers;
@@ -1276,13 +1278,9 @@ auto bmson_channel_resource_bindings(const song_document_t& document, chart_id_t
     return result;
 }
 
-namespace {
-auto run_stage_bmson_stem_point(document_command_transaction_t& transaction,
-                                chart_id_t chart_id, object_id_t channel_id,
-                                local_position_t target, bool prefer_restart,
-                                std::optional<bmson_source_geometry_t> geometry)
-    -> std::variant<object_id_t, document_command_result_t> {
-    const auto& document = transaction.current_document();
+auto stem_point_plan_t::from(const song_document_t& document, chart_id_t chart_id, object_id_t channel_id,
+                             local_position_t target, bool prefer_restart, std::optional<bmson_source_geometry_t> geometry)
+    -> std::variant<stem_point_plan_t, document_command_result_t> {
     const auto revision = document.revision;
     const auto resolved = resolve_bmson_source_chart(document, chart_id);
     if (const auto* failure = std::get_if<document_command_result_t>(&resolved)) return *failure;
@@ -1292,29 +1290,40 @@ auto run_stage_bmson_stem_point(document_command_transaction_t& transaction,
                                                      channel_id, target);
     if (const auto* failure = std::get_if<document_command_result_t>(&target_context))
         return *failure;
-    const auto context = std::get<stem_target_t>(target_context);
-    auto* channel = context.channel;
-    auto* lane = context.lane;
-    auto* original_chart = context.chart;
+    const auto& context = std::get<stem_target_t>(target_context);
     const auto source = resolve_stem_source(document, chart_id, channel_id,
-        channel->source_clip.source, revision);
+        context.channel->source_clip.source, revision);
     if (const auto* failure = std::get_if<document_command_result_t>(&source)) return *failure;
     const auto stem_source = std::get<stem_source_t>(source);
-    const auto validated = resolve_stem_geometry(*original_chart, *channel,
+    const auto validated = resolve_stem_geometry(*context.chart, *context.channel,
         *stem_source.asset, geometry, revision);
     if (const auto* failure = std::get_if<document_command_result_t>(&validated)) return *failure;
-    const auto decoded_slices = std::get<std::optional<sound_slice_result_t>>(validated);
+    const auto& decoded_slices = std::get<std::optional<sound_slice_result_t>>(validated);
     const auto rate = geometry ? geometry->sample_rate : stem_source.asset->stream.sample_rate;
     const auto source_end = geometry ? std::optional{geometry->frame_count}
                                      : stem_source.asset->stream.frame_count;
-    const auto known_end = source_end ? source_end : channel->source_clip.end_frame;
-    const auto classified = classify_stem_restart(*original_chart, *channel,
+    const auto known_end = source_end ? source_end : context.channel->source_clip.end_frame;
+    const auto classified = classify_stem_restart(*context.chart, *context.channel,
         context.measures, context.row, prefer_restart, rate, known_end,
         revision, decoded_slices ? &*decoded_slices : nullptr);
     if (const auto* failure = std::get_if<document_command_result_t>(&classified)) return *failure;
-    const bool restart = std::get<bool>(classified);
+    return stem_point_plan_t{.chart_offset = chart_offset, .lane = context.lane->id, .sound = stem_source.resource->id,
+                             .row = context.row, .restarts = std::get<bool>(classified)};
+}
+
+namespace {
+auto run_stage_bmson_stem_point(document_command_transaction_t& transaction,
+                                chart_id_t chart_id, object_id_t channel_id,
+                                local_position_t target, bool prefer_restart,
+                                std::optional<bmson_source_geometry_t> geometry)
+    -> std::variant<object_id_t, document_command_result_t> {
+    const auto revision = transaction.current_document().revision;
+    const auto planned = stem_point_plan_t::from(transaction.current_document(), chart_id, channel_id, target,
+                                                 prefer_restart, geometry);
+    if (const auto* failure = std::get_if<document_command_result_t>(&planned)) return *failure;
+    const auto plan = std::get<stem_point_plan_t>(planned);
     auto& proposed = transaction.document();
-    auto& changed = proposed.charts[context.chart_offset];
+    auto& changed = proposed.charts[plan.chart_offset];
     auto& changed_channel = *std::ranges::find(changed.sound_channels, channel_id,
                                                  &sound_channel_t::id);
     std::uint64_t largest{};
@@ -1324,11 +1333,11 @@ auto run_stage_bmson_stem_point(document_command_transaction_t& transaction,
     const object_id_t source_event{++largest};
     const object_id_t semantic{++largest};
     changed_channel.events.push_back({.id = source_event, .position = target,
-        .end = std::nullopt, .lane = {}, .continuation = !restart, .playable = false,
+        .end = std::nullopt, .lane = {}, .continuation = !plan.restarts, .playable = false,
         .provenance = {}});
     if (auto failure = add_bgm_projection(changed, target, source_event,
-                                              stem_source.resource->id,
-                                              lane->id, semantic, revision))
+                                              plan.sound,
+                                              plan.lane, semantic, revision))
         return *failure;
     if (geometry) {
         const auto slices = derive_sound_channel_slices(changed, changed_channel,

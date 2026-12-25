@@ -59,12 +59,15 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+namespace wormedit { struct drawn_pieces_t; }
 
 namespace wormedit::sys {
 struct semantic_layer_membership_counts_t;
@@ -597,6 +600,19 @@ struct compose_scene_cache_t {
         wormedit::editor_field_scene_request_t preview_scene_request;
         std::optional<wormedit::editor_object_hover_state_t> hover;
         std::optional<compose_view_point_t> paint_pointer;
+        std::optional<wormedit::ui::bgm_draw_hover_t> bgm_draw_hover;
+        struct bgm_draw_key_t {
+            wormedit::chart_stamp_t stamp;
+            wormedit::object_id_t lane;
+            wormedit::resource_id_t sound;
+            wormedit::local_position_t position;
+            bool restarts{};
+            std::optional<wormedit::bmson_source_geometry_t> geometry;
+            auto operator==(const bgm_draw_key_t&) const -> bool = default;
+        };
+        // Where the click under the pointer would put events.
+        wormedit::keyed_cache_t<bgm_draw_key_t,
+            std::shared_ptr<const wormedit::result_t<wormedit::drawn_pieces_t, std::string>>> drawn_pieces;
         indirect_t<semantic_layer_membership_counts_t> semantic_layer_membership;
         std::vector<std::uint64_t> muted_bgm_lanes;
         bool focus_note_label_editor{};

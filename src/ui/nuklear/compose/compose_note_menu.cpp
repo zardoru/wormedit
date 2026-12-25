@@ -1,4 +1,5 @@
 #include "ui/nuklear/app/frontend_compose_input.h"
+#include "ui/nuklear/compose/compose_input_internal.h"
 #include "ui/nuklear/compose/compose_menu_command.h"
 #include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/project/bmson_lane_mode_ui.h"
@@ -30,7 +31,7 @@ constexpr float root_width = 320;
 struct NoteMenu {
     chrome::ContextMenu popup{.title = "Note actions"};
     bool submenu{}, consumed{}, request_close{};
-    std::uint64_t note{}, channel{}, resource{};
+    std::uint64_t note{}, channel{}, resource{}, stem_event{};
     bool stem{}, continues{}, bgm{};
 } menu;
 
@@ -216,11 +217,18 @@ void render_channel_menu(nk_context* context, const wormedit::ui::compose_view_t
                          wormedit::ui::compose_ui_window_t& action) {
     if (chrome::popup_panel(context) || !menu.popup.open) return;
     if (!chrome::context_menu_begin(menu.popup, context, wormedit::ui::chrome::PopupContextStamp::from(view),
-            nk_vec2(340, chrome::context_menu_height(1)))) return;
+            nk_vec2(340, chrome::context_menu_height(menu.stem ? 2 : 1)))) return;
     const auto label = menu.stem ? "Pack into columns" : "Make stem";
     if (chrome::context_menu_item(menu.popup, context, label, nullptr)) {
         request_bmson_lane_mode(action.compose, action.stamp, view.project_id.value, view.chart_id.value, view.document_revision,
             menu.channel, !menu.stem, menu.continues, false, menu.resource);
+        menu.consumed = true;
+    }
+    if (menu.stem && chrome::context_menu_item(menu.popup, context, "Use these cuts for new copies",
+            menu.continues ? nullptr : "The stem is not cut yet") &&
+        raise(view, action, WORM_UI_COMPOSE_ACTION_KEEP_BMSON_STEM_CUTS)) {
+        action.compose.bmson.channel_id.value = menu.channel;
+        action.compose.bmson.bgm_event_id.value = menu.stem_event;
         menu.consumed = true;
     }
     chrome::context_menu_end(menu.popup, context);
@@ -229,7 +237,8 @@ void render_channel_menu(nk_context* context, const wormedit::ui::compose_view_t
 bool channel_at(const wormedit::ui::compose_view_t& view, double x, double y) {
     for (const auto& lane : std::span(view.bgm_lanes)) {
         if (x < lane.bounds.left || x > lane.bounds.right) continue;
-        if (y <= 18 && lane.stem && lane.bmson_channel_id) {
+        menu.stem_event = lane.stem ? compose_bgm_event_at(&view, x, y) : 0;
+        if ((y <= 18 || menu.stem_event) && lane.stem && lane.bmson_channel_id) {
             menu.bgm = true;
             menu.resource = 0;
             menu.channel = lane.bmson_channel_id.value;

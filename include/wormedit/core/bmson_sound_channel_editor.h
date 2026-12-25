@@ -13,7 +13,8 @@ namespace wormedit {
 // Cuts a stem where it plays: the marker's channel continues in a new BGM event at each absolute
 // row, so no audio file is written. Rows the channel already marks stay as they are, and the chart
 // grows as far as the last row. `kept_frames`, when given, become the sound's own cuts, so placing
-// the stem again cuts it the same way. One history step.
+// the stem again cuts it the same way. A sound in a shared column gets a stem column of its own.
+// One history step.
 [[nodiscard]] auto cut_bmson_stem(document_history_t& history, chart_id_t chart,
                                   object_id_t reference_bgm_event, std::span<const std::uint64_t> rows,
                                   std::vector<std::uint64_t> kept_frames = {})

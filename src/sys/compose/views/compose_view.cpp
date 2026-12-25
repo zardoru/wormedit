@@ -110,6 +110,7 @@ void compose_scene_cache_t::invalidate_scene_cache() {
     frame.viewport_autoscroll_active = false;
     frame.projection_error.clear();
     frame.paint_pointer.reset();
+    frame.bgm_draw_hover.reset();
 }
 
 bool compose_scene_cache_t::ensure_scene_key(const wormedit::song_document_t& document,
@@ -2209,6 +2210,7 @@ void populate_compose_final_projection(const compose_projection_context_t<wormed
         input.frame.view(), input.frame.cache.frame.preview_scene_request);
     cache_area_object_geometry(input);
     populate_compose_paint_ghost(input);
+    populate_bgm_draw_ghost(input);
 }
 
 void populate_bgm_only_compose_projection(

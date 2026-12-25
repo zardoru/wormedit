@@ -181,16 +181,24 @@ Wormedit does not keep the MIDI file in the project. To slice another recording 
 choose the same MIDI file and *Tail* again. In a BMSON chart the slices only become sounds: cut a stem
 there instead.
 
+[#bmson-stem-cuts]
 === In a BMSON chart: cut the stem where it plays
 
 A BMSON chart can play parts of one recording, so the stem stays whole. Place it once in the chart,
 then slice it: the button adds an event at the start of every piece, and each one continues the
 recording. Everything in the recording is kept, such as a compressor ducking the instrument under
-the kick, and it is one Undo step. From there, move the notes the player should hit onto lanes.
+the kick, and it is one Undo step. A sound from a shared BGM column gets a stem lane of its own. From
+there, move the notes the player should hit onto lanes.
 
-The stem keeps the cuts. When you draw it again in its lane, it comes down with all of them, selected
-and ready to move. *Apply proposed cuts* does the same for a stem that is not in the chart yet.
-*Clear cuts* makes the next copies whole again.
+The stem keeps the cuts, as a template for its next copies. With the *Draw* tool over the stem's lane,
+an outline shows every slice the click would add, and the label at the top of the field says how many.
+Click, and the stem comes down cut, selected and ready to move. Where the stem is already playing, a
+click only cuts it there; kbd:[Shift]+click starts it again with all its slices.
+
+To change the template, cut one copy by hand until you like it, then right-click it and choose *Use
+these cuts for new copies*. The copies already in the chart stay as they are. *Apply proposed cuts*
+sets the template of a stem that is not in the chart yet, and *Clear cuts* makes the next copies whole
+again.
 
 Turn off *Cut where it plays* to make a sound of every piece instead.
 

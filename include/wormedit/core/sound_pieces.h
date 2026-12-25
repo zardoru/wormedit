@@ -43,6 +43,21 @@ struct lead_in_t {
     auto operator==(const lead_in_t&) const -> bool = default;
 };
 
+// The rows where one click with Draw puts events, in order; or why it puts none.
+struct drawn_pieces_t {
+    // As place_sound_pieces does, or the sound itself when it has no slices.
+    [[nodiscard]] static auto of_sound(const song_document_t& song, const chart_document_t& chart, resource_id_t sound,
+                                       std::uint64_t row) -> result_t<drawn_pieces_t, std::string>;
+    // As insert_bmson_cut_stem does.
+    [[nodiscard]] static auto of_stem(const song_document_t& song, chart_id_t chart, object_id_t channel,
+                                      local_position_t target, bool prefer_restart,
+                                      std::optional<bmson_source_geometry_t> geometry = {})
+        -> result_t<drawn_pieces_t, std::string>;
+    std::vector<std::uint64_t> rows;
+    bool continues{}; // the click only cuts a stem that already plays there
+    auto operator==(const drawn_pieces_t&) const -> bool = default;
+};
+
 struct placed_sound_pieces_t {
     document_command_result_t command;
     std::vector<object_id_t> events; // the new BGM events
@@ -73,5 +88,10 @@ struct place_sound_pieces_action_t {
 // sound, and moves it so that the start is where the event was. One history step.
 [[nodiscard]] auto recut_bmson_stem(document_history_t& history, chart_id_t chart, object_id_t event,
                                     std::vector<std::uint64_t> cut_frames) -> placed_sound_pieces_t;
+
+// Stores the cuts of a stem on its sound, so that the next copies are cut the same. They are those of
+// the copy with the given BGM event, or of the first copy, also where a playable lane plays them.
+[[nodiscard]] auto keep_bmson_stem_cuts(document_history_t& history, chart_id_t chart, object_id_t channel,
+                                        std::optional<object_id_t> bgm_event = {}) -> document_command_result_t;
 
 } // namespace wormedit

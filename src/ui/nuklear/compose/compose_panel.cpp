@@ -1387,6 +1387,7 @@ static void render_compose_editor_canvas(const ComposePanelRenderContext& panel,
          editor_input_right, note_field_left, note_field_right},
         compose_pointer_captured, window_focused);
     pointer_event.compose_pointer_captured = compose_pointer_captured;
+    action->input.bgm_draw_hover = bgm_draw_hover_at(pointer_event);
     update_compose_sound_hover(pointer_event);
     pointer_event.compose_note_double_click_in_view = compose_note_double_click_in_view;
     bool paint_pointer_consumed = compose_input_queries_t{state}.is_paint_blocked() ||

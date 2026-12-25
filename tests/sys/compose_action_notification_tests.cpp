@@ -1667,20 +1667,20 @@ TEST_CASE("BMSON lane_mode dispatcher shares channel and sound targets with atom
     const auto revision = fixture.history.document.revision;
     check_action(fixture.dispatch(action) == "continuation points need a stem lane");
     check_action(fixture.history.document.revision == revision && fixture.history.undo.empty());
+    action.compose.kind = WORM_UI_COMPOSE_ACTION_KEEP_BMSON_STEM_CUTS;
+    const std::size_t kept = fixture.dispatch(action) == "New copies of the stem now come with these cuts.";
+    require_action(kept == (sounds_tab ? 0 : 1)); // only the Compose menu has it
+    action.stamp.document_revision = fixture.history.document.revision;
     action.compose.kind = WORM_UI_COMPOSE_ACTION_RESTART_AND_PACK_BMSON_CHANNEL;
     require_action(fixture.dispatch(action) == "BMSON channel lane mode changed.");
-    check_action(fixture.history.undo.size() == 1);
+    check_action(fixture.history.undo.size() == 1 + kept);
     action = fixture.action(WORM_UI_COMPOSE_ACTION_MAKE_BMSON_STEM);
     action.compose.resource.id.value = fixture.history.document.resources.front().id.value;
     require_action(fixture.dispatch(action) == "BMSON channel lane mode changed.");
-    check_action(fixture.history.undo.size() == 2);
-    check_action(fixture.history.document.resources.front().sound_kind == sound_kind_t::stem);
-    check_action(undo_document_command(fixture.history));
-    check_action(fixture.history.document.resources.front().sound_kind == sound_kind_t::keysound);
-    check_action(undo_document_command(fixture.history));
-    check_action(fixture.history.document.charts.front().sound_channels.front().events.back().continuation);
+    check_action(fixture.history.undo.size() == 2 + kept && fixture.history.document.resources.front().sound_kind == sound_kind_t::stem);
+    check_action(undo_document_command(fixture.history) && fixture.history.document.resources.front().sound_kind == sound_kind_t::keysound);
+    check_action(undo_document_command(fixture.history) && fixture.history.document.charts.front().sound_channels.front().events.back().continuation);
 }
-
 
 TEST_CASE("Quantize Space is the editing grid's space too",
           "[unit][sys][compose-action][quantize-snap][authored-snap]") {

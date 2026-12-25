@@ -510,6 +510,9 @@ void build_compose_audio_sections_view(const compose_projection_context_t<>& inp
 
 void build_compose_audio_markers_view(const compose_projection_context_t<>& input);
 
+// What a click with Draw at the hovered place of a BGM column would put there.
+void populate_bgm_draw_ghost(const compose_projection_context_t<wormedit::editor_interaction_view_model_t>& input);
+
 void build_compose_markers_view(
     const compose_projection_context_t<wormedit::editor_interaction_view_model_t>& source);
 

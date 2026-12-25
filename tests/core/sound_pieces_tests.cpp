@@ -1,3 +1,4 @@
+#include <wormedit/core/bmson_lane_mode.h>
 #include <wormedit/core/bms_program_edit.h>
 #include <wormedit/core/semantic_layer_editor.h>
 #include <wormedit/core/sound_cuts.h>
@@ -404,10 +405,74 @@ TEST_CASE("Cutting a stem in place keeps the cuts for the next time", "[unit][bm
     const auto cut = cut_bmson_stem(project.history, project.view().id, project.stem().id, rows_t{240, 720}, {beat, 3 * beat});
     REQUIRE(cut.applied);
     check(project.sound().cut_frames == rows_t{beat, 3 * beat});
+    check(count_resource_references(project.history.document).at(project.sound().id.value) == 3);
     const auto placed = project.place(1'920);
     check(rows_of(project.view(), placed.events) == rows_t{1'920, 2'160, 2'640});
     check(undo_document_command(project.history) && undo_document_command(project.history));
     check(project.sound().cut_frames.empty());
+}
+
+TEST_CASE("Cutting a sound in a shared column gives it a stem column", "[unit][bmson][sound-pieces]") {
+    stem_project_t project;
+    const auto channel = project.view().sound_channels.front().id;
+    REQUIRE(set_bmson_channel_lane_mode(project.history, project.view().id, channel, bmson_channel_lane_mode_t::packed).applied);
+    const auto undo_depth = project.history.undo.size();
+    REQUIRE(cut_bmson_stem(project.history, project.view().id, project.stem().id, rows_t{240, 720}, {beat, 3 * beat}).applied);
+    const auto& lanes = project.view().bgm_source_lanes;
+    const auto lane = std::ranges::find(lanes, std::optional{channel}, &bgm_source_lane_t::stem_channel);
+    REQUIRE(lane != lanes.end());
+    check(project.sound().sound_kind == sound_kind_t::stem);
+    const auto& events = project.view().measures.front().bgm_events;
+    check(events.size() == 3 && std::ranges::all_of(events, [&](const auto& event) { return event.source_lane == lane->id; }));
+    const auto placed = project.place(1'920);
+    check(rows_of(project.view(), placed.events) == rows_t{1'920, 2'160, 2'640});
+    // The cut and the column are one step.
+    check(project.history.undo.size() == undo_depth + 2);
+    check(undo_document_command(project.history) && undo_document_command(project.history));
+    check(std::ranges::none_of(project.view().bgm_source_lanes, [](const auto& other) { return other.stem_channel.has_value(); }));
+}
+
+TEST_CASE("The cuts of one copy of a stem are used for the next", "[unit][bmson][sound-pieces]") {
+    stem_project_t project;
+    const auto channel = project.view().sound_channels.front().id;
+    const auto keep = [&](std::optional<object_id_t> event = {}) {
+        return keep_bmson_stem_cuts(project.history, project.view().id, channel, event);
+    };
+    const auto uncut = keep();
+    check(!uncut.applied && !uncut.diagnostics.empty());
+    REQUIRE(project.place(240, false).command.applied);
+    REQUIRE(project.place(1'920).command.applied);
+    const auto second_cut = project.place(2'640, false);
+    REQUIRE(second_cut.events.size() == 1);
+
+    REQUIRE(keep().applied);
+    check(project.sound().cut_frames == rows_t{beat});
+    REQUIRE(keep(second_cut.events.front()).applied);
+    check(project.sound().cut_frames == rows_t{3 * beat});
+    const auto placed = project.place(2'880);
+    check(rows_of(project.view(), placed.events) == rows_t{2'880, 3'600});
+    const auto again = keep(second_cut.events.front());
+    check(!again.applied && again.diagnostics.empty());
+}
+
+TEST_CASE("Drawn slices are known before the click", "[unit][bmson][sound-pieces]") {
+    stem_project_t project;
+    const auto drawn_at = [&](std::uint64_t row, bool restart) {
+        const auto position = *measure_index_t::from(project.view())->position_at(row);
+        return drawn_pieces_t::of_stem(project.history.document, project.view().id,
+                                       project.view().sound_channels.front().id, position, restart);
+    };
+    REQUIRE(apply_sound_cuts(project.history, {.sound = project.sound().id,
+                                               .cut_frames = {beat / 2 + beat}, .start_frame = beat / 2}).applied);
+    const auto continues = drawn_at(480, false);
+    REQUIRE(continues);
+    check(*continues == drawn_pieces_t{.rows = {480}, .continues = true});
+    const auto starts = drawn_at(1'920, true);
+    REQUIRE(starts);
+    const auto placed = project.place(1'920);
+    check(!starts->continues && starts->rows == rows_of(project.view(), placed.events));
+    // No room for what comes before the stem's start, and a row that is taken.
+    check(!drawn_at(60, true) && !drawn_at(0, true));
 }
 
 TEST_CASE("The start of a stem lands where the stem is placed", "[unit][bmson][sound-pieces]") {

@@ -154,6 +154,19 @@ void populate_bgm_draw_hint(wormedit::ui::compose_view_t& view, const wormedit::
     view.draw_source_label = ui::no_draw_bgm_resource_hint;
 }
 
+auto retained_bmson_source_geometry(const wormedit::document_history_t& history,
+    const compose_scene_cache_t& cache, const wormedit::chart_document_t& chart,
+    wormedit::asset_id_t asset) -> std::optional<wormedit::bmson_source_geometry_t> {
+    const auto& index = cache.stems.stem_index;
+    if (!cache.is_scene_key_current(history.document, chart, compose_scene_key_policy_t::stem_geometry)) return std::nullopt;
+    const auto binding = std::ranges::find(index.key()->bindings, asset,
+        &wormedit::audio::decoded_source_binding_t::asset);
+    if (binding == index.key()->bindings.end() || !binding->source_sample_rate || !binding->source_frame_count)
+        return std::nullopt;
+    return wormedit::bmson_source_geometry_t{asset, binding->source_sample_rate, *binding->source_frame_count};
+}
+
+
 auto compose_sound_is_stem(const compose_scene_cache_t& cache, std::uint64_t resource) -> bool {
     return cache.stems.draw_stem_sources.value().resource_lanes.contains(resource) ||
            cache.stems.draw_stem_sources.value().explicit_stem_resources.contains(resource);

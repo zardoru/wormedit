@@ -22,6 +22,8 @@ auto process_resource_paint_pointer(const ComposePointerEventContext& input,
                                     bool& paint_pointer_consumed) -> bool;
 auto process_semantic_layer_paint_pointer(const ComposePointerEventContext& input,
                                           bool& paint_pointer_consumed) -> bool;
+// Where a click with Draw would put events in a BGM column, for their preview.
+auto bgm_draw_hover_at(const ComposePointerEventContext& input) -> std::optional<wormedit::ui::bgm_draw_hover_t>;
 void process_note_paint_pointer(const ComposePointerEventContext& input,
                                 bool& paint_pointer_consumed);
 void process_compose_drag_gestures(const ComposePointerEventContext& input,

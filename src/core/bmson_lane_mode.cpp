@@ -1,3 +1,4 @@
+#include "bmson_sound_channel_editor_internal.h"
 #include "chart_object_ids.h"
 #include <wormedit/core/bmson_lane_mode.h>
 #include <wormedit/core/bmson_sound_channel_editor.h>
@@ -171,7 +172,27 @@ auto is_lane_mode_current(const song_document_t& document, const chart_document_
     }
     return true;
 }
+auto set_sound_kind(song_document_t& document, std::span<const resource_id_t> resources, sound_kind_t kind) -> void {
+    for (auto& resource : document.resources)
+        if (std::ranges::contains(resources, resource.id)) resource.sound_kind = kind;
+}
 } // namespace
+
+auto stage_bmson_stem_lane(document_command_transaction_t& transaction, chart_id_t chart_id, object_id_t channel_id)
+    -> attempt_t<document_edit_effect_t> {
+    return transaction.stage(chart_id, "The stem's chart is unknown.",
+        [&](chart_document_t& chart, song_document_t& document) -> attempt_t<document_edit_effect_t> {
+            const auto channel = std::ranges::find(chart.sound_channels, channel_id, &sound_channel_t::id);
+            const auto resources = channel_resources(document, chart_id, channel_id);
+            if (channel == chart.sound_channels.end() || resources.empty() ||
+                is_lane_mode_current(document, chart, *channel, resources, bmson_channel_lane_mode_t::stem))
+                return {.value = document_edit_effect_t{}};
+            if (const auto problem = make_stem(chart, *channel, channel_events(*channel)); !problem.empty())
+                return {.diagnostics = {error(diagnostic_code_t::invalid_id, problem)}};
+            set_sound_kind(document, resources, sound_kind_t::stem);
+            return {.value = document_edit_effect_t{.changed = true}};
+        });
+}
 
 auto bmson_lane_mode_resource_bindings(const song_document_t& document, chart_id_t id)
     -> std::vector<bmson_channel_resource_binding_t> {
@@ -230,8 +251,7 @@ auto set_bmson_channel_lane_mode(document_history_t& history,
                 event.continuation = false;
     }
     const auto kind = mode == bmson_channel_lane_mode_t::stem ? sound_kind_t::stem : sound_kind_t::keysound;
-    for (auto& resource : proposed.resources)
-        if (std::ranges::find(resources, resource.id) != resources.end()) resource.sound_kind = kind;
+    set_sound_kind(proposed, resources, kind);
     return transaction.commit(mode == bmson_channel_lane_mode_t::stem ? "Make BMSON stem" : "Pack BMSON channel", {.preserve_retained_source_flags = !convert_continuations_to_restarts});
 }
 } // namespace wormedit

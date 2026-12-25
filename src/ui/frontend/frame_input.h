@@ -3,6 +3,7 @@
 #include "request_stamp.h"
 #include <wormedit/core/vocabulary.h>
 #include <cstdint>
+#include <optional>
 #include <variant>
 #include <vector>
 
@@ -245,6 +246,12 @@ struct hover_source_input_t {
     uint32_t sample_rate;
     bool from_minimap{};
 };
+// The pointer over a BGM column where a click would draw, and whether it would start a stem anew.
+struct bgm_draw_hover_t {
+    double x_pixels{}, y_pixels{};
+    bool restarts{};
+    auto operator==(const bgm_draw_hover_t&) const -> bool = default;
+};
 /* Input the frontend sampled this frame. Read by the shortcut and Compose input dispatch; not a request. */
 struct frame_input_t {
     shortcut_input_t shortcuts;
@@ -256,6 +263,7 @@ struct frame_input_t {
     bool compose_has_pointer_hover;
     double compose_pointer_hover_x_pixels;
     double compose_pointer_hover_y_pixels;
+    std::optional<bgm_draw_hover_t> bgm_draw_hover;
     bool compose_viewport_pointer_valid;
     double compose_viewport_pointer_x_pixels;
     double compose_viewport_pointer_y_pixels;

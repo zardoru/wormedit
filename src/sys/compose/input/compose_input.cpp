@@ -6,6 +6,7 @@
 #include "sys/compose/input/compose_navigation.h"
 #include "sys/compose/input/compose_navigation_input.h"
 #include "sys/compose/actions/compose_note_to_bgm.h"
+#include "sys/compose/views/compose_draw_source_view.h"
 #include "sys/compose/input/compose_playhead_skip.h"
 #include "ui/compose_screen_axis.h"
 #include "ui/frontend/runtime.h"
@@ -524,18 +525,6 @@ void advance_sound_after_paint_commit(const wormedit::editor_interaction_result_
     worm_ui_frontend_resource_placed(sound->value, 0);
 }
 
-auto retained_bmson_source_geometry(const wormedit::document_history_t& history,
-    const compose_scene_cache_t& cache, const wormedit::chart_document_t& chart,
-    wormedit::asset_id_t asset) -> std::optional<wormedit::bmson_source_geometry_t> {
-    const auto& index = cache.stems.stem_index;
-    if (!cache.is_scene_key_current(history.document, chart, compose_scene_key_policy_t::stem_geometry)) return std::nullopt;
-    const auto binding = std::ranges::find(index.key()->bindings, asset,
-        &wormedit::audio::decoded_source_binding_t::asset);
-    if (binding == index.key()->bindings.end() || !binding->source_sample_rate || !binding->source_frame_count)
-        return std::nullopt;
-    return wormedit::bmson_source_geometry_t{asset, binding->source_sample_rate, *binding->source_frame_count};
-}
-
 auto compose_stem_geometry(const wormedit::document_history_t& history,
     const wormedit::editor_interaction_state_t& state, const compose_scene_cache_t& cache,
     std::optional<wormedit::resource_id_t> sound) -> std::optional<wormedit::bmson_source_geometry_t> {
@@ -857,6 +846,7 @@ void update_compose_pointer_hover(const wormedit::ui::frame_input_t& frame, bool
     scene_cache.frame.paint_pointer = frame.compose_has_pointer_hover && !gesture_active
         ? std::optional{compose_view_point_t{frame.compose_pointer_hover_x_pixels,
                                   frame.compose_pointer_hover_y_pixels}} : std::nullopt;
+    scene_cache.frame.bgm_draw_hover = gesture_active ? std::nullopt : frame.bgm_draw_hover;
     if (!frame.compose_has_pointer_hover || gesture_active || !chart || !interaction_view) {
         scene_cache.frame.hover.reset();
     } else {

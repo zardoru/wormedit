@@ -91,6 +91,70 @@ TEST_CASE("BMSON lane_mode menus convert packed events and stem headers", "[fron
         stem ? 71 : 0, stem ? 0 : 42);
 }
 
+TEST_CASE("The menu of a cut stem keeps its cuts for new copies", "[frontend-state][event-harness][bmson][lane_mode]") {
+    const bool on_event = GENERATE(false, true);
+    const bool is_cut = GENERATE(false, true);
+    nuklear_event_harness_t harness{1280, 900};
+    auto& view = harness.view().compose;
+    (void)harness.frame();
+    wormedit::ui::testing_rect_view_t viewport{};
+    require_ui(worm_ui_frontend_compose_viewport_for_testing(&viewport));
+    view.viewport_width_pixels = viewport.width;
+    view.viewport_height_pixels = viewport.height;
+    const auto x = viewport.width * .6f;
+    view.bgm_lanes = {{.bounds = {x, 0, x + 70, viewport.height}, .source_lane_id = wormedit::object_id_t{90}, .stem = true,
+        .width_pixels = 70, .bmson_channel_id = wormedit::object_id_t{71}, .bmson_channel_continues = is_cut}};
+    view.bgm_events = {{.bounds = {x, 90, x + 70, 110}, .event_id = wormedit::object_id_t{201},
+        .source_lane_id = wormedit::object_id_t{90}, .sound_id = wormedit::resource_id_t{42}, .has_sound = true, .bmson_slice = true}};
+    (void)harness.frame();
+    (void)click(harness, viewport.x + x + 30, viewport.y + (on_event ? 100 : 8), SDL_BUTTON_RIGHT);
+    require_ui(compose_note_menu_open());
+    const auto frames = click_label(harness, "Use these cuts for new copies");
+    const auto kept = std::ranges::find(frames, WORM_UI_COMPOSE_ACTION_KEEP_BMSON_STEM_CUTS,
+                                        [](const auto& frame) { return frame.get().compose.kind; });
+    check_ui((kept != frames.end()) == is_cut);
+    if (kept == frames.end()) return;
+    check_ui(kept->get().compose.bmson.channel_id.value == 71);
+    check_ui(kept->get().compose.bmson.bgm_event_id.value == (on_event ? 201U : 0U));
+}
+
+TEST_CASE("Draw over a stem lane shows what the click puts there", "[frontend-state][event-harness][bmson][draw]") {
+    nuklear_event_harness_t harness{1280, 900};
+    auto& view = harness.view().compose;
+    (void)harness.frame();
+    wormedit::ui::testing_rect_view_t viewport{};
+    require_ui(worm_ui_frontend_compose_viewport_for_testing(&viewport));
+    view.scene_available = view.bmson_tools_available = view.note_paint_mode_active = true;
+    view.viewport_width_pixels = viewport.width;
+    view.viewport_height_pixels = viewport.height;
+    const auto x = viewport.width * .6f;
+    view.bgm_lanes = {{.bounds = {x, 0, x + 70, viewport.height}, .source_lane_id = wormedit::object_id_t{90}, .stem = true,
+        .width_pixels = 70, .bmson_channel_id = wormedit::object_id_t{71}}};
+    view.bgm_events = {{.bounds = {x, 90, x + 70, 110}, .event_id = wormedit::object_id_t{201},
+        .source_lane_id = wormedit::object_id_t{90}, .has_sound = true, .bmson_slice = true}};
+    const auto hover = [&](float y, SDL_Keymod modifiers = SDL_KMOD_NONE) {
+        SDL_Event motion{};
+        motion.type = SDL_EVENT_MOUSE_MOTION; motion.motion.x = viewport.x + x + 30; motion.motion.y = viewport.y + y;
+        return harness.frame(std::array{motion}, modifiers).get().input.bgm_draw_hover;
+    };
+    (void)hover(300);
+    const auto plain = hover(300);
+    require_ui(plain.has_value());
+    check_ui(!plain->restarts);
+    const auto shifted = hover(300, SDL_KMOD_LSHIFT);
+    check_ui(shifted && shifted->restarts);
+    check_ui(!hover(100));
+
+    view.bgm_draw_ghost = wormedit::ui::bgm_draw_ghost_t{.pieces = {{x, 290, x + 70, 306}}, .piece_count = 3, .stem_name = "lead.wav"};
+    (void)hover(300);
+    check_ui(harness.drawn_text().contains("Draw 3 slices"));
+    view.bgm_draw_ghost = wormedit::ui::bgm_draw_ghost_t{.pieces = {{x, 290, x + 70, 306}}, .piece_count = 1, .continues = true,
+                                                          .restart_piece_count = 3, .stem_name = "lead.wav"};
+    (void)hover(300);
+    check_ui(harness.drawn_text().contains("Cut the playing stem"));
+    check_ui(harness.drawn_text().contains("Shift+click starts it again in 3 slices"));
+}
+
 TEST_CASE("BMSON lane_mode Sounds kind change uses the same action", "[frontend-state][event-harness][bmson][lane_mode]") {
     nuklear_event_harness_t harness{1280, 900};
     wormedit::ui::sound_row_view_t row{.resource_id = wormedit::resource_id_t{3}, .asset_id = wormedit::asset_id_t{42}, .name = "kick.wav", .kind = static_cast<wormedit::sound_kind_t>(2),

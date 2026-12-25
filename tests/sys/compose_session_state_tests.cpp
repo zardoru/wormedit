@@ -5,6 +5,7 @@
 #include "sys/audio/chart_preview_state.h"
 #include "sys/compose/actions/compose_quantize.h"
 #include "ui/frontend/audio_slices_view.h"
+#include <wormedit/formats/bmson.h>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
@@ -53,6 +54,45 @@ TEST_CASE("BMSON lane_mode projects current channel ownership in Compose and Sou
     const auto changed = std::ranges::find(rows, wormedit::resource_id_t{102}, &wormedit::ui::sound_row_view_t::resource_id);
     t475_require(changed != rows.end());
     t475_check(changed->bmson_channel_id == wormedit::object_id_t{302} && changed->kind == wormedit::sound_kind_t::stem);
+}
+
+TEST_CASE("Draw over a stem lane previews the slices of the stem", "[sys][bmson][draw]") {
+    const std::string text = R"({"version":"1.0.0","info":{"title":"Ghost","artist":"test","mode_hint":"beat-7k","resolution":240,"init_bpm":120},
+        "lines":[{"y":0},{"y":960},{"y":1920}],"sound_channels":[{"name":"lead.wav","notes":[{"x":0,"y":1200,"c":false}]}]})";
+    auto parsed = parse_bmson_bytes(std::as_bytes(std::span{text.data(), text.size()}));
+    t475_require(parsed.value.has_value());
+    parsed.value->audio_assets.front().stream = {48'000, 2, 480'000, true};
+    parsed.value->resources.front().missing = false;
+    parsed.value->resources.front().cut_frames = {24'000, 48'000}; // one and two beats at 120 BPM
+    compose_test_fixture_t fixture(std::move(*parsed.value));
+    const auto& chart = fixture.history.document.charts.front();
+    t475_require(set_bmson_channel_lane_mode(fixture.history, chart.id, chart.sound_channels.front().id,
+                                             bmson_channel_lane_mode_t::stem));
+    t475_project(fixture);
+    const auto& view = fixture.flattened.view.compose;
+    const auto hover_beat = [&](double beat, bool restarts) {
+        const auto lane = std::ranges::find(view.bgm_lanes, true, &wormedit::ui::compose_bgm_lane_view_t::stem);
+        t475_require(lane != view.bgm_lanes.end());
+        const auto source_y = view.pixels_per_standard_measure * beat / 4 - fixture.interaction->viewport_scroll_pixels;
+        fixture.cache.frame.bgm_draw_hover = wormedit::ui::bgm_draw_hover_t{(lane->bounds.left + lane->bounds.right) / 2,
+            view.downscroll ? view.viewport_height_pixels - source_y : source_y, restarts};
+        t475_project(fixture);
+        return view.bgm_draw_ghost;
+    };
+    const auto first = hover_beat(1, false);
+    t475_require(first.has_value());
+    t475_check(first->piece_count == 3 && !first->continues && !first->pieces.empty());
+    const auto builds = fixture.cache.frame.drawn_pieces.build_count();
+    t475_project(fixture);
+    t475_check(fixture.cache.frame.drawn_pieces.build_count() == builds);
+    const auto inside = hover_beat(6, false);
+    t475_require(inside.has_value());
+    t475_check(inside->continues && inside->piece_count == 1 && inside->restart_piece_count == 3);
+    const auto again = hover_beat(6, true);
+    t475_check(again && !again->continues && again->piece_count == 3);
+    fixture.cache.frame.bgm_draw_hover.reset();
+    t475_project(fixture);
+    t475_check(!view.bgm_draw_ghost);
 }
 
 TEST_CASE("Select lane keys cannot start notes at authored or virtual cursor rows",

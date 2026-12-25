@@ -898,6 +898,24 @@ static void show_packed_draw_source_tip(const ComposePointerEventContext& input)
         std::string("Pick a keysound source to draw in this packed column."));
 }
 
+auto bgm_draw_hover_at(const ComposePointerEventContext& input) -> std::optional<wormedit::ui::bgm_draw_hover_t> {
+    const auto& view = *input.view;
+    const auto& capture = state.bmson_input.bmson_point_capture;
+    if (!input.pointer_inside || !input.window_focused || view.timing_focus || !view.scene_available) return std::nullopt;
+    const auto* lane = bmson_lane_at(view, input.pointer_x, input.pointer_y);
+    if (!lane) return std::nullopt;
+    const bool is_stem = view.bmson_tools_available && lane->stem;
+    // A stem dragged in from the Sounds dock always starts anew.
+    if (capture && capture->dock)
+        return is_stem && lane->source_lane_id.value == capture->lane
+            ? std::optional{wormedit::ui::bgm_draw_hover_t{input.pointer_x, input.pointer_y, true}} : std::nullopt;
+    const bool can_draw = is_stem ? !state.pointer_capture.draw_source.is_bga() : bgm_draw_source_ready(view);
+    if (!view.note_paint_mode_active || view.draw_source_missing || view.paste_active || input.compose_pointer_captured ||
+        input.left_down || !can_draw || compose_bgm_event_at(input.view, input.pointer_x, input.pointer_y)) return std::nullopt;
+    return wormedit::ui::bgm_draw_hover_t{input.pointer_x, input.pointer_y,
+                                          is_stem && (input.pointer_modifiers & SDL_KMOD_SHIFT) != 0};
+}
+
 static bool process_bmson_draw_pointer(const ComposePointerEventContext& input) {
     const auto& view = *input.view;
     show_packed_draw_source_tip(input);

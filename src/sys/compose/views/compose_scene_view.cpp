@@ -615,6 +615,7 @@ bool initialize_compose_view_state(
         cache.frame.interaction_view.reset();
         cache.frame.hover.reset();
         cache.frame.paint_pointer.reset();
+        cache.frame.bgm_draw_hover.reset();
         cache.frame.focus_note_label_editor = false;
         cache.frame.viewport_autoscroll_active = false;
         return false;

@@ -24,6 +24,7 @@
 #include "ui/frontend/runtime.h"
 #include <cassert>
 #include <wormedit/core/bmson_lane_mode.h>
+#include <wormedit/core/sound_pieces.h>
 #include <wormedit/core/editor_bga_visibility.h>
 
 #include <unordered_set>
@@ -1200,6 +1201,27 @@ auto change_bmson_lane_mode_action_t::perform(compose_action_context_t& context)
     return outcome;
 }
 
+struct keep_bmson_stem_cuts_action_t {
+    auto operator==(const keep_bmson_stem_cuts_action_t&) const -> bool = default;
+    auto validate(compose_action_context_t& context) const -> std::optional<compose_action_outcome_t> {
+        return change_bmson_lane_mode_action_t{}.validate(context);
+    }
+    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t {
+        using namespace wormedit;
+        const auto& request = context.action.compose.bmson;
+        auto result = keep_bmson_stem_cuts(context.environment.document.history, context.state.chart, request.channel_id,
+            request.bgm_event_id.value ? std::optional{request.bgm_event_id} : std::nullopt);
+        constexpr std::string_view rebind_failure = "Cuts kept, but workspace rebinding failed.";
+        if (!result.applied && result.diagnostics.empty())
+            return compose_action_outcome_t::from("New copies of the stem already get these cuts.",
+                                                  notification_severity_t::info, notification_source_t::input);
+        return compose_action_outcome_t::from(std::move(result),
+            compose_action_description_t{.success = "New copies of the stem now come with these cuts.",
+                                         .rebind_failure = rebind_failure, .source = notification_source_t::edit});
+    }
+};
+static_assert(compose_action<keep_bmson_stem_cuts_action_t, compose_action_context_t>);
+
 // The form's recipe and the stored recipe it edits, when the action still matches the document.
 
 // Shows the unapplied form candidate in the lane. A malformed form or a candidate the core
@@ -1652,6 +1674,8 @@ constexpr auto local_route_entries = std::array{
                            .operation = run_routed_compose_action<change_bmson_lane_mode_action_t>},
     compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_RESTART_AND_PACK_BMSON_CHANNEL,
                            .operation = run_routed_compose_action<change_bmson_lane_mode_action_t>},
+    compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_KEEP_BMSON_STEM_CUTS,
+                           .operation = run_routed_compose_action<keep_bmson_stem_cuts_action_t>},
     compose_action_route_t{.kind = WORM_UI_COMPOSE_ACTION_SET_BMSON_BGM_RESTART,
                            .operation =
                                run_routed_compose_action<set_bmson_selection_restart_action_t>},

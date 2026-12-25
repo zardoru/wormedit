@@ -3,8 +3,10 @@
 #include "bmson_sound_channel_editor_internal.h"
 #include "sound_event_staging.h"
 
+#include <wormedit/core/bmson_lane_mode.h>
 #include <wormedit/core/measure_editor.h>
 #include <wormedit/core/sound_cuts.h>
+#include <wormedit/core/sound_slice.h>
 #include <wormedit/core/timing.h>
 
 #include <algorithm>
@@ -12,6 +14,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 
 namespace wormedit {
 namespace {
@@ -65,66 +68,74 @@ auto bgm_event_ids(const chart_document_t& chart) -> std::unordered_set<std::uin
     return ids;
 }
 
-auto stage_sound_pieces(document_command_transaction_t& transaction, const place_sound_pieces_action_t& action,
-                        std::vector<object_id_t>& created) -> attempt_t<document_edit_effect_t> {
-    auto pieces = find_sound_pieces(transaction.current_document(), action.sound);
-    const auto* chart = transaction.read_chart(action.chart);
-    const auto index = chart ? measure_index_t::from(*chart) : std::unexpected(diagnostic_list_t{});
-    const auto start = index ? index->row_of(action.position) : std::nullopt;
-    if (pieces.empty() || !start)
-        return {.diagnostics = {error(diagnostic_code_t::invalid_id, "The sound has no slices to place there.")}};
-    const auto& sounds = transaction.current_document().resources;
-    const auto origin = std::ranges::find(sounds, action.sound, &resource_entry_t::id)->start_frame;
+// Where every slice of `sound` plays when the whole sound starts at `start`.
+auto events_of_sound_pieces(const song_document_t& song, const chart_document_t& chart, resource_id_t sound,
+                            std::uint64_t start) -> result_t<std::vector<sound_event_t>, std::string> {
+    auto pieces = find_sound_pieces(song, sound);
+    if (pieces.empty()) return std::unexpected("The sound has no slices to place there.");
+    const auto origin = std::ranges::find(song.resources, sound, &resource_entry_t::id)->start_frame;
     std::vector<sound_event_t> events;
     std::vector<std::uint64_t> frames;
     std::erase_if(pieces, [&](const sound_piece_t& piece) {
         if (piece.begin_frame >= origin) return false;
         // The lead-in, which plays before the start. At the chart's very beginning there is no room for it.
-        const auto row = row_before_sound(*chart, origin - piece.begin_frame, sound_cut_rate, *start);
+        const auto row = row_before_sound(chart, origin - piece.begin_frame, sound_cut_rate, start);
         if (row) events.push_back({*row, piece.sound});
         return true;
     });
     for (const auto& piece : pieces) frames.push_back(piece.begin_frame - origin);
-    const auto rows = rows_of_sound_frames(*chart, frames, sound_cut_rate, *start);
-    if (!rows) return {.diagnostics = {error(diagnostic_code_t::invalid_measure, rows.error())}};
+    const auto rows = rows_of_sound_frames(chart, frames, sound_cut_rate, start);
+    if (!rows) return std::unexpected(rows.error());
     for (std::size_t piece = 0; piece < pieces.size(); ++piece) events.push_back({(*rows)[piece], pieces[piece].sound});
+    return events;
+}
+
+auto stage_sound_pieces(document_command_transaction_t& transaction, const place_sound_pieces_action_t& action,
+                        std::vector<object_id_t>& created) -> attempt_t<document_edit_effect_t> {
+    const auto* chart = transaction.read_chart(action.chart);
+    const auto index = chart ? measure_index_t::from(*chart) : std::unexpected(diagnostic_list_t{});
+    const auto start = index ? index->row_of(action.position) : std::nullopt;
+    if (!start) return {.diagnostics = {error(diagnostic_code_t::invalid_id, "There is no such place in the chart.")}};
+    const auto events = events_of_sound_pieces(transaction.current_document(), *chart, action.sound, *start);
+    if (!events) return {.diagnostics = {error(diagnostic_code_t::invalid_measure, events.error())}};
     constexpr auto label = "Place slices";
-    auto placed = stage_sound_events(transaction, {.chart = action.chart, .events = events,
+    auto placed = stage_sound_events(transaction, {.chart = action.chart, .events = *events,
         .preferred_lane = action.source_lane, .replaced_event = std::nullopt, .label = label});
     if (!placed.value || !placed.ok()) return {.diagnostics = std::move(placed.diagnostics)};
     created = std::move(*placed.value);
     return {.value = document_edit_effect_t{.changed = true, .command_label = label}};
 }
 
-// A new point of a stem, where the stem starts anew.
+// A stem that starts anew at a row, with the cuts and the start stored on its sound.
 struct stem_start_t {
-    [[nodiscard]] static auto find(const song_document_t& song, const chart_document_t& chart, object_id_t channel_id,
-                                   object_id_t event_id) -> std::optional<stem_start_t> {
-        const auto& channel = *std::ranges::find(chart.sound_channels, channel_id, &sound_channel_t::id);
-        const auto& event = *chart.find_bgm_event(event_id);
-        const auto point = std::ranges::find(channel.events, event.sound_channel_event, &sound_channel_event_t::id);
-        const auto sound = std::ranges::find(song.resources, event.sound, &resource_entry_t::id);
+    [[nodiscard]] static auto from(const song_document_t& song, const chart_document_t& chart, object_id_t channel_id,
+                                   resource_id_t sound_id, std::uint64_t row) -> std::optional<stem_start_t> {
+        const auto channel = std::ranges::find(chart.sound_channels, channel_id, &sound_channel_t::id);
+        const auto sound = std::ranges::find(song.resources, sound_id, &resource_entry_t::id);
         const auto index = measure_index_t::from(chart);
-        if (point == channel.events.end() || point->continuation || !index || sound == song.resources.end()) return std::nullopt;
-        stem_start_t start{.row = *index->row_of(event.position), .start_frame = sound->start_frame,
-                           .cut_frames = sound->cut_frames};
-        for (const auto& other : channel.events) {
-            const auto row = index->row_of(other.position);
-            if (row && *row > start.row) start.next_row = std::min(start.next_row.value_or(*row), *row);
+        if (channel == chart.sound_channels.end() || !index || sound == song.resources.end()) return std::nullopt;
+        stem_start_t start{.row = row, .start_frame = sound->start_frame, .cut_frames = sound->cut_frames};
+        for (const auto& other : channel->events) {
+            const auto other_row = index->row_of(other.position);
+            if (other_row && *other_row > row) start.next_row = std::min(start.next_row.value_or(*other_row), *other_row);
         }
         return start;
     }
-
-    // Where the stem is cut when its start plays at `beat`, up to its next point.
-    [[nodiscard]] auto cut_rows(const chart_document_t& chart, std::uint64_t beat) const
-        -> result_t<std::vector<std::uint64_t>, std::string> {
+    // Where the recording begins, so that its start plays at `row`; none without room for that.
+    [[nodiscard]] auto first_row(const chart_document_t& chart) const -> std::optional<std::uint64_t> {
+        if (!start_frame) return row;
+        const auto first = row_before_sound(chart, start_frame, sound_cut_rate, row);
+        return first && *first < row ? first : std::nullopt;
+    }
+    // Where it is cut, up to the stem's next point.
+    [[nodiscard]] auto cut_rows(const chart_document_t& chart) const -> result_t<std::vector<std::uint64_t>, std::string> {
         std::vector<std::uint64_t> frames;
         if (start_frame) frames.push_back(0);
         for (const auto cut : cut_frames) frames.push_back(cut - start_frame);
         if (frames.empty()) return {};
-        auto rows = rows_of_sound_frames(chart, frames, sound_cut_rate, beat);
+        auto rows = rows_of_sound_frames(chart, frames, sound_cut_rate, row);
         if (!rows) return rows;
-        std::erase_if(*rows, [&](auto cut) { return (cut <= beat && !start_frame) || (next_row && cut >= *next_row); });
+        std::erase_if(*rows, [&](auto cut) { return (cut <= row && !start_frame) || (next_row && cut >= *next_row); });
         const auto repeated = std::ranges::unique(*rows);
         rows->erase(repeated.begin(), repeated.end());
         return rows;
@@ -136,6 +147,35 @@ struct stem_start_t {
     std::optional<std::uint64_t> next_row;
 };
 
+constexpr auto no_room_for_stem = "The stem's Start is not at the beginning of the recording, and the chart starts too "
+                                  "soon for what comes before it. Place the stem later.";
+
+// Where the copy of a stem with the given channel event is cut, or its first copy. Every start is a copy.
+auto cuts_of_stem_copy(std::span<const derived_sound_slice_t> slices, std::optional<object_id_t> event)
+    -> std::vector<std::uint64_t> {
+    const auto is_start = [](const auto& slice) { return slice.source_begin_frame == 0; };
+    auto wanted = event ? std::ranges::find_if(slices, [&](const auto& slice) {
+        return std::ranges::contains(slice.events, *event);
+    }) : slices.begin();
+    if (wanted == slices.end()) return {};
+    while (wanted != slices.begin() && !is_start(*wanted)) --wanted;
+    std::vector<std::uint64_t> frames;
+    for (++wanted; wanted != slices.end() && !is_start(*wanted); ++wanted) frames.push_back(wanted->source_begin_frame);
+    return frames;
+}
+
+// The BGM event `event` when a stem starts anew there.
+auto find_stem_start(const song_document_t& song, const chart_document_t& chart, object_id_t channel_id, object_id_t event_id)
+    -> std::optional<stem_start_t> {
+    const auto& channel = *std::ranges::find(chart.sound_channels, channel_id, &sound_channel_t::id);
+    const auto& event = *chart.find_bgm_event(event_id);
+    const auto point = std::ranges::find(channel.events, event.sound_channel_event, &sound_channel_event_t::id);
+    const auto index = measure_index_t::from(chart);
+    const auto row = index ? index->row_of(event.position) : std::nullopt;
+    if (point == channel.events.end() || point->continuation || !event.sound || !row) return std::nullopt;
+    return stem_start_t::from(song, chart, channel_id, *event.sound, *row);
+}
+
 auto refuse(document_command_transaction_t& transaction, diagnostic_list_t diagnostics) -> document_command_result_t {
     return transaction.finish_with(document_command_transaction_t::rejection(transaction.current_document().revision,
                                                                              std::move(diagnostics)));
@@ -145,16 +185,14 @@ auto refuse(document_command_transaction_t& transaction, diagnostic_list_t diagn
 auto cut_placed_stem(document_command_transaction_t& transaction, chart_id_t chart_id, object_id_t channel,
                      object_id_t event, std::optional<bmson_source_geometry_t> geometry = {}) -> document_command_result_t {
     const auto chart = [&]() -> const chart_document_t& { return *transaction.read_chart(chart_id); };
-    const auto start = stem_start_t::find(transaction.current_document(), chart(), channel, event);
+    const auto start = find_stem_start(transaction.current_document(), chart(), channel, event);
     if (!start) return transaction.commit("Insert BMSON stem point");
-    const auto rows = start->cut_rows(chart(), start->row);
+    const auto rows = start->cut_rows(chart());
     if (!rows) return transaction.reject(diagnostic_code_t::invalid_measure, rows.error());
     if (start->start_frame) {
-        const auto row = row_before_sound(chart(), start->start_frame, sound_cut_rate, start->row);
-        const auto position = row && *row < start->row ? measure_index_t::from(chart())->position_at(*row) : std::nullopt;
-        if (!position)
-            return transaction.reject(diagnostic_code_t::invalid_measure, "The stem's Start is not at the beginning of the "
-                "recording, and the chart starts too soon for what comes before it. Place the stem later.");
+        const auto row = start->first_row(chart());
+        const auto position = row ? measure_index_t::from(chart())->position_at(*row) : std::nullopt;
+        if (!position) return transaction.reject(diagnostic_code_t::invalid_measure, no_room_for_stem);
         auto point = stage_bmson_stem_point(transaction, chart_id, channel, *position, true, geometry);
         if (!point.value) return refuse(transaction, std::move(point.diagnostics));
         auto removed = stage_delete_bmson_bgm_marker(transaction, chart_id, event);
@@ -263,6 +301,36 @@ auto lead_in_t::from(const chart_document_t& chart, std::uint64_t frames, std::u
     return std::nullopt;
 }
 
+auto drawn_pieces_t::of_sound(const song_document_t& song, const chart_document_t& chart, resource_id_t sound,
+                              std::uint64_t row) -> result_t<drawn_pieces_t, std::string> {
+    if (find_sound_pieces(song, sound).empty()) return drawn_pieces_t{.rows = {row}};
+    const auto events = events_of_sound_pieces(song, chart, sound, row);
+    if (!events) return std::unexpected(events.error());
+    drawn_pieces_t drawn;
+    for (const auto& event : *events) drawn.rows.push_back(event.row);
+    std::ranges::sort(drawn.rows);
+    return drawn;
+}
+
+auto drawn_pieces_t::of_stem(const song_document_t& song, chart_id_t chart_id, object_id_t channel, local_position_t target,
+                             bool prefer_restart, std::optional<bmson_source_geometry_t> geometry)
+    -> result_t<drawn_pieces_t, std::string> {
+    const auto planned = stem_point_plan_t::from(song, chart_id, channel, target, prefer_restart, geometry);
+    if (const auto* refused = std::get_if<document_command_result_t>(&planned))
+        return std::unexpected(refused->diagnostics.front().message);
+    const auto& plan = std::get<stem_point_plan_t>(planned);
+    const auto& chart = song.charts[plan.chart_offset];
+    const auto start = stem_start_t::from(song, chart, channel, plan.sound, plan.row);
+    if (!plan.restarts || !start) return drawn_pieces_t{.rows = {plan.row}, .continues = !plan.restarts};
+    const auto first = start->first_row(chart);
+    if (!first) return std::unexpected(no_room_for_stem);
+    auto rows = start->cut_rows(chart);
+    if (!rows) return std::unexpected(rows.error());
+    drawn_pieces_t drawn{.rows = {*first}};
+    drawn.rows.insert(drawn.rows.end(), rows->begin(), rows->end());
+    return drawn;
+}
+
 auto place_sound_pieces(document_command_transaction_t& transaction, const place_sound_pieces_action_t& action)
     -> placed_sound_pieces_t {
     placed_sound_pieces_t placed;
@@ -299,6 +367,27 @@ auto recut_bmson_stem(document_history_t& history, chart_id_t chart_id, object_i
     return finish_cut_stem(history, chart_id, known,
         cuts.value ? cut_placed_stem(transaction, chart_id, channel->id, event_id)
                    : refuse(transaction, std::move(cuts.diagnostics)));
+}
+
+auto keep_bmson_stem_cuts(document_history_t& history, chart_id_t chart_id, object_id_t channel_id,
+                          std::optional<object_id_t> bgm_event) -> document_command_result_t {
+    const auto* chart = history.document.read_chart(chart_id);
+    const auto refuse_with = [&](std::string message) {
+        return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_id,
+                                                         std::move(message));
+    };
+    const auto bindings = bmson_lane_mode_resource_bindings(history.document, chart_id);
+    const auto binding = std::ranges::find(bindings, std::optional{channel_id}, &bmson_channel_resource_binding_t::channel);
+    if (!chart || binding == bindings.end() || binding->ambiguous) return refuse_with("The stem is not in this chart.");
+    const auto& channel = *std::ranges::find(chart->sound_channels, channel_id, &sound_channel_t::id);
+    if (channel.source_clip.begin_frame != 0)
+        return refuse_with("The stem plays only a part of its file, so its cuts cannot be kept.");
+    const auto slices = derive_sound_channel_slices(*chart, channel, sound_cut_rate);
+    if (!slices) return refuse_with(slices.diagnostics.front().message);
+    const auto* event = bgm_event ? chart->find_bgm_event(*bgm_event) : nullptr;
+    auto frames = cuts_of_stem_copy(slices.slices, event ? event->sound_channel_event : std::nullopt);
+    if (frames.empty()) return refuse_with("This copy of the stem has no cuts to keep.");
+    return apply_sound_cuts(history, {.sound = binding->resource, .cut_frames = std::move(frames)});
 }
 
 } // namespace wormedit

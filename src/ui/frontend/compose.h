@@ -287,6 +287,15 @@ struct compose_bgm_lane_view_t {
 } // namespace wormedit::ui
 
 namespace wormedit::ui {
+// What a click with Draw at the pointer puts in a BGM column.
+struct bgm_draw_ghost_t {
+    std::vector<wormedit::ui::compose_rect_t> pieces; // those in view, from the first on
+    std::size_t piece_count{};
+    // The stem plays on through this place: the click only cuts it, and starting it anew takes Shift.
+    bool continues{};
+    std::size_t restart_piece_count{};
+    std::string stem_name; // of the stem whose lane this is, whatever sound is armed
+};
 struct compose_bgm_event_view_t {
     wormedit::ui::compose_rect_t bounds;
     wormedit::object_id_t event_id{};
@@ -1058,6 +1067,7 @@ struct compose_view_t {
     indirect_t<compose_bga_catalog_view_t> bga_catalog;
     bool paint_ghost_visible{};
     wormedit::ui::compose_note_view_t paint_ghost{};
+    std::optional<bgm_draw_ghost_t> bgm_draw_ghost;
     bool hover_note_visible{};
     wormedit::object_id_t hover_note_id{};
     std::string hover_tooltip;

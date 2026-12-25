@@ -278,6 +278,19 @@ static void draw_compose_bgm_drop_preview(const ComposePaintContext& paint) {
     field_stroke_rect(paint, rect, 1.5f, 2.0f, nk_rgb(255, 224, 156), 3);
 }
 
+// The events a click with Draw would add, the first one as strong as a start.
+static void draw_bgm_draw_ghost(const ComposePaintContext& paint) {
+    if (!paint.view->bgm_draw_ghost) return;
+    const auto& ghost = *paint.view->bgm_draw_ghost;
+    for (std::size_t index = 0; index < ghost.pieces.size(); ++index) {
+        const auto rect = compose_screen_rect(&ghost.pieces[index], paint.view, paint.viewport);
+        if (rect.w <= 0.0f || rect.h <= 0.0f) continue;
+        const bool is_start = index == 0 && !ghost.continues;
+        field_rect(paint, rect, 1.5f, is_start ? nk_rgba(240, 171, 71, 130) : nk_rgba(119, 231, 226, 80), 3);
+        field_stroke_rect(paint, rect, 1.5f, 1.0f, is_start ? nk_rgb(255, 224, 156) : nk_rgb(119, 231, 226), 3);
+    }
+}
+
 static void draw_compose_stem_filename(const ComposePaintContext& paint,
     std::string_view filename, struct nk_rect rect) {
     const auto* font = paint.context->style.font;
@@ -552,6 +565,7 @@ ComposeHoveredBgm draw_compose_audio_markers(const ComposePaintContext& paint,
     draw_compose_bmson_marker_drafts(paint);
     draw_compose_bmson_move_preview(paint);
     draw_compose_bgm_drop_preview(paint);
+    draw_bgm_draw_ghost(paint);
     draw_compose_stem_resize_edge(paint);
     draw_compose_timing_resize_edge(paint);
     if (const auto filename = draw_compose_bgm_lane_labels(paint); !filename.empty()) {

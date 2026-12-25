@@ -30,15 +30,16 @@ struct whole_playback_t {
     std::vector<std::uint64_t> stem_rows;
 };
 
-// A place where a BMSON chart plays a stem from its start, and can cut it or play its slices instead.
-struct stem_copy_t {
+// A place where the BGM of a chart plays a sound from its start, and can play its slices instead. A
+// BMSON chart can also cut it there.
+struct sound_copy_t {
     // The copies of a sound that have no cuts yet; with a single copy that one, cut or not.
     [[nodiscard]] static auto find_all(const song_document_t&, const chart_document_t&, resource_id_t,
-                                       const std::optional<whole_playback_t>&) -> std::vector<stem_copy_t>;
+                                       const std::optional<whole_playback_t>&) -> std::vector<sound_copy_t>;
     std::vector<object_id_t> events; // in the BGM area
     std::uint64_t row{};
-    std::vector<std::uint64_t> taken_rows; // where the stem has events already
-    std::optional<std::uint64_t> end_row; // where the next copy starts
+    std::vector<std::uint64_t> taken_rows; // where a stem has events already
+    std::optional<std::uint64_t> end_row; // where the sound starts again
     std::vector<std::uint64_t> cut_rows{}; // one per cut of the plan
 };
 
@@ -107,7 +108,7 @@ private:
     // The slices are cuts of a stem and not sounds.
     [[nodiscard]] auto cuts_stem() const -> bool { return offers_stem() && !draft_.makes_sounds; }
     [[nodiscard]] auto changes_copies() const -> bool {
-        return offers_stem() && draft_.place_in_chart && !stem_copies_.empty();
+        return !draft_.cuts_recorded_notes() && draft_.place_in_chart && !copies_.empty();
     }
     [[nodiscard]] auto cuts_copies() const -> bool { return changes_copies() && cuts_stem(); }
     // New sounds play where the chart has the stem now.
@@ -118,7 +119,9 @@ private:
     // Where the chart starts to play the sound, if it does.
     [[nodiscard]] auto source_row() const -> std::optional<std::uint64_t>;
     void find_stem(const song_document_t&, const chart_document_t&);
-    void plan_stem_copies(const chart_document_t&);
+    void plan_copies(const chart_document_t&);
+    // Why the slices cannot go where the chart plays the sound; empty when they can.
+    [[nodiscard]] auto copies_problem() const -> std::string;
     void cut_stem(document_history_t&, workspace_controller_t&);
     void add_slices(document_history_t&, workspace_controller_t&);
     void publish(document_history_t&, workspace_controller_t&, const document_command_result_t&, std::string_view success);
@@ -148,7 +151,7 @@ private:
     // Which of the plan's cuts a piece starts at.
     [[nodiscard]] auto cut_of(std::uint64_t begin_frame) const -> std::size_t;
     // The chart rows where a copy of the stem, or all of them, get a new event.
-    [[nodiscard]] auto missing_rows(const stem_copy_t&) const -> std::vector<std::uint64_t>;
+    [[nodiscard]] auto missing_rows(const sound_copy_t&) const -> std::vector<std::uint64_t>;
     [[nodiscard]] auto stem_cut_rows() const -> std::vector<std::uint64_t>;
     // Where the pieces of the read sound begin, less its own start.
     [[nodiscard]] auto piece_frames() const -> std::vector<std::uint64_t>;
@@ -181,9 +184,10 @@ private:
     std::optional<whole_playback_t> playback_;
     std::vector<sound_piece_t> existing_pieces_; // from the newest slicing of the sound
     bool is_bmson_{};
-    std::vector<stem_copy_t> stem_copies_;
-    // The sound's channel in the chart: whether it is one of several, has a column of its own, and any event.
-    bool is_channel_ambiguous_{}, has_stem_lane_{}, is_stem_played_{};
+    std::vector<sound_copy_t> copies_;
+    bool is_played_{}; // by a note or the BGM of the chart
+    // The sound's channel in a BMSON chart: whether it is one of several, and has a column of its own.
+    bool is_channel_ambiguous_{}, has_stem_lane_{};
     // One per cut, or one per note of the MIDI file, when the result goes into the chart.
     std::vector<std::uint64_t> cut_rows_;
     std::optional<midi_slicing_t> midi_;

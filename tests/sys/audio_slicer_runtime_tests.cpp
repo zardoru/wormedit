@@ -16,7 +16,7 @@ namespace {
 auto slicer_document() -> song_document_t {
     const std::string source = "osu file format v14\n[General]\nMode:3\nAudioFilename:keysound-c4.ogg\n"
         "[Difficulty]\nCircleSize:4\n[TimingPoints]\n0,500,4,1,0,100,1,0\n"
-        "[HitObjects]\n64,192,100,1,0,0:0:0:0:keysound-c4.ogg\n";
+        "[HitObjects]\n64,192,100,1,0,0:0:0:0:\n";
     auto parsed = parse_osu_mania_bytes(std::as_bytes(std::span{source.data(), source.size()}));
     REQUIRE(parsed.value);
     return std::move(*parsed.value);
@@ -45,7 +45,7 @@ void check_preview(const ui::audio_slicer_settings_t& settings) {
 }
 auto bgm_event_count(const song_document_t& document) -> std::size_t {
     std::size_t count{};
-    for (const auto& measure : document.charts.front().measures) count += measure.bgm_events.size();
+    for (const auto& measure : document.read_charts().front()->measures) count += measure.bgm_events.size();
     return count;
 }
 struct imported_state_t {
@@ -112,6 +112,10 @@ void populate_until_read(sys::runtime::audio_slicer_t& runtime, ui::audio_slices
     } while (view.slicer.pieces.empty() && std::chrono::steady_clock::now() < deadline);
     REQUIRE_FALSE(view.slicer.pieces.empty());
 }
+auto audible_pieces(const ui::audio_slicer_view_t& view) -> std::size_t {
+    return view.pieces.size() - static_cast<std::size_t>(std::ranges::count(
+        view.pieces, ui::audio_slicer_piece_kind_t::silence, &ui::audio_slicer_piece_t::kind));
+}
 struct slicer_session_t {
     document_history_t history = document_history_t::from(slicer_document());
     workspace_controller_t workspace = std::move(*workspace_controller_t::from(history).value);
@@ -168,6 +172,56 @@ TEST_CASE("Slicer says in which measure the slices begin", "[unit][audio][slicer
     REQUIRE(parsed.value.song);
     slicer_session_t session{.history = document_history_t::from(std::move(*parsed.value.song))};
     CHECK(session.review().message.contains(" · in BGM from #002"));
+}
+
+namespace {
+// A BMS chart that has the slicer's source as WAV 01.
+auto bms_session(const std::string& objects) -> slicer_session_t {
+    const std::string source = "#PLAYER 1\n#BPM 120\n#WAV01 keysound-c4.ogg\n" + objects;
+    auto parsed = parse_bms_bytes(std::as_bytes(std::span{source.data(), source.size()}),
+        {.lane_profile_id = "bme-7k-outside-scratch"});
+    REQUIRE(parsed.value.song);
+    return {.history = document_history_t::from(std::move(*parsed.value.song))};
+}
+} // namespace
+
+TEST_CASE("Slicer puts the slices of a keysound in place of every copy", "[unit][audio][slicer-ui]") {
+    auto session = bms_session("#00201:01\n#00401:01\n#00511:01\n");
+    const auto plan = session.review();
+    CHECK(plan.placement.copies == 2);
+    CHECK(plan.message.contains(" · in place of 2 copies"));
+    session.runtime.slice(session.history, session.workspace, *plan.plan_key);
+    const auto& document = session.history.document;
+    CHECK(bgm_event_count(document) == 2 * audible_pieces(plan));
+    CHECK(undo_document_command(session.history));
+    CHECK(bgm_event_count(document) == 2);
+}
+
+TEST_CASE("Slicer leaves the notes of a keysound alone", "[unit][audio][slicer-ui]") {
+    auto session = bms_session("#00201:01\n#00511:01\n");
+    const auto plan = session.review();
+    session.runtime.slice(session.history, session.workspace, *plan.plan_key);
+    const auto& document = session.history.document;
+    const auto& notes = document.read_charts().front()->measures[5].notes;
+    REQUIRE(notes.size() == 1);
+    CHECK(notes.front().sound == document.resources.front().id);
+}
+
+TEST_CASE("Slicer ends a keysound's slices where the sound starts again", "[unit][audio][slicer-ui]") {
+    // The second copy starts a sixteenth, 125 ms, after the first.
+    auto session = bms_session("#00201:01010000000000000000000000000000\n");
+    const auto plan = session.review();
+    session.runtime.slice(session.history, session.workspace, *plan.plan_key);
+    const auto placed = bgm_event_count(session.history.document);
+    CHECK((placed > audible_pieces(plan) && placed < 2 * audible_pieces(plan)));
+}
+
+TEST_CASE("Slicer leaves a keysound alone that only notes play", "[unit][audio][slicer-ui]") {
+    auto session = bms_session("#00211:01\n");
+    const auto plan = session.review();
+    CHECK(plan.placement.blocked == "Only notes play this sound. They stay as they are.");
+    session.runtime.slice(session.history, session.workspace, *plan.plan_key);
+    CHECK(bgm_event_count(session.history.document) == 0);
 }
 
 TEST_CASE("Slicer slices a sound again on another grid", "[unit][audio][slicer-ui]") {
@@ -239,7 +293,7 @@ TEST_CASE("Slicer says before slicing when a BMS chart has too few WAV IDs left"
     populate_until_read(runtime, view, document, slicer_source().parent_path());
     CHECK_FALSE(view.slicer.can_slice);
     CHECK(view.slicer.message == "2 sounds need a WAV ID each, and the chart has 1 free. "
-          "Use fewer cuts, or turn off Place in BGM.");
+          "Use fewer cuts, or do not place the sounds in the chart.");
 }
 
 namespace {
@@ -276,10 +330,6 @@ struct stem_session_t {
     }
     [[nodiscard]] auto sound() const -> const resource_entry_t& { return history.document.resources.front(); }
 };
-auto audible_pieces(const ui::audio_slicer_view_t& view) -> std::size_t {
-    return view.pieces.size() - static_cast<std::size_t>(std::ranges::count(
-        view.pieces, ui::audio_slicer_piece_kind_t::silence, &ui::audio_slicer_piece_t::kind));
-}
 } // namespace
 
 TEST_CASE("Slicer cuts a BMSON stem where it plays, without new sounds", "[unit][audio][slicer-ui]") {
@@ -369,7 +419,7 @@ TEST_CASE("Slicer puts sounds in place of every whole copy of a stem", "[unit][a
     copies_session_t session;
     session.runtime.revise_draft({.division = 64, .makes_sounds = true});
     const auto plan = session.slice();
-    CHECK(plan.placement.stem_copies == 2);
+    CHECK(plan.placement.copies == 2);
     // The copy that has a cut keeps both of its events.
     CHECK(session.events() == 2 * audible_pieces(plan) + 2);
 }

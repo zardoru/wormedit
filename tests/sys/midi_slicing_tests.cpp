@@ -54,7 +54,7 @@ auto record(const midi_phrase_t& phrase) -> std::vector<float> {
 }
 
 auto bms_song() -> song_document_t {
-    const std::string source = "#PLAYER 1\n#BPM 120\n#WAV01 lead.wav\n#00011:01\n";
+    const std::string source = "#PLAYER 1\n#BPM 120\n#WAV01 lead.wav\n#00001:01\n";
     auto parsed = parse_bms_bytes(std::as_bytes(std::span{source}), {.lane_profile_id = "bme-7k-outside-scratch"});
     REQUIRE(parsed.value.song);
     return std::move(*parsed.value.song);

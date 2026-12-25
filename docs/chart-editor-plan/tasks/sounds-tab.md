@@ -48,6 +48,9 @@ copies in the chart, unless that is turned off. A stem that the chart no longer 
 keysound and its column an ordinary one, so that Draw puts its sounds down; cutting the stem again
 undoes that. A sliced sound drawn in an ordinary column always comes down as its sounds.
 With a moved Start and several copies only new copies change, which the owner prefers.
+Decision (2026-12-25): a keysound in any other chart has the same *Result* settings as a stem, with *Cut the stem* shown but
+unavailable, and the slices take the place of every BGM copy. Before, several copies stayed and the slices went
+to the start of the chart, where now only the slices of a sound that the chart does not play go.
 *MIDI notes* follows bmhelper: `midi_division_t` picks the different notes of a MIDI file, the author
 records them in the DAW, and the slicer cuts that recording at the known places and plays the phrase in
 the BGM area. The MIDI file is session state, not project data; nothing needs it after slicing.

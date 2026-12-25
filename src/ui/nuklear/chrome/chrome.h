@@ -275,6 +275,7 @@ struct Segmented {
     bool* focused{}; // owned by the caller; set by a click, cleared by a click elsewhere
     const char* tooltip{};
     bool enabled{true};
+    int unavailable{-1}; // a segment that cannot be chosen; the tooltip should say why
 
     // Fills the next layout cell with equal segments. Returns the chosen index (Left/Right
     // while focused also move it), or `selected` when nothing changed.

@@ -315,7 +315,7 @@ void draw_segment(nk_context* context, const chrome::Segmented& control, struct 
     if (index > 0 && !chosen && index - 1 != chosen_index)
         nk_stroke_line(canvas, segment.x, segment.y + 5.0f, segment.x, segment.y + segment.h - 5.0f,
                        1.0f, color(UiColor::border));
-    const auto text = !control.enabled ? chrome::text_faint()
+    const auto text = !control.enabled || index == control.unavailable ? chrome::text_faint()
                       : chosen         ? color(UiColor::selected_text)
                       : lit            ? color(UiColor::text_bright)
                                        : color(UiColor::text);
@@ -333,6 +333,7 @@ auto Segmented::render(nk_context* context) const -> int {
     const auto hovered_segment =
         hit.hovered ? segment_at(bounds, count, context->input.mouse.pos.x) : -1;
     if (hit.clicked && hovered_segment >= 0) result = hovered_segment;
+    if (result == unavailable) result = selected;
 
     auto* canvas = nk_window_get_canvas(context);
     nk_fill_rect(canvas, bounds, metrics::radius_control, color(UiColor::surface_hover));
@@ -343,7 +344,7 @@ auto Segmented::render(nk_context* context) const -> int {
     for (int index = 0; index < count; ++index) {
         const auto segment =
             nk_rect(bounds.x + width * static_cast<float>(index), bounds.y, width, bounds.h);
-        draw_segment(context, *this, segment, index, result, enabled && index == hovered_segment);
+        draw_segment(context, *this, segment, index, result, enabled && index == hovered_segment && index != unavailable);
     }
     tooltip_if_hovered(context, hit, tooltip);
     return enabled ? result : selected;

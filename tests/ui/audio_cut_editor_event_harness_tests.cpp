@@ -458,6 +458,30 @@ TEST_CASE("The steps to cut a whole part ask for the part and its notes",
     check(!shows("You need:"));
 }
 
+TEST_CASE("A keysound has the stem's result settings, less the cut",
+          "[event-harness][sounds-workflow][slicer-ui]") {
+    fixture_t fixture;
+    auto& slicer = fixture.audio().slicer;
+    const auto shows = [&](const char* text) {
+        (void)fixture.harness.frame();
+        return fixture.harness.drawn_text_center(text).has_value();
+    };
+    const auto click = [&](const char* label) {
+        const auto at = fixture.harness.drawn_text_center(label);
+        REQUIRE(at);
+        return std::ranges::any_of(wormedit::test::click_at(fixture.harness, at->first, at->second),
+                                   [](const auto& snapshot) { return snapshot.get().audio_slicer.has_value(); });
+    };
+    check(shows("Place in BGM from the first measure"));
+    slicer.placement.copies = 3;
+    check(shows("Also replace the copies in the chart"));
+    check(!click("Cut the stem") && !click("Make sounds"));
+    check(click("Also replace the copies in the chart"));
+    slicer.placement.offers_stem = true;
+    (void)fixture.harness.frame();
+    check(click("Make sounds"));
+}
+
 TEST_CASE("The waveform says when a stem's cuts are not in the chart yet",
           "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
     fixture_t fixture;

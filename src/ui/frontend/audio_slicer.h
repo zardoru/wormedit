@@ -174,8 +174,8 @@ struct audio_slicer_view_t {
         std::string blocked;
         // The chart can play parts of this recording, so cutting it needs no new sounds.
         bool offers_stem{};
-        // How many copies of the stem in the chart can be cut or replaced, and how many cuts they still lack.
-        std::size_t stem_copies{}, missing_cuts{};
+        // How many copies of the sound in the chart can be cut or replaced, and how many cuts a stem's still lack.
+        std::size_t copies{}, missing_cuts{};
         bool is_cut_stem{}; // the only copy, which has cuts
     } placement;
     audio_slicer_settings_t draft;

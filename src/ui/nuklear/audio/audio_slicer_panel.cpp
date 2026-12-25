@@ -90,13 +90,19 @@ void render_piece_options(nk_context* context, const audio_slicer_view_t& view, 
                   draft.keep_lead_in, !cuts_stem);
 }
 
-void render_result_kind(nk_context* context, audio_slicer_settings_t& draft) {
+void render_result_kind(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
     constexpr std::array<const char*, 2> kinds{"Cut the stem", "Make sounds"};
+    const bool has_choice = view.placement.offers_stem;
     nk_layout_row_dynamic(context, metrics::control_default, 1);
-    draft.makes_sounds = chrome::Segmented{.labels = kinds.data(), .count = static_cast<int>(kinds.size()),
-        .selected = draft.makes_sounds ? 1 : 0,
-        .tooltip = "Cut the stem: the chart plays parts of the one recording, and every copy you draw comes down cut.\n"
-                   "Make sounds: every slice becomes a sound, and repeats share one. An export writes a WAV for each."}.render(context) == 1;
+    const auto chosen = chrome::Segmented{.labels = kinds.data(), .count = static_cast<int>(kinds.size()),
+        .selected = draft.makes_sounds || !has_choice ? 1 : 0,
+        .tooltip = has_choice
+            ? "Cut the stem: the chart plays parts of the one recording, and every copy you draw comes down cut.\n"
+              "Make sounds: every slice becomes a sound, and repeats share one. An export writes a WAV for each."
+            : "Make sounds: every slice becomes a sound, and repeats share one. An export writes a WAV for each.\n"
+              "Cut the stem: only in a BMSON chart, which can play parts of one recording.",
+        .unavailable = has_choice ? -1 : 0}.render(context);
+    if (has_choice) draft.makes_sounds = chosen == 1;
 }
 
 void render_place_checkbox(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft,
@@ -107,18 +113,18 @@ void render_place_checkbox(nk_context* context, const audio_slicer_view_t& view,
 }
 
 void render_placement(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
-    if (view.placement.offers_stem) render_result_kind(context, draft);
-    const bool is_single = view.placement.stem_copies == 1;
+    render_result_kind(context, view, draft);
+    const bool is_single = view.placement.copies == 1;
     if (view.cuts_stem())
         render_place_checkbox(context, view, draft, is_single ? "Also cut the copy in the chart" : "Also cut the copies in the chart",
             "Splits the stem's own events where it plays. Off: only the copies you draw from now on are cut.");
-    else if (view.placement.offers_stem)
+    else if (view.placement.offers_stem || view.placement.copies || !view.placement.blocked.empty())
         render_place_checkbox(context, view, draft, is_single ? "Also replace the copy in the chart" : "Also replace the copies in the chart",
-            "Puts the sounds where the chart plays the stem now. Off: draw the sound in an ordinary BGM column to place them.");
+            "Puts the slices where the chart plays the whole sound now. Off: draw the sound in Compose to place them.");
     else
-        render_place_checkbox(context, view, draft, "Place in BGM",
-            "Puts every slice at its place in the chart, in an empty BGM column. An event that plays the whole "
-            "sound makes way for them.");
+        render_place_checkbox(context, view, draft, "Place in BGM from the first measure",
+            "Nothing in the chart plays this sound yet. Puts its slices in an empty BGM column, from the start of the chart "
+            "on. Off: draw the sound in Compose to place them.");
 }
 
 // The grid's cuts, less those that joined or silent pieces make needless.
@@ -256,8 +262,7 @@ auto audio_slicer_form_t::heights(const nk_context* context) const -> heights_t 
                                                                     : tempo + grid;
     const auto options = records_notes() ? stacked_height(context, {field, field, field, field, field, field})
                                                       : stacked_height(context, {compact, compact, compact, compact});
-    const bool has_second_row = records_notes() || view_.slicer.placement.offers_stem;
-    const auto placement = stacked_height(context, {compact}) + (has_second_row ? stacked_height(context, {field}) : 0.0f);
+    const auto placement = stacked_height(context, {compact, field});
     return {.source = source, .options = options,
             .result = placement + stacked_height(context, {message_height, metrics::control_primary})};
 }

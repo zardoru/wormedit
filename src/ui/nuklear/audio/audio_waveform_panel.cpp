@@ -329,7 +329,9 @@ auto describe_cut_state(const audio_slicer_view_t& slicer) -> const char* {
     if (!slicer.can_place_cuts() || slicer.cut_frames.empty()) return nullptr;
     const bool awaits_cut = slicer.placement.missing_cuts > 0;
     if (slicer.has_placed_cuts) return awaits_cut ? "Your cuts, not in the chart yet" : nullptr;
-    return awaits_cut ? "Dotted lines: proposed cuts, not in the chart yet" : "Dotted lines: proposed cuts";
+    if (awaits_cut) return "Dotted lines: proposed cuts, not in the chart yet";
+    const bool has_repeats = std::ranges::contains(slicer.pieces, audio_slicer_piece_kind_t::repeat, &audio_slicer_piece_t::kind);
+    return has_repeats ? "Dotted lines: proposed cuts · Tinted: repeats" : "Dotted lines: proposed cuts";
 }
 
 // The offset preview while dragging, otherwise the navigation hint and what a drag would do.

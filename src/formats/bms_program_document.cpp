@@ -96,7 +96,8 @@ auto parse_bms_bytes(std::span<const std::byte> bytes, bms_parse_options_t optio
     auto owner = bms_program_document_t::from(legacy_chart.id, std::move(prepared),
         {.selections = legacy_chart.active_branch_selection});
     if (!owner.value || !owner.ok()) {
-        for (const auto& diagnostic : owner.diagnostics) import_error(result, diagnostic.message);
+        for (const auto& diagnostic : owner.diagnostics)
+            if (diagnostic.is_error()) import_error(result, diagnostic.message);
         return result;
     }
     const auto* view = (*owner.value)->read_chart();

@@ -177,6 +177,7 @@ add_executable(wormedit_core_tests
     sys/project_view_tests.cpp
     sys/tap_timing_runtime_tests.cpp
     sys/application_defaults_tests.cpp
+    sys/import_notice_tests.cpp
     sys/project_open_tests.cpp
     sys/project_transition_tests.cpp
     ../src/sys/app/project_transition.cpp

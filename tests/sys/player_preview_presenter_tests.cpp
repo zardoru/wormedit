@@ -207,9 +207,10 @@ TEST_CASE("player preview links a late video frame diagnostic to its event",
     task_scheduler_t image_scheduler{1, 2};
     visual::image_job_t image_job{image_cache, image_scheduler};
     visual::video_frame_cache_t video_cache;
+    // Before the scheduler: its worker may still be returning from wait() when the latch is released.
+    std::latch release_blocker{1};
     task_scheduler_t video_scheduler{1, 2};
     visual::video_frame_job_t video_job{video_cache, video_scheduler};
-    std::latch release_blocker{1};
     latch_release_t release{release_blocker};
 
     task_graph_t blocker_graph{1};

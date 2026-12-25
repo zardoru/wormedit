@@ -21,6 +21,6 @@ void render_audio_chord_setting(nk_context* context, audio_slicer_settings_t& dr
 void render_audio_midi_settings(nk_context* context, audio_slicer_settings_t& draft);
 
 // Where the phrase goes in the chart.
-void render_audio_midi_placement(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft);
+void render_audio_midi_placement(nk_context* context, audio_slicer_settings_t& draft);
 
 } // namespace wormedit::ui

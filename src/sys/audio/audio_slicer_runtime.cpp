@@ -133,11 +133,12 @@ auto whole_playback_t::find(const chart_document_t& chart, resource_id_t sound) 
     if (chart.source_family != format_family_t::bmson) {
         const auto row = measures->row_of(uses.front()->position);
         if (uses.size() != 1 || !row) return std::nullopt;
-        return whole_playback_t{.event = uses.front()->id, .row = *row};
+        return whole_playback_t{.events = {uses.front()->id}, .row = *row};
     }
     const auto* stem = find_whole_stem(chart, uses);
     if (!stem) return std::nullopt;
-    whole_playback_t result{.event = uses.front()->id};
+    whole_playback_t result;
+    for (const auto* use : uses) result.events.push_back(use->id);
     std::optional<std::uint64_t> restart;
     for (const auto& event : stem->events) {
         const auto row = measures->row_of(event.position);
@@ -152,20 +153,25 @@ auto whole_playback_t::find(const chart_document_t& chart, resource_id_t sound) 
 }
 
 namespace {
+auto find_channel_binding(const song_document_t& document, const chart_document_t& chart, resource_id_t sound)
+    -> bmson_channel_resource_binding_t {
+    const auto bindings = bmson_lane_mode_resource_bindings(document, chart.id);
+    const auto binding = std::ranges::find(bindings, sound, &bmson_channel_resource_binding_t::resource);
+    return binding == bindings.end() ? bmson_channel_resource_binding_t{} : *binding;
+}
+
 // The channel of a BMSON chart that plays this sound and no other channel does.
 auto find_sound_channel(const song_document_t& document, const chart_document_t& chart, resource_id_t sound)
     -> const sound_channel_t* {
-    const auto bindings = bmson_lane_mode_resource_bindings(document, chart.id);
-    const auto binding = std::ranges::find(bindings, sound, &bmson_channel_resource_binding_t::resource);
-    if (binding == bindings.end() || !binding->channel) return nullptr;
-    const auto channel = std::ranges::find(chart.sound_channels, *binding->channel, &sound_channel_t::id);
+    const auto id = find_channel_binding(document, chart, sound).channel;
+    const auto channel = id ? std::ranges::find(chart.sound_channels, *id, &sound_channel_t::id) : chart.sound_channels.end();
     return channel == chart.sound_channels.end() ? nullptr : &*channel;
 }
 } // namespace
 
 auto stem_copy_t::find_all(const song_document_t& document, const chart_document_t& chart, resource_id_t sound,
                            const std::optional<whole_playback_t>& playback) -> std::vector<stem_copy_t> {
-    if (playback) return {{.event = playback->event, .row = playback->row, .taken_rows = playback->stem_rows}};
+    if (playback) return {{.events = playback->events, .row = playback->row, .taken_rows = playback->stem_rows}};
     const auto* channel = find_sound_channel(document, chart, sound);
     const auto measures = measure_index_t::from(chart);
     if (!channel || !measures || channel->source_clip.begin_frame != 0) return {};
@@ -187,7 +193,7 @@ auto stem_copy_t::find_all(const song_document_t& document, const chart_document
         const auto bgm = bgm_events.find(points[index].event->id);
         const bool is_whole = !points[index].event->continuation && !(next && next->event->continuation);
         if (is_whole && bgm != bgm_events.end())
-            copies.push_back({.event = bgm->second, .row = points[index].row, .taken_rows = {points[index].row},
+            copies.push_back({.events = {bgm->second}, .row = points[index].row, .taken_rows = {points[index].row},
                               .end_row = next ? std::optional{next->row} : std::nullopt});
     }
     return copies;
@@ -381,7 +387,7 @@ auto runtime::audio_slicer_t::source_row() const -> std::optional<std::uint64_t>
 
 void runtime::audio_slicer_t::find_stem(const song_document_t& document, const chart_document_t& chart) {
     const auto* channel = find_sound_channel(document, chart, source_.resource);
-    has_channel_ = channel != nullptr;
+    is_channel_ambiguous_ = find_channel_binding(document, chart, source_.resource).ambiguous;
     is_stem_played_ = channel && !channel->events.empty();
     has_stem_lane_ = channel && std::ranges::contains(chart.bgm_source_lanes, std::optional{channel->id},
                                                       &bgm_source_lane_t::stem_channel);
@@ -389,9 +395,8 @@ void runtime::audio_slicer_t::find_stem(const song_document_t& document, const c
 }
 
 void runtime::audio_slicer_t::plan_placement(const chart_document_t& chart) {
-    if (cuts_stem()) return plan_stem_copies(chart);
-    if (is_bmson_) placement_blocked_ = "The slices are not placed in a BMSON chart for you. Draw them in Compose.";
-    if (!draft_.place_in_chart || !placement_blocked_.empty()) return;
+    if (offers_stem()) return plan_stem_copies(chart);
+    if (!draft_.place_in_chart) return;
     std::vector<std::uint64_t> begins(plan_.ranges.size());
     std::ranges::transform(plan_.ranges, begins.begin(), [&](const auto& range) { return range.begin_frame - start_; });
     auto rows = draft_.cuts_recorded_notes() ? midi_->build_rows(chart, draft_.start_measure)
@@ -406,15 +411,16 @@ void runtime::audio_slicer_t::plan_placement(const chart_document_t& chart) {
 
 void runtime::audio_slicer_t::plan_stem_copies(const chart_document_t& chart) {
     if (!is_stem_played_)
-        placement_blocked_ = "The stem is not in this chart yet. Draw it in Compose, and it comes down cut.";
+        placement_blocked_ = cuts_stem() ? "The stem is not in this chart yet. Draw it in Compose, and it comes down cut."
+                                         : "The sound is not in this chart yet. Draw it in Compose, and it comes down as its slices.";
     else if (stem_copies_.empty())
         placement_blocked_ = "The copies in the chart have cuts already, or notes play them. They stay as they are.";
     else if (start_ && !playback_) {
         placement_blocked_ = "The stem's Start was moved, and that can move only a single copy. These stay where they are.";
         stem_copies_.clear();
     }
-    if (!cuts_copies()) return;
-    lacks_room_for_start_ = start_ && !row_before_sound(chart, start_, source_.rate, playback_->row);
+    if (!changes_copies()) return;
+    lacks_room_for_start_ = cuts_stem() && start_ && !row_before_sound(chart, start_, source_.rate, playback_->row);
     std::vector<std::uint64_t> begins(plan_.ranges.size());
     std::ranges::transform(plan_.ranges, begins.begin(), [&](const auto& range) { return range.begin_frame - start_; });
     for (auto& copy : stem_copies_) {
@@ -425,6 +431,7 @@ void runtime::audio_slicer_t::plan_stem_copies(const chart_document_t& chart) {
         }
         copy.cut_rows = std::move(*rows);
     }
+    if (replaces_copies()) first_measure_ = measure_text(chart, stem_copies_.front().row);
 }
 
 auto runtime::audio_slicer_t::missing_rows(const stem_copy_t& copy) const -> std::vector<std::uint64_t> {
@@ -463,13 +470,29 @@ auto runtime::audio_slicer_t::piece_frames() const -> std::vector<std::uint64_t>
 auto runtime::audio_slicer_t::bgm_events() const -> std::vector<imported_sound_event_t> {
     std::vector<imported_sound_event_t> events;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    if (cut_rows_.empty()) return events;
+    if (!places_sounds()) return events;
     if (draft_.cuts_recorded_notes()) return midi_events();
     const auto* lead_in = lead_in_piece();
     if (lead_in && lead_in_) events.push_back({.row = lead_in_->row, .entry = lead_in->sound});
-    for (const auto& event : content_->events)
-        if (&event != lead_in) events.push_back({.row = cut_rows_[cut_of(event.range.begin_frame)], .entry = event.sound});
+    const auto add = [&](std::span<const std::uint64_t> rows, std::optional<std::uint64_t> end_row) {
+        for (const auto& event : content_->events) {
+            if (&event == lead_in) continue;
+            const auto row = rows[cut_of(event.range.begin_frame)];
+            if (!end_row || row < *end_row) events.push_back({.row = row, .entry = event.sound});
+        }
+    };
+    if (replaces_copies())
+        for (const auto& copy : stem_copies_) add(copy.cut_rows, copy.end_row);
+    else add(cut_rows_, std::nullopt);
 #endif
+    return events;
+}
+
+auto runtime::audio_slicer_t::replaced_events() const -> std::vector<object_id_t> {
+    std::vector<object_id_t> events;
+    if (replaces_copies())
+        for (const auto& copy : stem_copies_) events.append_range(copy.events);
+    else if (playback_ && places_sounds()) events = playback_->events;
     return events;
 }
 
@@ -547,7 +570,7 @@ void runtime::audio_slicer_t::cut_stem(document_history_t& history, workspace_co
                 "New copies of the stem come with these cuts. Draw it in Compose.");
         return;
     }
-    const auto event = stem_copies_.front().event;
+    const auto event = stem_copies_.front().events.front();
     const auto result = recuts_copy() ? recut_bmson_stem(history, chart, event, piece_frames()).command
                                       : cut_bmson_stem(history, chart, event, rows, piece_frames());
     publish(history, workspace, result, "Cut the stem in " + count_text(count, "place", "places") + ".");
@@ -564,12 +587,12 @@ void runtime::audio_slicer_t::add_slices([[maybe_unused]] document_history_t& hi
     if (lead_in_piece() && lead_in_) content.sounds.front().begin_frame = start_ - lead_in_->frames;
     bulk_sound_import_action_t action{.chart = source_.chart.chart,
         .entries = build_slices(document, *asset, content, sound_copies()),
-        .bgm_events = bgm_events()};
-    if (playback_ && !action.bgm_events.empty()) action.replaced_event = playback_->event;
+        .bgm_events = bgm_events(), .replaced_events = replaced_events(), .sliced_sound = source_.resource};
     group_slices(action, document, asset->source_path.stem().string());
     auto success = "Sliced into " + count_text(action.entries.size(), "sound", "sounds");
     if (!action.bgm_events.empty())
         success += ", placed " + count_text(action.bgm_events.size(), "time", "times") + " in the BGM area";
+    else if (offers_stem()) success += ". Draw the sound in Compose to place them";
     publish(history, workspace, apply_bulk_sound_import(history, action), success + ".");
 #endif
 }
@@ -585,7 +608,7 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
     plan_error_.clear();
     playback_.reset();
     stem_copies_.clear();
-    has_channel_ = has_stem_lane_ = is_stem_played_ = false;
+    is_channel_ambiguous_ = has_stem_lane_ = is_stem_played_ = false;
     cut_rows_.clear();
     first_measure_.clear();
     placement_blocked_.clear();
@@ -750,8 +773,9 @@ void runtime::audio_slicer_t::place_lead_in(const chart_document_t* chart) {
     is_lead_in_current_ = true;
     lead_in_.reset();
     const auto* piece = lead_in_piece();
-    if (piece && chart && !cut_rows_.empty() && !cuts_stem())
-        lead_in_ = lead_in_t::from(*chart, start_ - piece->range.begin_frame, start_, source_.rate, cut_rows_.front());
+    if (piece && chart && places_sounds())
+        lead_in_ = lead_in_t::from(*chart, start_ - piece->range.begin_frame, start_, source_.rate,
+                                   replaces_copies() ? stem_copies_.front().row : cut_rows_.front());
 }
 #endif
 
@@ -766,7 +790,7 @@ auto runtime::audio_slicer_t::keeps_sound_whole() const -> bool {
 
 auto runtime::audio_slicer_t::is_already_sliced() const -> bool {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    const bool replaces_whole_sound = playback_ && !cut_rows_.empty();
+    const bool replaces_whole_sound = !replaced_events().empty();
     if (!content_ || replaces_whole_sound) return false;
     // The lead-in is left out: its length follows from the place it got in the chart.
     std::vector<std::uint64_t> wanted, existing;
@@ -804,8 +828,8 @@ auto runtime::audio_slicer_t::slice_label() const -> std::string {
 auto runtime::audio_slicer_t::stem_problem() const -> std::string {
     if (lacks_room_for_start_)
         return "The chart starts too soon to put the stem's Start there. Move the stem to a later measure first.";
-    if (!has_channel_)
-        return "The chart does not have this sound yet. Place it once in Compose, or choose Make sounds.";
+    if (is_channel_ambiguous_)
+        return "Several channels of the chart play this sound, so it cannot be cut as a stem. Choose Make sounds.";
     const auto cuts = stem_cut_count();
     if (cuts > maximum_bmson_sound_markers)
         return std::to_string(cuts) + " cuts, and one step makes at most " +
@@ -825,7 +849,7 @@ auto runtime::audio_slicer_t::content_problem() const -> std::string {
     const bool places_notes = draft_.cuts_recorded_notes() && !cut_rows_.empty();
     if (is_already_sliced() && !places_notes)
         return std::string{"This sound already has these slices."} +
-               (cut_rows_.empty() ? "" : " To place them again, draw the sound in Compose.");
+               (cut_rows_.empty() && !is_bmson_ ? "" : " To place them again, draw the sound in Compose.");
     const auto count = sound_count();
     if (auto problem = check_sound_count(count); !problem.empty()) return problem;
     if (free_ids_ && !cut_rows_.empty() && count > *free_ids_)
@@ -863,7 +887,7 @@ auto runtime::audio_slicer_t::pieces_message() const -> std::string {
     if (const auto repeats = content_->events.size() - content_->sounds.size())
         message += " · " + count_text(repeats, "repeat reuses", "repeats reuse") + " them";
     if (lead_in_piece() && !cuts_stem())
-        message += lead_in_ || cut_rows_.empty() ? " · with its lead-in" : " · no room in the chart for the lead-in";
+        message += lead_in_ || !places_sounds() ? " · with its lead-in" : " · no room in the chart for the lead-in";
     if (!cuts_stem() && !first_measure_.empty()) message += " · in BGM from " + first_measure_;
     std::uint64_t silent{};
     for (const auto& range : content_->silences) silent += range.end_frame - range.begin_frame;
@@ -881,7 +905,9 @@ auto runtime::audio_slicer_t::plan_message() const -> std::string {
     if (content_) {
         if (auto problem = content_problem(); !problem.empty()) return problem;
         message = draft_.cuts_recorded_notes() ? midi_message() : pieces_message();
-        if (is_bmson_ && !cuts_stem()) message += " · place them yourself in Compose";
+        if (offers_stem() && !cuts_stem() && !replaces_copies())
+            message += is_stem_played_ ? " · draw the sound in an ordinary BGM column to place them"
+                                       : " · draw the sound in Compose to place them";
     } else if (content_request_) message += " · reading the sound…";
 #endif
     if (has_placed_cuts_) message = count_text(plan_.ranges.size() - 1, "cut", "cuts") + " by hand · " + message;

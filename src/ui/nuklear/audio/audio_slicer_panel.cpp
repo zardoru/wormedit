@@ -108,11 +108,14 @@ void render_place_checkbox(nk_context* context, const audio_slicer_view_t& view,
 
 void render_placement(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
     if (view.placement.offers_stem) render_result_kind(context, draft);
+    const bool is_single = view.placement.stem_copies == 1;
     if (view.cuts_stem())
-        render_place_checkbox(context, view, draft, view.placement.stem_copies == 1 ? "Also cut the copy in the chart"
-                                                                                    : "Also cut the copies in the chart",
+        render_place_checkbox(context, view, draft, is_single ? "Also cut the copy in the chart" : "Also cut the copies in the chart",
             "Splits the stem's own events where it plays. Off: only the copies you draw from now on are cut.");
-    else if (!view.placement.offers_stem)
+    else if (view.placement.offers_stem)
+        render_place_checkbox(context, view, draft, is_single ? "Also replace the copy in the chart" : "Also replace the copies in the chart",
+            "Puts the sounds where the chart plays the stem now. Off: draw the sound in an ordinary BGM column to place them.");
+    else
         render_place_checkbox(context, view, draft, "Place in BGM",
             "Puts every slice at its place in the chart, in an empty BGM column. An event that plays the whole "
             "sound makes way for them.");
@@ -275,7 +278,7 @@ void audio_slicer_form_t::render_options(nk_context* context) {
 
 void audio_slicer_form_t::render_result(nk_context* context, audio_ui_window_t& action) {
     const auto& slicer = view_.slicer;
-    if (records_notes()) render_audio_midi_placement(context, slicer, draft_);
+    if (records_notes()) render_audio_midi_placement(context, draft_);
     else render_placement(context, slicer, draft_);
     auto& pending = worm_ui_nuklear_audio_state().slicer_pending_draft;
     if (draft_ == slicer.draft) pending.reset();

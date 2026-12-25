@@ -43,7 +43,11 @@ instead of dropping them. Schema 31 added `resource_entry_t::start_frame`: the f
 the grid counts from there, so a gap in front of a recording moves no slice off its beat. A BMSON stem uses its own `cut_frames` instead, which cutting it in place stores.
 Decision (2026-12-25): in a BMSON chart *Result* is *Cut the stem* by default, also when the stem is not placed
 or plays several times: the cuts are kept for new copies, and the whole copies in the chart are cut
-too unless that is turned off. *Make sounds* is the other choice, for sharing repeats in an export.
+too unless that is turned off. *Make sounds* is the other choice, for sharing repeats in an export. The sounds take the place of the whole
+copies in the chart, unless that is turned off. A stem that the chart no longer plays then becomes a
+keysound and its column an ordinary one, so that Draw puts its sounds down; cutting the stem again
+undoes that. A sliced sound drawn in an ordinary column always comes down as its sounds.
+With a moved Start and several copies only new copies change, which the owner prefers.
 *MIDI notes* follows bmhelper: `midi_division_t` picks the different notes of a MIDI file, the author
 records them in the DAW, and the slicer cuts that recording at the known places and plays the phrase in
 the BGM area. The MIDI file is session state, not project data; nothing needs it after slicing.

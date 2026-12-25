@@ -2003,9 +2003,7 @@ auto apply_bga_draw_stroke(wormedit::document_command_transaction_t& transaction
 // Whether this stroke puts down the slices of a sliced sound, all from its first row on.
 auto draws_sound_pieces(const wormedit::document_command_transaction_t& transaction,
     const application_command_state_t::bga_draw_stroke_proposal_t& stroke) -> bool {
-    const auto* chart = transaction.read_chart(stroke.stamp.chart);
-    return chart && chart->source_family != wormedit::format_family_t::bmson && stroke.payload.resource &&
-           !stroke.payload.erase && !stroke.payload.targets.empty() &&
+    return stroke.payload.resource && !stroke.payload.erase && !stroke.payload.targets.empty() &&
            !wormedit::find_sound_pieces(transaction.current_document(), *stroke.payload.resource).empty();
 }
 

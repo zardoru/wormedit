@@ -389,6 +389,87 @@ TEST_CASE("A stem with cuts of its own comes down cut", "[unit][bmson][sound-pie
     check(rows_of(project.view(), shortened.events) == rows_t{1'600, 1'840});
 }
 
+namespace {
+// The stem's sound cut on beats 1, 2 and 4, the first slice again on beat 3.
+struct sliced_stem_t : stem_project_t {
+    explicit sliced_stem_t(std::vector<imported_sound_event_t> events = {}, std::vector<object_id_t> replaced = {}) {
+        const auto imported = apply_bulk_sound_import(history, {.chart = view().id,
+            .entries = {cut("a", 0, beat, {2 * beat}), cut("b", beat, 2 * beat), cut("c", 3 * beat, 8 * beat)},
+            .bgm_events = std::move(events), .replaced_events = std::move(replaced), .sliced_sound = source});
+        INFO((imported.diagnostics.empty() ? "applied" : imported.diagnostics.front().message));
+        REQUIRE(imported.applied);
+    }
+    [[nodiscard]] static auto cut(std::string name, std::uint64_t begin, std::uint64_t end, rows_t repeats = {})
+        -> bulk_sound_import_entry_t {
+        auto entry = slice("lead-slices", std::move(name), begin, end, std::move(repeats));
+        entry.asset.part->file = "lead.wav";
+        return entry;
+    }
+    [[nodiscard]] auto ordinary_columns() const -> std::vector<object_id_t> {
+        std::vector<object_id_t> columns;
+        for (const auto& lane : view().bgm_source_lanes)
+            if (!lane.stem_channel) columns.push_back(lane.id);
+        return columns;
+    }
+    [[nodiscard]] auto draw(std::uint64_t row) -> placed_sound_pieces_t {
+        document_command_transaction_t transaction(history);
+        return place_sound_pieces(transaction, {.chart = view().id, .sound = source,
+            .position = *measure_index_t::from(view())->position_at(row), .source_lane = ordinary_columns().front()});
+    }
+    [[nodiscard]] auto sound_of(object_id_t event) const -> std::string {
+        return std::ranges::find(history.document.resources, *view().find_bgm_event(event)->sound, &resource_entry_t::id)->name;
+    }
+    resource_id_t source = sound().id;
+};
+} // namespace
+
+TEST_CASE("The slices of a BMSON stem play in an ordinary column", "[unit][bmson][sound-pieces]") {
+    sliced_stem_t project;
+    // The stem still plays, so it keeps its column and the slices get another.
+    REQUIRE(project.ordinary_columns().size() == 1);
+    check(project.view().bgm_source_lanes.size() == 2);
+
+    const auto placed = project.draw(1'920);
+    INFO((placed.command.diagnostics.empty() ? "applied" : placed.command.diagnostics.front().message));
+    REQUIRE(placed.command.applied);
+    check(rows_of(project.view(), placed.events) == rows_t{1'920, 2'160, 2'400, 2'640});
+    check(rows_of(project.view(), placed.events) ==
+          drawn_pieces_t::of_sound(project.history.document, project.view(), project.source, 1'920)->rows);
+    check(std::ranges::all_of(placed.events, [&](auto event) {
+        return project.view().find_bgm_event(event)->source_lane == project.ordinary_columns().front();
+    }));
+    // The repeat is the same sound in the same channel.
+    check(project.view().sound_channels.size() == 4);
+    check(exported_names(project.history.document) == std::vector<std::string>{"lead.wav", "a", "b", "c"});
+    check(write_bmson(exported_song(project.history.document)).value.has_value());
+
+    const auto again = project.draw(1'920);
+    check(!again.command.applied && !again.command.diagnostics.empty());
+    check(project.draw(2'880).command.applied && project.view().sound_channels.size() == 4);
+}
+
+TEST_CASE("The slices of a BMSON stem take its place and its column", "[unit][bmson][sound-pieces]") {
+    const auto stem = stem_project_t{}.stem();
+    sliced_stem_t project{{{.row = 0, .entry = 0}, {.row = 0, .entry = 0}, {.row = 240, .entry = 1}}, {stem.id}};
+    check(project.ordinary_columns() == std::vector{stem.source_lane});
+    check(project.view().bgm_source_lanes.size() == 1 && project.view().sound_channels.size() == 2);
+    const auto& played = project.view().measures.front().bgm_events;
+    REQUIRE(played.size() == 2);
+    check(project.sound_of(played.front().id) == "a" && project.sound_of(played.back().id) == "b");
+
+    // Draw puts down the slices now, until the sound is cut as a stem again.
+    const auto resource = [&]() -> const resource_entry_t& {
+        return *std::ranges::find(project.history.document.resources, project.source, &resource_entry_t::id);
+    };
+    check(resource().sound_kind == sound_kind_t::keysound);
+    REQUIRE(save_bmson_stem_cuts(project.history, project.view().id, project.source, {beat}).applied);
+    check(resource().sound_kind == sound_kind_t::stem && project.view().bgm_source_lanes.size() == 2);
+    const auto channel = project.view().sound_channels.back().id;
+    const auto position = *measure_index_t::from(project.view())->position_at(960);
+    const auto cut = insert_bmson_cut_stem(project.history, project.view().id, channel, position, true);
+    check(cut.command.applied && rows_of(project.view(), cut.events) == rows_t{960, 1'200});
+}
+
 TEST_CASE("Exported BMSON leaves out the channel of a local stem", "[unit][bmson][sound-export]") {
     stem_project_t project;
     check(exported_names(project.history.document) == std::vector{project.sound().name});

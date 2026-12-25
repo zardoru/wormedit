@@ -33,6 +33,17 @@ auto stage_bmson_stem_point(document_command_transaction_t& transaction, chart_i
 // has one, or whose sound is shared with another channel, stays as it is.
 auto stage_bmson_stem_lane(document_command_transaction_t& transaction, chart_id_t chart, object_id_t channel)
     -> attempt_t<document_edit_effect_t>;
+// Puts events into ordinary columns and returns them. Every sound gets a channel, which starts it once
+// on a row at most.
+auto stage_bmson_packed_events(document_command_transaction_t& transaction, chart_id_t chart,
+                               std::vector<bgm_event_t> events) -> attempt_t<std::vector<object_id_t>>;
+// A channel without events for a sound that the chart does not play yet.
+auto stage_bmson_sound_channel(document_command_transaction_t& transaction, chart_id_t chart, resource_id_t sound)
+    -> attempt_t<object_id_t>;
+// Makes room for the slices of a sound. A stem that the chart does not play becomes a keysound, and its
+// column an ordinary one. Returns that column, or a new one in a chart that has only stems, or none.
+auto stage_bmson_slice_column(document_command_transaction_t& transaction, chart_id_t chart, resource_id_t sound)
+    -> attempt_t<std::optional<object_id_t>>;
 // Also makes the channel a stem column when it was not. The history step here includes everything staged before.
 auto cut_bmson_stem(document_command_transaction_t& transaction, chart_id_t chart, object_id_t reference_bgm_event,
                     std::span<const std::uint64_t> rows, std::vector<std::uint64_t> kept_frames = {})

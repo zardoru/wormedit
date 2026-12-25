@@ -715,10 +715,11 @@ static auto bgm_draw_lane_at(const wormedit::ui::compose_view_t& view, double x,
     return nullptr;
 }
 
-// A sound is the current Draw source and, on BMSON, it is not owned by a stem lane.
+// A sound is the current Draw source and, on BMSON, an ordinary column takes it: it has no stem lane,
+// or comes down as its slices.
 static auto bgm_draw_source_ready(const wormedit::ui::compose_view_t& view) -> bool {
     return state.pointer_capture.draw_source.is_sound() && state.pointer_capture.draw_source.id.value != 0 &&
-           !view.draw_source_stem_lane_id.value && !view.draw_source_is_stem;
+           (view.draw_source_is_sliced || (!view.draw_source_stem_lane_id.value && !view.draw_source_is_stem));
 }
 
 static void emit_draw_stroke(const ComposePointerEventContext& input,

@@ -1,9 +1,11 @@
 #include "bmson_sound_channel_editor_internal.h"
 #include "chart_object_ids.h"
+#include "resource_assignment_internal.h"
 #include <wormedit/core/bmson_lane_mode.h>
 #include <wormedit/core/bmson_sound_channel_editor.h>
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <unordered_set>
 #include <unordered_map>
@@ -173,8 +175,13 @@ auto is_lane_mode_current(const song_document_t& document, const chart_document_
     return true;
 }
 auto set_sound_kind(song_document_t& document, std::span<const resource_id_t> resources, sound_kind_t kind) -> void {
-    for (auto& resource : document.resources)
-        if (std::ranges::contains(resources, resource.id)) resource.sound_kind = kind;
+    for (auto& resource : document.resources) {
+        if (!std::ranges::contains(resources, resource.id)) continue;
+        resource.sound_kind = kind;
+        // A stem without events is found by this role.
+        if (kind == sound_kind_t::stem && !resource.has_role(resource_role_t::bgm))
+            resource.roles.push_back(resource_role_t::bgm);
+    }
 }
 } // namespace
 
@@ -191,6 +198,31 @@ auto stage_bmson_stem_lane(document_command_transaction_t& transaction, chart_id
                 return {.diagnostics = {error(diagnostic_code_t::invalid_id, problem)}};
             set_sound_kind(document, resources, sound_kind_t::stem);
             return {.value = document_edit_effect_t{.changed = true}};
+        });
+}
+
+auto stage_bmson_slice_column(document_command_transaction_t& transaction, chart_id_t chart_id, resource_id_t sound)
+    -> attempt_t<std::optional<object_id_t>> {
+    return transaction.stage(chart_id, "The chart for the slices is unknown.",
+        [&](chart_document_t& chart, song_document_t& document) -> attempt_t<std::optional<object_id_t>> {
+            const auto bindings = bmson_lane_mode_resource_bindings(document, chart_id);
+            const auto binding = std::ranges::find(bindings, sound, &bmson_channel_resource_binding_t::resource);
+            const auto channel = binding == bindings.end() || !binding->channel ? chart.sound_channels.end()
+                : std::ranges::find(chart.sound_channels, *binding->channel, &sound_channel_t::id);
+            const auto lane = channel == chart.sound_channels.end() ? chart.bgm_source_lanes.end()
+                : std::ranges::find(chart.bgm_source_lanes, std::optional{channel->id}, &bgm_source_lane_t::stem_channel);
+            if (lane != chart.bgm_source_lanes.end() && channel->events.empty()) {
+                lane->stem_channel.reset();
+                chart.sound_channels.erase(channel);
+                set_sound_kind(document, std::array{sound}, sound_kind_t::keysound);
+                return {.value = std::optional{lane->id}};
+            }
+            if (std::ranges::any_of(chart.bgm_source_lanes, [](const auto& candidate) { return !candidate.stem_channel; }))
+                return {.value = std::optional<object_id_t>{}};
+            document_command_result_t result;
+            const auto created = create_bgm_source_lane(chart, result);
+            if (!created) return {.diagnostics = std::move(result.diagnostics)};
+            return {.value = std::optional{created}};
         });
 }
 

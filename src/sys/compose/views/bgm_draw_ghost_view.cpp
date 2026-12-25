@@ -50,10 +50,7 @@ auto drawn_pieces_at(const compose_projection_context_t<wormedit::editor_interac
             return wormedit::drawn_pieces_t::of_stem(document, chart.id, channel->id, position, key.restarts, key.geometry);
         const auto row = input.scope.chart_scope.measures.row_of(position);
         if (!row) return std::unexpected("There is no such place in the chart.");
-        // In a BMSON column every click is one sound.
-        return chart.source_family == wormedit::format_family_t::bmson
-            ? drawn_pieces_result_t{wormedit::drawn_pieces_t{.rows = {*row}}}
-            : wormedit::drawn_pieces_t::of_sound(document, chart, key.sound, *row);
+        return wormedit::drawn_pieces_t::of_sound(document, chart, key.sound, *row);
     };
     return *frame.drawn_pieces.get_or_build(key, [&] { return std::make_shared<const drawn_pieces_result_t>(build()); });
 }

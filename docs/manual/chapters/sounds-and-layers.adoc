@@ -216,8 +216,7 @@ end than this gets another WAV ID, so that its tail rings on. *share one sound* 
 
 The recording is cut by the same settings, so choose them before you save the notes and leave them
 alone until the slices are made. Wormedit does not keep the MIDI file in the project: to slice another
-recording of the part later, choose the same file and the same settings again. In a BMSON chart the
-slices only become sounds: cut a stem there instead, see <<midi-part>>.
+recording of the part later, choose the same file and the same settings again.
 
 [#bmson-stem-cuts]
 === In a BMSON chart: cut the stem where it plays
@@ -248,14 +247,25 @@ sets the template of a stem that is not in the chart yet, and *Clear cuts* makes
 again.
 
 Choose *Make sounds* instead to get a sound of every piece, for example so that repeats share one short
-file in the export. A BMSON chart does not get these placed for you: draw them in Compose.
+file in the export. The next section describes these sounds. They reach a BMSON chart like this:
 
-=== In other charts: make a sound of every piece
+* When the stem is not in the chart yet, draw it in Compose afterwards: it comes down as its sounds. Its
+  column is an ordinary BGM column from then on.
+* When the stem is in the chart, the sounds take the place of its copies in the same step. To keep the
+  copies, turn off *Also replace the copies in the chart*. Copies that notes play always stay, and with
+  several copies so do those that have cuts.
+* While the chart still plays the stem, it keeps its own column. *Draw* puts the stem down there, and its
+  sounds in any ordinary BGM column.
+
+[#slice-sounds]
+=== Make a sound of every piece
+
+In charts other than BMSON the button always does this. In a BMSON chart choose *Make sounds* first.
 
 * *Reuse repeats* gives pieces that sound the same one shared sound, so a repeated phrase costs its
   keysounds only once. It suits an instrument whose notes always sound alike. A piece that differs
   audibly, for example because the mix ducks it, keeps its own sound.
-* *Place in BGM* puts every piece at its place in the chart, in the first empty BGM column. If one
+* *Place in BGM* (not in a BMSON chart) puts every piece at its place, in the first empty BGM column. If one
   event played the whole sound, the pieces replace it; otherwise they begin at the start of the chart.
   The message under the options names the measure. From there, move the notes the player should
   hit onto lanes.
@@ -283,7 +293,8 @@ event plays are left out.
 You only slice a loop once. Double-click the original sound in Compose's Sounds dock to arm it, choose
 the Draw tool and click in the BGM area: every piece goes down at its place from there on, in the
 clicked column if there is room and otherwise in another one. The label over the chart shows how many
-pieces a click places.
+pieces a click places. In a BMSON chart click in an ordinary BGM column, and not where the same loop
+already plays: there a sound starts only once on a row.
 
 The pieces stay selected, so switch to the Select tool to drag them together, or press kbd:[Escape]
 and pick out single ones. A copy is one Undo step. Slicing the sound again makes the newest pieces the

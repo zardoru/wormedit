@@ -1560,7 +1560,8 @@ auto resolve_packed_stroke_context(const song_document_t& document,
 }
 
 auto packed_stroke_resource_failure(const song_document_t& document, const chart_document_t& chart,
-                                    const resource_entry_t* resource)
+                                    const resource_entry_t* resource,
+                                    std::span<const bmson_channel_resource_binding_t> bindings)
     -> std::optional<document_command_result_t> {
     if (!resource || resource->missing || resource->sound_kind == sound_kind_t::stem ||
         (std::ranges::find(resource->roles, resource_role_t::sample) == resource->roles.end() &&
@@ -1571,7 +1572,6 @@ auto packed_stroke_resource_failure(const song_document_t& document, const chart
         nullptr)
         return document_command_transaction_t::rejection(document.revision, diagnostic_code_t::dangling_asset,
                         "Packed BMSON sound resource has no audio asset");
-    const auto bindings = bmson_channel_resource_bindings(document, chart.id);
     const auto binding = std::ranges::find(bindings, resource->id,
                                            &bmson_channel_resource_binding_t::resource);
     if (binding == bindings.end() || !binding->channel) {
@@ -1762,7 +1762,8 @@ auto run_apply_bmson_packed_stroke(document_command_transaction_t& transaction,
                                                     &resource_entry_t::id)
                                 : source.resources.end();
     const auto* found = entry == source.resources.end() ? nullptr : &*entry;
-    if (auto failure = packed_stroke_resource_failure(source, *context.chart, found))
+    if (auto failure = packed_stroke_resource_failure(source, *context.chart, found,
+                                                      bmson_channel_resource_bindings(source, chart_id)))
         return *failure;
     return commit_packed_stroke_draw(transaction, context, source_lane, *found);
 }
@@ -1787,6 +1788,83 @@ auto apply_bmson_packed_stroke(document_history_t& history,
     -> document_command_result_t {
     auto transaction = document_command_transaction_t(history);
     return apply_bmson_packed_stroke(transaction, chart_id, source_lane, resource, targets, erase);
+}
+
+namespace {
+// The channels that play the sounds of new events, made where the chart has none yet.
+struct packed_channels_t {
+    struct channel_t {
+        std::size_t index{};
+        source_provenance_t provenance{};
+    };
+    song_document_t& document;
+    chart_document_t& chart;
+    std::uint64_t& largest;
+    std::vector<bmson_channel_resource_binding_t> bindings;
+    std::unordered_map<std::uint64_t, channel_t> channels{};
+
+    [[nodiscard]] auto find_or_create(resource_id_t sound) -> std::variant<channel_t, document_command_result_t> {
+        if (const auto known = channels.find(sound.value); known != channels.end()) return known->second;
+        const auto resource = std::ranges::find(document.resources, sound, &resource_entry_t::id);
+        if (auto failure = packed_stroke_resource_failure(document, chart,
+                resource == document.resources.end() ? nullptr : &*resource, bindings)) return *std::move(failure);
+        channel_t channel{.index = chart.sound_channels.size()};
+        const auto binding = std::ranges::find(bindings, sound, &bmson_channel_resource_binding_t::resource);
+        if (binding != bindings.end() && binding->channel) {
+            const auto found = std::ranges::find(chart.sound_channels, *binding->channel, &sound_channel_t::id);
+            channel.index = static_cast<std::size_t>(found - chart.sound_channels.begin());
+        } else channel.provenance = append_packed_sound_channel(document, chart, sound, largest);
+        return channels.emplace(sound.value, channel).first->second;
+    }
+};
+} // namespace
+
+auto stage_bmson_packed_events(document_command_transaction_t& transaction, chart_id_t chart_id,
+                               std::vector<bgm_event_t> events) -> attempt_t<std::vector<object_id_t>> {
+    return transaction.stage(chart_id, "The chart for the sounds is unknown.",
+        [&](chart_document_t& chart, song_document_t& document) -> attempt_t<std::vector<object_id_t>> {
+            std::uint64_t largest{};
+            // An event, its source and at most a channel with its clip.
+            if (!reserve_marker_ids(chart, largest, events.size() * 4))
+                return {.diagnostics = {error(diagnostic_code_t::invalid_id, "The chart cannot hold more events.")}};
+            packed_channels_t channels{.document = document, .chart = chart, .largest = largest,
+                                       .bindings = bmson_channel_resource_bindings(document, chart_id)};
+            std::vector<object_id_t> created;
+            for (auto& event : events) {
+                auto found = channels.find_or_create(*event.sound);
+                if (auto* failure = std::get_if<document_command_result_t>(&found))
+                    return {.diagnostics = std::move(failure->diagnostics)};
+                const auto& channel = std::get<packed_channels_t::channel_t>(found);
+                auto& points = chart.sound_channels[channel.index].events;
+                if (std::ranges::contains(points, event.position, &sound_channel_event_t::position))
+                    return {.diagnostics = {error(diagnostic_code_t::collision,
+                        "One of the sounds already plays there. A BMSON chart starts a sound only once on a row.")}};
+                points.push_back({.id = object_id_t{++largest}, .position = event.position, .end = std::nullopt,
+                                  .lane = {}, .continuation = false, .playable = false, .provenance = channel.provenance});
+                event.sound_channel_event = points.back().id;
+                event.id = object_id_t{++largest};
+                created.push_back(event.id);
+                chart.find_measure(event.position.measure)->bgm_events.push_back(std::move(event));
+            }
+            for (const auto& [sound, channel] : channels.channels)
+                if (auto failure = validate_channel_slices(document, chart, chart.sound_channels[channel.index],
+                                                           document.revision))
+                    return {.diagnostics = std::move(failure->diagnostics)};
+            return {.value = std::move(created)};
+        });
+}
+
+auto stage_bmson_sound_channel(document_command_transaction_t& transaction, chart_id_t chart_id, resource_id_t sound)
+    -> attempt_t<object_id_t> {
+    return transaction.stage(chart_id, "The stem's chart is unknown.",
+        [&](chart_document_t& chart, song_document_t& document) -> attempt_t<object_id_t> {
+            std::uint64_t largest{};
+            if (!std::ranges::contains(document.resources, sound, &resource_entry_t::id) ||
+                !reserve_marker_ids(chart, largest, 2))
+                return {.diagnostics = {error(diagnostic_code_t::invalid_id, "The chart cannot hold another stem.")}};
+            append_packed_sound_channel(document, chart, sound, largest);
+            return {.value = chart.sound_channels.back().id};
+        });
 }
 
 } // namespace wormedit

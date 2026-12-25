@@ -100,7 +100,7 @@ auto stage_sound_pieces(document_command_transaction_t& transaction, const place
     if (!events) return {.diagnostics = {error(diagnostic_code_t::invalid_measure, events.error())}};
     constexpr auto label = "Place slices";
     auto placed = stage_sound_events(transaction, {.chart = action.chart, .events = *events,
-        .preferred_lane = action.source_lane, .replaced_event = std::nullopt, .label = label});
+        .preferred_lane = action.source_lane, .replaced_events = {}, .sliced_sound = {}, .label = label});
     if (!placed.value || !placed.ok()) return {.diagnostics = std::move(placed.diagnostics)};
     created = std::move(*placed.value);
     return {.value = document_edit_effect_t{.changed = true, .command_label = label}};
@@ -374,11 +374,14 @@ auto save_bmson_stem_cuts(document_history_t& history, chart_id_t chart, resourc
     const auto bindings = bmson_lane_mode_resource_bindings(history.document, chart);
     const auto binding = std::ranges::find(bindings, sound, &bmson_channel_resource_binding_t::resource);
     document_command_transaction_t transaction(history);
-    if (binding == bindings.end() || !binding->channel)
-        return transaction.reject(diagnostic_code_t::invalid_id, "The stem is not in this chart.");
+    if (binding == bindings.end() || binding->ambiguous)
+        return transaction.reject(diagnostic_code_t::invalid_id, "Several channels of the chart play this sound.");
     auto cuts = stage_sound_cuts(transaction, {.sound = sound, .cut_frames = std::move(cut_frames)});
     if (!cuts.value) return refuse(transaction, std::move(cuts.diagnostics));
-    auto lane = stage_bmson_stem_lane(transaction, chart, *binding->channel);
+    auto channel = binding->channel ? attempt_t<object_id_t>{.value = *binding->channel}
+                                    : stage_bmson_sound_channel(transaction, chart, sound);
+    if (!channel.value) return refuse(transaction, std::move(channel.diagnostics));
+    auto lane = stage_bmson_stem_lane(transaction, chart, *channel.value);
     if (!lane.value) return refuse(transaction, std::move(lane.diagnostics));
     return transaction.commit("Cut new copies of a stem");
 }

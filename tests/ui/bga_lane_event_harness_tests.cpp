@@ -1091,12 +1091,11 @@ TEST_CASE("Draw accepts empty stem lanes while Select only clears selection",
     check_bga(!any_input_of(selected, WORM_UI_COMPOSE_INPUT_BMSON_STEM_POINT_CONTINUE));
 }
 
-TEST_CASE("Packed Draw emits the current keysound and rejects a stem source",
+TEST_CASE("Packed Draw emits the current keysound and takes a stem source only as slices",
           "[event-harness][bmson-stem][draw]") {
     stem_lane_fixture_t f;
-    auto& state = worm_ui_nuklear_compose_state();
-    state.pointer_capture.draw_source = {wormedit::ui::draw_source_kind_t::sound, {81}};
     f.harness.view().compose.draw_source = {wormedit::ui::draw_source_kind_t::sound, {81}};
+    worm_ui_nuklear_compose_state().pointer_capture.draw_source = f.harness.view().compose.draw_source;
     const auto point = f.at(662, 300);
     const auto placed = click(f.harness, point.first, point.second);
     bool matched{};
@@ -1108,8 +1107,9 @@ TEST_CASE("Packed Draw emits the current keysound and rejects a stem source",
     check_bga(matched);
     f.harness.view().compose.draw_source_stem_lane_id.value = 44;
     f.harness.view().compose.draw_source_stem_lane_name = "Voice stem";
-    const auto rejected = click(f.harness, point.first, point.second);
-    check_bga(!any_input_of(rejected, WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN));
+    check_bga(!any_input_of(click(f.harness, point.first, point.second), WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN));
+    f.harness.view().compose.draw_source_is_sliced = true;
+    check_bga(any_input_of(click(f.harness, point.first, point.second), WORM_UI_COMPOSE_INPUT_NOTE_PAINT_BEGIN));
 }
 
 namespace {

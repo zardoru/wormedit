@@ -681,14 +681,15 @@ TEST_CASE("imported slices take over from the event that played the whole sound"
     const auto before = write_native_project(history.document).value;
     const auto kick = history.document.resources.front().id;
     auto action = placed_import(history.document);
-    action.replaced_event = event_playing(*history.document.read_charts().front(), kick);
-    REQUIRE(action.replaced_event);
+    const auto playing = event_playing(*history.document.read_charts().front(), kick);
+    REQUIRE(playing);
+    action.replaced_events = {*playing};
     REQUIRE(apply_bulk_sound_import(history, action));
     CHECK(bgm_columns(*history.document.read_charts().front(), kick).empty());
     REQUIRE(undo_document_command(history));
     CHECK(write_native_project(history.document).value == before);
 
-    action.replaced_event = object_id_t{999'999};
+    action.replaced_events = {object_id_t{999'999}};
     CHECK_FALSE(apply_bulk_sound_import(history, action));
 }
 
@@ -735,11 +736,9 @@ TEST_CASE("imported sounds that start together get a BGM column each", "[core][s
     CHECK(history.undo.size() == 1);
 }
 
-TEST_CASE("imported sound placement rejects unknown entries and BMSON charts whole",
-          "[core][sounds][import][slicer]") {
-    using enum diagnostic_code_t;
-    check_placement_rejected(one_measure_history(), invalid_id, [](auto& action) { action.bgm_events[1].entry = 2; });
-    check_placement_rejected(document_history_t::from(bmson_song()), unsupported_feature, [](auto&) {});
+TEST_CASE("imported sound placement rejects an unknown entry whole", "[core][sounds][import][slicer]") {
+    check_placement_rejected(one_measure_history(), diagnostic_code_t::invalid_id,
+                             [](auto& action) { action.bgm_events[1].entry = 2; });
 }
 
 TEST_CASE("a file written inside the project registers by its project path",

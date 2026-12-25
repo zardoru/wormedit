@@ -38,12 +38,13 @@ struct bulk_sound_import_action_t {
     std::vector<bulk_sound_import_entry_t> entries;
     std::vector<bulk_sound_import_group_t> groups;
     // BGM events for the imported sounds, in the first empty BGM column. Those that share a row
-    // continue in the next empty ones.
-    // The chart grows as far as the last one. BMSON charts reject them: a stem plays its own
-    // slices there.
+    // continue in the next empty ones. The chart grows as far as the last one.
     std::vector<imported_sound_event_t> bgm_events;
-    // The BGM event whose sound `bgm_events` play instead: it goes in the same history step.
-    std::optional<object_id_t> replaced_event;
+    // The BGM events whose sound `bgm_events` play instead: they go in the same history step.
+    std::vector<object_id_t> replaced_events;
+    // The sound that the entries are slices of. When a BMSON chart does not play it as a stem, or no
+    // longer does, its column becomes an ordinary one, where Draw puts down the slices.
+    std::optional<resource_id_t> sliced_sound;
 };
 
 // Registers 1..1295 probed audio files as assets and resources in one history

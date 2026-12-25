@@ -921,6 +921,7 @@ struct compose_view_t {
     bool draw_source_missing{};
     // How many slices one Draw click in the BGM area puts down; 0 when it places the sound itself.
     std::size_t draw_source_piece_count{};
+    bool draw_source_is_sliced{}; // it has slices to put into an ordinary BGM column, also when it is a stem
     bool draw_source_is_stem{};
     wormedit::object_id_t draw_source_stem_lane_id{};
     std::string draw_source_stem_lane_name;

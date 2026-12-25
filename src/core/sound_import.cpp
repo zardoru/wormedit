@@ -1,3 +1,4 @@
+#include "bmson_sound_channel_editor_internal.h"
 #include "chart_object_ids.h"
 #include "resource_assignment_internal.h"
 #include "sound_event_staging.h"
@@ -396,6 +397,14 @@ auto apply_import_groups(song_document_t& song, const bulk_sound_import_action_t
 auto stage_imported_events(document_command_transaction_t& transaction,
     const bulk_sound_import_action_t& action, std::size_t first_resource)
     -> attempt_t<document_edit_effect_t> {
+    const auto* chart = transaction.read_chart(action.chart);
+    const bool is_bmson = chart && chart->source_family == format_family_t::bmson;
+    if (action.bgm_events.empty() && is_bmson && action.sliced_sound) {
+        // Draw needs an ordinary column for the slices.
+        auto column = stage_bmson_slice_column(transaction, action.chart, *action.sliced_sound);
+        return {.value = column.value ? std::optional{document_edit_effect_t{.changed = true}} : std::nullopt,
+                .diagnostics = std::move(column.diagnostics)};
+    }
     if (action.bgm_events.empty()) return {.value = document_edit_effect_t{}};
     std::vector<sound_event_t> events;
     for (const auto& event : action.bgm_events) {
@@ -403,8 +412,8 @@ auto stage_imported_events(document_command_transaction_t& transaction,
             return {.diagnostics = {error(diagnostic_code_t::invalid_id, "A BGM event plays no imported sound.")}};
         events.push_back({event.row, transaction.current_document().resources[first_resource + event.entry].id});
     }
-    auto placed = stage_sound_events(transaction, {.chart = action.chart, .events = events,
-        .replaced_event = action.replaced_event, .label = "Import sounds"});
+    auto placed = stage_sound_events(transaction, {.chart = action.chart, .events = events, .preferred_lane = {},
+        .replaced_events = action.replaced_events, .sliced_sound = action.sliced_sound, .label = "Import sounds"});
     if (!placed.value || !placed.ok()) return {.diagnostics = std::move(placed.diagnostics)};
     return {.value = document_edit_effect_t{.changed = true}};
 }

@@ -346,12 +346,42 @@ TEST_CASE("Slicer leaves the copies of a stem in the chart alone on request", "[
 TEST_CASE("Slicer makes sounds of a stem on request", "[unit][audio][slicer-ui]") {
     stem_session_t session;
     session.runtime.revise_draft({.division = 64, .makes_sounds = true});
-    const auto sounds = session.history.document.resources.size();
     const auto plan = session.slice();
     CHECK(plan.slice_label.starts_with("Slice into "));
-    CHECK(plan.message.contains("one WAV each on export · place them yourself in Compose"));
+    CHECK(plan.message.contains(" · in BGM from M1"));
+    CHECK(plan.message.ends_with("one WAV each on export"));
+    CHECK_FALSE(session.read_plan().can_slice);
+}
+
+TEST_CASE("Slicer puts the sounds of a stem in its place", "[unit][audio][slicer-ui]") {
+    stem_session_t session;
+    session.runtime.revise_draft({.division = 64, .makes_sounds = true});
+    const auto sounds = session.history.document.resources.size();
+    const auto plan = session.slice();
     CHECK(session.history.document.resources.size() == sounds + shown_sounds(plan));
+    CHECK(bgm_event_count(session.history.document) == audible_pieces(plan));
+    CHECK(session.sound().sound_kind == sound_kind_t::keysound);
+    CHECK(undo_document_command(session.history));
     CHECK(bgm_event_count(session.history.document) == 1);
+}
+
+TEST_CASE("Slicer puts sounds in place of every whole copy of a stem", "[unit][audio][slicer-ui]") {
+    copies_session_t session;
+    session.runtime.revise_draft({.division = 64, .makes_sounds = true});
+    const auto plan = session.slice();
+    CHECK(plan.placement.stem_copies == 2);
+    // The copy that has a cut keeps both of its events.
+    CHECK(session.events() == 2 * audible_pieces(plan) + 2);
+}
+
+TEST_CASE("Slicer makes sounds of a stem for Draw", "[unit][audio][slicer-ui]") {
+    stem_session_t session{.history = document_history_t::from(stem_document(""))};
+    session.runtime.revise_draft({.division = 64, .makes_sounds = true});
+    const auto plan = session.slice();
+    CHECK(plan.placement.blocked.contains("comes down as its slices"));
+    CHECK(plan.message.ends_with("draw the sound in Compose to place them"));
+    CHECK(bgm_event_count(session.history.document) == 0);
+    CHECK(session.read_plan().message == "This sound already has these slices. To place them again, draw the sound in Compose.");
 }
 
 TEST_CASE("Slicer finds where a chart plays a whole recording", "[unit][audio][slicer-ui]") {

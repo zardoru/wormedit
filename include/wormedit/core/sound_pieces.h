@@ -72,7 +72,8 @@ struct place_sound_pieces_action_t {
 };
 
 // Puts every piece of a sliced sound where it plays when the whole sound starts at `position`.
-// The chart grows as far as the last one. Not for BMSON, where a stem plays its own slices.
+// The chart grows as far as the last one. In a BMSON chart they go to ordinary columns, also when
+// the sound itself has a stem's.
 [[nodiscard]] auto place_sound_pieces(document_command_transaction_t& transaction,
                                       const place_sound_pieces_action_t& action) -> placed_sound_pieces_t;
 
@@ -89,8 +90,8 @@ struct place_sound_pieces_action_t {
 [[nodiscard]] auto recut_bmson_stem(document_history_t& history, chart_id_t chart, object_id_t event,
                                     std::vector<std::uint64_t> cut_frames) -> placed_sound_pieces_t;
 
-// Stores cuts on a BMSON chart's sound, so that every copy drawn from now on is cut like this. Its
-// channel becomes a stem column when it was not one. One history step.
+// Stores cuts on a BMSON chart's sound, so that every copy drawn from now on is cut like this. The
+// sound becomes a stem with a column of its own when it was not one. One history step.
 [[nodiscard]] auto save_bmson_stem_cuts(document_history_t& history, chart_id_t chart, resource_id_t sound,
                                         std::vector<std::uint64_t> cut_frames) -> document_command_result_t;
 

@@ -5,6 +5,7 @@
 #include "sys/audio/chart_preview_state.h"
 #include "sys/compose/actions/compose_quantize.h"
 #include "ui/frontend/audio_slices_view.h"
+#include <wormedit/core/sound_import.h>
 #include <wormedit/formats/bmson.h>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -56,29 +57,40 @@ TEST_CASE("BMSON lane_mode projects current channel ownership in Compose and Sou
     t475_check(changed->bmson_channel_id == wormedit::object_id_t{302} && changed->kind == wormedit::sound_kind_t::stem);
 }
 
-TEST_CASE("Draw over a stem lane previews the slices of the stem", "[sys][bmson][draw]") {
+namespace {
+// A stem that plays from the second measure on, cut on its first two beats at 120 BPM.
+auto cut_stem_song() -> song_document_t {
     const std::string text = R"({"version":"1.0.0","info":{"title":"Ghost","artist":"test","mode_hint":"beat-7k","resolution":240,"init_bpm":120},
         "lines":[{"y":0},{"y":960},{"y":1920}],"sound_channels":[{"name":"lead.wav","notes":[{"x":0,"y":1200,"c":false}]}]})";
     auto parsed = parse_bmson_bytes(std::as_bytes(std::span{text.data(), text.size()}));
     t475_require(parsed.value.has_value());
     parsed.value->audio_assets.front().stream = {48'000, 2, 480'000, true};
     parsed.value->resources.front().missing = false;
-    parsed.value->resources.front().cut_frames = {24'000, 48'000}; // one and two beats at 120 BPM
-    compose_test_fixture_t fixture(std::move(*parsed.value));
+    parsed.value->resources.front().cut_frames = {24'000, 48'000};
+    return std::move(*parsed.value);
+}
+
+auto ghost_at_beat(compose_test_fixture_t& fixture, bool over_stem, double beat, bool restarts)
+    -> std::optional<wormedit::ui::bgm_draw_ghost_t> {
+    const auto& view = fixture.flattened.view.compose;
+    const auto lane = std::ranges::find(view.bgm_lanes, over_stem, &wormedit::ui::compose_bgm_lane_view_t::stem);
+    t475_require(lane != view.bgm_lanes.end());
+    const auto source_y = view.pixels_per_standard_measure * beat / 4 - fixture.interaction->viewport_scroll_pixels;
+    fixture.cache.frame.bgm_draw_hover = wormedit::ui::bgm_draw_hover_t{(lane->bounds.left + lane->bounds.right) / 2,
+        view.downscroll ? view.viewport_height_pixels - source_y : source_y, restarts};
+    t475_project(fixture);
+    return view.bgm_draw_ghost;
+}
+} // namespace
+
+TEST_CASE("Draw over a stem lane previews the slices of the stem", "[sys][bmson][draw]") {
+    compose_test_fixture_t fixture(cut_stem_song());
     const auto& chart = fixture.history.document.charts.front();
     t475_require(set_bmson_channel_lane_mode(fixture.history, chart.id, chart.sound_channels.front().id,
                                              bmson_channel_lane_mode_t::stem));
     t475_project(fixture);
     const auto& view = fixture.flattened.view.compose;
-    const auto hover_beat = [&](double beat, bool restarts) {
-        const auto lane = std::ranges::find(view.bgm_lanes, true, &wormedit::ui::compose_bgm_lane_view_t::stem);
-        t475_require(lane != view.bgm_lanes.end());
-        const auto source_y = view.pixels_per_standard_measure * beat / 4 - fixture.interaction->viewport_scroll_pixels;
-        fixture.cache.frame.bgm_draw_hover = wormedit::ui::bgm_draw_hover_t{(lane->bounds.left + lane->bounds.right) / 2,
-            view.downscroll ? view.viewport_height_pixels - source_y : source_y, restarts};
-        t475_project(fixture);
-        return view.bgm_draw_ghost;
-    };
+    const auto hover_beat = [&](double beat, bool restarts) { return ghost_at_beat(fixture, true, beat, restarts); };
     const auto first = hover_beat(1, false);
     t475_require(first.has_value());
     t475_check(first->piece_count == 3 && !first->continues && !first->pieces.empty());
@@ -93,6 +105,30 @@ TEST_CASE("Draw over a stem lane previews the slices of the stem", "[sys][bmson]
     fixture.cache.frame.bgm_draw_hover.reset();
     t475_project(fixture);
     t475_check(!view.bgm_draw_ghost);
+}
+
+TEST_CASE("Draw over an ordinary BMSON column previews the sounds of a sliced stem", "[sys][bmson][draw]") {
+    compose_test_fixture_t fixture(cut_stem_song());
+    const auto& chart = fixture.history.document.charts.front();
+    const auto stem = fixture.history.document.resources.front().id;
+    t475_require(set_bmson_channel_lane_mode(fixture.history, chart.id, chart.sound_channels.front().id,
+                                             bmson_channel_lane_mode_t::stem));
+    const auto slice = [](std::string name, std::uint64_t begin, std::uint64_t end) -> bulk_sound_import_entry_t {
+        return {.asset = {.source_path = "slices/" + name + ".wav",
+                          .part = audio_part_t{.file = "lead.wav", .begin_frame = begin, .end_frame = end},
+                          .name = name, .audio_stream = audio_stream_info_t{44'100, 2, end - begin, true}}};
+    };
+    t475_require(apply_bulk_sound_import(fixture.history, {.chart = chart.id,
+        .entries = {slice("a", 0, 22'050), slice("b", 22'050, 88'200)}, .sliced_sound = stem}));
+    fixture.application.project.compose_gesture.draw_source = {wormedit::ui::draw_source_kind_t::sound, stem};
+    t475_project(fixture);
+    const auto& view = fixture.flattened.view.compose;
+    t475_check(view.draw_source_is_stem && view.draw_source_is_sliced);
+    const auto sounds = ghost_at_beat(fixture, false, 1, false);
+    t475_check(sounds && sounds->piece_count == 2);
+    // Its own column still takes the stem with its cuts.
+    const auto cut = ghost_at_beat(fixture, true, 1, false);
+    t475_check(cut && cut->piece_count == 3);
 }
 
 TEST_CASE("Select lane keys cannot start notes at authored or virtual cursor rows",

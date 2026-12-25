@@ -215,16 +215,18 @@ TEST_CASE("The slicer says what a MIDI recording lacks", "[unit][audio][slicer-m
     }
 }
 
-TEST_CASE("A MIDI recording becomes sounds only in a BMSON chart", "[unit][audio][slicer-midi]") {
+TEST_CASE("The notes of a MIDI recording play in a BMSON chart too", "[unit][audio][slicer-midi]") {
     midi_session_t session{bmson_song()};
     session.record_notes();
     const auto before = played_sounds(session.document());
     const auto plan = session.review();
-    CHECK_FALSE(plan.placement.blocked.empty());
     CHECK_FALSE(plan.placement.offers_stem);
+    CHECK(plan.message == "4 sounds · plays 5 notes");
     REQUIRE(plan.can_slice);
     session.runtime.slice(session.history, session.workspace, *plan.plan_key);
-    CHECK(session.document().resources.size() == 5);
+    CHECK(played_sounds(session.document()) == std::vector<played_t>{
+        {0, "lead_001"}, {0, "lead_004"}, {4, "lead_002"}, {5, "lead_003"}, {8, "lead_001"}});
+    CHECK(undo_document_command(session.history));
     CHECK(played_sounds(session.document()) == before);
 }
 

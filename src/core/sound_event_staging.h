@@ -23,13 +23,17 @@ struct sound_events_request_t {
     // The first column to use. Any that has events between the first and the last new one is
     // skipped. Without a preference they go to columns with no events at all.
     std::optional<object_id_t> preferred_lane;
-    std::optional<object_id_t> replaced_event;
+    std::span<const object_id_t> replaced_events;
+    // The sound that the events play slices of. A BMSON chart gives them its stem's column when nothing
+    // else plays there.
+    std::optional<resource_id_t> sliced_sound;
     std::string label;
 };
 
-// Places the events in the BGM area of a chart other than BMSON, which grows as far as the last
-// one, and returns their IDs. Without shared rows they stay in one column.
-[[nodiscard]] auto stage_sound_events(document_command_transaction_t& transaction, const sound_events_request_t& request)
+// Places the events in the BGM area of a chart, which grows as far as the last one, and returns their
+// IDs. Without shared rows they stay in one column. In a BMSON chart that is an ordinary one, and a
+// sound starts once on a row.
+[[nodiscard]] auto stage_sound_events(document_command_transaction_t& transaction, sound_events_request_t request)
     -> attempt_t<std::vector<object_id_t>>;
 
 } // namespace wormedit

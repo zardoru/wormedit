@@ -185,8 +185,7 @@ void render_audio_midi_settings(nk_context* context, audio_slicer_settings_t& dr
         "The next note starts on a beat.", tails, midi.tail_beats);
 }
 
-void render_audio_midi_placement(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
-    if (!view.placement.blocked.empty()) return;
+void render_audio_midi_placement(nk_context* context, audio_slicer_settings_t& draft) {
     nk_layout_row_dynamic(context, metrics::control_compact, 1);
     render_setting_checkbox(context, "Place in BGM",
                             "Puts every note of the MIDI file at its place in the chart, in empty BGM columns.",

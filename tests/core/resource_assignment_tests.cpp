@@ -1432,7 +1432,7 @@ TEST_CASE("resource deletion counts direct and retained sound references across 
     CHECK_FALSE(note_and_bgm);
     REQUIRE(note_and_bgm.diagnostics.size() == 1);
     CHECK(note_and_bgm.diagnostics.front().message ==
-          "resource is still referenced by 5 stored event(s)");
+          "resource is still referenced by 4 stored event(s)");
     CHECK(history.document.revision == 4);
     CHECK(history.undo.empty());
 }
@@ -2084,7 +2084,7 @@ TEST_CASE("Shared resource usage matches protected deletion across charts and re
     song.resources.push_back({.id = resource_id_t{6}, .name = "Alias",
                               .asset = asset_id_t{1}, .roles = {resource_role_t::sample}});
     const auto counts = count_resource_references(song);
-    for (const auto [id, expected] : std::array<std::pair<std::uint64_t, std::uint64_t>, 3>{{{1, 5}, {3, 3}, {6, 1}}}) {
+    for (const auto [id, expected] : std::array<std::pair<std::uint64_t, std::uint64_t>, 3>{{{1, 4}, {3, 3}, {6, 1}}}) {
         const auto found = counts.find(id);
         require_sound_workflow(found != counts.end());
         check_sound_workflow(found->second == expected);

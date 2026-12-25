@@ -338,20 +338,36 @@ auto has_role(const resource_entry_t& resource, resource_role_t role) -> bool {
     return resource.has_role(role);
 }
 
-void append_chart_reference_counts(const chart_document_t& chart,
-                                   resource_reference_counts_t& counts,
-                                   resource_reference_counts_t& retained) {
-    for (const auto& measure : chart.measures) {
-        for (const auto& note : measure.notes)
-            if (note.sound) ++counts[note.sound->value];
-        for (const auto& event : measure.bgm_events)
-            if (event.sound) ++counts[event.sound->value];
-    }
-    for (const auto& event : chart.bga_events) ++counts[event.resource.value];
-    for (const auto& channel : chart.sound_channels)
-        retained[channel.source_clip.source.value] += channel.events.size();
-}
+// Who uses a resource: chart objects, and BMSON channel events, which name only the resource's file.
+struct reference_tally_t {
+    resource_reference_counts_t uses;                  // of a resource, by chart objects
+    resource_reference_counts_t shown_channel_events;  // of a resource, those among its uses
+    resource_reference_counts_t channel_events;        // of a file
 
+    void add(const chart_document_t& chart) {
+        std::unordered_set<std::uint64_t> shown;
+        const auto add_object = [&](const auto& object) {
+            if (!object.sound) return;
+            ++uses[object.sound->value];
+            if (object.sound_channel_event && shown.insert(object.sound_channel_event->value).second)
+                ++shown_channel_events[object.sound->value];
+        };
+        for (const auto& measure : chart.measures) {
+            std::ranges::for_each(measure.notes, add_object);
+            std::ranges::for_each(measure.bgm_events, add_object);
+        }
+        for (const auto& event : chart.bga_events) ++uses[event.resource.value];
+        for (const auto& channel : chart.sound_channels)
+            channel_events[channel.source_clip.source.value] += channel.events.size();
+    }
+    // The events of the resource's file that the resource's own notes and BGM do not already stand for.
+    [[nodiscard]] auto other_channel_events(const resource_entry_t& resource) const -> std::uint64_t {
+        const auto all = channel_events.find(resource.asset.value);
+        if (all == channel_events.end()) return 0;
+        const auto own = shown_channel_events.find(resource.id.value);
+        return own == shown_channel_events.end() ? all->second : all->second - std::min(own->second, all->second);
+    }
+};
 
 auto branch_source_orders(const chart_document_t& chart)
     -> std::unordered_set<std::size_t> {
@@ -2268,21 +2284,20 @@ auto remove_empty_sound_groups(song_document_t& document) -> void {
 } // namespace
 
 auto count_chart_resource_references(const chart_document_t& chart) -> resource_reference_counts_t {
-    resource_reference_counts_t counts, retained;
-    append_chart_reference_counts(chart, counts, retained);
-    return counts;
+    reference_tally_t tally;
+    tally.add(chart);
+    return std::move(tally.uses);
 }
 
 auto count_resource_references(const song_document_t& document) -> resource_reference_counts_t {
-    resource_reference_counts_t counts, retained;
-    for (const auto& chart : document.charts) append_chart_reference_counts(chart, counts, retained);
+    reference_tally_t tally;
+    for (const auto& chart : document.charts) tally.add(chart);
+    auto& counts = tally.uses;
     for (const auto& owner : document.prepared_bms_programs)
         for (const auto& [resource, uses] : count_program_uses(owner->prepared().program)) counts[resource] += uses;
-    for (const auto& resource : document.resources) {
-        const auto found = retained.find(resource.asset.value);
-        if (found != retained.end()) counts[resource.id.value] += found->second;
-    }
-    return counts;
+    for (const auto& resource : document.resources)
+        if (const auto others = tally.other_channel_events(resource); others > 0) counts[resource.id.value] += others;
+    return std::move(counts);
 }
 
 auto stage_resource_sound_metadata(document_command_transaction_t& transaction,

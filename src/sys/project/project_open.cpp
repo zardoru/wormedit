@@ -375,12 +375,14 @@ void describe_encoding_choice(std::span<const std::byte> bytes, project_open_res
     if (result.needs_encoding_choice) result.bms_encoding = result.encoding_guess->encoding;
 }
 
-// The one kind of warning worth a notice even where the rest are import noise.
+// The kinds of warning worth a notice even where the rest are import noise.
 template <typename Diagnostics, typename Code>
-void retain_warnings(const Diagnostics& diagnostics, Code code, project_open_result_t& result) {
+void retain_warnings(const Diagnostics& diagnostics, std::initializer_list<Code> codes,
+                     project_open_result_t& result) {
     if (!result.document) return;
     for (const auto& diagnostic : diagnostics)
-        if (diagnostic.code == code && diagnostic.severity == diagnostic_severity_t::warning)
+        if (std::ranges::contains(codes, diagnostic.code) &&
+            diagnostic.severity == diagnostic_severity_t::warning)
             result.warnings.push_back(diagnostic.message);
 }
 
@@ -415,7 +417,12 @@ void parse_selected_file(std::string_view extension, const std::string& source,
         });
         describe_encoding_choice(bytes, result);
         take_parsed_document(std::move(parsed.value.song), parsed.diagnostics, "BMS chart", result);
-        retain_warnings(parsed.diagnostics, bms_parse_diagnostic_code_t::missing_scope_close, result);
+        retain_warnings(parsed.diagnostics,
+                        {bms_parse_diagnostic_code_t::missing_scope_close,
+                         bms_parse_diagnostic_code_t::stray_scope_close,
+                         bms_parse_diagnostic_code_t::lone_payload_digit,
+                         bms_parse_diagnostic_code_t::unpaired_long_note,
+                         bms_parse_diagnostic_code_t::unproven_combinations}, result);
         if (result.document) {
             resolve_audio_assets(*result.document, result.asset_base, result.warnings);
             resolve_visual_assets(*result.document, result.asset_base, result.warnings);
@@ -442,7 +449,7 @@ void parse_selected_file(std::string_view extension, const std::string& source,
         options.asset_base_directory = result.asset_base;
         auto parsed = parse_stepmania_bytes(bytes, std::move(options));
         take_parsed_document(std::move(parsed.value), parsed.diagnostics, "StepMania chart", result);
-        retain_warnings(parsed.diagnostics, stepmania_parse_diagnostic_code_t::unsupported_step_type, result);
+        retain_warnings(parsed.diagnostics, {stepmania_parse_diagnostic_code_t::unsupported_step_type}, result);
         if (result.document) {
             mark_audio_availability(*result.document, result.asset_base);
             resolve_stepmania_music(*result.document, result.asset_base, result.warnings);

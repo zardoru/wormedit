@@ -193,7 +193,8 @@ TEST_CASE("Projection bounds its warnings without refusing the chart", "[bms-pro
 TEST_CASE("An error is reported even when warnings filled the list", "[bms-program-projection]") {
     auto input = prepared("#00011:010203\n#00051:0101\n");
     auto nodes = std::vector(input.program.nodes().begin(), input.program.nodes().end());
-    std::get<bms_chart_content_t>(nodes.back().value).items.pop_back();
+    auto& endpoint = std::get<bms_hold_endpoint_t>(std::get<bms_chart_content_t>(nodes.back().value).items.back().value);
+    endpoint.position.fraction = {1, 0};
     input.program = *bms_program_t::from(std::move(nodes));
     const auto result = bms_program_projection_t::from(input, {}, {.maximum_diagnostics = 1});
     CHECK_FALSE(result.value);
@@ -201,12 +202,23 @@ TEST_CASE("An error is reported even when warnings filled the list", "[bms-progr
     CHECK(result.diagnostics.front().severity == diagnostic_severity_t::error);
     CHECK(result.diagnostics.front().code == failure_code_t::invalid_geometry);
 }
-TEST_CASE("Invalid exact positions and unpaired endpoints refuse the projection", "[bms-program-projection]") {
-    const auto invalid = GENERATE(0, 1, 2);
+TEST_CASE("An endpoint without a partner is a normal note", "[bms-program-projection]") {
+    const auto input = prepared("#WAV01 a.wav\n#00051:01\n#RANDOM 2\n#IF 1\n#00151:01\n#ENDIF\n#ENDRANDOM\n");
+    const auto rolled = GENERATE(1, 2);
+    const auto result = bms_program_projection_t::from(input,
+        {.selections = {{selectors(input.program).front(), rolled}}});
+    REQUIRE(result.value);
+    const auto& note = result.value->song().charts.front().measures.front().notes.front();
+    CHECK(note.kind == (rolled == 1 ? note_kind_t::hold : note_kind_t::tap));
+    CHECK(note.sound);
+    CHECK(note.end.has_value() == (rolled == 1));
+    CHECK(result.diagnostics.size() == (rolled == 1 ? 0U : 1U));
+}
+TEST_CASE("Invalid exact positions refuse the projection", "[bms-program-projection]") {
+    const auto invalid = GENERATE(1, 2);
     auto input = prepared("#00051:0101\n");
     auto nodes = std::vector(input.program.nodes().begin(), input.program.nodes().end());
     auto& items = std::get<bms_chart_content_t>(nodes.back().value).items;
-    if (invalid == 0) items.pop_back();
     if (invalid == 1) std::get<bms_hold_endpoint_t>(items.front().value).position.measure = measure_id_t{999999};
     if (invalid == 2) std::get<bms_hold_endpoint_t>(items.front().value).position.fraction = {1, 0};
     input.program = *bms_program_t::from(std::move(nodes));

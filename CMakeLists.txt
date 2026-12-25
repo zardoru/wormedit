@@ -135,6 +135,7 @@ add_library(wormedit_core
     src/core/bms_program_projection.cpp
     src/core/bms_native_content.cpp
     src/core/bms_program_edit.cpp
+    src/core/bms_program_evaluations.cpp
     src/core/bms_program_identity.cpp
     src/core/bms_program_catalog.cpp
     src/core/bms_program_timing.cpp

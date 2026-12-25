@@ -27,8 +27,14 @@ auto bms_scope_closing_t::directive_t::from(std::string_view token) -> const dir
 
 void bms_scope_closing_t::read(std::size_t line, std::string_view token, std::string_view value) {
     if (const auto* directive = directive_t::from(token)) {
-        if (directive->action == action_t::open) open(line, directive->scope);
-        else if (close_down_to(directive->scope, line) && directive->action == action_t::close) close_present(line);
+        if (directive->action == action_t::open) {
+            open(line, directive->scope);
+            return;
+        }
+        const auto is_inside = close_down_to(directive->scope, line);
+        if (directive->action != action_t::close) return;
+        if (is_inside) close_present(line);
+        else if (directive->scope != scope_t::switch_block) stray_.push_back(line);
         return;
     }
     // LR2 takes this common typo as #ENDIF; beatoraja does not.
@@ -38,14 +44,14 @@ void bms_scope_closing_t::read(std::size_t line, std::string_view token, std::st
     close_missing(line + 1);
 }
 
-auto bms_scope_closing_t::finish(std::size_t line_count) && -> std::vector<bms_missing_close_t> {
+auto bms_scope_closing_t::finish(std::size_t line_count) && -> bms_scope_repair_t {
     while (!open_.empty()) {
         if (open_.back().kind == scope_t::switch_block) open_.pop_back();
         else close_missing(line_count);
     }
     // Inner blocks were recorded first, so equal lines keep the inner close first.
     std::ranges::stable_sort(missing_, {}, &bms_missing_close_t::before_line);
-    return std::move(missing_);
+    return {.missing = std::move(missing_), .stray = std::move(stray_)};
 }
 
 void bms_scope_closing_t::open(std::size_t line, scope_t kind) {

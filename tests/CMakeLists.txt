@@ -128,6 +128,7 @@ add_executable(wormedit_core_tests
     core/bms_program_authoring_tests.cpp
     core/bms_program_authoring_view_tests.cpp
     core/bms_program_edit_tests.cpp
+    core/bms_program_evaluations_tests.cpp
     core/bms_program_edit_reference_tests.cpp
     core/snap_cycle_tests.cpp
     core/bms_note_transfer_tests.cpp
@@ -284,6 +285,7 @@ add_executable(wormedit_core_tests
     core/workspace_tests.cpp
     core/sv_recipe_sampling_tests.cpp
     formats/bms_encoding_guess_tests.cpp
+    formats/bms_player_tolerance_tests.cpp
     formats/bms_scope_closing_tests.cpp
     formats/bms_tests.cpp
     formats/bms_program_import_tests.cpp

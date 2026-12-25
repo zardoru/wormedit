@@ -46,7 +46,8 @@ open, and 23 leave an `#IF` open.
 - After `#IF 1 … #IF 2 … #ENDIF`, beatoraja still applies the condition of `#IF 1`. LR2 has one
   level and does not. Import follows LR2, so the chart after the block always plays.
 - `#END IF` is a common typo. LR2 reads it as `#ENDIF`; beatoraja ignores it. Import follows LR2.
-- `#ENDSW` may not be left out.
+- An `#ENDIF` or `#ENDRANDOM` that closes nothing is left out, and never written back.
+- `#ENDSW` may not be left out, nor stand alone.
 
 ## Required editor contract
 

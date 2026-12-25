@@ -11,7 +11,9 @@
 #include "../core/bms_native_content_internal.h"
 #include <wormedit/core/rational.h>
 
+#include <format>
 #include <map>
+#include <numeric>
 #include <set>
 
 namespace wormedit {
@@ -675,6 +677,18 @@ void program_emission_t::emit(const bms_metadata_declaration_t& value) {
     }
 }
 
+// Lengths such as 1/24 have no exact decimal. Files print them with this many digits,
+// and import reads that text back as the same fraction.
+auto printed_fraction(rational_t value) -> std::optional<std::string> {
+    auto endless = value.denominator / std::gcd(value.numerator, value.denominator);
+    while (endless % 2 == 0) endless /= 2;
+    while (endless % 5 == 0) endless /= 5;
+    if (endless == 1) return std::nullopt;
+    const auto text = std::format("{:.15f}", to_long_double(value));
+    const auto read = bms_source_statement_t{.value = text}.measure_length();
+    return read && *read == value ? std::optional{text} : std::nullopt;
+}
+
 auto program_emission_t::number(signed_rational_t value, bool positive) const -> std::string {
     if (!value.denominator || (positive && value.numerator <= 0))
         fail(bms_write_diagnostic_code_t::unrepresentable_number, "Invalid exact BMS numeric value.", "$.program");
@@ -685,6 +699,7 @@ auto program_emission_t::ratio(rational_t value) const -> std::string {
     if (!value.numerator || !value.denominator)
         fail(bms_write_diagnostic_code_t::unrepresentable_number, "Invalid positive BMS ratio.", "$.program");
     if (source_proof) return std::to_string(value.numerator) + "/" + std::to_string(value.denominator);
+    if (const auto printed = printed_fraction(value)) return *printed;
     return exact_decimal(value.numerator, value.denominator, "$.program.measure_length");
 }
 

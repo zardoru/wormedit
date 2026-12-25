@@ -109,6 +109,7 @@ struct projection_builder_t {
     void emit_bgm();
     void pair_holds();
     void pair_authoring_holds(const std::vector<contribution_t>& entries);
+    auto emit_lone_endpoint(contribution_t entry) -> bool;
     void emit_authoring_endpoint(contribution_t entry);
     void mark_authoring_context(branch_id_t target);
     void emit_hold(contribution_t head, contribution_t tail);
@@ -832,17 +833,23 @@ void projection_builder_t::emit_hold(contribution_t head, contribution_t tail) {
     add_owners(head.item->id.value, tail);
     add_resource_owner(head.item->id.value, bms_resource_namespace_t::wav, start.wav);
 }
-void projection_builder_t::emit_authoring_endpoint(contribution_t entry) {
+auto projection_builder_t::emit_lone_endpoint(contribution_t entry) -> bool {
     const auto& endpoint = std::get<bms_hold_endpoint_t>(entry.item->value);
     const auto at = position(endpoint.position);
-    if (!at) return;
+    if (!at) return false;
     chart().measures[measures.at(at->measure.value)].notes.push_back({.id = entry.item->id,
         .position = *at, .lane = endpoint.lane, .kind = note_kind_t::tap,
         .sound = sound(endpoint.wav, entry), .semantic_layers = endpoint.attributes.semantic_layers,
-        .label = endpoint.attributes.label.value_or("Hold endpoint (read-only scope context)"),
+        .label = endpoint.attributes.label,
         .provenance = entry.provenance(), .osu_hitsample = endpoint.attributes.osu_hitsample});
     add_owners(entry.item->id.value, entry);
     add_resource_owner(entry.item->id.value, bms_resource_namespace_t::wav, endpoint.wav);
+    return true;
+}
+void projection_builder_t::emit_authoring_endpoint(contribution_t entry) {
+    if (!emit_lone_endpoint(entry)) return;
+    auto& note = chart().measures[measures.at(std::get<bms_hold_endpoint_t>(entry.item->value).position.measure.value)].notes.back();
+    if (!note.label) note.label = "Hold endpoint (read-only scope context)";
     chart().bms_authoring_read_only.insert(entry.item->id.value);
     if (!warned_authoring_endpoint) {
         warned_authoring_endpoint = true;
@@ -892,7 +899,10 @@ void projection_builder_t::pair_holds() {
         });
         if (chart().bms_authoring_chart) { pair_authoring_holds(entries); continue; }
         for (std::size_t index = 0; index + 1 < entries.size(); index += 2) emit_hold(entries[index], entries[index + 1]);
-        if (entries.size() % 2) diagnose(failure_code_t::invalid_geometry, "Unpaired active hold endpoint.", entries.back().owner.chart, entries.back().item->id);
+        if (entries.size() % 2 == 0) continue;
+        emit_lone_endpoint(entries.back());
+        diagnose(failure_code_t::invalid_geometry, "A long note without an end is a normal note.",
+            entries.back().owner.chart, entries.back().item->id, diagnostic_severity_t::warning);
     }
 }
 void projection_builder_t::evaluate_playback(const bms_program_evaluation_t& evaluation) {

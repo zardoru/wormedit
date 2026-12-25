@@ -20,6 +20,19 @@ The command memo is a compatibility survey rather than one authoritative specifi
 - STOP duration is independent of a measure's `#xxx02` length ratio.
 - Player behavior diverges for malformed, missing, fractional, zero, and negative STOP definitions and for collisions among timing events.
 
+## Files that break the rules
+
+Players accept these, so import does too. Checked against 91,606 files on 2026-12-25.
+
+- **Negative BPM** (60 files): kept as written. Time runs backwards from that row until the next
+  positive BPM, and every note keeps the measure it is written in, even where its time falls inside
+  an earlier measure. A time therefore names the first row that reaches it. A STOP under a negative
+  BPM still waits. StepMania 3.9's negative BPM means something else and becomes a warp on import.
+- **An odd number of digits** (61 files): the memo lists `#00112:0011223` as undefined and gives no
+  rule. Import reads the whole pairs, leaves out the last digit and warns.
+- **A long note without an end**: a normal note, with a warning. An edit may not create a new one.
+- Zero BPM and negative STOP (17 files) are still refused.
+
 ## Playable channel maps
 
 The memo's KEYMAP table is the basis for built-in BMS-family lane profiles. Channel identity, semantic role, and visual order are separate; a scratch may be displayed outside the keys even though its raw channel sits within the numeric range.

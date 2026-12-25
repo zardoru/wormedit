@@ -134,6 +134,7 @@ struct program_import_t {
     auto import_scope(import_scope_t parent, const bms_control_node_t& source,
         std::optional<branch_id_t> previous = std::nullopt) -> bool;
     auto import_children(import_scope_t parent, const bms_control_node_t& source) -> bool;
+    void release_lone_endpoints();
     auto import_child(import_scope_t parent, const bms_control_node_t& child) -> bool;
     auto import_group(import_scope_t parent, const bms_control_node_t& group) -> bool;
     auto import_skip(import_scope_t parent, const bms_control_node_t& source) -> bool;
@@ -407,6 +408,47 @@ auto program_import_t::import_children(import_scope_t parent, const bms_control_
     });
     return has_chart || ensure_chart(parent, source).has_value();
 }
+
+// A long note without an end is a normal note. Turning it into one here keeps it from
+// pairing with a long note added after it. Where a lane's ends are spread over several
+// branches, the pairs depend on the roll, so the projection decides instead.
+void program_import_t::release_lone_endpoints() {
+    struct endpoint_t {
+        std::size_t node;
+        std::size_t item;
+        std::pair<std::size_t, rational_t> at;
+    };
+    std::map<measure_id_t, std::size_t> measures;
+    for (const auto& measure : source_chart.measures) measures.emplace(measure.id, measures.size());
+    std::map<lane_id_t, std::vector<endpoint_t>> lanes;
+    for (std::size_t node = 0; node < nodes.size(); ++node) {
+        const auto* chart = std::get_if<bms_chart_content_t>(&nodes[node].value);
+        if (!chart) continue;
+        for (std::size_t item = 0; item < chart->items.size(); ++item)
+            if (const auto* endpoint = std::get_if<bms_hold_endpoint_t>(&chart->items[item].value))
+                lanes[endpoint->lane].push_back({node, item,
+                    {measures.at(endpoint->position.measure), endpoint->position.fraction}});
+    }
+    std::size_t released{};
+    for (const auto& [lane, ends] : lanes) {
+        const auto is_same_node = [&](const auto& end) { return end.node == ends.front().node; };
+        if (ends.size() % 2 == 0 || !std::ranges::all_of(ends, is_same_node)) continue;
+        // The last of equal positions, as in the projection's stable sort.
+        const auto last = *std::ranges::max_element(ends | std::views::reverse, [](const auto& left, const auto& right) {
+            return left.at.first != right.at.first ? left.at.first < right.at.first
+                : to_long_double(left.at.second) < to_long_double(right.at.second);
+        });
+        auto& value = std::get<bms_chart_content_t>(nodes[last.node].value).items[last.item].value;
+        const auto endpoint = std::get<bms_hold_endpoint_t>(value);
+        value = bms_note_content_t{.position = endpoint.position, .lane = lane, .wav = endpoint.wav};
+        ++released;
+    }
+    if (released) result.diagnostics.push_back({.severity = diagnostic_severity_t::warning,
+        .code = bms_parse_diagnostic_code_t::unpaired_long_note,
+        .message = std::to_string(released) + (released == 1 ? " long note has" : " long notes have") +
+            " no end and became " + (released == 1 ? "a normal note." : "normal notes."),
+        .location = {.line = 1, .column = 1}});
+}
 } // namespace
 
 auto prepare_bms_program(std::span<const std::byte> bytes, bms_parse_options_t options,
@@ -439,6 +481,7 @@ auto prepare_bms_program_from_source(const bms_parse_outcome_t& source, std::spa
     builder.nodes.push_back({.id = root.id, .value = bms_root_scope_t{}});
     builder.node_indices.emplace(root.id.value, 0);
     if (!builder.import_children({0, std::nullopt}, root)) return result;
+    builder.release_lone_endpoints();
     auto program = bms_program_t::from(std::move(builder.nodes), limits);
     if (!program) {
         builder.diagnose(root, bms_parse_diagnostic_code_t::malformed_control, program.error().message);

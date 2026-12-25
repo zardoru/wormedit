@@ -113,7 +113,8 @@ Authoring-origin and read-only markers are derived metadata, never serialized or
 retaining recorded owners for updates/deletions. Cross-scope hold edits require a separate
 explicit operation. The shared publication boundary checks bounded alternative evaluations,
 new collisions and unresolved references before validation and the existing Undo publication.
-Exhausting the evaluation budget rejects the entire edit. Each immutable owner retains at
+When the combinations exceed the evaluation budget, `every_bms_value_once` checks each selector value
+at least once instead; exceeding the budget even then rejects the entire edit. Each immutable owner retains at
 most one projection result, keyed by exact evaluation choices and optional authoring Chart,
 including its diagnostics. Reachability, publication, validation and read views reuse it.
 Cache replacement is synchronized; readers retain immutable results and builders return

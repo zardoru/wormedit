@@ -1133,7 +1133,7 @@ TEST_CASE("BMS control flow is retained as nested source nodes with closing prov
 
 TEST_CASE("BMS reader preserves malformed and orphan source with located diagnostics",
           "[unit][format][bms][recovery]") {
-    auto malformed = fixture("bms/negative-orphan-control.bms");
+    auto malformed = parse("#TITLE orphan\n#ELSE\n");
     REQUIRE(malformed.value.song.has_value());
     CHECK(std::ranges::any_of(malformed.diagnostics, [](const auto& diagnostic) {
         return diagnostic.code == wormedit::bms_parse_diagnostic_code_t::malformed_control &&
@@ -1141,7 +1141,7 @@ TEST_CASE("BMS reader preserves malformed and orphan source with located diagnos
     }));
     const auto& malformed_root = *malformed.value.song->charts[0].bms_control_tree;
     const auto malformed_source = source_lines(malformed_root);
-    CHECK(std::ranges::find(malformed_source, "#ENDRANDOM") != malformed_source.end());
+    CHECK(std::ranges::find(malformed_source, "#ELSE") != malformed_source.end());
 
     constexpr std::string_view source = "#TITLE recover\r\nnot a command\n#00002:bad\r";
     auto recovered = parse(source);
@@ -1164,13 +1164,6 @@ TEST_CASE("BMS reader preserves malformed and orphan source with located diagnos
     CHECK(std::ranges::any_of(endings, [](const auto* node) {
         return node->original_text == "#TITLE recover" &&
                node->line_ending == wormedit::bms_line_ending_t::crlf;
-    }));
-
-    auto odd_pairs = fixture("bms/negative-malformed-pairs.bms");
-    REQUIRE(odd_pairs.value.song.has_value());
-    CHECK(std::ranges::any_of(odd_pairs.diagnostics, [](const auto& diagnostic) {
-        return diagnostic.code == wormedit::bms_parse_diagnostic_code_t::malformed_line &&
-               diagnostic.message.find("odd number") != std::string::npos;
     }));
 }
 

@@ -244,17 +244,16 @@ TEST_CASE("Insertion cannot split an existing IF continuation chain", "[bms-prog
     CHECK_FALSE(result.applied);
     CHECK(snapshot(history) == original_snapshot);
 }
-TEST_CASE("Authored Text budgets and program evaluation caps reject without history", "[bms-program-authoring]") {
+TEST_CASE("Authored Text budgets reject without history", "[bms-program-authoring]") {
     auto history = history_from();
-    const auto mode = GENERATE(0, 1, 2);
+    const auto mode = GENERATE(0, 1);
     bms_program_insert_command_t request{.stamp = chart_stamp_t::from(history, difficulty),
         .parent = program(history).root(), .value = bms_text_t{.bytes = "; comment\n", .encoding = text_encoding_t::ascii}};
     if (mode == 0) request.limits.maximum_text_bytes = 2;
     if (mode == 1) request.value = bms_text_t{.bytes = std::string(bms_text_t::maximum_line_bytes + 1, ';'), .encoding = text_encoding_t::ascii};
-    if (mode == 2) request.value = bms_random_scope_t{.range = 257};
     const auto original_snapshot = snapshot(history);
     const auto result = apply_bms_program_insert_command(history, std::move(request));
-    check_refused(history, result, (mode == 2 ? diagnostic_code_t::unsupported_feature : diagnostic_code_t::invalid_id), original_snapshot);
+    check_refused(history, result, diagnostic_code_t::invalid_id, original_snapshot);
     CHECK(history.undo.empty());
 }
 TEST_CASE("Authored node identities and Text survive native persistence", "[bms-program-authoring]") {
@@ -459,7 +458,7 @@ TEST_CASE("Scoped moves reject hidden collisions and broken cross-owner holds", 
     const auto moving = *program(history).target_chart(arm);
     insert(history, arm, bms_chart_content_t{}, moving);
     check_move_refused(history, {.node = moving, .parent = program(history).root()},
-        hold ? diagnostic_code_t::invalid_binding : diagnostic_code_t::collision);
+        hold ? diagnostic_code_t::unsupported_feature : diagnostic_code_t::collision);
 }
 TEST_CASE("Scoped moves respect the resulting graph depth limit", "[bms-program-authoring]") {
     auto history = history_from("#RANDOM 2\n#ENDRANDOM\n#RANDOM 2\n#ENDRANDOM\n");
@@ -637,7 +636,14 @@ TEST_CASE("Scoped deletion refuses a partial cross-owner hold without selection 
     const auto tail = *program(history).target_chart(arm);
     insert(history, arm, bms_chart_content_t{}, tail);
     history.bms_edit_target = {.difficulty = difficulty, .chart = tail};
-    check_delete_refused(history, tail);
+    check_delete_refused(history, tail, diagnostic_code_t::unsupported_feature);
+}
+TEST_CASE("An edit may not leave an imported long note without its end", "[bms-program-authoring]") {
+    auto history = selected_move_history("#WAV01 a.wav\n#00051:01\n#RANDOM 2\n#IF 1\n#00151:01\n#ENDIF\n#IF 2\n#00151:01\n#ENDIF\n#ENDRANDOM\n");
+    const auto original = snapshot(history);
+    const auto result = apply_bms_program_parameter_command(history, {.stamp = chart_stamp_t::from(history, difficulty),
+        .node = nodes_of<bms_if_scope_t>(history).back(), .value = 1});
+    check_refused(history, result, diagnostic_code_t::unsupported_feature, original);
 }
 TEST_CASE("Scoped deletion confirmation rejects stale and forged stamps", "[bms-program-authoring]") {
     auto history = selected_move_history(deletion_source);
@@ -1029,17 +1035,17 @@ TEST_CASE("RANDOM unchanged range has no history or parameter side effects", "[b
     CHECK(history.undo.empty());
     CHECK(snapshot(history) == original);
 }
-TEST_CASE("RANDOM range validation refuses invalid wrong-owner and unbounded requests", "[bms-program-authoring]") {
+TEST_CASE("RANDOM range validation refuses invalid and wrong-owner requests", "[bms-program-authoring]") {
     auto history = history_from(range_source);
-    const auto mode = GENERATE(0, 1, 2, 3, 4);
+    const auto mode = GENERATE(0, 1, 2, 3);
     const auto root = program(history).root();
     auto node = nodes_of<bms_random_scope_t>(history).front();
-    if (mode == 3) node = *program(history).target_chart(root);
-    if (mode == 4) node = branch_id_t{99999};
-    const auto range = mode == 0 ? 0 : mode == 1 ? -1 : mode == 2 ? 257 : 2;
+    if (mode == 2) node = *program(history).target_chart(root);
+    if (mode == 3) node = branch_id_t{99999};
+    const auto range = mode == 0 ? 0 : mode == 1 ? -1 : 2;
     const auto original = snapshot(history);
     const auto result = change_range(history, node, range);
-    check_refused(history, result, mode == 2 ? diagnostic_code_t::unsupported_feature : diagnostic_code_t::invalid_id, original);
+    check_refused(history, result, diagnostic_code_t::invalid_id, original);
 }
 TEST_CASE("RANDOM range warnings respect nested selector ownership", "[bms-program-authoring]") {
     auto history = history_from("#RANDOM 4\n#IF 4\n#RANDOM 4\n#IF 4\n#ENDIF\n#ENDRANDOM\n#ENDIF\n#ENDRANDOM\n");

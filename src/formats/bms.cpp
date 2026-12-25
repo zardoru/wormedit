@@ -1351,6 +1351,14 @@ auto prepare_bms_source_lines(std::span<const std::byte> bytes, const bms_parse_
     return split_lines(bytes, content_start, encoding, options, result);
 }
 
+// Players read whole pairs and pass over a digit left at the end. The command memo
+// lists such lines as undefined.
+auto has_lone_digit(std::string_view payload) -> bool {
+    return payload.size() % 2 != 0 && std::ranges::all_of(payload, [](char digit) {
+        return bms36_value(digit) >= 0;
+    });
+}
+
 } // namespace
 
 auto is_resource_header(std::string_view token, std::string_view prefix) -> bool {
@@ -1368,11 +1376,33 @@ auto retain_non_control_header(const source_line_t& line, const parsed_line_t& p
     return false;
 }
 
+// Lines whose last digit has no partner, reported once for the whole file.
+class lone_digit_lines_t {
+public:
+    void count(const source_line_t& line) {
+        if (!lines_++) first_line_ = line.order + 1;
+    }
+    void report(bms_parse_outcome_t& result) const {
+        if (!lines_) return;
+        result.diagnostics.push_back({.severity = diagnostic_severity_t::warning,
+            .code = bms_parse_diagnostic_code_t::lone_payload_digit,
+            .message = "Left out the last digit of " + std::to_string(lines_) +
+                (lines_ == 1 ? " channel line" : " channel lines") +
+                ", which has no partner (first on line " + std::to_string(first_line_) + ").",
+            .location = {.line = first_line_, .column = 1}});
+    }
+
+private:
+    std::size_t lines_{};
+    std::size_t first_line_{};
+};
+
 template <typename EnsureMeasure>
 auto retain_measure_command(const source_line_t& line, const parsed_line_t& parsed,
                             std::string_view token, bms_control_node_t& root,
                             std::vector<std::size_t>& current_path, id_allocator_t& ids,
-                            bms_parse_outcome_t& result, EnsureMeasure&& ensure_measure) -> bool {
+                            bms_parse_outcome_t& result, lone_digit_lines_t& lone_digits,
+                            EnsureMeasure&& ensure_measure) -> bool {
     const auto command = bms_measure_channel_t::from(token);
     if (!command.has_value()) {
         return false;
@@ -1391,13 +1421,12 @@ auto retain_measure_command(const source_line_t& line, const parsed_line_t& pars
         return true;
     }
     const auto payload = trim_ascii(parsed.raw_value);
-    const auto valid_payload = bms_slot_t::is_payload(payload);
-    if (!valid_payload) {
+    if (has_lone_digit(payload)) {
+        lone_digits.count(line);
+    } else if (!bms_slot_t::is_payload(payload)) {
         add_line_diagnostic(result, diagnostic_severity_t::error,
                             bms_parse_diagnostic_code_t::malformed_line,
-                            payload.size() % 2 != 0
-                                ? "BMS object payload has an odd number of base-36 digits"
-                                : "BMS object payload contains a non-base-36 digit or is empty",
+                            "BMS object payload contains a non-base-36 digit or is empty",
                             line);
     }
     return true;
@@ -1862,7 +1891,7 @@ auto collect_bpm_statement(active_statement_scan_context_t& context,
     if (!is_bpm_definition(token)) {
         return false;
     }
-    const auto parsed_value = parse_positive_rational(value);
+    const auto parsed_value = parse_bpm(value);
     if (!parsed_value.has_value()) {
         context.diagnose(node, diagnostic_severity_t::warning,
                          bms_parse_diagnostic_code_t::invalid_number,
@@ -1899,7 +1928,7 @@ auto collect_stop_statement(active_statement_scan_context_t& context,
     if (!is_stop_definition(token)) {
         return false;
     }
-    const auto parsed_value = parse_bpm(value);
+    const auto parsed_value = parse_positive_rational(value);
     if (!parsed_value.has_value()) {
         context.diagnose(node, diagnostic_severity_t::warning,
                          bms_parse_diagnostic_code_t::invalid_number,
@@ -1949,6 +1978,7 @@ void collect_channel_statement(active_statement_scan_context_t& context,
         node.original_text[6] != ':' || command->channel == "02") {
         return;
     }
+    if (has_lone_digit(value)) value.remove_suffix(1);
     if (!bms_slot_t::is_payload(value)) {
         return;
     }
@@ -2221,7 +2251,7 @@ auto ensure_bms_source_measure(chart_document_t& chart, std::size_t index, id_al
 }
 
 namespace {
-auto find_missing_closes(const std::vector<source_line_t>& lines) -> std::vector<bms_missing_close_t> {
+auto find_scope_repair(const std::vector<source_line_t>& lines) -> bms_scope_repair_t {
     bms_scope_closing_t closing;
     for (std::size_t index = 0; index < lines.size(); ++index) {
         const std::string_view text = lines[index].text;
@@ -2231,6 +2261,20 @@ auto find_missing_closes(const std::vector<source_line_t>& lines) -> std::vector
         closing.read(index, parsed.token, parsed.semantic_value);
     }
     return std::move(closing).finish(lines.size());
+}
+
+auto without_stray_closes(std::span<const std::byte> bytes, const std::vector<source_line_t>& lines,
+                          const std::vector<std::size_t>& stray) -> std::vector<std::byte> {
+    std::vector<std::byte> kept;
+    kept.reserve(bytes.size());
+    std::size_t copied{};
+    for (const auto line : stray) {
+        const auto& span = lines[line].span;
+        kept.append_range(bytes.subspan(copied, span.byte_begin - copied));
+        copied = span.byte_end;
+    }
+    kept.append_range(bytes.subspan(copied));
+    return kept;
 }
 
 auto with_scopes_closed(std::span<const std::byte> bytes, const std::vector<source_line_t>& lines,
@@ -2271,6 +2315,28 @@ auto missing_close_diagnostic(const std::vector<bms_missing_close_t>& missing) -
             .message = "Added " + added + " where LR2 and beatoraja end those blocks.",
             .location = {.line = missing.front().before_line + 1, .column = 1}};
 }
+
+auto stray_close_diagnostic(const std::vector<std::size_t>& stray) -> bms_parse_diagnostic_t {
+    return {.severity = diagnostic_severity_t::warning,
+            .code = bms_parse_diagnostic_code_t::stray_scope_close,
+            .message = "Left out " + std::to_string(stray.size()) +
+                " #ENDIF or #ENDRANDOM closing nothing (first on line " +
+                std::to_string(stray.front() + 1) + ").",
+            .location = {.line = stray.front() + 1, .column = 1}};
+}
+
+// Leaves out strays before it adds what is missing, so each step reads its own line numbers.
+auto repair_scopes(std::span<const std::byte> bytes, const std::vector<source_line_t>& lines,
+                   const bms_parse_options_t& options) -> std::vector<std::byte> {
+    const auto repair = find_scope_repair(lines);
+    if (repair.stray.empty()) return with_scopes_closed(bytes, lines, repair.missing);
+    auto kept = without_stray_closes(bytes, lines, repair.stray);
+    bms_parse_outcome_t reread;
+    const auto kept_lines = prepare_bms_source_lines(kept, options, reread);
+    if (!kept_lines || kept_lines->empty()) return kept;
+    const auto missing = find_scope_repair(*kept_lines).missing;
+    return missing.empty() ? kept : with_scopes_closed(kept, *kept_lines, missing);
+}
 } // namespace
 
 auto parse_bms_source(std::span<const std::byte> bytes, const bms_parse_options_t& options,
@@ -2283,13 +2349,14 @@ auto parse_bms_source(std::span<const std::byte> bytes, const bms_parse_options_
     }
     // Everything after this point, saving and export included, sees closed blocks only.
     std::vector<std::byte> closed;
-    if (const auto missing = find_missing_closes(*lines); !missing.empty()) {
-        closed = with_scopes_closed(bytes, *lines, missing);
+    if (const auto repair = find_scope_repair(*lines); repair.is_needed()) {
+        closed = repair_scopes(bytes, *lines, options);
         bytes = closed;
         result = {};
         lines = prepare_bms_source_lines(bytes, options, result);
         if (!lines.has_value()) return result;
-        result.diagnostics.push_back(missing_close_diagnostic(missing));
+        if (!repair.missing.empty()) result.diagnostics.push_back(missing_close_diagnostic(repair.missing));
+        if (!repair.stray.empty()) result.diagnostics.push_back(stray_close_diagnostic(repair.stray));
     }
 
     song_document_t song;
@@ -2314,6 +2381,7 @@ auto parse_bms_source(std::span<const std::byte> bytes, const bms_parse_options_
     auto control_context = control_tree_build_context_t{root, current_path, frames, options, result,
                                                         ids};
 
+    lone_digit_lines_t lone_digits;
     for (const auto& line : *lines) {
         const auto parsed = parse_line(line.text);
         const auto token = text_util::ascii_upper(std::string(parsed.token));
@@ -2321,7 +2389,7 @@ auto parse_bms_source(std::span<const std::byte> bytes, const bms_parse_options_
             continue;
         }
         if (retain_measure_command(line, parsed, token, root, current_path, ids, result,
-                                   ensure_measure)) {
+                                   lone_digits, ensure_measure)) {
             continue;
         }
 
@@ -2341,6 +2409,7 @@ auto parse_bms_source(std::span<const std::byte> bytes, const bms_parse_options_
     }
 
     report_unclosed_control_frames(root, frames, result);
+    lone_digits.report(result);
 
     if (chart.measures.empty()) {
         (void)ensure_measure(0);

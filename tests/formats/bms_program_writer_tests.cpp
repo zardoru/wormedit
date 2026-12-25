@@ -219,7 +219,7 @@ TEST_CASE("Unrepresentable scoped values refuse without partial output", "[bms-p
     if (mode == 0) std::get<bms_timing_definition_t>(items.front().value).value = {1, 3};
     if (mode == 1) std::get<bms_direct_bpm_t>(items.back().value).value = {256, 1};
     if (mode == 2) std::get<bms_direct_bpm_t>(items.back().value).position.fraction = {1, 0};
-    if (mode == 3) items.front().value = bms_measure_length_t{.measure = input.measures.front(), .length = {1, 3}};
+    if (mode == 3) items.front().value = bms_measure_length_t{.measure = input.measures.front(), .length = {1, 1'000'000'007}};
     replace_program(input, std::move(nodes));
     const auto snapshot = input.program;
     const auto result = write_bms_program(input);
@@ -326,8 +326,8 @@ TEST_CASE("Unchanged recovered fractional measures retain exact original backing
     const auto output = written(*imported.value.prepared, {.source = imported.value.encoding});
     CHECK(output == source);
     const auto normalized = write_bms_program(*imported.value.prepared);
-    CHECK_FALSE(normalized.value);
-    CHECK(normalized.diagnostics.back().code == bms_write_diagnostic_code_t::unrepresentable_number);
+    REQUIRE(normalized.value);
+    CHECK(normalized.value->ends_with("#00002:0.333333333333333\n"));
 }
 TEST_CASE("Independent channel lines do not require their combined subdivision grid", "[bms-program-writer]") {
     const auto input = prepared("#WAV01 x.wav\n#00011:000100\n#00011:0001000000\n");

@@ -1,6 +1,7 @@
 #include "bms_program_import_internal.h"
 #include "bms_writer_internal.h"
 #include "../core/id_ceiling.h"
+#include "../core/bms_program_evaluations.h"
 #include <wormedit/core/bms_program_edit.h>
 #include <wormedit/core/metadata_inheritance.h>
 #include <wormedit/formats/native_project.h>
@@ -121,6 +122,10 @@ auto parse_bms_bytes(std::span<const std::byte> bytes, bms_parse_options_t optio
     }
     song.metadata.format_group_for(format_family_t::bms).encoding = result.value.encoding;
     song.metadata.format_group_for(format_family_t::bms).encoding.original_bytes.reset();
+    if (!every_bms_combination(program.program))
+        result.diagnostics.push_back({.severity = diagnostic_severity_t::warning,
+            .code = bms_parse_diagnostic_code_t::unproven_combinations,
+            .message = "This chart has too many #RANDOM combinations to check them all. Every value was checked once."});
     // The native boundary validates every bounded outcome while retaining
     // diagnosed pre-existing missing bindings and rejecting unpersistable input.
     const auto persisted = write_native_project(song);

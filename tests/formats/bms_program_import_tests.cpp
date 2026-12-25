@@ -231,7 +231,7 @@ TEST_CASE("Scoped BMS malformed known commands keep backing and reject partial p
     SECTION("invalid WAV identifier") { source = "#WAV?1 x.wav\n"; }
     SECTION("invalid timing identifier") { source = "#BPM?1 120\n"; }
     SECTION("invalid inactive timing") { source = "#RANDOM 2\n#IF 1\n#BPM01 nope\n#ENDIF\n#ENDRANDOM\n"; }
-    SECTION("malformed payload") { source = "#00011:010\n"; }
+    SECTION("malformed payload") { source = "#00011:0?\n"; }
     SECTION("invalid direct BPM") { source = "#00003:GG\n"; }
     const auto imported = prepare(source);
     CHECK_FALSE(imported.value.prepared);
@@ -240,12 +240,12 @@ TEST_CASE("Scoped BMS malformed known commands keep backing and reject partial p
     CHECK_FALSE(imported.diagnostics.empty());
 }
 TEST_CASE("A refused BMS names the error, not a warning beside it", "[bms-program-import]") {
-    const std::string_view source = "#00011:01\n#WAV02 a.wav\n#00051:02\n";
+    const std::string_view source = "#00011:01\n#ELSE\n";
     const auto result = parse_bms_bytes(std::as_bytes(std::span{source}), {.lane_profile_id = "bme-7k-outside-scratch"});
     CHECK_FALSE(result.value.song);
     const auto error = std::ranges::find(result.diagnostics, diagnostic_severity_t::error, &bms_parse_diagnostic_t::severity);
     REQUIRE(error != result.diagnostics.end());
-    CHECK(error->message == "Unpaired active hold endpoint.");
+    CHECK(error->message.starts_with("BMS source requires recovery"));
 }
 TEST_CASE("Scoped BMS ambiguous inactive lanes request a profile without converting notes to Text", "[bms-program-import]") {
     const auto imported = prepare("#RANDOM 2\n#IF 1\n#00011:01\n#ENDIF\n#ENDRANDOM\n", {});

@@ -12,15 +12,23 @@ struct bms_missing_close_t {
     auto operator==(const bms_missing_close_t&) const -> bool = default;
 };
 
+// What it takes to close every block exactly once.
+struct bms_scope_repair_t {
+    std::vector<bms_missing_close_t> missing;
+    // Lines with a #ENDIF or #ENDRANDOM that closes nothing. Players pass over them.
+    std::vector<std::size_t> stray;
+    [[nodiscard]] auto is_needed() const -> bool { return !missing.empty() || !stray.empty(); }
+};
+
 // Finds where LR2 and beatoraja end the #RANDOM and #IF blocks a source never
 // closes. Neither player needs #ENDRANDOM: a #RANDOM lasts until the next one, and
 // only #IF looks at it, so an unclosed #RANDOM ends after its last #IF block. An
 // unclosed #IF ends at the next #IF or #RANDOM, or with the block around it.
-// #SWITCH is never closed here: #ENDSW may not be left out.
+// #SWITCH is never closed here: #ENDSW may not be left out, nor stand alone.
 class bms_scope_closing_t {
 public:
     void read(std::size_t line, std::string_view token, std::string_view value);
-    [[nodiscard]] auto finish(std::size_t line_count) && -> std::vector<bms_missing_close_t>;
+    [[nodiscard]] auto finish(std::size_t line_count) && -> bms_scope_repair_t;
 
 private:
     enum class scope_t { random, if_group, switch_block };
@@ -45,5 +53,6 @@ private:
 
     std::vector<open_scope_t> open_;
     std::vector<bms_missing_close_t> missing_;
+    std::vector<std::size_t> stray_;
 };
 } // namespace wormedit

@@ -30,7 +30,11 @@ statements retain their source order without dividing the notes into separate ed
 Many BMS files leave out `#ENDRANDOM`, and some leave out `#ENDIF`. WormEdit ends those blocks
 where LR2 and beatoraja do: a `#RANDOM` after its last `#IF` block, and an `#IF` at the next `#IF`
 or `#RANDOM`. Saving or exporting the chart writes the missing lines. `#SWITCH` needs its `#ENDSW`;
-a file without it is not opened.
+a file without it is not opened. An `#ENDIF` or `#ENDRANDOM` that closes nothing is left out.
+
+A chart with more than 256 combinations of `#RANDOM` values opens with a warning: every value was
+checked once, but not every combination. The same check runs after each edit, so two notes that only
+meet in a rare combination can overlap unnoticed. Preview the combinations that matter to you.
 
 Changing the content target clears object and range selection, keeping the cursor and viewport.
 Tree selection is navigation: Undo does not restore an earlier selection.

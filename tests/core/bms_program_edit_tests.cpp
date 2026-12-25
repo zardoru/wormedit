@@ -298,7 +298,9 @@ TEST_CASE("Root edits validate collisions in currently inactive outcomes", "[bms
 }
 
 TEST_CASE("Unprovable evaluation budgets refuse publication atomically", "[bms-program-edit]") {
-    auto history = history_from("#WAV01 a.wav\n#00011:01\n#RANDOM 257\n#IF 1\n#00112:01\n#ENDIF\n#ENDRANDOM\n");
+    std::string text = "#WAV01 a.wav\n#00011:01\n#RANDOM 300\n";
+    for (int value = 1; value <= 257; ++value) text += "#IF " + std::to_string(value) + "\n#ENDIF\n";
+    auto history = history_from(text + "#ENDRANDOM\n");
     const auto result = insert(history, target(history), note_value(history));
     CHECK_FALSE(result);
     REQUIRE_FALSE(result.diagnostics.empty());

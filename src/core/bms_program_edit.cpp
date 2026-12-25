@@ -2,6 +2,7 @@
 #include <wormedit/core/rational.h>
 #include <wormedit/core/lane_migration.h>
 #include <wormedit/core/document_index.h>
+#include "bms_program_evaluations.h"
 #include "lane_occupancy.h"
 #include "id_ceiling.h"
 #include "bms_native_content_internal.h"
@@ -9,9 +10,12 @@
 #include <wormedit/core/virtual_canvas.h>
 
 #include <algorithm>
+#include <atomic>
+#include <future>
 #include <limits>
 #include <map>
 #include <set>
+#include <thread>
 
 namespace wormedit {
 namespace {
@@ -570,75 +574,12 @@ struct content_editor_t {
     }
 };
 
-auto selector_values(const bms_program_t& program, const bms_program_node_t& node,
-    std::size_t maximum) -> result_t<std::vector<std::int64_t>, error_t<failure_code_t>> {
-    std::vector<std::int64_t> values;
-    if (const auto* random = std::get_if<bms_random_scope_t>(&node.value)) {
-        if (static_cast<std::uint64_t>(random->range) > maximum)
-            return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded,
-                "Scoped edit exceeds its bounded evaluation budget."});
-        for (std::int64_t value = 1; value <= random->range; ++value) values.push_back(value);
-    } else if (std::holds_alternative<bms_switch_scope_t>(node.value)) {
-        bool has_default{};
-        for (const auto child : node.children) {
-            const auto* arm = std::get_if<bms_case_scope_t>(&program.find(child)->value);
-            if (!arm) continue;
-            if (arm->value) values.push_back(*arm->value);
-            else has_default = true;
-        }
-        if (has_default) {
-            const std::set occupied(values.begin(), values.end());
-            std::int64_t fallback{};
-            while (occupied.contains(fallback)) ++fallback;
-            values.push_back(fallback);
-        }
-    }
-    return values;
-}
-
-auto evaluation_candidates(const bms_program_document_t& owner, std::size_t maximum)
-    -> result_t<std::vector<bms_program_evaluation_t>, error_t<failure_code_t>> {
-    std::vector<bms_program_evaluation_t> candidates(1);
-    if (!maximum) return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded,
-        "Scoped publication needs an evaluation budget."});
-    const auto nodes = owner.prepared().program.nodes();
-    const auto has_fixed_random = std::ranges::any_of(nodes, [](const auto& node) {
-        return std::holds_alternative<bms_set_random_t>(node.value);
-    });
-    const auto has_fixed_switch = std::ranges::any_of(nodes, [](const auto& node) {
-        return std::holds_alternative<bms_set_switch_t>(node.value);
-    });
-    for (const auto& node : nodes) {
-        auto values = selector_values(owner.prepared().program, node, maximum);
-        if (!values) return std::unexpected(values.error());
-        if (values->empty()) continue;
-        const auto include_implicit = (has_fixed_random && std::holds_alternative<bms_random_scope_t>(node.value)) ||
-            (has_fixed_switch && std::holds_alternative<bms_switch_scope_t>(node.value));
-        if (values->size() + static_cast<std::size_t>(include_implicit) > maximum / candidates.size())
-            return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded,
-                "Scoped edit exceeds its bounded evaluation budget."});
-        std::vector<bms_program_evaluation_t> expanded;
-        for (const auto& candidate : candidates) {
-            // Leaving this choice unset exercises authored SETRANDOM/SETSWITCH.
-            // Explicit preview choices override settings and cannot prove them valid.
-            if (include_implicit) expanded.push_back(candidate);
-            for (const auto value : *values) {
-                auto evaluation = candidate;
-                evaluation.selections.push_back({node.id, value});
-                expanded.push_back(std::move(evaluation));
-            }
-        }
-        candidates = std::move(expanded);
-    }
-    return candidates;
-}
+using projection_attempt_t = attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>;
 
 // Reuse the evaluator's reachability checks instead of reimplementing IF/SWITCH
 // interpretation for content and structural authoring edits.
-auto reachable_evaluation(const bms_program_document_t& owner, bms_program_evaluation_t evaluation)
+auto reachable_evaluation(const projection_attempt_t& projection, bms_program_evaluation_t evaluation)
     -> bms_program_evaluation_t {
-    const auto cached = owner.read_projection(evaluation);
-    const auto& projection = *cached;
     for (const auto& diagnostic : projection.diagnostics) {
         if (diagnostic.code != failure_code_t::unavailable) continue;
         std::erase_if(evaluation.selections,
@@ -675,6 +616,9 @@ class hold_pairing_guard_t {
         : previous_(previous ? &previous->prepared().program : nullptr), proposed_(proposed.prepared().program) {
         if (!previous_) return;
         const auto before = endpoints(*previous_);
+        const auto after = endpoints(proposed_);
+        for (const auto* index : {&before, &after})
+            for (const auto& [id, item] : index->by_id) endpoints_.insert(object_id_t{id});
         if (before.by_id.empty()) return;
         for (const auto& node : proposed_.nodes()) {
             const auto* chart = std::get_if<bms_chart_content_t>(&node.value);
@@ -697,7 +641,24 @@ class hold_pairing_guard_t {
         }
         return false;
     }
+    // An imported long note without an end stays a normal note; an edit may not make another one.
+    [[nodiscard]] auto lone_endpoint_made(const bms_program_projection_t& before,
+        const bms_program_projection_t& after) const -> std::optional<object_id_t> {
+        if (!previous_ || endpoints_.empty()) return std::nullopt;
+        const auto updated = lone_endpoints(after);
+        if (updated.empty()) return std::nullopt;
+        const auto original = lone_endpoints(before);
+        const auto made = std::ranges::find_if(updated, [&](auto id) { return !original.contains(id); });
+        return made == updated.end() ? std::nullopt : std::optional{*made};
+    }
   private:
+    [[nodiscard]] auto lone_endpoints(const bms_program_projection_t& projection) const -> std::set<object_id_t> {
+        std::set<object_id_t> result;
+        for (const auto& measure : projection.song().charts.front().measures)
+            for (const auto& note : measure.notes)
+                if (!note.end && endpoints_.contains(note.id)) result.insert(note.id);
+        return result;
+    }
     static auto endpoints(const bms_program_t& program) -> document_id_index_t<bms_content_item_t> {
         document_id_index_t<bms_content_item_t> result;
         for (const auto& node : program.nodes()) {
@@ -725,22 +686,36 @@ class hold_pairing_guard_t {
     const bms_program_t* previous_;
     const bms_program_t& proposed_;
     std::set<object_id_t> unchanged_;
+    std::set<object_id_t> endpoints_;
 };
+
+// Only the evaluation on screen comes from the owner's one cached projection, so that
+// others can be checked side by side without replacing it.
+auto projection_for(const bms_program_document_t& owner, const bms_program_evaluation_t& evaluation)
+    -> std::shared_ptr<const projection_attempt_t> {
+    if (evaluation == owner.evaluation()) return owner.read_projection(evaluation);
+    return std::make_shared<const projection_attempt_t>(bms_program_projection_t::from(owner.prepared(), evaluation));
+}
 
 auto validate_evaluation(const bms_program_document_t* previous,
     const bms_program_document_t& owner, bms_program_evaluation_t evaluation,
     const hold_pairing_guard_t& pairing) -> diagnostic_list_t {
     diagnostic_list_t diagnostics;
-    const auto cached = owner.read_projection(evaluation);
-    const auto& projection = *cached;
+    auto proposed = projection_for(owner, evaluation);
+    // A choice for a block this evaluation never reaches stops the projection early.
+    if (auto reachable = reachable_evaluation(*proposed, evaluation); reachable != evaluation) {
+        evaluation = std::move(reachable);
+        proposed = projection_for(owner, evaluation);
+    }
+    const auto& projection = *proposed;
     if (!projection.value) {
         for (const auto& diagnostic : projection.diagnostics)
             diagnostics.push_back(error(diagnostic_code_t::invalid_binding, diagnostic.message, diagnostic.item));
         return diagnostics;
     }
-    const auto old_cache = previous ? previous->read_projection(evaluation) : nullptr;
-    const attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t> empty;
-    const auto& old = old_cache ? *old_cache : empty;
+    const auto original = previous ? projection_for(*previous, evaluation)
+        : std::make_shared<const projection_attempt_t>();
+    const auto& old = *original;
     const auto* before = old.value ? &*old.value : nullptr;
     if (before && pairing.has_changed(*before, *projection.value))
         diagnostics.push_back(error(diagnostic_code_t::unsupported_feature,
@@ -749,6 +724,9 @@ auto validate_evaluation(const bms_program_document_t* previous,
         has_changed_cross_owner_hold(*previous, owner, *projection.value, owner)))
         diagnostics.push_back(error(diagnostic_code_t::unsupported_feature,
             "Scoped edit would partially change a cross-owner hold in an affected evaluation."));
+    if (const auto lone = before ? pairing.lone_endpoint_made(*before, *projection.value) : std::nullopt)
+        diagnostics.push_back(error(diagnostic_code_t::unsupported_feature,
+            "Scoped edit would leave a long note without an end in an affected evaluation.", *lone));
     if (const auto collision = new_note_collision(*projection.value, before))
         diagnostics.push_back(error(diagnostic_code_t::collision,
             "Scoped edit would overlap playable notes in an affected evaluation.", *collision));
@@ -762,13 +740,49 @@ auto validate_evaluation(const bms_program_document_t* previous,
     diagnostics.insert(diagnostics.end(), validation.begin(), validation.end());
     return diagnostics;
 }
+
+// Up to and including the first evaluation with an error.
+auto validate_evaluations(const bms_program_document_t* previous, const bms_program_document_t& owner,
+    std::span<const bms_program_evaluation_t> evaluations) -> diagnostic_list_t {
+    const hold_pairing_guard_t pairing(previous, owner);
+    std::vector<diagnostic_list_t> found(evaluations.size());
+    std::atomic_size_t next{};
+    std::atomic_bool has_error{};
+    const auto work = [&] {
+        while (!has_error) {
+            const auto index = next++;
+            if (index >= evaluations.size()) return;
+            found[index] = validate_evaluation(previous, owner, evaluations[index], pairing);
+            if (diagnostic_queries::has_errors(found[index])) has_error = true;
+        }
+    };
+    constexpr std::size_t maximum_workers = 8;
+    const auto workers = std::min({evaluations.size(), maximum_workers,
+        std::max<std::size_t>(1, std::thread::hardware_concurrency())});
+    {
+        std::vector<std::future<void>> others;
+        for (std::size_t worker = 1; worker < workers; ++worker)
+            others.push_back(std::async(std::launch::async, work));
+        work();
+        for (auto& other : others) other.get();
+    }
+    diagnostic_list_t diagnostics;
+    for (auto& validation : found) {
+        diagnostics.append_range(std::move(validation));
+        if (diagnostic_queries::has_errors(diagnostics)) break;
+    }
+    return diagnostics;
+}
 } // namespace
 
 auto bms_program_document_t::bounded_evaluations(std::size_t maximum) const
     -> result_t<std::vector<bms_program_evaluation_t>, error_t<failure_code_t>> {
-    auto result = evaluation_candidates(*this, maximum);
+    auto result = every_bms_combination(prepared_.program, maximum);
     if (!result) return result;
-    for (auto& evaluation : *result) evaluation = reachable_evaluation(*this, std::move(evaluation));
+    for (auto& evaluation : *result) {
+        const auto projection = read_projection(evaluation);
+        evaluation = reachable_evaluation(*projection, std::move(evaluation));
+    }
     return result;
 }
 
@@ -1151,17 +1165,14 @@ auto validate_bms_program_publication(const song_document_t& before,
         if (!owner) continue; // The shared document validator rejects malformed ownership.
         const auto* previous = before.find_bms_program(owner->difficulty());
         if (previous == owner.get()) continue;
-        const auto evaluations = evaluation_candidates(*owner, maximum_evaluations);
+        auto evaluations = every_bms_combination(owner->prepared().program, maximum_evaluations);
+        if (!evaluations) evaluations = every_bms_value_once(owner->prepared().program, maximum_evaluations);
         if (!evaluations) {
             diagnostics.push_back(error(diagnostic_code_t::unsupported_feature, evaluations.error().message));
             continue;
         }
-        const hold_pairing_guard_t pairing(previous, *owner);
-        for (const auto& evaluation : *evaluations) {
-            auto validation = validate_evaluation(previous, *owner, reachable_evaluation(*owner, evaluation), pairing);
-            diagnostics.insert(diagnostics.end(), validation.begin(), validation.end());
-            if (diagnostic_queries::has_errors(diagnostics)) return diagnostics;
-        }
+        diagnostics.append_range(validate_evaluations(previous, *owner, *evaluations));
+        if (diagnostic_queries::has_errors(diagnostics)) return diagnostics;
     }
     return diagnostics;
 }

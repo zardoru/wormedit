@@ -1,6 +1,7 @@
 #include "interaction_edit_commit.h"
 #include "interaction_gesture_runner.h"
 #include "chart_object_ids.h"
+#include "resource_assignment_internal.h"
 #include <wormedit/core/interaction_cursor_pose.h>
 #include <wormedit/core/interaction_dispatch.h>
 #include <wormedit/core/time_shift.h>
@@ -751,7 +752,8 @@ auto validate_scoped_hold_sound(const editor_edit_context_t& context, const hold
     if (!program) return start.validate_sound(context.history.document);
     const auto projection = program->build_projection();
     if (!projection.value) return {error(diagnostic_code_t::invalid_id, "Scoped hold cannot evaluate its sample catalog.")};
-    return start.validate_sound(projection.value->song());
+    return start.sound ? start.validate_sound(catalog_of_sound(*start.sound, projection.value->song(), context.history.document))
+        : diagnostic_list_t{};
 }
 
 auto pending_hold_t::from(editor_edit_context_t& context, const hold_start_t& start, bool requires_span)

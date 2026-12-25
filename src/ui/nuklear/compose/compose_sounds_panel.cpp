@@ -1086,7 +1086,8 @@ void draw_row(const SoundsPanel& panel, struct nk_rect bounds, const wormedit::u
     const auto text_color = row.missing ? color(UiColor::text_muted)
                             : selected  ? color(UiColor::selected_text) : color(UiColor::text);
     const auto clear = nk_rgba(0, 0, 0, 0);
-    const auto slot = panel.view.keysound_ids_available ? row.slot.c_str() : "";
+    // A sound no note has played yet has no ID.
+    const auto slot = !panel.view.keysound_ids_available ? "" : row.slot.c_str()[0] ? row.slot.c_str() : "--";
     const auto slot_width = panel.view.keysound_ids_available ? 30.0f : 0.0f;
     const auto slot_len = static_cast<int>(std::strlen(slot));
     nk_draw_text(canvas, nk_rect(bounds.x + 6, bounds.y + 3, slot_width, bounds.h - 6), slot,

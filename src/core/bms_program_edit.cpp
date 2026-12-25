@@ -1,4 +1,5 @@
 #include <wormedit/core/bms_program_edit.h>
+#include <wormedit/core/bms_slot.h>
 #include <wormedit/core/rational.h>
 #include <wormedit/core/lane_migration.h>
 #include <wormedit/core/document_index.h>
@@ -6,6 +7,7 @@
 #include "lane_occupancy.h"
 #include "id_ceiling.h"
 #include "bms_native_content_internal.h"
+#include "resource_assignment_internal.h"
 #include "chart_position_storage.h"
 #include <wormedit/core/virtual_canvas.h>
 
@@ -206,12 +208,18 @@ auto find_native_event(const chart_document_t& chart, object_id_t id) -> std::op
     return result;
 }
 
+// The WAV IDs that sounds get with the edit that first plays them.
+using new_wav_ids_t = std::map<resource_id_t, std::string>;
+
 struct existing_event_normalizer_t {
     const bms_program_document_t& program;
     const chart_document_t& original;
     const chart_document_t& geometry;
+    const new_wav_ids_t* new_wav_ids{};
 
     auto identifier(resource_id_t resource, bms_resource_namespace_t name_space) const -> std::optional<std::string> {
+        if (new_wav_ids && name_space == bms_resource_namespace_t::wav)
+            if (const auto found = new_wav_ids->find(resource); found != new_wav_ids->end()) return found->second;
         const auto projection = program.build_projection(original.bms_authoring_chart);
         if (!projection.value) return std::nullopt;
         const auto& resources = projection.value->song().resources;
@@ -331,6 +339,68 @@ struct existing_event_normalizer_t {
     }
 };
 
+auto played_sound(const bms_native_event_t& event) -> std::optional<resource_id_t> {
+    if (std::holds_alternative<bga_event_t>(event)) return std::nullopt;
+    const auto sound = event_resource(event);
+    return sound && *sound ? sound : std::nullopt;
+}
+
+void include_new_sound(std::set<resource_id_t>& sounds, const std::optional<bms_native_event_t>& before,
+    const std::optional<bms_native_event_t>& after) {
+    const auto sound = after ? played_sound(*after) : std::nullopt;
+    if (sound && !(before && played_sound(*before) == sound)) sounds.insert(*sound);
+}
+
+auto played_sounds(std::span<const bms_native_event_t> events) -> std::set<resource_id_t> {
+    std::set<resource_id_t> sounds;
+    for (const auto& event : events) include_new_sound(sounds, std::nullopt, event);
+    return sounds;
+}
+
+auto is_audio(const song_document_t& document, resource_id_t sound) -> bool {
+    const auto found = std::ranges::find(document.resources, sound, &resource_entry_t::id);
+    return found != document.resources.end() && document.find_audio_asset(found->asset);
+}
+
+// An ID for every sound the chart cannot name yet: one run in the order of the sounds, or else the
+// first free ones.
+auto assign_wav_ids(const song_document_t& document, const existing_event_normalizer_t& names,
+    const std::set<resource_id_t>& sounds) -> result_t<new_wav_ids_t, diagnostic_t> {
+    std::vector<resource_id_t> unnamed;
+    std::ranges::copy_if(sounds, std::back_inserter(unnamed), [&](resource_id_t sound) {
+        return !names.identifier(sound, bms_resource_namespace_t::wav) && is_audio(document, sound);
+    });
+    new_wav_ids_t result;
+    if (unnamed.empty()) return result;
+    if (const auto run = find_bms_identifier_run(document, "WAV", unnamed.size())) {
+        for (std::size_t index = 0; index < unnamed.size(); ++index) result.emplace(unnamed[index], (*run)[index]);
+        return result;
+    }
+    const auto occupied = bms_occupied(document, bms_resource_namespace_t::wav);
+    for (std::size_t slot = 1; slot < occupied.size() && result.size() < unnamed.size(); ++slot)
+        if (!occupied[slot]) result.emplace(unnamed[result.size()], bms_slot_t::from(slot)->to_text());
+    if (result.size() == unnamed.size()) return result;
+    return std::unexpected(error(diagnostic_code_t::invalid_id,
+        "BMS sound IDs are exhausted: this needs " + std::to_string(unnamed.size()) + " more, and " +
+        std::to_string(result.size()) + " are free"));
+}
+
+// Adds the declarations of `ids` to a finished batch, with item IDs above those it inserts.
+auto declare_wavs(const document_command_transaction_t& transaction, bms_program_content_edit_batch_t& batch,
+    const new_wav_ids_t& ids) -> diagnostic_list_t {
+    if (ids.empty()) return {};
+    const auto next = transaction.next_bms_program_item_id(batch.edits.size() + ids.size());
+    if (!next) return {error(diagnostic_code_t::invalid_id, "Scoped resource identities are exhausted.")};
+    auto id = *next;
+    for (const auto& edit : batch.edits)
+        if (const auto* insert = std::get_if<bms_program_content_insert_t>(&edit))
+            id.value = std::max(id.value, insert->item.id.value + 1);
+    for (const auto& [sound, identifier] : ids)
+        batch.edits.push_back(bms_program_content_insert_t{.item = {.id = object_id_t{id.value++},
+            .value = bms_resource_declaration_t{.identifier = identifier, .resource = sound}}});
+    return {};
+}
+
 auto complete_endpoint_ids(const bms_program_document_t& program, std::span<const object_id_t> ids,
     std::optional<branch_id_t> authoring_chart = {})
     -> std::set<object_id_t> {
@@ -394,7 +464,23 @@ struct native_batch_builder_t {
     const chart_document_t& original;
     const chart_document_t& edited;
     bms_program_content_edit_batch_t batch;
+    new_wav_ids_t new_wav_ids;
     diagnostic_list_t diagnostics;
+
+    [[nodiscard]] auto normalizer() const -> existing_event_normalizer_t {
+        return {.program = program, .original = original, .geometry = edited, .new_wav_ids = &new_wav_ids};
+    }
+    // Gives a WAV ID to the sounds that the edit plays first.
+    void name_sounds(const song_document_t& document, const std::set<resource_id_t>& sounds) {
+        auto ids = assign_wav_ids(document, normalizer(), sounds);
+        if (ids) new_wav_ids = std::move(*ids);
+        else diagnostics.push_back(std::move(ids.error()));
+    }
+    auto stage(document_command_transaction_t& transaction) -> attempt_t<document_edit_effect_t> {
+        if (diagnostics.empty()) diagnostics = declare_wavs(transaction, batch, new_wav_ids);
+        if (!diagnostics.empty()) return {.diagnostics = std::move(diagnostics)};
+        return transaction.stage(batch);
+    }
 
     auto owner(object_id_t id) const -> bms_program_owner_t {
         return {.scope = batch.target.scope, .chart = batch.target.chart, .item = id};
@@ -421,7 +507,7 @@ struct native_batch_builder_t {
             return true;
         }
         const auto* previous = original.find_note(item.id);
-        existing_event_normalizer_t normalizer{program, original, edited};
+        const auto normalizer = this->normalizer();
         if (!note.end) {
             const auto value = previous ? normalizer.note(bms_note_content_t{.position = endpoint->position,
                 .lane = endpoint->lane, .wav = endpoint->wav, .attributes = endpoint->attributes}, note, *previous) : std::nullopt;
@@ -463,13 +549,13 @@ struct native_batch_builder_t {
         if (found != items.end())
             if (const auto* note = std::get_if<note_t>(&event); note && update_endpoint(*found, *note)) return;
         const auto value = found == items.end() ? std::nullopt
-            : existing_event_normalizer_t{program, original, edited}.normalize(*found, event);
+            : normalizer().normalize(*found, event);
         if (!value) diagnostics.push_back(error(diagnostic_code_t::unsupported_feature,
             "Scoped operation did not produce its named authored event.", id));
         else batch.edits.push_back(bms_program_content_update_t{.owner = owner(id), .value = *value});
     }
     void insert(object_id_t id, const bms_native_event_t& event) {
-        const auto value = existing_event_normalizer_t{program, original, edited}.native(event);
+        const auto value = normalizer().native(event);
         if (!value) diagnostics.push_back(error(diagnostic_code_t::invalid_measure,
             "Scoped insertion requires exact measure positions."));
         else batch.edits.push_back(bms_program_content_insert_t{.item = {.id = id, .value = *value}});
@@ -1466,9 +1552,12 @@ auto document_command_transaction_t::stage_bms_native_objects(chart_id_t difficu
         if (!extent.value || !extent.ok()) return extent;
         native_batch_builder_t builder{.program = *program, .original = *original, .edited = chart,
             .batch = {.target = *target, .label = staged.value->command_label}};
+        std::set<resource_id_t> sounds;
+        for (const auto id : kind == bms_existing_edit_kind_t::erase ? std::span<const object_id_t>{} : objects)
+            include_new_sound(sounds, find_native_event(*original, id), find_native_event(chart, id));
+        builder.name_sounds(document, sounds);
         builder.edit_existing(objects, kind);
-        if (!builder.diagnostics.empty()) return {.diagnostics = std::move(builder.diagnostics)};
-        return stage(builder.batch);
+        return builder.stage(*this);
     });
 }
 
@@ -1565,6 +1654,9 @@ auto document_command_transaction_t::stage_bms_native_events(chart_id_t difficul
     }
     const auto* program = current.find_bms_program(difficulty);
     existing_event_normalizer_t normalizer{*program, *geometry, *geometry};
+    const auto wav_ids = assign_wav_ids(current, normalizer, played_sounds(additions));
+    if (!wav_ids) return {.diagnostics = {wav_ids.error()}};
+    normalizer.new_wav_ids = &*wav_ids;
     std::vector<object_id_t> created;
     for (const auto& event : additions) {
         const auto native = normalizer.native(event);
@@ -1576,6 +1668,7 @@ auto document_command_transaction_t::stage_bms_native_events(chart_id_t difficul
         created.push_back(id);
         batch.edits.push_back(bms_program_content_insert_t{.item = {.id = id, .value = *native}});
     }
+    if (auto refused = declare_wavs(*this, batch, *wav_ids); !refused.empty()) return {.diagnostics = std::move(refused)};
     const auto staged = stage(batch);
     if (!staged.value || !staged.ok()) return {.diagnostics = staged.diagnostics};
     return {.value = std::move(created)};
@@ -1610,9 +1703,11 @@ auto document_command_transaction_t::stage_bms_native_edit(chart_id_t difficulty
         if (!extent.value || !extent.ok()) return extent;
         native_batch_builder_t builder{.program = *program, .original = *original, .edited = chart,
             .batch = {.target = *target, .label = staged.value->effect.command_label}};
+        std::set<resource_id_t> sounds;
+        include_new_sound(sounds, existing ? find_native_event(*original, *existing) : std::nullopt, staged.value->event);
+        builder.name_sounds(document, sounds);
         builder.edit_event(existing, existing ? std::nullopt : next_bms_program_item_id(), staged.value->event);
-        if (!builder.diagnostics.empty()) return {.diagnostics = std::move(builder.diagnostics)};
-        return stage(builder.batch);
+        return builder.stage(*this);
     });
 }
 

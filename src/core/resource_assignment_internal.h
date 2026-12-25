@@ -13,6 +13,10 @@ namespace wormedit {
 [[nodiscard]] auto stage_bms_resource_declaration(document_command_transaction_t& transaction,
     const bms_program_edit_target_t& target, bms_resource_declaration_t declaration)
     -> attempt_t<document_edit_effect_t>;
+// The catalog that knows a sound: the chart's own, or else the project's. A chart gives a sound its WAV
+// ID with the first edit that plays it, so until then only the project knows it.
+[[nodiscard]] auto catalog_of_sound(resource_id_t sound, const song_document_t& chart_catalog,
+    const song_document_t& project) -> const song_document_t&;
 // Appends an empty BGM column; a null ID means the limits were reached and `result` says why.
 [[nodiscard]] auto create_bgm_source_lane(chart_document_t& chart, document_command_result_t& result)
     -> object_id_t;

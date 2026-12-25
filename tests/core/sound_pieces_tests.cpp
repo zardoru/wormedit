@@ -1,8 +1,10 @@
 #include <wormedit/core/bms_program_edit.h>
+#include <wormedit/core/semantic_layer_editor.h>
 #include <wormedit/core/sound_cuts.h>
 #include <wormedit/core/sound_import.h>
 #include <wormedit/core/sound_pieces.h>
 #include <wormedit/formats/bms.h>
+#include <wormedit/formats/bms_writer.h>
 #include <wormedit/formats/bmson.h>
 #include <wormedit/formats/native_project.h>
 
@@ -44,7 +46,7 @@ auto slice(std::string_view folder, std::string name, std::uint64_t begin, std::
     return {.asset = {.source_path = std::string{folder} + "/" + name + ".wav",
                 .part = audio_part_t{.file = "loop.ogg", .begin_frame = begin, .end_frame = end,
                                      .repeat_frames = std::move(repeats)},
-                .name = name, .allocate_bms_identifier = true,
+                .name = name,
                 .audio_stream = audio_stream_info_t{sound_cut_rate, 2, end - begin, true}}};
 }
 
@@ -79,6 +81,25 @@ struct loop_project_t {
         document_command_transaction_t transaction(history);
         return place_sound_pieces(transaction, {.chart = id, .sound = loop,
             .position = *measure_index_t::from(view())->position_at(row), .source_lane = view().bgm_source_lanes.front().id});
+    }
+    // The WAV IDs of the slices in the chart, in their order; empty for one without.
+    [[nodiscard]] auto wav_ids() const -> std::vector<std::string> {
+        std::vector<std::string> ids;
+        for (const auto& resource : history.document.resources) {
+            if (resource.id == loop) continue;
+            const auto* bound = history.document.prepared_bms_programs.front()->read_bound_resource(resource.id);
+            ids.push_back(bound && !bound->target_identities.empty() ? bound->target_identities.front().identifier : "");
+        }
+        return ids;
+    }
+    [[nodiscard]] auto draw(std::size_t slice, std::size_t lane, std::uint64_t row) -> document_command_result_t {
+        return apply_resource_placement(history, {.chart = id, .resource = history.document.resources[slice + 1].id,
+            .position = *measure_index_t::from(view())->position_at(row), .lane = view().lane_layouts.front().layout.lanes[lane].id});
+    }
+    [[nodiscard]] auto exported() const -> std::string {
+        const auto written = write_bms_program(history.document.prepared_bms_programs.front()->prepared());
+        REQUIRE(written.value);
+        return *written.value;
     }
     [[nodiscard]] auto piece_frames() const -> rows_t {
         rows_t frames;
@@ -150,6 +171,56 @@ TEST_CASE("Placing a sliced loop puts every slice down in one step", "[unit][sou
 
     check(undo_document_command(project.history) && undo_document_command(project.history) && undo_document_command(project.history));
     check(rows_of(project.view(), first.events).empty());
+}
+
+namespace {
+using ids_t = std::vector<std::string>;
+
+struct drawn_project_t : loop_project_t {
+    drawn_project_t() {
+        slice_loop();
+        check(wav_ids() == ids_t{"", "", ""} && !exported().contains("loop_00"));
+        const auto drawn = draw(1, 0, 0);
+        INFO((drawn.diagnostics.empty() ? "applied" : drawn.diagnostics.front().message));
+        REQUIRE(drawn.applied);
+        check(wav_ids() == ids_t{"", "02", ""});
+    }
+};
+} // namespace
+
+TEST_CASE("A slice gets its WAV ID when the chart first plays it", "[unit][sound-pieces][bms-program]") {
+    drawn_project_t project;
+    const auto text = project.exported();
+    check(text.contains("#WAV02 loop-slices/loop_002.wav"));
+    check(!text.contains("loop_001") && !text.contains("loop_003"));
+    check(project.draw(1, 1, 0).applied && project.wav_ids() == ids_t{"", "02", ""});
+    check(project.place(0).command.applied && project.wav_ids() == ids_t{"03", "02", "04"});
+    check(undo_document_command(project.history) && undo_document_command(project.history));
+    check(undo_document_command(project.history) && project.wav_ids() == ids_t{"", "", ""});
+}
+
+TEST_CASE("A slice gets its WAV ID when a note changes to it", "[unit][sound-pieces][bms-program]") {
+    drawn_project_t project;
+    const auto slice = project.history.document.resources[3].id;
+    const auto& note = project.view().measures.front().notes.front();
+    REQUIRE(apply_resource_assignment(project.history, {.chart = project.id, .resource = slice,
+        .objects = {{editor_selection_object_kind_t::note, note.id}}}).applied);
+    check(project.wav_ids() == ids_t{"", "02", "03"});
+    check(project.view().measures.front().notes.front().sound == slice);
+}
+
+TEST_CASE("A slice that is not played yet takes layers", "[unit][sound-pieces][bms-program]") {
+    loop_project_t project;
+    project.slice_loop();
+    REQUIRE(apply_semantic_layer_edit(project.history, insert_edit_t<semantic_layer_edit_value_t>{.chart = project.id,
+        .value = {.name = "Lead", .color = {.red = 1.0, .alpha = 1.0}}}).applied);
+    const auto layer = project.view().semantic_layers.front().id;
+    const auto slice = project.history.document.resources[1].id;
+    const auto added = apply_sound_layer_membership(project.history, {.chart = project.id, .resources = {slice}, .layer = layer});
+    INFO((added.diagnostics.empty() ? "applied" : added.diagnostics.front().message));
+    REQUIRE(added.applied);
+    check(sound_default_layers_for_placement(project.view(), slice) == std::vector{layer});
+    check(project.wav_ids().front().empty());
 }
 
 TEST_CASE("Slices after a gap in front land on the beat", "[unit][sound-pieces]") {

@@ -186,11 +186,13 @@ Turn off *Cut where it plays* to make a sound of every piece instead.
   event played the whole sound, the pieces replace it. From there, move the notes the player should
   hit onto lanes.
 
-One slicing makes at most 1,295 sounds, and a BMS chart needs a free WAV ID for each. If there are
-too many, use a coarser grid or fewer cuts.
+One slicing makes at most 1,295 sounds. In a BMS chart a piece takes a WAV ID only when a note or BGM
+event first plays it; until then its *ID* in the Sounds dock is `--`. Undo gives the ID back. *Place in
+BGM* plays all pieces, so it needs a free ID for each: if there are too few, use a coarser grid or fewer
+cuts, or turn it off and draw only the pieces you want.
 
 The pieces appear at once, as a sound group, and the sounds and their notes are one Undo step. They
-have WAV IDs and can be placed, moved and played like any other sound, but they have no files yet:
+can be placed, moved and played like any other sound, but they have no files yet:
 each one plays its own part of the recording. Exporting a chart writes one WAV per
 piece. The project folder stays as it was, so trying another grid leaves nothing to clean up.
 

@@ -1,5 +1,6 @@
 #include "interaction_edit_commit.h"
 #include "interaction_internal.h"
+#include "resource_assignment_internal.h"
 #include <wormedit/core/resource_assignment.h>
 #include <wormedit/core/bms_program_edit.h>
 
@@ -20,7 +21,8 @@ auto pending_resource_paint_gesture_t::begin(editor_edit_context_t& context,
             : attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>{};
         if (program && !projection.value) return {.diagnostics = {error(diagnostic_code_t::invalid_id,
             "Scoped keysound paint cannot evaluate its sample catalog.")}};
-        const auto& catalog = projection.value ? projection.value->song() : context.history.document;
+        const auto& catalog = projection.value
+            ? catalog_of_sound(*request.resource, projection.value->song(), context.history.document) : context.history.document;
         if (!validate_resource_role(catalog, *request.resource, resource_role_t::sample, eligibility))
             return {.diagnostics = std::move(eligibility.diagnostics)};
     }

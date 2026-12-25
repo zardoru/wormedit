@@ -2356,7 +2356,7 @@ void populate_compose_view(frontend_workspace_view_t& flattened,
     }
     const auto& chart = *chart_it;
     populate_draw_stem_sources(flattened, cache, history.document, chart);
-    populate_draw_source_label(flattened, cache, history.document);
+    populate_draw_source_label(flattened, cache, history.document, chart);
     populate_bgm_draw_hint(view, chart);
     view.bgm_column_count = static_cast<std::uint32_t>(wormedit::ordinal_bgm_column_count(chart));
     view.bgm_column_count_editable = true;

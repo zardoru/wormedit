@@ -194,9 +194,9 @@ auto slice_name(const std::string& sound, std::size_t index, std::size_t total) 
 }
 
 // One sound per audible piece, times its copies. Each reads its stretch of the source's file, so
-// nothing is written.
+// nothing is written. In a BMS chart a piece gets its WAV ID when a note or BGM event first plays it.
 auto build_slices(const song_document_t& document, const audio_asset_t& source, const audio::slice_content_t& content,
-    std::span<const std::size_t> copies, bool allocate_bms_ids) -> std::vector<bulk_sound_import_entry_t> {
+    std::span<const std::size_t> copies) -> std::vector<bulk_sound_import_entry_t> {
     const auto sound = source.source_path.stem().string();
     const auto folder = free_slice_folder(document, sound);
     const auto offset = source.part ? source.part->begin_frame : 0;
@@ -208,7 +208,7 @@ auto build_slices(const song_document_t& document, const audio_asset_t& source, 
         entries.push_back({.asset = {.source_path = folder / (name + ".wav"),
             .part = audio_part_t{.file = source.file_path(), .begin_frame = offset + range.begin_frame,
                                  .end_frame = offset + range.end_frame},
-            .role = resource_role_t::sample, .name = std::move(name), .allocate_bms_identifier = allocate_bms_ids,
+            .role = resource_role_t::sample, .name = std::move(name),
             .audio_stream = audio_stream_info_t{.sample_rate = audio::output_sample_rate,
                 .channels = audio::output_channel_count, .frame_count = range.end_frame - range.begin_frame,
                 .seekable = true}},
@@ -260,9 +260,6 @@ namespace {
 void group_slices(bulk_sound_import_action_t& action, const song_document_t& document, std::string name) {
     if (name.empty() || name.size() > maximum_sound_group_name_bytes) return;
     if (std::ranges::contains(document.sound_groups, name, &sound_group_t::name)) return;
-    // A group needs one run of BMS IDs; without one the slices still import, ungrouped.
-    const bool needs_ids = action.entries.front().asset.allocate_bms_identifier;
-    if (needs_ids && !find_bms_identifier_run(document, "WAV", action.entries.size())) return;
     bulk_sound_import_group_t group{.name = std::move(name)};
     for (std::size_t index = 0; index < action.entries.size(); ++index) group.entry_indexes.push_back(index);
     action.groups.push_back(std::move(group));
@@ -416,11 +413,10 @@ void runtime::audio_slicer_t::add_slices([[maybe_unused]] document_history_t& hi
                                          [[maybe_unused]] workspace_controller_t& workspace) {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     const auto& document = history.document;
-    const auto* chart = document.read_chart(source_.chart.chart);
     const auto* asset = document.find_audio_asset(source_.asset);
     if (!asset || !content_) return;
     bulk_sound_import_action_t action{.chart = source_.chart.chart,
-        .entries = build_slices(document, *asset, *content_, sound_copies(), chart && chart->source_family == format_family_t::bms),
+        .entries = build_slices(document, *asset, *content_, sound_copies()),
         .bgm_events = bgm_events()};
     if (playback_ && !action.bgm_events.empty()) action.replaced_event = playback_->event;
     group_slices(action, document, asset->source_path.stem().string());
@@ -575,9 +571,9 @@ auto runtime::audio_slicer_t::content_problem() const -> std::string {
     }
     const auto count = sound_count();
     if (auto problem = check_sound_count(count); !problem.empty()) return problem;
-    if (free_ids_ && count > *free_ids_)
+    if (free_ids_ && !cut_rows_.empty() && count > *free_ids_)
         return count_text(count, "sound needs", "sounds need") + " a WAV ID each, and the chart has " +
-               std::to_string(*free_ids_) + " free. Use fewer cuts.";
+               std::to_string(*free_ids_) + " free. Use fewer cuts, or turn off Place in BGM.";
 #endif
     return {};
 }

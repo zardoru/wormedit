@@ -6,6 +6,7 @@
 #include "sys/compose/actions/compose_note_to_bgm.h"
 #include "sys/compose/views/compose_resource_presenter.h"
 #include "sys/compose/compose_sound_selection.h"
+#include "sys/resources/bms_catalog_bindings.h"
 #include "sys/compose/views/compose_view.h"
 #include "sys/app/frame_timing.h"
 #include "sys/compose/views/recipe_form.h"
@@ -91,14 +92,14 @@ void prepare_draw_stem_sources(compose_scene_cache_t& cache,
 }
 
 
-auto bounded_draw_source_label(const wormedit::resource_entry_t& resource) -> std::string {
-    auto identifier = std::to_string(resource.id.value);
-    const auto identity =
-        std::ranges::find(resource.target_identities, wormedit::format_family_t::bms,
-                          &wormedit::target_resource_identity_t::family);
-    if (identity != resource.target_identities.end() && !identity->identifier.empty())
-        identifier = identity->identifier;
-    auto text = identifier + " " + (resource.name.empty() ? "unnamed source" : resource.name);
+// "0A kick.wav", or the name alone while the chart has no BMS ID for it.
+auto bounded_draw_source_label(const wormedit::resource_entry_t& resource, const bms_catalog_bindings_t& bindings)
+    -> std::string {
+    auto text = resource.name.empty() ? std::string{"unnamed source"} : resource.name;
+    const auto identities = bindings.identities(resource);
+    const auto identity = std::ranges::find(identities, wormedit::format_family_t::bms,
+                                            &wormedit::target_resource_identity_t::family);
+    if (identity != identities.end() && !identity->identifier.empty()) text = identity->identifier + " " + text;
     constexpr std::size_t limit = 512;
     if (text.size() <= limit)
         return text;
@@ -109,11 +110,11 @@ auto bounded_draw_source_label(const wormedit::resource_entry_t& resource) -> st
 
 auto compose_scene_cache_t::draw_stem_source_data_t::label_t::from(
     const draw_stem_source_data_t& source, const wormedit::song_document_t& document,
-    ui::draw_source_t draw_source) -> label_t {
+    const wormedit::chart_document_t& chart, ui::draw_source_t draw_source) -> label_t {
     const auto found = source.resource_indices.find(draw_source.id.value);
     const bool missing = !draw_source.is_none() && found == source.resource_indices.end();
     label_t label{.text = draw_source.is_none() ? ui::no_draw_sound_resource_label : missing ? "missing source"
-                              : bounded_draw_source_label(document.resources[found->second]),
+                              : bounded_draw_source_label(document.resources[found->second], bms_catalog_bindings_t{document, &chart}),
                   .is_missing = missing};
     if (!draw_source.is_sound() || missing) return label;
     const auto& sound = document.resources[found->second];
@@ -124,13 +125,13 @@ auto compose_scene_cache_t::draw_stem_source_data_t::label_t::from(
 }
 
 void populate_draw_source_label(frontend_workspace_view_t& flattened, compose_scene_cache_t& cache,
-                                const wormedit::song_document_t& document) {
+                                const wormedit::song_document_t& document, const wormedit::chart_document_t& chart) {
     auto& view = flattened.view.compose;
     const auto& source = cache.stems.draw_stem_sources.value();
     const auto& label = source.label.get_or_build(view.draw_source,
-        [&source, &document, &view] {
+        [&source, &document, &chart, &view] {
             return compose_scene_cache_t::draw_stem_source_data_t::label_t::from(
-                source, document, view.draw_source);
+                source, document, chart, view.draw_source);
         });
     view.draw_source_label = view.draw_source.is_none() ? ui::no_draw_sound_resource_label
                              : label.is_missing ? "missing source"

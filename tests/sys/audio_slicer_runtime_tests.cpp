@@ -196,7 +196,8 @@ TEST_CASE("Slicer says before slicing when a BMS chart has too few WAV IDs left"
         .document_revision = document.revision};
     populate_until_read(runtime, view, document, slicer_source().parent_path());
     CHECK_FALSE(view.slicer.can_slice);
-    CHECK(view.slicer.message == "2 sounds need a WAV ID each, and the chart has 1 free. Use fewer cuts.");
+    CHECK(view.slicer.message == "2 sounds need a WAV ID each, and the chart has 1 free. "
+          "Use fewer cuts, or turn off Place in BGM.");
 }
 
 namespace {

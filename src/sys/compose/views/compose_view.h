@@ -311,6 +311,7 @@ struct compose_scene_cache_t {
             auto operator==(const label_t&) const -> bool = default;
             static auto from(const draw_stem_source_data_t& source,
                              const wormedit::song_document_t& document,
+                             const wormedit::chart_document_t& chart,
                              ui::draw_source_t draw_source) -> label_t;
         };
         // Main-loop label projection; const map readers may populate it.

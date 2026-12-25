@@ -2,6 +2,7 @@
 #include "chart_collections.h"
 #include "../core/text_util.h"
 #include "checked_math.h"
+#include "resource_assignment_internal.h"
 #include <wormedit/core/semantic_layer_editor.h>
 #include <wormedit/core/bms_program_edit.h>
 #include <wormedit/core/chart_clipboard.h>
@@ -1231,7 +1232,8 @@ auto resolve_placement_layers(const chart_document_t& chart,
 
 namespace {
 
-auto validate_sound_layer_defaults_request(const song_document_t& document,
+auto validate_sound_layer_defaults_request(const song_document_t& chart_catalog,
+                                           const song_document_t& project,
                                            const chart_document_t& chart,
                                            const sound_layer_defaults_action_t& action,
                                            document_command_result_t& result) -> bool {
@@ -1243,8 +1245,8 @@ auto validate_sound_layer_defaults_request(const song_document_t& document,
     }
     std::unordered_set<std::uint64_t> seen;
     for (const auto id : action.resources) {
-        if (!id || std::ranges::find(document.resources, id, &resource_entry_t::id) ==
-                       document.resources.end() ||
+        const auto& known = catalog_of_sound(id, chart_catalog, project).resources;
+        if (!id || !std::ranges::contains(known, id, &resource_entry_t::id) ||
             !seen.insert(id.value).second) {
             reject(result, diagnostic_code_t::invalid_id,
                    "sound layer defaults refer to an unknown or repeated sound");
@@ -1306,7 +1308,7 @@ auto apply_sound_layer_defaults(document_history_t& history,
         if (!projection.value) return transaction.reject(diagnostic_code_t::invalid_id, "Scoped sound layers have no source catalog.");
         return transaction.finish_execution(transaction.stage_bms_layer_settings(action.chart,
             [&](chart_document_t& chart) -> attempt_t<document_edit_effect_t> {
-                if (!validate_sound_layer_defaults_request(projection.value->song(), chart, action, result))
+                if (!validate_sound_layer_defaults_request(projection.value->song(), history.document, chart, action, result))
                     return {.diagnostics = result.diagnostics};
                 const auto changed = write_sound_layer_defaults(chart, action);
                 return {.value = document_edit_effect_t{.changed = changed,
@@ -1320,7 +1322,7 @@ auto apply_sound_layer_defaults(document_history_t& history,
                "sound layer defaults refer to an unknown chart");
         return result;
     }
-    if (!validate_sound_layer_defaults_request(proposed, *chart, action, result) ||
+    if (!validate_sound_layer_defaults_request(proposed, proposed, *chart, action, result) ||
         !write_sound_layer_defaults(*chart, action)) {
         return result;
     }
@@ -1399,14 +1401,14 @@ auto paint_unassigned_sound_layer_bgm(chart_document_t& chart,
 } // namespace
 
 namespace {
-auto edit_sound_layer_membership(const song_document_t& document, chart_document_t& chart,
+auto edit_sound_layer_membership(const song_document_t& chart_catalog, const song_document_t& project, chart_document_t& chart,
     const sound_layer_membership_action_t& action, std::vector<object_id_t>& objects)
     -> attempt_t<document_edit_effect_t> {
     document_command_result_t result;
     const sound_layer_defaults_action_t shape{
         .chart = action.chart, .resources = action.resources,
         .layers = action.member ? std::vector<layer_id_t>{action.layer} : std::vector<layer_id_t>{}};
-    if (!validate_sound_layer_defaults_request(document, chart, shape, result))
+    if (!validate_sound_layer_defaults_request(chart_catalog, project, chart, shape, result))
         return {.diagnostics = std::move(result.diagnostics)};
     if (!action.member &&
         std::ranges::find(chart.semantic_layers, action.layer, &semantic_layer_t::id) == chart.semantic_layers.end())
@@ -1434,7 +1436,7 @@ auto apply_sound_layer_membership(document_history_t& history,
         "sound layer membership refers to an unknown chart",
         {.storage = chart_edit_storage_support_t::layer_settings_and_objects},
         [&](chart_document_t& chart, const song_document_t& document, std::vector<object_id_t>& objects) {
-            return edit_sound_layer_membership(document, chart, action, objects);
+            return edit_sound_layer_membership(document, history.document, chart, action, objects);
         }));
 }
 

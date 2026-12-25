@@ -464,9 +464,14 @@ void projection_builder_t::collect_declarations() {
     // Graph order is the program order, including explicitly reordered/new Charts.
     // Source offsets are provenance only and never decide semantic precedence.
     for (const auto entry : active) std::visit([&](const auto& value) { declaration(entry, value); }, entry.item->value);
-    for (const auto& defaults : prepared.sound_layer_defaults)
-        if (std::ranges::find(song.resources, defaults.resource, &resource_entry_t::id) != song.resources.end())
-            chart().sound_layer_defaults.push_back(defaults);
+    for (const auto& defaults : prepared.sound_layer_defaults) {
+        chart().sound_layer_defaults.push_back(defaults);
+        if (std::ranges::contains(song.resources, defaults.resource, &resource_entry_t::id)) continue;
+        // A sound that has no WAV ID because nothing plays it yet still has its layers.
+        auto sound = *catalog.at(defaults.resource.value);
+        sound.target_identities.clear();
+        song.resources.push_back(std::move(sound));
+    }
     chart().metadata.name = prepared.settings.name.value_or(song.metadata.title);
     chart().metadata.author = prepared.settings.author.value_or(song.metadata.artist);
     chart().metadata.rating = prepared.settings.rating;

@@ -21,7 +21,8 @@ struct compose_mode_profile_t {
     bool note_palette_visible;
     // Ordinary timing lanes stay visible; optional sample columns keep their visibility choices.
     bool timing_lanes_forced_visible;
-    // The inspector column; timing focus works from the canvas and toolbar alone.
+    // The whole inspector column. Timing focus works from the canvas and toolbar, except for a
+    // scroll recipe, whose controls exist nowhere else.
     bool inspector_available;
     // Gestures on a timing lane.
     bool ctrl_click_inserts_matching_bpm;
@@ -70,7 +71,12 @@ inline constexpr compose_mode_profile_t compose_mode_timing_focus_profile{
     -> bool {
     return compose_mode_profile(mode).timing_lanes_forced_visible;
 }
-[[nodiscard]] constexpr auto compose_inspector_available(compose_mode_t mode) noexcept -> bool {
+[[nodiscard]] constexpr auto compose_inspector_available(compose_mode_t mode, bool recipe_selected) noexcept
+    -> bool {
+    return compose_mode_profile(mode).inspector_available || recipe_selected;
+}
+// Whether an available inspector shows more than the selected recipe.
+[[nodiscard]] constexpr auto compose_inspector_complete(compose_mode_t mode) noexcept -> bool {
     return compose_mode_profile(mode).inspector_available;
 }
 [[nodiscard]] constexpr auto compose_ctrl_click_inserts_matching_bpm(compose_mode_t mode) noexcept

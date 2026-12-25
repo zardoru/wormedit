@@ -10,7 +10,8 @@ TEST_CASE("Full mode keeps every Compose capability", "[unit][frontend][compose-
     STATIC_REQUIRE_FALSE(compose_notes_dimmed(mode));
     STATIC_REQUIRE(compose_notes_editable(mode));
     STATIC_REQUIRE(compose_note_palette_visible(mode));
-    STATIC_REQUIRE(compose_inspector_available(mode));
+    STATIC_REQUIRE(compose_inspector_available(mode, false));
+    STATIC_REQUIRE(compose_inspector_complete(mode));
     STATIC_REQUIRE_FALSE(compose_ctrl_click_inserts_matching_bpm(mode));
     STATIC_REQUIRE_FALSE(compose_alt_click_inserts_anchor(mode));
     CHECK(compose_effective_timing_lane_mask(mode, 0x05) == 0x05);
@@ -21,7 +22,10 @@ TEST_CASE("Timing focus mutes notes and forces timing lanes", "[unit][frontend][
     STATIC_REQUIRE(compose_notes_dimmed(mode));
     STATIC_REQUIRE_FALSE(compose_notes_editable(mode));
     STATIC_REQUIRE_FALSE(compose_note_palette_visible(mode));
-    STATIC_REQUIRE_FALSE(compose_inspector_available(mode));
+    STATIC_REQUIRE_FALSE(compose_inspector_available(mode, false));
+    // A selected scroll recipe keeps its controls, and only those.
+    STATIC_REQUIRE(compose_inspector_available(mode, true));
+    STATIC_REQUIRE_FALSE(compose_inspector_complete(mode));
     STATIC_REQUIRE(compose_ctrl_click_inserts_matching_bpm(mode));
     STATIC_REQUIRE(compose_alt_click_inserts_anchor(mode));
     CHECK(compose_effective_timing_lane_mask(mode, 0x05) == wormedit::default_timing_lane_mask);

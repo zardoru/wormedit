@@ -821,6 +821,10 @@ auto render_values(const ComposeInspectorContext& inspector, form_t& form) -> ed
 
 } // namespace
 
+auto is_compose_recipe_form_visible(const wormedit::ui::compose_view_t& view) -> bool {
+    return view.recipe_form->visible;
+}
+
 void render_compose_recipe_form(const ComposeInspectorContext& inspector) {
     const auto& view = *inspector.view;
     auto* context = inspector.context;

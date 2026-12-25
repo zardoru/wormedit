@@ -115,7 +115,9 @@ image::timing-bpm-edit.png[The BPM marker on the first row open in its inline ed
 == Timing focus
 
 kbd:[F3] (or the timer button in the toolbar) switches Compose to *Timing focus*: notes are locked
-and every click goes to the timing lanes. Press kbd:[F4] to return to ordinary Compose.
+and every click goes to the timing lanes. The inspector is hidden, except while an
+<<sv-recipes,SV recipe>> is selected: it then shows that recipe's controls. Press kbd:[F4] to
+return to ordinary Compose.
 
 == Finding the tempo
 

@@ -1509,7 +1509,7 @@ static auto compose_dock_layout(nk_context* context, const wormedit::ui::compose
                                         context->style.window.spacing.y);
     const auto notes = wormedit::ui::compose_notes_editable(compose_mode_of(*view));
     const std::array available{
-        wormedit::ui::compose_inspector_available(compose_mode_of(*view)),
+        wormedit::ui::compose_inspector_available(compose_mode_of(*view), is_compose_recipe_form_visible(*view)),
         notes && view->sounds->keysounds_available, view->scene_available, notes, notes, view->scene_available,
         view->preview_mix_available, notes && view->scene_available};
     auto branch = state.dock_layout.branch_panel_visible &&
@@ -1544,6 +1544,7 @@ static void render_compose_inspector_contents(nk_context* context,
                                                wormedit::ui::compose_ui_window_t* action) {
     const ComposeInspectorContext inspector{context, view, timing_view, action};
     render_compose_recipe_form(inspector);
+    if (!wormedit::ui::compose_inspector_complete(compose_mode_of(*view))) return;
     render_compose_quantize_section(inspector);
     render_compose_transform_section(inspector);
     render_compose_measure_section(inspector);
@@ -1941,7 +1942,8 @@ void worm_ui_nuklear_render_compose_panel(struct nk_context* context, const worm
 
     const auto dock_layout = compose_dock_layout(context, view);
     close_hidden_offset_editor(context, dock_layout.inspector_drawn, view->timing_focus);
-    prepare_compose_quantize_input(context, *view, dock_layout.inspector_drawn, window_focused);
+    prepare_compose_quantize_input(context, *view, dock_layout.inspector_drawn &&
+        wormedit::ui::compose_inspector_complete(compose_mode_of(*view)), window_focused);
     const auto& compose_body_bounds = dock_layout.compose_body_bounds;
     const auto compose_body_height = dock_layout.compose_body_height;
     const auto inspector_drawn = dock_layout.inspector_drawn;

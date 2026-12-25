@@ -13,8 +13,6 @@
 #include <algorithm>
 #include <wormedit/audio/playback_rate.h>
 
-#include "core/interaction_context.h"
-
 #include "sys/resources/sound_list_view.h"
 #include "sys/compose/views/compose_resource_presenter.h"
 #include "sys/compose/input/compose_navigation_travel.h"

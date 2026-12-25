@@ -9,7 +9,6 @@
 #include <wormedit/core/command.h>
 #include <wormedit/core/keyed_cache.h>
 #include <wormedit/core/resource_assignment.h>
-#include <wormedit/core/natural_order.h>
 
 #include <array>
 #include <cstddef>

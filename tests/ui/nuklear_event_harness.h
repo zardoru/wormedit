@@ -2,7 +2,6 @@
 #include "ui/frontend/actions.h"
 #include "ui/frontend/runtime.h"
 #include "ui/frontend/workspace.h"
-#include "ui/nuklear/chrome/icon_widget_recording.h"
 
 #include <SDL3/SDL.h>
 
@@ -13,6 +12,10 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+namespace wormedit::ui::testing {
+class icon_widget_snapshot_t;
+}
 
 struct event_step_t {
     std::vector<SDL_Event> events;
@@ -76,7 +79,7 @@ class nuklear_event_harness_t {
     bool initialized_{};
     bool view_valid_{};
     wormedit::ui::workspace_view_t view_{};
-    wormedit::ui::testing::icon_widget_snapshot_t icon_widgets_;
+    std::unique_ptr<wormedit::ui::testing::icon_widget_snapshot_t> icon_widgets_;
     std::string drawn_text_;
     std::vector<wormedit::ui::testing_drawn_text_view_t> drawn_text_bounds_;
 };

@@ -2,7 +2,7 @@
 
 // Included only by the headless event-harness target. The application does not
 // compile recording calls or storage into its native icon cells.
-#include "ui/field/rect.h"
+#include <SDL3/SDL_rect.h>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -19,9 +19,9 @@ public:
         if (tooltip.empty()) return;
         const bool fully_visible = bounds.x >= clip.x && bounds.y >= clip.y &&
             bounds.x + bounds.w <= clip.x + clip.w && bounds.y + bounds.h <= clip.y + clip.h;
-        bounds = rect_intersection(bounds, clip);
-        if (bounds.w <= 0 || bounds.h <= 0) return;
-        widgets_.push_back({.tooltip = std::string{tooltip}, .bounds = bounds,
+        SDL_FRect visible{};
+        if (!SDL_GetRectIntersectionFloat(&bounds, &clip, &visible) || visible.w <= 0 || visible.h <= 0) return;
+        widgets_.push_back({.tooltip = std::string{tooltip}, .bounds = visible,
                             .fully_visible = fully_visible});
     }
 

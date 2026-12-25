@@ -1,7 +1,7 @@
 #pragma once
 
-#include "ui/frontend/actions.h"
-#include <wormedit/core/command.h>
+#include "ui/frontend/session_requests.h"
+#include <wormedit/core/document_command_types.h>
 #include <wormedit/core/workspace.h>
 
 #include <cstdint>

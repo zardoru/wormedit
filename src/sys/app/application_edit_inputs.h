@@ -6,7 +6,6 @@
 #include <wormedit/core/notifications.h>
 #include <wormedit/core/editor_navigation_input.h>
 #include <wormedit/core/viewport_input.h>
-#include <wormedit/formats/conversion.h>
 
 namespace wormedit {
 class task_scheduler_t;

@@ -1,4 +1,5 @@
 #include "nuklear_event_harness.h"
+#include "ui/nuklear/chrome/icon_widget_recording.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <stdexcept>

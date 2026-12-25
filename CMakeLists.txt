@@ -669,6 +669,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         src/ui/nuklear/render/theme.cpp
     )
     wormedit_add_frontend_library(wormedit_ui_nuklear_tooltip
+        src/ui/nuklear/chrome/text_layout.cpp
         src/ui/nuklear/chrome/tooltip.cpp
     )
     wormedit_add_frontend_library(wormedit_ui_nuklear_state

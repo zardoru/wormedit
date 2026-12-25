@@ -2,7 +2,6 @@
 // Deliberately not actions.h: a window's users must not depend on (or recompile with) the whole
 // workspace_action_t. Only the request headers of the members below. compose_ui_window_of lives in
 // compose_ui_window_of.h for the composition root.
-#include "ui/frontend/audio_slicer.h"
 #include "ui/frontend/bga_usage.h"
 #include "ui/frontend/compose_request.h"
 #include "ui/frontend/frame_input.h"

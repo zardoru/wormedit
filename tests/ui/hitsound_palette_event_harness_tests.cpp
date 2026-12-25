@@ -1,5 +1,6 @@
 #include "ui/nuklear/compose/compose_panel.h"
 #include "nuklear_event_harness.h"
+#include "ui/nuklear/chrome/icon_widget_recording.h"
 #include "ui/nuklear/compose/compose_state.h"
 #include "ui/frontend/options_view.h"
 #include <catch2/catch_test_macros.hpp>

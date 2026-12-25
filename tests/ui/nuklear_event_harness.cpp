@@ -6,6 +6,7 @@
 
 #include "ui/nuklear/compose/compose_panel.h"
 #include "ui/nuklear/audio/player_preview.h"
+#include "ui/nuklear/chrome/icon_widget_recording.h"
 #include "ui/nuklear/timing/timing_stage_editor.h"
 
 #include <algorithm>
@@ -93,7 +94,8 @@ auto workspace_view_valid(const wormedit::ui::workspace_view_t& view) -> bool {
 } // namespace
 
 nuklear_event_harness_t::nuklear_event_harness_t(int width, int height)
-    : width_{width}, height_{height} {
+    : width_{width}, height_{height},
+      icon_widgets_{std::make_unique<wormedit::ui::testing::icon_widget_snapshot_t>()} {
     if (width_ <= 0 || height_ <= 0 || !SDL_Init(SDL_INIT_EVENTS)) return;
     sdl_initialized_ = true;
     initialize_compose_view(view_, width_, height_);
@@ -117,7 +119,7 @@ auto nuklear_event_harness_t::frame(std::span<const SDL_Event> events, SDL_Keymo
         (void)worm_ui_frontend_handle_event(&event);
     }
     worm_ui_frontend_end_input();
-    const wormedit::ui::testing::icon_widget_recording_scope_t recording{icon_widgets_};
+    const wormedit::ui::testing::icon_widget_recording_scope_t recording{*icon_widgets_};
     view_.compose.sounds->stamp = wormedit::ui::request_stamp_t::of(view_.compose);
     view_.compose.bga_catalog->stamp = view_.compose.sounds->stamp;
     auto action = worm_ui_frontend_compose(&view_);
@@ -222,11 +224,11 @@ auto scroll_to_text(nuklear_event_harness_t& harness, std::string_view label,
 
 auto nuklear_event_harness_t::widget_center(std::string_view tooltip) const
     -> std::pair<float, float> {
-    return icon_widgets_.center_of(tooltip);
+    return icon_widgets_->center_of(tooltip);
 }
 
 auto nuklear_event_harness_t::is_widget_fully_visible(std::string_view tooltip) const -> bool {
-    return icon_widgets_.is_fully_visible(tooltip);
+    return icon_widgets_->is_fully_visible(tooltip);
 }
 
 auto nuklear_event_harness_t::hover_widget(std::string_view tooltip)

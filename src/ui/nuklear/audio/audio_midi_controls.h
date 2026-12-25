@@ -15,4 +15,9 @@ namespace wormedit::ui {
 [[nodiscard]] auto audio_midi_files_height() -> float;
 inline constexpr int audio_midi_file_rows = 2;
 
+// Which notes to record and how, and where the phrase goes in the chart.
+void render_audio_midi_settings(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft);
+[[nodiscard]] auto audio_midi_settings_height() -> float;
+inline constexpr int audio_midi_setting_rows = 4;
+
 } // namespace wormedit::ui

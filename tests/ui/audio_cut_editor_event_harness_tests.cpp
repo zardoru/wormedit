@@ -176,12 +176,48 @@ TEST_CASE("The notes of a MIDI file leave no cuts to place by hand",
 
     auto& slicer = fixture.audio().slicer;
     slicer.draft = *chosen;
-    slicer.midi_summary = "lead.mid · 5 notes, 3 to record";
+    slicer.midi.summary = "lead.mid · 5 notes, 3 to record";
     (void)fixture.harness.frame();
     check(fixture.harness.drawn_text_center("lead.mid · 5 notes, 3 to record").has_value());
     check(fixture.harness.drawn_text_center("Save notes to record…").has_value());
     check(!fixture.harness.drawn_text_center("Apply proposed cuts"));
     check(!fixture.double_click(100'000));
+}
+
+TEST_CASE("Without a recording the notes of a MIDI file and those to record are shown",
+          "[event-harness][sounds-workflow][slicer-ui][slicer-midi]") {
+    using namespace wormedit::ui;
+    fixture_t fixture;
+    auto& audio = fixture.audio();
+    audio.has_selected_asset = audio.waveform_available = false;
+    audio.waveform_rows.clear();
+    audio.slicer.draft.tempo = audio_slicer_tempo_t::midi;
+    audio.slicer.midi = {.summary = "lead.mid · 3 notes, 2 to record",
+        .file = {.notes = {{0, 24'000, 60, 100, 0}, {24'000, 48'000, 64, 100, 1}, {48'000, 72'000, 60, 100, 0}}, .end_frame = 72'000},
+        .recording = {.notes = {{0, 24'000, 60, 100, 0}, {48'000, 72'000, 64, 100, 1}}, .end_frame = 96'000},
+        .uses = {{2, 2}, {1, 1}}, .frames_per_beat = 24'000, .sample_rate = 48'000};
+    (void)fixture.harness.frame();
+    const auto header = fixture.harness.drawn_text_center("Above: the file. Below, to record: 2 notes · 4 beats · 2.0 s");
+    REQUIRE(header);
+    // The start of the first note of the file, and of the roll under it.
+    const auto left = header->first - 225.0f;
+    const auto motion = wormedit::test::mouse_motion(left + 8.0f, header->second + 40.0f);
+    (void)fixture.harness.frame({&motion, 1});
+    (void)fixture.harness.frame();
+    check(fixture.harness.drawn_text().contains("C4 · 1 beat · velocity 100"));
+    check(fixture.harness.drawn_text().contains("Recorded once for 2 notes of the file, with 2 sounds"));
+
+    const auto tail = fixture.harness.drawn_text_center("1 beat of silence");
+    REQUIRE(tail);
+    (void)wormedit::test::click_at(fixture.harness, tail->first, tail->second);
+    (void)fixture.harness.frame();
+    const auto longer = fixture.harness.drawn_text_center("8 beats of silence");
+    REQUIRE(longer);
+    std::optional<audio_slicer_settings_t> chosen;
+    for (const auto& snapshot : wormedit::test::click_at(fixture.harness, longer->first, longer->second))
+        if (const auto& action = snapshot.get().audio_slicer) chosen = std::get<audio_slicer_settings_t>(*action);
+    REQUIRE(chosen);
+    check(chosen->midi == wormedit::midi_division_options_t{.tail_beats = 8});
 }
 
 TEST_CASE("The first slice shows its start, and dragging it takes the cuts along",

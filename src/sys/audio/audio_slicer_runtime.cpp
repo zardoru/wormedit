@@ -267,6 +267,16 @@ void group_slices(bulk_sound_import_action_t& action, const song_document_t& doc
 }
 } // namespace
 
+void runtime::audio_slicer_t::divide_midi() {
+    midi_view_ = {};
+    if (!midi_) return;
+    midi_->divide(draft_);
+    constexpr std::uint32_t common_rate = 48'000;
+    if (const auto tempo = typed_tempo_t::from(draft_))
+        midi_view_ = midi_->build_view(*tempo, source_.rate ? source_.rate : common_rate);
+    else midi_view_.summary = midi_->summary();
+}
+
 void runtime::audio_slicer_t::open_midi(const ui::audio_midi_open_t& request) {
     auto opened = midi_slicing_t::open(text_util::path_from_utf8(request.path));
     if (!opened) {
@@ -281,6 +291,8 @@ void runtime::audio_slicer_t::open_midi(const ui::audio_midi_open_t& request) {
 
 void runtime::audio_slicer_t::save_midi(const ui::audio_midi_save_t& request) {
     if (!midi_) return;
+    // The view has not been rebuilt yet when the settings changed since.
+    midi_->divide(draft_);
     const auto tempo = typed_tempo_t::from(draft_);
     auto saved = tempo ? midi_->save(text_util::path_from_utf8(request.path), *tempo) : std::unexpected(tempo.error());
     if (!saved) {
@@ -448,7 +460,7 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
     grid_ = {};
     plan_error_.clear();
     playback_.reset();
-    if (midi_) midi_->divide(draft_);
+    divide_midi();
     cut_rows_.clear();
     placement_blocked_.clear();
     lacks_room_for_start_ = false;
@@ -706,7 +718,7 @@ void runtime::audio_slicer_t::populate(ui::audio_slices_view_t& audio, const ses
     populate_grid(view.grid);
     view.message = plan_message();
     view.slice_label = slice_label();
-    view.midi_summary = midi_ ? midi_->summary() : std::string{};
+    view.midi = midi_view_;
     view.placement = {.blocked = placement_blocked_, .in_stem = !uses_midi() && playback_ && playback_->is_stem(),
                       .is_cut_stem = playback_ && playback_->is_cut_stem()};
     view.draft = draft_;

@@ -65,6 +65,7 @@ set(shared_frontend_headers
     wormedit/core/lane_order.h # Pure key-position queries, no layout or document dependencies.
     wormedit/core/metadata_inheritance_types.h
     wormedit/core/metadata_limits.h
+    wormedit/core/midi_division_types.h # Which notes of a MIDI file to record, without the file or its notes.
     wormedit/core/osu_hitsample.h
     wormedit/core/position_types.h
     wormedit/core/preview_mix.h

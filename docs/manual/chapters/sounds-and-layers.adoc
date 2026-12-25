@@ -160,26 +160,38 @@ has none, so the slice is made but not placed. Clear *Keep the lead-in* to leave
 
 An instrument that always sounds the same for the same note, such as a synth without effects over
 the whole mix, needs far fewer sounds when each different note is recorded only once. *MIDI notes*
-does this from the MIDI file of the part:
+does this from the MIDI file of the part. It finds the different notes, writes them to a new MIDI file,
+sorted and with room for each tail, and slices what your DAW makes of that file:
 
 . In your DAW, export the part as a MIDI file, one instrument per file. On *Audio Slices*, choose *MIDI
-  notes* and click *Choose MIDI…*. The line below says how many notes the file has and how many are
-  different. Notes count as the same when the pitch is equal, and the length and velocity nearly are.
-. Click *Save notes to record…* and load the file it writes into the DAW, on the same instrument. It
-  has the different notes one after another. Record it at the *BPM* the slicer shows, from the first
-  beat on. *Tail* is the silence after each note: use more for a long release or echo.
-. Import the recording and select it. The dotted lines are the cuts; each one should sit where a note
-  starts. If the recording starts late, enter that time in seconds as the *Offset*.
+  notes* and click *Choose MIDI…*. No sound needs to be selected yet. The line below says how many notes
+  the file has and how many are left to record.
+. Look at the two rolls: the file above, the notes to record below. Point at a note to light up every
+  note that shares its recording. Change the settings until you like the result.
+. Click *Save notes to record…* and load the file it writes into the DAW, on the same instrument. Record
+  it at the *BPM* the slicer shows, from the first beat on.
+. Import the recording and select it. The notes to record now show above its waveform, and the dotted
+  lines are the cuts: each one should sit where a note starts. If the recording starts late, enter that
+  time in seconds as the *Offset*.
 . Type the measure the MIDI file starts at in *From measure*, and click the *Slice* button. Every note of
   the file plays at its place, in empty BGM columns. Notes that start together get a column each. From
   there, move the notes the player should hit onto lanes.
 
-*Overlap quick repeats* gives a note that repeats before its sound is over another WAV ID, because a
-BMS player stops a sound when its ID plays again. Turn it off to use fewer IDs.
+The settings decide what is recorded:
 
-Wormedit does not keep the MIDI file in the project. To slice another recording of the same part later,
-choose the same MIDI file and *Tail* again. In a BMSON chart the slices only become sounds: cut a stem
-there instead.
+*Velocity* and *Length*:: How far apart two notes of one pitch may be and still share a recording. Wider
+means fewer sounds and less of the playing's dynamics. The longest of the notes is the one recorded.
+*Order*:: What the notes to record are sorted by, most important first: low before high, long before
+short, loud before soft. Neighbours that sound alike disturb each other less.
+*Repeats*:: A BMS player stops a sound when its WAV ID plays again. A note that repeats sooner after its
+end than this gets another WAV ID, so that its tail rings on. *share one sound* uses the fewest IDs.
+*First*:: Silence before the first note, for a DAW that swallows the very start.
+*Tail*:: Silence after each note: use more for a long release, echo or reverb.
+
+The recording is cut by the same settings, so choose them before you save the notes and leave them
+alone until the slices are made. Wormedit does not keep the MIDI file in the project: to slice another
+recording of the part later, choose the same file and the same settings again. In a BMSON chart the
+slices only become sounds: cut a stem there instead.
 
 [#bmson-stem-cuts]
 === In a BMSON chart: cut the stem where it plays

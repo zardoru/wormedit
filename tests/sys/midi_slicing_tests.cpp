@@ -153,22 +153,22 @@ auto played_sounds(const song_document_t& song) -> std::vector<played_t> {
 TEST_CASE("A MIDI file's notes are recorded once and play where the file has them", "[unit][audio][slicer-midi]") {
     midi_session_t session{bms_song()};
     session.record_notes();
-    // A4 short and long and C5, each on a beat of its own.
+    // A4 long and short and C5, each on a beat of its own.
     CHECK(read_phrase(session.base() / "notes.mid").notes ==
-          std::vector<midi_note_t>{{0, 24, 69, 100}, {192, 96, 69, 100}, {384, 96, 72, 100}});
+          std::vector<midi_note_t>{{0, 96, 69, 100}, {192, 24, 69, 100}, {384, 96, 72, 100}});
 
     auto settings = session.settings;
     settings.start_measure = "1";
     session.runtime.revise_draft(settings);
     const auto plan = session.review();
-    CHECK(plan.midi_summary == "lead.mid · 5 notes, 3 to record");
+    CHECK(plan.midi.summary == "lead.mid · 5 notes, 3 to record");
     CHECK(plan.message == "4 sounds · plays 5 notes");
     REQUIRE(plan.can_slice);
     session.runtime.slice(session.history, session.workspace, *plan.plan_key);
 
     // The second sixteenth starts before the first one's tail is over, so it has a sound of its own.
     CHECK(played_sounds(session.document()) == std::vector<played_t>{
-        {16, "lead_003"}, {16, "lead_004"}, {20, "lead_001"}, {21, "lead_002"}, {24, "lead_003"}});
+        {16, "lead_001"}, {16, "lead_004"}, {20, "lead_002"}, {21, "lead_003"}, {24, "lead_001"}});
     CHECK(session.history.undo.size() == 1);
 }
 
@@ -189,7 +189,7 @@ TEST_CASE("A recorded note ends with its tail and not with the silence after it"
 TEST_CASE("Quick repeats share a sound when they need not overlap", "[unit][audio][slicer-midi]") {
     midi_session_t session{bms_song()};
     session.record_notes();
-    session.settings.overlap_repeats = false;
+    session.settings.midi.repeat_gap.reset();
     session.runtime.revise_draft(session.settings);
     CHECK(session.review().message == "3 sounds · plays 5 notes");
 }
@@ -211,7 +211,7 @@ TEST_CASE("The slicer says what a MIDI recording lacks", "[unit][audio][slicer-m
         auto notes = read_phrase(session.base() / "notes.mid");
         notes.notes.erase(notes.notes.begin() + 1);
         write_file(session.base() / "lead.wav", audio::encode_wav_pcm16(record(notes), rate));
-        CHECK(session.review().message == "3 sounds · plays 3 notes · 1 recorded note is silent");
+        CHECK(session.review().message == "2 sounds · plays 3 notes · 1 recorded note is silent");
     }
 }
 
@@ -232,5 +232,38 @@ TEST_CASE("A file that is no MIDI file leaves the open one alone", "[unit][audio
     midi_session_t session{bms_song()};
     session.record_notes();
     for (const auto* name : {"lead.wav", "missing.mid"}) session.runtime.open_midi({(session.base() / name).string()});
-    CHECK(session.review().midi_summary == "lead.mid · 5 notes, 3 to record");
+    CHECK(session.review().midi.summary == "lead.mid · 5 notes, 3 to record");
+}
+
+TEST_CASE("The slicer shows the notes of a MIDI file and where each is recorded", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bms_song()};
+    session.settings.midi.lead_beats = 2;
+    session.settings.midi.order = midi_recording_order_t::as_played;
+    session.runtime.revise_draft(session.settings);
+    session.record_notes();
+    const auto plan = session.review();
+    const auto& midi = plan.midi;
+    CHECK(midi.frames_per_beat == rate / 2);
+    // The first one to record waits two beats, and the first cut with it.
+    CHECK(midi.recording.notes.front() == ui::audio_midi_view_t::note_t{rate, rate + rate / 2, 69, 100, 0});
+    CHECK(plan.cut_frames.front() == rate);
+    using note_t = ui::audio_midi_view_t::note_t;
+    CHECK(std::ranges::equal(midi.file.notes, std::vector<std::size_t>{0, 1, 2, 2, 0}, {}, &note_t::recorded_note));
+    CHECK(midi.uses == std::vector<ui::audio_midi_view_t::use_t>{{2, 1}, {1, 1}, {2, 2}});
+    CHECK(plan.message == "4 sounds · plays 5 notes");
+}
+
+TEST_CASE("The notes to record show before there is a recording", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bms_song()};
+    ui::audio_slices_view_t view{.usage_song_id = session.document().id, .chart_id = session.chart().id,
+                                 .document_revision = session.document().revision};
+    view.visible = true;
+    session.runtime.populate(view, {.document = session.document(), .asset_base = session.base()});
+    CHECK(view.slicer.midi.recording.notes.size() == 3);
+    CHECK_FALSE(view.slicer.can_slice);
+    session.settings.bpm = "0";
+    session.runtime.revise_draft(session.settings);
+    session.runtime.populate(view, {.document = session.document(), .asset_base = session.base()});
+    CHECK(view.slicer.midi.recording.notes.empty());
+    CHECK(view.slicer.midi.summary == "lead.mid · 5 notes, 3 to record");
 }

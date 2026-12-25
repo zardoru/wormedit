@@ -26,6 +26,24 @@ auto parse_start_measure(const chart_document_t& chart, std::string_view text) -
     return number - first;
 }
 
+// Where the ticks of a phrase are in a recording of it.
+struct recording_scale_t {
+    [[nodiscard]] static auto from(const typed_tempo_t& tempo, std::uint32_t rate, std::uint32_t ticks_per_beat)
+        -> recording_scale_t {
+        return {.frames_per_tick = 60.0 * rate * static_cast<double>(tempo.beats_per_minute.denominator) /
+                                   static_cast<double>(tempo.beats_per_minute.numerator) / ticks_per_beat,
+                .offset = static_cast<double>(tempo.offset_seconds.numerator) * rate /
+                          static_cast<double>(tempo.offset_seconds.denominator)};
+    }
+    // Past the largest frame any sound has it stays there.
+    [[nodiscard]] auto frame_at(std::uint64_t tick) const -> std::uint64_t {
+        constexpr double maximum_frame = 1.0e15;
+        return static_cast<std::uint64_t>(
+            std::clamp(std::round(offset + static_cast<double>(tick) * frames_per_tick), 0.0, maximum_frame));
+    }
+    double frames_per_tick{}, offset{};
+};
+
 } // namespace
 
 auto typed_tempo_t::from(const ui::audio_slicer_settings_t& settings) -> result_t<typed_tempo_t, std::string> {
@@ -53,8 +71,7 @@ auto midi_slicing_t::open(const std::filesystem::path& path) -> result_t<midi_sl
 }
 
 void midi_slicing_t::divide(const ui::audio_slicer_settings_t& settings) {
-    division = midi_division_t::from(phrase,
-        {.tail_beats = settings.tail_beats, .overlap_repeats = settings.overlap_repeats});
+    division = midi_division_t::from(phrase, settings.midi);
 }
 
 auto midi_slicing_t::save(const std::filesystem::path& path, const typed_tempo_t& tempo) const
@@ -69,14 +86,8 @@ auto midi_slicing_t::save(const std::filesystem::path& path, const typed_tempo_t
 
 auto midi_slicing_t::build_plan(const typed_tempo_t& tempo, std::uint32_t rate, std::uint64_t frames) const
     -> result_t<audio_slice_plan_t, std::string> {
-    const auto frames_per_tick = 60.0 * rate * static_cast<double>(tempo.beats_per_minute.denominator) /
-                                 static_cast<double>(tempo.beats_per_minute.numerator) / phrase.ticks_per_beat;
-    const auto offset = static_cast<double>(tempo.offset_seconds.numerator) * rate /
-                        static_cast<double>(tempo.offset_seconds.denominator);
-    const auto frame_at = [&](std::uint64_t tick) {
-        const auto frame = std::round(offset + static_cast<double>(tick) * frames_per_tick);
-        return static_cast<std::uint64_t>(std::clamp(frame, 0.0, static_cast<double>(frames)));
-    };
+    const auto scale = recording_scale_t::from(tempo, rate, phrase.ticks_per_beat);
+    const auto frame_at = [&](std::uint64_t tick) { return std::min(frames, scale.frame_at(tick)); };
     const auto& notes = division.recording.notes;
     audio_slice_plan_t plan;
     for (std::size_t index = 0; index < notes.size(); ++index) {
@@ -102,6 +113,26 @@ auto midi_slicing_t::build_rows(const chart_document_t& chart, std::string_view 
     for (const auto& note : phrase.notes)
         rows.push_back(start + static_cast<std::uint64_t>(std::llround(static_cast<double>(note.tick) * rows_per_tick)));
     return rows;
+}
+
+auto midi_slicing_t::build_view(const typed_tempo_t& tempo, std::uint32_t rate) const -> ui::audio_midi_view_t {
+    const auto scale = recording_scale_t::from(tempo, rate, phrase.ticks_per_beat);
+    const recording_scale_t file_scale{.frames_per_tick = scale.frames_per_tick};
+    const auto view_of = [](const midi_note_t& note, const recording_scale_t& at, std::size_t recorded) {
+        return ui::audio_midi_view_t::note_t{.begin_frame = at.frame_at(note.tick), .end_frame = at.frame_at(note.tick + note.length),
+                                             .pitch = note.pitch, .velocity = note.velocity, .recorded_note = recorded};
+    };
+    ui::audio_midi_view_t view{.summary = summary(), .recording = {.end_frame = scale.frame_at(division.end_tick)},
+        .frames_per_beat = scale.frames_per_tick * phrase.ticks_per_beat, .sample_rate = rate};
+    for (std::size_t index = 0; index < phrase.notes.size(); ++index) {
+        view.file.notes.push_back(view_of(phrase.notes[index], file_scale, division.uses[index].recorded_note));
+        view.file.end_frame = std::max(view.file.end_frame, view.file.notes.back().end_frame);
+    }
+    for (std::size_t index = 0; index < division.recording.notes.size(); ++index) {
+        view.recording.notes.push_back(view_of(division.recording.notes[index], scale, index));
+        view.uses.push_back({.notes = division.plays[index], .sounds = division.voices[index]});
+    }
+    return view;
 }
 
 auto midi_slicing_t::summary() const -> std::string {

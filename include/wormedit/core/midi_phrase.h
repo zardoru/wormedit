@@ -1,5 +1,6 @@
 #pragma once
 
+#include <wormedit/core/midi_division_types.h>
 #include <wormedit/core/result.h>
 
 #include <cstddef>
@@ -33,13 +34,6 @@ struct midi_phrase_t {
     auto operator==(const midi_phrase_t&) const -> bool = default;
 };
 
-struct midi_division_options_t {
-    // Silence after each note of the phrase to record, for its tail.
-    std::uint32_t tail_beats{1};
-    // Give a note that repeats before its tail is over another sound, so neither cuts the other off.
-    bool overlap_repeats{true};
-};
-
 // Which notes of a phrase need a recording: of notes with the same pitch and nearly the same
 // length and velocity, one is enough (the bmhelper model).
 struct midi_division_t {
@@ -51,14 +45,15 @@ struct midi_division_t {
         std::size_t voice{};         // which of its copies plays
         auto operator==(const use_t&) const -> bool = default;
     };
-    // The notes to record, one after another and each on a beat.
+    // The notes to record, in the order asked for, one after another and each on a beat.
     midi_phrase_t recording;
     // Where the recording ends, with the last note's tail.
     std::uint64_t end_tick{};
     // One per note of the phrase.
     std::vector<use_t> uses;
-    // One per recorded note: how many copies its repeats need.
+    // One per recorded note: how many copies its repeats need, and how many notes it plays.
     std::vector<std::size_t> voices;
+    std::vector<std::size_t> plays;
 };
 
 } // namespace wormedit

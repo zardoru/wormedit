@@ -140,52 +140,86 @@ struct key_event_t {
     auto operator<=>(const key_event_t&) const = default; // at one tick, notes end before others start
 };
 
-// The index of the first note of each recorded note's group, in `order`: notes of one pitch whose
-// lengths, and then velocities, stay within the tolerance of the group's first.
-auto group_begins(const midi_phrase_t& phrase, std::vector<std::size_t>& order) -> std::vector<std::size_t> {
-    const auto length_tolerance = phrase.ticks_per_beat / 8;
-    constexpr int velocity_tolerance = 5;
+auto ticks_of(const rational_t& beats, const midi_phrase_t& phrase) -> std::uint64_t {
+    return beats.numerator * phrase.ticks_per_beat / beats.denominator;
+}
+
+// The notes of the phrase that one recorded note stands for, by index.
+struct note_group_t {
+    // As long as the longest, so none is cut short.
+    [[nodiscard]] auto recorded_note(const midi_phrase_t& phrase) const -> midi_note_t {
+        midi_note_t recorded{.pitch = phrase.notes[notes.front()].pitch};
+        std::size_t velocities{};
+        for (const auto index : notes) {
+            recorded.length = std::max(recorded.length, phrase.notes[index].length);
+            velocities += phrase.notes[index].velocity;
+        }
+        recorded.velocity = static_cast<std::uint8_t>(velocities / notes.size());
+        return recorded;
+    }
+    std::vector<std::size_t> notes; // in the order they play
+};
+
+// Notes of one pitch whose lengths, and then velocities, stay within the tolerance of the group's first.
+auto group_notes(const midi_phrase_t& phrase, const midi_division_options_t& options) -> std::vector<note_group_t> {
+    const auto length_tolerance = ticks_of(options.length_tolerance, phrase);
     const auto note = [&](std::size_t index) -> const midi_note_t& { return phrase.notes[index]; };
+    std::vector<std::size_t> order(phrase.notes.size());
+    for (std::size_t index = 0; index < order.size(); ++index) order[index] = index;
     std::ranges::sort(order, {}, [&](auto index) { return std::tuple{note(index).pitch, note(index).length, index}; });
-    std::vector<std::size_t> begins;
+    std::vector<note_group_t> groups;
     for (std::size_t begin = 0; begin < order.size();) {
         const auto& shortest = note(order[begin]);
         auto end = begin;
         while (end < order.size() && note(order[end]).pitch == shortest.pitch &&
                note(order[end]).length - shortest.length <= length_tolerance) ++end;
-        const auto group = std::span{order}.subspan(begin, end - begin);
-        std::ranges::sort(group, {}, [&](auto index) { return std::pair{note(index).velocity, index}; });
-        for (std::size_t index = begin; index < end; ++index)
-            if (index == begin || note(order[index]).velocity - note(order[begins.back()]).velocity > velocity_tolerance)
-                begins.push_back(index);
+        const auto alike = std::span{order}.subspan(begin, end - begin);
+        std::ranges::sort(alike, {}, [&](auto index) { return std::pair{note(index).velocity, index}; });
+        int softest{};
+        for (const auto index : alike) {
+            if (index == alike.front() || note(index).velocity - softest > options.velocity_tolerance) {
+                softest = note(index).velocity;
+                groups.emplace_back();
+            }
+            groups.back().notes.push_back(index);
+        }
         begin = end;
     }
-    return begins;
+    for (auto& group : groups) std::ranges::sort(group.notes);
+    return groups;
 }
 
-// One note that stands for the whole group: as long as the longest, so none is cut short.
-auto recorded_note(const midi_phrase_t& phrase, std::span<const std::size_t> group, std::uint64_t tick) -> midi_note_t {
-    midi_note_t recorded{.tick = tick, .pitch = phrase.notes[group.front()].pitch};
-    std::size_t velocities{};
-    for (const auto index : group) {
-        recorded.length = std::max(recorded.length, phrase.notes[index].length);
-        velocities += phrase.notes[index].velocity;
-    }
-    recorded.velocity = static_cast<std::uint8_t>(velocities / group.size());
-    return recorded;
+void sort_groups(std::vector<note_group_t>& groups, const midi_phrase_t& phrase, midi_recording_order_t order) {
+    using order_t = midi_recording_order_t;
+    using key_t = std::array<std::int64_t, 4>;
+    const auto key = [&](const note_group_t& group) -> key_t {
+        const auto note = group.recorded_note(phrase);
+        const std::int64_t pitch = note.pitch, shortness = -static_cast<std::int64_t>(note.length), softness = -note.velocity;
+        const auto first = static_cast<std::int64_t>(group.notes.front());
+        switch (order) {
+        case order_t::as_played: return {first};
+        case order_t::pitch_length_velocity: return {pitch, shortness, softness, first};
+        case order_t::pitch_velocity_length: return {pitch, softness, shortness, first};
+        case order_t::length_pitch_velocity: return {shortness, pitch, softness, first};
+        case order_t::length_velocity_pitch: return {shortness, softness, pitch, first};
+        case order_t::velocity_pitch_length: return {softness, pitch, shortness, first};
+        case order_t::velocity_length_pitch: return {softness, shortness, pitch, first};
+        }
+        return {first};
+    };
+    std::ranges::sort(groups, {}, key);
 }
 
-// Hands every note of a group the first copy that has been quiet for half a beat, and returns how
+// Hands every note of a group the first copy that has been quiet for `gap` ticks, and returns how
 // many copies that takes.
-auto assign_voices(const midi_phrase_t& phrase, std::span<std::size_t> group,
+auto assign_voices(const midi_phrase_t& phrase, const note_group_t& group, std::uint64_t gap,
                    std::vector<midi_division_t::use_t>& uses) -> std::size_t {
-    std::ranges::sort(group); // the order they play in
     std::vector<std::uint64_t> free_at;
-    for (const auto index : group) {
+    for (const auto index : group.notes) {
         const auto& note = phrase.notes[index];
         auto voice = std::ranges::find_if(free_at, [&](auto tick) { return tick <= note.tick; });
         if (voice == free_at.end()) voice = free_at.insert(voice, 0);
-        *voice = note.tick + note.length + phrase.ticks_per_beat / 2;
+        *voice = note.tick + note.length + gap;
         uses[index].voice = static_cast<std::size_t>(voice - free_at.begin());
     }
     return free_at.size();
@@ -249,21 +283,22 @@ auto midi_phrase_t::to_bytes() const -> std::string {
 }
 
 auto midi_division_t::from(const midi_phrase_t& phrase, const midi_division_options_t& options) -> midi_division_t {
+    const std::uint64_t beat = phrase.ticks_per_beat;
     midi_division_t division{.recording = {.ticks_per_beat = phrase.ticks_per_beat,
                                            .beats_per_minute = phrase.beats_per_minute},
+                             .end_tick = options.lead_beats * beat,
                              .uses = std::vector<use_t>(phrase.notes.size())};
-    std::vector<std::size_t> order(phrase.notes.size());
-    for (std::size_t index = 0; index < order.size(); ++index) order[index] = index;
-    const auto begins = group_begins(phrase, order);
-    const std::uint64_t beat = phrase.ticks_per_beat;
-    for (std::size_t number = 0; number < begins.size(); ++number) {
-        const auto end = number + 1 < begins.size() ? begins[number + 1] : order.size();
-        const auto group = std::span{order}.subspan(begins[number], end - begins[number]);
-        const auto note = recorded_note(phrase, group, division.end_tick);
-        division.recording.notes.push_back(note);
+    auto groups = group_notes(phrase, options);
+    sort_groups(groups, phrase, options.order);
+    for (const auto& group : groups) {
+        auto note = group.recorded_note(phrase);
+        note.tick = division.end_tick;
         division.end_tick = (note.tick + note.length + options.tail_beats * beat + beat - 1) / beat * beat;
-        for (const auto index : group) division.uses[index].recorded_note = number;
-        division.voices.push_back(options.overlap_repeats ? assign_voices(phrase, group, division.uses) : 1);
+        for (const auto index : group.notes) division.uses[index].recorded_note = division.recording.notes.size();
+        division.recording.notes.push_back(note);
+        division.plays.push_back(group.notes.size());
+        division.voices.push_back(options.repeat_gap
+            ? assign_voices(phrase, group, ticks_of(*options.repeat_gap, phrase), division.uses) : 1);
     }
     return division;
 }

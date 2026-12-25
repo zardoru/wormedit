@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace wormedit;
@@ -102,9 +103,10 @@ TEST_CASE("notes that sound alike are recorded once, one after another on beats"
         {600, 96, 60, 40},                     // softer
         {800, 96, 48, 100},                    // lower
     }), {});
-    CHECK(recorded_notes(division) == std::vector<std::size_t>{3, 3, 1, 2, 0});
+    CHECK(recorded_notes(division) == std::vector<std::size_t>{1, 1, 3, 2, 0});
     CHECK(division.recording.notes == std::vector<midi_note_t>{
-        {0, 96, 48, 100}, {192, 48, 60, 100}, {384, 96, 60, 40}, {576, 100, 60, 102}});
+        {0, 96, 48, 100}, {192, 100, 60, 102}, {480, 96, 60, 40}, {672, 48, 60, 100}});
+    CHECK(division.plays == std::vector<std::size_t>{1, 2, 1, 1});
     CHECK(division.end_tick == 864);
     CHECK(division.voices == std::vector<std::size_t>{1, 1, 1, 1});
 }
@@ -120,7 +122,43 @@ TEST_CASE("a note that repeats before its tail is over gets another copy", "[cor
     const auto overlapped = midi_division_t::from(roll, {});
     CHECK(voices(overlapped) == std::vector<std::size_t>{0, 1, 2, 0});
     CHECK(overlapped.voices == std::vector<std::size_t>{3});
-    const auto single = midi_division_t::from(roll, {.overlap_repeats = false});
+    const auto distant = midi_division_t::from(roll, {.repeat_gap = rational_t{2, 1}});
+    CHECK(distant.voices == std::vector<std::size_t>{4});
+    const auto touching = midi_division_t::from(roll, {.repeat_gap = rational_t{0, 1}});
+    CHECK(touching.voices == std::vector<std::size_t>{1});
+    const auto single = midi_division_t::from(roll, {.repeat_gap = std::nullopt});
     CHECK(voices(single) == std::vector<std::size_t>{0, 0, 0, 0});
     CHECK(single.voices == std::vector<std::size_t>{1});
+}
+
+TEST_CASE("how alike two notes must be to share a recording is up to the user", "[core][midi]") {
+    const auto notes = phrase({{0, 96, 60, 100}, {200, 90, 60, 100}, {400, 96, 60, 90}, {600, 48, 60, 100}});
+    const auto recorded = [&](midi_division_options_t options) { return midi_division_t::from(notes, options).recording.notes.size(); };
+    CHECK(recorded({}) == 3);
+    CHECK(recorded({.length_tolerance = {0, 1}, .velocity_tolerance = 0}) == 4);
+    CHECK(recorded({.velocity_tolerance = 10}) == 2);
+    CHECK(recorded({.length_tolerance = {1, 1}, .velocity_tolerance = 127}) == 1);
+}
+
+TEST_CASE("the notes to record are sorted by the criteria asked for", "[core][midi]") {
+    using order_t = midi_recording_order_t;
+    // One letter each: a is high and short, b low and soft, c low and long, d low and short.
+    const auto notes = phrase({{0, 24, 72, 100}, {96, 96, 48, 40}, {288, 192, 48, 100}, {576, 24, 48, 100}});
+    const auto sorted = [&](order_t order) {
+        std::string letters(notes.notes.size(), ' ');
+        const auto uses = midi_division_t::from(notes, {.order = order}).uses;
+        for (std::size_t note = 0; note < uses.size(); ++note) letters[uses[note].recorded_note] = static_cast<char>('a' + note);
+        return letters;
+    };
+    const std::vector<std::pair<order_t, std::string>> expected{
+        {order_t::as_played, "abcd"}, {order_t::pitch_length_velocity, "cbda"}, {order_t::pitch_velocity_length, "cdba"},
+        {order_t::length_pitch_velocity, "cbda"}, {order_t::length_velocity_pitch, "cbda"},
+        {order_t::velocity_pitch_length, "cdab"}, {order_t::velocity_length_pitch, "cdab"}};
+    for (const auto& [order, letters] : expected) CHECK(sorted(order) == letters);
+}
+
+TEST_CASE("the first note to record can wait, and tails can end on the next beat", "[core][midi]") {
+    const auto division = midi_division_t::from(phrase({{0, 90, 60, 100}, {96, 96, 62, 100}}), {.lead_beats = 2, .tail_beats = 0});
+    CHECK(division.recording.notes == std::vector<midi_note_t>{{192, 90, 60, 100}, {288, 96, 62, 100}});
+    CHECK(division.end_tick == 384);
 }

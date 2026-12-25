@@ -1,4 +1,5 @@
 #pragma once
+#include <wormedit/core/midi_division_types.h>
 #include <wormedit/core/vocabulary.h>
 #include <cstdint>
 #include <optional>
@@ -23,10 +24,9 @@ struct audio_slicer_settings_t {
     // What sounds before Start, such as a reverse reverb, gets a slice of its own.
     bool keep_lead_in{true};
     bool place_in_chart{true};
-    // For a MIDI file: silence after each recorded note, whether quick repeats get sounds of
-    // their own, and the measure the phrase starts at (empty: the chart's first).
-    std::uint32_t tail_beats{1};
-    bool overlap_repeats{true};
+    // For a MIDI file: which of its notes to record and how, and the measure it starts at (empty:
+    // the chart's first).
+    midi_division_options_t midi;
     std::string start_measure;
     auto operator==(const audio_slicer_settings_t&) const -> bool = default;
 };
@@ -82,6 +82,31 @@ struct audio_grid_view_t {
     bool bms_measure_labels{};
 };
 
+// The open MIDI file, and which of its notes to record.
+struct audio_midi_view_t {
+    struct note_t {
+        std::uint64_t begin_frame{}, end_frame{};
+        std::uint8_t pitch{}, velocity{};
+        std::size_t recorded_note{}; // the note to record that stands for it, by index
+        auto operator==(const note_t&) const -> bool = default;
+    };
+    struct roll_t {
+        std::vector<note_t> notes; // by begin
+        std::uint64_t end_frame{};
+    };
+    // How many notes of the file a recorded note plays, with how many copies for repeats that overlap.
+    struct use_t {
+        std::size_t notes{}, sounds{};
+        auto operator==(const use_t&) const -> bool = default;
+    };
+    std::string summary; // names the file; empty without one
+    // Empty without a tempo. The recording starts late by the offset and ends with the last note's tail.
+    roll_t file, recording;
+    std::vector<use_t> uses; // one per note to record
+    double frames_per_beat{};
+    std::uint32_t sample_rate{}; // of the selected sound, or a common one
+};
+
 struct audio_slicer_view_t {
     // The notes of a MIDI file decide their own cuts.
     [[nodiscard]] auto can_place_cuts() const -> bool { return draft.tempo != audio_slicer_tempo_t::midi; }
@@ -105,8 +130,7 @@ struct audio_slicer_view_t {
     std::vector<audio_slicer_piece_t> pieces;
     std::string message;
     std::string slice_label;
-    // The open MIDI file and its notes; empty without one.
-    std::string midi_summary;
+    audio_midi_view_t midi;
     // How a slice reaches the selected chart.
     struct placement_t {
         // Why it cannot; empty when it can.

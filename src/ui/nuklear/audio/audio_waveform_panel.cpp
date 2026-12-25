@@ -4,6 +4,7 @@
 #include "ui/frontend/audio_slices_view.h"
 #include "ui/nuklear/app/sdl_backend.h"
 #include "ui/nuklear/audio/audio_cut_editor.h"
+#include "ui/nuklear/audio/audio_midi_roll.h"
 #include "ui/nuklear/audio/audio_scroll_bar.h"
 #include "ui/nuklear/audio/audio_slicer_panel.h"
 #include "ui/nuklear/audio/audio_state.h"
@@ -370,17 +371,39 @@ void draw_waveform(nk_context* context, struct nk_rect bounds, const audio_slice
     nk_push_scissor(canvas, parent_clip);
 }
 
+auto shows_midi_notes(const audio_slices_view_t& view) -> bool {
+    return view.slicer.draft.tempo == audio_slicer_tempo_t::midi && !view.slicer.midi.recording.notes.empty();
+}
+
 auto missing_waveform_text(const audio_slices_view_t& view) -> const char* {
+    if (!view.has_selected_asset && shows_midi_notes(view))
+        return "Save the notes to record, play them with the instrument, then import the recording and select it.";
     if (!view.has_selected_asset) return "Select a sound to see its waveform.";
     if (view.analysis_pending) return "Reading the sound…";
     return view.waveform_available ? nullptr : "This sound has no waveform to show.";
+}
+
+// The notes to record, above their recording or, while there is none, under the file they come from.
+void render_midi_notes(nk_context* context, const audio_slices_view_t& view, bool has_waveform) {
+    constexpr float beside_waveform = 84.0f;
+    const auto& midi = view.slicer.midi;
+    if (!shows_midi_notes(view)) return;
+    const auto beats = static_cast<double>(midi.recording.end_frame) / midi.frames_per_beat;
+    nk_layout_row_dynamic(context, metrics::row_text, 1);
+    nk_labelf(context, NK_TEXT_LEFT, "%s: %zu notes · %.0f beats · %.1f s", has_waveform ? "To record" : "Above: the file. Below, to record",
+              midi.recording.notes.size(), beats, static_cast<double>(midi.recording.end_frame) / midi.sample_rate);
+    const auto free_height = layout::remaining_content_height(context,
+        {.minimum = beside_waveform, .reserved = metrics::control_compact + context->style.window.spacing.y});
+    render_audio_midi_rolls(context, midi, has_waveform ? beside_waveform : free_height, !has_waveform);
 }
 
 } // namespace
 
 void render_audio_waveform_panel(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action,
                                  audio_waveform_host_t host, std::span<const waveform_row_view_t> rows) {
-    if (const auto* missing = missing_waveform_text(view)) {
+    const auto* missing = missing_waveform_text(view);
+    if (host == audio_waveform_host_t::audio_slices) render_midi_notes(context, view, !missing);
+    if (missing) {
         nk_layout_row_dynamic(context, metrics::control_compact, 1);
         nk_label(context, missing, NK_TEXT_LEFT);
         return;

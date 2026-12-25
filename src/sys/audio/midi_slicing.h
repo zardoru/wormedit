@@ -35,6 +35,8 @@ struct midi_slicing_t {
     // as the chart numbers it. Without a number it starts with the chart.
     [[nodiscard]] auto build_rows(const chart_document_t& chart, std::string_view start_measure) const
         -> result_t<std::vector<std::uint64_t>, std::string>;
+    // The notes of the file, and those to record as they are in a recording at `rate`.
+    [[nodiscard]] auto build_view(const typed_tempo_t& tempo, std::uint32_t rate) const -> ui::audio_midi_view_t;
     [[nodiscard]] auto summary() const -> std::string;
 
     std::string name; // of the file

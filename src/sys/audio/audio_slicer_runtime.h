@@ -93,6 +93,7 @@ private:
     void publish(document_history_t&, workspace_controller_t&, const document_command_result_t&, std::string_view success);
     // Where the slices play; empty when they are not placed in the chart.
     [[nodiscard]] auto bgm_events() const -> std::vector<imported_sound_event_t>;
+    void divide_midi();
     [[nodiscard]] auto midi_events() const -> std::vector<imported_sound_event_t>;
     // How many copies each audible sound needs, for repeats that overlap.
     [[nodiscard]] auto sound_copies() const -> std::vector<std::size_t>;
@@ -126,6 +127,7 @@ private:
     // One per cut, or one per note of the MIDI file, when the result goes into the chart.
     std::vector<std::uint64_t> cut_rows_;
     std::optional<midi_slicing_t> midi_;
+    ui::audio_midi_view_t midi_view_;
     std::string placement_blocked_;
     // The stem would have to begin before the chart for its start to be where it is.
     bool lacks_room_for_start_{};

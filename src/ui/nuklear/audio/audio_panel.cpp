@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -367,7 +368,7 @@ void render_sound_source_copy_button(struct nk_context* context, const wormedit:
                                      const wormedit::ui::sound_row_view_t& sound,
                                      wormedit::ui::audio_ui_window_t& action) {
     const auto can_copy = sound_source_copy_available(view, sound);
-    const auto clicked = wormedit::ui::chrome::Button{.label = "Copy source into project",
+    const auto clicked = wormedit::ui::chrome::Button{.label = "Copy into project",
                                                       .enabled = can_copy}.render(context);
     if (clicked) action.request_sound_source_copy(sound.asset_id, view.chart_id, view.document_revision);
 }
@@ -507,7 +508,7 @@ void render_sound_facts(nk_context* context, const wormedit::ui::sound_row_view_
         nk_labelf_colored(context, NK_TEXT_LEFT, muted, "Used %llu %s · %.2f s · %u Hz", uses, unit,
                           static_cast<double>(sound.duration_frames) / sound.sample_rate, sound.sample_rate);
     else nk_labelf_colored(context, NK_TEXT_LEFT, muted, "Used %llu %s", uses, unit);
-    if (!sound.source_path.empty()) nk_label_colored(context, sound.source_path.c_str(), NK_TEXT_LEFT, muted);
+    if (!sound.source_path.empty() && sound.source_path != sound.name) nk_label_colored(context, sound.source_path.c_str(), NK_TEXT_LEFT, muted);
     if (sound.missing) nk_label_colored(context, "The audio file is missing.", NK_TEXT_LEFT, nk_rgb(255, 120, 120));
 }
 
@@ -538,7 +539,7 @@ void render_sound_properties_column(struct nk_context* context, const wormedit::
     if (selected->bmson_channel_id && view.has_chart && !view.timing_locked) {
         nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
         const bool stem = selected->kind == wormedit::sound_kind_t::stem;
-        if (wormedit::ui::chrome::button_label(context, stem ? "Kind: Keysound (pack into columns)" : "Kind: Stem (make stem)"))
+        if (wormedit::ui::chrome::button_label(context, stem ? "Pack into columns" : "Make stem"))
             request_bmson_lane_mode(action.compose, action.stamp, view.usage_song_id.value, view.chart_id.value, view.document_revision,
                 selected->bmson_channel_id.value, !stem, selected->bmson_channel_continues, true);
     }
@@ -561,42 +562,57 @@ void render_sound_properties_column(struct nk_context* context, const wormedit::
     }
 }
 
-// Where the tab's panels go: the sounds down the left side, and beside them the slicer and the
-// sound's properties over the full-width waveform.
+// Where the tab's panels go. Down the left side the sounds and, under them, the selected one's
+// properties. Beside them the slicer's groups in one low strip, over a waveform that takes the rest.
 struct audio_tab_layout_t {
-    static auto from(float width, float height, float slicer_height) -> audio_tab_layout_t {
-        using namespace wormedit::ui;
-        constexpr float gutter = metrics::gap_medium;
-        constexpr float minimum_waveform_height = 180.0f;
-        constexpr float properties_height = 320.0f;
+    static auto from(nk_context* context, float height, const wormedit::ui::audio_slicer_form_t& slicer) -> audio_tab_layout_t {
+        constexpr float minimum_waveform_height = 240.0f;
+        constexpr float minimum_list_height = 300.0f;
+        constexpr float properties_content_height = 312.0f;
+        const auto width = nk_window_get_content_region(context).w;
         const auto list_width = std::clamp(width * 0.26f, 200.0f, 380.0f);
-        const auto right = gutter + list_width + gutter;
-        const auto right_width = std::max(1.0f, width - right - gutter);
-        const auto top = std::clamp(height - minimum_waveform_height - gutter, 60.0f,
-                                    std::max(slicer_height, properties_height));
-        const auto slicer_width = (right_width - gutter) * 0.55f;
-        const auto below = top + gutter;
-        return {.sounds = {gutter, 0, list_width, height},
-                .slicer = {right, 0, slicer_width, top},
-                .properties = {right + slicer_width + gutter, 0, right_width - slicer_width - gutter, top},
-                .waveform = {right, below, right_width, std::max(1.0f, height - below)}};
+        const auto properties_height = std::clamp(height - minimum_list_height - gutter, 60.0f, properties_content_height);
+        const auto list_height = std::max(1.0f, height - properties_height - gutter);
+        audio_tab_layout_t layout{.sounds = {gutter, 0, list_width, list_height},
+                                  .properties = {gutter, list_height + gutter, list_width, properties_height}};
+        const auto left = gutter + list_width + gutter;
+        const auto right_width = std::max(1.0f, width - left - gutter);
+        layout.place_slicer(context, {left, 0, right_width, std::max(60.0f, height - minimum_waveform_height - gutter)}, slicer);
+        const auto below = layout.source.h + gutter;
+        layout.waveform = {left, below, right_width, std::max(1.0f, height - below)};
+        return layout;
     }
-    struct nk_rect sounds, slicer, properties, waveform;
+
+    struct nk_rect sounds{}, properties{}, source{}, result{}, waveform{};
+    // None in a narrow window: the options then follow the source in its panel.
+    std::optional<struct nk_rect> options;
+
+private:
+    static constexpr float gutter = wormedit::ui::metrics::gap_medium;
+
+    void place_slicer(nk_context* context, struct nk_rect area, const wormedit::ui::audio_slicer_form_t& slicer) {
+        constexpr float side_by_side_width = 860.0f;
+        const auto& style = context->style.window;
+        const auto header = wormedit::ui::metrics::control_default + style.spacing.y;
+        const auto frame = 2.0f * (style.group_padding.y + style.group_border);
+        const auto rows = slicer.heights(context);
+        if (area.w < side_by_side_width) {
+            const auto width = (area.w - gutter) * 0.5f;
+            const auto height = std::min(area.h, frame + header + std::max(rows.source + header + rows.options, rows.result));
+            source = {area.x, 0, width, height};
+            result = {area.x + width + gutter, 0, width, height};
+            return;
+        }
+        // Notes to record have the longest options; a stem to cut has the longest button.
+        const auto width = area.w - 2.0f * gutter;
+        const auto source_width = width * 0.36f;
+        const auto options_width = width * (slicer.records_notes() ? 0.34f : 0.26f);
+        const auto height = std::min(area.h, frame + header + std::max({rows.source, rows.options, rows.result}));
+        source = {area.x, 0, source_width, height};
+        options = nk_rect(area.x + source_width + gutter, 0, options_width, height);
+        result = {options->x + options_width + gutter, 0, width - source_width - options_width, height};
+    }
 };
-
-void render_slicer_panel(nk_context* context, const wormedit::ui::audio_slices_view_t& view,
-                         wormedit::ui::audio_ui_window_t& action) {
-    wormedit::ui::chrome::panel_header(context, "Slice into keysounds");
-    // Also without a sound: the notes of a MIDI file are saved before there is a recording.
-    wormedit::ui::render_audio_slicer_controls(context, view, action);
-}
-
-// What the slicer panel needs without a scrollbar: its header, its controls and the group's frame.
-auto slicer_panel_height(nk_context* context, const wormedit::ui::audio_slices_view_t& view) -> float {
-    const auto& style = context->style.window;
-    return wormedit::ui::audio_slicer_controls_height(context, view.slicer) + wormedit::ui::metrics::control_default +
-           2.0f * (style.spacing.y + style.group_padding.y + style.group_border);
-}
 
 // Compose's list of the chart's sounds. A project without a chart still has a catalog to browse.
 void render_sounds_panel(nk_context* context, const wormedit::ui::audio_slices_view_t& view,
@@ -612,25 +628,39 @@ void render_sounds_panel(nk_context* context, const wormedit::ui::audio_slices_v
     wormedit::ui::chrome::scroll_group_end(context);
 }
 
+void render_slicer_group(nk_context* context, struct nk_rect bounds, const char* id, const char* title, auto&& render_rows) {
+    nk_layout_space_push(context, bounds);
+    if (!wormedit::ui::chrome::scroll_group_begin(context, id, NK_WINDOW_BORDER)) return;
+    wormedit::ui::chrome::panel_header(context, title);
+    render_rows();
+    wormedit::ui::chrome::scroll_group_end(context);
+}
+
 void render_audio_tab(nk_context* context, const wormedit::ui::audio_slices_view_t& view,
                       wormedit::ui::audio_ui_window_t& action, const wormedit::ui::audio_sounds_dock_t* dock) {
     using namespace wormedit::ui;
     const auto height = layout::remaining_content_height(context, {.minimum = 80.0f, .reserved = 8.0f});
-    const auto layout = audio_tab_layout_t::from(nk_window_get_content_region(context).w, height,
-                                                 slicer_panel_height(context, view));
-    nk_layout_space_begin(context, NK_STATIC, height, 4);
+    // Also without a sound: the notes of a MIDI file are saved before there is a recording.
+    auto slicer = audio_slicer_form_t::from(view);
+    const auto layout = audio_tab_layout_t::from(context, height, slicer);
+    nk_layout_space_begin(context, NK_STATIC, height, 6);
     nk_layout_space_push(context, layout.sounds);
     render_sounds_panel(context, view, action, dock);
-    nk_layout_space_push(context, layout.slicer);
-    if (chrome::scroll_group_begin(context, "sound_slicer", NK_WINDOW_BORDER)) {
-        render_slicer_panel(context, view, action);
-        chrome::scroll_group_end(context);
-    }
     nk_layout_space_push(context, layout.properties);
     if (chrome::scroll_group_begin(context, "sound_properties", NK_WINDOW_BORDER)) {
         render_sound_properties_column(context, view, action);
         chrome::scroll_group_end(context);
     }
+    const auto* options_title = slicer.records_notes() ? "What to record" : "What to keep";
+    render_slicer_group(context, layout.source, "slicer_source", "Where to cut", [&] {
+        slicer.render_source(context, action);
+        if (layout.options) return;
+        chrome::panel_header(context, options_title);
+        slicer.render_options(context);
+    });
+    if (layout.options)
+        render_slicer_group(context, *layout.options, "slicer_options", options_title, [&] { slicer.render_options(context); });
+    render_slicer_group(context, layout.result, "slicer_result", "Result", [&] { slicer.render_result(context, action); });
     nk_layout_space_push(context, layout.waveform);
     if (nk_group_begin(context, "sound_wave", NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
         render_audio_waveform_panel(context, view, action, audio_waveform_host_t::audio_slices, view.waveform_rows);

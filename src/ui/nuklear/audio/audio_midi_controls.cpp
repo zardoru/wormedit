@@ -102,33 +102,12 @@ constexpr std::array chord_spreads{
     setting_choice_t<rational_t>{"start within 1/8 beat", rational_t{1, 8}},
     setting_choice_t<rational_t>{"start within 1/4 beat", rational_t{1, 4}}};
 
-// Two labels with a field each.
+// A label with a field.
 void begin_choice_row(nk_context* context) {
     nk_layout_row_template_begin(context, metrics::control_default);
-    for (int field = 0; field < 2; ++field) {
-        nk_layout_row_template_push_static(context, 64.0f);
-        nk_layout_row_template_push_dynamic(context);
-    }
-    nk_layout_row_template_end(context);
-}
-
-void render_place_in_chart(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
-    nk_layout_row_template_begin(context, metrics::control_default);
-    nk_layout_row_template_push_static(context, 96.0f);
-    nk_layout_row_template_push_static(context, 56.0f);
-    nk_layout_row_template_push_static(context, 12.0f);
+    nk_layout_row_template_push_static(context, 64.0f);
     nk_layout_row_template_push_dynamic(context);
     nk_layout_row_template_end(context);
-    nk_label(context, "From measure", NK_TEXT_LEFT);
-    const auto measure_cell = nk_widget_bounds(context);
-    edit_setting_text<8>(context, draft.start_measure, nk_filter_decimal);
-    if (nuklear::tooltip::hovered(context, measure_cell))
-        nuklear::tooltip::text(context, "The measure where the MIDI file starts, numbered as in the chart. Empty: the first.");
-    nk_spacing(context, 1);
-    const auto& blocked = view.placement.blocked;
-    render_setting_checkbox(context, "Place in BGM",
-                            blocked.empty() ? "Puts every note of the MIDI file at its place in the chart, in empty BGM columns."
-                                            : blocked.c_str(), draft.place_in_chart, blocked.empty());
 }
 
 // File dialogs may leave the ending out.
@@ -152,9 +131,9 @@ auto render_audio_midi_files(nk_context* context, const audio_slicer_view_t& vie
     if (chrome::Button{.label = "Choose MIDI…",
             .tooltip = "The notes one instrument plays. All tracks of the file count as that instrument."}.render(context))
         show_open_dialog();
-    if (records_notes && chrome::Button{.label = "Save notes to record…",
+    if (records_notes && chrome::Button{.label = "Save notes…",
             .tooltip = "Writes a MIDI file with every different note once, sorted and spaced out. Play it with the instrument and record it.\n"
-                       "Choose the settings below first: the recording is cut by them too.",
+                       "Choose what to record first: the recording is cut by them too.",
             .enabled = !view.midi.summary.empty()}.render(context))
         show_save_dialog();
     nk_layout_row_dynamic(context, metrics::row_text, 1);
@@ -172,21 +151,19 @@ auto render_audio_midi_files(nk_context* context, const audio_slicer_view_t& vie
 }
 
 void render_audio_chord_setting(nk_context* context, audio_slicer_settings_t& draft) {
-    nk_layout_row_template_begin(context, metrics::control_default);
-    nk_layout_row_template_push_static(context, 64.0f);
-    nk_layout_row_template_push_dynamic(context);
-    nk_layout_row_template_end(context);
+    begin_choice_row(context);
     render_setting_choice<rational_t>(context, "Chords",
         "Notes that make one cut together, at the first of them. Use more for chords played by hand or strummed.",
         chord_spreads, draft.chord_spread);
 }
 
-void render_audio_midi_settings(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
+void render_audio_midi_settings(nk_context* context, audio_slicer_settings_t& draft) {
     auto& midi = draft.midi;
     begin_choice_row(context);
     render_setting_choice<std::uint8_t>(context, "Velocity",
         "Notes of one pitch are recorded once when their velocities are equal, or nearly.\n"
         "Fewer sounds, but less of the playing's dynamics.", velocity_tolerances, midi.velocity_tolerance);
+    begin_choice_row(context);
     render_setting_choice<rational_t>(context, "Length",
         "Notes of one pitch are recorded once when their lengths are equal, or nearly. The longest is recorded.",
         length_tolerances, midi.length_tolerance);
@@ -194,6 +171,7 @@ void render_audio_midi_settings(nk_context* context, const audio_slicer_view_t& 
     render_setting_choice<order_t>(context, "Order",
         "What the notes to record are sorted by, most important first: low before high, long before short, loud before soft.\n"
         "Neighbours that sound alike disturb each other less, for example in a reverb or a portamento.", orders, midi.order);
+    begin_choice_row(context);
     render_setting_choice<gap_t>(context, "Repeats",
         "A player stops a sound when its WAV ID plays again. Repeats that come sooner after a note than this get\n"
         "another WAV ID, so that the note's tail is not cut off.", repeat_gaps, midi.repeat_gap);
@@ -201,16 +179,27 @@ void render_audio_midi_settings(nk_context* context, const audio_slicer_view_t& 
     render_setting_choice<std::uint32_t>(context, "First",
         "Silence in front of the first note to record, for a DAW that cuts off what sounds at the very start.",
         leads, midi.lead_beats);
+    begin_choice_row(context);
     render_setting_choice<std::uint32_t>(context, "Tail",
         "Silence after each recorded note, so that a long release or reverb stays with its note.\n"
         "The next note starts on a beat.", tails, midi.tail_beats);
-    render_place_in_chart(context, view, draft);
 }
 
-auto audio_midi_settings_height() -> float {
-    return static_cast<float>(audio_midi_setting_rows) * metrics::control_default;
+void render_audio_midi_placement(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
+    const auto& blocked = view.placement.blocked;
+    nk_layout_row_dynamic(context, metrics::control_compact, 1);
+    render_setting_checkbox(context, "Place in BGM",
+                            blocked.empty() ? "Puts every note of the MIDI file at its place in the chart, in empty BGM columns."
+                                            : blocked.c_str(), draft.place_in_chart, blocked.empty());
+    nk_layout_row_template_begin(context, metrics::control_default);
+    nk_layout_row_template_push_static(context, 96.0f);
+    nk_layout_row_template_push_static(context, 56.0f);
+    nk_layout_row_template_end(context);
+    nk_label(context, "From measure", NK_TEXT_LEFT);
+    const auto measure_cell = nk_widget_bounds(context);
+    edit_setting_text<8>(context, draft.start_measure, nk_filter_decimal);
+    if (nuklear::tooltip::hovered(context, measure_cell))
+        nuklear::tooltip::text(context, "The measure where the MIDI file starts, numbered as in the chart. Empty: the first.");
 }
-
-auto audio_midi_files_height() -> float { return 2.0f * metrics::control_default + metrics::row_text; }
 
 } // namespace wormedit::ui

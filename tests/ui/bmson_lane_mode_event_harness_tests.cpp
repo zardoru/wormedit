@@ -161,7 +161,7 @@ TEST_CASE("BMSON lane_mode Sounds kind change uses the same action", "[frontend-
         .bmson_channel_id = wormedit::object_id_t{71}};
     audio_fixture(harness, row);
     (void)harness.frame();
-    check_emitted(click_label(harness, "Kind: Stem (make stem)"), WORM_UI_COMPOSE_ACTION_MAKE_BMSON_STEM, 71);
+    check_emitted(click_label(harness, "Make stem"), WORM_UI_COMPOSE_ACTION_MAKE_BMSON_STEM, 71);
 }
 
 TEST_CASE("BMSON lane_mode restart conversion waits for confirmation and rejects stale state", "[frontend-state][event-harness][bmson][lane_mode]") {
@@ -171,7 +171,7 @@ TEST_CASE("BMSON lane_mode restart conversion waits for confirmation and rejects
         .bmson_channel_id = wormedit::object_id_t{71}, .bmson_channel_continues = true};
     audio_fixture(harness, row);
     (void)harness.frame();
-    const auto requested = click_label(harness, "Kind: Keysound (pack into columns)");
+    const auto requested = click_label(harness, "Pack into columns");
     for (const auto& frame : requested) check_ui(frame.get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);
     (void)harness.frame();
     check_ui(harness.drawn_text().find("continuation points need a stem lane") != std::string::npos);

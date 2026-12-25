@@ -2219,7 +2219,7 @@ void expect_filtered_sound_rows(const nuklear_event_harness_t& harness) {
 
 void expect_sound_sections(const nuklear_event_harness_t& harness) {
     CHECK(harness.drawn_text().find("Sounds") != std::string::npos);
-    CHECK(harness.drawn_text().find("Slice into keysounds") != std::string::npos);
+    CHECK(harness.drawn_text().find("Where to cut") != std::string::npos);
     CHECK(harness.drawn_text().find("Properties") != std::string::npos);
     CHECK(harness.drawn_text().find("Kick") != std::string::npos);
     CHECK(harness.drawn_text().find("Snare") != std::string::npos);

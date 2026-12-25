@@ -89,6 +89,8 @@ struct audio_slices_view_t {
     // The rows' pixels: the waveform is drawn scaled from this width to its widget's.
     uint32_t waveform_pixel_width;
     std::vector<wormedit::ui::waveform_row_view_t> waveform_rows;
+    // The loudest sample, 0 to 1, of equal stretches of the whole sound, whatever the waveform shows.
+    std::vector<float> overview_peaks;
     bool has_chart;
     chart_id_t chart_id;
     uint64_t document_revision;

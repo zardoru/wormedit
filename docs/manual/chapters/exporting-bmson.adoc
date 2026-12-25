@@ -118,7 +118,7 @@ to its stem.
 === Changing a sound between stem and keysound
 
 Right-click a stem lane header and choose *Pack into columns*, right-click a packed event
-and choose *Make stem*, or use the *Kind* button in the Sounds tab's Properties column. Each
+and choose *Make stem*, or use the same button in the sound's *Properties* on *Audio Slices*. Each
 is one undo step, and a round trip leaves the chart unchanged.
 
 A stem that has any continue marker cannot be packed: the reason shown is

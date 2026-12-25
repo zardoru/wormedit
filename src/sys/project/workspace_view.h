@@ -242,6 +242,7 @@ struct frontend_workspace_view_t {
     // frames per pixel, pixel width) and the detail layer's generation.
     keyed_cache_t<audio_waveform_rows_key_t,
         std::vector<wormedit::ui::waveform_row_view_t>> audio_waveform_rows;
+    keyed_cache_t<audio_waveform_rows_key_t, std::vector<float>> audio_overview_peaks;
 #endif
 
     [[nodiscard]] static auto from(const workspace_view_t& source,

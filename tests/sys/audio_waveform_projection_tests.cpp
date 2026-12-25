@@ -3,6 +3,7 @@
 #include "sys/app/frame_timing.h"
 #include "ui/frontend/metadata_view.h"
 #include "ui/frontend/audio_slices_view.h"
+#include "ui/frontend/audio_view_limits.h"
 #include "ui/frontend/metadata_audio.h"
 #include <wormedit/persistence/recovery_controller.h>
 #include <catch2/catch_test_macros.hpp>
@@ -47,6 +48,18 @@ TEST_CASE("Sounds waveform projection uses the visible source-frame viewport",
     CHECK(frame.view.audio_slices->waveform_end_frame == 7'000);
     REQUIRE(frame.view.audio_slices->waveform_rows.size() == 100);
     CHECK(frame.view.audio_slices->waveform_rows.front().absolute_peak[0] == 0.75F);
+}
+
+TEST_CASE("The overview shows the whole sound, whatever the waveform shows of it",
+          "[sys][audio-waveform-projection]") {
+    auto frame = frame_fixture();
+    const auto analysis = analysis_fixture();
+    const wormedit::ui::audio_waveform_viewport_request_t request{wormedit::asset_id_t{7}, 10'000, 6'000, 10.0, 100, true};
+    wormedit::sys::populate_audio_waveform_views(frame, &analysis, false, 1280, &request);
+    const auto& overview = frame.view.audio_slices->overview_peaks;
+    REQUIRE(overview.size() == wormedit::ui::audio_overview_peak_count);
+    CHECK(overview.front() == 0.25F);
+    CHECK(overview.back() == 0.75F);
 }
 
 TEST_CASE("Sounds waveform projection rejects stale and malformed requests",

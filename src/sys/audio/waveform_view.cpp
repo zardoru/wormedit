@@ -643,6 +643,15 @@ void build_audio_waveform_rows(const audio::waveform_t& waveform, const audio::w
         rows.push_back({.y_pixels = row.y_pixels, .absolute_peak = row.absolute_peak, .rms = row.rms,
                         .sample_point = row.sample_point, .samples = row.samples});
 }
+
+void build_audio_overview_peaks(const audio::waveform_t& waveform, const audio::waveform_viewport_t& whole,
+                                std::vector<float>& peaks) {
+    peaks.assign(whole.pixel_width, 0.0f);
+    for (const auto& row : audio::aligned_waveform_view_result_t::from(waveform, {}, whole).rows) {
+        const auto place = static_cast<std::size_t>(std::clamp<double>(row.y_pixels, 0.0, static_cast<double>(peaks.size() - 1)));
+        peaks[place] = std::clamp(std::max(row.absolute_peak[0], row.absolute_peak[1]), peaks[place], 1.0f);
+    }
+}
 } // namespace
 
 void populate_audio_waveform_views(
@@ -678,6 +687,10 @@ void populate_audio_waveform_views(
     if (rows.empty()) return;
 
     audio.waveform_rows.assign(rows.begin(), rows.end());
+    const auto whole = wormedit::audio::fit_waveform_viewport(waveform.total_frames, ui::audio_overview_peak_count);
+    audio.overview_peaks = flattened.audio_overview_peaks.get_or_build(
+        audio_waveform_rows_key_t{.waveform = &waveform, .frames_per_pixel = whole.frames_per_pixel, .pixel_width = whole.pixel_width},
+        std::bind_front(build_audio_overview_peaks, std::cref(waveform), std::cref(whole)));
     audio.waveform_available = true;
     audio.total_frames = waveform.total_frames;
     audio.waveform_begin_frame = viewport.begin_frame;

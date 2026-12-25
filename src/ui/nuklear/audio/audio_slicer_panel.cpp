@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <functional>
+#include <initializer_list>
 #include <iterator>
 #include <span>
 #include <string>
@@ -70,30 +72,34 @@ void render_divisions(nk_context* context, audio_slicer_settings_t& draft) {
     if (picked.chosen >= 0) draft.division = divisions[static_cast<std::size_t>(picked.chosen)].division;
 }
 
-void render_options(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
-    nk_layout_row_dynamic(context, metrics::control_compact, 2);
-    const auto& placement = view.placement;
-    const bool cuts_stem = placement.in_stem && draft.place_in_chart;
+void render_piece_options(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
+    nk_layout_row_dynamic(context, metrics::control_compact, 1);
+    const bool cuts_stem = view.placement.in_stem && draft.place_in_chart;
     render_setting_checkbox(context, "Skip silence", "Silent slices get no sound and no event.", draft.skip_silence);
-    render_setting_checkbox(context, "Reuse repeats",
-                  cuts_stem ? "A stem cut where it plays stays one sound."
-                            : "Slices that sound the same become one sound. Suits an instrument whose notes always sound alike.", draft.reuse_repeats, !cuts_stem);
     render_setting_checkbox(context, "Keep held notes whole",
                   view.has_placed_cuts ? "Your own cuts all stay."
                                        : "Cuts only where a sound starts, so a note that lasts several steps stays one slice.",
                   draft.join_held, !view.has_placed_cuts);
-    const auto* place = placement.in_stem
-        ? "Splits the stem's own event in the chart, and the stem stays one sound. Turn off to make a sound of every slice instead."
-        : "Puts every slice at its place in the chart, in an empty BGM column. An event that plays the whole "
-          "sound makes way for them.";
-    render_setting_checkbox(context, placement.in_stem ? "Cut where it plays" : "Place in BGM",
-                  placement.blocked.empty() ? place : placement.blocked.c_str(), draft.place_in_chart,
-                  placement.blocked.empty());
+    render_setting_checkbox(context, "Reuse repeats",
+                  cuts_stem ? "A stem cut where it plays stays one sound."
+                            : "Slices that sound the same become one sound. Suits an instrument whose notes always sound alike.", draft.reuse_repeats, !cuts_stem);
     render_setting_checkbox(context, "Keep the lead-in",
                   cuts_stem ? "A stem always plays what comes before Start."
                             : "What sounds before Start, such as a reverse reverb, becomes a slice that plays just ahead of the first beat.\n"
                               "Off: it is left out.",
                   draft.keep_lead_in, !cuts_stem);
+}
+
+void render_placement(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft) {
+    const auto& placement = view.placement;
+    const auto* place = placement.in_stem
+        ? "Splits the stem's own event in the chart, and the stem stays one sound. Turn off to make a sound of every slice instead."
+        : "Puts every slice at its place in the chart, in an empty BGM column. An event that plays the whole "
+          "sound makes way for them.";
+    nk_layout_row_dynamic(context, metrics::control_compact, 1);
+    render_setting_checkbox(context, placement.in_stem ? "Cut where it plays" : "Place in BGM",
+                  placement.blocked.empty() ? place : placement.blocked.c_str(), draft.place_in_chart,
+                  placement.blocked.empty());
 }
 
 // The grid's cuts, less those that joined or silent pieces make needless.
@@ -164,97 +170,108 @@ void draw_measure_label(nk_context* context, nk_command_buffer* canvas, struct n
                  nk_rgba(0, 0, 0, 0), chrome::text_faint());
 }
 
-// Turns the grid's proposals into cuts of the sound's own, or takes those away again.
-void render_cut_buttons(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action, bool enabled) {
+constexpr float message_height = 48.0f; // three lines
+
+auto stacked_height(const nk_context* context, std::initializer_list<float> rows) -> float {
+    return std::ranges::fold_left(rows, static_cast<float>(rows.size()) * context->style.window.spacing.y, std::plus{});
+}
+
+void render_line_up_button(nk_context* context, const audio_slicer_view_t& slicer, audio_ui_window_t& action, bool enabled) {
+    if (!chrome::Button{.label = "Line up first note",
+            .tooltip = "Changes the offset, so that the first note of the MIDI file is where the sound's first note is heard.",
+            .enabled = enabled && !slicer.midi.aligned_offset.empty()}.render(context)) return;
+    auto draft = slicer.draft;
+    draft.offset = slicer.midi.aligned_offset;
+    action.audio_slicer = std::move(draft);
+}
+
+void render_skip_gap_button(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action, bool enabled) {
     const auto& slicer = view.slicer;
-    const auto request = [&](std::vector<std::uint64_t> cuts) {
-        action.audio_slicer = audio_cuts_edit_t{view.selected_resource_id, view.document_revision, std::move(cuts)};
-    };
-    nk_layout_row_dynamic(context, metrics::control_compact, 3);
-    if (chrome::Button{.label = "Edit cuts by hand",
-            .tooltip = "Turns the dotted lines into cuts of your own, to move, add and remove on the waveform.\n"
-                       "The chart changes only with the large button below.",
-            .enabled = enabled && !slicer.has_placed_cuts && !slicer.cut_frames.empty()}.render(context))
-        request(proposed_cuts(slicer));
-    if (chrome::Button{.label = "Clear cuts", .tooltip = "Removes your own cuts and goes back to the proposed ones. The chart stays as it is.",
-            .enabled = enabled && slicer.has_placed_cuts}.render(context)) request({});
-    if (slicer.draft.cuts_whole_part()) {
-        if (chrome::Button{.label = "Line up first note",
-                .tooltip = "Changes the offset, so that the first note of the MIDI file is where the sound's first note is heard.",
-                .enabled = enabled && !slicer.midi.aligned_offset.empty()}.render(context)) {
-            auto draft = slicer.draft;
-            draft.offset = slicer.midi.aligned_offset;
-            action.audio_slicer = std::move(draft);
-        }
-        return;
-    }
-    const auto* skip = slicer.can_move_start()
+    const auto* tooltip = slicer.can_move_start()
         ? "For a recording with a gap in front of its first note: moves Start, and the cuts with it, so that the note "
           "begins on the grid line before it. Choose a grid that note can be on first.\n"
           "A reverse reverb in front of the note is not taken for it, and is kept as the lead-in."
         : "The cuts of this stem hold it in place.";
-    if (chrome::Button{.label = "Skip gap in front", .tooltip = skip,
+    if (chrome::Button{.label = "Skip gap in front", .tooltip = tooltip,
             .enabled = enabled && slicer.can_move_start() && slicer.aligned_start_frame.has_value()}.render(context))
         action.audio_slicer = audio_cut_editor_t::with_start(view, *slicer.aligned_start_frame);
 }
 
 } // namespace
 
-auto audio_slicer_controls_height(nk_context* context, const audio_slicer_view_t& view) -> float {
-    const auto& pending = worm_ui_nuklear_audio_state().slicer_pending_draft;
-    const auto& draft = pending ? *pending : view.draft;
-    const auto spacing = context->style.window.spacing.y;
-    constexpr int option_rows = 3;
-    if (draft.cuts_whole_part()) {
-        constexpr int default_rows = 3; // the tempo's source, the tempo and the chords
-        constexpr int rows = default_rows + audio_midi_file_rows + option_rows + 1 + 1 + 1;
-        return default_rows * metrics::control_default + audio_midi_files_height() +
-               (option_rows + 1) * metrics::control_compact + metrics::row_text + metrics::control_primary +
-               static_cast<float>(rows) * spacing;
+void render_audio_cut_buttons(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action) {
+    const auto& slicer = view.slicer;
+    const bool enabled = !worm_ui_nuklear_audio_state().slicer_pending_draft;
+    const auto request = [&](std::vector<std::uint64_t> cuts) {
+        action.audio_slicer = audio_cuts_edit_t{view.selected_resource_id, view.document_revision, std::move(cuts)};
+    };
+    if (slicer.has_placed_cuts) {
+        if (chrome::Button{.label = "Clear cuts", .tooltip = "Removes your own cuts and goes back to the proposed ones. The chart stays as it is.",
+                .enabled = enabled}.render(context)) request({});
+    } else if (chrome::Button{.label = "Edit cuts by hand",
+                   .tooltip = "Turns the dotted lines into cuts of your own, to move, add and remove on the waveform.\n"
+                              "The chart changes only with the large button above.",
+                   .enabled = enabled && !slicer.cut_frames.empty()}.render(context)) {
+        request(proposed_cuts(slicer));
     }
-    if (draft.cuts_recorded_notes()) {
-        constexpr int own_rows = 4; // the tempo's source, the tempo, the message and the button
-        return 2.0f * metrics::control_default + audio_midi_files_height() + audio_midi_settings_height() +
-               metrics::row_text + metrics::control_primary +
-               static_cast<float>(own_rows + audio_midi_file_rows + audio_midi_setting_rows) * spacing;
-    }
-    const int default_rows = draft.tempo == audio_slicer_tempo_t::typed ? 2 : 1;
-    constexpr int compact_rows = division_rows + option_rows + 1;
-    const int rows = default_rows + compact_rows + 1 + 1;
-    return static_cast<float>(default_rows) * metrics::control_default +
-           static_cast<float>(compact_rows) * metrics::control_compact + metrics::row_text +
-           metrics::control_primary + static_cast<float>(rows) * spacing;
+    if (slicer.draft.cuts_whole_part()) render_line_up_button(context, slicer, action, enabled);
+    else render_skip_gap_button(context, view, action, enabled);
 }
 
-void render_audio_slicer_controls(nk_context* context, const audio_slices_view_t& audio, audio_ui_window_t& action) {
-    const auto& view = audio.slicer;
+auto audio_slicer_form_t::from(const audio_slices_view_t& view) -> audio_slicer_form_t {
     auto& pending = worm_ui_nuklear_audio_state().slicer_pending_draft;
-    if (pending == view.draft) pending.reset();
-    auto draft = pending.value_or(view.draft);
+    if (pending == view.slicer.draft) pending.reset();
+    return audio_slicer_form_t{view, pending.value_or(view.slicer.draft)};
+}
 
-    render_tempo_source(context, draft);
-    std::optional<audio_slicer_action_t> midi_file;
-    if (draft.tempo == audio_slicer_tempo_t::midi) midi_file = render_audio_midi_files(context, view, draft);
-    if (draft.tempo != audio_slicer_tempo_t::chart) render_typed_tempo(context, draft);
-    const bool cuts_recorded_notes = draft.cuts_recorded_notes();
-    if (cuts_recorded_notes) render_audio_midi_settings(context, view, draft);
-    else {
-        if (draft.cuts_whole_part()) render_audio_chord_setting(context, draft);
-        else render_divisions(context, draft);
-        render_options(context, view, draft);
-    }
-    if (draft == view.draft) pending.reset();
-    else pending = std::move(draft);
-    if (pending) action.audio_slicer = *pending;
-    if (midi_file) action.audio_slicer = std::move(midi_file);
-    if (!cuts_recorded_notes) render_cut_buttons(context, audio, action, !pending);
+auto audio_slicer_form_t::heights(const nk_context* context) const -> heights_t {
+    constexpr auto field = metrics::control_default;
+    constexpr auto compact = metrics::control_compact;
+    const auto grid = stacked_height(context, {compact, compact});
+    static_assert(division_rows == 2);
+    const auto tempo = stacked_height(context, {field});
+    const auto midi = tempo + stacked_height(context, {field, field, metrics::row_text, field});
+    const auto source = records_notes() ? midi
+                      : draft_.cuts_whole_part() ? midi + stacked_height(context, {field})
+                      : draft_.tempo == audio_slicer_tempo_t::typed ? tempo + stacked_height(context, {field}) + grid
+                                                                    : tempo + grid;
+    const auto options = records_notes() ? stacked_height(context, {field, field, field, field, field, field})
+                                                      : stacked_height(context, {compact, compact, compact, compact});
+    const auto placement = stacked_height(context, {compact}) + (records_notes() ? stacked_height(context, {field}) : 0.0f);
+    return {.source = source, .options = options,
+            .result = placement + stacked_height(context, {message_height, metrics::control_primary})};
+}
 
-    nk_layout_row_dynamic(context, metrics::row_text, 1);
-    nk_label(context, view.message.c_str(), NK_TEXT_LEFT);
+void audio_slicer_form_t::render_source(nk_context* context, audio_ui_window_t& action) {
+    render_tempo_source(context, draft_);
+    if (draft_.tempo == audio_slicer_tempo_t::midi)
+        if (auto file = render_audio_midi_files(context, view_.slicer, draft_)) action.audio_slicer = std::move(file);
+    if (draft_.tempo != audio_slicer_tempo_t::chart) render_typed_tempo(context, draft_);
+    if (draft_.cuts_whole_part()) render_audio_chord_setting(context, draft_);
+    else if (draft_.tempo != audio_slicer_tempo_t::midi) render_divisions(context, draft_);
+}
+
+void audio_slicer_form_t::render_options(nk_context* context) {
+    if (records_notes()) render_audio_midi_settings(context, draft_);
+    else render_piece_options(context, view_.slicer, draft_);
+}
+
+void audio_slicer_form_t::render_result(nk_context* context, audio_ui_window_t& action) {
+    const auto& slicer = view_.slicer;
+    if (records_notes()) render_audio_midi_placement(context, slicer, draft_);
+    else render_placement(context, slicer, draft_);
+    auto& pending = worm_ui_nuklear_audio_state().slicer_pending_draft;
+    if (draft_ == slicer.draft) pending.reset();
+    else pending = draft_;
+    // A file that was just chosen goes first; the settings follow in the next frame.
+    if (pending && !action.audio_slicer) action.audio_slicer = *pending;
+
+    nk_layout_row_dynamic(context, message_height, 1);
+    nk_label_wrap(context, slicer.message.c_str());
     nk_layout_row_dynamic(context, metrics::control_primary, 1);
-    const bool enabled = !pending && view.can_slice && view.plan_key;
-    const auto* label = view.slice_label.empty() ? "Slice" : view.slice_label.c_str();
-    if (chrome::button_label(context, label, chrome::ButtonKind::primary, enabled)) action.audio_slicer = *view.plan_key;
+    const bool enabled = !pending && slicer.can_slice && slicer.plan_key;
+    const auto* label = slicer.slice_label.empty() ? "Slice" : slicer.slice_label.c_str();
+    if (chrome::button_label(context, label, chrome::ButtonKind::primary, enabled)) action.audio_slicer = *slicer.plan_key;
 }
 
 void draw_audio_slicer_fills(nk_command_buffer* canvas, struct nk_rect bounds, const audio_slicer_view_t& view,

@@ -5,7 +5,7 @@
 #include "ui/nuklear/app/sdl_backend.h"
 #include "ui/nuklear/audio/audio_cut_editor.h"
 #include "ui/nuklear/audio/audio_midi_roll.h"
-#include "ui/nuklear/audio/audio_scroll_bar.h"
+#include "ui/nuklear/audio/audio_overview.h"
 #include "ui/nuklear/audio/audio_slicer_panel.h"
 #include "ui/nuklear/audio/audio_state.h"
 #include "ui/nuklear/audio/audio_ui_window.h"
@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -205,24 +206,35 @@ auto waveform_navigation_hint(audio_waveform_host_t host, bool can_cut) -> const
 auto waveform_height(nk_context* context, audio_waveform_host_t host) -> float {
     if (host == audio_waveform_host_t::metadata) return 180.0f;
     return layout::remaining_content_height(context,
-        {.minimum = 80.0f, .reserved = metrics::row_text + metrics::gap_small + audio_scroll_bar_height +
+        {.minimum = 80.0f, .reserved = metrics::row_text + metrics::gap_small + audio_overview_height +
                                        context->style.window.spacing.y});
 }
 
-// Length and zoom on the left; Compose's zoom buttons on the right.
-void render_waveform_header(nk_context* context, const audio_slices_view_t& view) {
+// The sound, then the buttons for its cuts, then Compose's zoom buttons.
+void render_waveform_header(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action,
+                            audio_waveform_host_t host) {
+    constexpr float roomy_width = 840.0f;
+    const bool shows_cut_buttons = host == audio_waveform_host_t::audio_slices && view.slicer.can_place_cuts();
+    const bool shows_zoom = !shows_cut_buttons || nk_window_get_content_region(context).w >= roomy_width;
     nk_layout_row_template_begin(context, metrics::control_default);
     nk_layout_row_template_push_dynamic(context);
-    nk_layout_row_template_push_static(context, 116.0f);
+    for (int button = 0; shows_cut_buttons && button < 2; ++button) nk_layout_row_template_push_static(context, 156.0f);
+    if (shows_zoom) nk_layout_row_template_push_static(context, 124.0f);
     chrome::IconButton::layout_columns(context, 3);
     nk_layout_row_template_push_static(context, 44.0f);
     nk_layout_row_template_end(context);
     const auto seconds = wormedit::to_double(wormedit::rational_t{view.total_frames, view.sample_rate});
-    nk_labelf(context, NK_TEXT_LEFT, "%.2f s · %u Hz", seconds, view.sample_rate);
-    const auto frames_per_measure = view.slicer.grid.frames_per_measure;
-    if (frames_per_measure > 0.0 && state.waveform_viewport.frames_per_pixel > 0.0)
-        nk_labelf(context, NK_TEXT_RIGHT, "%.0f px/measure", frames_per_measure / state.waveform_viewport.frames_per_pixel);
-    else nk_label(context, "", NK_TEXT_LEFT);
+    const auto sound = std::ranges::find(view.sound_rows, view.selected_resource_id, &sound_row_view_t::resource_id);
+    if (host == audio_waveform_host_t::audio_slices && sound != view.sound_rows.end())
+        nk_labelf(context, NK_TEXT_LEFT, "%s · %.2f s · %u Hz", sound->name.c_str(), seconds, view.sample_rate);
+    else nk_labelf(context, NK_TEXT_LEFT, "%.2f s · %u Hz", seconds, view.sample_rate);
+    if (shows_cut_buttons) render_audio_cut_buttons(context, view, action);
+    if (shows_zoom) {
+        const auto frames_per_measure = view.slicer.grid.frames_per_measure;
+        if (frames_per_measure > 0.0 && state.waveform_viewport.frames_per_pixel > 0.0)
+            nk_labelf(context, NK_TEXT_RIGHT, "%.0f px/measure", frames_per_measure / state.waveform_viewport.frames_per_pixel);
+        else nk_label(context, "", NK_TEXT_LEFT);
+    }
     const auto centre = state.waveform_viewport.pixel_width * 0.5;
     if (chrome::IconButton{lucide::Glyph::zoom_out, "Zoom out"}.render(context)) zoom_waveform(view, centre, 1.0 / zoom_step);
     if (chrome::IconButton{lucide::Glyph::zoom_in, "Zoom in"}.render(context)) zoom_waveform(view, centre, zoom_step);
@@ -232,6 +244,38 @@ void render_waveform_header(nk_context* context, const audio_slices_view_t& view
     }
     if (chrome::Button{.label = "Fit", .tooltip = "Show the whole sound"}.render(context))
         zoom_waveform(view, 0.0, 1.0e-9);
+}
+
+// Beside the waveform: an arrow where the sound goes on, which shows the next part. Empty where it ends.
+void render_waveform_edge(nk_context* context, struct nk_rect edge, bool is_left) {
+    auto& viewport = state.waveform_viewport;
+    const bool goes_on = is_left ? viewport.begin_frame > 0
+                                 : wormedit::audio::waveform_viewport_end_frame(viewport) < viewport.total_frames;
+    if (!goes_on) return;
+    constexpr double page = 0.8;
+    constexpr float arrow = 5.0f;
+    const auto& input = context->input;
+    const bool is_hovered = !(context->current->flags & NK_WINDOW_NO_INPUT) && !state.waveform_pan_active && !state.cut_drag &&
+                            nk_input_is_mouse_hovering_rect(&input, edge);
+    auto* canvas = nk_window_get_canvas(context);
+    nk_fill_rect(canvas, edge, 0.0f, theme::ui(is_hovered ? theme::UiColor::surface_hover : theme::UiColor::surface));
+    const auto x = edge.x + edge.w * 0.5f;
+    const auto y = edge.y + edge.h * 0.5f;
+    const auto tip = is_left ? -arrow * 0.5f : arrow * 0.5f;
+    nk_fill_triangle(canvas, x - tip, y - arrow, x - tip, y + arrow, x + tip, y,
+                     theme::ui(is_hovered ? theme::UiColor::text_bright : theme::UiColor::text_muted));
+    if (!is_hovered) return;
+    nuklear::tooltip::text(context, is_left ? "Show the part before this" : "Show the part after this");
+    if (nk_input_is_mouse_pressed(&input, NK_BUTTON_LEFT))
+        viewport = wormedit::audio::pan_waveform_viewport(viewport, (is_left ? -page : page) * viewport.pixel_width);
+}
+
+// Leaves room for the edges; returns what is left for the sound itself.
+auto render_waveform_edges(nk_context* context, struct nk_rect bounds) -> struct nk_rect {
+    constexpr auto width = audio_waveform_edge_width;
+    render_waveform_edge(context, nk_rect(bounds.x, bounds.y, width, bounds.h), true);
+    render_waveform_edge(context, nk_rect(bounds.x + bounds.w - width, bounds.y, width, bounds.h), false);
+    return nk_rect(bounds.x + width, bounds.y, bounds.w - 2.0f * width, bounds.h);
 }
 
 // Pointing at a slice says where it is; clicking it plays it. A drag pans instead.
@@ -347,6 +391,22 @@ void draw_played_slice(nk_context* context, nk_command_buffer* canvas, struct nk
         fill_stretch(canvas, bounds, axis, piece->begin_frame, piece->end_frame, chrome::with_alpha(color, 16));
 }
 
+// The counterpart of Start's line and flag, where the sound is over.
+void draw_sound_end(const nk_context* context, nk_command_buffer* canvas, struct nk_rect bounds, float x) {
+    constexpr float flag_height = 18.0f;
+    constexpr float margin = 5.0f;
+    constexpr std::string_view label{"End"};
+    if (x > bounds.x + bounds.w + 1.0f) return;
+    const auto* font = context->style.font;
+    const auto width = font->width(font->userdata, font->height, label.data(), static_cast<int>(label.size())) + 2.0f * margin;
+    const auto flag = nk_rect(x - width, bounds.y + bounds.h - flag_height, width, flag_height);
+    const auto color = theme::ui(theme::UiColor::text_muted);
+    nk_stroke_line(canvas, x - 1.0f, bounds.y, x - 1.0f, bounds.y + bounds.h, 2.0f, color);
+    nk_fill_rect(canvas, flag, 0.0f, color);
+    nk_draw_text(canvas, nk_rect(flag.x + margin, flag.y + (flag.h - font->height) * 0.5f, width - margin, font->height),
+                 label.data(), static_cast<int>(label.size()), font, color, theme::ui(theme::UiColor::background));
+}
+
 void draw_waveform(nk_context* context, struct nk_rect bounds, const audio_slices_view_t& view, float shift,
                    audio_waveform_host_t host, std::span<const waveform_row_view_t> rows) {
     auto* canvas = nk_window_get_canvas(context);
@@ -368,6 +428,7 @@ void draw_waveform(nk_context* context, struct nk_rect bounds, const audio_slice
         const auto grid_axis = axis.shifted(cuts.dragged_pixels(context));
         draw_audio_grid(context, canvas, bounds, view.slicer, grid_axis);
         draw_audio_slicer_cuts(canvas, bounds, view.slicer, grid_axis);
+        draw_sound_end(context, canvas, bounds, axis.x_of(view.total_frames));
         cuts.draw(context, canvas);
     }
     draw_played_slice(context, canvas, bounds, view, axis, sliced);
@@ -420,15 +481,19 @@ void render_audio_waveform_panel(nk_context* context, const audio_slices_view_t&
     const auto* missing = missing_waveform_text(view);
     if (host == audio_waveform_host_t::audio_slices) render_midi_notes(context, view, !missing);
     if (missing) {
-        nk_layout_row_dynamic(context, metrics::control_compact, 1);
-        nk_label(context, missing, NK_TEXT_LEFT);
+        const bool fills_panel = host == audio_waveform_host_t::audio_slices;
+        nk_layout_row_dynamic(context, fills_panel ? layout::remaining_content_height(context, {.minimum = metrics::control_compact})
+                                                   : metrics::control_compact, 1);
+        nk_label(context, missing, fills_panel ? NK_TEXT_CENTERED : NK_TEXT_LEFT);
         return;
     }
-    render_waveform_header(context, view);
+    render_waveform_header(context, view, action, host);
     const auto part_roll = host == audio_waveform_host_t::audio_slices ? next_part_roll(context, view) : std::nullopt;
     nk_layout_row_dynamic(context, waveform_height(context, host), 1);
     struct nk_rect bounds{};
-    if (nk_widget(&bounds, context) == NK_WIDGET_INVALID || bounds.w <= 1.0f || bounds.h <= 1.0f) return;
+    if (nk_widget(&bounds, context) == NK_WIDGET_INVALID || bounds.h <= 1.0f ||
+        bounds.w <= 2.0f * audio_waveform_edge_width + 1.0f) return;
+    bounds = render_waveform_edges(context, bounds);
     const bool was_panning = state.waveform_pan_active;
     fit_viewport_to_width(view, static_cast<std::uint32_t>(std::max(1.0f, bounds.w)));
     const audio_waveform_axis_t axis{.left = bounds.x, .viewport = state.waveform_viewport};
@@ -442,8 +507,10 @@ void render_audio_waveform_panel(nk_context* context, const audio_slices_view_t&
     draw_waveform(context, bounds, view, shift, host, rows);
     // After the waveform, which may just have moved.
     if (part_roll)
-        render_audio_part_roll(context, view.slicer.midi, *part_roll, {.left = bounds.x, .viewport = state.waveform_viewport});
-    if (host == audio_waveform_host_t::audio_slices) render_audio_scroll_bar(context, state.waveform_viewport);
+        render_audio_part_roll(context, view.slicer.midi, nk_rect(bounds.x, part_roll->y, bounds.w, part_roll->h), {.left = bounds.x, .viewport = state.waveform_viewport});
+    if (host == audio_waveform_host_t::audio_slices)
+        render_audio_overview(context, view.overview_peaks,
+                              view.playhead.transform([](const auto& playhead) { return playhead.frame; }), state.waveform_viewport);
     render_waveform_status(context, view, delta, host);
 }
 

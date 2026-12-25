@@ -68,7 +68,7 @@ TEST_CASE("Sounds copy action carries the selected asset and current chart revis
     set_audio_fixture(harness, rows.data(), rows.size());
     (void)harness.frame();
 
-    const auto button = harness.drawn_text_center("Copy source into project");
+    const auto button = harness.drawn_text_center("Copy into project");
     REQUIRE(button);
     const auto frames = click_at(harness, button->first, button->second);
     const auto found = std::ranges::find_if(frames, [](const auto& frame) {
@@ -88,7 +88,7 @@ TEST_CASE("Sounds copy action stays inert when the selected source is missing",
     set_audio_fixture(harness, rows.data(), rows.size());
     (void)harness.frame();
 
-    const auto button = harness.drawn_text_center("Copy source into project");
+    const auto button = harness.drawn_text_center("Copy into project");
     REQUIRE(button);
     const auto frames = click_at(harness, button->first, button->second);
     CHECK(frames.back().get().compose.kind == WORM_UI_COMPOSE_ACTION_NONE);

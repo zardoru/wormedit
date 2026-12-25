@@ -20,8 +20,9 @@ sample). Users can tag sounds. A Woslicer/bmhelper-style slicer lives here
 later covering more bmhelper functions.
 
 Decision (Zar, 2026-12-25), replacing the three-column layout above: the waveform is a second row,
-not a middle column. Sounds run down the left; the slicer and the properties sit side by side above
-the waveform. The waveform follows Compose's controls and its px/measure zoom, with dim measure and
+not a middle column. Sounds run down the left, with the selected one's properties under them. The slicer is
+one low strip above the waveform (*Where to cut*, *What to keep*, *Result*); what edits the sound's own cuts
+is on the waveform's toolbar. Under the waveform an overview of the whole sound frames the visible part. The waveform follows Compose's controls and its px/measure zoom, with dim measure and
 beat lines, dotted lines for the cuts a tool proposes and bright lines for the cuts the sound has.
 The sound list is Compose's Sounds dock (`sound_list_host_t`), not a second, poorer list.
 Manual cuts are stored on the sound (`resource_entry_t::cut_frames`, optional `cuts` in the project

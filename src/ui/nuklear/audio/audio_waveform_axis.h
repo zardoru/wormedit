@@ -7,6 +7,10 @@
 
 namespace wormedit::ui {
 
+// The strip on either side of a waveform. It is empty where the sound begins or ends, and has an
+// arrow where the sound goes on.
+inline constexpr float audio_waveform_edge_width = 14.0f;
+
 // Which screen x a source frame has in a drawn waveform. `shift` is how far an alignment drag moved it.
 struct audio_waveform_axis_t {
     float left{};

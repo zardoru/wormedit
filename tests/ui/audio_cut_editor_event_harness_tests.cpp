@@ -1,6 +1,7 @@
 #include "nuklear_event_harness.h"
 #include "ui/frontend/audio_slices_view.h"
 #include "ui/nuklear/audio/audio_state.h"
+#include "ui/nuklear/audio/audio_waveform_axis.h"
 #include <catch2/catch_test_macros.hpp>
 #include <optional>
 #include <source_location>
@@ -52,13 +53,19 @@ struct fixture_t {
         audio().slicer.has_placed_cuts = true;
         (void)harness.frame();
     }
-    // Screen position of a source frame; the waveform's right edge is the Fit button's.
+    // Where the waveform starts; its right edge and an arrow's strip end at the Fit button's.
+    auto left() -> float {
+        const auto fit = harness.drawn_text_center("Fit");
+        REQUIRE(fit);
+        return fit->first + 22.0f - wormedit::ui::audio_waveform_edge_width -
+               static_cast<float>(worm_ui_nuklear_audio_state().waveform_viewport.pixel_width);
+    }
+    // Screen position of a source frame.
     auto point(double frame) -> std::pair<float, float> {
         const auto fit = harness.drawn_text_center("Fit");
         REQUIRE(fit);
         const auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
-        const auto left = fit->first + 22.0f - static_cast<float>(viewport.pixel_width);
-        return {left + static_cast<float>(frame / viewport.frames_per_pixel), fit->second + below_header};
+        return {left() + static_cast<float>(frame / viewport.frames_per_pixel), fit->second + below_header};
     }
     static auto edit_of(const workspace_action_snapshot_t& snapshot) -> const wormedit::ui::audio_cuts_edit_t* {
         const auto& action = snapshot.get().audio_slicer;
@@ -154,12 +161,12 @@ TEST_CASE("Edit cuts by hand stores the grid's proposals and Clear cuts drops th
           "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
     fixture_t fixture;
     using enum wormedit::ui::audio_slicer_piece_kind_t;
-    check(!fixture.click_label("Clear cuts"));
+    check(!fixture.harness.drawn_text_center("Clear cuts"));
     fixture.audio().slicer.pieces = {{0, 144'000, sound}, {144'000, 288'000, silence}, {288'000, 480'000, sound}};
     (void)fixture.harness.frame();
     check(fixture.click_label("Edit cuts by hand") == cuts_t{144'000, 288'000});
     fixture.place({144'000, 288'000});
-    check(!fixture.click_label("Edit cuts by hand"));
+    check(!fixture.harness.drawn_text_center("Edit cuts by hand"));
     check(fixture.click_label("Clear cuts") == cuts_t{});
 }
 
@@ -180,7 +187,7 @@ TEST_CASE("The notes of a MIDI file leave no cuts to place by hand",
     slicer.midi.summary = "lead.mid · 5 notes, 3 to record";
     (void)fixture.harness.frame();
     check(fixture.harness.drawn_text_center("lead.mid · 5 notes, 3 to record").has_value());
-    check(fixture.harness.drawn_text_center("Save notes to record…").has_value());
+    check(fixture.harness.drawn_text_center("Save notes…").has_value());
     check(!fixture.harness.drawn_text_center("Edit cuts by hand"));
     check(!fixture.double_click(100'000));
 }
@@ -263,17 +270,22 @@ TEST_CASE("Skip gap in front moves the start to the first note's grid line",
     check(fixture.click_label("Skip gap in front") == cuts_t{97'200});
 }
 
-TEST_CASE("The scroll bar under the waveform moves the view",
+TEST_CASE("The overview under the waveform moves the view",
           "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
     fixture_t fixture;
+    fixture.audio().overview_peaks = {0.2f, 0.8f, 0.4f};
+    (void)fixture.harness.frame();
+    check(fixture.harness.drawn_text_center("Whole sound").has_value());
+    check(fixture.harness.drawn_text_center("End").has_value());
     auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
     viewport.frames_per_pixel /= 8.0;
     viewport.begin_frame = 0;
     (void)fixture.harness.frame();
     const auto status = fixture.harness.drawn_text_center("Dotted lines: proposed cuts");
-    const auto fit = fixture.harness.drawn_text_center("Fit");
-    REQUIRE((status && fit));
-    const auto left = fit->first + 22.0f - static_cast<float>(viewport.pixel_width);
+    REQUIRE(status);
+    check(!fixture.harness.drawn_text_center("Whole sound"));
+    check(!fixture.harness.drawn_text_center("End"));
+    const auto left = fixture.left();
     const auto y = status->second - 22.0f;
     const auto send = [&](SDL_Event event) { (void)fixture.harness.frame({&event, 1}); };
     send(wormedit::test::mouse_motion(left + 20.0f, y));
@@ -287,6 +299,25 @@ TEST_CASE("The scroll bar under the waveform moves the view",
     check(viewport.begin_frame == scrolled);
 }
 
+TEST_CASE("The arrows beside the waveform show where the sound goes on",
+          "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
+    fixture_t fixture;
+    auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
+    const auto click_beside = [&](bool is_left) {
+        const auto [x, y] = fixture.point(0);
+        const auto edge = is_left ? x - 7.0f : fixture.left() + static_cast<float>(viewport.pixel_width) + 7.0f;
+        (void)wormedit::test::click_at(fixture.harness, edge, y);
+    };
+    click_beside(false);
+    check(viewport.begin_frame == 0);
+    viewport.frames_per_pixel /= 8.0;
+    (void)fixture.harness.frame();
+    click_beside(false);
+    check(viewport.begin_frame > 47'000 && viewport.begin_frame < 49'000);
+    click_beside(true);
+    check(viewport.begin_frame < 100);
+}
+
 TEST_CASE("The notes of a whole part show over its waveform, and line up with it",
           "[event-harness][sounds-workflow][slicer-ui][slicer-midi]") {
     using namespace wormedit::ui;
@@ -298,7 +329,7 @@ TEST_CASE("The notes of a whole part show over its waveform, and line up with it
         .file = {.notes = {{48'000, 96'000, 60, 100, 0}, {48'000, 96'000, 64, 90, 0}, {96'000, 144'000, 62, 100, 1}}, .end_frame = 144'000},
         .uses = {{2, 1}, {1, 1}}, .frames_per_beat = 24'000, .sample_rate = 48'000, .aligned_offset = "0.2500"};
     (void)fixture.harness.frame();
-    check(!fixture.harness.drawn_text_center("Save notes to record…"));
+    check(!fixture.harness.drawn_text_center("Save notes…"));
     // Right above the waveform, in step with it.
     fixture.below_header = 45.0f;
     const auto [x, y] = fixture.point(50'000);

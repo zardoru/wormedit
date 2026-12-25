@@ -1,5 +1,6 @@
 #include "nuklear_event_harness.h"
 #include "ui/nuklear/audio/audio_state.h"
+#include "ui/nuklear/audio/audio_waveform_axis.h"
 #include "ui/frontend/audio_slices_view.h"
 #include "ui/frontend/metadata_audio.h"
 #include "ui/frontend/options_view.h"
@@ -71,12 +72,12 @@ struct fixture_t {
         release_compose_inputs=released.get().input.compose_inputs.size();
         return result;
     }
-    // Screen position of a source frame in the drawn waveform, whose right edge is the Fit button's.
+    // Screen position of a source frame in the drawn waveform, whose right edge and an arrow's strip end at the Fit button's.
     auto waveform_point(double frame) -> std::pair<float, float> {
         const auto fit = harness.drawn_text_center("Fit");
         expect(fit);
         const auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
-        const auto left = fit->first + 22.0f - static_cast<float>(viewport.pixel_width);
+        const auto left = fit->first + 22.0f - wormedit::ui::audio_waveform_edge_width - static_cast<float>(viewport.pixel_width);
         return {left + static_cast<float>((frame - static_cast<double>(viewport.begin_frame)) / viewport.frames_per_pixel),
                 fit->second + 100.0f};
     }

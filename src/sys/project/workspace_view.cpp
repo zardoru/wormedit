@@ -1400,9 +1400,10 @@ void audio_slices_view_t::reset() {
         sound_rows, usage_rows, asset_ids, slicer.grid.lines, slicer.cut_frames, slicer.snap_frames, slicer.pieces, slicer.message,
         slicer.slice_label, slicer.placement.blocked,
         slicer.draft.bpm, slicer.draft.offset,
-        waveform_rows, sound_kinds.entries);
+        waveform_rows, overview_peaks, sound_kinds.entries);
     asset_ids.clear();
     waveform_rows.clear();
+    overview_peaks.clear();
 }
 
 } // namespace wormedit::ui

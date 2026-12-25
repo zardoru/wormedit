@@ -34,7 +34,7 @@ struct worm_ui_nuklear_audio_state_t {
         bool moves_start{};
     };
     std::optional<cut_drag_t> cut_drag;
-    // The scroll bar's thumb, held this far from its left edge.
+    // The overview's frame, held this far from its left edge.
     std::optional<float> scroll_grab_x;
     bool offset_drag_active{};
     double offset_drag_frames_per_pixel{};

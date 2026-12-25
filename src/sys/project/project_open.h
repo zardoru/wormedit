@@ -12,9 +12,14 @@
 #include <wormedit/formats/native_project_storage.h>
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
+
+namespace wormedit {
+struct bms_encoding_guess_t;
+}
 
 namespace wormedit::sys {
 
@@ -72,7 +77,8 @@ struct project_open_result_t {
     // needs the caller to choose an encoding before retrying this same path.
     bool needs_encoding_choice{};
     bool needs_profile_choice{};
-    std::optional<text_encoding_t> bms_encoding;
+    std::optional<text_encoding_t> bms_encoding; // the requested one, or a guess that needs a choice
+    std::shared_ptr<const bms_encoding_guess_t> encoding_guess; // what a file that needs a choice looks like
     std::string error;
     // Nonfatal osu import quantization and asset-resolution diagnostics.
     std::vector<std::string> warnings;

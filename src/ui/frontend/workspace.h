@@ -63,7 +63,9 @@ struct workspace_view_t {
     // A BMS-family source whose text encoding must be selected before opening.
     std::string_view pending_bms_encoding_path;
     bool pending_bms_profile_required{};
-    text_encoding_t pending_bms_encoding{};
+    text_encoding_t pending_bms_encoding{}; // the likeliest one
+    // The chart's own title and names as each encoding reads them; empty text where it cannot.
+    std::vector<kind_descriptor_view_t<text_encoding_t>> pending_bms_encoding_samples;
     kind_catalog_view_t<std::string_view> bms_lane_profiles{};
     std::string_view project_title;
     std::string_view artist;

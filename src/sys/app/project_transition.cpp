@@ -106,7 +106,8 @@ auto project_transition_t::complete_open(project_open_identity_t captured, proje
         intent.path = result->source_path.string();
         intent.encoding = result->bms_encoding.value_or(text_encoding_t::unknown);
         phase_ = import_options_t{.intent = std::move(intent), .origin = captured,
-                                  .profile_required = result->needs_profile_choice};
+                                  .profile_required = result->needs_profile_choice,
+                                  .encoding_guess = result->encoding_guess};
     } else {
         cancel();
     }

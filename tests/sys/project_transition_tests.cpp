@@ -3,8 +3,11 @@
 #include "ui/frontend/session_requests.h"
 #include "../support/temporary_directory.h"
 
+#include <wormedit/formats/bms_encoding_guess.h>
+
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <fstream>
 
 namespace {
@@ -131,7 +134,10 @@ TEST_CASE("Discard opens a BMS chart and option retries retain the original appr
     const project_open_identity_t origin{.document = {.project = song_id_t{7}, .revision = 8}, .session_generation = 5};
     project_transition_t transition;
     REQUIRE(discard_to_open(transition, {.path = source.string()}, origin).needs_encoding_choice);
-    check_import_options(transition, false, text_encoding_t::unknown);
+    // The bytes are valid UTF-8, so that is where the dialog starts.
+    check_import_options(transition, false, text_encoding_t::utf8);
+    const auto& samples = transition.import_options()->encoding_guess->samples;
+    CHECK(std::ranges::contains(samples, bms_encoding_sample_t{text_encoding_t::utf8, "#TITLE Caf\xC3\xA9"}));
 
     open_project_t choices{.path = source.string(), .encoding = text_encoding_t::utf8};
     REQUIRE(retry_open(transition, choices, origin).needs_profile_choice);

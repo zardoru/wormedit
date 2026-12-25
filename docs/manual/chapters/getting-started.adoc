@@ -59,7 +59,8 @@ kbd:[8] … on the right). A few wide layouts have no default lane keys yet; bin
 
 You can add more charts to the project later from the *Project* tab (kbd:[F1]): *New chart*
 (kbd:[Ctrl+Shift+N]), *Import chart…* to bring in difficulties from another file, *Duplicate* and
-*Delete*.
+*Delete*. *Import chart…* picks the likeliest text encoding of a BMS file by itself and names it in
+the import's notes.
 
 === Changing the layout later
 
@@ -80,7 +81,8 @@ many notes would be dropped before you apply it.
 * StepMania (`.sm`, `.ssc`) and osu!mania (`.osu`) charts.
 
 You can also drop any of these files onto the window. A BMS file with non-ASCII text and no UTF-8
-marker asks which text encoding it uses (Shift-JIS is the usual answer for older Japanese charts).
+marker asks which text encoding it uses. The likeliest one is already chosen, and the chart's title
+and names are shown as they would read: pick another encoding if they look like gibberish.
 
 An opened chart becomes a new, unsaved project that keeps reading its sounds from the chart's
 folder. Save it with kbd:[Ctrl+S] to get a `.wormedit` project; exporting needs a saved project

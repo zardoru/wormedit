@@ -24,6 +24,7 @@
 #include <mutex>
 #include <new>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -657,6 +658,21 @@ static auto render_bms_encoding_choice(const wormedit::ui::workspace_view_t& vie
     return view.bms_encodings.entries[project_dialogs_state.bms_encoding_choice].id;
 }
 
+// The chart's own title and names in the chosen encoding, so a wrong choice is visible as gibberish.
+static void render_bms_encoding_sample(wormedit::ui::chrome::Dialog& dialog,
+                                       const wormedit::ui::workspace_view_t& view, wormedit::text_encoding_t encoding) {
+    namespace chrome = wormedit::ui::chrome;
+    const auto sample = std::ranges::find(view.pending_bms_encoding_samples, encoding,
+                                          &wormedit::ui::kind_descriptor_view_t<wormedit::text_encoding_t>::id);
+    if (sample == view.pending_bms_encoding_samples.end()) return;
+    chrome::dialog_text(dialog, ui_context(), sample->label.empty() ? "The file cannot be read in this encoding."
+                                                                   : "With this encoding the chart says:",
+                        chrome::color(chrome::UiColor::text_muted));
+    for (const auto line : std::views::split(sample->label, '\n'))
+        chrome::dialog_text(dialog, ui_context(), std::string{std::string_view{line}}.c_str(),
+                            chrome::color(chrome::UiColor::text));
+}
+
 static void render_bms_encoding_dialog(const wormedit::ui::workspace_view_t& view,
                                        wormedit::ui::workspace_action_t& action, int width, int height) {
     const std::string path{view.pending_bms_encoding_path};
@@ -678,6 +694,7 @@ static void render_bms_encoding_dialog(const wormedit::ui::workspace_view_t& vie
             chrome::dialog_text(dialog, ui_context(), "This chart contains non-ASCII text without a UTF-8 BOM.",
                                 chrome::color(chrome::UiColor::text));
         const auto encoding = render_bms_encoding_choice(view);
+        if (encoding) render_bms_encoding_sample(dialog, view, *encoding);
         chrome::dialog_footer_begin(dialog, ui_context(), 2, false,
             chrome::dialog_button_width_for(ui_context(), {"Cancel", "Create project", "Open chart"}));
         if (chrome::dialog_button(dialog, ui_context(), "Cancel", chrome::DialogButtonRole::secondary))

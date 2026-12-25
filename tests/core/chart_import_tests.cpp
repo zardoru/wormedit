@@ -250,6 +250,25 @@ TEST_CASE("Chart import session reports unreadable files and keeps the project u
     CHECK(history.undo.empty());
 }
 
+TEST_CASE("Chart import reads a Japanese BMS without asking for its encoding",
+          "[unit][core][chart-import][session][encoding]") {
+    if (!is_bms_text_encoding_supported(text_encoding_t::cp932)) SKIP("no text conversion in this build");
+    scratch_t scratch;
+    scratch.write("source/chart.bme", "#PLAYER 1\n#TITLE \x93\xFA\x96\x7B\n#BPM 120\n#WAV01 kick.wav\n"
+        "#00111:01\n#00112:01\n#00113:01\n#00114:01\n#00115:01\n#00116:01\n#00118:01\n#00119:01\n");
+    const auto history = document_history_t::from(parse_bms_text(target_bms));
+    sys::chart_import_session_t session;
+    sys::chart_import_begin(session);
+    sys::chart_import_load(session, scratch.root / "source" / "chart.bme", history.document, scratch.root / "project");
+    INFO(session.error);
+    REQUIRE(session.source.has_value());
+    CHECK(session.source->metadata.title == "日本");
+    const auto view = ui::chart_import_view_t::from(session, history.document.revision);
+    CHECK(view.can_import);
+    REQUIRE_FALSE(view.notes.empty());
+    CHECK(std::string{view.notes.front()} == "Text read as CP932 (Japanese)");
+}
+
 namespace {
 void check_chart_import_rejection(const chart_import_result_t& result,
                                    const std::string& expected) {

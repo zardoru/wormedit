@@ -74,6 +74,10 @@ constexpr auto text_encoding_label(text_encoding_t kind) -> std::string_view {
     const auto* entry = find_catalog_entry(bms_text_encodings, kind);
     return entry ? entry->label : "unknown";
 }
+constexpr auto text_encoding_choice_label(text_encoding_t kind) -> std::string_view {
+    const auto* entry = find_catalog_entry(bms_text_encodings, kind);
+    return entry ? entry->choice_label : "unknown";
+}
 constexpr auto text_encoding_iconv_name(text_encoding_t kind) -> std::optional<std::string_view> {
     const auto* entry = find_catalog_entry(bms_text_encodings, kind);
     return entry ? entry->iconv_name : std::nullopt;

@@ -7,6 +7,7 @@
 #include <wormedit/core/bmson_layer_defaults.h>
 #include <wormedit/core/lane_profiles.h>
 #include <wormedit/formats/bms.h>
+#include <wormedit/formats/bms_encoding_guess.h>
 #include <wormedit/formats/bmson.h>
 #include <wormedit/formats/native_project.h>
 #include <wormedit/formats/osu_mania.h>
@@ -368,6 +369,13 @@ void retain_bms_asset_resolutions(project_open_result_t& result) {
     }
 }
 
+// The import dialog offers the encoding both when it is unknown and beside a missing lane layout.
+void describe_encoding_choice(std::span<const std::byte> bytes, project_open_result_t& result) {
+    if (!result.needs_encoding_choice && !result.needs_profile_choice) return;
+    result.encoding_guess = std::make_shared<const bms_encoding_guess_t>(bms_encoding_guess_t::from(bytes));
+    if (result.needs_encoding_choice) result.bms_encoding = result.encoding_guess->encoding;
+}
+
 void parse_selected_file(std::string_view extension, const std::string& source,
                          std::optional<text_encoding_t> encoding_override,
                          project_open_result_t& result,
@@ -397,6 +405,7 @@ void parse_selected_file(std::string_view extension, const std::string& source,
         result.needs_profile_choice = std::ranges::any_of(parsed.diagnostics, [](const auto& diagnostic) {
             return diagnostic.code == bms_parse_diagnostic_code_t::missing_profile;
         });
+        describe_encoding_choice(bytes, result);
         take_parsed_document(std::move(parsed.value.song), parsed.diagnostics, "BMS chart", result);
         if (result.document) {
             resolve_audio_assets(*result.document, result.asset_base, result.warnings);

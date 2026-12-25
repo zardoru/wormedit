@@ -2,6 +2,7 @@
 #include "sys/metadata/metadata_commands.h"
 
 #include "sys/project/project_open.h"
+#include <wormedit/core/catalogs.h>
 #include <wormedit/core/preferences.h>
 
 #include <algorithm>
@@ -39,6 +40,8 @@ void rebuild_view_storage(chart_import_session_t& session) {
         session.row_views.push_back({.chart_id = difficulties[index].chart,
             .label = session.row_labels[index].c_str(),
             .selected = is_selected(session, difficulties[index].chart)});
+    if (session.source && session.guessed_encoding)
+        session.note_lines.push_back("Text read as " + std::string{text_encoding_choice_label(*session.guessed_encoding)});
     if (session.selected.empty() || !session.proposal.diagnostics.empty()) return;
     const auto& proposal = session.proposal;
     session.summary = std::to_string(proposal.count(chart_import_resource_action_t::reuse)) + " sounds reused · " +
@@ -80,10 +83,13 @@ void chart_import_load(chart_import_session_t& session, const std::filesystem::p
     session.source.reset();
     session.selected.clear();
     session.error.clear();
+    session.guessed_encoding.reset();
     auto opened = open_project_file(path);
     if (opened.needs_encoding_choice) {
-        session.error = "This chart needs a text encoding choice. Open it as a project once to pick one.";
-    } else if (!opened.is_success()) {
+        session.guessed_encoding = opened.bms_encoding;
+        opened = open_project_file(path, session.guessed_encoding);
+    }
+    if (!opened.is_success()) {
         session.error = opened.error.empty() ? std::string{"The chart file could not be read."} : opened.error;
     } else if (opened.document->read_charts().empty()) {
         session.error = "The file contains no charts.";

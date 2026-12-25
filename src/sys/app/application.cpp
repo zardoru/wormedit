@@ -142,6 +142,7 @@
 #include <wormedit/core/virtual_canvas.h>
 #include <wormedit/core/workspace.h>
 #include <wormedit/formats/bms_clipboard.h>
+#include <wormedit/formats/bms_encoding_guess.h>
 #include <wormedit/formats/conversion.h>
 #include <wormedit/formats/conversion_publication.h>
 #include <wormedit/formats/native_project_storage.h>
@@ -2386,9 +2387,9 @@ struct application_t::implementation_t {
             publish_opened_project(std::move(opened));
             return;
         }
-        const bool needs_options = opened.needs_encoding_choice || opened.needs_profile_choice;
-        post_project_feedback(needs_options ? notification_severity_t::warning : notification_severity_t::error,
-                              notification_source_t::import_, opened.error);
+        // The import dialog asks for what is missing; nothing has failed yet.
+        if (opened.needs_encoding_choice || opened.needs_profile_choice) return;
+        post_project_feedback(notification_severity_t::error, notification_source_t::import_, opened.error);
     }
 
     // UI-thread publication boundary: only current, uncancelled jobs reach here.
@@ -3760,6 +3761,10 @@ struct application_t::implementation_t {
         flattened.view.pending_bms_encoding_path = options ? std::string_view{options->intent.path} : std::string_view{};
         flattened.view.pending_bms_profile_required = options && options->profile_required;
         flattened.view.pending_bms_encoding = options ? options->intent.encoding : text_encoding_t::unknown;
+        flattened.view.pending_bms_encoding_samples.clear();
+        if (options && options->encoding_guess)
+            for (const auto& sample : options->encoding_guess->samples)
+                flattened.view.pending_bms_encoding_samples.push_back({.id = sample.encoding, .label = sample.text});
         build_bga_dock_view(views.bga_dock_runtime, session.history, session.workspace,
                          session.project_identity.asset_base, *flattened.view.compose.bga_catalog,
                          views.project_chart_runtime.session_generation);

@@ -21,6 +21,7 @@ struct chart_import_session_t {
     std::string path_text;
     std::optional<song_document_t> source;
     std::filesystem::path source_base;
+    std::optional<text_encoding_t> guessed_encoding; // the file does not say; shown so a wrong one is noticed
     std::vector<chart_id_t> selected;
     chart_import_proposal_t proposal;
     std::string error;

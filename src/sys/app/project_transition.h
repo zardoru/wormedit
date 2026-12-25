@@ -2,6 +2,7 @@
 
 #include "sys/project/project_open.h"
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <variant>
@@ -38,6 +39,7 @@ public:
         open_project_t intent;
         project_open_identity_t origin;
         bool profile_required{};
+        std::shared_ptr<const bms_encoding_guess_t> encoding_guess{};
     };
 
     enum class response_t { proceed, ignored, review, discard };

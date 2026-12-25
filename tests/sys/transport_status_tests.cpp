@@ -46,10 +46,13 @@ TEST_CASE("Playback status authored values and user actions invalidate immediate
     input.selected = 4;
     CHECK(text.refresh(input, 103));
     CHECK(text.status() == "4 objects selected · Changed document");
-    input.status = "";
-    CHECK(text.refresh(input, 103));
-    CHECK(text.status() == "4 objects selected");
     check_status_metadata_changes(text, input);
+}
+
+TEST_CASE("Playback status shows a bare selection count without a trailing separator", "[transport-status]") {
+    transport_status_text_t text;
+    REQUIRE(text.refresh({.status = "", .selected = 4}, 100));
+    CHECK(text.status() == "4 objects selected");
 }
 
 TEST_CASE("Playback status seeks and stopped frames keep immediate formatting", "[transport-status]") {

@@ -266,7 +266,8 @@ bool frontend::capture_context_menu_key(const SDL_KeyboardEvent& event) {
         if (worm_ui_nuklear_compose_state().input_queue.keyboard_focus ||
             (target != chrome::KeyboardContextTarget::sounds && target != chrome::KeyboardContextTarget::layers))
             target = chrome::KeyboardContextTarget::compose;
-    }
+    } else if (modal_input_state.context_tab == wormedit::workspace_tab_t::audio_slices)
+        target = chrome::KeyboardContextTarget::sounds;
     chrome::context_menu_request_open(target);
     (void)chrome::context_menu_capture_key(chrome::ContextMenuKey::none, event.scancode, true, false);
     return true;
@@ -360,6 +361,7 @@ void frontend::remember_context_menu_scope(const wormedit::ui::workspace_view_t*
     const bool changed = target.project != previous.project || target.chart != previous.chart ||
         tab != modal_input_state.context_tab;
     const bool content = view && ((tab == wormedit::workspace_tab_t::setup && view->setup->visible) ||
+        (tab == wormedit::workspace_tab_t::audio_slices && view->audio_slices->visible) ||
         (tab == wormedit::workspace_tab_t::compose && view->compose.visible && !is_compose_input_occluded(view->compose)));
     modal_input_state.context_invocation_allowed = content && view->project_loaded && window_focused() &&
         !view->is_options_open() && !project_modal_active(*view) &&

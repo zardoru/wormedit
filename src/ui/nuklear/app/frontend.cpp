@@ -23,6 +23,7 @@
 #include "ui/frontend/audio_slices_view.h"
 #include "ui/frontend/audio_view_limits.h"
 #include "ui/nuklear/audio/audio_panel.h"
+#include "ui/nuklear/audio/audio_sounds_dock.h"
 #include "ui/nuklear/audio/audio_state.h"
 #include "ui/nuklear/audio/audio_ui_window_of.h"
 #include "ui/nuklear/audio/player_preview.h"
@@ -213,8 +214,10 @@ static void render_workspace_content(wormedit::ui::workspace_view_t& view,
             ime_composition_active(), clicks.data(), clicks.size(),
             shortcut_event_count());
     } else if (view.audio_slices->visible) {
-        worm_ui_nuklear_render_audio_slices(ui_context(), &*view.audio_slices, &audio_window, true,
-                                            audio_content_interactive(view));
+        const bool interactive = audio_content_interactive(view);
+        auto compose_window = wormedit::ui::compose_ui_window_of(action);
+        const wormedit::ui::audio_sounds_dock_t dock{*view.compose.sounds, compose_window, interactive};
+        worm_ui_nuklear_render_audio_slices(ui_context(), &*view.audio_slices, &audio_window, true, interactive, {}, &dock);
     } else if (view.compare.visible) {
         worm_ui_nuklear_render_compare_panel(ui_context(), &view.compare, &action.compare, &action.kind);
     } else {

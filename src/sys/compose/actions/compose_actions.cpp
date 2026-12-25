@@ -1812,10 +1812,26 @@ auto perform_compose_view_action(compose_action_context_t& context) -> compose_a
     return perform_routed_compose_action(context, *route);
 }
 } // namespace compose_action_detail
+// What the sound list can do on its own; Audio Slices shows the same list as Compose.
+auto is_sound_list_action(WormUiComposeActionKind kind) -> bool {
+    switch (kind) {
+    case WORM_UI_COMPOSE_ACTION_AUDITION_SOUND:
+    case WORM_UI_COMPOSE_ACTION_DELETE_SOUNDS:
+    case WORM_UI_COMPOSE_ACTION_GROUP_SOUNDS:
+    case WORM_UI_COMPOSE_ACTION_UNGROUP_SOUNDS:
+    case WORM_UI_COMPOSE_ACTION_ADD_SOUND_LAYER:
+    case WORM_UI_COMPOSE_ACTION_REMOVE_SOUND_LAYER:
+    case WORM_UI_COMPOSE_ACTION_CLEAR_SOUND_LAYERS:
+    case WORM_UI_COMPOSE_ACTION_RENUMBER_BMS_IDS:
+    case WORM_UI_COMPOSE_ACTION_RELINK_SOUND_FALLBACK: return true;
+    default: return false;
+    }
+}
+
 auto resource_path_tab_action(const wormedit::ui::compose_window_t& action,
                               wormedit::workspace_tab_t tab) -> bool {
     if (tab == wormedit::workspace_tab_t::audio_slices)
-        return action.compose.kind == WORM_UI_COMPOSE_ACTION_AUDITION_SOUND ||
+        return is_sound_list_action(action.compose.kind) ||
             action.compose.kind == WORM_UI_COMPOSE_ACTION_COPY_RESOURCE_TO_PROJECT ||
             action.compose.kind == WORM_UI_COMPOSE_ACTION_MAKE_BMSON_STEM ||
             action.compose.kind == WORM_UI_COMPOSE_ACTION_PACK_BMSON_CHANNEL ||
@@ -1976,7 +1992,8 @@ auto dispatch_compose_workspace_action_with_resources(const wormedit::ui::compos
     }
 
     const bool initial_layout_action = is_initial_layout_workspace_action(action);
-    if (!interaction_state && is_chart_only_workspace_action(action)) {
+    const bool metadata_path_action = resource_path_tab_action(action, workspace.active_tab);
+    if (!interaction_state && !metadata_path_action && is_chart_only_workspace_action(action)) {
         if (!temporary_compose_interaction_is_current(action, history, workspace,
                                                       initial_layout_action)) {
             notifications.post_feedback(
@@ -1994,7 +2011,6 @@ auto dispatch_compose_workspace_action_with_resources(const wormedit::ui::compos
         return true;
     }
 
-    const bool metadata_path_action = resource_path_tab_action(action, workspace.active_tab);
     wormedit::editor_interaction_state_t metadata_interaction{};
     if (metadata_path_action && workspace.selected_chart) {
         metadata_interaction.chart = *workspace.selected_chart;

@@ -67,6 +67,12 @@ auto joined(const std::vector<std::string>& tags) -> std::string {
     return text;
 }
 
+auto has_matching_tag(const resource_entry_t& resource, std::string_view folded_search) -> bool {
+    return std::ranges::any_of(resource.tags, [&](const auto& tag) {
+        return ascii_lowercase(tag).find(folded_search) != std::string::npos;
+    });
+}
+
 auto matches(const resource_entry_t& resource, const std::string& search, const std::string& tag)
     -> bool {
     if (!tag.empty() && std::ranges::none_of(resource.tags, [&](const auto& candidate) {
@@ -75,9 +81,7 @@ auto matches(const resource_entry_t& resource, const std::string& search, const 
         return false;
     if (search.empty()) return true;
     return ascii_lowercase(resource.name).find(search) != std::string::npos ||
-           std::ranges::any_of(resource.tags, [&](const auto& candidate) {
-               return ascii_lowercase(candidate).find(search) != std::string::npos;
-           });
+           has_matching_tag(resource, search);
 }
 
 } // namespace
@@ -222,7 +226,8 @@ auto keysound_matches_request(const resource_entry_t& resource,
                               std::string_view folded_search, const bms_catalog_bindings_t& bindings) -> bool {
     if (!folded_search.empty() &&
         ascii_lowercase(resource.name).find(folded_search) == std::string::npos &&
-        ascii_lowercase(bindings.wav_identifier(resource)).find(folded_search) == std::string::npos)
+        ascii_lowercase(bindings.wav_identifier(resource)).find(folded_search) == std::string::npos &&
+        !has_matching_tag(resource, folded_search))
         return false;
     const auto group_id = resource.sound_group ? resource.sound_group->value : 0;
     if (request.group_filter_active) {

@@ -107,9 +107,14 @@ struct compose_keysound_layer_view_t {
     auto operator==(const compose_keysound_layer_view_t&) const -> bool = default;
 };
 
+// The screens that show the sound list. Only Compose has a canvas to place sounds on.
+enum class sound_list_host_t : std::uint8_t { compose, audio_slices };
+
 // Sys refills the owned rows in place. The answers describe this frame's Sounds dock.
 struct compose_sounds_view_t {
     request_stamp_t stamp{};
+    sound_list_host_t host{sound_list_host_t::compose};
+    [[nodiscard]] auto can_place() const -> bool { return host == sound_list_host_t::compose; }
     bool show_bmson_tools{};
     bool can_drag_stems{};
     // The current draw source, when it is a sound that can be revealed in the catalog.

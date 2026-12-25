@@ -4,6 +4,8 @@
 #include "ui/nuklear/project/bmson_lane_mode_ui.h"
 #include "ui/nuklear/audio/audio_panel.h"
 #include "ui/nuklear/audio/audio_slicer_panel.h"
+#include "ui/nuklear/audio/audio_sound_selection.h"
+#include "ui/nuklear/audio/audio_sounds_dock.h"
 #include "ui/nuklear/audio/audio_ui_window.h"
 #include "ui/nuklear/audio/audio_waveform_panel.h"
 #include "ui/frontend/metadata_audio.h"
@@ -34,6 +36,8 @@
 
 namespace {
 using wormedit::text_util::ascii_lowercase;
+using wormedit::ui::audition_sound;
+using wormedit::ui::select_sound;
 
 auto& audio = worm_ui_nuklear_audio_state();
 
@@ -140,27 +144,6 @@ auto row_matches(const wormedit::ui::sound_row_view_t& row, const std::string& n
            ascii_lowercase(row.tags_text.c_str() ? row.tags_text.c_str() : "").find(needle) != std::string::npos;
 }
 
-void select_sound(const wormedit::ui::audio_slices_view_t& view, const wormedit::ui::sound_row_view_t& row,
-                  wormedit::ui::audio_ui_window_t& action) {
-    if (action.kind != WORM_UI_WORKSPACE_ACTION_NONE) return;
-    audio.selected_project_id = view.usage_song_id.value;
-    audio.selected_resource_id = row.resource_id.value;
-    audio.selected_channel_id = 0;
-    audio.selected_clip_id = 0;
-    action.asset_selection.audio_resource_id.value = row.resource_id.value;
-    if ((!view.has_selected_asset || view.selected_asset_id.value != row.asset_id.value) && row.asset_id.value != 0) {
-        action.kind = WORM_UI_WORKSPACE_ACTION_SELECT_AUDIO_ASSET;
-        action.asset_selection.audio_asset_id.value = row.asset_id.value;
-    } else action.kind = WORM_UI_WORKSPACE_ACTION_SELECT_SOUND_RESOURCE;
-}
-
-void audition_sound(const wormedit::ui::audio_slices_view_t& view, const wormedit::ui::sound_row_view_t& row,
-                    wormedit::ui::audio_ui_window_t& action) {
-    if (row.missing || row.asset_id.value == 0) return;
-    action.request_sound_audition(row.resource_id, {.chart_id = view.chart_id, .project_id = view.usage_song_id,
-                                                   .document_revision = view.document_revision});
-}
-
 using sound_rows_t = std::vector<const wormedit::ui::sound_row_view_t*>;
 
 auto filtered_sound_rows(const wormedit::ui::audio_slices_view_t& view) -> sound_rows_t {
@@ -182,12 +165,12 @@ auto handle_sound_list_keys(nk_context* context, const wormedit::ui::audio_slice
         if (audio.list_move_pending != 0) {
             selected = selected < 0 ? (audio.list_move_pending < 0 ? static_cast<int>(rows.size()) - 1 : 0)
                 : std::clamp(selected + audio.list_move_pending, 0, static_cast<int>(rows.size()) - 1);
-            select_sound(view, *rows[static_cast<std::size_t>(selected)], action);
+            (void)select_sound(view, rows[static_cast<std::size_t>(selected)]->resource_id, action);
             nk_group_set_scroll(context, "Sounds rows", 0,
                 static_cast<nk_uint>(selected * (28 + context->style.window.spacing.y)));
         }
         if (audio.list_audition_pending && selected >= 0)
-            audition_sound(view, *rows[static_cast<std::size_t>(selected)], action);
+            audition_sound(view, rows[static_cast<std::size_t>(selected)]->resource_id, action);
     }
     audio.list_move_pending = 0;
     audio.list_audition_pending = false;
@@ -228,12 +211,12 @@ void render_sound_list_row(nk_context* context, const wormedit::ui::audio_slices
     std::snprintf(label, sizeof(label), "%s%s  ·  %s", row.missing ? "! " : "",
                   row.name.c_str() ? row.name.c_str() : "(unnamed)", view.sound_kinds.label(static_cast<wormedit::sound_kind_t>(row.kind), "Sound"));
     const bool was_active = active;
-    if (nk_selectable_label(context, label, NK_TEXT_LEFT, &active)) select_sound(view, row, action);
+    if (nk_selectable_label(context, label, NK_TEXT_LEFT, &active)) (void)select_sound(view, row.resource_id, action);
     draw_sound_row_detail(context, bounds, label, row, was_active);
     if (!(context->current->flags & NK_WINDOW_NO_INPUT) &&
         nk_input_is_mouse_click_down_in_rect(&context->input, NK_BUTTON_DOUBLE, bounds, nk_true)) {
-        select_sound(view, row, action);
-        audition_sound(view, row, action);
+        (void)select_sound(view, row.resource_id, action);
+        audition_sound(view, row.resource_id, action);
     }
 }
 
@@ -598,18 +581,29 @@ auto slicer_panel_height(nk_context* context, const wormedit::ui::audio_slices_v
            2.0f * (style.spacing.y + style.group_padding.y + style.group_border);
 }
 
+// Compose's list of the chart's sounds. A project without a chart still has a catalog to browse.
+void render_sounds_panel(nk_context* context, const wormedit::ui::audio_slices_view_t& view,
+                         wormedit::ui::audio_ui_window_t& action, const wormedit::ui::audio_sounds_dock_t* dock) {
+    if (dock && dock->is_available()) {
+        if (!nk_group_begin(context, "sound_list", NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) return;
+        dock->render(context, view, action);
+        nk_group_end(context);
+        return;
+    }
+    if (!wormedit::ui::chrome::scroll_group_begin(context, "sound_list", NK_WINDOW_BORDER)) return;
+    render_sound_list_column(context, view, action);
+    wormedit::ui::chrome::scroll_group_end(context);
+}
+
 void render_audio_tab(nk_context* context, const wormedit::ui::audio_slices_view_t& view,
-                      wormedit::ui::audio_ui_window_t& action) {
+                      wormedit::ui::audio_ui_window_t& action, const wormedit::ui::audio_sounds_dock_t* dock) {
     using namespace wormedit::ui;
     const auto height = layout::remaining_content_height(context, {.minimum = 80.0f, .reserved = 8.0f});
     const auto layout = audio_tab_layout_t::from(nk_window_get_content_region(context).w, height,
                                                  slicer_panel_height(context, view));
     nk_layout_space_begin(context, NK_STATIC, height, 4);
     nk_layout_space_push(context, layout.sounds);
-    if (chrome::scroll_group_begin(context, "sound_list", NK_WINDOW_BORDER)) {
-        render_sound_list_column(context, view, action);
-        chrome::scroll_group_end(context);
-    }
+    render_sounds_panel(context, view, action, dock);
     nk_layout_space_push(context, layout.slicer);
     if (chrome::scroll_group_begin(context, "sound_slicer", NK_WINDOW_BORDER)) {
         render_slicer_panel(context, view, action);
@@ -634,7 +628,8 @@ void worm_ui_nuklear_render_audio_slices(struct nk_context* context,
                                          const wormedit::ui::audio_slices_view_t* view,
                                          wormedit::ui::audio_ui_window_t* action, bool show_asset_catalog,
                                          bool window_focused,
-                                         std::span<const wormedit::ui::waveform_row_view_t> columns) {
+                                         std::span<const wormedit::ui::waveform_row_view_t> columns,
+                                         const wormedit::ui::audio_sounds_dock_t* dock) {
     if (!context || !view || !action) {
         return;
     }
@@ -672,7 +667,7 @@ void worm_ui_nuklear_render_audio_slices(struct nk_context* context,
         audio.import_drop_width = overlap.w;
         audio.import_drop_height = overlap.h;
         audio.import_drop_valid = audio.import_drop_width > 0 && audio.import_drop_height > 0;
-        render_audio_tab(context, *view, *action);
+        render_audio_tab(context, *view, *action, dock);
         render_bmson_lane_mode_confirmation(context, action->compose, action->stamp, view->usage_song_id.value, view->chart_id.value,
             view->document_revision, window_focused, true);
         return;

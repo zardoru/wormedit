@@ -862,6 +862,7 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         ui/playback_status_event_harness_tests.cpp
         ui/live_resource_table_event_harness_tests.cpp
         ui/audio_sounds_workflow_event_harness_tests.cpp
+        ui/audio_sounds_dock_event_harness_tests.cpp
         ui/hitsound_palette_event_harness_tests.cpp
         ui/compose_status_event_harness_tests.cpp
         ui/preview_audio_export_event_harness_tests.cpp
@@ -1026,6 +1027,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             sys/application_project_reset_tests.cpp
             sys/manual_sound_group_command_tests.cpp
             sys/sound_properties_actions_tests.cpp
+            sys/audio_slices_sound_list_tests.cpp
             sys/audio_waveform_projection_tests.cpp
             sys/compose_audio_analysis_tests.cpp
             sys/compose_onset_analysis_tests.cpp

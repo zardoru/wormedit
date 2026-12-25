@@ -72,18 +72,20 @@ stroke; press it with no active stroke to return to Select. Losing focus cancels
 
 == Sound tags
 
-On the *Sounds* tab, select a sound to edit its properties. Type a tag and click *Add tag*
+On the *Audio Slices* tab, select a sound to edit its properties. Type a tag and click *Add tag*
 (or press kbd:[Enter]); click a tag chip to remove it. Each change is one Undo step and leaves
 the sound's name, kind and asset unchanged. Duplicate tags are ignored without regard to case.
 There can be up to 32 tags of 64 bytes each; rejected edits keep the existing tags and show a
-diagnostic. *Filter by tag* matches part of an individual tag, without regard to case. The
-ordinary search also finds names and tag text.
+diagnostic. The search box of the sound list finds tags as well as names and BMS IDs, without
+regard to case.
 
 [#slicing-keysounds]
 == Slicing a long sound
 
 A stem, one long recording of a single instrument, can become keysounds. Open *Audio
-Slices* (kbd:[F6]) and select the sound. *Slice into keysounds* cuts it on a grid, and the waveform
+Slices* (kbd:[F6]) and select the sound. The list is Compose's Sounds dock, with the same filters,
+groups and layers, and the sound you select in one is selected in the other; a double-click plays it
+here, because there is nothing to place it on. *Slice into keysounds* cuts it on a grid, and the waveform
 below shows the result before anything changes:
 
 * *Chart tempo* cuts on the selected difficulty's own grid, through every BPM change and stop. If the

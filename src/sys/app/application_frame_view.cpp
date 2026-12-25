@@ -278,6 +278,8 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
         frame_phase_scope_t flatten(frame_phase_t::workspace_flatten);
         auto& keysound_request = flattened.keysound_request;
         worm_ui_frontend_keysound_dock_request(&keysound_request);
+        // The other screen with the sound list has no slots view.
+        if (context.workspace.active_tab != workspace_tab_t::compose) keysound_request.slots_mode = false;
         wormedit::ui::sound_usage_request_t sound_usage_request{};
         worm_ui_frontend_sound_usage_request(&sound_usage_request);
         wormedit::ui::bookmark_chooser_request_t bookmark_request{};

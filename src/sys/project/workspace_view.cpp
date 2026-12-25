@@ -1061,12 +1061,35 @@ void populate_sound_usage(const workspace_projection_context_t& projection) {
     }
 }
 
+// Drops the rows and the caches that say they are current.
+void clear_sound_list(frontend_workspace_view_t& result) {
+    result.compose.keysound_rows.invalidate();
+    result.compose.slot_rows.invalidate();
+    result.compose.sound_groups.invalidate();
+    auto& sounds = *result.view.compose.sounds;
+    sounds.keysounds.clear();
+    sounds.keysound_selected_rows.clear();
+    sounds.keysound_selection_rows.clear();
+    sounds.keysound_display_rows.clear();
+    sounds.keysound_advance_rows.clear();
+    sounds.keysound_listed_resource_ids.clear();
+    sounds.keysound_all_resource_ids.clear();
+    sounds.keysound_layers.clear();
+    sounds.keysound_filter_layers.clear();
+    sounds.compose_sound_groups.clear();
+    sounds.sound_slots.clear();
+    sounds.keysound_fallbacks.clear();
+}
+
 void populate_audio_slices_tab(const workspace_projection_context_t& projection,
                                const workspace_audio_slices_view_t& tab) {
     auto& audio = *projection.result.view.audio_slices;
     audio.visible = true;
     populate_sound_rows(projection);
     populate_sound_usage(projection);
+    projection.result.view.compose.sounds->host = ui::sound_list_host_t::audio_slices;
+    const auto& chart = projection.source.selected_difficulty;
+    populate_compose_keysounds(projection, chart ? chart->id : chart_id_t{});
     audio.asset_ids.assign(tab.audio_assets.begin(), tab.audio_assets.end());
     audio.has_selected_asset = tab.selected_asset.has_value();
     audio.selected_asset_id = tab.selected_asset.value_or(asset_id_t{});
@@ -1289,6 +1312,7 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
         view.metadata->lane_profile_choices.clear();
         view.metadata->inheritance.clear();
     }
+    if (!view.compose.visible && !view.audio_slices->visible) clear_sound_list(result);
     if (!view.compose.visible) {
         if (!view.compose.stem_waveforms.empty() || !view.compose.stem_cuts.empty() ||
             !view.compose.channel_waveform_rows.empty()) ++compose.bmson_rows_epoch;
@@ -1296,11 +1320,8 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
         view.compose.stem_cuts.clear();
         view.compose.channel_waveform_rows.clear();
         compose.resource_rows.invalidate();
-        compose.keysound_rows.invalidate();
         compose.branch_rows.invalidate();
-        compose.slot_rows.invalidate();
         compose.picker_rows.invalidate();
-        compose.sound_groups.invalidate();
         view.compose.beat_bookmarks.clear();
         view.compose.beat_sections.clear();
         view.compose.audio_bookmarks.clear();
@@ -1316,19 +1337,6 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
         view.compose.branch_diagnostics.clear();
 
         view.compose.resources.clear();
-        auto& sounds = *view.compose.sounds;
-        sounds.keysounds.clear();
-        sounds.keysound_selected_rows.clear();
-        sounds.keysound_selection_rows.clear();
-        sounds.keysound_display_rows.clear();
-        sounds.keysound_advance_rows.clear();
-        sounds.keysound_listed_resource_ids.clear();
-        sounds.keysound_all_resource_ids.clear();
-        sounds.keysound_layers.clear();
-        sounds.keysound_filter_layers.clear();
-        sounds.compose_sound_groups.clear();
-        sounds.sound_slots.clear();
-        sounds.keysound_fallbacks.clear();
         view.compose.bga_events.clear();
         auto& bga_catalog = *view.compose.bga_catalog;
         bga_catalog.rows.clear();

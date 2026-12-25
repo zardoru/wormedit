@@ -45,6 +45,8 @@ struct worm_ui_nuklear_audio_state_t {
     // The selected resource may share an audio asset with another catalog entry.
     std::uint64_t selected_project_id{};
     std::uint64_t selected_resource_id{};
+    // The selection last handed to the Sounds list, to tell which of the two changed since.
+    std::uint64_t dock_resource_id{};
     // Only the verified application activation setter updates these source IDs.
     std::uint64_t selected_channel_id{};
     std::uint64_t selected_clip_id{};

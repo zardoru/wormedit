@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/frontend/audio_slicer.h"
+#include "ui/nuklear/audio/audio_playhead.h"
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -39,6 +40,14 @@ struct worm_ui_nuklear_audio_state_t {
     std::optional<cut_drag_t> cut_drag;
     // The overview's frame, held this far from its left edge.
     std::optional<float> scroll_grab_x;
+    wormedit::ui::audio_playhead_t playhead;
+    // The playhead is held in the overview. The sound is quiet meanwhile and goes on when it is let go.
+    struct playhead_hold_t {
+        bool was_playing{};
+    };
+    std::optional<playhead_hold_t> playhead_hold;
+    bool can_play_shown_sound{};
+    bool play_pause_pending{}; // from the Space key
     bool offset_drag_active{};
     double offset_drag_frames_per_pixel{};
     float offset_drag_anchor_x{};
@@ -82,5 +91,7 @@ void worm_ui_nuklear_reset_audio_state();
 [[nodiscard]] auto worm_ui_nuklear_audio_list_key_command(int direction, bool audition) noexcept -> bool;
 // The + and - keys zoom the waveform as they zoom Compose's field.
 void worm_ui_nuklear_audio_zoom_text(const char* text) noexcept;
+// Space plays the shown sound from its playhead, or pauses it. False when no sound is shown to play.
+[[nodiscard]] auto worm_ui_nuklear_audio_play_pause_key(bool is_pressed) noexcept -> bool;
 namespace wormedit::ui { struct audio_waveform_viewport_request_t; }
 void worm_ui_nuklear_audio_waveform_viewport_request(wormedit::ui::audio_waveform_viewport_request_t& request) noexcept;

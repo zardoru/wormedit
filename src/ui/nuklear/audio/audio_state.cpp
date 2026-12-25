@@ -28,6 +28,13 @@ auto worm_ui_nuklear_audio_list_key_command(int direction, bool audition) noexce
     return true;
 }
 
+auto worm_ui_nuklear_audio_play_pause_key(bool is_pressed) noexcept -> bool {
+    auto& state = worm_ui_nuklear_audio_state();
+    if (!state.can_play_shown_sound) return false;
+    state.play_pause_pending = state.play_pause_pending || is_pressed;
+    return true;
+}
+
 void worm_ui_nuklear_audio_zoom_text(const char* text) noexcept {
     for (const char* character = text; character && *character != '\0'; ++character)
         worm_ui_nuklear_audio_state().waveform_zoom_steps_pending += *character == '+' ? 1 : *character == '-' ? -1 : 0;

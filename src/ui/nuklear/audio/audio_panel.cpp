@@ -722,6 +722,7 @@ void worm_ui_nuklear_render_audio_slices(struct nk_context* context,
     const audio_input_scope_t input_scope{context, input_allowed};
     audio.sound_list_document_revision = view->document_revision;
     audio.sound_list_valid = false;
+    audio.can_play_shown_sound = false;
     audio.import_drop_valid = false;
     if (show_asset_catalog) {
         const auto content = nk_window_get_content_region(context);

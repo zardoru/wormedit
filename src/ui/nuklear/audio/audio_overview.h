@@ -2,20 +2,17 @@
 
 #include "wormedit/nuklear_config.h"
 
-#include <cstdint>
-#include <optional>
-#include <span>
-
-namespace wormedit::audio { struct waveform_viewport_t; }
-
 namespace wormedit::ui {
+struct audio_slices_view_t;
+struct audio_ui_window_t;
 
 inline constexpr float audio_overview_height = 48.0f;
 
-// The whole sound in one row, with a frame around the part that the waveform shows. Dragging the frame
-// by its grip scrolls the waveform; pressing beside it goes there. `peaks` are how loud equal stretches of
-// the sound are, and `playing_frame` is where it plays.
-void render_audio_overview(nk_context* context, std::span<const float> peaks, std::optional<std::uint64_t> playing_frame,
-                           audio::waveform_viewport_t& viewport);
+void draw_audio_playhead(nk_command_buffer* canvas, struct nk_rect bounds, float x);
+
+// The whole sound in one row, with its playhead, and a frame around the part that the waveform shows.
+// Pressing the sound puts the playhead there. The strip below scrolls the waveform: drag the frame by its
+// grip, or press beside it.
+void render_audio_overview(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action);
 
 } // namespace wormedit::ui

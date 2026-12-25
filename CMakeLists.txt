@@ -715,6 +715,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_panel.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_cut_editor.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_overview.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_playhead.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_midi_controls.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_midi_guide.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/audio/audio_midi_roll.cpp"

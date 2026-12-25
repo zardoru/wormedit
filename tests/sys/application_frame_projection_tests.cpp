@@ -362,7 +362,7 @@ TEST_CASE("Player preview and chart readout follow the source frame across audio
     expect_compose_test(view.transport_position->source_row == static_cast<std::int64_t>(source * 480 / 44'100));
 }
 
-TEST_CASE("Stopped cursor seeks on the cut clock and audition keeps its source clock",
+TEST_CASE("Stopped cursor seeks on the cut clock and an audition leaves it there",
           "[sys][player-preview][export-cut]") {
     t275_application_frame_fixture_t fixture;
     fixture.commands.project.compose_view.player_preview_visible = true;
@@ -375,7 +375,6 @@ TEST_CASE("Stopped cursor seeks on the cut clock and audition keeps its source c
     fixture.interaction->cursor = {measure_id_t{1}, 720};
     const auto auditioning = GENERATE(true, false);
     if (auditioning) {
-        fixture.preview_state.paused = true;
         const auto source = fixture.channel.sources.create_generated_source({
             .source = {"cut-preview-audition", "v1"},
             .interleaved_stereo = std::vector<float>(1024, 0.25F)});
@@ -386,8 +385,10 @@ TEST_CASE("Stopped cursor seeks on the cut clock and audition keeps its source c
     fixture.refill();
     const auto& view = fixture.channel.flattened.view;
     // Stopped, the seek bar shares playback's collapsed clock: one second of the 1.5 is cut.
-    expect_compose_test(view.transport_frame == (auditioning ? 0 : 22'050));
-    expect_compose_test(view.player_preview.sample_frame == (auditioning ? 0 : 66'150));
+    expect_compose_test(view.transport_frame == 22'050);
+    expect_compose_test(view.player_preview.sample_frame == 66'150);
+    expect_compose_test(!view.transport_playing);
+    expect_compose_test(view.sound_playing == auditioning);
 }
 
 TEST_CASE("Paused seek bar stays where playback paused on screen", "[sys][player-preview]") {

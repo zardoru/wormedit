@@ -31,6 +31,7 @@ struct workspace_frame_transport_t {
     bool available{};
     bool playing{};
     bool paused{};
+    bool sound_playing{}; // an audition; it has a playhead of its own
     std::uint64_t frame{};
     std::uint64_t end_frame{};
     std::uint32_t sample_rate{44'100};

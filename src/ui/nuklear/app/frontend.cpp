@@ -327,11 +327,13 @@ static void render_workspace_main_window(const WorkspaceRenderContext& frame) {
         }
         render_transport_seek_control(view, action);
         const float recovery_height = render_recovery_above_content(view, action.recovery, action.kind);
+        const float free_seek_row = has_transport_seek_bar(view) ? 0.0f
+            : transport_seek_row_height + ui_context()->style.window.spacing.y;
         float content_height = frame.height > 300
                                   ? static_cast<float>(frame.height) - 104.0f - worm_ui_frontend_title_bar_height() -
                                         (view.compose.visible && view.compose.bgm_bar_reserved
                                              ? WORM_UI_BGM_BAR_CHROME_HEIGHT : 0.0f) -
-                                        recovery_height
+                                        recovery_height + free_seek_row
                                   : 80.0f;
         if (content_height < 80.0f) content_height = 80.0f;
         nk_layout_row_dynamic(ui_context(), content_height, 1);

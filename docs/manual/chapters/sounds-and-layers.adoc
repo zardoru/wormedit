@@ -113,7 +113,7 @@ what the *Result* will be, and the waveform shows it before anything changes:
 The waveform opens at Compose's px/measure and is controlled like Compose: the wheel scrolls,
 kbd:[Ctrl] + wheel or the zoom buttons zoom, and *Reset view* goes back to the start at the usual
 zoom. *Fit* shows the whole sound, and dragging pans. The strip under the waveform is the
-whole sound, with a frame around the part you see: drag the frame by its grip, or click beside it to go
+whole sound, with a frame around the part you see: drag the frame by its grip, or click beside the grip to go
 there. An arrow at the side of the waveform means that the sound goes on there; *Start* and *End* mark where
 it does not. For a wider waveform, the button before the sound's name hides the sounds and their properties
 until you click it again. The solid grey lines are the grid that cuts snap
@@ -121,7 +121,15 @@ to, brighter on beats and measures; the dotted ones are cuts the grid only propo
 crowd together only their ends are drawn.
 
 Tinted pieces repeat an earlier one and dark stretches are silence. The piece under the pointer is
-lit up, with its times. Click it to hear it: a white playhead runs through it. Under *Result*, the line above the large button says
+lit up, with its times. Click it to hear it.
+
+The white playhead is where the sound plays from. kbd:[Space], or the play button before the sound's name, plays
+from there and pauses. Click or drag in the strip under the waveform, above the grip, to put the playhead
+somewhere else, also while the sound plays. When the sound is over, the playhead goes back to where playing
+began. It has nothing to do with Compose's cursor: the play button at the bottom of the window plays the chart,
+and kbd:[Space] stops the chart while it plays.
+
+Under *Result*, the line above the large button says
 what the button will do. The other options depend on the chart's format.
 
 === Place the cuts by hand

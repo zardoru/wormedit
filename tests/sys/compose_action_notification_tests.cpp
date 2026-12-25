@@ -2288,10 +2288,9 @@ TEST_CASE("Sounds tab audition reaches the shared resource dispatcher without a 
         .asset = asset_id_t{10}, .roles = {resource_role_t::sample}}};
     auto action = fixture.action(WORM_UI_COMPOSE_ACTION_AUDITION_SOUND);
     action.compose.resource.id.value = 20;
-    std::optional<editor_interaction_state_t> interaction;
-    REQUIRE(fixture.dispatch_workspace(action, interaction));
+    CHECK(dispatch_compose_sound_action(ui::compose_window_of(action), fixture.history, fixture.workspace,
+        *fixture.workspace.selected_chart, fixture.application, fixture.sink) == "Playing Voice.");
     CHECK(fixture.application.project.auditions.has_pending_request(catalog_audition_request_t{.resource = resource_id_t{20}}));
-    CHECK_FALSE(interaction.has_value());
     CHECK(fixture.history.undo.empty());
 }
 

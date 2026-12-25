@@ -49,6 +49,7 @@ void populate_workspace_frame_view(frontend_workspace_view_t& flattened,
     flattened.view.transport_available = args.transport.available;
     flattened.view.transport_playing = args.transport.playing;
     flattened.view.transport_paused = args.transport.paused;
+    flattened.view.sound_playing = args.transport.sound_playing;
     flattened.view.transport_frame = args.transport.frame;
     flattened.view.transport_end_frame = args.transport.end_frame;
     flattened.view.transport_sample_rate = args.transport.sample_rate;

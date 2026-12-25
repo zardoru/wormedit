@@ -78,6 +78,7 @@ struct workspace_view_t {
     bool transport_available{};
     bool transport_playing{};
     bool transport_paused{};
+    bool sound_playing{}; // a sound being auditioned, apart from the chart's playback
     bool transport_metronome_enabled{};
     bool transport_metronome_available{};
     uint8_t transport_rate_index{};

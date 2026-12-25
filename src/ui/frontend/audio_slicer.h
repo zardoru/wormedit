@@ -56,6 +56,8 @@ struct audio_slicer_audition_t {
     std::uint64_t begin_frame{};
     std::uint64_t end_frame{};
 };
+// Stops the sound that plays, and leaves Compose's playback alone.
+struct audio_slicer_stop_t {};
 // Replaces the cuts stored on the selected sound; none hands the sound back to the grid.
 struct audio_cuts_edit_t {
     resource_id_t resource;
@@ -75,11 +77,11 @@ struct audio_midi_save_t {
 struct audio_midi_recording_t {
     resource_id_t resource;
 };
-// An edited draft, a request to slice the plan the user is looking at, one piece to hear, moved cuts,
+// An edited draft, a request to slice the plan the user is looking at, one piece to hear or to stop, moved cuts,
 // or a MIDI file and its recording.
 using audio_slicer_action_t =
-    std::variant<audio_slicer_settings_t, audio_slicer_plan_key_t, audio_slicer_audition_t, audio_cuts_edit_t,
-                 audio_midi_open_t, audio_midi_save_t, audio_midi_recording_t>;
+    std::variant<audio_slicer_settings_t, audio_slicer_plan_key_t, audio_slicer_audition_t, audio_slicer_stop_t,
+                 audio_cuts_edit_t, audio_midi_open_t, audio_midi_save_t, audio_midi_recording_t>;
 
 enum class audio_slicer_piece_kind_t : std::uint8_t { sound, repeat, silence, lead_in };
 struct audio_slicer_piece_t {

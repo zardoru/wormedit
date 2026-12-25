@@ -37,4 +37,21 @@ void audition_sound(const audio_slices_view_t& view, resource_id_t resource, aud
     action.request_sound_audition(resource, {.chart_id = view.chart_id, .project_id = view.usage_song_id,
                                              .document_revision = view.document_revision});
 }
+
+void play_shown_sound(const audio_slices_view_t& view, audio_ui_window_t& action) {
+    if (action.audio_slicer) return;
+    const auto frame = worm_ui_nuklear_audio_state().playhead.resume();
+    action.audio_slicer = audio_slicer_audition_t{view.selected_resource_id, frame, view.total_frames};
+}
+
+void pause_shown_sound(audio_ui_window_t& action) {
+    if (action.audio_slicer) return;
+    worm_ui_nuklear_audio_state().playhead.pause();
+    action.audio_slicer = audio_slicer_stop_t{};
+}
+
+void play_or_pause_shown_sound(const audio_slices_view_t& view, audio_ui_window_t& action) {
+    if (view.playhead) pause_shown_sound(action);
+    else play_shown_sound(view, action);
+}
 } // namespace wormedit::ui

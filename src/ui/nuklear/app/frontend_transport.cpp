@@ -259,14 +259,16 @@ static void render_play_stop_buttons(const wormedit::ui::workspace_view_t* view,
     if (!view->transport_available) nk_widget_disable_begin(ui_context());
     const char* play_hint = view->transport_playing ? "Pause playback (Space)"
                             : view->transport_paused ? "Resume playback (Space)"
-                            : view->compose.visible ? "Play from cursor (Space)" : "Play chart (Space)";
+                            : view->compose.visible ? "Play from cursor (Space)"
+                            : view->active_tab == wormedit::workspace_tab_t::audio_slices ? "Play chart" // Space plays the sound
+                                                                                          : "Play chart (Space)";
     if (wormedit::ui::chrome::IconButton{view->transport_playing ? Glyph::pause : Glyph::play,
                                          play_hint,
                                          view->transport_playing}.render(ui_context()) &&
         view->transport_available)
         action->kind = WORM_UI_WORKSPACE_ACTION_TRANSPORT_PLAY_PAUSE;
     if (!view->transport_available) nk_widget_disable_end(ui_context());
-    const bool can_stop = view->transport_playing || view->transport_paused;
+    const bool can_stop = view->transport_playing || view->transport_paused || view->sound_playing;
     if (!can_stop) nk_widget_disable_begin(ui_context());
     if (wormedit::ui::chrome::IconButton{Glyph::square, "Stop playback"}
             .render(ui_context()) &&
@@ -395,11 +397,10 @@ void frontend::render_status_bar(const wormedit::ui::workspace_view_t* view,
 // Compose and Audio Slices size themselves to the viewport and never scroll. The group is shared
 // with the scrolling tabs (Metadata, Project), so they must not inherit its scroll offset.
 
-// Two rows under the mode tabs: the transport seek bar, always, and below it the song-length
+// Two rows under the mode tabs, except on Audio Slices: the transport seek bar, and below it the song-length
 // BGM bar when the chart has BGM audio. Stopped or paused, the seek bar shows the Compose cursor
 // (or the paused point) as the playhead. Dragging while stopped navigates Compose;
 // dragging during playback or pause seeks the transport.
-static constexpr float preview_row_height = 24.0f;
 static constexpr float bgm_bar_row_height = 48.0f;
 
 static void render_seek_grip(struct nk_rect bounds, nk_size position, nk_size steps) {
@@ -483,7 +484,7 @@ static void render_transport_seek_progress(const wormedit::ui::workspace_view_t&
 
 static void render_transport_seek_bar(const wormedit::ui::workspace_view_t& view,
                                       wormedit::ui::workspace_action_t& action) {
-    nk_layout_row_dynamic(ui_context(), preview_row_height, 1);
+    nk_layout_row_dynamic(ui_context(), transport_seek_row_height, 1);
     render_transport_seek_progress(view, action, true);
 }
 
@@ -505,8 +506,13 @@ static void render_bgm_bar_placeholder() {
                  wormedit::ui::chrome::color(wormedit::ui::theme::UiColor::text_muted));
 }
 
+bool frontend::has_transport_seek_bar(const wormedit::ui::workspace_view_t& view) {
+    return view.active_tab != wormedit::workspace_tab_t::audio_slices;
+}
+
 void frontend::render_transport_seek_control(const wormedit::ui::workspace_view_t& view,
                                          wormedit::ui::workspace_action_t& action) {
+    if (!has_transport_seek_bar(view)) return;
     render_transport_seek_bar(view, action);
     // Compose reserves the row when the toolbar shows the song overview.
     if (!view.compose.visible || !view.compose.bgm_bar_reserved) return;

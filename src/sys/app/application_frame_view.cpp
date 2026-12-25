@@ -190,20 +190,20 @@ auto make_workspace_frame_transport(const application_frame_projection_context_t
     const auto chart_playing = preview.playing(context.preview_session);
     workspace_frame_transport_t transport{
         .available = context.workspace.selected_chart.has_value() && context.preview_output_available,
-        .playing = chart_playing || context.audition_session.is_active(),
+        .playing = chart_playing,
         .paused = preview.paused,
+        .sound_playing = context.audition_session.is_active(),
         // Paused, the display frame keeps the position shown when playback paused.
-        .frame = !chart_playing && context.audition_session.is_active()
-            ? context.audition_session.timeline_frame() : preview.display_frame(context.preview_session),
+        .frame = preview.display_frame(context.preview_session),
         .end_frame = preview.compiled.value().end_frame,
         .sample_rate = audio::output_sample_rate};
     // Chart playback and the stopped Compose cursor use the collapsed cut clock, so the seek bar
-    // keeps one scale across play and stop. Audition reports source frames.
-    if ((chart_playing || (!transport.playing && transport.paused)) && preview.compiled.value().cut_frames)
+    // keeps one scale across play and stop.
+    if ((chart_playing || transport.paused) && preview.compiled.value().cut_frames)
         transport.cut_frames = &*preview.compiled.value().cut_frames;
     // The player preview draws the playhead Compose draws (a held scroll row included).
     const auto& compose_row = context.application_command_state.project.transport.preview_playhead_absolute_row;
-    if ((chart_playing || (!transport.playing && transport.paused)) && compose_row && *compose_row >= 0.0 &&
+    if ((chart_playing || transport.paused) && compose_row && *compose_row >= 0.0 &&
         preview.compiled.value().timing)
         transport.playhead_source_frame =
             scrub_source_frame_at_row(*preview.compiled.value().timing, *compose_row);

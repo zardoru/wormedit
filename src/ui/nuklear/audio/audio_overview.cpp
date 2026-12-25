@@ -1,6 +1,9 @@
 #include "ui/nuklear/audio/audio_overview.h"
 
+#include "ui/frontend/audio_slices_view.h"
+#include "ui/nuklear/audio/audio_sound_selection.h"
 #include "ui/nuklear/audio/audio_state.h"
+#include "ui/nuklear/audio/audio_ui_window.h"
 #include "ui/nuklear/audio/audio_waveform_axis.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/chrome/color.h"
@@ -9,9 +12,10 @@
 #include <wormedit/audio/waveform_viewport.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
-#include <optional>
+#include <cstdio>
 #include <span>
 #include <string_view>
 
@@ -46,7 +50,7 @@ struct visible_frame_t {
     struct nk_rect bounds{};
 };
 
-// Six dots, like the grip of the seek bar at the top.
+// Six dots, like the grip of Compose's seek bar.
 void draw_grip_dots(nk_command_buffer* canvas, struct nk_rect grip) {
     const auto color = theme::ui(theme::UiColor::background);
     for (int column = 0; column < 3; ++column)
@@ -79,6 +83,7 @@ void draw_peaks(nk_command_buffer* canvas, struct nk_rect bounds, std::span<cons
 
 void update_scroll(nk_context* context, audio::waveform_viewport_t& viewport, struct nk_rect row) {
     auto& grab = worm_ui_nuklear_audio_state().scroll_grab_x;
+    const auto strip = nk_rect(row.x, row.y + row.h - grip_height, row.w, grip_height);
     const auto& input = context->input;
     if ((context->current->flags & NK_WINDOW_NO_INPUT) || !nk_input_is_mouse_down(&input, NK_BUTTON_LEFT)) {
         grab.reset();
@@ -87,13 +92,53 @@ void update_scroll(nk_context* context, audio::waveform_viewport_t& viewport, st
     const auto frame = visible_frame_t::from(viewport, row);
     const auto x = input.mouse.pos.x;
     if (!grab) {
-        if (!nk_input_is_mouse_click_down_in_rect(&input, NK_BUTTON_LEFT, row, nk_true)) return;
+        if (!nk_input_is_mouse_click_down_in_rect(&input, NK_BUTTON_LEFT, strip, nk_true)) return;
         const bool is_on_frame = x >= frame.bounds.x && x <= frame.bounds.x + frame.bounds.w;
         grab = is_on_frame ? x - frame.bounds.x : frame.bounds.w * 0.5f;
         if (is_on_frame) return;
     }
     viewport.begin_frame = frame.begin_frame_at(x - *grab, row);
     viewport = audio::clamp_waveform_viewport(viewport);
+}
+
+// The frame of the sound at a place in the row; the last one at its right end.
+auto sound_frame_at(const audio::waveform_viewport_t& viewport, struct nk_rect row, float x) -> std::uint64_t {
+    const auto place = std::clamp(static_cast<double>((x - row.x) / row.w), 0.0, 1.0);
+    return std::min(static_cast<std::uint64_t>(place * static_cast<double>(viewport.total_frames)), viewport.total_frames - 1);
+}
+
+// Scrolls the waveform until it shows the frame: in its middle after a press, at its edge during a drag.
+void reveal_frame(audio::waveform_viewport_t& viewport, std::uint64_t frame, bool is_pressed) {
+    const auto end = audio::waveform_viewport_end_frame(viewport);
+    if (frame >= viewport.begin_frame && frame < end) return;
+    const auto visible = end - viewport.begin_frame;
+    const auto before = is_pressed ? visible / 2 : frame < viewport.begin_frame ? 0 : visible - 1;
+    viewport.begin_frame = frame - std::min(frame, before);
+    viewport = audio::clamp_waveform_viewport(viewport);
+}
+
+void update_playhead(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action, struct nk_rect sound) {
+    auto& state = worm_ui_nuklear_audio_state();
+    auto& hold = state.playhead_hold;
+    const auto& input = context->input;
+    if (context->current->flags & NK_WINDOW_NO_INPUT) {
+        hold.reset();
+        return;
+    }
+    if (!nk_input_is_mouse_down(&input, NK_BUTTON_LEFT)) {
+        if (hold && hold->was_playing) play_shown_sound(view, action);
+        hold.reset();
+        return;
+    }
+    const bool is_pressed = !hold && nk_input_is_mouse_click_down_in_rect(&input, NK_BUTTON_LEFT, sound, nk_true);
+    if (is_pressed) {
+        hold = {.was_playing = view.playhead.has_value()};
+        if (hold->was_playing) pause_shown_sound(action);
+    }
+    if (!hold) return;
+    const auto frame = sound_frame_at(state.waveform_viewport, sound, input.mouse.pos.x);
+    state.playhead.place(frame);
+    reveal_frame(state.waveform_viewport, frame, is_pressed);
 }
 
 // Shades what the waveform does not show, and frames what it does.
@@ -112,33 +157,53 @@ void draw_visible_frame(nk_context* context, nk_command_buffer* canvas, struct n
     else draw_caption(context, canvas, frame.grip(), "Whole sound");
 }
 
+void show_tooltip(nk_context* context, const audio_slices_view_t& view, struct nk_rect sound, struct nk_rect strip,
+                  bool can_scroll) {
+    if (nuklear::tooltip::hovered(context, strip)) {
+        nuklear::tooltip::text(context, can_scroll ? "The frame is the part shown above: drag it to scroll."
+                                                   : "The whole sound is shown above. Zoom in to scroll.");
+    } else if (nuklear::tooltip::hovered(context, sound)) {
+        const auto frame = sound_frame_at(worm_ui_nuklear_audio_state().waveform_viewport, sound, context->input.mouse.pos.x);
+        std::array<char, 64> text{};
+        std::snprintf(text.data(), text.size(), "Put the playhead here\n%.3f s", static_cast<double>(frame) / view.sample_rate);
+        nuklear::tooltip::text(context, text.data());
+    }
+}
+
 } // namespace
 
-void render_audio_overview(nk_context* context, std::span<const float> peaks, std::optional<std::uint64_t> playing_frame,
-                           audio::waveform_viewport_t& viewport) {
+void draw_audio_playhead(nk_command_buffer* canvas, struct nk_rect bounds, float x) {
+    constexpr float handle = 5.0f;
+    if (x < bounds.x || x > bounds.x + bounds.w) return;
+    const auto color = theme::ui(theme::UiColor::text_bright);
+    nk_stroke_line(canvas, x, bounds.y, x, bounds.y + bounds.h, 2.0f, color);
+    nk_fill_triangle(canvas, x - handle, bounds.y, x + handle, bounds.y, x, bounds.y + handle * 1.6f, color);
+}
+
+void render_audio_overview(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action) {
+    auto& state = worm_ui_nuklear_audio_state();
+    auto& viewport = state.waveform_viewport;
     nk_layout_row_dynamic(context, audio_overview_height, 1);
     struct nk_rect row{};
     if (nk_widget(&row, context) == NK_WIDGET_INVALID || row.w <= 2.0f * audio_waveform_edge_width + 1.0f ||
         !audio::is_waveform_viewport_valid(viewport)) return;
     row.x += audio_waveform_edge_width;
     row.w -= 2.0f * audio_waveform_edge_width;
+    const auto sound = nk_rect(row.x, row.y, row.w, row.h - grip_height);
+    const auto strip = nk_rect(row.x, row.y + sound.h, row.w, grip_height);
+    update_playhead(context, view, action, sound);
     update_scroll(context, viewport, row);
     const auto frame = visible_frame_t::from(viewport, row);
-    const bool is_held = worm_ui_nuklear_audio_state().scroll_grab_x.has_value();
-    const bool is_hovered = is_held || (!(context->current->flags & NK_WINDOW_NO_INPUT) &&
-                                        nk_input_is_mouse_hovering_rect(&context->input, frame.bounds));
+    const bool is_held = state.scroll_grab_x.has_value();
+    const bool is_hovered = is_held || (!(context->current->flags & NK_WINDOW_NO_INPUT) && !state.playhead_hold &&
+                                        nk_input_is_mouse_hovering_rect(&context->input, frame.grip()));
     auto* canvas = nk_window_get_canvas(context);
     nk_fill_rect(canvas, row, metrics::radius_control, theme::ui(theme::UiColor::waveform_background));
-    draw_peaks(canvas, nk_rect(row.x, row.y + 2.0f, row.w, row.h - grip_height - 4.0f), peaks);
+    draw_peaks(canvas, nk_rect(sound.x, sound.y + 2.0f, sound.w, sound.h - 4.0f), view.overview_peaks);
     draw_visible_frame(context, canvas, row, frame, is_hovered);
-    if (playing_frame) {
-        const auto place = static_cast<double>(*playing_frame) / static_cast<double>(viewport.total_frames);
-        const auto x = row.x + static_cast<float>(std::min(place, 1.0)) * row.w;
-        nk_stroke_line(canvas, x, row.y, x, row.y + row.h - grip_height, 1.0f, theme::ui(theme::UiColor::text_bright));
-    }
-    if (!is_held && nuklear::tooltip::hovered(context, row))
-        nuklear::tooltip::text(context, frame.hidden_frames != 0 ? "The whole sound. The frame is the part shown above: drag it to scroll."
-                                                                 : "The whole sound, all of it shown above. Zoom in to scroll.");
+    const auto place = static_cast<double>(state.playhead.frame()) / static_cast<double>(viewport.total_frames);
+    draw_audio_playhead(canvas, sound, sound.x + static_cast<float>(std::min(place, 1.0)) * sound.w);
+    if (!is_held && !state.playhead_hold) show_tooltip(context, view, sound, strip, frame.hidden_frames != 0);
 }
 
 } // namespace wormedit::ui

@@ -74,6 +74,7 @@ struct frontend_events_state_t {
     bool shortcut_events_overflowed{};
     bool ime_composition_active{};
     bool compose_inline_playback_active{};
+    bool chart_playing{};
     // Esc deselects before it dismisses a toast.
     bool compose_escape_has_selection{};
     bool compose_area_shortcuts_active{};
@@ -346,6 +347,9 @@ static bool capture_audio_list_key(const SDL_KeyboardEvent& event) {
     const auto direction = event.key == SDLK_UP ? -1 : event.key == SDLK_DOWN ? 1 : 0;
     const auto audition = event.key == SDLK_SPACE;
     if (!direction && !audition) return false;
+    // Space stops the chart when it plays, and taps the tempo while that tool is open.
+    if (audition && !events_state.chart_playing && !events_state.tap_timing_visible &&
+        worm_ui_nuklear_audio_play_pause_key(event.down && !event.repeat)) return true;
     if (!event.down) return worm_ui_nuklear_audio_state().sound_list_focused;
     return worm_ui_nuklear_audio_list_key_command(direction, audition && !event.repeat);
 }
@@ -622,6 +626,7 @@ void frontend::render_tap_timing_tool(const WorkspaceRenderContext& frame) {
 void frontend::remember_keyboard_frame(const workspace_view_t* view) {
     events_state.options_keyboard.shortcut_capturing = view && view->options->visible && view->options->shortcut_capturing;
     events_state.compose_inline_playback_active = view && view->compose.inline_playback_active;
+    events_state.chart_playing = view && view->transport_playing;
     events_state.compose_escape_has_selection = view && view->active_tab == wormedit::workspace_tab_t::compose &&
         (view->compose.selected_note_count != 0 || view->compose.selected_object_count != 0 ||
          view->compose.selected_bgm_event_count != 0 || view->compose.area_range_available);
@@ -636,6 +641,7 @@ void frontend::reset_frontend_events(bool initializing) {
     if (initializing) {
         events_state.window_focused = true;
         events_state.compose_inline_playback_active = false;
+        events_state.chart_playing = false;
         events_state.compose_escape_has_selection = false;
         events_state.compose_area_shortcuts_active = false;
     }

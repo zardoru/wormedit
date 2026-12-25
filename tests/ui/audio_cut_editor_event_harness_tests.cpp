@@ -497,3 +497,131 @@ TEST_CASE("The waveform says when a stem's cuts are not in the chart yet",
     slicer.placement.missing_cuts = 0;
     check(!shows("Your cuts, not in the chart yet"));
 }
+
+namespace {
+// The overview's sound, above the strip that scrolls, at a frame of the fixture's ten seconds.
+auto overview_point(fixture_t& fixture, double frame) -> std::pair<float, float> {
+    const auto status = fixture.harness.drawn_text_center("Dotted lines: proposed cuts");
+    REQUIRE(status);
+    const auto width = static_cast<float>(worm_ui_nuklear_audio_state().waveform_viewport.pixel_width);
+    return {fixture.left() + static_cast<float>(frame / 480'000.0) * width, status->second - 45.0f};
+}
+auto press_overview(fixture_t& fixture, bool down, double frame) -> workspace_action_snapshot_t {
+    const auto [x, y] = overview_point(fixture, frame);
+    const auto motion = wormedit::test::mouse_motion(x, y);
+    (void)fixture.harness.frame({&motion, 1});
+    const auto event = wormedit::test::mouse_button(down, x, y);
+    return fixture.harness.frame({&event, 1});
+}
+auto press_space(fixture_t& fixture) -> workspace_action_snapshot_t {
+    SDL_Event event{};
+    event.type = SDL_EVENT_KEY_DOWN;
+    event.key.key = SDLK_SPACE;
+    event.key.scancode = SDL_SCANCODE_SPACE;
+    event.key.down = true;
+    auto pressed = fixture.harness.frame({&event, 1});
+    event.type = SDL_EVENT_KEY_UP;
+    event.key.down = false;
+    (void)fixture.harness.frame({&event, 1});
+    return pressed;
+}
+auto auditioned(const workspace_action_snapshot_t& snapshot) -> std::optional<wormedit::ui::audio_slicer_audition_t> {
+    const auto& action = snapshot.get().audio_slicer;
+    const auto* heard = action ? std::get_if<wormedit::ui::audio_slicer_audition_t>(&*action) : nullptr;
+    return heard ? std::optional{*heard} : std::nullopt;
+}
+auto stops_sound(const workspace_action_snapshot_t& snapshot) -> bool {
+    const auto& action = snapshot.get().audio_slicer;
+    return action && std::holds_alternative<wormedit::ui::audio_slicer_stop_t>(*action);
+}
+auto is_near(std::uint64_t frame, std::uint64_t expected) -> bool { return frame + 2'000 > expected && frame < expected + 2'000; }
+} // namespace
+
+TEST_CASE("A playhead goes back where it began, unless it was paused or put elsewhere", "[sounds-workflow][sound-playhead]") {
+    using wormedit::ui::audio_playhead_view_t;
+    constexpr wormedit::asset_id_t sound{1};
+    wormedit::ui::audio_playhead_t playhead;
+    const auto play = [&](std::uint64_t begin, std::uint64_t frame) {
+        const audio_playhead_view_t playing{.begin_frame = begin, .end_frame = 1'000, .frame = frame};
+        playhead.follow(sound, &playing);
+    };
+    play(100, 300);
+    check(playhead.frame() == 300 && playhead.is_playing());
+    playhead.follow(sound, nullptr);
+    check(playhead.frame() == 100 && !playhead.is_playing());
+    // Paused, it stays, and playing on from there keeps where playing began.
+    play(100, 400);
+    playhead.pause();
+    playhead.follow(sound, nullptr);
+    check(playhead.resume() == 400);
+    play(400, 900);
+    playhead.follow(sound, nullptr);
+    check(playhead.frame() == 100);
+    // What still plays does not move a playhead that was put elsewhere.
+    play(100, 200);
+    playhead.place(700);
+    play(100, 250);
+    playhead.follow(sound, nullptr);
+    check(playhead.frame() == 700);
+    playhead.follow(wormedit::asset_id_t{2}, nullptr);
+    check(playhead.frame() == 0);
+}
+
+TEST_CASE("Space plays the shown sound from the playhead in the overview, and pauses it",
+          "[event-harness][sounds-workflow][sound-playhead]") {
+    fixture_t fixture;
+    auto& playhead = worm_ui_nuklear_audio_state().playhead;
+    (void)press_overview(fixture, true, 240'000);
+    check(!fixture.harness.drawn_text_center("Stem · 0.00 / 10.00 s · 48000 Hz"));
+    const auto released = press_overview(fixture, false, 240'000);
+    check(!released.get().audio_slicer);
+    check(is_near(playhead.frame(), 240'000));
+    const auto heard = auditioned(press_space(fixture));
+    REQUIRE(heard);
+    check(heard->resource.value == 101 && heard->begin_frame == playhead.frame() && heard->end_frame == 480'000);
+    fixture.audio().playhead = {.begin_frame = heard->begin_frame, .end_frame = 480'000, .frame = 300'000};
+    (void)fixture.harness.frame();
+    check(stops_sound(press_space(fixture)));
+    fixture.audio().playhead.reset();
+    (void)fixture.harness.frame();
+    check(playhead.frame() == 300'000);
+    // Space belongs to the chart while that plays.
+    fixture.harness.view().transport_playing = true;
+    (void)fixture.harness.frame();
+    check(!press_space(fixture).get().audio_slicer);
+}
+
+TEST_CASE("Moving the playhead of a playing sound goes on from there", "[event-harness][sounds-workflow][sound-playhead]") {
+    fixture_t fixture;
+    auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
+    viewport.frames_per_pixel /= 8.0;
+    fixture.audio().playhead = {.begin_frame = 0, .end_frame = 480'000, .frame = 10'000};
+    (void)fixture.harness.frame();
+    check(stops_sound(press_overview(fixture, true, 240'000)));
+    fixture.audio().playhead.reset();
+    check(viewport.begin_frame > 200'000 && viewport.begin_frame < 240'000);
+    const auto heard = auditioned(press_overview(fixture, false, 360'000));
+    REQUIRE(heard);
+    check(is_near(heard->begin_frame, 360'000));
+    check(wormedit::audio::waveform_viewport_end_frame(viewport) >= heard->begin_frame);
+}
+
+TEST_CASE("The chart's seek bar is not on Audio Slices", "[event-harness][sounds-workflow][sound-playhead]") {
+    fixture_t fixture;
+    auto& workspace = fixture.harness.view();
+    workspace.transport_available = workspace.sound_playing = true;
+    workspace.transport_end_frame = 480'000;
+    workspace.compose.scene_available = true;
+    // Its row, right under the tabs.
+    const auto seeks = [&] {
+        bool found = false;
+        for (float y = 60.0f; y < 130.0f; y += 6.0f)
+            for (const auto& snapshot : wormedit::test::click_at(fixture.harness, 1'100.0f, y))
+                found |= snapshot.get().kind == WORM_UI_WORKSPACE_ACTION_TRANSPORT_SEEK;
+        return found;
+    };
+    check(!seeks());
+    workspace.active_tab = wormedit::workspace_tab_t::metadata;
+    fixture.audio().visible = false;
+    check(seeks());
+}

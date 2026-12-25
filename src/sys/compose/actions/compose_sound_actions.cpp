@@ -989,7 +989,8 @@ auto dispatch_compose_sound_action(const wormedit::ui::compose_window_t& action,
                                    application_command_state_t& application_state,
                                    notification_sink_t notifications)
     -> std::optional<std::string> {
-    const document_edit_inputs_t document{history, workspace, notifications};
+    const document_edit_inputs_t document{.history = history, .workspace = workspace, .notifications = notifications,
+                                          .auditions = &application_state.project.auditions};
     const resource_action_context_t context{action, document, chart};
     const auto* route = compose_action_detail::compose_action_route_t::find(
         action.compose.kind, compose_action_detail::compose_sound_routes);

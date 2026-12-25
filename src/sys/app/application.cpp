@@ -3784,6 +3784,12 @@ struct application_t::implementation_t {
                 .frames = catalog_audition_request_t::frames_t{piece->begin_frame, piece->end_frame}});
             return;
         }
+        if (std::holds_alternative<wormedit::ui::audio_slicer_stop_t>(*action.audio_slicer)) {
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+            static_cast<void>(transport.audition_output().stop());
+#endif
+            return;
+        }
         if (const auto* cuts = std::get_if<wormedit::ui::audio_cuts_edit_t>(&*action.audio_slicer)) {
             apply_sound_cut_edit(session.history, session.workspace, *cuts, platform.notification_sink);
             return;

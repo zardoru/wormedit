@@ -58,6 +58,9 @@ Decision (2026-12-25): its two uses are named for what the author does, *Record 
 Until the MIDI file and the sound are both there, numbered steps take the waveform's place and say what is needed.
 No sound is taken for the recording unasked, as any selected one was before: the author imports it from the steps, which
 selects it, or clicks *Use selected sound*.
+Decision (2026-12-25): Audio Slices has no transport seek bar. The sound has its own playhead (`audio_playhead_t`), always
+shown on the waveform and in the overview, where it is moved; Space plays and pauses the sound there. An audition no
+longer moves Compose's seek bar on any tab, because that bar has the chart's length.
 
 ## T-324 Add sound kind and free tags to the resource catalog
 

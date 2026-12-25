@@ -2407,8 +2407,8 @@ struct application_t::implementation_t {
                                   opened.native_project ? wormedit::notification_source_t::document
                                                         : wormedit::notification_source_t::import_,
                                   opened.native_project
-                                      ? "Project opened: " + opened.source_path.string()
-                                      : "Chart imported from " + opened.source_path.string() +
+                                      ? "Project opened: " + opened.source_path.filename().string()
+                                      : "Chart imported from " + opened.source_path.filename().string() +
                                             ". Save it as a project.");
             if (!opened.warnings.empty()) {
                 auto warning = wormedit::sys::project_import_warning(opened.warnings);

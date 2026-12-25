@@ -46,6 +46,9 @@ TEST_CASE("Playback status authored values and user actions invalidate immediate
     input.selected = 4;
     CHECK(text.refresh(input, 103));
     CHECK(text.status() == "4 objects selected · Changed document");
+    input.status = "";
+    CHECK(text.refresh(input, 103));
+    CHECK(text.status() == "4 objects selected");
     check_status_metadata_changes(text, input);
 }
 

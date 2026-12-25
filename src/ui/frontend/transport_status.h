@@ -68,8 +68,8 @@ class transport_status_text_t {
         initialized_ = true;
         status_ = input_status_;
         if (selected_ != 0)
-            status_ = std::to_string(selected_) +
-                (selected_ == 1 ? " object selected · " : " objects selected · ") + status_;
+            status_ = std::to_string(selected_) + (selected_ == 1 ? " object selected" : " objects selected") +
+                (status_.empty() ? "" : " · ") + status_;
         details_ = input_artist_ + " · " + input_difficulty_;
         refresh_clocks(input);
         refresh_position(input.position);

@@ -104,7 +104,7 @@ auto apply_selection_transform(document_history_t& history, const editor_interac
                                                       ? lane_shuffle_t::whole_lanes
                                                       : lane_shuffle_t::each_row,
                                          .seed = seed}),
-            "Selection shuffled. Run it again for another draw.", "These notes have no other lane to go to.", severity);
+            "Selection shuffled.", "These notes have no other lane to go to.", severity);
     case kind_t::mirror_time:
         return command_status(
             apply_time_mirror(history, {.chart = state.chart, .notes = std::move(notes)}).command,

@@ -121,7 +121,7 @@ TEST_CASE("a random transform moves the note and undoes", "[sys][selection-trans
     fixture_t fixture;
     auto severity = notification_severity_t::warning;
     CHECK(fixture.transform(GENERATE("random-lanes", "s-random-lanes"), &severity) ==
-          "Selection shuffled. Run it again for another draw.");
+          "Selection shuffled.");
     CHECK(severity == notification_severity_t::success);
     CHECK(fixture.note().lane != lane_id_t{1});
     REQUIRE(undo_document_command(fixture.history));

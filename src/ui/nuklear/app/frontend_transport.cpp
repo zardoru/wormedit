@@ -318,23 +318,25 @@ static void push_transport_rate_columns(nk_context* context, float control, floa
 }
 
 struct status_bar_layout_t {
-    bool show_snap{}, show_zoom{}, show_rate{}, show_row{}, show_musical{}, show_details{};
+    bool show_snap{}, show_zoom{}, show_rate{}, show_badge{}, show_row{}, show_musical{}, show_details{};
     float control{}, gutter{}, snap{}, notification{}, time{}, row{}, musical{}, details{};
 
     static auto from(const wormedit::ui::workspace_view_t& view, std::size_t selected, float width)
         -> status_bar_layout_t {
         const bool compact = width < 1600.0f;
         const bool snap = view.compose.visible && view.compose.area_snap_denominator != 0;
+        // The badge and the selection count both take room from the status text and the chart name.
+        const bool badge = notification_badge_visible(view.notifications);
         return {.show_snap = snap,
             .show_zoom = !compact && snap && std::isfinite(view.compose.pixels_per_standard_measure),
-            .show_rate = width >= 900.0f, .show_row = !compact,
+            .show_rate = width >= 900.0f, .show_badge = badge, .show_row = !compact,
             .show_musical = width >= 1100.0f, .show_details = !compact,
             .control = compact ? 32.0f : wormedit::ui::chrome::IconButton::width,
             .gutter = compact ? 0.0f : 10.0f, .snap = 80.0f,
             .notification = width < 900.0f ? 40.0f : 180.0f,
             .time = compact ? 96.0f : 112.0f, .row = compact ? 68.0f : 92.0f,
             .musical = compact ? 60.0f : 88.0f,
-            .details = compact ? 0.0f : selected != 0 ? 80.0f : std::clamp((width - 960.0f) * 0.5f, 120.0f, 240.0f)};
+            .details = compact ? 0.0f : badge && selected != 0 ? 80.0f : std::clamp((width - 960.0f) * 0.5f, 120.0f, 240.0f)};
     }
     void begin(nk_context* context) const {
         nk_layout_row_template_begin(context, 30);
@@ -344,7 +346,7 @@ struct status_bar_layout_t {
         if (show_snap) nk_layout_row_template_push_static(context, snap);
         if (show_zoom) nk_layout_row_template_push_static(context, 116);
         nk_layout_row_template_push_dynamic(context);
-        nk_layout_row_template_push_static(context, notification);
+        if (show_badge) nk_layout_row_template_push_static(context, notification);
         nk_layout_row_template_push_static(context, time);
         if (show_row) nk_layout_row_template_push_static(context, row);
         if (show_musical) nk_layout_row_template_push_static(context, musical);
@@ -358,7 +360,6 @@ void frontend::render_status_bar(const wormedit::ui::workspace_view_t* view,
                               wormedit::ui::workspace_action_t* action) {
     const auto selected = view->compose.visible ? std::max(view->compose.selected_object_count,
         view->compose.selected_note_count + view->compose.selected_bgm_event_count) : 0;
-    const bool notification_visible = notification_badge_visible(view->notifications);
     const auto layout = status_bar_layout_t::from(*view, selected, nk_window_get_bounds(ui_context()).w);
     layout.begin(ui_context());
     render_status_transport_buttons(view, action);
@@ -372,9 +373,8 @@ void frontend::render_status_bar(const wormedit::ui::workspace_view_t* view,
                   view->compose.pixels_per_standard_measure);
     const auto& status = workspace_status_text(*view, selected);
     render_elided_status_label(status.status(), NK_TEXT_LEFT, notification_status_color(view->notifications));
-    if (notification_visible)
+    if (layout.show_badge)
         render_notification_badge(view->notifications, action->notifications);
-    else nk_spacing(ui_context(), 1);
     const auto& other_time = status.other_elapsed();
     render_transport_readout(status.elapsed(), view->transport_time_is_source
             ? "Playhead time, source (minutes:seconds.milliseconds)"

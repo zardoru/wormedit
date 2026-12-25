@@ -999,9 +999,10 @@ void render_compose_quantize_section(const ComposeInspectorContext& inspector) {
         nk_label_wrap(context, view->quantize_preview_message.c_str());
     } else {
         nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-        nk_labelf(context, NK_TEXT_LEFT, "%zu would move, %zu unchanged, %zu colliding",
-                  view->quantize_preview_moved, view->quantize_preview_unchanged,
-                  view->quantize_preview_colliding_objects);
+        nk_labelf(context, NK_TEXT_LEFT, "%zu would move, %zu unchanged",
+                  view->quantize_preview_moved, view->quantize_preview_unchanged);
+        if (view->quantize_preview_colliding_objects != 0)
+            nk_labelf(context, NK_TEXT_LEFT, "%zu colliding", view->quantize_preview_colliding_objects);
     }
     const auto popup_owns_input = compose_quantize_owns_input();
     if (popup_owns_input)

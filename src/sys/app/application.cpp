@@ -3695,7 +3695,8 @@ struct application_t::implementation_t {
                              const composed_frame_inputs_t& frame) {
         flattened.view.compose.chart_audio_codecs = jobs.rendered_audio_runtime.codecs();
         auto& audio = *flattened.view.audio_slices;
-        jobs.audio_slicer_runtime.populate(audio, can_slice_audio(audio.has_chart));
+        jobs.audio_slicer_runtime.populate(audio, {session.history.document,
+            session.project_identity.asset_base, can_slice_audio(audio.has_chart)});
         flattened.view.file_jobs.preview = views.project_chart_runtime.preview_view();
         const auto export_confirmation = jobs.export_runtime.confirmation_view();
         flattened.view.compose.export_confirmation_required = export_confirmation.required;
@@ -3772,6 +3773,11 @@ struct application_t::implementation_t {
         if (!action.audio_slicer) return;
         if (const auto* draft = std::get_if<wormedit::ui::audio_slicer_settings_t>(&*action.audio_slicer)) {
             jobs.audio_slicer_runtime.revise_draft(*draft);
+            return;
+        }
+        if (const auto* piece = std::get_if<wormedit::ui::audio_slicer_audition_t>(&*action.audio_slicer)) {
+            commands.project.auditions.submit(catalog_audition_request_t{.resource = piece->resource,
+                .frames = catalog_audition_request_t::frames_t{piece->begin_frame, piece->end_frame}});
             return;
         }
         const auto selected_chart = session.workspace.selected_chart;

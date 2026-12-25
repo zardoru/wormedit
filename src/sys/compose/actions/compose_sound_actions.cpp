@@ -676,7 +676,7 @@ struct audition_compose_sound_action_t {
         auto outcome = compose_action_outcome_t::from(
             "Playing " + (selected->name.empty() ? std::string{"sound"} : selected->name) + ".",
             notification_severity_t::info);
-        outcome.audition = resource;
+        outcome.audition = catalog_audition_request_t{resource, std::nullopt};
         return outcome;
     }
 };

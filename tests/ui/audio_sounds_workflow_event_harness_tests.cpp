@@ -297,7 +297,7 @@ TEST_CASE("Sounds Slice waits for a reviewed plan after the draft changes",
     auto& view = *fixture.harness.view().audio_slices;
     view.slicer.can_slice = true;
     view.slicer.plan_key = audio_slicer_plan_key_t{7};
-    view.slicer.draft = {.bpm = "123.456", .division = "4", .offset = "-0.125"};
+    view.slicer.draft = {.tempo = audio_slicer_tempo_t::typed, .division = 4, .bpm = "123.456", .offset = "-0.125"};
     view.slicer.message = "8 slices";
     (void)fixture.harness.frame();
     const auto bpm = fixture.harness.drawn_text_center("123.456");
@@ -313,7 +313,7 @@ TEST_CASE("Sounds Slice waits for a reviewed plan after the draft changes",
     const auto* draft = std::get_if<audio_slicer_settings_t>(&*edited.get().audio_slicer);
     expect(draft);
     expect(draft->bpm.find('7') != std::string::npos);
-    expect(draft->division == "4");
+    expect(draft->division == 4);
     expect(draft->offset == "-0.125");
 
     for (const auto& frame : wormedit::test::click_at(fixture.harness, button->first, button->second)) {
@@ -329,4 +329,40 @@ TEST_CASE("Sounds Slice waits for a reviewed plan after the draft changes",
     });
     expect(submitted != frames.end());
     expect(std::get<audio_slicer_plan_key_t>(*submitted->get().audio_slicer) == *view.slicer.plan_key);
+}
+
+namespace {
+// Grid pieces over the fixture's ten seconds: a sound, a silence and a repeat.
+void show_slice_pieces(fixture_t& fixture) {
+    using enum wormedit::ui::audio_slicer_piece_kind_t;
+    auto& slicer = fixture.harness.view().audio_slices->slicer;
+    slicer.pieces = {{0, 160'000, sound}, {160'000, 320'000, silence}, {320'000, 480'000, repeat}};
+    (void)fixture.harness.frame();
+}
+auto auditioned_slice(fixture_t& fixture, double frame) -> std::optional<wormedit::ui::audio_slicer_audition_t> {
+    const auto plus = fixture.harness.drawn_text_center("+");
+    expect(plus);
+    const auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
+    // The waveform is centred on the window, so its middle frame is at the window's centre.
+    const auto x = 640.0f + static_cast<float>((frame - 240'000.0) / viewport.frames_per_pixel);
+    for (const auto& snapshot : wormedit::test::click_at(fixture.harness, x, plus->second + 100)) {
+        if (!snapshot.get().audio_slicer) continue;
+        if (const auto* heard = std::get_if<wormedit::ui::audio_slicer_audition_t>(&*snapshot.get().audio_slicer))
+            return *heard;
+    }
+    return std::nullopt;
+}
+}
+
+TEST_CASE("Sounds waveform click hears the slice under the pointer and stays quiet on silence",
+          "[event-harness][sounds-workflow][slicer-ui]") {
+    fixture_t fixture{1280, 900};
+    show_slice_pieces(fixture);
+    const auto sound = auditioned_slice(fixture, 80'000);
+    expect(sound);
+    expect(sound->resource.value == 101 && sound->begin_frame == 0 && sound->end_frame == 160'000);
+    const auto repeat = auditioned_slice(fixture, 400'000);
+    expect(repeat);
+    expect(repeat->begin_frame == 320'000 && repeat->end_frame == 480'000);
+    expect(!auditioned_slice(fixture, 240'000));
 }

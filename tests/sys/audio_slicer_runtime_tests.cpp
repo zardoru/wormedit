@@ -4,6 +4,8 @@
 #include <wormedit/audio/decoder.h>
 #include <wormedit/formats/osu_mania.h>
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
+#include <array>
 #include <fstream>
 #include <thread>
 using namespace wormedit;
@@ -33,8 +35,9 @@ void check_cancellation_pending(const ui::file_job_view_t& view) {
     CHECK(view.active);
     CHECK(view.cancelling);
 }
+constexpr auto typed = ui::audio_slicer_tempo_t::typed;
 void check_plan_ranges(const ui::audio_slicer_settings_t& settings) {
-    auto plan = sys::build_audio_slicer_plan(settings, 48'000, 48'000);
+    auto plan = sys::build_audio_slicer_plan(settings, nullptr, 48'000, 48'000);
     REQUIRE(plan);
     REQUIRE(plan->ranges.size() == 9);
     CHECK(plan->ranges.front().end_frame == 3'000);
@@ -45,16 +48,18 @@ void check_preview(const ui::audio_slicer_settings_t& settings) {
     runtime.revise_draft(settings);
     ui::audio_slices_view_t view{.selected_resource_id = {1}, .selected_asset_id = {1},
                                   .total_frames = 48'000, .sample_rate = 48'000};
-    runtime.populate(view, true);
+    const song_document_t document;
+    runtime.populate(view, {.document = document, .asset_base = {}, .available = true});
     CHECK(view.slicer.can_slice);
     CHECK(view.slicer.draft == settings);
     REQUIRE(view.slicer.cut_frames.size() == 8);
     CHECK(view.slicer.cut_frames.front() == 3'000);
 }
-void check_slice(const bulk_sound_import_entry_t& entry) {
+void check_slice(const std::filesystem::path& project, const bulk_sound_import_entry_t& entry) {
     CHECK(entry.kind == sound_kind_t::keysound);
     audio::decoder_t decoder;
-    REQUIRE(decoder.open(entry.asset.source_path));
+    REQUIRE(entry.asset.project_path);
+    REQUIRE(decoder.open(project / *entry.asset.project_path));
     CHECK(decoder.info()->output_frame_count == entry.asset.audio_stream->frame_count);
 }
 auto render_unpublished(const sys::audio_slicer_request_t& request) -> std::filesystem::path {
@@ -63,7 +68,9 @@ auto render_unpublished(const sys::audio_slicer_request_t& request) -> std::file
     REQUIRE(prepared);
     const auto output = (*prepared)->directory;
     REQUIRE_FALSE((*prepared)->import.entries.empty());
-    for (const auto& entry : (*prepared)->import.entries) check_slice(entry);
+    for (const auto& entry : (*prepared)->import.entries) {
+        check_slice(request.project_directory, entry);
+    }
     return output;
 }
 void check_discarded(const document_history_t& history, std::size_t before, const std::filesystem::path& directory) {
@@ -73,34 +80,61 @@ void check_discarded(const document_history_t& history, std::size_t before, cons
     const auto assets = directory / "assets";
     CHECK((!std::filesystem::exists(assets) || std::filesystem::is_empty(assets)));
 }
-void check_imported(document_history_t& history, std::size_t before) {
-    REQUIRE(history.document.resources.size() > before);
+auto bgm_event_count(const song_document_t& document) -> std::size_t {
+    std::size_t count{};
+    for (const auto& measure : document.charts.front().measures) count += measure.bgm_events.size();
+    return count;
+}
+struct imported_state_t {
+    std::size_t resources{}, events{};
+    static auto from(const song_document_t& document) -> imported_state_t {
+        return {.resources = document.resources.size(), .events = bgm_event_count(document)};
+    }
+    auto operator==(const imported_state_t&) const -> bool = default;
+};
+void check_slice_files(const song_document_t& document, const std::filesystem::path& base) {
+    const auto& imported = document.audio_assets.back().source_path;
+    CHECK(imported.is_relative());
+    CHECK(std::filesystem::exists(base / imported));
+}
+// The slices and their places in the chart are one Undo step, which keeps the files for Redo.
+void check_imported(document_history_t& history, const imported_state_t& before, const std::filesystem::path& base) {
     REQUIRE(history.undo.size() == 1);
-    const auto imported = history.document.audio_assets.back().source_path;
-    CHECK(std::filesystem::exists(imported));
+    CHECK(bgm_event_count(history.document) > before.events);
+    CHECK(std::ranges::equal(history.document.sound_groups, std::array{"keysound-c4"}, {}, &sound_group_t::name));
+    check_slice_files(history.document, base);
+    const auto sliced = history.document.audio_assets.back().source_path;
     CHECK(undo_document_command(history));
-    CHECK(history.document.resources.size() == before);
-    CHECK(std::filesystem::exists(imported));
+    CHECK(imported_state_t::from(history.document) == before);
+    CHECK(std::filesystem::exists(base / sliced));
 }
 }
 TEST_CASE("Slicer controls validate exact parameters and preview the native-rate cut grid", "[unit][audio][slicer-ui]") {
-    ui::audio_slicer_settings_t settings{.bpm = "120", .division = "4", .offset = "-0.0625"};
+    ui::audio_slicer_settings_t settings{.tempo = typed, .division = 16, .bpm = "120", .offset = "-0.0625"};
     check_plan_ranges(settings);
     check_preview(settings);
     SECTION("zero tempo") { settings.bpm = "0"; }
     SECTION("nonfinite tempo") { settings.bpm = "nan"; }
-    SECTION("fractional division") { settings.division = "1.5"; }
-    SECTION("excessive division") { settings.division = "1025"; }
+    SECTION("no chart to follow") { settings.tempo = ui::audio_slicer_tempo_t::chart; }
     SECTION("invalid offset") { settings.offset = "--1"; }
-    SECTION("capacity bound") { settings.bpm = "60000"; settings.division = "4"; }
-    CHECK_FALSE(sys::build_audio_slicer_plan(settings, 48'000, 48'000));
+    SECTION("capacity bound") { settings.bpm = "60000000"; settings.division = 64; }
+    CHECK_FALSE(sys::build_audio_slicer_plan(settings, nullptr, 48'000, 48'000));
+}
+TEST_CASE("Slicer follows the chart's own tempo by default", "[unit][audio][slicer-ui]") {
+    const auto document = slicer_document();
+    // The chart runs at 120 BPM, so sixteenths are 0.125 s apart.
+    const auto plan = sys::build_audio_slicer_plan({}, &document.charts.front(), 48'000, 48'000);
+    REQUIRE(plan);
+    REQUIRE(plan->ranges.size() == 8);
+    CHECK(plan->ranges[1] == audio_slice_range_t{6'000, 12'000});
 }
 TEST_CASE("Slicer background rendering cleans unpublished WAVs and preserves its source", "[unit][audio][slicer-ui]") {
     auto directory = test::temporary_directory_t::from();
     REQUIRE(directory);
     const auto original_size = std::filesystem::file_size(slicer_source());
-    sys::audio_slicer_request_t request{.settings = {.bpm = "600"}, .source = slicer_source(),
-        .project_directory = directory->path(), .relative_directory = "audio", .chart = chart_id_t{1},
+    sys::audio_slicer_request_t request{.settings = {}, .source = slicer_source(),
+        .project_directory = directory->path(), .relative_directory = "audio",
+        .cuts = {{0, 2'000}, {2'000, 4'000}}, .chart = chart_id_t{1},
         .progress = std::make_shared<job_progress_t>()};
     const auto output = render_unpublished(request);
     CHECK_FALSE(std::filesystem::exists(output));
@@ -120,6 +154,17 @@ auto slicer_source_view(const song_document_t& document) -> ui::audio_slices_vie
         .sample_rate = audio::output_sample_rate, .chart_id = document.charts.front().id,
         .document_revision = document.revision};
 }
+// Shows the plan until the sound has been read, as the open tab does each frame.
+void populate_until_read(sys::runtime::audio_slicer_t& runtime, ui::audio_slices_view_t& view,
+                         const song_document_t& document, const std::filesystem::path& base) {
+    view.visible = true;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+    do {
+        runtime.populate(view, {.document = document, .asset_base = base, .available = true});
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    } while (view.slicer.pieces.empty() && std::chrono::steady_clock::now() < deadline);
+    REQUIRE_FALSE(view.slicer.pieces.empty());
+}
 void check_stale_plan(sys::runtime::audio_slicer_t& runtime, const song_document_t& document,
                       ui::audio_slicer_plan_key_t key, const std::filesystem::path& base) {
     const auto rejected = runtime.start(document, key, document.charts.front().id, base);
@@ -130,12 +175,12 @@ void check_stale_plan(sys::runtime::audio_slicer_t& runtime, const song_document
 auto start_reviewed_slice(sys::runtime::audio_slicer_t& runtime, const song_document_t& document,
                           const std::filesystem::path& base) -> ui::audio_slicer_view_t {
     auto view = slicer_source_view(document);
-    runtime.populate(view, true);
+    populate_until_read(runtime, view, document, base);
     REQUIRE(view.slicer.plan_key);
     const auto original = *view.slicer.plan_key;
-    runtime.revise_draft({.bpm = "600"});
+    runtime.revise_draft({.tempo = typed, .division = 4, .bpm = "600"});
     check_stale_plan(runtime, document, original, base);
-    runtime.populate(view, true);
+    populate_until_read(runtime, view, document, base);
     REQUIRE(view.slicer.can_slice);
     REQUIRE(view.slicer.plan_key);
     CHECK(*view.slicer.plan_key != original);
@@ -149,12 +194,13 @@ TEST_CASE("Slicer imports one batch with Undo and discards stale or cancelled wo
     REQUIRE(directory);
     std::filesystem::copy_file(slicer_source(), directory->path() / "keysound-c4.ogg");
     auto history = document_history_t::from(slicer_document());
-    const auto before = history.document.resources.size();
+    const auto before = imported_state_t::from(history.document);
     auto bound = workspace_controller_t::from(history);
     REQUIRE(bound.value);
     auto workspace = std::move(*bound.value);
     task_scheduler_t scheduler{1, 1};
-    sys::runtime::audio_slicer_t runtime{scheduler};
+    notification_center_t center;
+    sys::runtime::audio_slicer_t runtime{scheduler, notification_sink_t{center}};
     const auto reviewed = start_reviewed_slice(runtime, history.document, directory->path());
     bool discard{};
     SECTION("accepted") {}
@@ -166,10 +212,16 @@ TEST_CASE("Slicer imports one batch with Undo and discards stale or cancelled wo
         discard = true;
     }
     finish_slicing(runtime, history, workspace);
+    center.drain_inbox(notification_time_t{});
+    const auto messages = center.snapshot(notification_capacity);
+    REQUIRE(messages.size() == 1);
+    INFO(messages.front().message);
     if (discard) {
-        check_discarded(history, before, directory->path());
+        check_discarded(history, before.resources, directory->path());
     } else {
-        CHECK(history.document.resources.size() == before + reviewed.cut_frames.size() + 1);
-        check_imported(history, before);
+        const auto sounds = std::ranges::count(reviewed.pieces, ui::audio_slicer_piece_kind_t::sound,
+                                               &ui::audio_slicer_piece_t::kind);
+        CHECK(history.document.resources.size() == before.resources + static_cast<std::size_t>(sounds));
+        check_imported(history, before, directory->path());
     }
 }

@@ -979,6 +979,17 @@ inline void caption(nk_context* context, const char* text, nk_color tint) {
 // A dialog or page title: the title face in text_bright. Lay out a row of at least
 // `title_row_height` first.
 inline constexpr float title_row_height = 24.0f;
+// Faint text over an empty field's cell, saying what goes there. Draw it after the field.
+inline void field_placeholder(nk_context* context, struct nk_rect field, const char* text) {
+    if (!text || !text[0] || !context->style.font) return;
+    const auto* font = context->style.font;
+    const auto inset = context->style.edit.padding.x + context->style.edit.border + 2.0f;
+    nk_draw_text(nk_window_get_canvas(context),
+                 nk_rect(field.x + inset, field.y + (field.h - font->height) * 0.5f,
+                         std::max(0.0f, field.w - 2.0f * inset), font->height),
+                 text, static_cast<int>(std::strlen(text)), font, nk_rgba(0, 0, 0, 0), text_faint());
+}
+
 inline void title_label(nk_context* context, const char* text) {
     const auto* face = theme::title_font;
     if (face) nk_style_push_font(context, face);

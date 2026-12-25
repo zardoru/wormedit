@@ -325,7 +325,7 @@ TEST_CASE("Audio overview rendering guards a zero sample rate", "[ui][shared-tex
         if (command->type != NK_COMMAND_TEXT) continue;
         const auto* text = reinterpret_cast<const nk_command_text*>(command);
         const auto label = std::string_view(text->string, static_cast<std::size_t>(text->length));
-        if (label.find("Stereo overview · 0.00 seconds · 0 Hz") != std::string_view::npos)
+        if (label.find("0.00 s · 0 Hz") != std::string_view::npos)
             has_zero_seconds = true;
     }
     CHECK(has_zero_seconds);

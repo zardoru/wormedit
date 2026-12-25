@@ -134,11 +134,11 @@ void compose_auditions_t::process_draft_request(const bmson_draft_audition_reque
 }
 
 
-void compose_auditions_t::process_catalog_request(resource_id_t resource_id,
+void compose_auditions_t::process_catalog_request(const catalog_audition_request_t& request,
                                                  const compose_audition_inputs_t& inputs) {
     auto& history = inputs.history;
     const auto resource =
-        std::ranges::find(history.document.resources, resource_id, &resource_entry_t::id);
+        std::ranges::find(history.document.resources, request.resource, &resource_entry_t::id);
     if (resource == history.document.resources.end()) {
         inputs.notifications.post(notification_severity_t::warning, notification_source_t::audio,
                                   "That sound is no longer in the list.");
@@ -154,9 +154,12 @@ void compose_auditions_t::process_catalog_request(resource_id_t resource_id,
                                   "That sound's audio is not loaded yet.");
         return;
     }
-    std::vector<audio::audition_clip_t> clips{
-        {binding->source, 0, binding->output_frame_count, 1.0F}};
-    if (!audio::is_bound_stem_audition(history.document, resource_id, bindings, clips)) {
+    const auto length = binding->output_frame_count;
+    const auto begin = request.frames ? std::min(request.frames->begin, length) : 0;
+    const auto end = request.frames ? std::min(request.frames->end, length) : length;
+    if (begin >= end) return;
+    std::vector<audio::audition_clip_t> clips{{binding->source, begin, end - begin, 1.0F}};
+    if (!request.frames && !audio::is_bound_stem_audition(history.document, request.resource, bindings, clips)) {
         inputs.notifications.post(notification_severity_t::warning, notification_source_t::audio,
                                   "The stem preview has invalid decoded source geometry.");
         return;
@@ -202,13 +205,13 @@ auto compose_auditions_t::has_pending_request(const audition_request_t& request)
 
 void compose_auditions_t::begin(phase_t phase) {
     if (phase != phase_t::input) return;
-    for (std::size_t slot = 0; slot < index<resource_id_t>(); ++slot)
+    for (std::size_t slot = 0; slot < index<catalog_audition_request_t>(); ++slot)
         pending_[slot].reset();
 }
 
 void compose_auditions_t::finish(phase_t phase, const compose_audition_inputs_t& inputs) {
-    const auto first = phase == phase_t::input ? std::size_t{0} : index<resource_id_t>();
-    const auto after = phase == phase_t::input ? index<resource_id_t>() : pending_.size();
+    const auto first = phase == phase_t::input ? std::size_t{0} : index<catalog_audition_request_t>();
+    const auto after = phase == phase_t::input ? index<catalog_audition_request_t>() : pending_.size();
     pending_t requests;
     // Consume the whole phase before any notification or audio operation.
     for (auto slot = first; slot < after; ++slot)

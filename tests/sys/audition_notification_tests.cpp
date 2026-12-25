@@ -39,7 +39,7 @@ struct audition_fixture_t {
                 .audition = {retained_sources_for(history.document, project_sources), object_audition, output}};
     }
     void catalog(std::optional<resource_id_t>& request) {
-        if (request) auditions.submit(*std::exchange(request, std::nullopt));
+        if (request) auditions.submit(catalog_audition_request_t{.resource = *std::exchange(request, std::nullopt)});
         auto scope = auditions.catalog_scope(inputs());
     }
     void compose(std::optional<audition_request_t> object = {},

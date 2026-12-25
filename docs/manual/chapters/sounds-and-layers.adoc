@@ -82,19 +82,35 @@ ordinary search also finds names and tag text.
 [#slicing-keysounds]
 == Slicing a long sound
 
-Save the project, select a difficulty, and select a sound on the *Sounds* tab.
-Under the waveform, *Slice into keysounds* accepts *BPM*, *Division per beat*, and
-*Offset (seconds)*. Division 4 makes four slices per beat (sixteenth notes).
-The cut lines follow waveform zoom and pan; negative offsets are allowed, and a
-positive offset keeps the leading audio as a separate slice.
+A stem, one long recording of a single instrument, can become keysounds. Save the project, open
+*Audio Slices* (kbd:[F6]) and select the sound. Under its waveform, *Slice into keysounds* cuts it
+on a grid and shows the result before anything is written:
 
-Click *Slice* to render WAVs into the project's audio folder and register them as
-keysounds in one Undo step. The source stays untouched, and no notes are placed
-in Compose. The file-job status shows progress and offers *Cancel*. Cancellation,
-a failed render/import, or changing the document while the job runs imports
-nothing and removes the unaccepted output. Undo removes the imported catalog
-entries while retaining their files for Redo. The preview refuses grids with
-more than 1295 slices.
+* *Chart tempo* cuts on the selected difficulty's own grid, through every BPM change and stop. The
+  recording must start where the song starts. For audio at another tempo, *Typed tempo* takes a BPM
+  and the time of its first beat in seconds, which can be negative.
+* The grid buttons choose the note length: `1/16` cuts sixteenth notes.
+* *Skip silence* leaves out the pieces where nothing plays.
+* *Reuse repeats* gives pieces that sound the same one shared sound, so a repeated phrase costs its
+  keysounds only once.
+* *Keep held notes whole* cuts only where a sound starts, so a long note is not chopped at every
+  grid line.
+* *Place in BGM* puts every piece at its place in the chart, in the first empty BGM column. From
+  there, move the notes the player should hit onto lanes.
+
+On the waveform, blue pieces repeat an earlier one and dark stretches are silence. Point at a piece
+to see its times, and click it to hear it. The line above the button counts the sounds that will be
+made; one slicing makes at most 1,295. If there are too many, use a coarser grid.
+
+The button writes the WAV files to a new folder named after the sound, inside the project's audio
+folder, and adds them as a sound group. The sounds and their notes are one Undo step. The original
+sound stays in the project: if the chart already plays it, delete that note so the two do not sound
+together. The file-job status shows progress and offers *Cancel*. Cancelling, a failed job, or
+changing the document while it runs adds nothing and removes the files. Undo keeps the files for
+Redo.
+
+BMSON charts play slices straight from the stem, so *Place in BGM* is unavailable there; cut the
+stem in Compose instead.
 
 [#osu-hitsounds]
 == osu! hitsounds

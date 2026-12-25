@@ -78,17 +78,7 @@ inline auto text_prompt_body(nk_context* context, const TextPromptContent& conte
     const auto field = nk_widget_bounds(context);
     const auto flags = autofocus_text_field(context, content.flags, content.buffer, content.capacity,
                                             content.filter, focus_pending);
-    const bool empty = content.buffer[0] == '\0';
-    if (empty && content.placeholder && content.placeholder[0]) {
-        const auto* font = context->style.font;
-        const auto inset = context->style.edit.padding.x + context->style.edit.border + 2.0f;
-        const auto text_height = font ? font->height : metrics::font_body;
-        nk_draw_text(nk_window_get_canvas(context),
-                     nk_rect(field.x + inset, field.y + (field.h - text_height) * 0.5f,
-                             std::max(0.0f, field.w - 2.0f * inset), text_height),
-                     content.placeholder, static_cast<int>(std::strlen(content.placeholder)), font,
-                     nk_rgba(0, 0, 0, 0), text_faint());
-    }
+    if (content.buffer[0] == '\0') field_placeholder(context, field, content.placeholder);
 
     if (content.option.value) {
         nk_layout_row_dynamic(context, metrics::control_compact, 1);

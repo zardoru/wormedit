@@ -7,19 +7,51 @@
 #include <vector>
 
 namespace wormedit::ui {
+// Where the cut grid takes its tempo from.
+enum class audio_slicer_tempo_t : std::uint8_t { chart, typed };
+
 struct audio_slicer_settings_t {
-    std::string bpm{"120"}, division{"1"}, offset{"0"};
+    audio_slicer_tempo_t tempo{audio_slicer_tempo_t::chart};
+    // Cuts per whole note: 16 cuts sixteenth notes.
+    std::uint32_t division{16};
+    // The typed tempo's grid. The offset is where its first beat falls in the sound.
+    std::string bpm{"120"}, offset{"0"};
+    bool skip_silence{true};
+    bool reuse_repeats{true};
+    bool join_held{false};
+    bool place_in_chart{true};
     auto operator==(const audio_slicer_settings_t&) const -> bool = default;
 };
 struct audio_slicer_plan_key_t {
     std::uint64_t generation{};
     auto operator==(const audio_slicer_plan_key_t&) const -> bool = default;
 };
-using audio_slicer_action_t = std::variant<audio_slicer_settings_t, audio_slicer_plan_key_t>;
+// Plays part of the selected sound.
+struct audio_slicer_audition_t {
+    resource_id_t resource;
+    std::uint64_t begin_frame{};
+    std::uint64_t end_frame{};
+};
+// An edited draft, a request to slice the plan the user is looking at, or one piece to hear.
+using audio_slicer_action_t =
+    std::variant<audio_slicer_settings_t, audio_slicer_plan_key_t, audio_slicer_audition_t>;
+
+enum class audio_slicer_piece_kind_t : std::uint8_t { sound, repeat, silence };
+struct audio_slicer_piece_t {
+    std::uint64_t begin_frame{};
+    std::uint64_t end_frame{};
+    audio_slicer_piece_kind_t kind{audio_slicer_piece_kind_t::sound};
+    auto operator==(const audio_slicer_piece_t&) const -> bool = default;
+};
 
 struct audio_slicer_view_t {
+    // The grid's cuts, and once the audio has been read, the pieces they leave.
     std::vector<std::uint64_t> cut_frames;
+    std::vector<audio_slicer_piece_t> pieces;
     std::string message;
+    std::string slice_label;
+    // Why slices cannot be placed in this chart; empty when they can.
+    std::string placement_blocked;
     audio_slicer_settings_t draft;
     std::optional<audio_slicer_plan_key_t> plan_key;
     bool can_slice{};

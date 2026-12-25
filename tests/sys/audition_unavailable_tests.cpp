@@ -58,10 +58,10 @@ TEST_CASE("Unavailable catalog audition waits for its next catalog phase and con
           "[unit][sys][audition-unavailable]") {
     unavailable_audition_fixture_t fixture;
     { auto scope = fixture.auditions.catalog_scope(fixture.inputs()); }
-    fixture.auditions.submit(resource_id_t{10});
-    fixture.auditions.submit(resource_id_t{20});
+    fixture.auditions.submit(catalog_audition_request_t{.resource = resource_id_t{10}});
+    fixture.auditions.submit(catalog_audition_request_t{.resource = resource_id_t{20}});
     { auto scope = fixture.auditions.input_scope(fixture.inputs()); }
-    CHECK(fixture.auditions.has_pending_request(resource_id_t{20}));
+    CHECK(fixture.auditions.has_pending_request(catalog_audition_request_t{.resource = resource_id_t{20}}));
     CHECK(fixture.center.statistics().posted == 0);
     { auto scope = fixture.auditions.catalog_scope(fixture.inputs()); }
     check_unavailable_message(fixture.center);

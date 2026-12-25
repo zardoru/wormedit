@@ -85,7 +85,7 @@ class compose_auditions_t {
                                       const compose_audition_inputs_t& inputs);
     static void process_draft_request(const bmson_draft_audition_request_t& request,
                                      const compose_audition_inputs_t& inputs);
-    static void process_catalog_request(resource_id_t request,
+    static void process_catalog_request(const catalog_audition_request_t& request,
                                        const compose_audition_inputs_t& inputs);
 #endif
 };

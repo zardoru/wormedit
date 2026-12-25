@@ -2284,7 +2284,7 @@ TEST_CASE("Sounds tab audition reaches the shared resource dispatcher without a 
     action.compose.resource.id.value = 20;
     std::optional<editor_interaction_state_t> interaction;
     REQUIRE(fixture.dispatch_workspace(action, interaction));
-    CHECK(fixture.application.project.auditions.has_pending_request(resource_id_t{20}));
+    CHECK(fixture.application.project.auditions.has_pending_request(catalog_audition_request_t{.resource = resource_id_t{20}}));
     CHECK_FALSE(interaction.has_value());
     CHECK(fixture.history.undo.empty());
 }
@@ -3068,31 +3068,31 @@ TEST_CASE("Compose finisher submits an initially accepted audition once before r
     const document_edit_inputs_t document{.history = fixture.history, .workspace = fixture.workspace,
         .notifications = fixture.sink, .auditions = &auditions};
     auto outcome = compose_action_outcome_t::from({}, notification_severity_t::hint);
-    outcome.audition = resource_id_t{20};
+    outcome.audition = catalog_audition_request_t{.resource = resource_id_t{20}};
     auto finished = finish_compose_action(document, fixture.sink, std::move(outcome));
     CHECK_FALSE(finished.audition.has_value());
-    CHECK(auditions.has_pending_request(resource_id_t{20}));
-    auditions.submit(resource_id_t{21});
+    CHECK(auditions.has_pending_request(catalog_audition_request_t{.resource = resource_id_t{20}}));
+    auditions.submit(catalog_audition_request_t{.resource = resource_id_t{21}});
     (void)finish_compose_action(document, fixture.sink, std::move(finished));
-    CHECK(auditions.has_pending_request(resource_id_t{21}));
+    CHECK(auditions.has_pending_request(catalog_audition_request_t{.resource = resource_id_t{21}}));
     auto rejected = compose_action_outcome_t::blocked("Rejected");
-    rejected.audition = resource_id_t{22};
+    rejected.audition = catalog_audition_request_t{.resource = resource_id_t{22}};
     (void)finish_compose_action(document, fixture.sink, std::move(rejected));
-    CHECK(auditions.has_pending_request(resource_id_t{21}));
+    CHECK(auditions.has_pending_request(catalog_audition_request_t{.resource = resource_id_t{21}}));
     fixture.workspace.song = song_id_t{99};
     auto mutation = compose_action_outcome_t::from({}, notification_severity_t::success,
         notification_source_t::edit, true);
-    mutation.audition = resource_id_t{23};
+    mutation.audition = catalog_audition_request_t{.resource = resource_id_t{23}};
     finished = finish_compose_action(document, fixture.sink, std::move(mutation));
     CHECK(finished.has_rebind_failed);
-    CHECK(auditions.has_pending_request(resource_id_t{23}));
+    CHECK(auditions.has_pending_request(catalog_audition_request_t{.resource = resource_id_t{23}}));
 }
 
 TEST_CASE("Project edit reset discards a catalog audition retained for the next frame",
           "[sys][compose-outcome][audition]") {
     action_notification_fixture_t fixture;
-    fixture.application.project.auditions.submit(resource_id_t{20});
-    CHECK(fixture.application.project.auditions.has_pending_request(resource_id_t{20}));
+    fixture.application.project.auditions.submit(catalog_audition_request_t{.resource = resource_id_t{20}});
+    CHECK(fixture.application.project.auditions.has_pending_request(catalog_audition_request_t{.resource = resource_id_t{20}}));
     reset_application_project_edit_state(fixture.application);
     CHECK_FALSE(fixture.application.project.auditions.has_pending_request());
 }

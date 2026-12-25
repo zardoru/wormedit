@@ -6416,7 +6416,7 @@ TEST_CASE("Metadata wheel scroll leaves its embedded waveform zoom and audio off
     require_project_access(audio.waveform_viewport.total_frames == 441000);
     const auto labels = harness.drawn_text_bounds();
     const auto overview = std::ranges::find_if(labels, [](const auto& label) {
-        return std::string_view{label.text}.find("Stereo overview") != std::string_view::npos;
+        return std::string_view{label.text}.find("10.00 s · 44100 Hz") != std::string_view::npos;
     });
     require_project_access(overview != labels.end());
     const float wheel_y = overview->y + 80.0f;

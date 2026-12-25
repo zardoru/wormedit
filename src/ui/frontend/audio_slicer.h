@@ -71,11 +71,15 @@ struct audio_midi_open_t {
 struct audio_midi_save_t {
     std::string path;
 };
+// Takes a sound for the recording of the notes that were to be recorded.
+struct audio_midi_recording_t {
+    resource_id_t resource;
+};
 // An edited draft, a request to slice the plan the user is looking at, one piece to hear, moved cuts,
-// or a MIDI file.
+// or a MIDI file and its recording.
 using audio_slicer_action_t =
     std::variant<audio_slicer_settings_t, audio_slicer_plan_key_t, audio_slicer_audition_t, audio_cuts_edit_t,
-                 audio_midi_open_t, audio_midi_save_t>;
+                 audio_midi_open_t, audio_midi_save_t, audio_midi_recording_t>;
 
 enum class audio_slicer_piece_kind_t : std::uint8_t { sound, repeat, silence, lead_in };
 struct audio_slicer_piece_t {
@@ -124,6 +128,11 @@ struct audio_midi_view_t {
     std::string aligned_offset;
     double frames_per_beat{};
     std::uint32_t sample_rate{}; // of the selected sound, or a common one
+    // The selected sound is not the one that was taken for the recording of these notes.
+    bool awaits_recording{};
+    // The file the notes to record were saved to, and whether they are other notes by now.
+    std::string saved_name;
+    bool is_saved_outdated{};
 };
 
 struct audio_slicer_view_t {

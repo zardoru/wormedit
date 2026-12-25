@@ -1,4 +1,5 @@
 #include "sys/audio/midi_slicing.h"
+#include "core/text_util.h"
 #include <wormedit/core/atomic_file_storage.h>
 #include <wormedit/core/numeric_text.h>
 #include <algorithm>
@@ -71,20 +72,23 @@ auto midi_slicing_t::open(const std::filesystem::path& path) -> result_t<midi_sl
     if (!file) return std::unexpected("The MIDI file could not be read.");
     auto phrase = midi_phrase_t::from(std::as_bytes(std::span{bytes}));
     if (!phrase) return std::unexpected(std::move(phrase.error()));
-    const auto name = path.filename().u8string();
-    return midi_slicing_t{.name = {name.begin(), name.end()}, .phrase = std::move(*phrase)};
+    return midi_slicing_t{.name = text_util::path_utf8(path.filename()), .phrase = std::move(*phrase)};
 }
 
 void midi_slicing_t::divide(const ui::audio_slicer_settings_t& settings) {
     division = midi_division_t::from(phrase, settings.midi);
 }
 
-auto midi_slicing_t::save(const std::filesystem::path& path, const typed_tempo_t& tempo) const
-    -> result_t<void, std::string> {
+auto midi_slicing_t::recording_file(const typed_tempo_t& tempo) const -> std::string {
     auto recording = division.recording;
     recording.beats_per_minute = static_cast<double>(tempo.beats_per_minute.numerator) /
                                  static_cast<double>(tempo.beats_per_minute.denominator);
-    auto file = prepared_atomic_file_t::from(path, recording.to_bytes(), maximum_midi_file_bytes);
+    return recording.to_bytes();
+}
+
+auto midi_slicing_t::save(const std::filesystem::path& path, const typed_tempo_t& tempo) const
+    -> result_t<void, std::string> {
+    auto file = prepared_atomic_file_t::from(path, recording_file(tempo), maximum_midi_file_bytes);
     if (!file) return std::unexpected(std::move(file.error()));
     return file->publish();
 }

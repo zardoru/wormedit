@@ -348,9 +348,11 @@ void runtime::audio_slicer_t::read_midi_notes() {
     }
     midi_->divide(draft_);
     constexpr std::uint32_t common_rate = 48'000;
-    if (const auto tempo = typed_tempo_t::from(draft_))
+    if (const auto tempo = typed_tempo_t::from(draft_)) {
         midi_view_ = midi_->build_view(*tempo, source_.rate ? source_.rate : common_rate);
-    else midi_view_.summary = midi_->summary();
+        midi_view_.is_saved_outdated = saved_notes_ && saved_notes_->bytes != midi_->recording_file(*tempo);
+    } else midi_view_.summary = midi_->summary();
+    if (saved_notes_) midi_view_.saved_name = saved_notes_->name;
 }
 
 void runtime::audio_slicer_t::open_midi(const ui::audio_midi_open_t& request) {
@@ -362,6 +364,13 @@ void runtime::audio_slicer_t::open_midi(const ui::audio_midi_open_t& request) {
     midi_ = std::move(*opened);
     if (midi_->phrase.beats_per_minute) draft_.bpm = bpm_text(*midi_->phrase.beats_per_minute);
     midi_->divide(draft_);
+    saved_notes_.reset();
+    recording_.reset();
+    plan_key_.reset();
+}
+
+void runtime::audio_slicer_t::use_recording(const ui::audio_midi_recording_t& request) {
+    recording_ = request.resource;
     plan_key_.reset();
 }
 
@@ -370,14 +379,17 @@ void runtime::audio_slicer_t::save_midi(const ui::audio_midi_save_t& request) {
     // The view has not been rebuilt yet when the settings changed since.
     midi_->divide(draft_);
     const auto tempo = typed_tempo_t::from(draft_);
-    auto saved = tempo ? midi_->save(text_util::path_from_utf8(request.path), *tempo) : std::unexpected(tempo.error());
+    const auto path = text_util::path_from_utf8(request.path);
+    auto saved = tempo ? midi_->save(path, *tempo) : std::unexpected(tempo.error());
     if (!saved) {
         notifications_.post(notification_severity_t::error, notification_source_t::edit, saved.error());
         return;
     }
+    saved_notes_ = {.name = text_util::path_utf8(path.filename()), .bytes = midi_->recording_file(*tempo)};
+    plan_key_.reset();
     notifications_.post(notification_severity_t::info, notification_source_t::edit,
         "Saved " + count_text(midi_->division.recording.notes.size(), "note", "notes") +
-        ". Record them at " + draft_.bpm + " BPM with the instrument, then import and select the recording.");
+        ". Record them at " + draft_.bpm + " BPM with the instrument, then import the recording.");
 }
 
 auto runtime::audio_slicer_t::source_row() const -> std::optional<std::uint64_t> {
@@ -628,8 +640,8 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
     existing_pieces_ = find_sound_pieces(document, source.resource);
     start_ = find_start(document);
     read_midi_notes();
-    if (!source.rate || !source.frames) {
-        plan_error_ = "Select an available sound to slice.";
+    if (!source.rate || !source.frames || awaits_recording()) {
+        plan_error_ = missing_sound_message();
         return;
     }
     grid_ = build_audio_slicer_grid(draft_, chart, source.rate, source.frames - start_, source_row());
@@ -638,6 +650,13 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
     is_bms_grid_ = chart && chart->source_family == format_family_t::bms && draft_.tempo == ui::audio_slicer_tempo_t::chart;
     if (const auto planned = plan_cuts(document, chart); !planned) plan_error_ = planned.error();
     else if (chart) plan_placement(*chart);
+}
+
+auto runtime::audio_slicer_t::missing_sound_message() const -> std::string {
+    if (draft_.tempo != ui::audio_slicer_tempo_t::midi) return "Select an available sound to slice.";
+    if (!midi_) return "Choose a MIDI file first. The steps are below.";
+    return draft_.cuts_recorded_notes() ? "Needs your recording of the notes. The steps are below."
+                                        : "Select the part to cut. The steps are below.";
 }
 
 auto runtime::audio_slicer_t::find_start(const song_document_t& document) const -> std::uint64_t {
@@ -673,7 +692,6 @@ auto runtime::audio_slicer_t::first_note_frame() const -> std::optional<std::uin
 auto runtime::audio_slicer_t::plan_cuts(const song_document_t& document, const chart_document_t* chart)
     -> result_t<void, std::string> {
     if (draft_.cuts_recorded_notes()) {
-        if (!midi_) return std::unexpected("Choose the MIDI file the sound was recorded from.");
         const auto tempo = typed_tempo_t::from(draft_);
         if (!tempo) return std::unexpected(tempo.error());
         auto plan = midi_->build_plan(*tempo, source_.rate, source_.frames);
@@ -959,6 +977,7 @@ void runtime::audio_slicer_t::populate(ui::audio_slices_view_t& audio, const ses
     view.message = plan_message();
     view.slice_label = slice_label();
     view.midi = midi_view_;
+    view.midi.awaits_recording = awaits_recording();
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (const auto part = midi_part(); part && content_ && content_->first_attack_frame)
         view.midi.aligned_offset = part->aligned_offset(*content_->first_sound_frame, *content_->first_attack_frame,

@@ -3796,6 +3796,10 @@ struct application_t::implementation_t {
             jobs.audio_slicer_runtime.save_midi(*midi);
             return;
         }
+        if (const auto* recording = std::get_if<wormedit::ui::audio_midi_recording_t>(&*action.audio_slicer)) {
+            jobs.audio_slicer_runtime.use_recording(*recording);
+            return;
+        }
         jobs.audio_slicer_runtime.slice(session.history, session.workspace,
             std::get<wormedit::ui::audio_slicer_plan_key_t>(*action.audio_slicer));
     }

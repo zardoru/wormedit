@@ -3,6 +3,7 @@
 #include "ui/field/rect.h"
 #include "ui/nuklear/project/bmson_lane_mode_ui.h"
 #include "ui/nuklear/audio/audio_panel.h"
+#include "ui/nuklear/audio/audio_midi_guide.h"
 #include "ui/nuklear/audio/audio_slicer_panel.h"
 #include "ui/nuklear/audio/audio_sound_selection.h"
 #include "ui/nuklear/audio/audio_sounds_dock.h"
@@ -631,9 +632,10 @@ void render_sounds_panel(nk_context* context, const wormedit::ui::audio_slices_v
 }
 
 // Without a waveform the list stays: it is where a sound is chosen, and the button that unfolds it is
-// above the waveform.
+// above the waveform. A recording is chosen there too.
 auto is_sound_list_folded(const wormedit::ui::audio_slices_view_t& view) -> bool {
-    return audio.sound_list_folded && view.has_selected_asset && (view.waveform_available || view.analysis_pending);
+    const bool awaits_recording = view.slicer.draft.cuts_recorded_notes() && wormedit::ui::needs_audio_midi_guide(view);
+    return audio.sound_list_folded && !awaits_recording && view.has_selected_asset && (view.waveform_available || view.analysis_pending);
 }
 
 void render_slicer_group(nk_context* context, struct nk_rect bounds, const char* id, const char* title, auto&& render_rows) {
@@ -701,6 +703,7 @@ void worm_ui_nuklear_render_audio_slices(struct nk_context* context,
         audio.selected_channel_id = view->selected_channel_id.value;
         audio.selected_clip_id = view->selected_clip_id.value;
         audio.find_uses_open = false;
+        audio.sounds_before_guided_import.reset();
         audio.waveform_asset_id = 0;
         audio.sound_list_focused = false;
         audio.list_move_pending = 0;

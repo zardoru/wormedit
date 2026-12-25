@@ -6,6 +6,7 @@
 #include <span>
 #include <string_view>
 #include <string>
+#include <vector>
 #include <wormedit/audio/waveform_viewport.h>
 #include <wormedit/core/vocabulary.h>
 
@@ -51,6 +52,8 @@ struct worm_ui_nuklear_audio_state_t {
     bool offset_escape_pending{};
     bool offset_cancel_pending{};
     std::optional<wormedit::ui::audio_slicer_settings_t> slicer_pending_draft;
+    // The project's sounds when the MIDI steps asked for an import, to tell which one it brought.
+    std::optional<std::vector<wormedit::resource_id_t>> sounds_before_guided_import;
     char search_text[128]{};
     char tag_filter[128]{};
     char new_tag[257]{};

@@ -93,6 +93,7 @@ struct midi_session_t {
         runtime.revise_draft(settings);
         runtime.open_midi({(base() / "lead.mid").string()});
         settings.bpm = "120"; // from the file
+        runtime.use_recording({document().resources.front().id});
     }
 
     [[nodiscard]] auto base() const -> const std::filesystem::path& { return directory->path(); }
@@ -268,6 +269,35 @@ TEST_CASE("The notes to record show before there is a recording", "[unit][audio]
     session.runtime.populate(view, {.document = session.document(), .asset_base = session.base()});
     CHECK(view.slicer.midi.recording.notes.empty());
     CHECK(view.slicer.midi.summary == "lead.mid · 5 notes, 3 to record");
+}
+
+TEST_CASE("The selected sound is no recording before the user says so", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bms_song()};
+    session.record_notes();
+    // The recording of one file says nothing about the next.
+    session.runtime.open_midi({(session.base() / "lead.mid").string()});
+    const auto plan = session.review();
+    CHECK((plan.midi.awaits_recording && !plan.can_slice && plan.cut_frames.empty()));
+    CHECK(plan.message == "Needs your recording of the notes. The steps are below.");
+    CHECK(plan.midi.recording.notes.size() == 3);
+    session.runtime.use_recording({session.document().resources.front().id});
+    const auto used = session.review();
+    CHECK((used.can_slice && !used.midi.awaits_recording));
+}
+
+TEST_CASE("The slicer knows when the saved notes are no longer the ones to record", "[unit][audio][slicer-midi]") {
+    midi_session_t session{bms_song()};
+    session.record_notes();
+    const auto saved = session.review().midi;
+    CHECK(saved.saved_name == "notes.mid");
+    CHECK_FALSE(saved.is_saved_outdated);
+    // The offset is about the recording and not about the notes.
+    session.settings.offset = "0.01";
+    session.runtime.revise_draft(session.settings);
+    CHECK_FALSE(session.review().midi.is_saved_outdated);
+    session.settings.midi.tail_beats = 2;
+    session.runtime.revise_draft(session.settings);
+    CHECK(session.review().midi.is_saved_outdated);
 }
 
 namespace {

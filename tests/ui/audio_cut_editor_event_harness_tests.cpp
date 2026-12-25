@@ -3,6 +3,7 @@
 #include "ui/nuklear/audio/audio_state.h"
 #include "ui/nuklear/audio/audio_waveform_axis.h"
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <optional>
 #include <source_location>
 #include <utility>
@@ -375,6 +376,86 @@ TEST_CASE("The notes to record follow the zoom and pan of their recording",
                               wormedit::test::mouse_button(false, x + 100.0f, y)})
         (void)fixture.harness.frame({&event, 1});
     check(viewport.begin_frame < begin);
+}
+
+namespace {
+auto recording_action(const std::vector<workspace_action_snapshot_t>& snapshots)
+    -> std::optional<wormedit::resource_id_t> {
+    for (const auto& snapshot : snapshots)
+        if (const auto& action = snapshot.get().audio_slicer)
+            if (const auto* recording = std::get_if<wormedit::ui::audio_midi_recording_t>(&*action)) return recording->resource;
+    return std::nullopt;
+}
+} // namespace
+
+TEST_CASE("The steps to a recording stay until the user names one",
+          "[event-harness][sounds-workflow][slicer-ui][slicer-midi]") {
+    using namespace wormedit::ui;
+    fixture_t fixture;
+    auto& slicer = fixture.audio().slicer;
+    const auto shows = [&](const char* text) { return fixture.harness.drawn_text().contains(text); };
+    slicer.draft.tempo = audio_slicer_tempo_t::midi;
+    (void)fixture.harness.frame();
+    check(shows("You need: a MIDI file of the part"));
+    check(shows("Import recording…") && !shows("Double-click: cut"));
+    slicer.midi = {.summary = "lead.mid · 3 notes, 2 to record", .awaits_recording = true};
+    (void)fixture.harness.frame();
+    check(shows("Writes a new MIDI file") && shows("Selected now: Stem"));
+    slicer.midi.saved_name = "lead-notes.mid";
+    (void)fixture.harness.frame();
+    check(shows("Saved as lead-notes.mid."));
+    slicer.midi.is_saved_outdated = true;
+    (void)fixture.harness.frame();
+    check(shows("Save the notes again."));
+    const auto button = fixture.harness.drawn_text_center("Use selected sound");
+    REQUIRE(button);
+    check(recording_action(wormedit::test::click_at(fixture.harness, button->first, button->second)) == wormedit::resource_id_t{101});
+    slicer.midi.awaits_recording = false;
+    (void)fixture.harness.frame();
+    check(!shows("You need:"));
+}
+
+TEST_CASE("A recording imported from the steps is selected and used",
+          "[event-harness][sounds-workflow][slicer-ui][slicer-midi]") {
+    using namespace wormedit::ui;
+    fixture_t fixture;
+    auto& slicer = fixture.audio().slicer;
+    slicer.draft.tempo = audio_slicer_tempo_t::midi;
+    slicer.midi = {.summary = "lead.mid · 3 notes, 2 to record", .awaits_recording = true};
+    (void)fixture.harness.frame();
+    const auto button = fixture.harness.drawn_text_center("Import recording…");
+    REQUIRE(button);
+    const auto clicked = wormedit::test::click_at(fixture.harness, button->first, button->second);
+    check(std::ranges::any_of(clicked, [](const auto& snapshot) { return snapshot.get().sound_import.pick_requested; }));
+    fixture.audio().sound_rows.push_back({.resource_id = wormedit::resource_id_t{102}, .asset_id = wormedit::asset_id_t{12}, .name = "rec"});
+    const auto imported = fixture.harness.frame();
+    check(imported.get().asset_selection.audio_asset_id == wormedit::asset_id_t{12});
+    check(recording_action({imported}) == wormedit::resource_id_t{102});
+    // Later imports are the user's own business.
+    fixture.audio().sound_rows.push_back({.resource_id = wormedit::resource_id_t{103}, .asset_id = wormedit::asset_id_t{13}, .name = "kick"});
+    check(!recording_action({fixture.harness.frame()}));
+}
+
+TEST_CASE("The steps to cut a whole part ask for the part and its notes",
+          "[event-harness][sounds-workflow][slicer-ui][slicer-midi]") {
+    using namespace wormedit::ui;
+    fixture_t fixture;
+    auto& slicer = fixture.audio().slicer;
+    const auto shows = [&](const char* text) { return fixture.harness.drawn_text().contains(text); };
+    slicer.draft.tempo = audio_slicer_tempo_t::midi;
+    slicer.draft.midi_sound = audio_midi_sound_t::whole_part;
+    (void)fixture.harness.frame();
+    check(shows("You need: the finished part as a sound"));
+    check(shows("Stem. If this is not the part, select another sound."));
+    check(!shows("Import the part…"));
+    fixture.audio().has_selected_asset = fixture.audio().waveform_available = false;
+    fixture.audio().waveform_rows.clear();
+    (void)fixture.harness.frame();
+    check(shows("Import the part…"));
+    fixture.audio().has_selected_asset = true;
+    slicer.midi.summary = "lead.mid · 3 notes";
+    (void)fixture.harness.frame();
+    check(!shows("You need:"));
 }
 
 TEST_CASE("The waveform says when a stem's cuts are not in the chart yet",

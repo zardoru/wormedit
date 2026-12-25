@@ -4,6 +4,7 @@
 #include "ui/frontend/audio_slices_view.h"
 #include "ui/nuklear/app/sdl_backend.h"
 #include "ui/nuklear/audio/audio_cut_editor.h"
+#include "ui/nuklear/audio/audio_midi_guide.h"
 #include "ui/nuklear/audio/audio_midi_roll.h"
 #include "ui/nuklear/audio/audio_overview.h"
 #include "ui/nuklear/audio/audio_slicer_panel.h"
@@ -320,6 +321,11 @@ void update_slice_pointer(nk_context* context, const audio_slices_view_t& view,
 // Whose the cuts on the waveform are, and whether a stem still has to be cut there; null when there is
 // nothing to tell.
 auto describe_cut_state(const audio_slicer_view_t& slicer) -> const char* {
+    if (slicer.draft.cuts_recorded_notes() && !slicer.cut_frames.empty())
+        return slicer.midi.is_saved_outdated ? "What to record changed since you saved the notes"
+                                             : "A dotted line belongs where a note starts. If not, change the offset";
+    if (slicer.draft.cuts_whole_part() && !slicer.midi.aligned_offset.empty())
+        return "The notes are not over their sound yet: Line up first note";
     if (!slicer.can_place_cuts() || slicer.cut_frames.empty()) return nullptr;
     const bool awaits_cut = slicer.placement.missing_cuts > 0;
     if (slicer.has_placed_cuts) return awaits_cut ? "Your cuts, not in the chart yet" : nullptr;
@@ -454,14 +460,8 @@ void draw_waveform(nk_context* context, struct nk_rect bounds, const audio_slice
     nk_push_scissor(canvas, parent_clip);
 }
 
-// The notes to record take the waveform's place while there is no recording of them.
-auto shows_midi_notes(const audio_slices_view_t& view) -> bool {
-    return view.slicer.draft.cuts_recorded_notes() && !view.slicer.midi.recording.notes.empty();
-}
 
 auto missing_waveform_text(const audio_slices_view_t& view) -> const char* {
-    if (!view.has_selected_asset && shows_midi_notes(view))
-        return "Save the notes to record, play them with the instrument, then import the recording and select it.";
     if (!view.has_selected_asset) return "Select a sound to see its waveform.";
     if (view.analysis_pending) return "Reading the sound…";
     return view.waveform_available ? nullptr : "This sound has no waveform to show.";
@@ -472,8 +472,20 @@ void render_midi_notes(nk_context* context, const audio_midi_view_t& midi) {
     nk_layout_row_dynamic(context, metrics::row_text, 1);
     nk_labelf(context, NK_TEXT_LEFT, "Above: the file. Below, to record: %zu notes · %.0f beats · %.1f s",
               midi.recording.notes.size(), beats, static_cast<double>(midi.recording.end_frame) / midi.sample_rate);
-    render_audio_midi_rolls(context, midi, layout::remaining_content_height(context,
-        {.minimum = 84.0f, .reserved = metrics::control_compact + context->style.window.spacing.y}));
+    render_audio_midi_rolls(context, midi, layout::remaining_content_height(context, {.minimum = 84.0f}));
+}
+
+// The steps to a MIDI file and its sound. The notes to record take the waveform's place under them
+// while there is no recording, if there is room. True when there is no waveform to show.
+auto render_midi_steps(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action) -> bool {
+    constexpr float minimum_rolls = 150.0f;
+    constexpr float minimum_waveform = 220.0f;
+    const auto& slicer = view.slicer;
+    render_audio_midi_guide(context, view, action);
+    const auto left = layout::remaining_content_height(context, {});
+    if (!slicer.draft.cuts_recorded_notes()) return !view.has_selected_asset || left < minimum_waveform;
+    if (!slicer.midi.recording.notes.empty() && left >= minimum_rolls) render_midi_notes(context, slicer.midi);
+    return true;
 }
 
 // The place for the notes the sound plays, right above its waveform; none without a file.
@@ -490,9 +502,10 @@ auto next_sound_roll(nk_context* context, const audio_slicer_view_t& slicer) -> 
 
 void render_audio_waveform_panel(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action,
                                  audio_waveform_host_t host, std::span<const waveform_row_view_t> rows) {
-    const auto* missing = missing_waveform_text(view);
-    if (missing) {
-        if (host == audio_waveform_host_t::audio_slices && shows_midi_notes(view)) render_midi_notes(context, view.slicer.midi);
+    if (host == audio_waveform_host_t::audio_slices && needs_audio_midi_guide(view)) {
+        if (render_midi_steps(context, view, action)) return;
+    } else state.sounds_before_guided_import.reset();
+    if (const auto* missing = missing_waveform_text(view)) {
         const bool fills_panel = host == audio_waveform_host_t::audio_slices;
         nk_layout_row_dynamic(context, fills_panel ? layout::remaining_content_height(context, {.minimum = metrics::control_compact})
                                                    : metrics::control_compact, 1);

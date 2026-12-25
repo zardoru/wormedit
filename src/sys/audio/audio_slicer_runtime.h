@@ -68,6 +68,7 @@ public:
     void revise_draft(const ui::audio_slicer_settings_t&);
     void open_midi(const ui::audio_midi_open_t&);
     void save_midi(const ui::audio_midi_save_t&);
+    void use_recording(const ui::audio_midi_recording_t&);
     // Applies the plan the author looked at as one edit: a BMSON stem is cut where it plays, or every
     // piece becomes a sound. Neither writes a file.
     void slice(document_history_t&, workspace_controller_t&, ui::audio_slicer_plan_key_t);
@@ -125,6 +126,12 @@ private:
     [[nodiscard]] auto replaced_events() const -> std::vector<object_id_t>;
     // Where the slices play; empty when they are not placed in the chart.
     [[nodiscard]] auto bgm_events() const -> std::vector<imported_sound_event_t>;
+    // Only the user knows which sound is a recording of the notes, so none is taken for it unasked.
+    [[nodiscard]] auto awaits_recording() const -> bool {
+        return draft_.cuts_recorded_notes() && (!midi_ || recording_ != source_.resource);
+    }
+    // What the author has to do before there is a sound to cut.
+    [[nodiscard]] auto missing_sound_message() const -> std::string;
     // Decides which notes to record, or where a whole part is cut, and shows them.
     void read_midi_notes();
     // The open MIDI file over the read sound, when that is a whole part. Borrows the file.
@@ -180,6 +187,11 @@ private:
     // One per cut, or one per note of the MIDI file, when the result goes into the chart.
     std::vector<std::uint64_t> cut_rows_;
     std::optional<midi_slicing_t> midi_;
+    struct saved_notes_t {
+        std::string name, bytes; // of the file
+    };
+    std::optional<saved_notes_t> saved_notes_;
+    std::optional<resource_id_t> recording_; // of the open file's notes
     ui::audio_midi_view_t midi_view_;
     std::string first_measure_; // names the measure where the result begins; empty past the chart's end
     std::string placement_blocked_;

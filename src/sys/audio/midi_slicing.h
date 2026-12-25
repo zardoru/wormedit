@@ -27,7 +27,9 @@ struct midi_slicing_t {
     [[nodiscard]] static auto open(const std::filesystem::path& path) -> result_t<midi_slicing_t, std::string>;
     // Decides anew which notes to record.
     void divide(const ui::audio_slicer_settings_t& settings);
-    // Writes the notes to record.
+    // The notes to record, as a MIDI file.
+    [[nodiscard]] auto recording_file(const typed_tempo_t& tempo) const -> std::string;
+    // Writes them.
     [[nodiscard]] auto save(const std::filesystem::path& path, const typed_tempo_t& tempo) const
         -> result_t<void, std::string>;
 

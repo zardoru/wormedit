@@ -120,12 +120,12 @@ auto with_midi_extension(std::string path) -> std::string {
 
 auto render_audio_midi_files(nk_context* context, const audio_slicer_view_t& view, audio_slicer_settings_t& draft)
     -> std::optional<audio_slicer_action_t> {
-    constexpr std::array<const char*, 2> sounds{"Notes to record", "Whole part"};
+    constexpr std::array<const char*, 2> sounds{"Record each note", "Cut a whole part"};
     nk_layout_row_dynamic(context, metrics::control_default, 1);
     draft.midi_sound = static_cast<audio_midi_sound_t>(chrome::Segmented{.labels = sounds.data(),
         .count = static_cast<int>(sounds.size()), .selected = std::to_underlying(draft.midi_sound),
-        .tooltip = "Notes to record: you record each different note once, and the slices play every note of the file.\n"
-                   "Whole part: you have the part as the song plays it, such as a stem. It is cut where a note starts."}.render(context));
+        .tooltip = "Record each note: you have the instrument. You record each different note once, and the slices play the whole part.\n"
+                   "Cut a whole part: you have the finished part as a sound, such as a stem. It is cut where a note starts."}.render(context));
     const bool records_notes = draft.midi_sound == audio_midi_sound_t::recorded_notes;
     nk_layout_row_dynamic(context, metrics::control_default, records_notes ? 2 : 1);
     if (chrome::Button{.label = "Choose MIDI…",
@@ -139,8 +139,8 @@ auto render_audio_midi_files(nk_context* context, const audio_slicer_view_t& vie
     nk_layout_row_dynamic(context, metrics::row_text, 1);
     const auto* status = !dialog_error.empty() ? dialog_error.c_str()
         : !view.midi.summary.empty() ? view.midi.summary.c_str()
-        : records_notes ? "Records each different note once and plays it for all."
-                        : "Cuts the sound where a note of the file starts.";
+        : records_notes ? "You have the instrument to record."
+                        : "You have the finished part.";
     nk_label(context, status, NK_TEXT_LEFT);
     if (auto path = take_path(open_picker)) {
         opened_path = *path;

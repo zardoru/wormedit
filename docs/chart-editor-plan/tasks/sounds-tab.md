@@ -51,6 +51,10 @@ With a moved Start and several copies only new copies change, which the owner pr
 *MIDI notes* follows bmhelper: `midi_division_t` picks the different notes of a MIDI file, the author
 records them in the DAW, and the slicer cuts that recording at the known places and plays the phrase in
 the BGM area. The MIDI file is session state, not project data; nothing needs it after slicing.
+Decision (2026-12-25): its two uses are named for what the author does, *Record each note* and *Cut a whole part*.
+Until the MIDI file and the sound are both there, numbered steps take the waveform's place and say what is needed.
+No sound is taken for the recording unasked, as any selected one was before: the author imports it from the steps, which
+selects it, or clicks *Use selected sound*.
 
 ## T-324 Add sound kind and free tags to the resource catalog
 

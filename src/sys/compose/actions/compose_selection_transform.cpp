@@ -1,9 +1,9 @@
 #include "sys/notifications/projection_notification_feedback.h"
 #include "sys/compose/actions/compose_selection_transform.h"
 
-#include <wormedit/core/lane_order.h>
 #include <wormedit/core/lane_transform.h>
 #include <wormedit/core/lane_profile_switch.h>
+#include <wormedit/core/selection_transform.h>
 #include <wormedit/core/time_shift.h>
 #include <wormedit/core/timing.h>
 #include <wormedit/core/interaction_dispatch.h>
@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <iterator>
 #include <utility>
+#include <vector>
 
 namespace wormedit::sys {
 namespace {
@@ -63,36 +64,56 @@ auto shift_selection(document_history_t& history, const editor_interaction_state
                           "Selection did not move.", severity);
 }
 
-} // namespace
-
-auto apply_selection_transform(document_history_t& history, const editor_interaction_state_t& state,
-                               WormUiComposeActionKind transform, std::string_view move_id,
-                               notification_severity_t* severity) -> std::string {
-    set_feedback_severity(severity, notification_severity_t::warning);
-    const auto* chart = history.read_chart(state.chart);
-    if (!chart) return "The selected difficulty is no longer available.";
-    if (transform == WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_EARLIER ||
-        transform == WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER)
-        return shift_selection(history, state, *chart,
-                               transform == WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER, severity);
-    auto notes = editor_quantize_selection(state).notes;
-    if (notes.empty()) return "Select notes before transforming them.";
-    if (transform == WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR)
-        return command_status(apply_lane_mirror(history, {.chart = state.chart, .notes = std::move(notes)}),
-                              "Selection mirrored.", "Mirroring moved no notes.", severity);
-
-    if (transform != WORM_UI_COMPOSE_ACTION_TRANSFORM_REMAP) return "Unknown transform.";
-    const auto moves = lane_moves();
-    const auto rule = std::ranges::find(moves, move_id, &lane_move_t::id);
-    if (rule == moves.end()) return "Unknown lane move.";
-    const auto* segment = active_lane_layout_segment(*chart, state.cursor);
+auto move_lanes(document_history_t& history, const editor_interaction_state_t& state,
+                const chart_document_t& chart, std::vector<object_id_t> notes, const lane_move_t& rule,
+                notification_severity_t* severity) -> std::string {
+    const auto* segment = active_lane_layout_segment(chart, state.cursor);
     if (!segment) return "The cursor has no lane layout.";
-    auto permutation = build_lane_permutation(segment->layout, rule->destination);
-    if (permutation.size() < 2) return rule->messages.too_few;
+    auto permutation = build_lane_permutation(segment->layout, rule.destination);
+    if (permutation.size() < 2) return rule.messages.too_few;
     return command_status(apply_lane_remap(history, {.chart = state.chart,
                                                      .notes = std::move(notes),
                                                      .permutation = std::move(permutation)}),
-                          rule->messages.applied, rule->messages.unchanged, severity);
+                          rule.messages.applied, rule.messages.unchanged, severity);
+}
+
+} // namespace
+
+auto apply_selection_transform(document_history_t& history, const editor_interaction_state_t& state,
+                               const selection_transform_t& transform, std::uint64_t seed,
+                               notification_severity_t* severity) -> std::string {
+    using kind_t = selection_transform_kind_t;
+    set_feedback_severity(severity, notification_severity_t::warning);
+    const auto* chart = history.read_chart(state.chart);
+    if (!chart) return "The selected difficulty is no longer available.";
+    if (transform.kind == kind_t::shift_earlier || transform.kind == kind_t::shift_later)
+        return shift_selection(history, state, *chart, transform.kind == kind_t::shift_later, severity);
+    auto notes = editor_quantize_selection(state).notes;
+    if (notes.empty()) return "Select notes before transforming them.";
+    switch (transform.kind) {
+    case kind_t::mirror_lanes:
+        return command_status(apply_lane_mirror(history, {.chart = state.chart, .notes = std::move(notes)}),
+                              "Selection mirrored.", "Mirroring moved no notes.", severity);
+    case kind_t::move_lanes:
+        return move_lanes(history, state, *chart, std::move(notes), *transform.move, severity);
+    case kind_t::random_lanes:
+    case kind_t::s_random_lanes:
+        return command_status(
+            apply_lane_shuffle(history, {.chart = state.chart, .notes = std::move(notes),
+                                         .scope = transform.kind == kind_t::random_lanes
+                                                      ? lane_shuffle_t::whole_lanes
+                                                      : lane_shuffle_t::each_row,
+                                         .seed = seed}),
+            "Selection shuffled. Run it again for another draw.", "These notes have no other lane to go to.", severity);
+    case kind_t::mirror_time:
+        return command_status(
+            apply_time_mirror(history, {.chart = state.chart, .notes = std::move(notes)}).command,
+            "Selection mirrored in time.", "The selection is already symmetrical in time.", severity);
+    case kind_t::shift_earlier:
+    case kind_t::shift_later:
+        break;
+    }
+    std::unreachable();
 }
 
 } // namespace wormedit::sys

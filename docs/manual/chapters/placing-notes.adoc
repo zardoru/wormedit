@@ -107,6 +107,42 @@ mark the project as modified. A mouse press keeps the current selection until re
 the click or area selection. During a selection gesture, kbd:[Escape] cancels the gesture and
 keeps the previous selection; with no gesture active, it clears the selection.
 
+[#transforms]
+== Transforming a selection
+
+The *Transform* section of the inspector rearranges the selected notes. Each action is one Undo
+step and changes nothing if two notes would end up on top of each other.
+
+[cols="2,4",options="header"]
+|===
+|Action |Effect
+
+|*Mirror lanes*
+|Swaps the keys left to right, separately on each side of a double layout.
+
+|*Rotate lanes left*, *Rotate lanes right*
+|Moves every note one key over; the last key wraps around to the other end.
+
+|*Random lanes*
+|Shuffles the keys, like the Random option in BMS players: all selected notes of one key move
+together, so patterns keep their shape.
+
+|*S-Random lanes*
+|Picks new keys for every row, like S-Random. Chords stay chords and held keys stay free.
+
+|*Mirror in time*
+|Plays the selected pattern backwards within the same rows. Holds keep their length.
+
+|*Shift earlier by one snap*, *Shift later by one snap*
+|Moves the selection by one step of the active snap.
+|===
+
+Scratch, pedal and other special lanes keep their notes. The random actions work around the notes
+you did not select; run one again for a different result.
+
+The same actions are in the command menu (kbd:[Ctrl+Shift+P], then type *mirror* or *random*).
+They have no shortcuts until you give them one in *Options → Input & shortcuts*.
+
 == Selecting
 
 [cols="2,3",options="header"]

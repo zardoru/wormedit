@@ -42,7 +42,21 @@ struct remap_lanes_action_t {
     std::vector<lane_permutation_entry_t> permutation;
 };
 
-// Both commands change only `note.lane`: rows, durations, sounds, labels and
+enum class lane_shuffle_t {
+    whole_lanes, // Random: all selected notes of a lane move to the same new lane.
+    each_row,    // S-Random: every row draws its lanes again.
+};
+
+// Moves the selected playable notes to random lanes on their own side of the layout, around the
+// notes outside the selection. The same seed gives the same result in one build of the editor.
+struct shuffle_lanes_action_t {
+    chart_id_t chart;
+    std::vector<object_id_t> notes;
+    lane_shuffle_t scope{lane_shuffle_t::whole_lanes};
+    std::uint64_t seed{};
+};
+
+// These commands change only `note.lane`: rows, durations, sounds, labels and
 // layers are untouched. They are all-or-nothing: a note whose target lane is
 // missing from the layout at its head or tail, or any resulting overlap on a
 // lane, rejects the whole command. A transform that moves no note creates no
@@ -55,6 +69,11 @@ struct remap_lanes_action_t {
 [[nodiscard]] auto apply_lane_remap(document_history_t& history,
                                     const remap_lanes_action_t& action,
                                     lane_transform_limits_t limits = {})
+    -> document_command_result_t;
+
+[[nodiscard]] auto apply_lane_shuffle(document_history_t& history,
+                                      const shuffle_lanes_action_t& action,
+                                      lane_transform_limits_t limits = {})
     -> document_command_result_t;
 
 } // namespace wormedit

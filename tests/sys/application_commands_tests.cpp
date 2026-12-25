@@ -27,6 +27,7 @@
 
 #include <wormedit/core/command_registry.h>
 #include <wormedit/core/timing_lane_controller.h>
+#include <wormedit/core/selection_transform.h>
 #include <wormedit/core/semantic_layer_editor.h>
 #include <wormedit/core/notifications.h>
 
@@ -2646,12 +2647,11 @@ TEST_CASE("Timing focus policy controls production registry enablement and refus
     auto timing_registry = registry;
     apply_timing_focus_command_policy(timing_registry, false);
     auto compose_registry = registry;
-    (void)update_command_state(compose_registry, command_id_t{"edit.tool_select"}, false,
-                               std::nullopt);
+    (void)update_command_state(compose_registry, command_id_t{"edit.tool_select"}, false, std::nullopt);
     apply_timing_focus_command_policy(compose_registry, true);
     application_command_state_t state;
     state.project.compose_view.compose_timing_focus = true;
-    CHECK(check_timing_focus_registry_policy(registry, timing_registry, state) == 8);
+    CHECK(check_timing_focus_registry_policy(registry, timing_registry, state) == 8 + selection_transforms().size());
     check_compose_registry_policy(registry, compose_registry);
 
     state.project.compose_view.compose_timing_focus = false;

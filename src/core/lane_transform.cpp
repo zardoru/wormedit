@@ -1,28 +1,47 @@
 // To add a Transform button that rearranges keys, edit src/edits/move_notes.cpp.
+#include "lane_occupancy.h"
+#include "lane_shuffle.h"
+
 #include <wormedit/core/command.h>
 #include <wormedit/core/lane_transform.h>
 
 #include <algorithm>
+#include <expected>
 #include <functional>
 #include <map>
 #include <set>
+#include <span>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
-#include <variant>
 
 namespace wormedit {
 namespace {
 
+// Picks every selected note's lane, in the order given, or says why it can't.
+using lane_plan_t = std::expected<std::vector<lane_id_t>, std::string>;
+using lane_planner_t = std::function<lane_plan_t(const chart_document_t&, const measure_index_t&,
+                                                 std::span<note_t* const>)>;
 // Chooses the lane a note moves to, or nullopt to leave it where it is.
 using lane_chooser_t =
     std::function<std::optional<lane_id_t>(const lane_layout_t&, lane_id_t)>;
 
+auto plan_each_note(lane_chooser_t choose) -> lane_planner_t {
+    return [choose = std::move(choose)](const chart_document_t& chart, const measure_index_t& index,
+                                        std::span<note_t* const> notes) -> lane_plan_t {
+        std::vector<lane_id_t> lanes;
+        for (const auto* note : notes) {
+            const auto* layout = layout_at(chart, index, note->position);
+            lanes.push_back((layout ? choose(*layout, note->lane) : std::nullopt).value_or(note->lane));
+        }
+        return lanes;
+    };
+}
 
-
-auto has_lane(const lane_layout_t* layout, lane_id_t lane) -> bool { return layout != nullptr && layout->has_lane(lane); }
-
-
+auto has_lane(const lane_layout_t* layout, lane_id_t lane) -> bool {
+    return layout != nullptr && layout->has_lane(lane);
+}
 
 auto mirror_lane(const lane_layout_t& layout, lane_id_t lane) -> std::optional<lane_id_t> {
     const auto* definition = layout.find(lane);
@@ -49,8 +68,8 @@ auto is_valid_permutation(const std::vector<lane_permutation_entry_t>& permutati
     return !permutation.empty() && sources == targets;
 }
 
-auto collect_selected(chart_document_t& chart, const std::vector<object_id_t>& ids,
-                      document_command_result_t& result) -> std::optional<std::vector<note_t*>> {
+auto collect_selected(chart_document_t& chart, const std::vector<object_id_t>& ids)
+    -> result_t<std::vector<note_t*>, diagnostic_t> {
     std::unordered_map<std::uint64_t, note_t*> by_id;
     for (auto& measure : chart.measures)
         for (auto& note : measure.notes)
@@ -60,109 +79,76 @@ auto collect_selected(chart_document_t& chart, const std::vector<object_id_t>& i
     notes.reserve(ids.size());
     for (const auto id : ids) {
         const auto found = by_id.find(id.value);
-        if (!id || found == by_id.end()) {
-            reject(result, diagnostic_code_t::invalid_id, "lane transform names an unknown note", id);
-            return std::nullopt;
-        }
-        if (!seen.insert(id.value).second) {
-            reject(result, diagnostic_code_t::duplicate_id,
-                   "lane transform names the same note twice", id);
-            return std::nullopt;
-        }
+        if (!id || found == by_id.end())
+            return std::unexpected(
+                error(diagnostic_code_t::invalid_id, "lane transform names an unknown note", id));
+        if (!seen.insert(id.value).second)
+            return std::unexpected(
+                error(diagnostic_code_t::duplicate_id, "lane transform names the same note twice", id));
         notes.push_back(found->second);
     }
     return notes;
 }
 
-struct lane_interval_t {
-    std::uint64_t head{};
-    std::uint64_t tail{};
-    object_id_t note;
-};
-
-// Rejects overlapping or stacked notes on any lane that received a note.
-auto is_lanes_free_of_overlap(const chart_document_t& chart, const measure_index_t& index,
-                           const std::set<std::uint64_t>& touched,
-                           document_command_result_t& result) -> bool {
-    std::map<std::uint64_t, std::vector<lane_interval_t>> lanes;
-    for (const auto& measure : chart.measures) {
-        for (const auto& note : measure.notes) {
-            if (!touched.contains(note.lane.value))
-                continue;
-            const auto head = index.row_of(note.position);
-            const auto tail = note.end ? index.row_of(*note.end) : head;
-            if (head && tail)
-                lanes[note.lane.value].push_back({*head, *tail, note.id});
-        }
-    }
-    for (auto& [lane, intervals] : lanes) {
-        std::ranges::sort(intervals, {}, &lane_interval_t::head);
-        for (std::size_t i = 1; i < intervals.size(); ++i) {
-            if (intervals[i].head <= intervals[i - 1].tail) {
-                reject(result, diagnostic_code_t::collision,
-                       "lane transform would overlap two notes on one lane", intervals[i].note);
-                return false;
-            }
-        }
-    }
-    return true;
+// The first note that overlaps another on a lane that received a note.
+auto first_overlap(const chart_document_t& chart, const measure_index_t& index,
+                   const std::set<std::uint64_t>& touched) -> std::optional<object_id_t> {
+    std::vector<lane_occupant_t> occupants;
+    for (const auto& measure : chart.measures)
+        for (const auto& note : measure.notes)
+            if (touched.contains(note.lane.value))
+                if (auto occupant = lane_occupant_t::from(note, index)) occupants.push_back(*occupant);
+    const auto occupancy = lane_occupancy_t::from(std::move(occupants), lane_occupancy_order_t::head);
+    const auto* collision = occupancy.first_collision(lane_occupancy_pairs_t::all);
+    return collision ? std::optional{collision->note} : std::nullopt;
 }
 
-// Moves one note to `target`, checking the layout at its head and tail.
-auto move_note(note_t& note, lane_id_t target, const chart_document_t& chart,
-               const measure_index_t& index, document_command_result_t& result) -> bool {
-    const auto* tail_layout = note.end ? layout_at(chart, index, *note.end) : nullptr;
-    if (!has_lane(layout_at(chart, index, note.position), target) ||
-        (note.end && !has_lane(tail_layout, target))) {
-        reject(result, diagnostic_code_t::unknown_lane,
-               "lane transform target lane is missing from the layout at the note", note.id);
-        return false;
-    }
-    note.lane = target;
-    return true;
+auto has_lane_through(const note_t& note, lane_id_t lane, const chart_document_t& chart,
+                      const measure_index_t& index) -> bool {
+    return has_lane(layout_at(chart, index, note.position), lane) &&
+           (!note.end || has_lane(layout_at(chart, index, *note.end), lane));
 }
 
-auto apply_lane_assignment(document_history_t& history,
-                           chart_id_t chart_id, const std::vector<object_id_t>& ids,
-                           const lane_chooser_t& choose, const char* label,
-                           lane_transform_limits_t limits) -> document_command_result_t {
-    auto transaction = document_command_transaction_t(history);
-    auto& result = transaction.outcome();
-    if (ids.empty() || ids.size() > limits.maximum_selected_notes) {
-        reject(result, diagnostic_code_t::invalid_resolution,
-               ids.empty() ? "lane transform requires at least one note"
-                           : "lane transform selection exceeds its configured cap");
-        return result;
-    }
-    auto& proposed = transaction.document();
-    const auto chart = proposed.find_chart(chart_id);
-    if (!chart_id || chart == nullptr) {
-        reject(result, diagnostic_code_t::invalid_id, "lane transform refers to an unknown chart");
-        return result;
-    }
-    auto index = measure_index_t::from(*chart);
-    if (!index) {
-        result.diagnostics = index.error();
-        return result;
-    }
-    const auto& measures = *index;
-    const auto notes = collect_selected(*chart, ids, result);
-    if (!notes)
-        return result;
+auto move_notes(chart_document_t& chart, const std::vector<object_id_t>& ids,
+                const lane_planner_t& plan, const char* label) -> attempt_t<document_edit_effect_t> {
+    const auto index = measure_index_t::from(chart);
+    if (!index) return {.diagnostics = index.error()};
+    const auto notes = collect_selected(chart, ids);
+    if (!notes) return {.diagnostics = {notes.error()}};
+    const auto lanes = plan(chart, *index, *notes);
+    if (!lanes) return {.diagnostics = {error(diagnostic_code_t::collision, lanes.error())}};
     std::set<std::uint64_t> touched;
-    for (auto* note : *notes) {
-        const auto* layout = layout_at(*chart, measures, note->position);
-        const auto target = layout != nullptr ? choose(*layout, note->lane) : std::nullopt;
-        if (!target || *target == note->lane)
-            continue;
-        touched.insert(note->lane.value);
-        touched.insert(target->value);
-        if (!move_note(*note, *target, *chart, measures, result))
-            return result;
+    for (std::size_t at = 0; at < notes->size(); ++at) {
+        auto& note = *(*notes)[at];
+        const auto target = (*lanes)[at];
+        if (target == note.lane) continue;
+        if (!has_lane_through(note, target, chart, *index))
+            return {.diagnostics = {error(diagnostic_code_t::unknown_lane,
+                "lane transform target lane is missing from the layout at the note", note.id)}};
+        touched.insert(note.lane.value);
+        touched.insert(target.value);
+        note.lane = target;
     }
-    if (touched.empty() || !is_lanes_free_of_overlap(*chart, measures, touched, result))
-        return result;
-    return transaction.commit(label);
+    if (const auto overlap = first_overlap(chart, *index, touched))
+        return {.diagnostics = {error(diagnostic_code_t::collision,
+            "lane transform would overlap two notes on one lane", *overlap)}};
+    return {.value = document_edit_effect_t{.changed = !touched.empty(), .command_label = label}};
+}
+
+auto apply_lane_plan(document_history_t& history, chart_id_t chart_id,
+                     const std::vector<object_id_t>& ids, const lane_planner_t& plan,
+                     const char* label, lane_transform_limits_t limits) -> document_command_result_t {
+    auto transaction = document_command_transaction_t(history);
+    if (ids.empty() || ids.size() > limits.maximum_selected_notes)
+        return transaction.reject(diagnostic_code_t::invalid_resolution,
+            ids.empty() ? "lane transform requires at least one note"
+                        : "lane transform selection exceeds its configured cap");
+    return transaction.finish_execution(transaction.stage(chart_id,
+        "lane transform refers to an unknown chart",
+        {.storage = chart_edit_storage_support_t::objects, .objects = ids},
+        [&](chart_document_t& chart, const song_document_t&, std::vector<object_id_t>&) {
+            return move_notes(chart, ids, plan, label);
+        }));
 }
 
 } // namespace
@@ -190,8 +176,8 @@ auto build_lane_permutation(const lane_layout_t& layout,
 auto apply_lane_mirror(document_history_t& history,
                        const mirror_lanes_action_t& action, lane_transform_limits_t limits)
     -> document_command_result_t {
-    return apply_lane_assignment(history, action.chart, action.notes, mirror_lane, "Mirror lanes",
-                                 limits);
+    return apply_lane_plan(history, action.chart, action.notes, plan_each_note(mirror_lane),
+                           "Mirror lanes", limits);
 }
 
 auto apply_lane_remap(document_history_t& history,
@@ -210,8 +196,19 @@ auto apply_lane_remap(document_history_t& history,
         const auto found = mapping.find(lane.value);
         return found == mapping.end() ? std::nullopt : std::optional<lane_id_t>{found->second};
     };
-    return apply_lane_assignment(history, action.chart, action.notes, choose, "Remap lanes",
-                                 limits);
+    return apply_lane_plan(history, action.chart, action.notes, plan_each_note(choose), "Remap lanes",
+                           limits);
+}
+
+auto apply_lane_shuffle(document_history_t& history, const shuffle_lanes_action_t& action,
+                        lane_transform_limits_t limits) -> document_command_result_t {
+    const auto plan = [&action](const chart_document_t& chart, const measure_index_t& index,
+                                std::span<note_t* const> notes) {
+        return shuffled_lanes(chart, index, notes, action.scope, action.seed);
+    };
+    return apply_lane_plan(history, action.chart, action.notes, plan,
+                           action.scope == lane_shuffle_t::whole_lanes ? "Random lanes" : "S-Random lanes",
+                           limits);
 }
 
 } // namespace wormedit

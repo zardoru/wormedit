@@ -327,7 +327,6 @@ TEST_CASE("Compose edits reject a stale boundary before reaching synchronous han
                                WORM_UI_COMPOSE_ACTION_REMOVE_MEASURE_WITH_CONTENTS,
                                WORM_UI_COMPOSE_ACTION_MOVE_BAR_LINE,
                                WORM_UI_COMPOSE_ACTION_APPLY_LANE_LAYOUT_PROFILE,
-                               WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR,
                                WORM_UI_COMPOSE_ACTION_PREVIEW_SV_RECIPE_FORM,
                                WORM_UI_COMPOSE_ACTION_APPLY_SV_RECIPE_FORM,
                                WORM_UI_COMPOSE_ACTION_AREA_CONVERT_TO_STOP);
@@ -738,28 +737,26 @@ TEST_CASE("Compose measure helpers publish their actual edit and validation outc
     }
 }
 
-TEST_CASE("Compose transform helpers retain success and rejection metadata", "[compose-action-notifications]") {
+TEST_CASE("Transform commands retain success and rejection metadata", "[compose-action-notifications]") {
     action_notification_fixture_t fixture;
-    const auto kind = GENERATE(WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER,
-                               WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR,
-                               WORM_UI_COMPOSE_ACTION_TRANSFORM_REMAP);
-    auto expected = notification_severity_t::warning;
-    if (kind == WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER) {
+    const auto shifts = GENERATE(true, false);
+    if (shifts) {
         fixture.history.document.charts.front().measures.front().notes = {{.id = object_id_t{4},
             .position = {measure_id_t{1}, 240}, .lane = lane_id_t{1}}};
         fixture.state.set_selected_notes({object_id_t{4}});
-        check_action(fixture.dispatch(fixture.action(kind)) == "Selection shifted by one snap step.");
-        expected = notification_severity_t::success;
+        check_action(fixture.invoke_registered("transform.shift-later"));
         check_action(fixture.history.document.charts.front().measures.front().notes.front().position.row == 480);
         require_action(undo_document_command(fixture.history));
         check_action(fixture.history.document.charts.front().measures.front().notes.front().position.row == 240);
     } else {
-        check_action(fixture.dispatch(fixture.action(kind)) == "Select notes before transforming them.");
+        check_action_false(fixture.invoke_registered(
+            GENERATE("transform.mirror-lanes", "transform.rotate-left", "transform.random-lanes")));
         check_action(fixture.history.undo.empty());
     }
     const auto entries = fixture.entries();
     require_action(entries.size() == 1);
-    check_action(entries.front().severity == expected);
+    check_action(entries.front().severity == (shifts ? notification_severity_t::success
+                                                     : notification_severity_t::warning));
     check_action(entries.front().source == notification_source_t::edit);
 }
 
@@ -2675,19 +2672,16 @@ TEST_CASE("Rejected Compose meter edits keep their validation feedback without r
     check_action(fixture.history.undo.empty());
 }
 
-TEST_CASE("Rejected Compose transforms and measure edits retain validation feedback",
+TEST_CASE("Rejected Compose measure edits retain validation feedback",
           "[compose-action-notifications][compose-outcome]") {
     action_notification_fixture_t fixture;
     fixture.workspace.song = song_id_t{99};
-    const auto kind = GENERATE(WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR,
-                               WORM_UI_COMPOSE_ACTION_REMOVE_MEASURE_WITH_CONTENTS,
+    const auto kind = GENERATE(WORM_UI_COMPOSE_ACTION_REMOVE_MEASURE_WITH_CONTENTS,
                                WORM_UI_COMPOSE_ACTION_MOVE_BAR_LINE);
     auto action = fixture.action(kind);
     const std::array<std::uint64_t, 1> ids{0};
     action.compose.measure.ids.assign(ids.begin(), ids.end());
-    const auto expected = kind == WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR
-                              ? "Select notes before transforming them."
-                          : kind == WORM_UI_COMPOSE_ACTION_REMOVE_MEASURE_WITH_CONTENTS
+    const auto expected = kind == WORM_UI_COMPOSE_ACTION_REMOVE_MEASURE_WITH_CONTENTS
                               ? "A chart needs at least one measure."
                               : "A meter needs a non-zero numerator and denominator.";
     check_action(fixture.dispatch(action) == expected);

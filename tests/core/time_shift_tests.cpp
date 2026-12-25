@@ -429,3 +429,47 @@ TEST_CASE("Range shift sample controls follow the explicit timing inclusion poli
     REQUIRE(undo_document_command(history));
     CHECK(chart_of(history).volumes.front().position.row == 480);
 }
+
+namespace {
+
+struct note_rows_t {
+    object_id_t note;
+    std::uint64_t head{};
+    std::uint64_t tail{};
+
+    auto operator==(const note_rows_t&) const -> bool = default;
+};
+
+auto note_rows_of(const document_history_t& history) -> std::vector<note_rows_t> {
+    const auto index = measure_index_t::from(chart_of(history));
+    REQUIRE(index);
+    std::vector<note_rows_t> rows;
+    for (const auto& measure : chart_of(history).measures)
+        for (const auto& note : measure.notes)
+            rows.push_back({note.id, index->row_of(note.position).value(),
+                            index->row_of(note.end.value_or(note.position)).value()});
+    std::ranges::sort(rows, {}, [](const auto& row) { return row.note.value; });
+    return rows;
+}
+
+} // namespace
+
+TEST_CASE("Time mirror reverses taps and holds across measures and undoes", "[unit][core][time-shift]") {
+    auto history = document_history_t::from(import_shift_bms(
+        "#PLAYER 1\n#BPM 120\n#LNTYPE 1\n#WAV01 a.wav\n#00111:01010000\n#00152:01000100\n#00212:0001\n"));
+    const auto before = note_rows_of(history);
+    REQUIRE(before.size() == 4);
+    const auto first = std::ranges::min(before, {}, &note_rows_t::head).head;
+    const auto last = std::ranges::max(before, {}, &note_rows_t::tail).tail;
+    std::vector<object_id_t> ids;
+    auto expected = before;
+    for (auto& row : expected) {
+        ids.push_back(row.note);
+        row = {row.note, first + last - row.tail, first + last - row.head};
+    }
+    REQUIRE(apply_time_mirror(history, {.chart = chart_of(history).id, .notes = ids}));
+    CHECK(note_rows_of(history) == expected);
+    CHECK(history.undo.size() == 1);
+    REQUIRE(undo_document_command(history));
+    CHECK(note_rows_of(history) == before);
+}

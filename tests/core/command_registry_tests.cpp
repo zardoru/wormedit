@@ -1,5 +1,6 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <wormedit/core/command_registry.h>
+#include <wormedit/core/selection_transform.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -984,6 +985,16 @@ TEST_CASE("Quantize commands are searchable and preview shortcut respects text f
     focus.text_entry_active = true;
     CHECK(dispatch_shortcut(registry, event, focus, shortcut_primary_modifier_t::control).value.status ==
           command_dispatch_status_t::focus_consumed);
+}
+
+TEST_CASE("Every selection transform is a searchable command", "[core][command_registry][selection-transform]") {
+    const auto registry = command_registry_t::from(make_invoker(std::make_shared<std::vector<command_id_t>>()));
+    for (const auto& row : selection_transforms()) {
+        INFO(row.id);
+        const auto* command = find_command(registry, {std::string{selection_transform_command_prefix} + std::string{row.id}});
+        REQUIRE(command);
+        CHECK(command->definition.default_shortcuts.empty());
+    }
 }
 
 TEST_CASE("Select All Objects uses Primary Alt A independently from note selection",

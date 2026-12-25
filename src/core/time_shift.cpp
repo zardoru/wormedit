@@ -73,12 +73,16 @@ auto shift_position(shift_context_t& context, local_position_t& position, object
     return true;
 }
 
+auto is_note_free_to_move(const note_t& note, time_shift_result_t& result) -> bool {
+    if (!note.sound_channel_event) return true;
+    reject(result.command, diagnostic_code_t::unsupported_feature,
+           "time shift cannot move a note linked to a retained sound-channel event", note.id);
+    return false;
+}
+
 auto shift_note(shift_context_t& context, note_t& note) -> bool {
-    if (note.sound_channel_event) {
-        reject(context.result.command, diagnostic_code_t::unsupported_feature,
-               "time shift cannot move a note linked to a retained sound-channel event", note.id);
+    if (!is_note_free_to_move(note, context.result))
         return false;
-    }
     if (!shift_position(context, note.position, note.id))
         return false;
     return !note.end || shift_position(context, *note.end, note.id);
@@ -141,6 +145,14 @@ auto is_lanes_free_of_overlap(const chart_document_t& chart, const row_shifter_t
     return true;
 }
 
+auto is_free_of_retained_control_flow(const chart_document_t& chart, time_shift_result_t& result) -> bool {
+    if (!chart.bms_control_tree || !chart.bms_control_tree->has_control_flow())
+        return true;
+    reject(result.command, diagnostic_code_t::unsupported_feature,
+           "time shift is not supported on a chart with retained BMS control flow");
+    return false;
+}
+
 // Validates the common preconditions on the document being edited; null means nothing to do.
 auto prepare_shift(song_document_t& document, chart_id_t chart_id, std::int64_t rows,
                    time_shift_result_t& result) -> chart_document_t* {
@@ -151,12 +163,7 @@ auto prepare_shift(song_document_t& document, chart_id_t chart_id, std::int64_t 
         reject(result.command, diagnostic_code_t::invalid_id, "time shift refers to an unknown chart");
         return nullptr;
     }
-    if (chart->bms_control_tree && chart->bms_control_tree->has_control_flow()) {
-        reject(result.command, diagnostic_code_t::unsupported_feature,
-               "time shift is not supported on a chart with retained BMS control flow");
-        return nullptr;
-    }
-    return chart;
+    return is_free_of_retained_control_flow(*chart, result) ? chart : nullptr;
 }
 
 auto build_shift_index(const chart_document_t& chart, time_shift_result_t& result)
@@ -400,6 +407,43 @@ auto shift_selected_objects(chart_document_t& chart, const shift_selection_actio
     return true;
 }
 
+auto mirror_notes(chart_document_t& chart, const mirror_time_action_t& action,
+                  time_shift_result_t& result) -> bool {
+    const auto index = build_shift_index(chart, result);
+    const auto selected =
+        index ? collect_selection(chart, {.chart = action.chart, .notes = action.notes}, result) : std::nullopt;
+    if (!selected)
+        return false;
+    const auto occupancy = [&] {
+        std::vector<lane_occupant_t> rows;
+        for (const auto* note : selected->notes)
+            if (const auto occupant = lane_occupant_t::from(*note, *index)) rows.push_back(*occupant);
+        return rows;
+    }();
+    if (occupancy.empty() || occupancy.size() != selected->notes.size()) {
+        reject(result.command, diagnostic_code_t::row_out_of_range,
+               "time mirror needs notes inside the chart");
+        return false;
+    }
+    const auto first = std::ranges::min(occupancy, {}, &lane_occupant_t::begin).begin;
+    const auto last = std::ranges::max(occupancy, {}, &lane_occupant_t::end).end;
+    for (std::size_t at = 0; at < occupancy.size(); ++at) {
+        auto& note = *selected->notes[at];
+        const auto head = first + (last - occupancy[at].end);
+        const auto tail = first + (last - occupancy[at].begin);
+        if (head == occupancy[at].begin)
+            continue;
+        if (!is_note_free_to_move(note, result))
+            return false;
+        // Every mirrored row lies between two rows that hold notes, so it has a position.
+        note.position = index->position_at(head).value_or(note.position);
+        if (note.end)
+            note.end = index->position_at(tail);
+        ++result.payload.moved_objects;
+    }
+    return true;
+}
+
 // The bar lines a move changes, and where a propagated move starts carrying content.
 struct bar_line_geometry_t {
     std::vector<measure_id_t> measures;
@@ -521,6 +565,30 @@ auto apply_shift_selection(document_history_t& history,
     auto proposed = history.document;
     auto result = stage_shift_selection(proposed, action, limits);
     return commit_shift(history, std::move(proposed), result, "Shift selection");
+}
+
+auto apply_time_mirror(document_history_t& history, const mirror_time_action_t& action,
+                       time_shift_limits_t limits) -> time_shift_result_t {
+    time_shift_result_t result{.command = {.revision = history.document.revision}};
+    document_command_transaction_t transaction(history);
+    if (action.notes.empty() || action.notes.size() > limits.maximum_selected_objects) {
+        result.command = transaction.reject(diagnostic_code_t::invalid_resolution,
+            action.notes.empty() ? "time mirror requires at least one note"
+                                 : "time mirror selection exceeds its configured cap");
+        return result;
+    }
+    auto staged = transaction.stage(action.chart, "time mirror refers to an unknown chart",
+        {.storage = chart_edit_storage_support_t::objects, .objects = action.notes},
+        [&](chart_document_t& chart, const song_document_t&, std::vector<object_id_t>&)
+            -> attempt_t<document_edit_effect_t> {
+            if (!is_free_of_retained_control_flow(chart, result) || !mirror_notes(chart, action, result) ||
+                !settle_shifted_chart(chart, result))
+                return {.diagnostics = result.command.diagnostics};
+            return {.value = document_edit_effect_t{.changed = result.payload.moved_objects != 0,
+                                                    .command_label = "Mirror in time"}};
+        });
+    result.command = transaction.finish_execution(std::move(staged));
+    return result;
 }
 
 auto apply_scoped_shift_from_cursor(document_history_t& history, const shift_from_cursor_action_t& action)

@@ -46,27 +46,4 @@ auto search_selected_note_labels_action_t::perform(compose_action_context_t& con
     return compose_action_outcome_t::from(std::move(status), severity,
                                           notification_source_t::input);
 }
-
-auto transform_selected_notes_action_t::validate(compose_action_context_t& context) const
-    -> std::optional<compose_action_outcome_t> {
-    if (auto blocked = context.require_no_gesture(
-            "Finish or cancel the active Compose gesture before transforming notes."))
-        return std::move(*blocked);
-    return std::nullopt;
-}
-
-auto transform_selected_notes_action_t::perform(compose_action_context_t& context) const
-    -> compose_action_outcome_t {
-    const auto revision = context.environment.document.history.document.revision;
-    auto severity = notification_severity_t::warning;
-    auto status = apply_selection_transform(context.environment.document.history, context.state,
-                                            context.action.compose.kind, context.action.compose.lane_move_id, &severity);
-    const auto mutated = revision != context.environment.document.history.document.revision;
-    auto outcome = compose_action_outcome_t::from(
-        std::move(status), severity, notification_source_t::edit, mutated,
-        mutated || severity == notification_severity_t::info);
-    outcome.rebind_failure = "Transform applied, but workspace rebinding failed.";
-    outcome.rebind_failure_policy = compose_rebind_failure_policy_t::message_only;
-    return outcome;
-}
 } // namespace wormedit::sys::compose_action_detail

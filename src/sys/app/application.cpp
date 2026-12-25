@@ -3021,6 +3021,7 @@ struct application_t::implementation_t {
         case application_command_kind_t::view_toggle_sounds:
         case application_command_kind_t::edit_toggle_quantize_preview:
         case application_command_kind_t::edit_apply_quantize:
+        case application_command_kind_t::edit_transform_selection:
         case application_command_kind_t::markers_add_bookmark:
         case application_command_kind_t::view_notifications:
         case application_command_kind_t::workspace_options:

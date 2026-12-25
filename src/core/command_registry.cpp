@@ -1,4 +1,5 @@
 #include <wormedit/core/command_registry.h>
+#include <wormedit/core/selection_transform.h>
 #include <wormedit/core/hitsound_editor.h>
 
 #include <nlohmann/json.hpp>
@@ -874,6 +875,9 @@ auto command_registry_t::from(command_invoker_t invoker) -> command_registry_t {
                 {chord(shortcut_key_t::q, modified(shortcut_modifier_t::alt))}, true, compose);
     add_builtin(registry, invoker, "edit.apply_quantize", "Apply Quantization",
                 command_category_t::edit, command_focus_scope_t::tab, {}, true, compose);
+    for (const auto& transform : selection_transforms())
+        add_builtin(registry, invoker, std::string{selection_transform_command_prefix} + std::string{transform.id},
+                    transform.title, command_category_t::edit, command_focus_scope_t::tab, {}, true, compose);
     // Dock visibility mutates session UI state; suppress held-key repeats.
     add_builtin(registry, invoker, "view.open_layers", "Open Layers",
                 command_category_t::workspace, command_focus_scope_t::tab,

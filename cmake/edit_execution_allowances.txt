@@ -25,7 +25,6 @@ working_document | src/core/lane_layout_editor.cpp | 1 | Existing domain access 
 working_document | src/core/lane_migration.cpp | 1 | Existing domain access to working data; migrate chart acquisition through the runner.
 scratch_history | src/core/lane_profile_switch.cpp | 1 | Legacy detached edit/preview composition; audited migration debt.
 document_adoption | src/core/lane_profile_switch.cpp | 1 | Existing detached payload publication; audit distinguishes payloads from legacy rollups.
-working_document | src/core/lane_transform.cpp | 1 | Existing domain access to working data; migrate chart acquisition through the runner.
 working_document | src/core/measure_editor.cpp | 1 | Existing domain access to working data; migrate chart acquisition through the runner.
 working_document | src/core/metadata_editor.cpp | 2 | Existing domain access to working data; migrate chart acquisition through the runner.
 scratch_history | src/core/note_move.cpp | 3 | Legacy detached edit/preview composition; audited migration debt.

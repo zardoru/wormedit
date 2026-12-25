@@ -1,6 +1,7 @@
 #include "sys/commands/application_commands.h"
 #include <wormedit/core/catalogs.h>
 #include <wormedit/core/hitsound_editor.h>
+#include <wormedit/core/selection_transform.h>
 
 #include <charconv>
 #include <string_view>
@@ -122,6 +123,14 @@ auto parse_application_command(std::string_view id) noexcept
         if (entry.id == id)
             return application_command_t{.kind = application_command_kind_t::hitsound_edit,
                                           .hitsound = entry.change};
+    if (id.starts_with(wormedit::selection_transform_command_prefix)) {
+        const auto row = id.substr(wormedit::selection_transform_command_prefix.size());
+        for (const auto& transform : wormedit::selection_transforms())
+            if (transform.id == row)
+                return application_command_t{.kind = application_command_kind_t::edit_transform_selection,
+                                             .transform = &transform};
+        return std::nullopt;
+    }
     constexpr std::string_view note_kind_prefix = "edit.note_kind_";
     if (id.starts_with(note_kind_prefix)) {
         for (const auto& entry : wormedit::note_kinds)

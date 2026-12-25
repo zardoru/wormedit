@@ -48,6 +48,13 @@ struct shift_from_cursor_action_t {
     bool include_timing{false};
 };
 
+// Reverses the named notes in time between the first and last row they cover. A hold keeps its
+// length: its tail's mirror image becomes its head. Lanes and everything else stay the same.
+struct mirror_time_action_t {
+    chart_id_t chart;
+    std::vector<object_id_t> notes;
+};
+
 struct time_shift_payload_t {
     std::size_t moved_objects{};
     // Audio-time-anchored bookmarks and sections that were left in place.
@@ -56,7 +63,7 @@ struct time_shift_payload_t {
 
 using time_shift_result_t = command_result_with_t<time_shift_payload_t>;
 
-// Both commands are all-or-nothing. A target before the first row or after the
+// These commands are all-or-nothing. A target before the first row or after the
 // last materialized measure, a same-lane overlap, an invalid lane layout at the
 // new position, or any object tied to retained BMS control flow or a retained
 // BMSON sound-channel event rejects the whole command. A zero shift, or one
@@ -64,6 +71,9 @@ using time_shift_result_t = command_result_with_t<time_shift_payload_t>;
 [[nodiscard]] auto apply_shift_selection(document_history_t& history,
                                          const shift_selection_action_t& action,
                                          time_shift_limits_t limits = {}) -> time_shift_result_t;
+
+[[nodiscard]] auto apply_time_mirror(document_history_t& history, const mirror_time_action_t& action,
+                                     time_shift_limits_t limits = {}) -> time_shift_result_t;
 
 // The same row move on a working copy, for an edit that commits it inside its own transaction.
 // It returns the move's diagnostics and counts and never touches history.

@@ -193,7 +193,9 @@ add_library(wormedit_core
     src/core/measure.cpp
     src/core/lane_layout_editor.cpp
     src/core/measure_editor.cpp
+    src/core/lane_shuffle.cpp
     src/core/lane_transform.cpp
+    src/core/selection_transform.cpp
     src/edits/move_notes.cpp
     src/edits/notes.cpp
     src/core/note_label_editor.cpp

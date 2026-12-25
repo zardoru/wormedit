@@ -29,6 +29,14 @@
 |Delete |`+Delete+`, `+Backspace+`
 |Toggle Quantize Preview |`+Ctrl+Alt+Q+`
 |Apply Quantization |unbound
+|Mirror lanes |unbound
+|Rotate lanes left |unbound
+|Rotate lanes right |unbound
+|Random lanes |unbound
+|S-Random lanes |unbound
+|Mirror in time |unbound
+|Shift earlier by one snap |unbound
+|Shift later by one snap |unbound
 |Add Bookmark |`+Ctrl+B+`
 |Toggle Measure Line at Cursor |`+Ctrl+M+`
 |Insert Measure Before |unbound

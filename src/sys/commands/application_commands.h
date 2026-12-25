@@ -6,6 +6,10 @@
 #include <optional>
 #include <string_view>
 
+namespace wormedit {
+struct selection_transform_t;
+}
+
 namespace wormedit::sys {
 
 // Typed application-level commands handled by the system frontend. The
@@ -71,6 +75,7 @@ enum class application_command_kind_t {
     view_toggle_sounds,
     edit_toggle_quantize_preview,
     edit_apply_quantize,
+    edit_transform_selection,
     markers_add_bookmark,
     view_notifications,
     workspace_options,
@@ -108,6 +113,8 @@ struct application_command_t {
     std::optional<std::size_t> semantic_layer_slot;
     std::optional<wormedit::note_kind_t> note_kind;
     std::optional<wormedit::hitsound_change_t> hitsound;
+    // Set only for edit_transform_selection; a row of selection_transforms().
+    const wormedit::selection_transform_t* transform{};
 
     auto operator==(const application_command_t&) const -> bool = default;
 };

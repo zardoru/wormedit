@@ -1,9 +1,12 @@
 #include "sys/compose/actions/compose_selection_transform.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <wormedit/core/interaction_state.h>
 #include <wormedit/core/command.h>
+#include <wormedit/core/selection_transform.h>
+#include <algorithm>
 #include <array>
 
 using namespace wormedit;
@@ -53,42 +56,36 @@ struct fixture_t {
     }
 
     auto note() const -> const note_t& { return history.document.charts[0].measures[0].notes[0]; }
+
+    auto transform(std::string_view id, notification_severity_t* severity = nullptr) -> std::string {
+        const auto rows = selection_transforms();
+        const auto row = std::ranges::find(rows, id, &selection_transform_t::id);
+        REQUIRE(row != rows.end());
+        return apply_selection_transform(history, state, *row, 1, severity);
+    }
 };
 
 } // namespace
 
 TEST_CASE("rotating left wraps the first key and undoes", "[sys][selection-transform]") {
     fixture_t fixture;
-    REQUIRE(apply_selection_transform(fixture.history, fixture.state,
-                                      WORM_UI_COMPOSE_ACTION_TRANSFORM_REMAP, "rotate-left") == "Selection rotated.");
+    REQUIRE(fixture.transform("rotate-left") == "Selection rotated.");
     CHECK(fixture.note().lane == lane_id_t{3});
     REQUIRE(undo_document_command(fixture.history));
     CHECK(fixture.note().lane == lane_id_t{1});
 }
 
-TEST_CASE("unknown lane moves leave history alone", "[sys][selection-transform]") {
-    fixture_t fixture;
-    CHECK(apply_selection_transform(fixture.history, fixture.state,
-                                    WORM_UI_COMPOSE_ACTION_TRANSFORM_REMAP, "missing") == "Unknown lane move.");
-    CHECK(fixture.note().lane == lane_id_t{1});
-    CHECK(fixture.history.undo.empty());
-}
-
 TEST_CASE("mirror and rotate move the selected note", "[sys][selection-transform]") {
     fixture_t fixture;
-    CHECK(apply_selection_transform(fixture.history, fixture.state, WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR) ==
-          "Selection mirrored.");
+    CHECK(fixture.transform("mirror-lanes") == "Selection mirrored.");
     CHECK(fixture.note().lane == lane_id_t{3});
-    CHECK(apply_selection_transform(fixture.history, fixture.state,
-                                    WORM_UI_COMPOSE_ACTION_TRANSFORM_REMAP, "rotate-right") == "Selection rotated.");
+    CHECK(fixture.transform("rotate-right") == "Selection rotated.");
     CHECK(fixture.note().lane == lane_id_t{1});
 }
 
 TEST_CASE("shift moves the selection by one snap step", "[sys][selection-transform]") {
     fixture_t fixture;
-    CHECK(apply_selection_transform(fixture.history, fixture.state,
-                                    WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER) ==
-          "Selection shifted by one snap step.");
+    CHECK(fixture.transform("shift-later") == "Selection shifted by one snap step.");
     CHECK(fixture.history.document.charts[0].measures[0].notes[0].position.row == 240);
 }
 
@@ -98,9 +95,7 @@ TEST_CASE("authored shift steps by the selection's own measure", "[sys][selectio
     song.charts[0].measures[0].definition = {{5, 4}, meter_t{5, 4}};
     fixture.history = document_history_t::from(song);
     fixture.state.active_snap_space = quantization_space_t::authored_measure;
-    CHECK(apply_selection_transform(fixture.history, fixture.state,
-                                    WORM_UI_COMPOSE_ACTION_TRANSFORM_SHIFT_LATER) ==
-          "Selection shifted by one snap step.");
+    CHECK(fixture.transform("shift-later") == "Selection shifted by one snap step.");
     // A quarter of the 1200-row 5/4 measure, not of a standard measure.
     CHECK(fixture.note().position.row == 300);
 }
@@ -108,6 +103,25 @@ TEST_CASE("authored shift steps by the selection's own measure", "[sys][selectio
 TEST_CASE("transforms need a selection", "[sys][selection-transform]") {
     fixture_t fixture;
     fixture.state.clear_object_selection();
-    CHECK(apply_selection_transform(fixture.history, fixture.state, WORM_UI_COMPOSE_ACTION_TRANSFORM_MIRROR) ==
-          "Select notes before transforming them.");
+    CHECK(fixture.transform("mirror-lanes") == "Select notes before transforming them.");
+}
+
+TEST_CASE("a time mirror of one tap changes nothing", "[sys][selection-transform]") {
+    fixture_t fixture;
+    // One tap alone is already symmetrical in time.
+    auto severity = notification_severity_t::warning;
+    CHECK(fixture.transform("mirror-time", &severity) == "The selection is already symmetrical in time.");
+    CHECK(severity == notification_severity_t::info);
+    CHECK(fixture.history.undo.empty());
+}
+
+TEST_CASE("a random transform moves the note and undoes", "[sys][selection-transform]") {
+    fixture_t fixture;
+    auto severity = notification_severity_t::warning;
+    CHECK(fixture.transform(GENERATE("random-lanes", "s-random-lanes"), &severity) ==
+          "Selection shuffled. Run it again for another draw.");
+    CHECK(severity == notification_severity_t::success);
+    CHECK(fixture.note().lane != lane_id_t{1});
+    REQUIRE(undo_document_command(fixture.history));
+    CHECK(fixture.note().lane == lane_id_t{1});
 }

@@ -12,7 +12,6 @@
 #include "sys/compose/input/compose_navigation.h"
 #include "sys/compose/actions/compose_quantize_request.h"
 #include "sys/compose/views/compose_resource_presenter.h"
-#include "sys/compose/actions/compose_selection_transform.h"
 #include "sys/compose/compose_semantic_layer_commands.h"
 #include "sys/compose/actions/compose_sound_actions.h"
 #include "sys/compose/views/recipe_form.h"
@@ -255,14 +254,6 @@ struct search_selected_note_labels_action_t {
     auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
 };
 static_assert(compose_action<search_selected_note_labels_action_t, compose_action_context_t>);
-
-struct transform_selected_notes_action_t {
-    auto operator==(const transform_selected_notes_action_t&) const -> bool = default;
-    auto validate(compose_action_context_t& context) const
-        -> std::optional<compose_action_outcome_t>;
-    auto perform(compose_action_context_t& context) const -> compose_action_outcome_t;
-};
-static_assert(compose_action<transform_selected_notes_action_t, compose_action_context_t>);
 
 struct edit_cursor_measure_action_t {
     cursor_measure_command_t command;

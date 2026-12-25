@@ -12,6 +12,7 @@
 #include "sys/compose/actions/compose_note_to_bgm.h"
 #include "sys/compose/actions/compose_quantize.h"
 #include "sys/compose/actions/compose_quantize_request.h"
+#include "sys/compose/actions/compose_selection_transform.h"
 #include "sys/compose/compose_semantic_layer_commands.h"
 
 #include "sys/bookmarks/bookmark_commands.h"
@@ -32,6 +33,7 @@
 #include <wormedit/core/interaction_dispatch.h>
 #include <wormedit/core/marker_navigation.h>
 #include <wormedit/core/resource_assignment.h>
+#include <wormedit/core/selection_transform.h>
 #include <format>
 #include <wormedit/core/semantic_layer_editor.h>
 #include <wormedit/core/timing.h>
@@ -39,6 +41,7 @@
 #include <wormedit/core/workspace.h>
 
 #include <limits>
+#include <random>
 #include <string>
 #include <array>
 #include <string_view>
@@ -61,6 +64,7 @@ auto application_command_disabled_by_timing_focus(application_command_kind_t kin
     case kind_t::edit_tool_layer:
     case kind_t::edit_toggle_quantize_preview:
     case kind_t::edit_apply_quantize:
+    case kind_t::edit_transform_selection:
     case kind_t::view_open_layers:
     case kind_t::semantic_layer_create:
     case kind_t::view_toggle_sounds:
@@ -190,7 +194,7 @@ void refresh_same_sound_command(command_state_updates_t& updates,
     updates.set({"selection.select_same_sound_chart"}, enabled, std::nullopt);
 }
 
-void refresh_quantize_commands(command_state_updates_t& updates, bool ready, bool pending,
+void refresh_selection_edit_commands(command_state_updates_t& updates, bool ready, bool pending,
     const std::optional<wormedit::editor_interaction_state_t>& state,
     const wormedit::document_history_t& history, const application_command_state_t& application) {
     const bool enabled = ready && !pending;
@@ -199,6 +203,8 @@ void refresh_quantize_commands(command_state_updates_t& updates, bool ready, boo
     updates.set({"edit.toggle_quantize_preview"}, enabled, checked);
     const bool selected = enabled && (!state->selected_note_ids().empty() || !state->selected_object_ids().empty());
     updates.set({"edit.apply_quantize"}, selected, std::nullopt);
+    for (const auto& transform : selection_transforms())
+        updates.set({std::string{selection_transform_command_prefix} + std::string{transform.id}}, selected);
 }
 
 void refresh_compose_dock_commands(command_state_updates_t& updates, bool compose_ready,
@@ -390,7 +396,7 @@ auto refresh_application_command_states(
     updates.set({"navigation.next_free_bmp_slot"}, sound_picker_command_available(compose_ready, pending));
     refresh_compose_dock_commands(updates, compose_ready, pending);
     updates.set({"document.export_output_group"}, project_export_available(chart, compose_state, application_state));
-    refresh_quantize_commands(updates, compose_ready, pending, compose_state, history, application_state);
+    refresh_selection_edit_commands(updates, compose_ready, pending, compose_state, history, application_state);
     updates.set({"navigation.previous_bookmark"}, compose_ready);
     updates.set({"navigation.next_bookmark"}, compose_ready);
     updates.set({"markers.add_bookmark"}, compose_ready);
@@ -1088,6 +1094,23 @@ auto compose_quantize_command(command_context_t& context) -> command_result_t {
     return outcome;
 }
 
+auto transform_command(command_context_t& context) -> command_result_t {
+    auto* state = context.compose();
+    if (!state || !context.command.transform)
+        return compose_action_outcome_t::blocked("Transforms require the active Compose chart.");
+    if (context.environment.editor.commands.project.has_active_gesture(state))
+        return compose_action_outcome_t::blocked(
+            "Finish or cancel the active Compose gesture before transforming notes.");
+    auto& history = context.environment.document.history;
+    const auto revision = history.document.revision;
+    auto severity = notification_severity_t::warning;
+    auto status = apply_selection_transform(history, *state, *context.command.transform,
+                                            std::random_device{}(), &severity);
+    const auto mutated = revision != history.document.revision;
+    return compose_action_outcome_t::from(std::move(status), severity, notification_source_t::edit, mutated,
+                                          mutated || severity == notification_severity_t::info);
+}
+
 auto project_export_command(command_context_t& context) -> command_result_t {
     const auto* chart = selected_chart(context.environment.document.history,
                                        context.environment.document.workspace);
@@ -1555,6 +1578,8 @@ auto application_command_route_t::from(command_kind_t kind) -> application_comma
     case command_kind_t::edit_toggle_quantize_preview:
     case command_kind_t::edit_apply_quantize:
         return {.operation = compose_quantize_command, .uses_producer_rebind_policy = true};
+    case command_kind_t::edit_transform_selection:
+        return {.operation = transform_command};
     case command_kind_t::navigation_go_to_sound:
         return {.operation = open_sound_picker_command};
     case command_kind_t::navigation_next_free_wav_slot:

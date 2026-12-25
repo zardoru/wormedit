@@ -90,6 +90,9 @@ struct import_resource_asset_action_t {
     // Both copied workflows reserve an asset ID before background publication.
     std::optional<std::filesystem::path> copied_project_relative_path;
     std::optional<asset_id_t> expected_new_asset_id;
+    // For a new file the editor wrote inside the project: the end of source_path to register,
+    // relative to the project folder. Not combined with a copy.
+    std::optional<std::filesystem::path> project_path;
     resource_role_t role{resource_role_t::sample};
     std::string name;
     bool allocate_bms_identifier{};

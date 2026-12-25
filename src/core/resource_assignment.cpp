@@ -1595,6 +1595,15 @@ auto next_resource_asset_id(const song_document_t& document) -> std::optional<as
     return id_ceiling_t<asset_id_t>::from(document).next();
 }
 
+// Whether `relative` is a safe path that names the same file as the absolute `source`.
+auto names_project_file(const std::filesystem::path& source, const std::filesystem::path& relative) -> bool {
+    if (!is_safe_relative_path(relative) || relative.filename().empty()) return false;
+    auto from_end = source;
+    for (auto rest = relative; !rest.empty(); rest = rest.parent_path(), from_end = from_end.parent_path())
+        if (rest.filename() != from_end.filename()) return false;
+    return true;
+}
+
 auto validate_import_source_paths(const import_resource_asset_action_t& action,
                                   document_command_result_t& result)
     -> std::optional<std::pair<std::filesystem::path, std::optional<std::filesystem::path>>> {
@@ -1610,6 +1619,14 @@ auto validate_import_source_paths(const import_resource_asset_action_t& action,
         reject(result, diagnostic_code_t::invalid_id,
                "copied import requires a valid reserved asset ID");
         return std::nullopt;
+    }
+    if (action.project_path) {
+        const auto relative = action.project_path->lexically_normal();
+        if (action.copied_project_relative_path || !names_project_file(path, relative)) {
+            reject(result, diagnostic_code_t::invalid_id, "project import path does not name its source file");
+            return std::nullopt;
+        }
+        return std::pair{path, std::optional{relative}};
     }
     std::optional<std::filesystem::path> copied;
     if (action.copied_project_relative_path) {
@@ -1684,7 +1701,7 @@ auto append_imported_asset(song_document_t& document, const import_resource_asse
                "reserved asset ID changed before copied import could commit");
         return false;
     }
-    if (action.copied_project_relative_path &&
+    if ((action.copied_project_relative_path || action.project_path) &&
         (std::ranges::any_of(document.audio_assets, [&](const auto& item) {
              return item.source_path.lexically_normal() == source;
          }) || std::ranges::any_of(document.visual_assets, [&](const auto& item) {

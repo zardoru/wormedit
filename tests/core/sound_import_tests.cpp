@@ -611,3 +611,108 @@ TEST_CASE("new sound groups reserve their complete ID run before publication",
            result.diagnostics.front().message == "sound group IDs are exhausted"));
     CHECK((history.undo.empty() && write_native_project(history.document).value == before));
 }
+
+namespace {
+
+auto one_measure_bms() -> song_document_t {
+    const std::string source = "#PLAYER 1\n#BPM 120\n#WAV01 kick.wav\n#00001:01\n#00011:01\n";
+    auto parsed = parse_bms_bytes(std::as_bytes(std::span{source.data(), source.size()}),
+        {.lane_profile_id = "bme-7k-outside-scratch"});
+    REQUIRE(parsed.value.song);
+    return std::move(*parsed.value.song);
+}
+
+auto one_measure_history() -> document_history_t {
+    auto history = document_history_t::from(one_measure_bms());
+    const auto& owner = *history.document.prepared_bms_programs.front();
+    history.bms_edit_target = {.difficulty = owner.difficulty(),
+        .chart = *owner.prepared().program.target_chart(owner.prepared().program.root())};
+    return history;
+}
+
+// Two imported sounds played three times, the last one past the chart's end.
+auto placed_import(const song_document_t& document) -> bulk_sound_import_action_t {
+    const auto measure_rows = measure_index_t::from(*document.read_charts().front())->entries.front().row_capacity;
+    auto first = entry("lead_001", sound_kind_t::keysound);
+    auto second = entry("lead_002", sound_kind_t::keysound);
+    first.asset.allocate_bms_identifier = second.asset.allocate_bms_identifier = true;
+    return {.chart = document.read_charts().front()->id, .entries = {first, second},
+            .bgm_events = {{.row = 0, .entry = 0},
+                           {.row = measure_rows / 2, .entry = 1},
+                           {.row = 2 * measure_rows, .entry = 0}}};
+}
+
+auto bgm_columns(const chart_document_t& chart, resource_id_t sound) -> std::vector<std::uint64_t> {
+    std::vector<std::uint64_t> columns;
+    for (const auto& measure : chart.measures)
+        for (const auto& event : measure.bgm_events)
+            if (event.sound == sound) columns.push_back(event.source_lane.value);
+    return columns;
+}
+
+} // namespace
+
+TEST_CASE("imported sounds share one empty BGM column", "[core][sounds][import][slicer]") {
+    auto history = one_measure_history();
+    const auto kick = history.document.resources.front().id;
+    REQUIRE(apply_bulk_sound_import(history, placed_import(history.document)));
+
+    const auto& chart = *history.document.read_charts().front();
+    const auto& resources = history.document.resources;
+    const auto once = bgm_columns(chart, resources.back().id);
+    REQUIRE(once.size() == 1);
+    CHECK(bgm_columns(chart, resources[resources.size() - 2].id) ==
+          std::vector<std::uint64_t>{once.front(), once.front()});
+    CHECK(bgm_columns(chart, kick) != once);
+}
+
+TEST_CASE("imported sounds and their events undo in one step, with the measures they added",
+          "[core][sounds][import][slicer]") {
+    auto history = one_measure_history();
+    const auto before = write_native_project(history.document).value;
+    const auto measures = history.document.read_charts().front()->measures.size();
+    REQUIRE(apply_bulk_sound_import(history, placed_import(history.document)));
+    CHECK(history.document.read_charts().front()->measures.size() > measures);
+    CHECK(history.undo.size() == 1);
+    REQUIRE(undo_document_command(history));
+    CHECK(write_native_project(history.document).value == before);
+}
+
+namespace {
+template <class Change>
+void check_placement_rejected(document_history_t history, diagnostic_code_t code, Change change) {
+    const auto resources = history.document.resources.size();
+    auto action = placed_import(history.document);
+    change(action);
+    const auto result = apply_bulk_sound_import(history, action);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().code == code);
+    CHECK((!result.applied && history.undo.empty()));
+    CHECK(history.document.resources.size() == resources);
+}
+} // namespace
+
+TEST_CASE("imported sound placement rejects shared rows and BMSON charts whole",
+          "[core][sounds][import][slicer]") {
+    using enum diagnostic_code_t;
+    check_placement_rejected(one_measure_history(), collision,
+                             [](auto& action) { action.bgm_events[1].row = action.bgm_events[0].row; });
+    check_placement_rejected(one_measure_history(), collision, [](auto& action) { action.bgm_events[1].entry = 2; });
+    check_placement_rejected(document_history_t::from(bmson_song()), unsupported_feature, [](auto&) {});
+}
+
+TEST_CASE("a file written inside the project registers by its project path",
+          "[core][sounds][import][slicer]") {
+    auto history = document_history_t::from(bmson_song());
+    auto slice = entry("lead_001", sound_kind_t::keysound);
+    slice.asset.project_path = "stems/lead_001.ogg";
+    REQUIRE(apply_bulk_sound_import(history, {.entries = {slice}}));
+    CHECK(history.document.audio_assets.back().source_path == "stems/lead_001.ogg");
+
+    for (const auto* path : {"other/lead_001.ogg", "../stems/lead_001.ogg", "/tmp/stems/lead_001.ogg", ""}) {
+        INFO(path);
+        auto fresh = document_history_t::from(bmson_song());
+        slice.asset.project_path = path;
+        CHECK_FALSE(apply_bulk_sound_import(fresh, {.entries = {slice}}));
+    }
+}

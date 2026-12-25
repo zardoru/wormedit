@@ -25,12 +25,22 @@ struct bulk_sound_import_group_t {
     std::vector<std::size_t> entry_indexes;
 };
 
+// Plays an imported entry (an index into the entries vector) at an absolute chart row.
+struct imported_sound_event_t {
+    std::uint64_t row{};
+    std::size_t entry{};
+};
+
 struct bulk_sound_import_action_t {
     // Chart that receives stems as BMSON sound channels. Empty, or a chart
     // that is not BMSON, registers stems as catalog sounds only.
     chart_id_t chart;
     std::vector<bulk_sound_import_entry_t> entries;
     std::vector<bulk_sound_import_group_t> groups;
+    // BGM events for the imported sounds, at most one per row, all in the first empty BGM column.
+    // The chart grows as far as the last one. BMSON charts reject them: a stem plays its own
+    // slices there.
+    std::vector<imported_sound_event_t> bgm_events;
 };
 
 // Registers 1..1295 probed audio files as assets and resources in one history
@@ -42,6 +52,7 @@ struct bulk_sound_import_action_t {
 // an explicitly linked empty BGM lane. It has no event or measure marker until
 // the user places one. The caller copies files and reserves consecutive asset
 // IDs from `next_resource_asset_id` for copied entries as for a single import.
+// `bgm_events` are placed in the same history step.
 // One invalid entry (or duplicate source path) rejects the whole batch and
 // leaves the document alone.
 [[nodiscard]] auto apply_bulk_sound_import(document_history_t& history,

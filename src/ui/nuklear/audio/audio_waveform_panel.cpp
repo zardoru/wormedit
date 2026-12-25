@@ -4,6 +4,7 @@
 #include "ui/frontend/audio_slices_view.h"
 #include "ui/nuklear/app/sdl_backend.h"
 #include "ui/nuklear/audio/audio_cut_editor.h"
+#include "ui/nuklear/audio/audio_scroll_bar.h"
 #include "ui/nuklear/audio/audio_slicer_panel.h"
 #include "ui/nuklear/audio/audio_state.h"
 #include "ui/nuklear/audio/audio_ui_window.h"
@@ -202,7 +203,8 @@ auto waveform_navigation_hint(audio_waveform_host_t host, bool can_cut) -> const
 auto waveform_height(nk_context* context, audio_waveform_host_t host) -> float {
     if (host == audio_waveform_host_t::metadata) return 180.0f;
     return layout::remaining_content_height(context,
-        {.minimum = 80.0f, .reserved = metrics::row_text + metrics::gap_small});
+        {.minimum = 80.0f, .reserved = metrics::row_text + metrics::gap_small + audio_scroll_bar_height +
+                                       context->style.window.spacing.y});
 }
 
 // Length and zoom on the left; Compose's zoom buttons on the right.
@@ -268,8 +270,14 @@ void render_waveform_status(nk_context* context, const audio_slices_view_t& view
                           : view.has_chart && view.selected_asset_is_song ? " · Shift-drag: align" : "";
         std::snprintf(text.data(), text.size(), "%s%s", waveform_navigation_hint(host, view.slicer.can_place_cuts()), align);
     }
-    nk_layout_row_dynamic(context, metrics::row_text, 1);
+    const auto& slicer = view.slicer;
+    const bool has_proposal = host == audio_waveform_host_t::audio_slices && slicer.can_place_cuts() &&
+                              !slicer.has_placed_cuts && !slicer.cut_frames.empty();
+    nk_layout_row_dynamic(context, metrics::row_text, has_proposal ? 2 : 1);
     nk_label(context, text.data(), NK_TEXT_LEFT);
+    if (has_proposal)
+        nk_label_colored(context, "Dotted lines: proposed cuts, not applied yet", NK_TEXT_RIGHT,
+                         theme::ui(theme::UiColor::waveform_playhead));
 }
 
 // Compose's song waveform turned on its side, through the same field renderer: the left
@@ -319,9 +327,11 @@ void draw_waveform(nk_context* context, struct nk_rect bounds, const audio_slice
     draw_waveform_rows(context, canvas, bounds, rows,
                        bounds.w / static_cast<float>(std::max(1U, view.waveform_pixel_width)), shift);
     if (sliced) {
-        draw_audio_grid(context, canvas, bounds, view.slicer.grid, axis);
-        draw_audio_slicer_cuts(canvas, bounds, view.slicer, axis);
-        audio_cut_editor_t{view, axis, bounds}.draw(context, canvas);
+        const audio_cut_editor_t cuts{view, axis, bounds};
+        const auto grid_axis = axis.shifted(cuts.dragged_pixels(context));
+        draw_audio_grid(context, canvas, bounds, view.slicer.grid, grid_axis);
+        draw_audio_slicer_cuts(canvas, bounds, view.slicer, grid_axis);
+        cuts.draw(context, canvas);
     }
     if (state.offset_drag_active || view.offset_drag_active)
         nk_stroke_line(canvas, state.offset_drag_anchor_x, bounds.y, state.offset_drag_anchor_x,
@@ -359,6 +369,7 @@ void render_audio_waveform_panel(nk_context* context, const audio_slices_view_t&
     const auto delta = displayed_offset_delta(view);
     const auto shift = static_cast<float>(static_cast<double>(delta) / state.waveform_viewport.frames_per_pixel);
     draw_waveform(context, bounds, view, shift, host, rows);
+    if (host == audio_waveform_host_t::audio_slices) render_audio_scroll_bar(context, state.waveform_viewport);
     render_waveform_status(context, view, delta, host);
 }
 

@@ -93,14 +93,16 @@ below shows the result before anything changes:
   recording must start where the song starts. For audio at another tempo, *Typed tempo* takes a BPM
   and the time of its first beat in seconds, which can be negative.
 * The grid buttons choose the note length: `1/16` cuts sixteenth notes.
-* *Skip silence* leaves out the pieces where nothing plays.
+* *Skip silence* leaves out the pieces where nothing plays. It never moves a cut; for silence in front
+  of the first note, see <<slice-start>>.
 * *Keep held notes whole* cuts only where a sound starts, so a long note is not chopped at every
   grid line.
 
 The waveform opens at Compose's px/measure and is controlled like Compose: the wheel scrolls,
 kbd:[Ctrl] + wheel or the zoom buttons zoom, and *Reset view* goes back to the start at the usual
-zoom. *Fit* shows the whole sound, and dragging pans. The faint lines are the measures and beats;
-the dotted ones are the cuts the grid proposes. Where they would crowd together only their ends are
+zoom. *Fit* shows the whole sound, and dragging pans. The scroll bar under the waveform shows which
+part you see: drag it, or click beside it to go there. The faint lines are the measures and beats;
+the dotted ones are cuts the grid only proposes. Where they would crowd together only their ends are
 drawn.
 
 Blue pieces repeat an earlier one and dark stretches are silence. Point at a piece
@@ -115,11 +117,27 @@ and each change is one Undo step.
 
 * Double-click the waveform to cut there. The first cut takes the place of all proposals.
 * Drag a cut to move it, and double-click it to remove it. kbd:[Escape] cancels a drag.
-* *Keep these cuts* turns the current proposals into cuts of your own, to correct the few that are
+* *Apply proposed cuts* turns the current proposals into cuts of your own, to correct the few that are
   wrong. *Clear cuts* removes them all and goes back to the grid.
 
 Cuts land on the grid the note-length buttons choose, which the faint line under the pointer shows.
 Hold kbd:[Alt] to cut exactly at the pointer.
+
+[#slice-start]
+=== Silence in front of the first note
+
+The first slice begins at the *Start* line, which has its handle at the bottom. It needs no cut. The line
+is at the start of the recording until you move it, and what lies before it is in no slice.
+
+A recording often begins a little late, because an encoder or a DAW put some milliseconds in front. Every
+grid line then falls just before its note. *Skip gap in front* corrects that: it moves the start so the
+first sound sits on its grid line, and the grid and your own cuts move with it. The slices still go on
+the beats of the chart; they only play the recording that much earlier. When the first sound comes on a
+later beat, the empty beats before it stay.
+
+To set it by ear or by eye, drag the *Start* line. Everything moves along; hold kbd:[Alt] to move only the
+start. Double-click the line to put it back at the start of the recording. The start is saved with the
+sound, like its cuts.
 
 === Record each note of an instrument once
 
@@ -154,7 +172,7 @@ recording. Everything in the recording is kept, such as a compressor ducking the
 the kick, and it is one Undo step. From there, move the notes the player should hit onto lanes.
 
 The stem keeps the cuts. When you draw it again in its lane, it comes down with all of them, selected
-and ready to move. *Keep these cuts* does the same for a stem that is not in the chart yet.
+and ready to move. *Apply proposed cuts* does the same for a stem that is not in the chart yet.
 *Clear cuts* makes the next copies whole again.
 
 Turn off *Cut where it plays* to make a sound of every piece instead.

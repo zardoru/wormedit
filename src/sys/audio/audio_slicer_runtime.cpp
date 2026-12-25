@@ -147,10 +147,12 @@ auto build_audio_slicer_grid(const ui::audio_slicer_settings_t& settings, const 
         [](const auto& request) { return source_grid_t::from(request); }).value_or(source_grid_t{});
 }
 
-auto build_placed_slicer_plan(std::span<const std::uint64_t> cut_frames, std::uint64_t frames) -> audio_slice_plan_t {
+auto build_placed_slicer_plan(std::span<const std::uint64_t> cut_frames, std::uint64_t frames, std::uint64_t start)
+    -> audio_slice_plan_t {
     audio_slice_plan_t plan;
-    std::uint64_t begin{};
+    auto begin = start;
     for (const auto cut : cut_frames) {
+        if (cut <= start) continue;
         if (cut >= frames) break;
         plan.ranges.push_back({begin, cut});
         begin = cut;
@@ -299,7 +301,7 @@ void runtime::audio_slicer_t::plan_placement(const chart_document_t& chart) {
         placement_blocked_ = "Place the stem once in the chart, and nothing else, to cut it there.";
     if (!draft_.place_in_chart || !placement_blocked_.empty()) return;
     std::vector<std::uint64_t> begins(plan_.ranges.size());
-    std::ranges::transform(plan_.ranges, begins.begin(), &audio_slice_range_t::begin_frame);
+    std::ranges::transform(plan_.ranges, begins.begin(), [&](const auto& range) { return range.begin_frame - start_; });
     auto rows = uses_midi() ? midi_->build_rows(chart, draft_.start_measure)
                             : rows_of_sound_frames(chart, begins, source_.rate,
                                                    playback_ ? std::optional{playback_->row} : std::nullopt);
@@ -323,7 +325,7 @@ auto runtime::audio_slicer_t::piece_frames() const -> std::vector<std::uint64_t>
     std::vector<std::uint64_t> frames;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     for (const auto& event : content_->events)
-        if (event.range.begin_frame) frames.push_back(event.range.begin_frame);
+        if (event.range.begin_frame > start_) frames.push_back(event.range.begin_frame);
 #endif
     return frames;
 }
@@ -433,6 +435,7 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
     source_ = source;
     plan_key_ = ui::audio_slicer_plan_key_t{++generation_};
     plan_ = {};
+    start_ = 0;
     has_placed_cuts_ = false;
     snap_frames_.clear();
     grid_ = {};
@@ -453,10 +456,33 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
     }
     if (chart) playback_ = whole_playback_t::find(*chart, source.resource);
     const auto source_row = playback_ ? std::optional{playback_->row} : std::nullopt;
-    grid_ = build_audio_slicer_grid(draft_, chart, source.rate, source.frames, source_row);
+    start_ = find_start(document);
+    grid_ = build_audio_slicer_grid(draft_, chart, source.rate, source.frames - start_, source_row);
+    for (auto& line : grid_.lines) line.frame += start_;
     is_bms_grid_ = chart && chart->source_family == format_family_t::bms && draft_.tempo == ui::audio_slicer_tempo_t::chart;
     if (const auto planned = plan_cuts(document, chart); !planned) plan_error_ = planned.error();
     else if (chart) plan_placement(*chart);
+}
+
+auto runtime::audio_slicer_t::find_start(const song_document_t& document) const -> std::uint64_t {
+    const auto sound = std::ranges::find(document.resources, source_.resource, &resource_entry_t::id);
+    if (sound == document.resources.end() || uses_midi() || cuts_stem()) return 0;
+    return sound->start_frame < source_.frames ? sound->start_frame : 0;
+}
+
+auto runtime::audio_slicer_t::aligned_start() const -> std::optional<std::uint64_t> {
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    if (!content_ || !content_->first_sound_frame || uses_midi() || cuts_stem()) return std::nullopt;
+    const auto sound = *content_->first_sound_frame;
+    const auto after = std::ranges::upper_bound(snap_frames_, sound + start_);
+    const auto line = after == snap_frames_.begin() ? 0 : *std::prev(after) - start_;
+    // An attack just ahead of its line belongs to that line.
+    const auto early = source_.rate / 200;
+    const bool is_early = after != snap_frames_.end() && *after - start_ - sound <= early;
+    const auto start = is_early ? 0 : sound - line;
+    if (start != start_) return start;
+#endif
+    return std::nullopt;
 }
 
 auto runtime::audio_slicer_t::plan_cuts(const song_document_t& document, const chart_document_t* chart)
@@ -470,13 +496,16 @@ auto runtime::audio_slicer_t::plan_cuts(const song_document_t& document, const c
         plan_ = std::move(*plan);
         return {};
     }
-    auto plan = build_audio_slicer_plan(draft_, chart, source_.rate, source_.frames,
+    auto plan = build_audio_slicer_plan(draft_, chart, source_.rate, source_.frames - start_,
                                         playback_ ? std::optional{playback_->row} : std::nullopt);
     if (plan)
-        for (const auto& range : plan->ranges)
-            if (range.begin_frame) snap_frames_.push_back(range.begin_frame);
+        for (auto& range : plan->ranges) {
+            range.begin_frame += start_;
+            range.end_frame += start_;
+            if (range.begin_frame > start_) snap_frames_.push_back(range.begin_frame);
+        }
     const auto sound = std::ranges::find(document.resources, source_.resource, &resource_entry_t::id);
-    if (sound != document.resources.end()) plan_ = build_placed_slicer_plan(sound->cut_frames, source_.frames);
+    if (sound != document.resources.end()) plan_ = build_placed_slicer_plan(sound->cut_frames, source_.frames, start_);
     has_placed_cuts_ = !plan_.ranges.empty();
     if (has_placed_cuts_) return {};
     if (!plan) return std::unexpected(plan.error());
@@ -618,7 +647,9 @@ void runtime::audio_slicer_t::populate(ui::audio_slices_view_t& audio, const ses
     auto& view = audio.slicer;
     view.cut_frames.clear();
     for (const auto& range : plan_.ranges)
-        if (range.begin_frame) view.cut_frames.push_back(range.begin_frame);
+        if (range.begin_frame > start_) view.cut_frames.push_back(range.begin_frame);
+    view.start_frame = start_;
+    view.aligned_start_frame = aligned_start();
     view.has_placed_cuts = has_placed_cuts_;
     view.snap_frames = snap_frames_;
     populate_pieces(view);

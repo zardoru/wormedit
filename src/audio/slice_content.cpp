@@ -38,6 +38,19 @@ auto audible_length(std::span<const float> samples) -> std::size_t {
     return samples.size();
 }
 
+// The first audible frame before `end`, or nothing when all of it is silent.
+auto find_first_sound(decoder_t& decoder, std::uint64_t end, const std::stop_token& stop) -> std::optional<std::uint64_t> {
+    constexpr std::uint64_t block = output_sample_rate / 4;
+    std::vector<float> samples;
+    for (std::uint64_t begin = 0; begin < end && !stop.stop_requested(); begin += block) {
+        if (!read_slice(decoder, {begin, std::min(begin + block, end)}, samples)) break;
+        const auto audible = std::ranges::find_if(samples, [](float sample) { return std::abs(sample) > silence_peak; });
+        if (audible != samples.end())
+            return begin + static_cast<std::uint64_t>(audible - samples.begin()) / output_channel_count;
+    }
+    return std::nullopt;
+}
+
 // Loudest 4 ms in the span: short enough to see an attack, and the maximum of several of them does
 // not dip between the cycles of a low note.
 auto loudest_window(std::span<const float> samples) -> double {
@@ -194,7 +207,9 @@ auto slice_content_t::from(decoder_t& decoder, std::span<const audio_slice_range
                 "The sound could not be read to its end."});
         builder.add(cut, samples);
     }
-    return builder.finish();
+    auto content = builder.finish();
+    if (!cuts.empty()) content.first_sound_frame = find_first_sound(decoder, cuts.back().end_frame, options.stop);
+    return content;
 }
 
 } // namespace wormedit::audio

@@ -152,6 +152,18 @@ TEST_CASE("Placing a sliced loop puts every slice down in one step", "[unit][sou
     check(rows_of(project.view(), first.events).empty());
 }
 
+TEST_CASE("Slices after a gap in front land on the beat", "[unit][sound-pieces]") {
+    loop_project_t project;
+    constexpr std::uint64_t gap = 1'500;
+    REQUIRE(apply_sound_cuts(project.history, {.sound = project.loop, .cut_frames = {}, .start_frame = gap}).applied);
+    project.import({slice("loop-slices", "a", gap, gap + beat), slice("loop-slices", "b", gap + beat, gap + 2 * beat)});
+    const auto index = measure_index_t::from(project.view());
+    const auto quarter = index->row_of({project.view().measures[1].id, 0}).value() / 4;
+    const auto placed = project.place(0);
+    REQUIRE(placed.command.applied);
+    check(rows_of(project.view(), placed.events) == rows_t{0, quarter});
+}
+
 TEST_CASE("A sound without slices cannot be placed as slices", "[unit][sound-pieces]") {
     loop_project_t project;
     const auto placed = project.place(0);

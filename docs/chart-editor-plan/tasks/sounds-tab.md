@@ -26,7 +26,7 @@ beat lines, dotted lines for the cuts a tool proposes and bright lines for the c
 The sound list is Compose's Sounds dock (`sound_list_host_t`), not a second, poorer list.
 Manual cuts are stored on the sound (`resource_entry_t::cut_frames`, optional `cuts` in the project
 file), so a sound can be cut before it is placed. While a sound has any, the slicer uses them and the
-grid only says where a new one snaps; the grid's own cuts stay proposals until *Keep these cuts*.
+grid only says where a new one snaps; the grid's own cuts stay proposals until *Apply proposed cuts*.
 Slicing writes no files. A slice is an audio asset whose `part` names a file and a stretch of it;
 its `source_path` is only the name it gets in an export. Playback reads the stretch
 (`decoder_t::open_range`), and `song_with_part_files_t` writes real WAVs for chart exports, the
@@ -34,7 +34,8 @@ converter and external players. Code that opens an asset's audio uses `audio_ass
 Drawing a sliced sound in the BGM area places all its slices, selected. Which slices belong to a sound
 is not stored: `find_sound_pieces` derives it from the parts, whose `repeat_frames` list where a reused
 slice plays again. Cuts and parts came with native schema 30, so an older build refuses the project
-instead of dropping them. A BMSON stem uses its own `cut_frames` instead, which cutting it in place stores.
+instead of dropping them. Schema 31 added `resource_entry_t::start_frame`: the first slice begins there, and
+the grid counts from there, so a gap in front of a recording moves no slice off its beat. A BMSON stem uses its own `cut_frames` instead, which cutting it in place stores.
 *MIDI notes* follows bmhelper: `midi_division_t` picks the different notes of a MIDI file, the author
 records them in the DAW, and the slicer cuts that recording at the known places and plays the phrase in
 the BGM area. The MIDI file is session state, not project data; nothing needs it after slicing.

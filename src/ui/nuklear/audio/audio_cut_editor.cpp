@@ -24,6 +24,7 @@ namespace wormedit::ui {
 namespace {
 
 constexpr float grab_pixels = 5.0f;
+constexpr float flag_height = 18.0f;
 
 auto nearest(std::span<const std::uint64_t> frames, std::uint64_t frame) -> std::optional<std::uint64_t> {
     if (frames.empty()) return std::nullopt;
@@ -44,13 +45,38 @@ auto cut_at(const audio_cut_editor_t& editor, float x) -> std::optional<std::uin
     return cut;
 }
 
-// Where a cut lands when it is placed at x: on the grid, or with Alt exactly there.
+auto is_alt_down() -> bool { return (SDL_GetModState() & SDL_KMOD_ALT) != 0; }
+
+// Where a cut lands when it is placed at x: on the grid, or with Alt exactly there. Nowhere next to
+// the start, where the first slice begins without one.
 auto landing_frame(const audio_cut_editor_t& editor, float x) -> std::optional<std::uint64_t> {
+    const auto& slicer = editor.view.slicer;
     const auto frame = editor.axis.frame_at(x);
-    const bool is_free = (SDL_GetModState() & SDL_KMOD_ALT) != 0;
-    const auto landed = is_free ? frame : nearest(editor.view.slicer.snap_frames, frame).value_or(frame);
-    if (landed == 0 || landed >= editor.view.total_frames) return std::nullopt;
-    return landed;
+    const auto landed = is_alt_down() ? frame : nearest(slicer.snap_frames, frame).value_or(frame);
+    if (frame <= slicer.start_frame || landed <= slicer.start_frame || landed >= editor.view.total_frames) return std::nullopt;
+    const bool is_nearer_start = frame - slicer.start_frame < (landed > frame ? landed - frame : 0);
+    return is_nearer_start ? std::nullopt : std::optional{landed};
+}
+
+// The label at the foot of the start's line.
+auto start_flag(const audio_cut_editor_t& editor, const nk_context* context) -> struct nk_rect {
+    const auto* font = context->style.font;
+    const auto width = font->width(font->userdata, font->height, "Start", 5) + 10.0f;
+    return nk_rect(editor.axis.x_of(editor.view.slicer.start_frame), editor.bounds.y + editor.bounds.h - flag_height,
+                   width, flag_height);
+}
+
+auto is_on_start(const audio_cut_editor_t& editor, const nk_context* context) -> bool {
+    const auto flag = start_flag(editor, context);
+    return std::abs(flag.x - context->input.mouse.pos.x) <= grab_pixels ||
+           nk_input_is_mouse_hovering_rect(&context->input, flag);
+}
+
+// The frame `pixels` from the start, inside the sound.
+auto start_moved_by(const audio_cut_editor_t& editor, float pixels) -> std::uint64_t {
+    const auto frame = static_cast<double>(editor.view.slicer.start_frame) +
+                       static_cast<double>(pixels) * editor.axis.viewport.frames_per_pixel;
+    return static_cast<std::uint64_t>(std::clamp(frame, 0.0, static_cast<double>(editor.view.total_frames - 1)));
 }
 
 // Asks for the placed cuts without `removed` and with `added`.
@@ -77,9 +103,15 @@ auto advance_drag(const audio_cut_editor_t& editor, nk_context* context, audio_u
     // A press that stays put is no move, even when the cut lies off the grid.
     if (std::abs(x - drag.anchor_x) >= 3.0f) state.cut_drag->has_moved = true;
     if (nk_input_is_mouse_down(&context->input, NK_BUTTON_LEFT)) return;
-    const auto target = landing_frame(editor, x);
-    if (state.cut_drag->has_moved && target && *target != drag.frame) request_cuts(editor, action, drag.frame, target);
+    const bool has_moved = state.cut_drag->has_moved;
     state.cut_drag.reset();
+    if (!has_moved) return;
+    if (drag.moves_start) {
+        action.audio_slicer = audio_cut_editor_t::with_start(editor.view, start_moved_by(editor, x - drag.anchor_x), !is_alt_down());
+        return;
+    }
+    const auto target = landing_frame(editor, x);
+    if (target && *target != drag.frame) request_cuts(editor, action, drag.frame, target);
 }
 
 void describe_cut(const audio_cut_editor_t& editor, nk_context* context, std::uint64_t frame) {
@@ -88,6 +120,30 @@ void describe_cut(const audio_cut_editor_t& editor, nk_context* context, std::ui
     std::snprintf(text.data(), text.size(), "Cut at %.3f s\nDrag to move · Double-click to remove",
                   static_cast<double>(frame) / editor.view.sample_rate);
     nuklear::tooltip::text(context, text.data());
+}
+
+void describe_start(const audio_cut_editor_t& editor, nk_context* context) {
+    if (!nuklear::tooltip::hovered(context, editor.bounds)) return;
+    std::array<char, 256> text{};
+    std::snprintf(text.data(), text.size(), "The first slice starts here, at %.3f s\n%s",
+                  static_cast<double>(editor.view.slicer.start_frame) / editor.view.sample_rate,
+                  editor.view.slicer.can_move_start()
+                      ? "Drag to skip a gap in front: the grid and your cuts move along\nAlt-drag: only the start · Double-click: back to 0"
+                      : "A stem that is cut where it plays starts with its first sample.");
+    nuklear::tooltip::text(context, text.data());
+}
+
+// A line like a cut's, and a flag that says what it is: the first slice needs no cut.
+void draw_start(const audio_cut_editor_t& editor, const nk_context* context, nk_command_buffer* canvas, bool is_grabbed) {
+    const auto flag = start_flag(editor, context);
+    const auto& bounds = editor.bounds;
+    if (flag.x + flag.w < bounds.x || flag.x > bounds.x + bounds.w) return;
+    const auto color = theme::ui(theme::UiColor::waveform_playhead);
+    nk_stroke_line(canvas, flag.x, bounds.y, flag.x, bounds.y + bounds.h, is_grabbed ? 4.0f : 3.0f, color);
+    nk_fill_rect(canvas, flag, 0.0f, color);
+    const auto* font = context->style.font;
+    nk_draw_text(canvas, nk_rect(flag.x + 5.0f, flag.y + (flag.h - font->height) * 0.5f, flag.w - 5.0f, font->height),
+                 "Start", 5, font, color, theme::ui(theme::UiColor::background));
 }
 
 void draw_cut(const audio_cut_editor_t& editor, nk_command_buffer* canvas, std::uint64_t frame, bool is_grabbed) {
@@ -102,6 +158,24 @@ void draw_cut(const audio_cut_editor_t& editor, nk_command_buffer* canvas, std::
 
 } // namespace
 
+auto audio_cut_editor_t::with_start(const audio_slices_view_t& view, std::uint64_t start, bool moves_cuts)
+    -> audio_cuts_edit_t {
+    audio_cuts_edit_t edit{.resource = view.selected_resource_id, .document_revision = view.document_revision,
+                           .start_frame = start};
+    for (const auto cut : placed_cuts(view.slicer)) {
+        const auto moved = moves_cuts ? cut - view.slicer.start_frame + start : cut;
+        if (moved > start && moved < view.total_frames) edit.cut_frames.push_back(moved);
+    }
+    return edit;
+}
+
+auto audio_cut_editor_t::dragged_pixels(const nk_context* context) const -> float {
+    const auto& drag = worm_ui_nuklear_audio_state().cut_drag;
+    if (!drag || !drag->moves_start || !drag->has_moved || is_alt_down()) return 0.0f;
+    const auto start = start_moved_by(*this, context->input.mouse.pos.x - drag->anchor_x);
+    return axis.x_of(start) - axis.x_of(view.slicer.start_frame);
+}
+
 auto audio_cut_editor_t::update(nk_context* context, audio_ui_window_t& action) const -> bool {
     if (!view.slicer.can_place_cuts()) return false;
     auto& state = worm_ui_nuklear_audio_state();
@@ -114,7 +188,17 @@ auto audio_cut_editor_t::update(nk_context* context, audio_ui_window_t& action) 
         nk_input_is_key_down(&input, NK_KEY_SHIFT) || !nk_input_is_mouse_hovering_rect(&input, bounds)) return false;
     const auto x = input.mouse.pos.x;
     const auto cut = cut_at(*this, x);
-    if (nk_input_is_mouse_click_down_in_rect(&input, NK_BUTTON_DOUBLE, bounds, nk_true)) {
+    const bool is_double_click = nk_input_is_mouse_click_down_in_rect(&input, NK_BUTTON_DOUBLE, bounds, nk_true);
+    if (!cut && is_on_start(*this, context)) {
+        const bool can_move = view.slicer.can_move_start();
+        if (is_double_click && can_move && view.slicer.start_frame) action.audio_slicer = with_start(view, 0);
+        else if (can_move && nk_input_is_mouse_click_down_in_rect(&input, NK_BUTTON_LEFT, bounds, nk_true))
+            state.cut_drag = {.resource_id = view.selected_resource_id.value, .document_revision = view.document_revision,
+                              .frame = view.slicer.start_frame, .anchor_x = x, .moves_start = true};
+        else describe_start(*this, context);
+        return true;
+    }
+    if (is_double_click) {
         const auto added = cut ? std::nullopt : landing_frame(*this, x);
         if (cut || added) request_cuts(*this, action, cut, added);
         return true;
@@ -135,8 +219,18 @@ void audio_cut_editor_t::draw(nk_context* context, nk_command_buffer* canvas) co
     const bool is_hovered = !(context->current->flags & NK_WINDOW_NO_INPUT) && !state.waveform_pan_active &&
                             !state.offset_drag_active && nk_input_is_mouse_hovering_rect(&context->input, bounds);
     const auto pointed = is_hovered && !drag ? cut_at(*this, x) : std::nullopt;
+    const bool drags_start = drag && drag->moves_start;
+    const audio_cut_editor_t moved{view, axis.shifted(dragged_pixels(context)), bounds};
     for (const auto frame : placed_cuts(view.slicer))
-        if (!drag || frame != drag->frame) draw_cut(*this, canvas, frame, frame == pointed);
+        if (!drag || drags_start || frame != drag->frame) draw_cut(moved, canvas, frame, frame == pointed);
+    const bool points_at_start = is_hovered && !pointed && is_on_start(*this, context);
+    if (drags_start && drag->has_moved) {
+        const audio_cut_editor_t start{view, axis.shifted(x - drag->anchor_x), bounds};
+        draw_start(start, context, canvas, true);
+        return;
+    }
+    draw_start(*this, context, canvas, drags_start || points_at_start);
+    if (drags_start || points_at_start) return;
     const auto landing = landing_frame(*this, x);
     if (drag) draw_cut(*this, canvas, drag->has_moved ? landing.value_or(drag->frame) : drag->frame, true);
     else if (is_hovered && !pointed && landing)

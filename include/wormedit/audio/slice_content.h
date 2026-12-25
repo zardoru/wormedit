@@ -5,6 +5,8 @@
 #include <wormedit/core/result.h>
 
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <vector>
@@ -46,6 +48,8 @@ struct slice_content_t {
     std::vector<slice_event_t> events;
     // Skipped stretches; neighbouring silent cuts are merged.
     std::vector<audio_slice_range_t> silences;
+    // The first audible frame of the stream, also when it lies before the first cut.
+    std::optional<std::uint64_t> first_sound_frame;
     auto operator==(const slice_content_t&) const -> bool = default;
 };
 

@@ -43,6 +43,8 @@ struct audio_cuts_edit_t {
     resource_id_t resource;
     std::uint64_t document_revision{};
     std::vector<std::uint64_t> cut_frames;
+    // Where the first slice begins; empty leaves it where it is.
+    std::optional<std::uint64_t> start_frame{};
 };
 // Reads the notes of a MIDI file, or writes those that need recording.
 struct audio_midi_open_t {
@@ -81,9 +83,15 @@ struct audio_grid_view_t {
 struct audio_slicer_view_t {
     // The notes of a MIDI file decide their own cuts.
     [[nodiscard]] auto can_place_cuts() const -> bool { return draft.tempo != audio_slicer_tempo_t::midi; }
+    // A BMSON stem plays on from its first event, so nothing can be left out in front.
+    [[nodiscard]] auto can_move_start() const -> bool { return can_place_cuts() && !(placement.in_stem && draft.place_in_chart); }
 
     audio_grid_view_t grid;
-    // The cuts, and once the audio has been read, the pieces they leave.
+    // Where the first slice begins. The grid and the proposed cuts count from here.
+    std::uint64_t start_frame{};
+    // The start that puts the first sound on the grid line before it; empty while it is there.
+    std::optional<std::uint64_t> aligned_start_frame;
+    // The cuts after the start, and once the audio has been read, the pieces they leave.
     std::vector<std::uint64_t> cut_frames;
     // The cuts are the author's own, stored on the sound, and not what the grid proposes.
     bool has_placed_cuts{};

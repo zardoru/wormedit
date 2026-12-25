@@ -626,7 +626,10 @@ struct resource_entry_t {
     // Free-text user tags: trimmed, non-empty, unique ignoring ASCII case.
     std::vector<std::string> tags;
     std::optional<sound_group_id_t> sound_group;
-    // Where the author cut this sound: rising frames at sound_cut_rate, never 0. Empty when uncut.
+    // Where the first slice begins, at sound_cut_rate. Past 0 when the recording has a gap in front
+    // of its music: slicing leaves the gap out and plays the rest that much earlier, on the beat.
+    std::uint64_t start_frame{};
+    // Where the author cut this sound: rising frames at sound_cut_rate, all after start_frame. Empty when uncut.
     std::vector<std::uint64_t> cut_frames;
     auto operator==(const resource_entry_t&) const -> bool = default;
 };
@@ -1146,7 +1149,7 @@ struct bookmark_list_order_t {
     auto operator==(const bookmark_list_order_t&) const -> bool = default;
 };
 
-inline constexpr std::uint32_t current_document_schema_version = 30;
+inline constexpr std::uint32_t current_document_schema_version = 31;
 struct song_document_t {
     std::uint32_t schema_version{current_document_schema_version};
     song_id_t id;

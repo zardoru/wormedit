@@ -72,8 +72,10 @@ auto stage_sound_pieces(document_command_transaction_t& transaction, const place
     const auto start = index ? index->row_of(action.position) : std::nullopt;
     if (pieces.empty() || !start)
         return {.diagnostics = {error(diagnostic_code_t::invalid_id, "The sound has no slices to place there.")}};
+    const auto& sounds = transaction.current_document().resources;
+    const auto origin = std::ranges::find(sounds, action.sound, &resource_entry_t::id)->start_frame;
     std::vector<std::uint64_t> frames;
-    for (const auto& piece : pieces) frames.push_back(piece.begin_frame);
+    for (const auto& piece : pieces) frames.push_back(piece.begin_frame - std::min(origin, piece.begin_frame));
     const auto rows = rows_of_sound_frames(*chart, frames, sound_cut_rate, *start);
     if (!rows) return {.diagnostics = {error(diagnostic_code_t::invalid_measure, rows.error())}};
     std::vector<sound_event_t> events;

@@ -18,7 +18,7 @@ void apply_sound_cut_edit(document_history_t& history, workspace_controller_t& w
         refuse("The project changed meanwhile, so the cut was not placed.");
         return;
     }
-    const auto result = apply_sound_cuts(history, {.sound = edit.resource, .cut_frames = edit.cut_frames});
+    const auto result = apply_sound_cuts(history, {.sound = edit.resource, .cut_frames = edit.cut_frames, .start_frame = edit.start_frame});
     if (!result.diagnostics.empty()) refuse(result.diagnostics.front().message);
     if (!result.applied) return;
     const auto feedback = rebind_document_edit(workspace, history,

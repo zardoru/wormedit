@@ -17,6 +17,9 @@ struct audio_waveform_axis_t {
         return left + shift + static_cast<float>(
             (static_cast<double>(frame) - static_cast<double>(viewport.begin_frame)) / viewport.frames_per_pixel);
     }
+    [[nodiscard]] auto shifted(float pixels) const -> audio_waveform_axis_t {
+        return {.left = left, .viewport = viewport, .shift = shift + pixels};
+    }
     [[nodiscard]] auto frame_at(float x) const -> std::uint64_t {
         const auto frame = static_cast<double>(viewport.begin_frame) +
                            static_cast<double>(x - left - shift) * viewport.frames_per_pixel;

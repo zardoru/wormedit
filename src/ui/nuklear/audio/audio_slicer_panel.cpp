@@ -1,6 +1,7 @@
 #include "ui/nuklear/audio/audio_slicer_panel.h"
 
 #include "ui/frontend/audio_slices_view.h"
+#include "ui/nuklear/audio/audio_cut_editor.h"
 #include "ui/nuklear/audio/audio_midi_controls.h"
 #include "ui/nuklear/audio/audio_state.h"
 #include "ui/nuklear/audio/audio_ui_window.h"
@@ -144,7 +145,7 @@ auto proposed_cuts(const audio_slicer_view_t& view) -> std::vector<std::uint64_t
     if (view.pieces.empty()) return view.cut_frames;
     std::vector<std::uint64_t> frames;
     for (const auto& piece : view.pieces)
-        if (piece.begin_frame) frames.push_back(piece.begin_frame);
+        if (piece.begin_frame > view.start_frame) frames.push_back(piece.begin_frame);
     return frames;
 }
 
@@ -198,12 +199,20 @@ void render_cut_buttons(nk_context* context, const audio_slices_view_t& view, au
     const auto request = [&](std::vector<std::uint64_t> cuts) {
         action.audio_slicer = audio_cuts_edit_t{view.selected_resource_id, view.document_revision, std::move(cuts)};
     };
-    nk_layout_row_dynamic(context, metrics::control_compact, 2);
-    if (chrome::Button{.label = "Keep these cuts", .tooltip = "Stores the dotted cuts on the sound, to move, add and remove by hand.",
+    nk_layout_row_dynamic(context, metrics::control_compact, 3);
+    if (chrome::Button{.label = "Apply proposed cuts",
+            .tooltip = "The dotted lines are only a proposal. This makes them cuts of the sound's own, to move, add and remove by hand.",
             .enabled = enabled && !slicer.has_placed_cuts && !slicer.cut_frames.empty()}.render(context))
         request(proposed_cuts(slicer));
     if (chrome::Button{.label = "Clear cuts", .tooltip = "Removes the sound's own cuts and goes back to the grid's.",
             .enabled = enabled && slicer.has_placed_cuts}.render(context)) request({});
+    const auto* skip = slicer.can_move_start()
+        ? "For a recording with some silence in front of its first sound: moves Start, and the cuts with it, so that "
+          "the first sound begins on the grid line before it. Choose a grid that sound can be on first."
+        : "A stem that is cut where it plays starts with its first sample.";
+    if (chrome::Button{.label = "Skip gap in front", .tooltip = skip,
+            .enabled = enabled && slicer.can_move_start() && slicer.aligned_start_frame.has_value()}.render(context))
+        action.audio_slicer = audio_cut_editor_t::with_start(view, *slicer.aligned_start_frame);
 }
 
 } // namespace
@@ -265,6 +274,8 @@ void draw_audio_slicer_fills(nk_command_buffer* canvas, struct nk_rect bounds, c
     silence.a = 190;
     auto repeat = theme::ui(theme::UiColor::selected);
     repeat.a = 46;
+    if (const auto start = std::min(bounds.x + bounds.w, axis.x_of(view.start_frame)); view.start_frame && start > bounds.x)
+        nk_fill_rect(canvas, nk_rect(bounds.x, bounds.y, start - bounds.x, bounds.h), 0.0f, silence);
     for (const auto& piece : view.pieces) {
         if (piece.kind == audio_slicer_piece_kind_t::sound) continue;
         const auto left = std::max(bounds.x, axis.x_of(piece.begin_frame));
@@ -306,14 +317,14 @@ void draw_audio_grid(nk_context* context, nk_command_buffer* canvas, struct nk_r
 
 auto audio_slicer_piece_at(const audio_slicer_view_t& view, std::uint64_t frame, std::uint64_t total_frames)
     -> std::optional<audio_slicer_piece_t> {
-    if (frame >= total_frames) return std::nullopt;
+    if (frame < view.start_frame || frame >= total_frames) return std::nullopt;
     if (!view.pieces.empty()) {
         const auto after = std::ranges::upper_bound(view.pieces, frame, {}, &audio_slicer_piece_t::begin_frame);
         if (after == view.pieces.begin() || std::prev(after)->end_frame <= frame) return std::nullopt;
         return *std::prev(after);
     }
     const auto after = std::ranges::upper_bound(view.cut_frames, frame);
-    return audio_slicer_piece_t{.begin_frame = after == view.cut_frames.begin() ? 0 : *std::prev(after),
+    return audio_slicer_piece_t{.begin_frame = after == view.cut_frames.begin() ? view.start_frame : *std::prev(after),
                                 .end_frame = after == view.cut_frames.end() ? total_frames : *after};
 }
 

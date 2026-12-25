@@ -2058,8 +2058,8 @@ auto validate_document(const song_document_t& song) -> diagnostic_list_t {
     collect_song_assets(work);
     validate_song_resources(work);
     validate_song_sound_groups(song, diagnostics);
-    if (!std::ranges::all_of(song.resources, is_valid_sound_cuts, &resource_entry_t::cut_frames))
-        add_diagnostic(diagnostics, diagnostic_code_t::invalid_id, "the cuts of a sound are not in rising order");
+    if (!std::ranges::all_of(song.resources, [](const auto& sound) { return is_valid_sound_cuts(sound.cut_frames, sound.start_frame); }))
+        add_diagnostic(diagnostics, diagnostic_code_t::invalid_id, "the cuts of a sound are not in rising order after its start");
     if (!song.settings.is_valid())
         diagnostics.push_back(error(diagnostic_code_t::invalid_id, "Project settings contain invalid values."));
     for (const auto& chart : song.charts) {

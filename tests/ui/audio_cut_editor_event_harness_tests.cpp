@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <optional>
 #include <source_location>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -58,6 +59,10 @@ struct fixture_t {
         const auto left = fit->first + 22.0f - static_cast<float>(viewport.pixel_width);
         return {left + static_cast<float>(frame / viewport.frames_per_pixel), fit->second + 100.0f};
     }
+    static auto edit_of(const workspace_action_snapshot_t& snapshot) -> const wormedit::ui::audio_cuts_edit_t* {
+        const auto& action = snapshot.get().audio_slicer;
+        return action ? std::get_if<wormedit::ui::audio_cuts_edit_t>(&*action) : nullptr;
+    }
     static auto cuts_of(const workspace_action_snapshot_t& snapshot) -> std::optional<cuts_t> {
         const auto& action = snapshot.get().audio_slicer;
         const auto* edit = action ? std::get_if<wormedit::ui::audio_cuts_edit_t>(&*action) : nullptr;
@@ -88,6 +93,17 @@ struct fixture_t {
         (void)button(true, from, 1, modifiers);
         (void)move(to, modifiers);
         return cuts_of(button(false, to, 1, modifiers));
+    }
+    // Drags the start and returns where it was let go, with the cuts it leaves.
+    auto drag_start(double from, double to, SDL_Keymod modifiers = SDL_KMOD_NONE)
+        -> std::optional<std::pair<std::uint64_t, cuts_t>> {
+        (void)move(from, modifiers);
+        (void)button(true, from, 1, modifiers);
+        (void)move(to, modifiers);
+        const auto released = button(false, to, 1, modifiers);
+        const auto* edit = edit_of(released);
+        if (!edit || !edit->start_frame) return std::nullopt;
+        return std::pair{*edit->start_frame, edit->cut_frames};
     }
     auto click_label(const char* label) -> std::optional<cuts_t> {
         const auto at = harness.drawn_text_center(label);
@@ -133,16 +149,16 @@ TEST_CASE("Dragging a placed cut moves it and leaves the view alone",
     check(!fixture.cuts_of(fixture.button(false, 400'000, 1, SDL_KMOD_NONE)));
 }
 
-TEST_CASE("Keep these cuts stores the grid's proposals and Clear cuts drops them",
+TEST_CASE("Apply proposed cuts stores the grid's proposals and Clear cuts drops them",
           "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
     fixture_t fixture;
     using enum wormedit::ui::audio_slicer_piece_kind_t;
     check(!fixture.click_label("Clear cuts"));
     fixture.audio().slicer.pieces = {{0, 144'000, sound}, {144'000, 288'000, silence}, {288'000, 480'000, sound}};
     (void)fixture.harness.frame();
-    check(fixture.click_label("Keep these cuts") == cuts_t{144'000, 288'000});
+    check(fixture.click_label("Apply proposed cuts") == cuts_t{144'000, 288'000});
     fixture.place({144'000, 288'000});
-    check(!fixture.click_label("Keep these cuts"));
+    check(!fixture.click_label("Apply proposed cuts"));
     check(fixture.click_label("Clear cuts") == cuts_t{});
 }
 
@@ -164,6 +180,63 @@ TEST_CASE("The notes of a MIDI file leave no cuts to place by hand",
     (void)fixture.harness.frame();
     check(fixture.harness.drawn_text_center("lead.mid · 5 notes, 3 to record").has_value());
     check(fixture.harness.drawn_text_center("Save notes to record…").has_value());
-    check(!fixture.harness.drawn_text_center("Keep these cuts"));
+    check(!fixture.harness.drawn_text_center("Apply proposed cuts"));
     check(!fixture.double_click(100'000));
+}
+
+TEST_CASE("The first slice shows its start, and dragging it takes the cuts along",
+          "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
+    fixture_t fixture;
+    check(fixture.harness.drawn_text_center("Start").has_value());
+    // The first slice needs no cut in front, so none lands there.
+    check(!fixture.double_click(500));
+    check(!worm_ui_nuklear_audio_state().waveform_pan_active);
+
+    fixture.place({96'000, 288'000});
+    const auto near = [](std::uint64_t frame, std::uint64_t expected) { return frame + 1'500 > expected && frame < expected + 1'500; };
+    const auto moved = fixture.drag_start(0, 20'000);
+    REQUIRE(moved);
+    check(near(moved->first, 20'000));
+    check(moved->second == cuts_t{96'000 + moved->first, 288'000 + moved->first});
+    const auto alone = fixture.drag_start(0, 20'000, SDL_KMOD_LALT);
+    REQUIRE(alone);
+    check(near(alone->first, 20'000) && alone->second == cuts_t{96'000, 288'000});
+
+    auto& slicer = fixture.audio().slicer;
+    slicer.placement.in_stem = slicer.draft.place_in_chart = true;
+    (void)fixture.harness.frame();
+    check(!fixture.drag_start(0, 20'000));
+}
+
+TEST_CASE("Skip gap in front moves the start to the first sound's grid line",
+          "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
+    fixture_t fixture;
+    check(!fixture.click_label("Skip gap in front"));
+    fixture.audio().slicer.aligned_start_frame = 1'200;
+    fixture.place({96'000});
+    check(fixture.click_label("Skip gap in front") == cuts_t{97'200});
+}
+
+TEST_CASE("The scroll bar under the waveform moves the view",
+          "[event-harness][sounds-workflow][slicer-ui][sound-cuts]") {
+    fixture_t fixture;
+    auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
+    viewport.frames_per_pixel /= 8.0;
+    viewport.begin_frame = 0;
+    (void)fixture.harness.frame();
+    const auto status = fixture.harness.drawn_text_center("Dotted lines: proposed cuts, not applied yet");
+    const auto fit = fixture.harness.drawn_text_center("Fit");
+    REQUIRE((status && fit));
+    const auto left = fit->first + 22.0f - static_cast<float>(viewport.pixel_width);
+    const auto y = status->second - 22.0f;
+    const auto send = [&](SDL_Event event) { (void)fixture.harness.frame({&event, 1}); };
+    send(wormedit::test::mouse_motion(left + 20.0f, y));
+    send(wormedit::test::mouse_button(true, left + 20.0f, y));
+    check(viewport.begin_frame == 0);
+    send(wormedit::test::mouse_motion(left + 20.0f + static_cast<float>(viewport.pixel_width) * 0.5f, y));
+    check(viewport.begin_frame > 200'000 && viewport.begin_frame < 280'000);
+    send(wormedit::test::mouse_button(false, left + 20.0f, y));
+    const auto scrolled = viewport.begin_frame;
+    send(wormedit::test::mouse_motion(left + 20.0f, y));
+    check(viewport.begin_frame == scrolled);
 }

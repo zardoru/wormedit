@@ -98,7 +98,7 @@ auto slicer_source_view(const song_document_t& document) -> ui::audio_slices_vie
     REQUIRE(decoder.open(slicer_source()));
     return {.selected_resource_id = resource.id, .usage_song_id = document.id,
         .selected_asset_id = resource.asset, .total_frames = decoder.info()->output_frame_count,
-        .sample_rate = audio::output_sample_rate, .chart_id = document.charts.front().id,
+        .sample_rate = audio::output_sample_rate, .chart_id = document.read_charts().front()->id,
         .document_revision = document.revision};
 }
 // Shows the plan until the sound has been read, as the open tab does each frame.
@@ -118,13 +118,17 @@ struct slicer_session_t {
     task_scheduler_t scheduler{1, 1};
     sys::runtime::audio_slicer_t runtime{scheduler};
 
+    [[nodiscard]] auto read_plan() -> ui::audio_slicer_view_t {
+        auto view = slicer_source_view(history.document);
+        populate_until_read(runtime, view, history.document, slicer_source().parent_path());
+        return std::move(view.slicer);
+    }
     // The plan for a coarse typed grid, read from the recording.
     [[nodiscard]] auto review() -> ui::audio_slicer_view_t {
         runtime.revise_draft({.tempo = typed, .division = 4, .bpm = "600"});
-        auto view = slicer_source_view(history.document);
-        populate_until_read(runtime, view, history.document, slicer_source().parent_path());
-        REQUIRE(view.slicer.can_slice);
-        return std::move(view.slicer);
+        auto plan = read_plan();
+        REQUIRE(plan.can_slice);
+        return plan;
     }
 };
 } // namespace
@@ -143,6 +147,44 @@ TEST_CASE("Slicer makes every piece a sound at once, in one Undo step", "[unit][
 
     CHECK(undo_document_command(session.history));
     CHECK(imported_state_t::from(document) == before);
+}
+
+TEST_CASE("Slicer does not make the same slices twice", "[unit][audio][slicer-ui]") {
+    slicer_session_t session;
+    const auto first = session.review();
+    session.runtime.slice(session.history, session.workspace, *first.plan_key);
+
+    const auto again = session.read_plan();
+    CHECK_FALSE(again.can_slice);
+    CHECK(again.message == "This sound already has these slices. To place them again, draw the sound in Compose.");
+    CHECK(undo_document_command(session.history));
+    CHECK(session.read_plan().can_slice);
+}
+
+TEST_CASE("Slicer says in which measure the slices begin", "[unit][audio][slicer-ui]") {
+    const std::string source = "#PLAYER 1\n#BPM 120\n#WAV01 keysound-c4.ogg\n#00201:01\n";
+    auto parsed = parse_bms_bytes(std::as_bytes(std::span{source.data(), source.size()}),
+        {.lane_profile_id = "bme-7k-outside-scratch"});
+    REQUIRE(parsed.value.song);
+    slicer_session_t session{.history = document_history_t::from(std::move(*parsed.value.song))};
+    CHECK(session.review().message.contains(" · in BGM from #002"));
+}
+
+TEST_CASE("Slicer slices a sound again on another grid", "[unit][audio][slicer-ui]") {
+    slicer_session_t session;
+    const auto first = session.review();
+    session.runtime.slice(session.history, session.workspace, *first.plan_key);
+    session.runtime.revise_draft({.tempo = typed, .division = 8, .bpm = "600"});
+    CHECK(session.read_plan().can_slice);
+}
+
+TEST_CASE("Slicer has nothing to do for a sound shorter than its grid", "[unit][audio][slicer-ui]") {
+    slicer_session_t session;
+    session.runtime.revise_draft({.tempo = typed, .division = 4, .bpm = "1"});
+    const auto plan = session.read_plan();
+    CHECK_FALSE(plan.can_slice);
+    CHECK(plan.slice_label == "Slice");
+    CHECK(plan.message.starts_with("Nothing to cut: "));
 }
 
 TEST_CASE("Slicer applies only the cuts the author looked at", "[unit][audio][slicer-ui]") {

@@ -113,7 +113,12 @@ private:
     [[nodiscard]] auto piece_frames() const -> std::vector<std::uint64_t>;
     [[nodiscard]] auto plan_message() const -> std::string;
     [[nodiscard]] auto midi_message() const -> std::string;
+    [[nodiscard]] auto pieces_message() const -> std::string;
     [[nodiscard]] auto slice_label() const -> std::string;
+    // The slices the sound has already are the ones these settings make, and the chart does not play it whole.
+    [[nodiscard]] auto is_already_sliced() const -> bool;
+    // Neither a cut nor the start takes anything off the sound.
+    [[nodiscard]] auto keeps_sound_whole() const -> bool;
     // Why the read sound cannot become keysounds with these settings; empty when it can.
     [[nodiscard]] auto content_problem() const -> std::string;
     void populate_pieces(ui::audio_slicer_view_t&) const;
@@ -130,10 +135,12 @@ private:
     source_grid_t grid_;
     bool is_bms_grid_{};
     std::optional<whole_playback_t> playback_;
+    std::vector<sound_piece_t> existing_pieces_; // from the newest slicing of the sound
     // One per cut, or one per note of the MIDI file, when the result goes into the chart.
     std::vector<std::uint64_t> cut_rows_;
     std::optional<midi_slicing_t> midi_;
     ui::audio_midi_view_t midi_view_;
+    std::string first_measure_; // names the measure where the result begins; empty past the chart's end
     std::string placement_blocked_;
     // The stem would have to begin before the chart for its start to be where it is.
     bool lacks_room_for_start_{};

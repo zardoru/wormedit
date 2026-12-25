@@ -103,6 +103,14 @@ inline void grid(struct nk_command_buffer* canvas, struct nk_rect bounds, struct
                    thickness, tint);
 }
 
+// Lucide "panel-left": show or hide the panel on the left.
+inline void left_panel(struct nk_command_buffer* canvas, struct nk_rect bounds, struct nk_color tint) {
+    const auto frame = Frame::fit(bounds);
+    nk_stroke_rect(canvas, nk_rect(frame.px(3.0f), frame.py(3.0f), 18.0f * frame.scale, 18.0f * frame.scale),
+                   2.0f * frame.scale, frame.stroke(), tint);
+    nk_stroke_line(canvas, frame.px(9.0f), frame.py(3.0f), frame.px(9.0f), frame.py(21.0f), frame.stroke(), tint);
+}
+
 // Lucide "plus": add sounds.
 inline void plus(struct nk_command_buffer* canvas, struct nk_rect bounds, struct nk_color tint) {
     const auto frame = Frame::fit(bounds);

@@ -16,6 +16,7 @@
 #include "ui/nuklear/compose/compose_pointer_chords.h"
 #include "ui/nuklear/pointer_drag_anchor.h"
 #include "ui/nuklear/render/theme.h"
+#include "ui/nuklear/render/vector_icons.h"
 #include "ui/nuklear/render/waveform_rows.h"
 
 #include <wormedit/core/rational.h>
@@ -212,8 +213,8 @@ auto waveform_height(nk_context* context, audio_waveform_host_t host) -> float {
 
 void render_list_fold_button(nk_context* context) {
     const bool is_folded = state.sound_list_folded;
-    if (!chrome::IconButton{is_folded ? lucide::Glyph::chevrons_right : lucide::Glyph::chevrons_left,
-                            is_folded ? "Show the sounds" : "Hide the sounds, for a wider waveform"}.render(context)) return;
+    if (!chrome::DrawnIconButton{vector_icons::left_panel,
+                                 is_folded ? "Show the sounds" : "Hide the sounds, for a wider waveform"}.render(context)) return;
     state.sound_list_folded = !is_folded;
     state.sound_list_focused = false;
 }

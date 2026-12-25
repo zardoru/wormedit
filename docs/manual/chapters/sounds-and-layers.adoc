@@ -247,8 +247,12 @@ Turn off *Cut where it plays* to make a sound of every piece instead.
   keysounds only once. It suits an instrument whose notes always sound alike. A piece that differs
   audibly, for example because the mix ducks it, keeps its own sound.
 * *Place in BGM* puts every piece at its place in the chart, in the first empty BGM column. If one
-  event played the whole sound, the pieces replace it. From there, move the notes the player should
+  event played the whole sound, the pieces replace it; otherwise they begin at the start of the chart.
+  The message under the options names the measure. From there, move the notes the player should
   hit onto lanes.
+
+A sound that already has the same slices is not sliced again. Draw it in Compose to place its slices
+once more, or change the grid to make different ones.
 
 One slicing makes at most 1,295 sounds. In a BMS chart a piece takes a WAV ID only when a note or BGM
 event first plays it; until then its *ID* in the Sounds dock is `--`. Undo gives the ID back. *Place in

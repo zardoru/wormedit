@@ -600,6 +600,9 @@ inline auto safe_combo_begin_label(nk_context* context, const char* label,
         return nk_false;
     }
     const auto bounds = nk_widget_bounds(context);
+    // Rows of a fractional width can round up past the popup's own, which Nuklear answers with a
+    // horizontal scrollbar.
+    size.x = std::round(size.x);
     if (nk_combo_begin_label(context, label, size)) {
         open_combo_bounds() = bounds;
         menu_panel(context);
@@ -612,6 +615,10 @@ inline auto safe_combo_begin_label(nk_context* context, const char* label,
 }
 
 inline void safe_combo_end(nk_context* context) {
+    // Picking an item closes the popup on the press, so the controls drawn after it this frame would
+    // see the same press. It belongs to the popup.
+    if (context->current->flags & NK_WINDOW_HIDDEN)
+        context->input.mouse.buttons[NK_BUTTON_LEFT].clicked = 0;
     nk_combo_end(context);
     nk_style_pop_style_item(context);
     nk_style_pop_color(context);

@@ -693,6 +693,64 @@ TEST_CASE("dropdown surfaces extend beyond a short host on opening and later fra
     CHECK(opened >= 2);
 }
 
+TEST_CASE("picking a dropdown item does not press the control under it",
+          "[components][dropdown-surfaces]") {
+    fixture_t fixture;
+    auto& context = fixture.context;
+    const char* choices[]{"First", "Second", "Third"};
+    const char* segments[]{"Left", "Right"};
+    int choice = 0, segment = 1;
+    const auto render = [&](const frame_input_t& input) {
+        fixture.input(input);
+        REQUIRE(nk_begin(&context, "Form", nk_rect(0, 0, 300, 300), NK_WINDOW_NO_SCROLLBAR));
+        nk_layout_row_dynamic(&context, 24, 1);
+        choice = chrome::safe_combo(&context, choices, 3, choice, 24, nk_vec2(280, 150));
+        nk_layout_row_dynamic(&context, 200, 1);
+        segment = chrome::Segmented{.labels = segments, .count = 2, .selected = segment}.render(&context);
+        nk_end(&context);
+        nk_clear(&context);
+    };
+    render({});
+    render({50, 15, 1});
+    render({50, 15, 0});
+    render({50, 80, 1});
+    render({50, 80, 0});
+    CHECK(choice != 0);
+    CHECK(segment == 1);
+    // The next click on the same place reaches the control.
+    render({50, 80, 1});
+    render({50, 80, 0});
+    CHECK(segment == 0);
+}
+
+TEST_CASE("a dropdown of fractional width has no horizontal scrollbar",
+          "[components][dropdown-surfaces]") {
+    fixture_t fixture;
+    auto& context = fixture.context;
+    const char* choices[]{"First", "Second", "Third"};
+    std::optional<float> overflow;
+    const auto render = [&](const frame_input_t& input) {
+        fixture.input(input);
+        REQUIRE(nk_begin(&context, "Form", nk_rect(1000, 0, 500, 300), NK_WINDOW_NO_SCROLLBAR));
+        nk_layout_row_dynamic(&context, 24, 1);
+        if (chrome::safe_combo_begin_label(&context, "Choose", nk_vec2(194.999985f, 150))) {
+            nk_layout_row_dynamic(&context, 24, 1);
+            for (const auto* choice : choices) nk_combo_item_label(&context, choice, NK_TEXT_LEFT);
+            const auto& panel = *context.current->layout;
+            // Nuklear's own test for drawing the bar.
+            overflow = static_cast<float>(static_cast<int>(panel.max_x - panel.bounds.x)) - panel.bounds.w;
+            chrome::safe_combo_end(&context);
+        }
+        nk_end(&context);
+        nk_clear(&context);
+    };
+    render({});
+    render({1050, 15, 1});
+    render({1050, 15, 0});
+    REQUIRE(overflow.has_value());
+    CHECK(*overflow <= 0.0f);
+}
+
 TEST_CASE("unelevated surface fills outside its content clip and restores the clip",
           "[components][dropdown-surfaces]") {
     fixture_t fixture;

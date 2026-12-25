@@ -4,6 +4,7 @@
 #include "ui/frontend/metadata_view.h"
 #include "ui/frontend/audio_slices_view.h"
 #include "ui/frontend/metadata_audio.h"
+#include <wormedit/persistence/recovery_controller.h>
 #include <catch2/catch_test_macros.hpp>
 #include <limits>
 #include <tuple>
@@ -98,4 +99,26 @@ TEST_CASE("Metadata waveform follows the window its widget asks for", "[sys][aud
           std::tuple{std::uint64_t{6'000}, std::uint64_t{7'000}, std::uint32_t{100}, std::size_t{100}});
     CHECK(metadata.audio_waveform_rows.front() ==
           wormedit::ui::waveform_row_view_t{.y_pixels = 0.5, .absolute_peak = {0.75F, 0.75F}, .rms = {0.75F, 0.75F}});
+}
+
+TEST_CASE("Audio Slices lists every sound of a large project", "[sys][audio-waveform-projection][sounds]") {
+    using namespace wormedit;
+    song_document_t document;
+    for (std::uint64_t id = 1; id <= 1'300; ++id) {
+        document.audio_assets.push_back({.id = asset_id_t{id}, .source_path = std::to_string(id) + ".wav"});
+        document.resources.push_back({.id = resource_id_t{id}, .name = "Sound " + std::to_string(id),
+                                      .asset = asset_id_t{id}, .roles = {resource_role_t::sample}});
+    }
+    // A resource without audio has no row, and the rows after it keep their own sound.
+    document.resources[600].asset = asset_id_t{9'999};
+    workspace_view_t model;
+    model.active_tab = workspace_tab_t::audio_slices;
+    model.tab_view = workspace_audio_slices_view_t{};
+    const std::string status = "ready";
+    sys::frontend_workspace_view_t frame{};
+    frame.refill(model, document, status, {}, false);
+    const auto& rows = frame.view.audio_slices->sound_rows;
+    REQUIRE(rows.size() == 1'299);
+    CHECK(rows.back().name == "Sound 1300");
+    CHECK(rows.back().asset_id == asset_id_t{1'300});
 }

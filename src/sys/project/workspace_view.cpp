@@ -982,21 +982,20 @@ void populate_sound_lane_modes(const workspace_projection_context_t& projection)
 void populate_sound_rows(const workspace_projection_context_t& projection) {
     auto& result = projection.result;
     auto& audio = *result.view.audio_slices;
-    const sound_list_request_t request{.row_limit = ui::audio_sound_row_limit};
+    const sound_list_request_t request{.row_limit = projection.document.resources.size()};
     const auto& list = result.sound_list_cache.view_for(projection.document, request, result.query_session_generation);
-    audio.sound_rows_truncated = list.total_matching > list.rows.size();
     audio.sound_rows.resize(list.rows.size());
+    // Rows keep catalog order, so one walk over the catalog finds each row's resource.
+    auto resource = projection.document.resources.begin();
     for (std::size_t i = 0; i < list.rows.size(); ++i) {
         const auto& row = list.rows[i];
-        const auto resource = std::ranges::find(projection.document.resources, row.resource,
-                                                &resource_entry_t::id);
+        while (resource->id != row.resource) ++resource;
         auto& view = audio.sound_rows[i];
         view.resource_id = row.resource;
-        view.asset_id = resource == projection.document.resources.end() ? asset_id_t{} : resource->asset;
+        view.asset_id = resource->asset;
         view.name = row.name;
         view.tags_text = row.tags_text;
-        if (resource == projection.document.resources.end()) view.tags.clear();
-        else view.tags = resource->tags;
+        view.tags = resource->tags;
         view.source_path = row.source_path;
         view.kind = row.kind;
         view.use_count = row.use_count;

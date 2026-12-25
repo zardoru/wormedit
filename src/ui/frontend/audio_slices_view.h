@@ -51,7 +51,6 @@ namespace wormedit::ui {
 struct audio_slices_view_t {
     audio_slicer_view_t slicer;
     std::vector<wormedit::ui::sound_row_view_t> sound_rows;
-    bool sound_rows_truncated;
     resource_id_t selected_resource_id;
     object_id_t selected_channel_id;
     clip_id_t selected_clip_id;

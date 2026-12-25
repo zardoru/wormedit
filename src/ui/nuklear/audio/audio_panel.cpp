@@ -202,7 +202,6 @@ auto is_waveform_row_valid(const wormedit::ui::waveform_row_view_t& row) -> bool
 
 int worm_ui_nuklear_audio_slices_view_valid(const wormedit::ui::audio_slices_view_t* view) {
     if (!view || view->waveform_rows.size() > wormedit::ui::audio_waveform_row_limit ||
-        view->sound_rows.size() > wormedit::ui::audio_sound_row_limit ||
         !sound_usage_view_valid(*view) ||
         (view->has_selected_asset && view->selected_asset_id.value == 0) ||
         (view->analysis_pending && view->waveform_available) ||

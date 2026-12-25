@@ -127,6 +127,12 @@ struct audio_midi_view_t {
 struct audio_slicer_view_t {
     // A recording of single notes is cut between them and nowhere else.
     [[nodiscard]] auto can_place_cuts() const -> bool { return !draft.cuts_recorded_notes(); }
+    // The notes of the MIDI file that the selected sound plays; none on a grid.
+    [[nodiscard]] auto notes_of_sound() const -> const audio_midi_view_t::roll_t& {
+        static const audio_midi_view_t::roll_t none;
+        if (draft.tempo != audio_slicer_tempo_t::midi) return none;
+        return draft.cuts_whole_part() ? midi.file : midi.recording;
+    }
     [[nodiscard]] auto cuts_stem() const -> bool { return placement.in_stem && draft.place_in_chart; }
     // The events of a BMSON stem that is already cut hold it in place.
     [[nodiscard]] auto can_move_start() const -> bool { return can_place_cuts() && !(cuts_stem() && placement.is_cut_stem); }

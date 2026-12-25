@@ -141,10 +141,9 @@ auto next_roll(nk_context* context, const audio_midi_view_t::roll_t& roll, float
 
 } // namespace
 
-void render_audio_midi_rolls(nk_context* context, const audio_midi_view_t& midi, float height, bool shows_file) {
-    const auto spacing = context->style.window.spacing.y;
-    const auto roll_height = shows_file ? (height - spacing) * 0.5f : height;
-    const auto file = shows_file ? next_roll(context, midi.file, roll_height) : std::nullopt;
+void render_audio_midi_rolls(nk_context* context, const audio_midi_view_t& midi, float height) {
+    const auto roll_height = (height - context->style.window.spacing.y) * 0.5f;
+    const auto file = next_roll(context, midi.file, roll_height);
     const auto recording = next_roll(context, midi.recording, roll_height);
     const auto* pointed = file ? pointed_note(context, midi.file, *file) : nullptr;
     if (!pointed && recording) pointed = pointed_note(context, midi.recording, *recording);
@@ -154,20 +153,24 @@ void render_audio_midi_rolls(nk_context* context, const audio_midi_view_t& midi,
     if (pointed) nuklear::tooltip::text(context, describe_note(midi, *pointed).c_str());
 }
 
-void render_audio_part_roll(nk_context* context, const audio_midi_view_t& midi, struct nk_rect bounds,
-                            const audio_waveform_axis_t& axis) {
-    if (midi.file.notes.empty() || axis.viewport.frames_per_pixel <= 0) return;
-    const auto layout = roll_layout_t::over(midi.file, bounds, axis);
-    const auto* pointed = pointed_note(context, midi.file, layout);
+void render_audio_sound_roll(nk_context* context, const audio_slicer_view_t& slicer, struct nk_rect bounds,
+                             const audio_waveform_axis_t& axis) {
+    const auto& midi = slicer.midi;
+    const auto& roll = slicer.notes_of_sound();
+    if (roll.notes.empty() || axis.viewport.frames_per_pixel <= 0) return;
+    const auto layout = roll_layout_t::over(roll, bounds, axis);
+    const auto* pointed = pointed_note(context, roll, layout);
     auto* canvas = nk_window_get_canvas(context);
     const auto parent_clip = canvas->clip;
     const auto visible = rect_intersection({bounds.x, bounds.y, bounds.w, bounds.h},
                                            {parent_clip.x, parent_clip.y, parent_clip.w, parent_clip.h});
     nk_push_scissor(canvas, nk_rect(visible.x, visible.y, visible.w, visible.h));
     draw_background(canvas, layout);
-    draw_notes(canvas, midi.file, layout, pointed);
+    draw_notes(canvas, roll, layout, pointed);
     nk_push_scissor(canvas, parent_clip);
-    if (pointed) nuklear::tooltip::text(context, describe_part_note(midi, *pointed).c_str());
+    if (pointed)
+        nuklear::tooltip::text(context, (slicer.draft.cuts_whole_part() ? describe_part_note(midi, *pointed)
+                                                                        : describe_note(midi, *pointed)).c_str());
 }
 
 } // namespace wormedit::ui

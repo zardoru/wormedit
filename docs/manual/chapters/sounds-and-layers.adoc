@@ -196,8 +196,8 @@ sorted and with room for each tail, and slices what your DAW makes of that file:
   note that shares its recording. Change the settings until you like the result.
 . Click *Save notes…* and load the file it writes into the DAW, on the same instrument. Record
   it at the *BPM* the slicer shows, from the first beat on.
-. Import the recording and select it. The notes to record now show above its waveform, and the dotted
-  lines are the cuts: each one should sit where a note starts. If the recording starts late, enter that
+. Import the recording and select it. The notes to record now show above its waveform and zoom
+  and scroll with it. The dotted lines are the cuts: each one should sit where a note starts. If the recording starts late, enter that
   time in seconds as the *Offset*.
 . Type the measure the MIDI file starts at in *From measure*, and click the *Slice* button. Every note of
   the file plays at its place, in empty BGM columns. Notes that start together get a column each. From

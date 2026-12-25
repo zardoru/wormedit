@@ -65,7 +65,7 @@ struct fixture_t {
         const auto fit = harness.drawn_text_center("Fit");
         REQUIRE(fit);
         const auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
-        return {left() + static_cast<float>(frame / viewport.frames_per_pixel), fit->second + below_header};
+        return {left() + static_cast<float>((frame - static_cast<double>(viewport.begin_frame)) / viewport.frames_per_pixel), fit->second + below_header};
     }
     static auto edit_of(const workspace_action_snapshot_t& snapshot) -> const wormedit::ui::audio_cuts_edit_t* {
         const auto& action = snapshot.get().audio_slicer;
@@ -304,8 +304,8 @@ TEST_CASE("The arrows beside the waveform show where the sound goes on",
     fixture_t fixture;
     auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
     const auto click_beside = [&](bool is_left) {
-        const auto [x, y] = fixture.point(0);
-        const auto edge = is_left ? x - 7.0f : fixture.left() + static_cast<float>(viewport.pixel_width) + 7.0f;
+        const auto y = fixture.point(0).second;
+        const auto edge = is_left ? fixture.left() - 7.0f : fixture.left() + static_cast<float>(viewport.pixel_width) + 7.0f;
         (void)wormedit::test::click_at(fixture.harness, edge, y);
     };
     click_beside(false);
@@ -348,6 +348,33 @@ TEST_CASE("The notes of a whole part show over its waveform, and line up with it
         if (const auto& action = snapshot.get().audio_slicer) chosen = std::get<audio_slicer_settings_t>(*action);
     REQUIRE(chosen);
     check(chosen->offset == "0.2500");
+}
+
+TEST_CASE("The notes to record follow the zoom and pan of their recording",
+          "[event-harness][sounds-workflow][slicer-ui][slicer-midi]") {
+    using namespace wormedit::ui;
+    fixture_t fixture;
+    auto& slicer = fixture.audio().slicer;
+    slicer.draft.tempo = audio_slicer_tempo_t::midi;
+    slicer.midi = {.summary = "lead.mid · 3 notes, 2 to record",
+        .recording = {.notes = {{0, 24'000, 60, 100, 0}, {240'000, 264'000, 64, 100, 1}}, .end_frame = 288'000},
+        .uses = {{2, 1}, {1, 1}}, .frames_per_beat = 24'000, .sample_rate = 48'000};
+    auto& viewport = worm_ui_nuklear_audio_state().waveform_viewport;
+    viewport.frames_per_pixel /= 8.0;
+    viewport.begin_frame = 230'000;
+    (void)fixture.harness.frame();
+    // On the notes, which are right above the waveform.
+    fixture.below_header = 45.0f;
+    (void)fixture.move(245'000, SDL_KMOD_NONE);
+    (void)fixture.harness.frame();
+    check(fixture.harness.drawn_text().contains("E4 · 1 beat · velocity 100"));
+    // A drag there takes the waveform along.
+    const auto [x, y] = fixture.point(245'000);
+    const auto begin = viewport.begin_frame;
+    for (const auto& event : {wormedit::test::mouse_button(true, x, y), wormedit::test::mouse_motion(x + 100.0f, y),
+                              wormedit::test::mouse_button(false, x + 100.0f, y)})
+        (void)fixture.harness.frame({&event, 1});
+    check(viewport.begin_frame < begin);
 }
 
 TEST_CASE("The waveform says when a stem's cuts are not in the chart yet",

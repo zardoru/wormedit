@@ -454,6 +454,7 @@ void draw_waveform(nk_context* context, struct nk_rect bounds, const audio_slice
     nk_push_scissor(canvas, parent_clip);
 }
 
+// The notes to record take the waveform's place while there is no recording of them.
 auto shows_midi_notes(const audio_slices_view_t& view) -> bool {
     return view.slicer.draft.cuts_recorded_notes() && !view.slicer.midi.recording.notes.empty();
 }
@@ -466,25 +467,20 @@ auto missing_waveform_text(const audio_slices_view_t& view) -> const char* {
     return view.waveform_available ? nullptr : "This sound has no waveform to show.";
 }
 
-// The notes to record, above their recording or, while there is none, under the file they come from.
-void render_midi_notes(nk_context* context, const audio_slices_view_t& view, bool has_waveform) {
-    constexpr float beside_waveform = 84.0f;
-    const auto& midi = view.slicer.midi;
-    if (!shows_midi_notes(view)) return;
+void render_midi_notes(nk_context* context, const audio_midi_view_t& midi) {
     const auto beats = static_cast<double>(midi.recording.end_frame) / midi.frames_per_beat;
     nk_layout_row_dynamic(context, metrics::row_text, 1);
-    nk_labelf(context, NK_TEXT_LEFT, "%s: %zu notes · %.0f beats · %.1f s", has_waveform ? "To record" : "Above: the file. Below, to record",
+    nk_labelf(context, NK_TEXT_LEFT, "Above: the file. Below, to record: %zu notes · %.0f beats · %.1f s",
               midi.recording.notes.size(), beats, static_cast<double>(midi.recording.end_frame) / midi.sample_rate);
-    const auto free_height = layout::remaining_content_height(context,
-        {.minimum = beside_waveform, .reserved = metrics::control_compact + context->style.window.spacing.y});
-    render_audio_midi_rolls(context, midi, has_waveform ? beside_waveform : free_height, !has_waveform);
+    render_audio_midi_rolls(context, midi, layout::remaining_content_height(context,
+        {.minimum = 84.0f, .reserved = metrics::control_compact + context->style.window.spacing.y}));
 }
 
-// The place for the notes of a whole part, right above its waveform; none without a file.
-auto next_part_roll(nk_context* context, const audio_slices_view_t& view) -> std::optional<struct nk_rect> {
-    constexpr float part_roll_height = 84.0f;
-    if (!view.slicer.draft.cuts_whole_part() || view.slicer.midi.file.notes.empty()) return std::nullopt;
-    nk_layout_row_dynamic(context, part_roll_height, 1);
+// The place for the notes the sound plays, right above its waveform; none without a file.
+auto next_sound_roll(nk_context* context, const audio_slicer_view_t& slicer) -> std::optional<struct nk_rect> {
+    constexpr float roll_height = 84.0f;
+    if (slicer.notes_of_sound().notes.empty()) return std::nullopt;
+    nk_layout_row_dynamic(context, roll_height, 1);
     struct nk_rect bounds{};
     if (nk_widget(&bounds, context) == NK_WIDGET_INVALID || bounds.w <= 1.0f) return std::nullopt;
     return bounds;
@@ -495,8 +491,8 @@ auto next_part_roll(nk_context* context, const audio_slices_view_t& view) -> std
 void render_audio_waveform_panel(nk_context* context, const audio_slices_view_t& view, audio_ui_window_t& action,
                                  audio_waveform_host_t host, std::span<const waveform_row_view_t> rows) {
     const auto* missing = missing_waveform_text(view);
-    if (host == audio_waveform_host_t::audio_slices) render_midi_notes(context, view, !missing);
     if (missing) {
+        if (host == audio_waveform_host_t::audio_slices && shows_midi_notes(view)) render_midi_notes(context, view.slicer.midi);
         const bool fills_panel = host == audio_waveform_host_t::audio_slices;
         nk_layout_row_dynamic(context, fills_panel ? layout::remaining_content_height(context, {.minimum = metrics::control_compact})
                                                    : metrics::control_compact, 1);
@@ -504,7 +500,7 @@ void render_audio_waveform_panel(nk_context* context, const audio_slices_view_t&
         return;
     }
     render_waveform_header(context, view, action, host);
-    const auto part_roll = host == audio_waveform_host_t::audio_slices ? next_part_roll(context, view) : std::nullopt;
+    const auto roll = host == audio_waveform_host_t::audio_slices ? next_sound_roll(context, view.slicer) : std::nullopt;
     nk_layout_row_dynamic(context, waveform_height(context, host), 1);
     struct nk_rect bounds{};
     if (nk_widget(&bounds, context) == NK_WIDGET_INVALID || bounds.h <= 1.0f ||
@@ -515,15 +511,18 @@ void render_audio_waveform_panel(nk_context* context, const audio_slices_view_t&
     const audio_waveform_axis_t axis{.left = bounds.x, .viewport = state.waveform_viewport};
     const bool is_cutting = host == audio_waveform_host_t::audio_slices &&
                             audio_cut_editor_t{view, axis, bounds}.update(context, action);
-    update_waveform_viewport(context, view, bounds, host, !is_cutting);
+    // Dragging and scrolling work on the notes as on the waveform under them.
+    const auto top = roll ? roll->y : bounds.y;
+    update_waveform_viewport(context, view, nk_rect(bounds.x, top, bounds.w, bounds.y + bounds.h - top), host, !is_cutting);
     if (host == audio_waveform_host_t::audio_slices && !is_cutting) update_slice_pointer(context, view, action, bounds, was_panning);
     update_offset_pointer_drag(context, view, action, bounds);
     const auto delta = displayed_offset_delta(view);
     const auto shift = static_cast<float>(static_cast<double>(delta) / state.waveform_viewport.frames_per_pixel);
     draw_waveform(context, bounds, view, shift, host, rows);
     // After the waveform, which may just have moved.
-    if (part_roll)
-        render_audio_part_roll(context, view.slicer.midi, nk_rect(bounds.x, part_roll->y, bounds.w, part_roll->h), {.left = bounds.x, .viewport = state.waveform_viewport});
+    if (roll)
+        render_audio_sound_roll(context, view.slicer, nk_rect(bounds.x, roll->y, bounds.w, roll->h),
+                                {.left = bounds.x, .viewport = state.waveform_viewport});
     if (host == audio_waveform_host_t::audio_slices)
         render_audio_overview(context, view.overview_peaks,
                               view.playhead.transform([](const auto& playhead) { return playhead.frame; }), state.waveform_viewport);

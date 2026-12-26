@@ -12,7 +12,7 @@ namespace wormedit {
 
 struct measure_edit_limits_t {
     std::size_t maximum_measures{1'000'000};
-    std::uint64_t maximum_rows_per_measure{100'000'000};
+    std::uint64_t maximum_rows_per_measure{1'000'000'000};
 };
 
 struct insert_measure_action_t {

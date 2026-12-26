@@ -322,7 +322,7 @@ auto parse_timing_points(const std::vector<source_line_t>& lines, fail_t&& fail)
             !parse_integer(parts[4], point.sample_index) || !parse_integer(parts[5], point.volume) ||
             !parse_integer(parts[6], uninherited) || !parse_integer(parts[7], effects) ||
             (uninherited != 0 && uninherited != 1) || point.meter < 1 || point.meter > 32 ||
-            point.beat_length == 0.0L || (uninherited == 1 && point.beat_length < 0.0L) ||
+            point.beat_length == 0.0L ||
             (uninherited == 0 && point.beat_length > 0.0L) || effects > UINT32_MAX) {
             fail(osu_mania_parse_diagnostic_code_t::invalid_timing_point,
                  "invalid osu! timing point; expected finite time, nonzero beat length, meter, "
@@ -330,6 +330,8 @@ auto parse_timing_points(const std::vector<source_line_t>& lines, fail_t&& fail)
                  line.order, line.byte_offset);
         }
         point.uninherited = uninherited == 1;
+        point.reversed = point.uninherited && point.beat_length < 0.0L;
+        if (point.reversed) point.beat_length = -point.beat_length;
         point.effects = static_cast<std::uint32_t>(effects);
         point.order = line.order;
         point.raw_line = std::string(line.text);
@@ -886,6 +888,27 @@ auto append_osu_event_resources(chart_document_t& chart,
     return source_lane;
 }
 
+void append_osu_timing_warnings(std::vector<osu_mania_parse_diagnostic_t>& diagnostics,
+                                const std::vector<timing_point_t>& anchors, std::uint64_t divisions,
+                                bool quantized) {
+    const auto warn = [&](osu_mania_parse_diagnostic_code_t code, std::string message) {
+        diagnostics.push_back({diagnostic_severity_t::warning, code, std::move(message), {0, std::nullopt}});
+    };
+    constexpr auto usual_divisions = default_divisions_per_standard_measure;
+    if (quantized && divisions == usual_divisions)
+        warn(osu_mania_parse_diagnostic_code_t::timing_quantization,
+             "Some osu! times fall between the editor's rows. BPMs were adjusted to keep every section on time, "
+             "and unmoved notes keep their original times on export");
+    else if (quantized)
+        warn(osu_mania_parse_diagnostic_code_t::timing_quantization,
+             "Short red lines needed a finer grid: " + std::to_string(divisions) +
+             " rows per 4/4 measure instead of " + std::to_string(usual_divisions));
+    if (const auto reversed = std::ranges::count_if(anchors, &timing_point_t::reversed); reversed > 0)
+        warn(osu_mania_parse_diagnostic_code_t::reversed_timing,
+             "Red lines with a negative beat length: " + std::to_string(reversed) + ". They scroll forwards here; "
+             "an osu! export writes them negative again unless you change their BPM");
+}
+
 auto read_osu_mania(std::span<const std::byte> bytes, osu_mania_parse_options_t options)
     -> osu_mania_parse_outcome_t {
     osu_mania_parse_outcome_t result{};
@@ -985,7 +1008,7 @@ auto read_osu_mania(std::span<const std::byte> bytes, osu_mania_parse_options_t 
         chart.measures = std::move(measure_plan.measures);
         auto geometries = std::move(measure_plan.geometries);
         const auto position_at = [&](long double time) {
-            return position_at_time(time, geometries, chart.measures, anchors);
+            return position_at_time(time, geometries, chart.measures, anchors, divisions);
         };
         ensure_hold_tail_room(chart, geometries, hit_objects, anchors.back().beat_length,
                                options.max_measures, position_at, fail);
@@ -1039,12 +1062,7 @@ auto read_osu_mania(std::span<const std::byte> bytes, osu_mania_parse_options_t 
             "Cannot allocate sample-control point identities.");
         song.charts.push_back(std::move(chart));
         result.value = std::move(song);
-        if (timing_quantized)
-            result.diagnostics.push_back({diagnostic_severity_t::warning,
-                osu_mania_parse_diagnostic_code_t::timing_quantization,
-                "osu! timing was quantized to the 960-division editor grid; editable BPMs "
-                "retain bounded source-time alignment and original timestamps are preserved",
-                {0, std::nullopt}});
+        append_osu_timing_warnings(result.diagnostics, anchors, divisions, timing_quantized);
     } catch (const format_detail::format_failure_t<osu_mania_parse_diagnostic_t>& failure) {
         result.value.reset();
         result.diagnostics.push_back(failure.diagnostic);

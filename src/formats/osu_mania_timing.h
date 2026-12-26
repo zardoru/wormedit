@@ -8,8 +8,16 @@
 
 namespace wormedit::osu_mania_detail {
 
+// How far a red line's BPM may drift on import before the chart needs a finer grid.
+inline constexpr auto red_line_bpm_tolerance = 0.01L;
+
 inline auto timing_period(const timing_point_t& point) -> long double {
     return point.beat_length * static_cast<long double>(point.meter);
+}
+
+inline auto starts_after(const std::vector<timing_point_t>& anchors, long double time) -> std::size_t {
+    return static_cast<std::size_t>(
+        std::ranges::upper_bound(anchors, time, {}, &timing_point_t::time) - anchors.begin());
 }
 
 inline void add_timeline_line(std::vector<timeline_line_t>& timeline, long double time,
@@ -102,7 +110,10 @@ inline void refine_osu_anchor_phases(std::vector<timing_point_t>& points,
         if (begin == end) continue;
         const auto times = osu_hit_times_between(objects, begin, end);
         const auto refined = refined_osu_anchor_time(*anchors[index], times);
-        if (refined != begin) moves.emplace_back(begin, refined);
+        // A move also stretches or squeezes the line before, which must keep its BPM.
+        const bool keeps_line_before =
+            index == 0 || std::fabs(refined - begin) <= red_line_bpm_tolerance * (begin - anchors[index - 1]->time);
+        if (refined != begin && keeps_line_before) moves.emplace_back(begin, refined);
     }
     for (const auto& [source, refined] : moves)
         for (auto& point : points)
@@ -192,12 +203,13 @@ void append_anchor_span(const std::vector<timing_point_t>& anchors, std::size_t 
              "timing point produces a non-positive or overflowing measure", anchor.order);
     std::size_t generated{};
     if (next) {
-        const bool suppressed_barline = candidate >= *next - 1.0e-12L &&
+        // No bar lines while time counts backwards.
+        const bool suppressed_barline = !anchor.reversed && candidate >= *next - 1.0e-12L &&
                                          candidate - *next <= barline_alignment_tolerance_ms;
         if (suppressed_barline) {
             suppressed.emplace_back(anchor.order, candidate - *next);
         } else {
-            while (candidate < *next - 1.0e-12L) {
+            while (!anchor.reversed && candidate < *next - 1.0e-12L) {
                 add_timeline_line(timeline, candidate, anchor, false);
                 candidate += period;
                 if (!std::isfinite(candidate) || ++generated > max_measures)
@@ -246,17 +258,8 @@ auto derive_timing_geometry(const std::vector<timing_point_t>& points,
 
 inline auto quarter_beats_between(const std::vector<timing_point_t>& anchors, long double begin,
                            long double end) -> long double {
-    std::size_t active{};
-    std::size_t next{};
-    for (std::size_t index = 0; index < anchors.size(); ++index) {
-        if (anchors[index].time <= begin) {
-            active = index;
-            next = index + 1;
-        } else {
-            next = index;
-            break;
-        }
-    }
+    const auto next = starts_after(anchors, begin);
+    auto active = next == 0 ? 0 : next - 1;
     auto cursor = begin;
     long double beats{};
     for (std::size_t index = next; index < anchors.size(); ++index) {
@@ -272,14 +275,50 @@ inline auto quarter_beats_between(const std::vector<timing_point_t>& anchors, lo
     return beats;
 }
 
+inline auto rows_in_beats(long double beats, std::uint64_t divisions) -> long double {
+    return beats * static_cast<long double>(divisions) / 4.0L;
+}
+
+// Whole rows change the BPM of a short red line: 1 ms at 140 BPM is half a row of the usual grid.
+inline auto keeps_red_line_bpms(const std::vector<timing_point_t>& anchors, std::uint64_t divisions,
+                                long double tolerance) -> bool {
+    for (std::size_t index = 0; index + 1 < anchors.size(); ++index) {
+        const auto rows = rows_in_beats(
+            (anchors[index + 1].time - anchors[index].time) / anchors[index].beat_length, divisions);
+        if (std::fabs(std::max(1.0L, std::round(rows)) - rows) > rows * tolerance) return false;
+    }
+    return true;
+}
+
+// The usual grid, or the coarsest multiple of it that keeps the BPM of every red line. Lines that
+// nearly stop time can need more than the finest one; those stay a little too fast.
+inline auto osu_grid_divisions(const std::vector<timing_point_t>& anchors) -> std::uint64_t {
+    constexpr auto finest = default_divisions_per_standard_measure * 100'000;
+    constexpr auto finer_tolerance = red_line_bpm_tolerance / 10.0L;
+    auto divisions = default_divisions_per_standard_measure;
+    if (keeps_red_line_bpms(anchors, divisions, red_line_bpm_tolerance)) return divisions;
+    do divisions *= 10;
+    while (divisions < finest && !keeps_red_line_bpms(anchors, divisions, finer_tolerance));
+    return divisions;
+}
+
+// On a fine grid a measure still takes a length of the usual grid when that is as good.
+inline auto whole_measure_rows(long double rows, std::uint64_t divisions) -> std::uint64_t {
+    constexpr auto tolerance = 0.0001L;
+    const auto step = static_cast<long double>(divisions / default_divisions_per_standard_measure);
+    const auto usual = std::round(rows / step) * step;
+    const auto whole = usual > 0.0L && std::fabs(usual - rows) <= rows * tolerance ? usual : std::round(rows);
+    return std::max<std::uint64_t>(1, static_cast<std::uint64_t>(whole));
+}
+
 template <typename fail_t>
-auto quantized_measure_length(long double beats, bool& quantized, fail_t&& fail) -> rational_t {
-    constexpr auto divisions = default_divisions_per_standard_measure;
-    const auto raw_rows = beats * static_cast<long double>(divisions) / 4.0L;
+auto quantized_measure_length(long double beats, std::uint64_t divisions, bool& quantized, fail_t&& fail)
+    -> rational_t {
+    const auto raw_rows = rows_in_beats(beats, divisions);
     if (!std::isfinite(raw_rows) || raw_rows > static_cast<long double>(divisions) * 1'000'000.0L)
         fail(osu_mania_parse_diagnostic_code_t::measure_limit,
              "osu! timing span exceeds the bounded editor measure limit");
-    const auto rows = std::max<std::uint64_t>(1, static_cast<std::uint64_t>(std::llround(raw_rows)));
+    const auto rows = whole_measure_rows(raw_rows, divisions);
     quantized = quantized || std::fabs(raw_rows - static_cast<long double>(rows)) > 1.0e-9L;
     const auto divisor = std::gcd(rows, divisions);
     return {rows / divisor, divisions / divisor};
@@ -291,7 +330,7 @@ auto derive_measure_lengths(const std::vector<timeline_line_t>& timeline,
                            fail_t&& fail) -> std::pair<std::vector<rational_t>, std::uint64_t> {
     std::vector<rational_t> lengths;
     lengths.reserve(timeline.size() - 1);
-    constexpr std::uint64_t divisions = default_divisions_per_standard_measure;
+    const auto divisions = osu_grid_divisions(anchors);
     for (std::size_t index = 0; index + 1 < timeline.size(); ++index) {
         const auto& begin = timeline[index];
         const auto end = timeline[index + 1].time;
@@ -300,7 +339,7 @@ auto derive_measure_lengths(const std::vector<timeline_line_t>& timeline,
         if (!std::isfinite(duration) || duration <= 0.0L || !std::isfinite(beats) || beats <= 0.0L)
             fail(osu_mania_parse_diagnostic_code_t::internal_conversion_error,
                  "measure timeline contains a non-positive interval");
-        lengths.push_back(quantized_measure_length(beats, quantized, fail));
+        lengths.push_back(quantized_measure_length(beats, divisions, quantized, fail));
     }
     return {std::move(lengths), divisions};
 }
@@ -310,8 +349,8 @@ inline auto measure_row_boundaries(long double begin, long double end,
                             std::uint64_t& capacity, bool& quantized)
     -> std::vector<std::pair<long double, std::uint64_t>> {
     std::vector<std::pair<long double, std::uint64_t>> result{{begin, 0}};
-    for (const auto& anchor : anchors)
-        if (anchor.time > begin && anchor.time < end) result.emplace_back(anchor.time, 0);
+    for (auto index = starts_after(anchors, begin); index < anchors.size() && anchors[index].time < end; ++index)
+        result.emplace_back(anchors[index].time, 0);
     result.emplace_back(end, 0);
     if (capacity < result.size() - 1) {
         capacity = result.size() - 1;
@@ -355,9 +394,7 @@ auto make_editable_measures(const std::vector<rational_t>& lengths,
         const auto expected = static_cast<long double>(line.meter_numerator) /
                               static_cast<long double>(line.meter_denominator);
         const auto actual = static_cast<long double>(rows) / divisions;
-        const bool crosses_timing_point = std::ranges::any_of(anchors, [&](const auto& anchor) {
-            return anchor.time > line.time && anchor.time < timeline[index + 1].time;
-        });
+        const bool crosses_timing_point = boundaries.size() > 2;
         if (!crosses_timing_point && std::fabs(actual - expected) < 1.0e-9L &&
             line.meter_numerator > 0 && line.meter_denominator > 0)
             measure.definition.meter = meter_t{static_cast<std::uint32_t>(line.meter_numerator),
@@ -372,9 +409,24 @@ auto make_editable_measures(const std::vector<rational_t>& lengths,
     return result;
 }
 
+using row_boundary_t = std::pair<long double, std::uint64_t>;
+
+// Source times are rounded to whole milliseconds, so on a fine grid most of them miss the row the
+// charter meant. Take the row of the usual grid when it rounds to the same millisecond.
+inline auto usual_grid_row(std::uint64_t row, const row_boundary_t& begin, const row_boundary_t& end,
+                           std::uint64_t step) -> std::uint64_t {
+    constexpr auto rounding_ms = 0.5L;
+    if (row == begin.second) return row;
+    const auto usual = (row + step / 2) / step * step;
+    if (usual < begin.second || usual > end.second) return row;
+    const auto moved = static_cast<long double>(usual > row ? usual - row : row - usual) *
+                       (end.first - begin.first) / static_cast<long double>(end.second - begin.second);
+    return moved < rounding_ms ? usual : row;
+}
+
 inline auto position_at_time(long double time, const std::vector<measure_geometry_t>& geometries,
                       const std::vector<measure_chunk_t>& measures,
-                      const std::vector<timing_point_t>& anchors)
+                      const std::vector<timing_point_t>& anchors, std::uint64_t divisions)
     -> std::optional<local_position_t> {
     const auto found = std::upper_bound(geometries.begin(), geometries.end(), time,
                                         [](long double value, const auto& measure) {
@@ -396,6 +448,7 @@ inline auto position_at_time(long double time, const std::vector<measure_geometr
     auto row = static_cast<std::uint64_t>(
         std::llround(fraction * static_cast<long double>(right->second - left->second))) +
         left->second;
+    row = usual_grid_row(row, *left, *right, divisions / default_divisions_per_standard_measure);
     // A time that rounds onto the next bar line belongs on that downbeat.
     if (row >= geometries[index].capacity && index + 1 < measures.size())
         return local_position_t{measures[index + 1].id, 0};

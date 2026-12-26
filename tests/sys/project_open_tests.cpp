@@ -390,7 +390,7 @@ TEST_CASE("osu imports surface bounded timing quantization warnings",
 
     CHECK(opened.error.empty());
     REQUIRE(opened.warnings.size() == 1);
-    CHECK(opened.warnings.front().find("960") != std::string::npos);
+    CHECK(opened.warnings.front().contains("between the editor's rows"));
 }
 
 TEST_CASE("dropped project extension filter matches every supported opener",

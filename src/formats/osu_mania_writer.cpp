@@ -888,6 +888,17 @@ auto measure_start_needs_red_line(const chart_document_t& chart, const measure_i
     return (row - previous) * 4 % bar_rows_times_four != 0;
 }
 
+// A red line imported with a negative beat length has a positive BPM in the chart. It goes back out
+// negative until its BPM is edited.
+auto was_reversed(const bpm_event_t& event, long double beat_length) -> bool {
+    constexpr auto import_tolerance = 0.02L;
+    if (event.provenance.source_field != "TimingPoints") return false;
+    const auto parts = split(event.provenance.source_spelling, ',');
+    long double source{};
+    return parts.size() > 1 && parse_number(parts[1], source) && source < 0.0L &&
+           std::fabs(-source - beat_length) <= -source * import_tolerance;
+}
+
 template <typename timestamp_t, typename account_t, typename fail_t>
 auto build_osu_timing_output(
     const chart_document_t& chart, const measure_index_t& measures,
@@ -914,15 +925,17 @@ auto build_osu_timing_output(
             effects &= ~1U;
         return effects;
     };
-    for (const auto& bpm : bpm_timing.events)
+    for (const auto& bpm : bpm_timing.events) {
+        const auto beat_length = 60'000.0L / positive_bpm_value(bpm.event->beats_per_minute, fail);
         append_osu_timing_line(output, red_rows, timing_rows, serial, bpm.row,
-                               60'000.0L / positive_bpm_value(bpm.event->beats_per_minute, fail),
+                               was_reversed(*bpm.event, beat_length) ? -beat_length : beat_length,
                                osu_meter_at(chart, measures, bpm.row, fail), true,
                                bpm.event->provenance.source_order
                                    ? bpm.event->provenance.source_order
                                    : bpm.insertion_order,
                                sample_fields_at(bpm.row), measures,
                                timestamp_at_row, effects_at, account_event, fail);
+    }
     for (const auto& entry : measures.entries) {
         const auto row = entry.absolute_begin_row;
         if (!measure_start_needs_red_line(chart, measures, red_rows, row, fail)) continue;
@@ -1314,6 +1327,19 @@ struct osu_serialized_time_t {
     std::string text;
 };
 
+struct osu_note_row_t {
+    std::uint64_t row{};
+    // To the next row of the usual grid, or to the next row for a note between those.
+    std::uint64_t spacing{1};
+
+    static auto from(std::uint64_t row, std::uint64_t row_in_measure, std::uint64_t divisions) -> osu_note_row_t {
+        const auto step = divisions / default_divisions_per_standard_measure;
+        const bool on_usual_grid = divisions % default_divisions_per_standard_measure == 0 && step > 0 &&
+                                   row_in_measure % step == 0;
+        return {row, on_usual_grid ? step : 1};
+    }
+};
+
 struct osu_note_sample_t {
     std::int64_t hit_sound{};
     std::array<std::string, 4> values{"0", "0", "0", "0"};
@@ -1322,23 +1348,25 @@ struct osu_note_sample_t {
 
 // An imported whole millisecond still names an unmoved note when its row is the
 // nearest to it. Recomputing would round the row's exact time, which can land a
-// millisecond away from the source.
+// millisecond away from the source. On a fine grid, import puts notes on the rows of
+// the usual grid, so those compare with their neighbours there.
 template <typename timestamp_t>
-auto is_retained_time_on_row(std::uint64_t row, const retained_osu_time_t& retained,
+auto is_retained_time_on_row(osu_note_row_t at, const retained_osu_time_t& retained,
                              timestamp_t&& timestamp_at_row) -> bool {
+    const auto [row, spacing] = at;
     if (std::floor(retained.value) != retained.value) return false;
     const auto distance = std::fabs(timestamp_at_row(row) - retained.value);
     if (distance >= 1.0L) return false;
-    if (row > 0 && std::fabs(timestamp_at_row(row - 1) - retained.value) <= distance) return false;
-    return std::fabs(timestamp_at_row(row + 1) - retained.value) > distance;
+    if (row >= spacing && std::fabs(timestamp_at_row(row - spacing) - retained.value) <= distance) return false;
+    return std::fabs(timestamp_at_row(row + spacing) - retained.value) > distance;
 }
 
 template <typename timestamp_t, typename fail_t>
-auto serialize_osu_note_time(std::uint64_t row,
+auto serialize_osu_note_time(osu_note_row_t at,
                              std::optional<retained_osu_time_t> retained, bool lazer_profile,
                              bool& rounded_hit_time, timestamp_t&& timestamp_at_row,
                              fail_t&& fail) -> osu_serialized_time_t {
-    const auto exact = timestamp_at_row(row);
+    const auto exact = timestamp_at_row(at.row);
     if (lazer_profile) {
         if (!std::isfinite(exact) || exact < -86'400'000.0L || exact > 604'800'000.0L)
             fail(osu_mania_write_diagnostic_code_t::unrepresentable_position,
@@ -1351,7 +1379,7 @@ auto serialize_osu_note_time(std::uint64_t row,
                  "hit-object time cannot be serialized as a finite decimal", "HitObjects.time");
         return {exact, std::move(text)};
     }
-    if (retained && is_retained_time_on_row(row, *retained, timestamp_at_row))
+    if (retained && is_retained_time_on_row(at, *retained, timestamp_at_row))
         return {retained->value, retained->spelling};
     const auto rounded = writer_round_ms(exact);
     if (!rounded)
@@ -1422,7 +1450,7 @@ auto build_osu_note_sample(const note_t& note, const song_document_t& song, bool
 }
 
 template <typename timestamp_t, typename fail_t, typename warn_t, typename account_t>
-auto serialize_osu_note(const note_t& note, std::uint64_t begin_row, std::size_t lane,
+auto serialize_osu_note(const note_t& note, std::uint64_t begin_row, std::uint64_t divisions, std::size_t lane,
                         std::size_t keys, const song_document_t& song,
                         const measure_index_t& measures,
                         const std::unordered_map<std::uint64_t, retained_osu_note_times_t>& retained,
@@ -1441,7 +1469,8 @@ auto serialize_osu_note(const note_t& note, std::uint64_t begin_row, std::size_t
              "roll was exported as an osu!mania hold", "HitObjects.type");
     const auto source = retained.find(note.id.value);
     const auto head = serialize_osu_note_time(
-        begin_row, source == retained.end() ? std::nullopt : source->second.head, lazer_profile,
+        osu_note_row_t::from(begin_row, note.position.row, divisions),
+        source == retained.end() ? std::nullopt : source->second.head, lazer_profile,
         rounded_hit_time, timestamp_at_row, fail);
     std::optional<osu_serialized_time_t> tail;
     if (note.end) {
@@ -1450,7 +1479,8 @@ auto serialize_osu_note(const note_t& note, std::uint64_t begin_row, std::size_t
             fail(osu_mania_write_diagnostic_code_t::unrepresentable_position,
                  "hold tail lies before its head or outside chart geometry", "HitObjects.end");
         tail = serialize_osu_note_time(
-            *end_row, source == retained.end() ? std::nullopt : source->second.tail,
+            osu_note_row_t::from(*end_row, note.end->row, divisions),
+            source == retained.end() ? std::nullopt : source->second.tail,
             lazer_profile, rounded_hit_time, timestamp_at_row, fail);
         if (tail->value < head.value)
             fail(osu_mania_write_diagnostic_code_t::unrepresentable_position,
@@ -1744,7 +1774,7 @@ auto write_osu_chart(const song_document_t& song, osu_mania_write_options_t opti
                     fail(osu_mania_write_diagnostic_code_t::unrepresentable_position,
                          "note head lies outside chart geometry", "HitObjects.time");
                 hit_output.push_back(serialize_osu_note(
-                    note, *begin_row, *lane, keys, song, measures, retained_note_times,
+                    note, *begin_row, chart->divisions_per_standard_measure, *lane, keys, song, measures, retained_note_times,
                     lazer_profile, rounded_hit_time, timestamp_at_row, note_serial, account_event,
                     fail, warn));
                 ++note_serial;

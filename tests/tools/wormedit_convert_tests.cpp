@@ -163,7 +163,7 @@ TEST_CASE("wormedit-convert reports import quantization without rejecting the ch
     REQUIRE(run.result["ok"].get<bool>());
     REQUIRE(run.result["artifacts"].size() == 1);
     REQUIRE(run.result["import_warnings"].size() == 1);
-    CHECK(run.result["import_warnings"][0].get<std::string>().find("960") != std::string::npos);
+    CHECK(run.result["import_warnings"][0].get<std::string>().contains("between the editor's rows"));
 }
 
 TEST_CASE("wormedit-convert re-exports an unedited BMS chart byte for byte",

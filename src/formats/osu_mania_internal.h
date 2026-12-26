@@ -63,6 +63,8 @@ struct timing_point_t {
     std::int64_t sample_index{};
     std::int64_t volume{};
     bool uninherited{};
+    // A red line with a negative beat length; beat_length is then its size.
+    bool reversed{};
     std::uint32_t effects{};
     std::size_t order{};
     std::string raw_line;

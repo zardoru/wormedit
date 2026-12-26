@@ -498,7 +498,7 @@ TEST_CASE("osu!mania bounds many short decimal measures without losing a positiv
         "64,192,0,1,0,0:0:0:0:\n192,192,2000,128,0,2001:0:0:0:\n"));
     REQUIRE(parsed.value);
     const auto& chart = parsed.value->charts.front();
-    CHECK(chart.divisions_per_standard_measure == 960);
+    CHECK(chart.divisions_per_standard_measure == 96'000);
     CHECK(chart.measures.size() >= 256);
     CHECK(wormedit::validate_document(*parsed.value).empty());
     check_core_note_time(chart, "64,192,0,", 0, 1.0e-9L);
@@ -520,7 +520,7 @@ TEST_CASE("osu!mania fast and near-stop reset geometry has bounded playback timi
     REQUIRE(parsed.value);
     CHECK(wormedit::validate_document(*parsed.value).empty());
     const auto& chart = parsed.value->charts.front();
-    CHECK(chart.divisions_per_standard_measure == 960);
+    CHECK(chart.divisions_per_standard_measure == 96'000'000);
     check_core_note_time(chart, "64,192,82223,", 82223, 0.001L);
     check_core_note_time(chart, "128,192,106716,", 106716, 6.0L);
     check_core_note_time(chart, "192,192,106715,", 106715, 6.0L);

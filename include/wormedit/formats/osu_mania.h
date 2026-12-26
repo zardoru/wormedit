@@ -37,6 +37,7 @@ enum class osu_mania_parse_diagnostic_code_t {
     source_limit,
     internal_conversion_error,
     timing_quantization,
+    reversed_timing,
 };
 
 using osu_mania_parse_diagnostic_t =
@@ -85,7 +86,7 @@ struct osu_mania_write_options_t {
     std::size_t max_lines{1'000'000};
     std::size_t max_events{500'000};
     std::size_t max_measures{65'536};
-    std::size_t max_rows_per_measure{1'000'000};
+    std::size_t max_rows_per_measure{1'000'000'000};
     // Applies to serialized non-timeline fields, including retained fields.
     std::size_t max_metadata_fields{4'096};
     std::size_t max_metadata_bytes{1U * 1024U * 1024U};

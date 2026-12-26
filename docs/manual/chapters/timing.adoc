@@ -74,6 +74,11 @@ approximate; *Advanced exact fraction* shows and edits the exact value. Opening 
 editor never rounds the stored value.
 * A *negative BPM* works in BMS charts only. Time runs backwards from there to the next positive BPM,
 while every note keeps the measure it is written in. StepMania's negative BPMs import as warps.
+osu! red lines with a negative beat length scroll forwards here, and an osu! export writes them
+negative again unless you change their BPM.
+* An osu! chart with very short red lines, such as an SV effect that lasts a few milliseconds, opens
+with more rows per measure than usual, so that each line keeps its BPM. Snapping works as in any
+other chart.
 * *Stops* and *delays* take a duration in seconds or, for BMS, in `#STOP` ticks. *SV* and *SPD*
 take a multiplier; *SPD* also takes a transition length.
 * In Timing focus (kbd:[F3]), kbd:[Ctrl]-click an empty BPM row to add a change with the current

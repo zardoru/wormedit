@@ -40,7 +40,9 @@ struct fit_fixture_t {
     wormedit::ui::workspace_action_t action{};
     bool downscroll;
 
-    explicit fit_fixture_t(bool down) : history(document_history_t::from(fit_song(down))), downscroll(down) {
+    explicit fit_fixture_t(bool down) : fit_fixture_t(fit_song(down), down) {}
+    fit_fixture_t(const song_document_t& song, bool down)
+        : history(document_history_t::from(song)), downscroll(down) {
         const auto bound = workspace_controller_t::from(history);
         expect_fit(bound.value.has_value());
         workspace = *bound.value;
@@ -139,6 +141,22 @@ TEST_CASE("Compose beat BPM drag follows upscroll and downscroll with exact comm
           "[sys][beat-fit][downscroll]") {
     check_beat_drag(false);
     check_beat_drag(true);
+}
+
+TEST_CASE("A beat with its own BPM can be fitted and keeps that BPM", "[sys][beat-fit]") {
+    auto song = fit_song(false);
+    auto& chart = song.charts.front();
+    chart.bpms.push_back({.id = object_id_t{9001},
+                          .position = {chart.measures.front().id, chart.divisions_per_standard_measure / 2},
+                          .beats_per_minute = {240, 1}});
+    fit_fixture_t fixture(song, false);
+    fixture.send(WORM_UI_COMPOSE_INPUT_BEAT_FIT_BEGIN, 120);
+    check_fit_proposal(fixture, 90, 44'100, {160, 1});
+    fixture.send(WORM_UI_COMPOSE_INPUT_BEAT_FIT_RELEASE, 90);
+    const auto& bpms = fixture.history.document.charts.front().bpms;
+    expect_fit(bpms.size() == 2);
+    expect_fit(bpms[0].beats_per_minute == signed_rational_t{160, 1});
+    expect_fit(bpms[1].beats_per_minute == signed_rational_t{240, 1});
 }
 
 TEST_CASE("Compose Shift beat drag follows upscroll and downscroll when fitting audio offset",

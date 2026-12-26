@@ -1224,6 +1224,7 @@ auto timing_index_t::query_seconds(const measure_index_t& measures, local_positi
 
 namespace {
 
+// A change on the beat itself only sets the tempo after it, so it does not affect the fit.
 auto is_selected_bpm_last_before_beat(const chart_document_t& chart,
                                       const measure_index_t& measures, object_id_t selected,
                                       std::uint64_t anchor_row, std::uint64_t beat_row) -> bool {
@@ -1232,7 +1233,7 @@ auto is_selected_bpm_last_before_beat(const chart_document_t& chart,
             continue;
         }
         const auto row = measures.row_of(event.position);
-        if (!row || (*row >= anchor_row && *row <= beat_row)) {
+        if (!row || (*row >= anchor_row && *row < beat_row)) {
             return false;
         }
     }
@@ -1283,7 +1284,7 @@ auto beat_fit_selection(const chart_document_t& chart, const measure_index_t& me
     }
     if (!is_selected_bpm_last_before_beat(chart, measures, bpm_event, *anchor_row, *beat_row)) {
         return error(timing_error_code_t::invalid_fit,
-                     "selected BPM event is not the last unambiguous change before beat");
+                     "another BPM change lies between the selected one and the beat");
     }
     return beat_fit_selection_t{static_cast<std::size_t>(selected - chart.bpms.begin()),
                                 *anchor_row, *beat_row};

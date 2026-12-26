@@ -166,7 +166,8 @@ change (or anchor) and that beat stretches so the line lands where you drop it; 
 * kbd:[Escape] cancels the fit and leaves timing unchanged.
 
 Fit from the start of the song outward: each fit pivots on the last BPM change or anchor before
-it, so earlier fits stay in place.
+it, so earlier fits stay in place. A beat that has a BPM change of its own keeps it: only the tempo
+before the beat changes.
 
 == The song offset
 

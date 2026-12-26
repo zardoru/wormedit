@@ -484,39 +484,6 @@ struct chart_cut_t {
         }
         return music;
     }
-    auto anchor_rate() const -> std::optional<std::uint32_t> {
-        const auto music = music_asset();
-        if (!music) return {};
-        const auto evidence = std::ranges::find(context.sources, *music, &export_cut_source_t::asset);
-        if (evidence != context.sources.end()) return evidence->native_sample_rate;
-        const auto* asset = context.source.find_audio_asset(*music);
-        return asset ? std::optional{asset->stream.sample_rate} : std::nullopt;
-    }
-    auto rewrite_anchors() -> bool {
-        if (source.timing_anchors.empty()) return true;
-        const auto rate = anchor_rate();
-        if (!rate || !*rate) {
-            context.report(diagnostic_severity_t::error, diagnostic_code_t::unsupported_feature,
-                "Export cuts need one proven source music clock for timing anchors.");
-            return false;
-        }
-        result.timing_anchors.clear();
-        for (auto anchor : source.timing_anchors) {
-            if (anchor.source_sample_frame > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return false;
-            const signed_rational_t source_seconds{static_cast<std::int64_t>(anchor.source_sample_frame), *rate};
-            const auto time = source_time(anchor.position);
-            const auto position = map(anchor.position);
-            if (!time || context.timeline.contains_seconds(*time) ||
-                context.timeline.contains_seconds(source_seconds) || !position) continue;
-            const auto mapped = context.timeline.collapsed_seconds(source_seconds);
-            const auto frame = mapped ? sample_frame_at(*mapped, export_cut_render_sample_rate) : sample_frame_result_t{};
-            if (!frame.frame) return false;
-            anchor.position = *position;
-            anchor.source_sample_frame = *frame.frame;
-            result.timing_anchors.push_back(std::move(anchor));
-        }
-        return true;
-    }
     void rewrite_bookmarks() {
         result.bookmarks.clear();
         for (auto bookmark : source.bookmarks) {
@@ -735,7 +702,7 @@ auto transform_chart(const chart_document_t& original, transform_context_t& cont
             "Retained sound channels require exact source-slice preparation before applying export cuts.");
         return {};
     }
-    if (!edit.rewrite_anchors()) return {};
+    edit.result.timing_anchors.clear(); // Only editing uses them; no format stores one.
     const auto offset = context.timeline.collapsed_seconds(chart.beat_zero_audio_offset_seconds);
     if (!offset) return {};
     edit.result.beat_zero_audio_offset_seconds = *offset;

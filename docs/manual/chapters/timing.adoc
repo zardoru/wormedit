@@ -51,7 +51,8 @@ Hidden by default: click *SET: Off* in *Timing Settings* to show it.
 |osu!mania.
 
 |Anchor
-|Pins a beat to an exact moment of the song audio; beat fitting pivots on anchors.
+|Pins a beat to an exact moment of the song audio; beat fitting pivots on anchors. Anchors only
+help while editing: exports leave them out.
 |Wormedit only.
 |===
 

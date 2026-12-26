@@ -1073,7 +1073,7 @@ void validate_unsupported_chart_features(const chart_document_t& chart,
     };
     if ((!can_project_timing && unsupported(chart.pauses)) || unsupported(chart.warps) ||
         (!can_project_timing && unsupported(chart.scrolls)) || unsupported(chart.speeds) || unsupported(chart.kiai) ||
-        !chart.timing_anchors.empty() || !chart.sections.empty() || !chart.sound_channels.empty())
+        !chart.sound_channels.empty())
         fail(bms_write_diagnostic_code_t::unsupported_feature,
              "chart contains timing or media features outside the normalized writer slice",
              "$.charts[]");
@@ -1082,6 +1082,10 @@ void validate_unsupported_chart_features(const chart_document_t& chart,
         warn(diagnostics, bms_write_diagnostic_code_t::lossy_transform,
              "BMS has no supported bookmark representation; bookmarks are omitted",
              "$.charts[].bookmarks");
+    if (!chart.sections.empty())
+        warn(diagnostics, bms_write_diagnostic_code_t::lossy_transform,
+             "BMS has no named sections; they are omitted",
+             "$.charts[].sections");
     const auto has_semantic_notes = std::ranges::any_of(chart.measures, [](const auto& measure) {
         return std::ranges::any_of(measure.notes, [](const auto& note) {
             return !note.semantic_layers.empty();

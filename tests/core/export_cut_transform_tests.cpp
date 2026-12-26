@@ -260,7 +260,7 @@ TEST_CASE("Export cuts inside a stop or delay retain its exact remaining duratio
     REQUIRE(note);
     CHECK(time_of(chart, note->position) == signed_rational_t{7, 4});
 }
-TEST_CASE("Cut music is planned once on the canonical clock and anchors follow it", "[core][export-cut][export]") {
+TEST_CASE("Cut music is planned once on the canonical clock and anchors stay behind", "[core][export-cut][export]") {
     auto song = export_song();
     song.audio_assets = {{.id = asset_id_t{60}, .source_path = "music.wav",
         .stream = {.sample_rate = 44100, .channels = 2, .frame_count = 176400, .seekable = true}}};
@@ -274,8 +274,7 @@ TEST_CASE("Cut music is planned once on the canonical clock and anchors follow i
     CHECK((result.value->audio_plans.front().asset == asset_id_t{60} &&
         result.value->audio_plans.front().output_frames == 168000 &&
         result.value->document.resources.front().asset != asset_id_t{60}));
-    REQUIRE(result.value->document.charts.front().timing_anchors.size() == 1);
-    CHECK((result.value->document.charts.front().timing_anchors.front().source_sample_frame == 48000 &&
+    CHECK((result.value->document.charts.front().timing_anchors.empty() &&
         song.audio_assets.front().stream.sample_rate == 44100 &&
         song.charts.front().timing_anchors.front().source_sample_frame == 66150));
 }

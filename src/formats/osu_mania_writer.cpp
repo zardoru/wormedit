@@ -1013,14 +1013,15 @@ void validate_osu_chart_features(const chart_document_t& chart,
         fail(osu_mania_write_diagnostic_code_t::output_limit,
              "chart measure count exceeds the configured export bound", "measures");
     const bool unsupported = !chart.pauses.empty() || !chart.warps.empty() ||
-                             !chart.speeds.empty() || !chart.sections.empty() ||
-                             !chart.timing_anchors.empty() || chart.bms_control_tree ||
+                             !chart.speeds.empty() || chart.bms_control_tree ||
                              !chart.active_branch_selection.empty();
     if (unsupported)
         fail(osu_mania_write_diagnostic_code_t::unsupported_feature,
-             "osu!mania cannot represent pauses, warps, speed curves, sections, timing anchors, "
-             "or conditional branches",
+             "osu!mania cannot represent pauses, warps, speed curves, or conditional branches",
              "chart");
+    if (!chart.sections.empty())
+        warn(osu_mania_write_diagnostic_code_t::lossy_transform,
+             "osu!mania has no named sections; they are omitted", "sections");
     if (chart.beat_zero_audio_offset_seconds.denominator == 0)
         fail(osu_mania_write_diagnostic_code_t::invalid_document,
              "beat-zero audio offset has a zero denominator", "beat_zero_audio_offset_seconds");

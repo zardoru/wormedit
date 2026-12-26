@@ -846,20 +846,21 @@ void report_bmson_chart_losses(const chart_document_t& chart,
         .location = "$.sound_channels"});
 }
 
-void report_bmson_bookmark_loss(const chart_document_t& chart,
+void report_bmson_marker_loss(const chart_document_t& chart,
                                 std::vector<bmson_write_diagnostic_t>& diagnostics) {
-    if (chart.bookmarks.empty()) return;
-    diagnostics.push_back({.severity = diagnostic_severity_t::warning,
-        .code = bmson_write_diagnostic_code_t::lossy_transform,
-        .message = "bookmarks were omitted because BMSON 1.0 has no bookmark feature",
-        .location = "$"});
+    const auto omit = [&](bool has_any, const char* message) {
+        if (has_any) diagnostics.push_back({.severity = diagnostic_severity_t::warning,
+            .code = bmson_write_diagnostic_code_t::lossy_transform, .message = message, .location = "$"});
+    };
+    omit(!chart.bookmarks.empty(), "bookmarks were omitted because BMSON 1.0 has no bookmark feature");
+    omit(!chart.sections.empty(), "sections were omitted because BMSON 1.0 has no named sections");
 }
 
 void validate_bmson_timing_features(const chart_document_t& chart) {
     if (!chart.warps.empty() || !chart.scrolls.empty() || !chart.speeds.empty() ||
-        !chart.kiai.empty() || !chart.timing_anchors.empty() || !chart.sections.empty())
+        !chart.kiai.empty())
         fail(bmson_write_diagnostic_code_t::unsupported_feature,
-             "BMSON 1.0 cannot encode warps, scroll/speed, kiai, anchors, or sections", "$");
+             "BMSON 1.0 cannot encode warps, scroll/speed or kiai", "$");
     for (const auto& pause : chart.pauses)
         if (pause.kind != pause_kind_t::stop || pause.source_unit != pause_unit_t::beats)
             fail(bmson_write_diagnostic_code_t::unsupported_feature,
@@ -1232,7 +1233,7 @@ auto write_impl(const song_document_t& song, bmson_write_options_t options,
         fail(bmson_write_diagnostic_code_t::unsupported_feature,
              "BMSON 1.0 has no beat-zero audio offset field", "$.info");
     report_bmson_chart_losses(chart, diagnostics);
-    report_bmson_bookmark_loss(chart, diagnostics);
+    report_bmson_marker_loss(chart, diagnostics);
     validate_bmson_timing_features(chart);
     validate_bmson_visual_features(chart);
     const auto [grid, index] = writer_geometry(chart);

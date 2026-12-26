@@ -113,6 +113,13 @@ struct program_emission_t {
     void native(const bpm_event_t& value, const bms_native_content_t& content);
     void native(const pause_event_t& value, const bms_native_content_t& content);
     void native(const scroll_event_t& value, const bms_native_content_t& content);
+    void native(const bookmark_t&, const bms_native_content_t&) {
+        warn_loss("BMS has no supported bookmark representation; bookmarks are omitted", "$.program.bookmarks");
+    }
+    void native(const section_t&, const bms_native_content_t&) {
+        warn_loss("BMS has no named sections; they are omitted", "$.program.sections");
+    }
+    void native(const timing_anchor_t&, const bms_native_content_t&) {} // Only editing uses them.
     template<class Value> void native(const Value&, const bms_native_content_t&) {
         fail(bms_write_diagnostic_code_t::unsupported_feature,
             "Native-only scoped content requires a compatible output format.", "$.program.native_content");

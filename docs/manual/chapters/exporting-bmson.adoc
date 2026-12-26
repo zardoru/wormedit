@@ -237,7 +237,7 @@ target's own rules:
 
 * *BMS* and *StepMania* keep BPM changes and stops.
 * *osu!mania* accepts time signatures with a denominator of 4 and a numerator from 1 to 32. It
-cannot store pauses, warps, speed curves or sections, so a chart that uses them is refused
+cannot store pauses, warps or speed curves, so a chart that uses them is refused
 instead of exported with the timing changed.
 
 == What does not carry over

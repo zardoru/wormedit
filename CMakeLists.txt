@@ -57,6 +57,7 @@ if(MSVC)
   add_compile_options(/utf-8)
 endif()
 include(cmake/warnings.cmake)
+include(cmake/windows-code-page.cmake)
 
 option(WORMEDIT_BUILD_APP "Build the SDL3 GPU application" ON)
 option(WORMEDIT_BUILD_EVENT_HARNESS "Build windowless frontend event tests (requires BUILD_TESTING)" OFF)
@@ -325,6 +326,7 @@ add_executable(wormedit-convert
 target_include_directories(wormedit-convert PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(wormedit-convert PRIVATE wormedit::persistence wormedit::core nlohmann_json::nlohmann_json)
 wormedit_enable_warnings(wormedit-convert)
+wormedit_use_utf8_code_page(wormedit-convert)
 
 # Manual reference tables generated from the command registry and layout catalog.
 add_executable(wormedit-manual-reference
@@ -1014,6 +1016,7 @@ if(WORMEDIT_BUILD_APP)
     endif()
 
     wormedit_enable_warnings(wormedit)
+    wormedit_use_utf8_code_page(wormedit)
     wormedit_precompile_headers(wormedit sys)
 endif()
 

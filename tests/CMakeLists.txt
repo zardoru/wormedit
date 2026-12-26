@@ -462,6 +462,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
             DISCOVERY_MODE PRE_TEST)
     endif()
     wormedit_precompile_headers(wormedit_audio_tests audio tests)
+    wormedit_use_utf8_code_page(wormedit_audio_tests)
     catch_discover_tests(wormedit_audio_tests
         TEST_PREFIX "audio."
         PROPERTIES LABELS unit LABELS audio

@@ -148,6 +148,17 @@ TEST_CASE("A chart exported alone brings the sounds that the song lacks", "[inte
     CHECK(chart.contains(title_in_utf8));
 }
 
+TEST_CASE("Sounds with Japanese names are exported on every system", "[integration][export][chart-only]") {
+    const auto name = std::string{title_in_utf8} + ".ogg";
+    sabun_t sabun;
+    sabun.add_sound(name);
+    const auto exported = sabun.export_with({.is_chart_only = true, .encoding = text_encoding_t::utf8});
+    INFO(exported.message);
+    REQUIRE(exported.published);
+    CHECK(sabun.exported_sounds() == names_t{name});
+    CHECK(sabun.exported_chart().contains(" " + name));
+}
+
 TEST_CASE("An export of everything can choose its text encoding", "[integration][export][chart-only]") {
     sabun_t sabun;
     // Saving again copies the sound that was missing.

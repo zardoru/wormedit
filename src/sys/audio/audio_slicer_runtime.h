@@ -100,6 +100,8 @@ private:
     [[nodiscard]] auto recuts_copy() const -> bool { return cuts_copies() && playback_ && start_; }
     // How many cuts the copies in the chart get, the one at a start included.
     [[nodiscard]] auto stem_cut_count() const -> std::size_t { return stem_cut_rows().size() + (recuts_copy() ? 1 : 0); }
+    // Cuts placed by hand are the stem's as soon as they are placed, so nothing is left to keep.
+    [[nodiscard]] auto has_stem_template() const -> bool;
     // The copies drawn from now on do not come with these cuts yet.
     [[nodiscard]] auto lacks_stem_template() const -> bool;
     // The draft, less what does not apply to cuts placed by hand.

@@ -242,6 +242,8 @@ Under *Result*, *Cut the stem* is chosen. What the large button does depends on 
 
 * Not in the chart yet, for example a loop you are about to place: *Use these cuts for new copies* keeps
   the cuts with the stem. Every copy you draw comes down cut.
+* Cuts you place by hand belong to the stem at once, so there is nothing to press for new copies: the
+  button then reads *New copies get these cuts* and is off.
 * Already in the chart: *Cut the stem in the chart* also adds an event at the start of every piece, and
   each one continues the recording. When the stem plays several times, all the copies that are still
   whole are cut. Copies that have cuts already, or that notes play, stay as they are.

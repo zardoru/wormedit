@@ -400,6 +400,13 @@ struct stem_session_t {
     }
     [[nodiscard]] auto sound() const -> const resource_entry_t& { return history.document.resources.front(); }
 };
+
+// The button is off because the stem has the cuts, and says so.
+void check_nothing_left(const ui::audio_slicer_view_t& plan, std::string_view reason) {
+    CHECK_FALSE(plan.can_slice);
+    CHECK(plan.slice_label == "New copies get these cuts");
+    CHECK(plan.message.starts_with(reason));
+}
 } // namespace
 
 TEST_CASE("Slicer cuts a BMSON stem where it plays, without new sounds", "[unit][audio][slicer-ui]") {
@@ -416,8 +423,7 @@ TEST_CASE("Slicer cuts a BMSON stem where it plays, without new sounds", "[unit]
     CHECK(session.history.document.resources.size() == sounds);
 
     // Reading the same grid again finds nothing left to cut.
-    const auto again = session.read_plan();
-    CHECK((!again.can_slice && again.message.starts_with("New copies of the stem come with these cuts.")));
+    check_nothing_left(session.read_plan(), "New copies of the stem come with these cuts.");
 }
 
 TEST_CASE("Slicer keeps cuts for a stem that is not in the chart yet", "[unit][audio][slicer-ui]") {
@@ -429,7 +435,7 @@ TEST_CASE("Slicer keeps cuts for a stem that is not in the chart yet", "[unit][a
     CHECK(session.sound().cut_frames.size() == audible_pieces(plan) - 1);
     CHECK(session.sound().sound_kind == sound_kind_t::stem);
     CHECK(bgm_event_count(session.history.document) == 0);
-    CHECK_FALSE(session.read_plan().can_slice);
+    check_nothing_left(session.read_plan(), "The stem comes with these cuts when you draw it in Compose.");
 }
 
 namespace {

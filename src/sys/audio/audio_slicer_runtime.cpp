@@ -504,13 +504,18 @@ auto runtime::audio_slicer_t::stem_cut_rows() const -> std::vector<std::uint64_t
     return rows;
 }
 
+auto runtime::audio_slicer_t::has_stem_template() const -> bool {
+    return has_placed_cuts_ && has_stem_lane_ && !piece_frames().empty();
+}
+
 auto runtime::audio_slicer_t::lacks_stem_template() const -> bool {
-    return !(has_placed_cuts_ && has_stem_lane_) && !piece_frames().empty();
+    return !has_stem_template() && !piece_frames().empty();
 }
 
 auto runtime::audio_slicer_t::piece_frames() const -> std::vector<std::uint64_t> {
     std::vector<std::uint64_t> frames;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
+    if (!content_) return frames;
     for (const auto& event : content_->events)
         if (event.range.begin_frame > start_) frames.push_back(event.range.begin_frame);
 #endif
@@ -903,7 +908,7 @@ auto runtime::audio_slicer_t::slice_label() const -> std::string {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (cuts_stem()) {
         const auto cuts = content_ ? stem_cut_count() : 0;
-        if (!cuts) return "Use these cuts for new copies";
+        if (!cuts) return has_stem_template() ? "New copies get these cuts" : "Use these cuts for new copies";
         const auto copies = static_cast<std::size_t>(std::ranges::count_if(copies_, [&](const auto& copy) {
             return !missing_rows(copy).empty();
         }));
@@ -927,6 +932,8 @@ auto runtime::audio_slicer_t::stem_problem() const -> std::string {
         return std::to_string(cuts) + " cuts, and one step makes at most " +
                std::to_string(maximum_bmson_sound_markers) + ". Use fewer cuts.";
     if (cuts || lacks_stem_template()) return {};
+    if (!placement_blocked_.empty() && is_played_)
+        return "New copies of the stem come with these cuts. " + placement_blocked_;
     return is_played_ ? "New copies of the stem come with these cuts. Clear cuts to choose others."
                            : "The stem comes with these cuts when you draw it in Compose. Clear cuts to choose others.";
 }

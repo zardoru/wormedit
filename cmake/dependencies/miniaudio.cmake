@@ -9,8 +9,10 @@ if(MINIAUDIO_SOURCE_DIR)
 else()
     FetchContent_Declare(
         wormedit_miniaudio_source
-        URL https://codeload.github.com/mackron/miniaudio/tar.gz/9634bedb5b5a2ca38c1ee7108a9358a4e233f14d
-        URL_HASH SHA256=1a3a79b80fc6f0b0cc155e28b954a598e0ddfa2db64e2afa8466be88c476fa55
+        # 0.11.26. Before it, a seek in an MP3 that stores an encoder delay landed up to 26 ms off,
+        # and could fail near the end of the file.
+        URL https://codeload.github.com/mackron/miniaudio/tar.gz/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6
+        URL_HASH SHA256=b142cefa199ec27cfe77c5da7514d4a82fdc208444dd0abef947efeada14b60d
         # Wormedit owns the decoder target and only needs the pinned sources.
         SOURCE_SUBDIR __wormedit_dependency_source_only
     )

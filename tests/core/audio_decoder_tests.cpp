@@ -76,6 +76,48 @@ TEST_CASE("adjacent MP3 read_at blocks agree with continuous reads across interv
     check_mp3_continuity(actual == expected);
 }
 
+auto is_same_block(const wormedit::audio::read_result_t& read, std::span<const float> actual,
+                   const wormedit::audio::read_result_t& wanted, std::span<const float> expected) -> bool {
+    const auto samples = wanted.frames_read * wormedit::audio::output_channel_count;
+    return !read.status.has_failure() && read.frames_read == wanted.frames_read &&
+           std::ranges::equal(actual.first(samples), expected.first(samples));
+}
+
+// The first frames of the blocks that read differently after a seek than from start to end.
+auto misplaced_blocks(wormedit::audio::decoder_t& continuous, wormedit::audio::decoder_t& positioned)
+    -> std::vector<std::uint64_t> {
+    using namespace wormedit::audio;
+    const auto frames = continuous.info()->output_frame_count;
+    std::vector<float> expected(maximum_read_frames * output_channel_count);
+    std::vector<float> actual(expected.size());
+    std::vector<std::uint64_t> misplaced;
+    for (std::uint64_t first = 0; first < frames; first += maximum_read_frames) {
+        const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(maximum_read_frames, frames - first));
+        const auto wanted = continuous.read_frames(expected, count);
+        // Going back to the start first makes every read a seek.
+        const auto is_positioned = positioned.seek(0) && positioned.seek(first);
+        const auto read = positioned.read_frames(actual, count);
+        if (!is_positioned || wanted.frames_read != count || !is_same_block(read, actual, wanted, expected))
+            misplaced.push_back(first);
+    }
+    return misplaced;
+}
+
+TEST_CASE("MP3 seeks land on the exact sample when the file stores an encoder delay",
+          "[audio][decoder][fixture]") {
+    using namespace wormedit::audio;
+    const auto path = std::filesystem::path{WORMEDIT_FIXTURE_DIR} / "audio/encoder-delay.mp3";
+    for (const auto index : {decoder_index_t::build, decoder_index_t::skip}) {
+        CAPTURE(index == decoder_index_t::build);
+        decoder_t continuous;
+        decoder_t positioned;
+        REQUIRE(continuous.open(path, nullptr, index));
+        REQUIRE(positioned.open(path, nullptr, index));
+        REQUIRE(continuous.info()->output_frame_count > long_source_frames);
+        CHECK(misplaced_blocks(continuous, positioned) == std::vector<std::uint64_t>{});
+    }
+}
+
 auto fixture_audio_path(std::string_view name, std::string_view extension)
     -> std::filesystem::path {
     return std::filesystem::path(WORMEDIT_FIXTURE_DIR) / "audio" /

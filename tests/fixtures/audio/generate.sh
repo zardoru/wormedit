@@ -38,3 +38,10 @@ ffmpeg -hide_banner -loglevel error -y \
     -i "$fixture_dir/keysound-c4.mp3" -c:a copy -id3v2_version 4 \
     -metadata title='Título 雪' -metadata artist='Björk' \
     "$fixture_dir/tagged-project.mp3"
+
+# Unlike the MP3 files above, this one keeps the Info header with the encoder's delay, as song files
+# do, and is long enough (over 30 seconds) for the decoder to build a seek table.
+ffmpeg -hide_banner -loglevel error -y \
+    -f lavfi -i 'aevalsrc=0.25*sin(2*PI*(200*t+20*t*t)):s=44100:d=32' \
+    -map_metadata -1 -vn -ar 44100 -ac 1 -c:a libmp3lame -b:a 32k -id3v2_version 0 \
+    "$fixture_dir/encoder-delay.mp3"

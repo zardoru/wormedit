@@ -184,7 +184,7 @@ place a sound there directly.
 *Sounds that belong together share a BGM column.* When kbd:[`] moves notes, a series such as `piano_01`,
 `piano_02`, `piano_03` stays together in one column, so you can follow a part in the BGM and pick it back out.
 Wormedit goes by sound groups: select the sounds in the Sounds dock and click *Suggest groups…* to group them by
-name. Without groups, only repeats of the very same sound are kept together. Notes join the column their group
+name. It recognizes numbers, pitches (`bass_C#4`), take letters (`crash_l`) and mid2bms names (`b_Lead_v100l16o5c`). Without groups, only repeats of the very same sound are kept together. Notes join the column their group
 already uses in the BGM. Sounds that start at the same time need a column each, two groups can share a column
 where they don't collide, and Wormedit adds columns when there is no room.
 

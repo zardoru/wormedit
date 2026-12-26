@@ -274,6 +274,12 @@ Apply the stale-plan check (rule 9) first.
 - **Verify:** `ctest --test-dir build --output-on-failure -R 'sound_group_proposal'`.
 - **Verification (2026-10-04):** Application build passed; proposal filter: `100% tests passed out of 6`; full suite: `100% tests passed out of 1914`. Release benchmark (`-O2 -DNDEBUG`): 100 runs of 1,300 names, slowest 0.99831 ms (limit 10 ms). Source and tests checked with `clang-tidy -p build`, with no new cognitive-complexity violations.
 - **Out of scope:** fuzzy or similarity-based grouping.
+- **Extended (2026-12-26):** the stem rule was tuned on the `#WAV` names of 7,900 published songs (3.9 million sounds).
+  It now also removes pitches, mid2bms notes, take letters, bracketed numbers and several marks in a row, and splits
+  `piano1_…`/`piano2_…` only when such numbers repeat at least four times on average. Lists that name files by slot
+  (`0A`, `7F`) or pitch (`C#4`) make no groups of names like `A1`, `A2`. Grouped sounds rose from 78% to 94%; in the
+  worst tenth of the songs from at most 11% to at most 78%. A leading index and the folder name were tried too; neither
+  changed the result.
 
 ## T-355 Review proposed groups before an import commits
 

@@ -106,9 +106,9 @@ local function finish_chart_declarations(value)
   if value ~= nil then
     if chart_type(value) ~= 'table' then chart_error('Chart declarations require a table or no return value',0) end
     for key, items in chart_pairs(value) do
-      if key ~= 'notes' and key ~= 'layers' and key ~= 'sv_points' and key ~= 'sv_spans' then chart_error('Unknown output mixed with chart declarations',0) end
+      if key ~= 'notes' and key ~= 'layers' and key ~= 'sv_points' and key ~= 'sv_spans' and key ~= 'timing' then chart_error('Unknown output mixed with chart declarations',0) end
       if chart_type(items) ~= 'table' or chart_next(items) ~= nil then
-        chart_error('Chart declarations cannot be mixed with loose note/layer output',0)
+        chart_error('Chart declarations cannot be mixed with loose output',0)
       end
     end
   end
@@ -161,6 +161,20 @@ class chart_decoder_t {
                     .value = span_value(value)});
             }
         }
+    }
+
+    auto decode_timing_passage(const values::table_t& table) -> timing_passage_t {
+        values::only_fields(table, {"from_ms", "lines"});
+        timing_passage_t passage{.begin_milliseconds = signed_value(values::required(table, "from_ms"), "from_ms")};
+        const auto& lines = values::children(values::required(table, "lines")); values::dense(lines);
+        passage.lines.reserve(lines.size());
+        for (const auto& line : lines) {
+            const auto& value = values::children(line);
+            values::only_fields(value, {"ms", "bpm"});
+            passage.lines.push_back({.milliseconds = positive_value(values::required(value, "ms"), "Timing line ms"),
+                                     .beats_per_minute = positive_value(values::required(value, "bpm"), "Timing line bpm")});
+        }
+        return passage;
     }
 
   private:
@@ -576,6 +590,21 @@ auto chart_lua_prelude() -> std::string_view {
 void decode_lua_sv(const lua_sandbox_context_t& values, generator_output_t& output) {
     chart_decoder_t decoder(output.rationalizations);
     decoder.decode_sv(values, output);
+}
+auto decode_lua_timing(const lua_sandbox_node_t& timing) -> std::vector<timing_passage_t> {
+    // The report names each rounded value, which is no use for thousands of lines.
+    std::vector<std::string> unreported;
+    chart_decoder_t decoder(unreported);
+    const auto& passages = values::children(timing);
+    values::dense(passages);
+    std::vector<timing_passage_t> result;
+    std::size_t lines{};
+    for (const auto& passage : passages) {
+        result.push_back(decoder.decode_timing_passage(values::children(passage)));
+        lines += result.back().lines.size();
+        if (lines > maximum_timing_passage_lines) values::malformed("Generator timing line limit exceeded.");
+    }
+    return result;
 }
 auto decode_lua_charts(const lua_sandbox_context_t& values) -> generator_output_t {
     values::dense(values);

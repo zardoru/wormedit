@@ -9,6 +9,7 @@
 #include <wormedit/core/resource_file_copy.h>
 #include <wormedit/core/sv_recipe.h>
 #include <wormedit/core/semantic_layer_editor.h>
+#include <wormedit/core/timing_links.h>
 #include <nlohmann/json.hpp>
 #include <map>
 #include <set>
@@ -268,13 +269,33 @@ auto refresh_output_witnesses(const chart_document_t& chart, std::vector<Binding
     }
     return {};
 }
+auto refresh_all_witnesses(const chart_document_t& chart, generator_recipe_t& recipe) -> diagnostic_list_t {
+    if (auto errors = refresh_output_witnesses(chart, recipe.generated_notes); !errors.empty()) return errors;
+    if (auto errors = refresh_output_witnesses(chart, recipe.generated_scrolls); !errors.empty()) return errors;
+    return refresh_output_witnesses(chart, recipe.generated_sv_recipes);
+}
+// Recipes that still own everything they generated in a chart.
+auto intact_recipes(const song_document_t& song, const chart_document_t& chart)
+    -> std::vector<recipe_id_t> {
+    std::vector<recipe_id_t> result;
+    for (const auto& recipe : song.generator_recipes)
+        if (recipe.chart == chart.id && check_baseline(chart, &recipe).empty())
+            result.push_back(recipe.id);
+    return result;
+}
+auto shares_timing_with_another_chart(const song_document_t& song, chart_id_t chart) -> bool {
+    return std::ranges::any_of(song.charts, [&](const auto& other) {
+        return std::ranges::any_of(timing_categories, [&](const auto& category) {
+            const auto& link = other.timing_links.value(category.kind);
+            return link && !link->is_local_override && link->source == chart;
+        });
+    });
+}
 auto stage_generator_record(document_command_transaction_t& transaction, generator_recipe_t recipe)
     -> attempt_t<document_edit_effect_t> {
     const auto* target = transaction.read_chart(recipe.chart);
     if (!target) return {.diagnostics = {error(diagnostic_code_t::invalid_id, "Generator chart disappeared before materialization.")}};
-    if (auto errors = refresh_output_witnesses(*target, recipe.generated_notes); !errors.empty()) return {.diagnostics = std::move(errors)};
-    if (auto errors = refresh_output_witnesses(*target, recipe.generated_scrolls); !errors.empty()) return {.diagnostics = std::move(errors)};
-    if (auto errors = refresh_output_witnesses(*target, recipe.generated_sv_recipes); !errors.empty()) return {.diagnostics = std::move(errors)};
+    if (auto errors = refresh_all_witnesses(*target, recipe); !errors.empty()) return {.diagnostics = std::move(errors)};
     return transaction.stage([&](song_document_t& document) -> attempt_t<document_edit_effect_t> {
         auto& recipes = document.generator_recipes;
         const auto stored = std::ranges::find(recipes, recipe.id, &generator_recipe_t::id);
@@ -414,6 +435,7 @@ auto generator_identity_floor(const document_history_t& history) -> std::uint64_
 auto generator_preview_t::bind_output(const document_history_t& history, generator_output_t output,
     const generator_recipe_t& old, std::uint64_t identity_floor) -> diagnostic_list_t {
     rationalizations = std::move(output.rationalizations);
+    timing = std::move(output.timing);
     recipe.generated_notes.clear(); recipe.generated_layers.clear();
     auto identities = id_ceiling_t<object_id_t>::from(history);
     identities.maximum = std::max(identities.maximum, identity_floor);
@@ -475,6 +497,32 @@ auto generator_preview_t::stage_outputs(document_command_transaction_t& transact
     return {};
 }
 
+// Runs after the output and the recipe are in place, and moves both along with the rest of the chart.
+auto generator_preview_t::stage_timing(document_command_transaction_t& transaction) const -> diagnostic_list_t {
+    if (timing.empty()) return {};
+    const auto refuse = [](const char* message) -> diagnostic_list_t { return {error(diagnostic_code_t::invalid_binding, message)}; };
+    if (transaction.has_bms_program(recipe.chart)) return refuse("Scripts cannot write timing lines into a BMS chart.");
+    if (shares_timing_with_another_chart(transaction.source_document(), recipe.chart))
+        return refuse("Another difficulty shares this chart's timing. Unlink it before writing timing lines.");
+    // One BPM for each line, and one after each passage.
+    std::size_t bpm_count = timing.size();
+    for (const auto& passage : timing) bpm_count += passage.lines.size();
+    const auto first = transaction.next_bms_program_item_id(bpm_count);
+    if (!first) return refuse("Generator identities are exhausted.");
+    const auto staged = transaction.stage(recipe.chart, "Generator chart disappeared.",
+        [&](chart_document_t& chart, song_document_t& song) -> attempt_t<document_edit_effect_t> {
+            const auto intact = intact_recipes(song, chart);
+            if (auto errors = write_timing_passages(chart, timing, *first); !errors.empty())
+                return {.diagnostics = std::move(errors)};
+            for (auto& owner : song.generator_recipes)
+                if (std::ranges::contains(intact, owner.id))
+                    if (auto errors = refresh_all_witnesses(chart, owner); !errors.empty())
+                        return {.diagnostics = std::move(errors)};
+            return {.value = document_edit_effect_t{.changed = true, .command_label = "Run Lua generator"}};
+        });
+    return staged.value && staged.ok() ? diagnostic_list_t{} : staged.diagnostics;
+}
+
 auto generator_preview_t::apply(proposal_edit_scope_t<chart_stamp_t>& scope) const
     -> diagnosed_t<std::optional<std::string>> {
     auto& transaction = scope.transaction();
@@ -498,6 +546,7 @@ auto generator_preview_t::apply(proposal_edit_scope_t<chart_stamp_t>& scope) con
         const auto staged = stage_generator_record(transaction, std::move(materialization));
         if (!staged.value || !staged.ok()) return {.diagnostics = staged.diagnostics};
     }
+    if (auto errors = stage_timing(transaction); !errors.empty()) return {.diagnostics = std::move(errors)};
     return {.value = "Run Lua generator"};
 }
 auto apply_generator(document_history_t& history, const generator_proposal_t& proposal) -> document_command_result_t {

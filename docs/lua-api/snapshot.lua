@@ -33,6 +33,7 @@
 -- @field length @{Rational}, measured in standard measures.
 -- @field start_row Absolute starting row.
 -- @field row_count Local row capacity.
+-- @field start_ms Where the measure starts, in milliseconds of audio.
 -- @field meter Optional table `{num, den}` with meter numerator and denominator.
 -- @table Measure
 
@@ -68,10 +69,12 @@
 --- Existing note (more kinds are readable than generators can emit).
 -- @field id Note ID string.
 -- @field position Start @{Position}.
+-- @field ms Start in milliseconds of audio, as a floating-point number.
 -- @field lane Lane ID string.
 -- @field kind Human-readable core note-kind label; generators emit only `tap` or `hold`.
 -- @field layers Array of semantic-layer ID strings.
 -- @field end Optional end @{Position}; access as `note["end"]` because `end` is a Lua keyword.
+-- @field end_ms End in milliseconds of audio; present with `end`.
 -- @field sound Optional resource ID string.
 -- @field label Optional text label.
 -- @table Note

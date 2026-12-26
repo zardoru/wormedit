@@ -43,7 +43,7 @@ All files must resolve inside the project directory, including through symlinks.
 No absolute module paths or globs are accepted.
 
 Live Run discovers/replays the graph and then evaluates/replays a frozen source bundle,
-sharing the normal instruction budget equally between these phases. Discovery itself
+sharing the generator instruction budget equally between these phases. Discovery itself
 executes bounded Lua before changed-dependency confirmation, without publishing edits.
 Confirming a change uses the captured bundle. **Run saved source snapshot**, opening,
 saving and exporting never reread scripts/assets. A failed run preserves materialized
@@ -73,9 +73,8 @@ Detach the recipe to release ownership while keeping its charts.
 Bare Lua numbers are rationalized with absolute error at most 1e-9; the preview
 reports the selected fraction and error bound. Exact helpers avoid that conversion.
 No conversion rounds a position onto a grid: fractional rows still reject.
-Limits include 32 difficulties and 4,096 measures per difficulty, plus the existing
-output and VM budgets. Project entries and `.chart.lua` files allow inspected
-results up to the 8 MiB VM memory cap; ordinary loose generators retain 64 KiB.
+Limits include 32 difficulties and 16,384 measures per difficulty, plus the existing
+output and VM budgets.
 
 ## Sandbox and standard libraries
 
@@ -102,12 +101,13 @@ run. Keep output keys independent of table/function addresses or iteration order
 Pure SV query functions must not consume RNG or mutate retained state; ordered
 mode permits both and replays the same fixed schedule.
 
-Default session limits are **8 MiB** of Lua memory, **1,000,000** VM instructions,
-and **64 KiB** each for source and inspected result size. Instruction and
-cancellation budgets include setup and replay; they do not reset for each call.
+Generators may use **256 MiB** of Lua memory, **50,000,000** VM instructions, 64 KiB of
+source and a result of any size within the memory. SV curves run far more often and have
+**8 MiB**, **1,000,000** instructions, and 64 KiB each for source and result. Instruction
+and cancellation budgets include setup and replay; they do not reset for each call.
 These are VM budgets, not wall-clock preemption of C library operations.
 A host-observed failure closes that session. Document snapshots additionally cap
-construction at **65,536 nodes / 8 MiB**. Large inputs can therefore fail before
+construction at **4,000,000 nodes** within the memory limit. Large inputs can therefore fail before
 source execution. SV contexts cap chart entries and query counts at 65,536.
 
 ## Exact positions and identifiers
@@ -150,6 +150,12 @@ reverse order and repeats them; ordered mode replays the original schedule.
 Nonfinite curve values, nondeterministic output, unsupported versions, invalid
 hashes, cancellation, and resource exhaustion reject the operation with diagnostics.
 Prepared curve samples are immutable; composition/postprocessing do not run Lua.
+
+## Writing BPMs into the current chart
+
+A generator may return `timing`: lines of a length in milliseconds and a BPM, written over a
+time range of the current chart. See `TimingPassage` in the **generator** module, and `ms`
+in the **snapshot** module for the times of notes.
 
 ## Generating SV data
 

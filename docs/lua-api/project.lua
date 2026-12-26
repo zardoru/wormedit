@@ -48,7 +48,7 @@
 -- @table Asset
 
 --- SV output in included modules.
--- Included proposal tables may contain sv_points and sv_spans alongside notes/layers.
+-- Included proposal tables may contain sv_points, sv_spans and timing alongside notes/layers.
 -- The entry point collects each returned table once, in include order, under the same
 -- aggregate limits and deterministic replay as standalone generator output.
 -- @table SVOutput

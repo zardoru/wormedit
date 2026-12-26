@@ -269,7 +269,7 @@ auto validate_generator_charts(const generator_recipe_t& recipe) -> diagnostic_l
                       "Historical generated difficulties need unique keys and chart identities.")};
         if (binding.content.measures.empty() ||
             binding.content.measures.size() > maximum_generator_measures ||
-            binding.identities.size() > maximum_generator_notes + maximum_generator_measures + 64)
+            binding.identities.size() > maximum_generator_notes + 2 * maximum_generator_measures + 64)
             return {error(diagnostic_code_t::invalid_binding,
                           "Historical generated chart exceeds its declaration bounds.")};
         std::set<std::string> declaration_keys;

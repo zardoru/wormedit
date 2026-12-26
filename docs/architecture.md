@@ -821,6 +821,9 @@ layout/input and declared timing; `generator_chart_binding_t` maps stable declar
 native chart/object IDs. `generator_preview_t` allocates history-safe IDs and stages all owned
 difficulties through the same transaction. The shared chart ID visitor serves duplication and
 generator remapping; historical declarations reserve ceilings without counting as live objects.
+A generator's `timing` lines are the exception to ownership: `write_timing_passages` replaces the
+chart's BPMs and bar lines in a time range after the other output is staged, moves everything else
+by its audio time, and refreshes the witnesses of recipes that were still intact.
 Schema23 stores these optional bindings. The same generator host accepts keyed `sv_points`
 and `sv_spans`, decoded to canonical scroll events and built-in SV recipes. Witnesses protect
 manual edits and retain identities; BMS materialization shares the native event adapters.

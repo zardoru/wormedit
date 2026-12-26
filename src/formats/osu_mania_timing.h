@@ -4,12 +4,11 @@
 // functions are generic over the reader's failure and position callbacks, so they live here
 // for osu_mania_reader.cpp rather than in a translation unit of their own.
 
+#include "../core/timing_arithmetic.h"
+#include "../core/timing_grid.h"
 #include "osu_mania_internal.h"
 
 namespace wormedit::osu_mania_detail {
-
-// How far a red line's BPM may drift on import before the chart needs a finer grid.
-inline constexpr auto red_line_bpm_tolerance = 0.01L;
 
 inline auto timing_period(const timing_point_t& point) -> long double {
     return point.beat_length * static_cast<long double>(point.meter);
@@ -112,7 +111,7 @@ inline void refine_osu_anchor_phases(std::vector<timing_point_t>& points,
         const auto refined = refined_osu_anchor_time(*anchors[index], times);
         // A move also stretches or squeezes the line before, which must keep its BPM.
         const bool keeps_line_before =
-            index == 0 || std::fabs(refined - begin) <= red_line_bpm_tolerance * (begin - anchors[index - 1]->time);
+            index == 0 || std::fabs(refined - begin) <= timing_grid::bpm_tolerance * (begin - anchors[index - 1]->time);
         if (refined != begin && keeps_line_before) moves.emplace_back(begin, refined);
     }
     for (const auto& [source, refined] : moves)
@@ -275,31 +274,11 @@ inline auto quarter_beats_between(const std::vector<timing_point_t>& anchors, lo
     return beats;
 }
 
-inline auto rows_in_beats(long double beats, std::uint64_t divisions) -> long double {
-    return beats * static_cast<long double>(divisions) / 4.0L;
-}
-
-// Whole rows change the BPM of a short red line: 1 ms at 140 BPM is half a row of the usual grid.
-inline auto keeps_red_line_bpms(const std::vector<timing_point_t>& anchors, std::uint64_t divisions,
-                                long double tolerance) -> bool {
-    for (std::size_t index = 0; index + 1 < anchors.size(); ++index) {
-        const auto rows = rows_in_beats(
-            (anchors[index + 1].time - anchors[index].time) / anchors[index].beat_length, divisions);
-        if (std::fabs(std::max(1.0L, std::round(rows)) - rows) > rows * tolerance) return false;
-    }
-    return true;
-}
-
-// The usual grid, or the coarsest multiple of it that keeps the BPM of every red line. Lines that
-// nearly stop time can need more than the finest one; those stay a little too fast.
 inline auto osu_grid_divisions(const std::vector<timing_point_t>& anchors) -> std::uint64_t {
-    constexpr auto finest = default_divisions_per_standard_measure * 100'000;
-    constexpr auto finer_tolerance = red_line_bpm_tolerance / 10.0L;
-    auto divisions = default_divisions_per_standard_measure;
-    if (keeps_red_line_bpms(anchors, divisions, red_line_bpm_tolerance)) return divisions;
-    do divisions *= 10;
-    while (divisions < finest && !keeps_red_line_bpms(anchors, divisions, finer_tolerance));
-    return divisions;
+    std::vector<long double> beats;
+    for (std::size_t index = 0; index + 1 < anchors.size(); ++index)
+        beats.push_back((anchors[index + 1].time - anchors[index].time) / anchors[index].beat_length);
+    return timing_grid::divisions_keeping_bpms(beats, default_divisions_per_standard_measure);
 }
 
 // On a fine grid a measure still takes a length of the usual grid when that is as good.
@@ -314,7 +293,7 @@ inline auto whole_measure_rows(long double rows, std::uint64_t divisions) -> std
 template <typename fail_t>
 auto quantized_measure_length(long double beats, std::uint64_t divisions, bool& quantized, fail_t&& fail)
     -> rational_t {
-    const auto raw_rows = rows_in_beats(beats, divisions);
+    const auto raw_rows = timing_grid::rows_in_beats(beats, divisions);
     if (!std::isfinite(raw_rows) || raw_rows > static_cast<long double>(divisions) * 1'000'000.0L)
         fail(osu_mania_parse_diagnostic_code_t::measure_limit,
              "osu! timing span exceeds the bounded editor measure limit");
@@ -509,30 +488,11 @@ auto osu_measure_index(const chart_document_t& chart, fail_t&& fail) -> measure_
 template <typename fail_t>
 auto span_bpm(std::uint64_t rows, std::uint64_t divisions, std::uint64_t microseconds,
               fail_t&& fail, std::size_t order) -> signed_rational_t {
-    // Cross-reduce before multiplication; timing over the complete span then
-    // cancels the row count and retains a common microsecond denominator.
-    auto factor = std::uint64_t{240'000'000};
-    auto common = std::gcd(rows, divisions);
-    rows /= common;
-    divisions /= common;
-    common = std::gcd(factor, microseconds);
-    factor /= common;
-    microseconds /= common;
-    common = std::gcd(rows, microseconds);
-    rows /= common;
-    microseconds /= common;
-    common = std::gcd(factor, divisions);
-    factor /= common;
-    divisions /= common;
-    if (microseconds == 0 || divisions > UINT64_MAX / microseconds || rows > UINT64_MAX / factor)
+    const auto bpm = timing_arithmetic::bpm_across(rows, divisions, {microseconds, 1'000'000});
+    if (!bpm)
         fail(osu_mania_parse_diagnostic_code_t::invalid_timing_point,
              "effective editor BPM exceeds the bounded timing representation", order);
-    const auto numerator = rows * factor;
-    const auto denominator = divisions * microseconds;
-    if (numerator > static_cast<std::uint64_t>(INT64_MAX) || denominator > INT64_MAX)
-        fail(osu_mania_parse_diagnostic_code_t::invalid_timing_point,
-             "effective editor BPM exceeds the bounded timing representation", order);
-    return {static_cast<std::int64_t>(numerator), denominator};
+    return *bpm;
 }
 
 inline auto simple_exact_tail_bpm(const timing_point_t& point, std::uint64_t rows,

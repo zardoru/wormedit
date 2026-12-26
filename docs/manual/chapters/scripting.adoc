@@ -33,6 +33,10 @@ the tutorial project so you can run it before changing it.
 |A `.lua` file returning `sv_spans` or `sv_points`
 |Generator dock → *Lua note generator*
 
+|Write many BPMs and bar lines into part of the chart
+|A `.lua` file returning <<scripting-timing,`timing`>>
+|Generator dock → *Lua note generator*
+
 |Shape osu!mania SV or StepMania scrolls with a formula
 |An *SV curve*: a file returning `function(p, ctx)`
 |An SV recipe's *Curve* → *Lua function*
@@ -386,13 +390,47 @@ span also changes owned output; detach its generator first if you want to take o
 `.chart.lua` difficulty that declares spans, the span list belongs to that generator;
 older scripts without spans continue to preserve independently added recipes.
 
-An included `project.lua` module can return the same `sv_points` and `sv_spans` arrays next to
-notes and layers; they collect in include order and publish together. Scoped BMS charts use
+An included `project.lua` module can return the same `sv_points` and `sv_spans` arrays, and
+`timing`, next to notes and layers; they collect in include order and publish together. Scoped BMS charts use
 the selected semantic Chart through the existing adapters. Ownership conflicts or unsupported
 conditional mappings report an error and publish nothing. The normal sandbox limits still
 apply: at most 16,384 explicit SV points and 256 spans per generator output, with at most
 4,096 sample points per span and the existing whole-result/instruction/memory limits.
 Invalid ranges, nonfinite values and collisions reject the whole preview.
+
+[#scripting-timing]
+== BPM effects: many short timing lines
+
+Some osu!mania effects are made of hundreds of red lines a few milliseconds long: bar lines that
+form shapes, or a playfield that stops and jumps. A script can write those into the chart you
+have open. `scripts/timing/bar-lines.lua` draws rising bar lines two seconds into the song:
+
+[listing]
+----
+include::../fixtures/tutorial/scripts/timing/bar-lines.lua[]
+----
+
+Each entry of `lines` is one measure: it draws a bar line, then runs at its BPM for its number of
+milliseconds. The next line starts where it ends.
+
+. Copy `scripts/timing/bar-lines.lua` into your osu!mania project's folder: the tutorial project is a
+  BMS chart, and those don't take timing lines.
+. Choose the script in *Lua note generator* and press *Run*. The preview shows how many timing
+  lines it writes, and from where to where.
+. Press *Apply*. The chart's own BPMs and bar lines in that range are replaced. *Notes, holds and SV
+  keep their time in the song*, and the chart's own BPM and beat resume after the last line.
+. Press kbd:[Ctrl+Z] once to go back to the chart as it was.
+
+The grid gets finer when short lines need it, so 1 ms at 0.1 BPM stays 0.1 BPM. Two things
+are worth knowing:
+
+* Write notes and ordinary timing first. Between these lines the grid no longer follows the music.
+* To change the effect, edit the script and *Regenerate*: it writes the same range again. If you move
+  or shorten the range, undo the earlier run first, because its other lines stay.
+
+To follow the notes, read `ms` and `end_ms` from `wormedit.notes`. A script can return several
+ranges at once, and notes, layers or SV with them. A range can't overlap another or cover a stop,
+delay or warp. A difficulty that shares timing with another must be unlinked first.
 
 [#scripting-sv]
 == Scroll curves: Lua SV recipes
@@ -509,8 +547,9 @@ replaces that note, or *Detach recipe*.
 |Use a build with Lua enabled.
 |===
 
-Scripts run with limits so that a mistake cannot freeze the editor: about a million Lua
-instructions, 8 MiB of memory, 64 KiB of script source and 16,384 notes per run. A script that
+Scripts run with limits so that a mistake cannot freeze the editor: 50 million Lua
+instructions (a million for an SV curve), 256 MiB of memory (8 MiB for an SV curve), 64 KiB of
+script source, 16,384 notes and 32,768 timing lines per run. A script that
 loops forever stops with an error instead of hanging. Wormedit removes `io`, `os`, `require`, `print`
 and similar functions, and has no debugger. To inspect a value, stop the script with it:
 `error(("measure %s has %d rows"):format(m.id, m.row_count))`. The

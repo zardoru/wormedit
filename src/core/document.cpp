@@ -2091,10 +2091,11 @@ struct redivision_context_t {
 };
 
 auto redivide_position(redivision_context_t& context, local_position_t& position,
-                       object_id_t object, position_role_t role) -> void {
+                       object_id_t object, position_role_t role,
+                       measure_chart_end_policy_t chart_end = measure_chart_end_policy_t::reject) -> void {
     const auto before = position;
     const auto diagnostic_object = object ? std::optional<object_id_t>{object} : std::nullopt;
-    if (!context.source_index.row_of(position).has_value()) {
+    if (!context.source_index.row_of(position, chart_end).has_value()) {
         add_diagnostic(context.diagnostics, diagnostic_code_t::row_out_of_range,
                        "object position is outside the source measure geometry", diagnostic_object);
         context.failed = true;
@@ -2119,6 +2120,23 @@ auto redivide_position(redivision_context_t& context, local_position_t& position
         context.moves.push_back(
             {.object = object, .role = role, .before = before, .after = position});
     }
+}
+
+auto redivide_recipe(redivision_context_t& context, sv_recipe_t& recipe) -> void {
+    const object_id_t object{recipe.id.value};
+    redivide_position(context, recipe.range.begin, object, position_role_t::span_begin);
+    // A range may end at the chart's end, which is a row past the last measure.
+    redivide_position(context, recipe.range.end, object, position_role_t::span_end,
+                      measure_chart_end_policy_t::allow);
+    auto& step = recipe.sampling.fixed_step_rows;
+    if (!step) return;
+    if (*step % context.denominator != 0 || *step / context.denominator > maximum / context.numerator) {
+        add_diagnostic(context.diagnostics, diagnostic_code_t::invalid_resolution,
+                       "SV recipe step is not representable at the target resolution", object);
+        context.failed = true;
+        return;
+    }
+    step = *step / context.denominator * context.numerator;
 }
 
 auto redivide_chart_positions(chart_document_t& chart, redivision_context_t& context) -> void {
@@ -2161,6 +2179,9 @@ auto redivide_chart_positions(chart_document_t& chart, redivision_context_t& con
             redivide_position(context, section.beat_span->end, section.id,
                               position_role_t::span_end);
         }
+    }
+    for (auto& recipe : chart.sv_recipes) {
+        redivide_recipe(context, recipe);
     }
     for (auto& channel : chart.sound_channels) {
         for (auto& event : channel.events) {

@@ -2,6 +2,7 @@
 #include "../../src/scripting/lua_curve.h"
 #include "../../src/scripting/lua_generator.h"
 #include "../../src/scripting/lua_project.h"
+#include <wormedit/core/lane_profiles.h>
 #include <wormedit/core/sv_recipe.h>
 #include <wormedit/formats/native_project.h>
 #include <wormedit/formats/native_project_storage.h>
@@ -27,6 +28,16 @@ auto tutorial_history() -> document_history_t {
     REQUIRE(parsed.ok());
     REQUIRE(parsed.value);
     return document_history_t::from(std::move(*parsed.value));
+}
+// The tutorial project is a BMS chart, which can't take timing lines.
+auto osu_history() -> document_history_t {
+    auto profile = make_osu_mania_profile(4);
+    song_document_t song{.id = song_id_t{1}, .charts = {{.id = chart_id_t{2},
+        .measures = {{.id = measure_id_t{3}}, {.id = measure_id_t{4}}, {.id = measure_id_t{5}}},
+        .lane_layouts = {{.id = object_id_t{6}, .position = {measure_id_t{3}, 0}, .layout = profile->layout}},
+        .bpms = {{.id = object_id_t{7}, .position = {measure_id_t{3}, 0}, .beats_per_minute = {120, 1}}},
+        .input_profile = profile->input}}};
+    return document_history_t::from(std::move(song));
 }
 auto tutorial_chart(const document_history_t& history) -> const chart_document_t& {
     const auto charts = history.document.read_charts();
@@ -101,6 +112,17 @@ TEST_CASE("Manual stream script fills measures on playable lanes and follows its
     const auto again = run(history, recipe);
     CHECK(again.value.notes == output.value.notes);
     require_applies(history, recipe, std::move(output.value));
+}
+
+TEST_CASE("Manual bar-line script writes timing lines and applies them", "[lua-manual]") {
+    auto history = osu_history();
+    const auto recipe = script_recipe(history, "scripts/timing/bar-lines.lua");
+    auto output = run(history, recipe);
+    REQUIRE(output.value.timing.size() == 1);
+    CHECK(output.value.timing.front().lines.size() == 40 * 9);
+    CHECK(output.value.rationalizations.empty());
+    require_applies(history, recipe, std::move(output.value));
+    CHECK(tutorial_chart(history).measures.size() > 40 * 9);
 }
 
 TEST_CASE("Manual project.lua combines its included patterns into one preview", "[lua-manual]") {

@@ -232,14 +232,12 @@ auto generator_runtime_t::submit() -> std::string {
 }
 namespace {
 #if defined(WORMEDIT_HAS_LUA)
-auto make_generator_limits(const generator_job_request_t& request,const generator_recipe_t& recipe,
-    std::stop_token stop) -> scripting::lua_sandbox_limits_t {
-    scripting::lua_sandbox_limits_t limits;
-    limits.cancellation=stop;
-    const auto script_name=recipe.source_path.filename().string();
-    if (uses_project_source(request) || scripting::lua_project_source_t::is_frozen(recipe.source) ||
-        script_name.ends_with(".chart.lua")) limits.maximum_result_bytes=limits.maximum_memory_bytes;
-    return limits;
+// SV curves run for every frame and keep the sandbox's own small limits. A generator runs once, on a
+// worker that can be cancelled, and may read or write tens of thousands of BPMs.
+auto make_generator_limits(std::stop_token stop) -> scripting::lua_sandbox_limits_t {
+    constexpr std::size_t maximum_bytes = 256U * 1024U * 1024U;
+    return {.maximum_memory_bytes=maximum_bytes,.maximum_instructions=50'000'000,
+        .maximum_result_bytes=maximum_bytes,.cancellation=stop};
 }
 auto prepare_generator_evaluation(generator_job_result_t& result,const generator_job_request_t& request,
     const document_history_t& history,scripting::lua_sandbox_limits_t& limits) -> bool {
@@ -265,7 +263,7 @@ auto generator_runtime_t::evaluate(const generator_job_request_t& request, std::
         [&](const document_history_t& history) -> generator_job_result_t {
             const auto* chart = history.read_chart(request.chart);
             if (!chart) return reject_result(std::move(result), "Generator chart no longer exists.");
-            auto limits=make_generator_limits(request,result.recipe,stop);
+            auto limits=make_generator_limits(stop);
             if (!prepare_generator_evaluation(result,request,history,limits)) return result;
             auto evaluated = scripting::run_lua_generator(history.document, *chart, result.recipe, request.selection, limits);
             if (!evaluated.diagnostics.empty()) return reject_result(std::move(result), evaluated.diagnostics.front().message);

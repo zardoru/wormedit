@@ -273,6 +273,7 @@ add_executable(wormedit_core_tests
     core/timing_fractional_row_tests.cpp
     core/beat_fit_overflow_tests.cpp
     core/timing_negative_bpm_tests.cpp
+    core/timing_passage_tests.cpp
     ui/compose_timing_region_tests.cpp
     core/timing_discontinuity_tests.cpp
     core/timing_anchor_editor_tests.cpp
@@ -767,6 +768,7 @@ if(WORMEDIT_ENABLE_LUA)
         lua/lua_project_tests.cpp
         lua/chart_lua_tests.cpp
         lua/lua_generator_tests.cpp
+        lua/lua_timing_passage_tests.cpp
         lua/lua_manual_tutorial_tests.cpp
     )
     target_include_directories(wormedit_lua_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")

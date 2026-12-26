@@ -2,6 +2,7 @@
 #include <wormedit/core/catalogs.h>
 #include <wormedit/core/document.h>
 #include <wormedit/core/rational.h>
+#include <wormedit/core/timing.h>
 #include <algorithm>
 #include <optional>
 #include <set>
@@ -12,7 +13,8 @@ namespace wormedit::scripting {
 namespace {
 class document_snapshot_builder_t {
   public:
-    explicit document_snapshot_builder_t(lua_document_limits_t limits) : limits_(std::move(limits)) {}
+    document_snapshot_builder_t(lua_document_limits_t limits,const measure_index_t& measures,const chart_document_t& chart)
+        : limits_(std::move(limits)),measures_(measures),timing_(timing_index_t::from(chart,{.allow_bounded_clock=true}).value) {}
     auto check(std::size_t bytes) -> bool {
         if (failure_) return false;
         if (limits_.cancellation.stop_requested()) failure_=error_t{failure_code_t::cancelled,"Lua document snapshot cancelled."};
@@ -37,6 +39,12 @@ class document_snapshot_builder_t {
     auto object(std::string key,lua_sandbox_context_t children) -> lua_sandbox_node_t {
         if (!check(sizeof(lua_sandbox_node_t)+key.size())) return {};
         return lua_sandbox_node_t::from(std::move(key),std::move(children));
+    }
+    // Where a position sounds in the audio, or nothing when the chart's timing is not valid.
+    void milliseconds(lua_sandbox_context_t& fields,std::string key,local_position_t value) {
+        const auto row=measures_.row_of(value,measure_chart_end_policy_t::allow);
+        const auto time=row && timing_ ? timing_->seconds_at(*row) : timing_query_result_t{};
+        if (time.seconds) fields.push_back(scalar(std::move(key),static_cast<double>(to_long_double(*time.seconds)*1000.0L)));
     }
     template<class Id> auto id(std::string key,Id value) -> lua_sandbox_node_t {
         return text(std::move(key),std::to_string(value.value));
@@ -89,6 +97,7 @@ class document_snapshot_builder_t {
     auto measure(const measure_chunk_t& value,const measure_index_entry_t& entry) -> lua_sandbox_context_t {
         lua_sandbox_context_t fields{id("id",value.id),rational("length",value.definition.length),
             integer("start_row",entry.absolute_begin_row),integer("row_count",entry.row_capacity)};
+        milliseconds(fields,"start_ms",{value.id,0});
         if (value.definition.meter) fields.push_back(object("meter",{
             integer("num",value.definition.meter->numerator),integer("den",value.definition.meter->denominator)}));
         return fields;
@@ -113,7 +122,11 @@ class document_snapshot_builder_t {
         auto layers=array(value.semantic_layers,[&](const auto& layer) { return lua_sandbox_value_t{std::to_string(layer.value)}; });
         lua_sandbox_context_t fields{id("id",value.id),position("position",value.position),id("lane",value.lane),
             text("kind",note_kind_label(value.kind)),object("layers",std::move(layers))};
-        if (value.end) fields.push_back(position("end",*value.end));
+        milliseconds(fields,"ms",value.position);
+        if (value.end) {
+            fields.push_back(position("end",*value.end));
+            milliseconds(fields,"end_ms",*value.end);
+        }
         if (value.sound) fields.push_back(id("sound",*value.sound));
         if (value.label) fields.push_back(text("label",*value.label));
         return fields;
@@ -193,12 +206,12 @@ class document_snapshot_builder_t {
         return result;
     }
     auto build(const song_document_t& song,const chart_document_t& chart,
-        std::span<const editor_selection_object_t> selection,const measure_index_t& index,
+        std::span<const editor_selection_object_t> selection,
         std::optional<std::span<const asset_id_t>> midi_inputs) -> lua_sandbox_context_t {
         auto selected=array(selection,[&](const auto& value) { return lua_sandbox_context_t{
             id("id",value.id),integer("kind",static_cast<std::uint64_t>(value.kind))}; });
         std::size_t measure_position{};
-        auto measure_data=array(chart.measures,[&](const auto& value) { return measure(value,index.entries[measure_position++]); });
+        auto measure_data=array(chart.measures,[&](const auto& value) { return measure(value,measures_.entries[measure_position++]); });
         auto layers=array(chart.semantic_layers,[&](const auto& value) { return lua_sandbox_context_t{
             id("id",value.id),text("name",value.name),scalar("visible",value.visible),scalar("locked",value.locked)}; });
         return {integer("api_version",1),id("project_id",song.id),id("chart_id",chart.id),integer("revision",song.revision),
@@ -210,6 +223,8 @@ class document_snapshot_builder_t {
     auto failure() const -> const std::optional<error_t<failure_code_t>>& { return failure_; }
   private:
     lua_document_limits_t limits_;
+    const measure_index_t& measures_;
+    std::optional<timing_index_t> timing_;
     std::size_t nodes_{},bytes_{};
     std::optional<error_t<failure_code_t>> failure_;
 };
@@ -224,8 +239,8 @@ auto lua_document_snapshot_t::from(const song_document_t& song,const chart_docum
     if (limits.cancellation.stop_requested()) return std::unexpected(error_t{failure_code_t::cancelled,"Lua document snapshot cancelled."});
     const auto index=measure_index_t::from(chart);
     if (!index) return std::unexpected(error_t{failure_code_t::invalid_data,"Lua document snapshot requires a valid measure grid."});
-    document_snapshot_builder_t builder(std::move(limits));
-    auto context=builder.build(song,chart,selection,*index,midi_inputs);
+    document_snapshot_builder_t builder(std::move(limits),*index,chart);
+    auto context=builder.build(song,chart,selection,midi_inputs);
     if (builder.failure()) return std::unexpected(*builder.failure());
     return lua_document_snapshot_t(std::move(context));
 }

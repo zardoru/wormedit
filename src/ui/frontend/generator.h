@@ -35,12 +35,19 @@ struct generator_chart_preview_t {
     void refill(const generator_chart_content_t&);
     auto operator==(const generator_chart_preview_t&) const -> bool = default;
 };
+struct generator_timing_preview_t {
+    std::size_t lines{};
+    double begin_seconds{}, end_seconds{};
+    static auto from(const generator_preview_t&) -> generator_timing_preview_t;
+    auto operator==(const generator_timing_preview_t&) const -> bool = default;
+};
 struct compose_generator_view_t {
     std::vector<generator_entry_view_t> recipes;
     generator_form_t selected_form;
     bool has_selection{};
     bool busy{}, can_apply{}, requires_confirmation{};
     generator_diff_t notes, layers, charts, sv;
+    generator_timing_preview_t timing;
     std::vector<generator_chart_preview_t> chart_previews;
     std::vector<std::string> rationalizations;
     std::string_view status;

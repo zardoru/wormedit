@@ -1,6 +1,7 @@
 #pragma once
 #include <wormedit/core/proposal.h>
 #include <wormedit/core/generator_types.h>
+#include <wormedit/core/timing_passage.h>
 
 namespace wormedit {
 [[nodiscard]] auto generator_identity_floor(const document_history_t&) -> std::uint64_t;
@@ -18,6 +19,7 @@ struct generator_output_t {
     std::vector<generator_chart_binding_t> charts;
     std::vector<generator_scroll_binding_t> scrolls;
     std::vector<generator_sv_binding_t> sv_recipes;
+    std::vector<timing_passage_t> timing;
     std::vector<std::string> rationalizations;
     auto operator==(const generator_output_t&) const -> bool = default;
 };
@@ -30,11 +32,14 @@ struct generator_preview_t {
         -> diagnosed_t<std::optional<std::string>>;
     generator_recipe_t recipe;
     generator_diff_t notes, layers, charts, sv;
+    // Written over the chart's own timing; the recipe doesn't own the result.
+    std::vector<timing_passage_t> timing;
     std::vector<std::string> rationalizations;
     bool keep_recipe{true};
     [[nodiscard]] auto bind_output(const document_history_t&, generator_output_t,
         const generator_recipe_t& old, std::uint64_t identity_floor) -> diagnostic_list_t;
     [[nodiscard]] auto stage_outputs(document_command_transaction_t&, const generator_recipe_t& old) const -> diagnostic_list_t;
+    [[nodiscard]] auto stage_timing(document_command_transaction_t&) const -> diagnostic_list_t;
     [[nodiscard]] auto bind_charts(const document_history_t&, std::vector<generator_chart_binding_t>,
         const generator_recipe_t& old, std::uint64_t& next) -> diagnostic_list_t;
     [[nodiscard]] auto stage_charts(document_command_transaction_t&, const generator_recipe_t& old) const

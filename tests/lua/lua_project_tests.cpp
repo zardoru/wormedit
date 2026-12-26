@@ -167,3 +167,19 @@ return {sv_points={sv_point{key='base',at=at_measure(m,0),value=2}},
     CHECK(output.value.scrolls.size() == 1);
     CHECK(output.value.sv_recipes.size() == 1);
 }
+
+TEST_CASE("project Lua collects timing lines from included modules", "[lua-project][timing-passage]") {
+    auto root = test::temporary_directory_t::from(); REQUIRE(root);
+    source_file(root->path(), "project.lua", "worm_project 'Bars'; include 'a.lua'; include 'b.lua'");
+    source_file(root->path(), "a.lua", "return {timing={{from_ms=100,lines={{ms=5,bpm=60}}}}}");
+    source_file(root->path(), "b.lua", "return {timing={{from_ms=300,lines={{ms=5,bpm=90}}}}}");
+    const auto song = project_song();
+    const auto frozen = freeze(song, root->path());
+    INFO((frozen.diagnostics.empty() ? "success" : frozen.diagnostics.front().message));
+    REQUIRE(frozen.ok());
+    const auto output = execute(song, frozen.value);
+    REQUIRE(output.ok());
+    REQUIRE(output.value.timing.size() == 2);
+    CHECK(output.value.timing[1].begin_milliseconds == signed_rational_t{300, 1});
+    CHECK(output.value.timing[1].lines == std::vector<timing_passage_line_t>{{{5, 1}, {90, 1}}});
+}

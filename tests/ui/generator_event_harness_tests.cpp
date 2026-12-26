@@ -145,6 +145,20 @@ TEST_CASE("real generator inspector previews and applies SV output", "[frontend-
     check_generator_ui(fixture.history.document.charts.front().scrolls.size() == 1);
     check_generator_ui(fixture.history.document.charts.front().sv_recipes.size() == 1);
 }
+TEST_CASE("real generator inspector says how many timing lines a script writes", "[frontend-state][event-harness][generator]") {
+    auto directory = test::temporary_directory_t::from(); require_generator_ui(directory.has_value());
+    {
+        std::ofstream output{directory->path() / "pattern.lua"};
+        output << "return {timing={{from_ms=500,lines={{ms=100,bpm=60},{ms=150,bpm=240}}}}}";
+    }
+    generator_ui_fixture_t fixture; fixture.base = directory->path(); fixture.run();
+    check_generator_ui(fixture.harness.view().compose.generator.timing ==
+        ui::generator_timing_preview_t{.lines = 2, .begin_seconds = 0.5, .end_seconds = 0.75});
+    fixture.reveal("2 timing lines, 0.500–0.750 s");
+    fixture.dispatch(fixture.click("Apply", WORM_UI_COMPOSE_ACTION_GENERATOR_APPLY)); fixture.project();
+    check_generator_ui(fixture.history.undo.size() == 1);
+    check_generator_ui(fixture.history.document.charts.front().bpms.size() == 4);
+}
 TEST_CASE("real generator inspector Cancel discards ghosts and stale Apply cannot publish", "[frontend-state][event-harness][generator]") {
     auto directory = test::temporary_directory_t::from(); require_generator_ui(directory.has_value());
     write_generator(directory->path());

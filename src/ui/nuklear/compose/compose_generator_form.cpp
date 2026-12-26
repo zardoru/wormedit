@@ -172,6 +172,13 @@ void count_header(nk_context* context) {
     muted_label(context, "added", NK_TEXT_RIGHT); muted_label(context, "changed", NK_TEXT_RIGHT);
     muted_label(context, "removed", NK_TEXT_RIGHT);
 }
+void timing_row(nk_context* context, const wormedit::ui::generator_timing_preview_t& timing) {
+    char text[96];
+    std::snprintf(text, sizeof(text), "%zu timing lines, %.3f–%.3f s", timing.lines,
+                  timing.begin_seconds, timing.end_seconds);
+    nk_layout_row_dynamic(context, metrics::control_compact, 1);
+    nk_label(context, text, NK_TEXT_LEFT);
+}
 void preview_summary(nk_context* context,const wormedit::ui::compose_generator_view_t& view) {
     if (!chrome::section_push(context, NK_TREE_TAB, "Preview", NK_MAXIMIZED, "Generator preview", 17, 0)) return;
     count_header(context);
@@ -179,6 +186,7 @@ void preview_summary(nk_context* context,const wormedit::ui::compose_generator_v
         count_row(context, "Notes", view.notes);
         count_row(context, "Layers", view.layers);
         count_row(context, "SV outputs", view.sv);
+        if (view.timing.lines) timing_row(context, view.timing);
     }
     if (!view.chart_previews.empty() || view.charts.removed) {
         count_row(context, "Difficulties", view.charts);

@@ -21,6 +21,8 @@
 -- @field sv_points Optional array of @{chart.sv_point} descriptors, at most 16384.
 -- @field sv_spans Optional array of @{chart.SpanDescriptor} descriptors, at most 256.
 -- Both may accompany notes/layers. Points and spans have separate stable-key namespaces.
+-- @field timing Optional array of @{TimingPassage}, with at most 32768 lines in all.
+-- It may accompany notes, layers and SV, which are placed on the chart's old timing first.
 -- Existing points at the same absolute row cause rejection; no automatic replacement occurs.
 -- Regeneration replaces only unchanged owned output, removes omitted owned keys, and keeps
 -- unrelated authored data. Manual edits/deletions require Detach before regeneration.
@@ -39,6 +41,24 @@
 -- @field sound Optional sound resource ID (unsigned integer or decimal string).
 -- @field layers Optional dense array of generated **layer keys**, not existing layer IDs.
 -- @table NoteProposal
+
+--- BPMs and bar lines for a time range of the current chart.
+-- The lines replace the chart's own BPMs and bar lines from `from_ms` until the last line ends.
+-- Notes, holds, SV and everything else keep their time in the song, and the chart's own BPM and
+-- the rest of the interrupted measure resume afterwards. The chart gets a finer grid when the
+-- lines need one. Passages must not overlap each other, or cover a stop, delay or warp.
+-- The recipe doesn't own what it wrote: regenerating writes the same range again, and lines
+-- outside a range that became shorter stay. Undo the previous run first to remove those.
+-- Not available for BMS charts, or while the chart shares timing with another difficulty.
+-- @field from_ms Required start in milliseconds of audio, as in @{snapshot.Note} `ms`.
+-- @field lines Required array of @{TimingLine}, at least one.
+-- @table TimingPassage
+
+--- One measure at one BPM, like an osu! red line. It draws a bar line where it starts.
+-- @field ms Required length in milliseconds, above 0. Lengths add up without rounding each line.
+-- @field bpm Required BPM, above 0. The grid can hold 1 ms at 0.0025 BPM; less is raised to that.
+-- Both accept numbers and the exact helpers of the @{chart} module.
+-- @table TimingLine
 
 --- Generated semantic-layer proposal.
 -- @field key Required stable UTF-8 text key (1–128 bytes), unique among generated layers.

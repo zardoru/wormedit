@@ -108,6 +108,28 @@ template <class Result = signed_rational_t>
 inline auto subtract_exact(signed_rational_t left, signed_rational_t right)
     -> std::optional<Result> { return sum<Result>(left, right, true); }
 
+// The BPM at which `rows` last exactly `seconds`.
+inline auto bpm_across(std::uint64_t rows, std::uint64_t divisions, rational_t seconds)
+    -> std::optional<signed_rational_t> {
+    constexpr std::uint64_t seconds_per_whole_note_at_one_bpm = 240;
+    std::array numerators{rows, seconds_per_whole_note_at_one_bpm, seconds.denominator};
+    std::array denominators{divisions, seconds.numerator};
+    if (rows == 0 || seconds.denominator == 0 || divisions == 0 || seconds.numerator == 0) return std::nullopt;
+    // Reducing first keeps the products of ordinary grids and times inside 64 bits.
+    for (auto& numerator : numerators)
+        for (auto& denominator : denominators) {
+            const auto common = std::gcd(numerator, denominator);
+            numerator /= common;
+            denominator /= common;
+        }
+    const auto denominator = checked_math::checked_multiply(denominators[0], denominators[1]);
+    auto numerator = checked_math::checked_multiply(numerators[0], numerators[1]);
+    if (numerator) numerator = checked_math::checked_multiply(*numerator, numerators[2]);
+    if (!numerator || !denominator || *numerator > positive_limit || *denominator > positive_limit)
+        return std::nullopt;
+    return signed_rational_t{static_cast<std::int64_t>(*numerator), *denominator};
+}
+
 inline constexpr std::uint64_t clock_quantum = 1'000'000'000'000;
 inline constexpr std::uint64_t row_quantum = 1'000'000'000;
 

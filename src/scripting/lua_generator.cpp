@@ -8,6 +8,7 @@
 #include <wormedit/formats/native_project_storage.h>
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <set>
@@ -15,6 +16,7 @@
 namespace wormedit::scripting {
 namespace {
 namespace values = lua_value_detail;
+constexpr std::uint64_t maximum_snapshot_nodes = 4'000'000;
 auto position(const values::table_t& table, std::string_view measure, std::string_view row) -> local_position_t {
     return {.measure=measure_id_t{values::integer(values::required(table,measure))},.row=values::integer(values::required(table,row))};
 }
@@ -59,14 +61,17 @@ auto decode_layer(const values::node_t& node) -> generator_layer_t {
     return layer;
 }
 auto decode_output(const values::table_t& table) -> generator_output_t {
-    values::only_fields(table, {"notes", "layers", "charts", "sv_points", "sv_spans"});
+    constexpr std::array loose_fields{"notes", "layers", "sv_points", "sv_spans", "timing"};
+    values::only_fields(table, {"notes", "layers", "charts", "sv_points", "sv_spans", "timing"});
+    const bool has_loose_output = std::ranges::any_of(loose_fields, [&](const char* name) { return values::field(table, name) != nullptr; });
     if (const auto* charts = values::field(table, "charts")) {
-        if (values::field(table, "notes") || values::field(table, "layers") || values::field(table, "sv_points") || values::field(table, "sv_spans")) values::malformed("Chart batches cannot mix loose generator output.");
+        if (has_loose_output) values::malformed("Chart batches cannot mix loose output.");
         return decode_lua_charts(values::children(*charts));
     }
-    if (!values::field(table, "notes") && !values::field(table, "layers") && !values::field(table, "sv_points") && !values::field(table, "sv_spans")) values::malformed("Generator must return an explicit notes, layers, sv_points or sv_spans array.");
+    if (!has_loose_output) values::malformed("Generator must return an explicit notes, layers, sv_points, sv_spans or timing array.");
     generator_output_t output;
     decode_lua_sv(table, output);
+    if (const auto* timing = values::field(table, "timing")) output.timing = decode_lua_timing(*timing);
     if (const auto* layers = values::field(table, "layers")) {
         const auto& values = values::children(*layers); values::dense(values);
         if (values.size() > maximum_generator_layers) values::malformed("Generator layer limit exceeded.");
@@ -202,8 +207,8 @@ auto run_lua_generator(const song_document_t& song, const chart_document_t& char
         const auto declared=preparation.declared_inputs(song,recipe);
         const auto context=preparation.context(recipe);
         const auto snapshot=lua_document_snapshot_t::from(song,chart,selection,
-            {.maximum_nodes=static_cast<std::size_t>(std::min<std::uint64_t>(65536,limits.maximum_instructions)),
-             .maximum_bytes=std::min<std::size_t>(8U*1024U*1024U,limits.maximum_memory_bytes),.cancellation=limits.cancellation},
+            {.maximum_nodes=static_cast<std::size_t>(std::min<std::uint64_t>(maximum_snapshot_nodes,limits.maximum_instructions)),
+             .maximum_bytes=limits.maximum_memory_bytes,.cancellation=limits.cancellation},
             std::span<const asset_id_t>{declared});
         if (!snapshot) return rejected(snapshot.error().message);
         preparation.account(snapshot->context());

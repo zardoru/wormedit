@@ -172,15 +172,24 @@ it for the whole chart.
 
 You can also select a range from the keyboard: see <<keyboard-ranges>>.
 
+[#bgm-lanes]
 == Background (BGM) lanes
 
 Sounds that play without a note to hit live in the BGM columns to the right of the playable lanes.
 Set how many there are with *BGM columns* in the toolbar. kbd:[`] moves the selected notes into
-BGM, keeping their timing and sounds; kbd:[Shift+`] moves just the next selected note. Sounds of the same
-<<sounds-and-layers,sound group>> share columns, and new columns are added when there is no room. To bring BGM
-events back, select them and press a lane key, or drag them to a lane. With all notes selected, this empties a
-chart for a new difficulty: see <<making-a-sabun>>. Draw on a BGM column with the Draw tool to place a sound
-there directly.
+BGM, keeping their timing and sounds; kbd:[Shift+`] moves just the next selected note. To bring BGM events
+back, select them and press a lane key, or drag them to a lane. Draw on a BGM column with the Draw tool to
+place a sound there directly.
+
+*Sounds that belong together share a BGM column.* When kbd:[`] moves notes, a series such as `piano_01`,
+`piano_02`, `piano_03` stays together in one column, so you can follow a part in the BGM and pick it back out.
+Wormedit goes by sound groups: select the sounds in the Sounds dock and click *Suggest groups…* to group them by
+name. Without groups, only repeats of the very same sound are kept together. Notes join the column their group
+already uses in the BGM. Sounds that start at the same time need a column each, two groups can share a column
+where they don't collide, and Wormedit adds columns when there is no room.
+
+With all notes selected, this also empties a chart for a new difficulty: see <<making-a-sabun>>.
+
 On BMSON charts, moving a linked playable note to BGM returns it to its original source stem,
 keeping its timing and slice point.
 

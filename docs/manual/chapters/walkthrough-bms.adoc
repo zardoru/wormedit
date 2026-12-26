@@ -147,7 +147,7 @@ difficulties: moving all notes to the BGM keeps the song complete and leaves the
 
 . Work on a copy of the song's folder. Open one of its charts with *File → Open*, then press
   kbd:[Ctrl+S] and save the `.wormedit` project in that folder.
-. Optional: group the sounds, so that each instrument stays together in the BGM. In the Sounds dock,
+. Group the sounds, so that each instrument <<bgm-lanes,stays together in the BGM columns>>. In the Sounds dock,
   select all sounds, click *Suggest groups…*, correct the names if needed and click *Confirm*.
 . In Compose, press kbd:[Ctrl+A] to select all notes, then kbd:[`] (*Move to BGM*). The song sounds the
   same, and Undo brings all notes back in one step.
@@ -155,11 +155,7 @@ difficulties: moving all notes to the BGM keeps the song complete and leaves the
   a lane. They keep their time and sound, and a long note comes back as a long note.
 . Change the difficulty's name and author, then <<save-and-export-bms,export>>.
 
-*Move to BGM* looks for room by instrument. The sounds of a group go to the columns that already play that
-group, and sounds that start together get a column each. Without groups, it does this for every single
-sound. Wormedit adds BGM columns when it runs out of room.
-
-It moves at most 4,096 notes at a time, and only taps and long notes. If it refuses, the message says why and
+*Move to BGM* moves at most 4,096 notes at a time, and only taps and long notes. If it refuses, the message says why and
 nothing changes; select a part of the chart, or leave out the mines and invisible notes.
 
 IMPORTANT: The exported chart looks for its sounds in the `assets/` folder beside it. Players of a sabun put

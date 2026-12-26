@@ -39,6 +39,7 @@
 #include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/chrome/text_input.h"
 #include "ui/nuklear/render/image_quad.h"
+#include "ui/nuklear/render/pixel_shapes.h"
 #include "ui/nuklear/render/sdl_region_scope.h"
 #include "ui/nuklear/render/sdl_region_frame.h"
 #include "ui/nuklear/render/lucide_icons.h"
@@ -102,11 +103,13 @@ static GpuSubmissionCounters* g_gpu_submission = &g_application_submission;
 // Command-buffer user data of windows begun inside diagnostic_window_scope_t.
 static char g_diagnostic_window_tag;
 
-static nk_flags convert_nuklear_commands(nk_context* context, nk_buffer* commands,
+static nk_flags convert_nuklear_commands(SDL_Renderer* renderer, nk_context* context, nk_buffer* commands,
                                          nk_buffer* vertices, nk_buffer* indices,
                                          const nk_convert_config* config) {
     const RenderSubphaseScope convert_phase{WORM_UI_FRAME_RENDER_CONVERT};
-    const auto result = nk_convert(context, commands, vertices, indices, config);
+    SDL_FPoint scale{1, 1};
+    SDL_GetRenderScale(renderer, &scale.x, &scale.y);
+    const auto result = wormedit::ui::nuklear::convert_on_pixel_grid(*context, *commands, *vertices, *indices, *config, scale);
     g_gpu_submission->work.vertices +=
         config->vertex_size == 0 ? 0 : vertices->allocated / config->vertex_size;
     g_gpu_submission->work.indices += indices->allocated / sizeof(nk_draw_index);
@@ -165,7 +168,6 @@ static bool render_nuklear_geometry_raw(SDL_Renderer* renderer, SDL_Texture* tex
     return SDL_RenderGeometryRaw(renderer, texture, xy, xy_stride, colors, color_stride, uv,
                                  uv_stride, vertex_count, indices, index_count, sizeof(nk_draw_index));
 }
-#define nk_convert convert_nuklear_commands
 #define SDL_SetRenderClipRect set_nuklear_clip_rect
 #define SDL_RenderGeometryRaw render_nuklear_geometry_raw
 
@@ -854,7 +856,7 @@ static void render_nuklear_pass(struct nk_context* ctx, struct nk_sdl* sdl, enum
         nk_buffer_clear(&sdl->ogl.cmds);
         nk_buffer_clear(&vbuf);
         nk_buffer_clear(&ebuf);
-        nk_convert(ctx, &sdl->ogl.cmds, &vbuf, &ebuf, &config);
+        convert_nuklear_commands(sdl->renderer, ctx, &sdl->ogl.cmds, &vbuf, &ebuf, &config);
         align_text_rows(ctx, *sdl);
 
         clipping_enabled = SDL_RenderClipEnabled(sdl->renderer);
@@ -1507,7 +1509,6 @@ NK_API void nk_sdl_style_set_debug_font(struct nk_context* ctx) {
 
 #undef SDL_RenderGeometryRaw
 #undef SDL_SetRenderClipRect
-#undef nk_convert
 
 namespace wormedit::ui::nuklear {
 auto sdl_draw_batcher_t::append(SDL_Texture* texture, SDL_Rect clip, unsigned count)
@@ -1845,6 +1846,10 @@ void render_sdl_backend(nk_context* context, nk_anti_aliasing anti_aliasing, nk_
     if (diagnostics) worm_ui_frame_timing_record_diagnostic_gpu_work(g_diagnostic_submission.work);
 }
 } // namespace wormedit::ui::nuklear
+
+void wormedit::ui::nuklear::add_clip(nk_draw_list& list, struct nk_rect clip) {
+    nk_draw_list_add_clip(&list, clip);
+}
 
 void worm_ui_nuklear_append_image_quad(void* canvas, short, short, unsigned short, unsigned short,
                                        nk_handle callback_data) {

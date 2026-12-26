@@ -839,11 +839,22 @@ void renderer_t::rect(layer_t layer, SDL_FRect bounds, color_t color) {
                                             {bounds.x, bounds.y + bounds.h}}};
     quad(layer, points, color);
 }
+namespace {
+// Where a straight line starts and how wide it is, in whole display pixels. Rounding the width first
+// keeps equal lines equally thick wherever they fall.
+auto snapped_line(float center, float width, float scale) -> std::pair<float, float> {
+    const auto pixels = std::max(1.0f, std::round(width * scale));
+    // Halves go up on both sides of zero, unlike std::round.
+    return {std::floor(center * scale - pixels * .5f + .5f) / scale, pixels / scale};
+}
+} // namespace
 void renderer_t::hline(layer_t layer, float x0, float x1, float y, float width, color_t color) {
-    rect(layer, {std::min(x0, x1), y - width * .5f, std::abs(x1 - x0), width}, color);
+    const auto [top, height] = snapped_line(y, width, scale_.y);
+    rect(layer, {std::min(x0, x1), top, std::abs(x1 - x0), height}, color);
 }
 void renderer_t::vline(layer_t layer, float x, float y0, float y1, float width, color_t color) {
-    rect(layer, {x - width * .5f, std::min(y0, y1), width, std::abs(y1 - y0)}, color);
+    const auto [left, thickness] = snapped_line(x, width, scale_.x);
+    rect(layer, {left, std::min(y0, y1), thickness, std::abs(y1 - y0)}, color);
 }
 void renderer_t::line(layer_t layer, SDL_FPoint a, SDL_FPoint b, float width, color_t color) {
     if (width <= 0 || color.a == 0)

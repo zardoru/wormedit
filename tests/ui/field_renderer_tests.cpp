@@ -1385,7 +1385,7 @@ TEST_CASE("Positive tile staging preserves screen rounding for negative label ar
     renderer_t uncropped;
     uncropped.begin({0,-16,128,544});
     uncropped.hline(1,10,30,0,1,{255,0,0,255});
-    expect_field(uncropped.vertices()[2].position.y-uncropped.vertices()[0].position.y==2);
+    expect_field(uncropped.vertices()[2].position.y-uncropped.vertices()[0].position.y==1);
     expect_field(staged.line_height==1);
     expect_field(staged.line_height==screen.line_height);
     expect_field(std::abs(staged.rounded_top-screen.rounded_top)<.001f);

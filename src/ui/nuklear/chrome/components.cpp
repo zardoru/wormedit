@@ -211,8 +211,6 @@ auto Button::render(nk_context* context) const -> bool {
 }
 
 namespace {
-// The border is a filled rounded rect with the interior inset, not a stroked path: Nuklear's
-// rounded stroke is polygonal and drifts off the fill at small radii.
 void draw_checkbox_box(nk_command_buffer* canvas, struct nk_rect box, CheckState state, bool usable,
                        bool lit) {
     const auto border = !usable ? color(UiColor::border)
@@ -220,10 +218,8 @@ void draw_checkbox_box(nk_command_buffer* canvas, struct nk_rect box, CheckState
                         : (lit ? color(UiColor::border_hover) : color(UiColor::selected));
     const auto inside = state == CheckState::off ? color(UiColor::surface)
                         : usable ? color(UiColor::selected) : disabled_fill();
-    constexpr float edge = 1.0f;
-    nk_fill_rect(canvas, box, metrics::radius_control, border);
-    nk_fill_rect(canvas, nk_rect(box.x + edge, box.y + edge, box.w - 2 * edge, box.h - 2 * edge),
-                 metrics::radius_control - edge, inside);
+    nk_fill_rect(canvas, box, metrics::radius_control, inside);
+    nk_stroke_rect(canvas, box, metrics::radius_control, 1.0f, border);
     if (state == CheckState::off) return;
     const auto mark = usable ? color(UiColor::selected_text) : chrome::text_faint();
     if (state == CheckState::on) {

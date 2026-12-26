@@ -1,5 +1,7 @@
 #include "ui/nuklear/render/smooth_line.h"
 
+#include "ui/nuklear/render/pixel_shapes.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -22,8 +24,10 @@ std::size_t line_count{};
 void convert_smooth_line(void* canvas, short, short, unsigned short, unsigned short, nk_handle data) {
     auto* list = static_cast<nk_draw_list*>(canvas);
     const auto& line = *static_cast<const smooth_line_t*>(data.ptr);
-    for (const auto& point : line.points) nk_draw_list_path_line_to(list, nk_vec2(point.x, point.y));
-    nk_draw_list_path_stroke(list, line.color, NK_STROKE_OPEN, line.width);
+    const pixel_scope_t pixels{*list};
+    for (const auto& point : line.points)
+        nk_draw_list_path_line_to(list, nk_vec2(point.x * pixels.scale.x, point.y * pixels.scale.y));
+    nk_draw_list_path_stroke(list, line.color, NK_STROKE_OPEN, line.width * pixels.scale.y);
 }
 } // namespace
 

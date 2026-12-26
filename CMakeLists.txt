@@ -628,6 +628,8 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         src/ui/nuklear/app/sdl_backend.cpp
         src/ui/nuklear/render/sdl_region_frame.cpp
         src/ui/nuklear/render/lucide_icons.cpp
+        src/ui/nuklear/render/pixel_shapes.cpp
+        src/ui/nuklear/render/smooth_line.cpp
     )
     wormedit_add_frontend_library(wormedit_ui_arrow_glyph
         src/ui/nuklear/render/arrow_glyph.cpp
@@ -654,7 +656,6 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
     )
     wormedit_add_frontend_library(wormedit_ui_player_preview
         src/ui/nuklear/render/image_quad.cpp
-        src/ui/nuklear/render/smooth_line.cpp
         src/ui/nuklear/audio/player_preview.cpp
         src/ui/nuklear/audio/player_preview_texture.cpp
     )

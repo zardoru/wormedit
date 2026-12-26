@@ -688,6 +688,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
         ui/nuklear_sdl_backend_tests.cpp
         ui/sdl_region_frame_tests.cpp
         ui/lucide_icons_tests.cpp
+        ui/pixel_shapes_tests.cpp
     )
     target_include_directories(wormedit_nuklear_sdl_backend_tests PRIVATE
         "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/include")

@@ -9,6 +9,8 @@ namespace wormedit { struct sv_recipe_t; }
 
 namespace wormedit::ui {
 enum class timing_recipe_fixed_extent_t { point_count, step_rows };
+// Which end of its span a bump touches.
+enum class timing_recipe_bump_end_t { neither, first, last };
 
 // One exact value as typed: a decimal or a fraction (see parse_exact_rational).
 struct timing_recipe_rational_text_t {
@@ -57,6 +59,8 @@ struct timing_recipe_form_t {
     wormedit::ui::timing_recipe_rational_text_t shape{};
     wormedit::ui::timing_recipe_rational_text_t bump_start{};
     wormedit::ui::timing_recipe_rational_text_t bump_length{};
+    // Kept apart from the texts, which are incomplete while one is being typed.
+    timing_recipe_bump_end_t bump_end{};
     wormedit::ui::timing_recipe_rational_text_t bump_x{};
     wormedit::ui::timing_recipe_rational_text_t bump_y{};
     wormedit::ui::timing_recipe_rational_text_t tolerance{};

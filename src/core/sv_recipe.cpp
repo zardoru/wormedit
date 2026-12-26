@@ -834,10 +834,13 @@ auto played_note_rows(const chart_document_t& chart, const measure_index_t& inde
     return {rows.begin(), rows.end()};
 }
 
+// Every repeat needs a point, so a recipe with more than this many is rejected without listing them all.
+constexpr std::size_t maximum_counted_recipe_points = 16 * maximum_sv_recipe_sample_points;
+
 auto beat_cycles(const sv_recipe_row_range_t& range, long double length)
     -> std::vector<sv_recipe_row_range_t> {
     std::vector<sv_recipe_row_range_t> cycles;
-    for (auto begin = range.begin; begin < range.end;) {
+    for (auto begin = range.begin; begin < range.end && cycles.size() <= maximum_counted_recipe_points;) {
         // Each boundary rounds on its own, so a length between rows does not drift.
         const auto next = range.begin + static_cast<std::uint64_t>(
             std::llround(static_cast<long double>(cycles.size() + 1) * length));
@@ -939,8 +942,10 @@ void fill_between_cycles(recipe_points_t& points, std::span<const sv_recipe_row_
 auto cycle_emissions(const recipe_points_t& points) -> diagnosed_t<std::vector<sv_recipe_emission_t>> {
     diagnosed_t<std::vector<sv_recipe_emission_t>> result;
     if (points.size() > maximum_sv_recipe_sample_points) {
+        const auto needed = points.size() > maximum_counted_recipe_points
+            ? "more than " + std::to_string(maximum_counted_recipe_points) : std::to_string(points.size());
         reject(result.diagnostics, diagnostic_code_t::invalid_resolution,
-               "This recipe needs " + std::to_string(points.size()) + " SV points; the most is " +
+               "This recipe needs " + needed + " SV points; the most is " +
                    std::to_string(maximum_sv_recipe_sample_points) +
                    ". Use fewer points per repeat, or split it into shorter recipes.");
         return result;
@@ -959,8 +964,7 @@ struct cycle_sampling_t {
     auto sample(sv_recipe_sample_outcome_t& result, const EvaluatorFor& evaluator_for) const -> recipe_points_t {
         recipe_points_t points;
         for (const auto& cycle : cycles) {
-            // Points already past the cap only make the rejection's count larger.
-            if (!result.diagnostics.empty() || points.size() > 16 * maximum_sv_recipe_sample_points) break;
+            if (!result.diagnostics.empty() || points.size() > maximum_counted_recipe_points) break;
             if (is_step_curve(recipe.curve)) add_cycle_steps(points, recipe, cycle);
             else add_cycle_curve(points, recipe, cycle, result, evaluator_for(cycle));
         }

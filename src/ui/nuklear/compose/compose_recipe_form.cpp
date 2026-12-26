@@ -271,9 +271,7 @@ auto last_bump_start(const form_t& form) -> std::optional<wormedit::signed_ratio
                                        length->denominator};
 }
 
-auto is_first_bump(const form_t& form) -> bool {
-    return wormedit::parse_exact_rational(form.bump_start.text) == wormedit::signed_rational_t{0, 1};
-}
+using bump_end_t = wormedit::ui::timing_recipe_bump_end_t;
 
 // Teleport is a repeating bump at either end of its span whose jump is solved, so every repeat covers
 // its usual distance.
@@ -282,11 +280,12 @@ auto is_teleport(const form_t& form) -> bool {
            form.repeat != wormedit::sv_recipe_repeat_kind_t::none && form.postprocess.size() == 1 &&
            form.postprocess.front().kind == wormedit::sv_recipe_postprocess_kind_t::balance_bump &&
            form.postprocess.front().solve == wormedit::sv_recipe_bump_solve_t::x &&
-           (is_first_bump(form) || wormedit::parse_exact_rational(form.bump_start.text) == last_bump_start(form));
+           form.bump_end != bump_end_t::neither;
 }
 
 // Freezes at 0.1x and jumps to the next note at up to 10x, the range osu! allows.
 void set_teleport(form_t& form) {
+    form.bump_end = bump_end_t::first;
     set_rational(form.bump_start, "0");
     set_rational(form.bump_length, "1/11");
     set_rational(form.bump_x, "10");
@@ -408,7 +407,7 @@ void render_shape(nk_context* context, const wormedit::ui::compose_recipe_form_v
 constexpr std::array<const char*, 2> jump_labels{"First", "Last"};
 
 auto teleport_values(nk_context* context, form_t& form) -> edit_t {
-    const auto was_last = is_first_bump(form) ? 0 : 1;
+    const auto was_last = form.bump_end == bump_end_t::last ? 1 : 0;
     auto edit = labeled_rational(context, "Freeze", "The speed between jumps; lower looks more frozen",
                                  form.bump_y, value_step);
     edit |= labeled_rational(context, "Jump lasts",
@@ -418,6 +417,7 @@ auto teleport_values(nk_context* context, form_t& form) -> edit_t {
     const auto is_last = chrome::Segmented{.labels = jump_labels.data(), .count = static_cast<int>(jump_labels.size()),
                                            .selected = was_last}.render(context);
     edit |= edit_t::picked(is_last != was_last);
+    form.bump_end = is_last ? bump_end_t::last : bump_end_t::first;
     const auto start = is_last ? last_bump_start(form) : wormedit::signed_rational_t{0, 1};
     if (edit.changed && start)
         set_rational(form.bump_start, wormedit::format_exact_rational(*start).c_str());

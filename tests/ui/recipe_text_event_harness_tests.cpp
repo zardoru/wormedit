@@ -3,6 +3,8 @@
 #include "ui/frontend/compose_recipe_form_view.h"
 #include "ui/nuklear/chrome/text_input.h"
 
+#include <wormedit/core/numeric_text.h>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
@@ -34,6 +36,19 @@ void click_text(nuklear_event_harness_t& harness, std::string_view text) {
     const auto center = harness.drawn_text_center(text);
     REQUIRE(center);
     (void)wormedit::test::click_at(harness, center->first, center->second);
+}
+
+void press_key(nuklear_event_harness_t& harness, SDL_Keycode key, SDL_Scancode scancode) {
+    (void)harness.frame(std::array{key_event(key, scancode)});
+    (void)harness.frame(std::array{key_event(key, scancode, false)});
+}
+
+void type_text(nuklear_event_harness_t& harness, const char* text) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_TEXT_INPUT;
+    event.text.type = SDL_EVENT_TEXT_INPUT;
+    event.text.text = text;
+    (void)harness.frame(std::array{event});
 }
 
 void prepare_recipe(nuklear_event_harness_t& harness) {
@@ -134,6 +149,18 @@ TEST_CASE("Teleport is one choice in the Curve list and shows only its own value
 
     click_text(harness, "Last");
     check_recipe(std::string_view{form.bump_start.text} == "10/11");
+    check_recipe(std::string{harness.drawn_text()}.contains("Freeze"));
+
+    // Typing passes through 1/1 and texts that are no number; the jump stays last.
+    click_text(harness, "1/11");
+    for (int press = 0; press < 4; ++press) press_key(harness, SDLK_RIGHT, SDL_SCANCODE_RIGHT);
+    for (int press = 0; press < 4; ++press) {
+        press_key(harness, SDLK_BACKSPACE, SDL_SCANCODE_BACKSPACE);
+        check_recipe(std::string{harness.drawn_text()}.contains("Freeze"));
+    }
+    for (const auto* text : {"0", ".", "2"}) type_text(harness, text);
+    check_recipe(std::string_view{form.bump_length.text} == "0.2");
+    check_recipe(wormedit::parse_exact_rational(form.bump_start.text) == wormedit::signed_rational_t{4, 5});
     check_recipe(std::string{harness.drawn_text()}.contains("Freeze"));
 
     click_text(harness, "Teleport");

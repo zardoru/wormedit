@@ -1,6 +1,7 @@
 #include <atomic>
 #include "sys/compose/views/recipe_form.h"
 #include "core/text_util.h"
+#include "core/timing_arithmetic.h"
 #include "sys/notifications/projection_notification_feedback.h"
 #include "wormedit/core/numeric_text.h"
 
@@ -48,6 +49,13 @@ void set_text(wormedit::ui::timing_recipe_rational_text_t& target, rational_t va
         return;
     }
     set_text(target, signed_rational_t{static_cast<std::int64_t>(value.numerator), value.denominator});
+}
+
+auto bump_end_of(const sv_recipe_parameters_t& values) -> wormedit::ui::timing_recipe_bump_end_t {
+    using end_t = wormedit::ui::timing_recipe_bump_end_t;
+    if (values.bump_start.numerator == 0) return end_t::first;
+    const auto end = timing_arithmetic::add_exact(values.bump_start, values.bump_length);
+    return end == signed_rational_t{1, 1} ? end_t::last : end_t::neither;
 }
 
 auto form_enums_valid(const wormedit::ui::timing_recipe_form_t& form) -> bool {
@@ -370,6 +378,7 @@ void wormedit::ui::timing_recipe_form_t::refill(const wormedit::sv_recipe_t& rec
     set_text(form.shape, recipe.parameters.shape);
     set_text(form.bump_start, recipe.parameters.bump_start);
     set_text(form.bump_length, recipe.parameters.bump_length);
+    form.bump_end = bump_end_of(recipe.parameters);
     set_text(form.bump_x, recipe.parameters.bump_x);
     set_text(form.bump_y, recipe.parameters.bump_y);
     set_text(form.tolerance, recipe.sampling.tolerance);

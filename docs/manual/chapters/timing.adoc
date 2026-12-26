@@ -323,7 +323,8 @@ Zero denominators, non-finite values and target-forbidden results reject the bat
 
 The note choices use every note in the area and follow your edits: add, move or delete notes and the
 SV points move with them. Notes at the same time count once; mines, fakes and invisible notes are
-ignored. Outside the repeats the chart keeps its own speed. *Points* applies to each repeat, and
+ignored. Outside the repeats the curve leaves the chart's own speed, but an *Adjust* stage such as *Multiply by* works
+on the whole area and changes it there too. *Points* applies to each repeat, and
 *Constant* and *Bump* write a point only where the speed changes. A recipe can write up to 4096
 points; split a longer one into several areas.
 

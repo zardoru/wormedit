@@ -195,6 +195,11 @@ TEST_CASE("repeats reject what they cannot do and say why", "[unit][sv-recipe][r
         many.measures.push_back({.id = measure_id_t{measure}, .definition = {{1, 1}, meter_t{4, 4}}});
     dense.range.end = {measure_id_t{6}, 0};
     CHECK(rejection(many, dense).contains("needs 4800 SV points"));
+    // On a fine grid only the first repeats are looked at.
+    auto fine = many;
+    fine.divisions_per_standard_measure = 1'000'000'000;
+    dense.repeat.beats = {1, 1'000'000};
+    CHECK(rejection(fine, dense).contains("needs more than 65536 SV points"));
 }
 
 TEST_CASE("a project keeps a recipe's repeat and leaves it out when off", "[unit][sv-recipe][repeat][native-project]") {

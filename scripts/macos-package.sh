@@ -3,7 +3,7 @@
 # Prerequisites: current Xcode Command Line Tools (xcode-select --install), Homebrew,
 # brew install cmake ninja pkgconf asciidoctor python ffmpeg
 # CMake 3.25 or newer is needed. SDL3/Lua/Ogg/Vorbis are built from pinned
-# sources, zlib/iconv come from the macOS SDK. No system SDL3/Lua/libiconv package.
+# sources, iconv comes from the macOS SDK. No system SDL3/Lua/libiconv package.
 # Usage: scripts/macos-package.sh [output-dir] [extra CMake arguments...]
 set -euo pipefail
 cd "$(dirname "$0")/.."

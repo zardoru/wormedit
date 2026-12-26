@@ -94,7 +94,7 @@ restart VS Code. macOS needs [CMake and Python 3](building/macos.md).
 On Ubuntu 24.04, Debian 13 or newer, this installs the rest:
 
 ```sh
-sudo apt install cmake python3 pkg-config zlib1g-dev libasound2-dev libpulse-dev libdbus-1-dev \
+sudo apt install cmake python3 pkg-config libasound2-dev libpulse-dev libdbus-1-dev \
     libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
     libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libdrm-dev libgbm-dev libudev-dev
 ```

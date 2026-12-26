@@ -15,7 +15,6 @@ the installer before continuing), install [Homebrew](https://brew.sh/), then:
 
 ```sh
 brew install cmake ninja pkgconf asciidoctor python ffmpeg
-git submodule update --init --recursive
 scripts/macos-package.sh
 # Optional output directory and version override (empty suffix for a final release):
 # scripts/macos-package.sh build/dist -DWORMEDIT_VERSION_SUFFIX=-rc6
@@ -27,7 +26,7 @@ It uses `xcrun` for C, C++ and Objective-C++, and needs network access for pinne
 FetchContent dependencies on the first build. SDL3 is compiled from this project's
 pinned source with Metal support, not Homebrew SDL. Lua 5.4.8 and Ogg/Vorbis are
 pinned source builds; miniaudio/stb are pinned dependencies. Lua/LuaRocks, SDL3,
-and libiconv Homebrew packages are unnecessary: zlib and iconv resolve from the
+and libiconv Homebrew packages are unnecessary: iconv resolves from the
 macOS SDK. FFmpeg is discovered using pkg-config with `brew --prefix ffmpeg` and
 `brew --prefix` (both `/opt/homebrew` and `/usr/local` work).
 
@@ -71,7 +70,7 @@ then delete `build/macos-release-<arch>/macos-icon` and rebuild to refresh it.
 
 Third-party notices come from the shared `cmake/third-party-notices.cmake`, installed into
 `Wormedit.app/Contents/Resources/third-party` under the `Wormedit` component; the package
-script refuses to archive without them. zlib is the operating system's `/usr/lib/libz.dylib`, which is not bundled, so it needs no notice. The script sets `WORMEDIT_FFMPEG_LOCAL_ONLY=ON`: Homebrew FFmpeg has no redistribution notices, so the bundle carries `third-party/ffmpeg/FFmpeg-LOCAL-ONLY.txt` instead. Pass `-DWORMEDIT_FFMPEG_LOCAL_ONLY=OFF -DWORMEDIT_FFMPEG_NOTICES_DIR=<dir>` for a redistributable build. Homebrew's [FFmpeg formula](https://formulae.brew.sh/formula/ffmpeg) enables
+script refuses to archive without them. The script sets `WORMEDIT_FFMPEG_LOCAL_ONLY=ON`: Homebrew FFmpeg has no redistribution notices, so the bundle carries `third-party/ffmpeg/FFmpeg-LOCAL-ONLY.txt` instead. Pass `-DWORMEDIT_FFMPEG_LOCAL_ONLY=OFF -DWORMEDIT_FFMPEG_NOTICES_DIR=<dir>` for a redistributable build. Homebrew's [FFmpeg formula](https://formulae.brew.sh/formula/ffmpeg) enables
 GPL components. This command produces a local owner-verification build, not an
 LGPL-only release artifact. Public redistribution needs the matching notices,
 source/compliance materials for its actual recursive dependency set, or a

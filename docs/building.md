@@ -10,8 +10,7 @@ Linux and macOS also need Python 3.
 From the extracted folder run `bash scripts/run-editor`, or `scripts\run-editor.cmd` on Windows.
 They check the setup first, then run the `run-editor` workflow preset.
 This builds in `build/editor` and launches the app with console output.
-The first build downloads verified archives, including libotoworm when the
-submodule is absent. No Git checkout is needed for this preset.
+The first build downloads verified archives. No Git checkout is needed for this preset.
 
 ## Development build vs. build with tests
 

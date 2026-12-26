@@ -96,15 +96,14 @@ built by `scripts/linux-appimage.sh`. CI builds and tests the headless core on L
 and macOS.
 
 ```sh
-git clone --recurse-submodules https://github.com/zardoru/wormedit.git
+git clone https://github.com/zardoru/wormedit.git
 cd wormedit
 cmake -S . -B build -G Ninja
 cmake --build build
 ./build/wormedit
 ```
 
-The application needs CMake 3.25 or newer, the [`libotoworm`](https://github.com/zardoru/libotoworm)
-submodule, a C++23 compiler and zlib (and iconv outside Windows). SDL3, Nuklear and the other
+The application needs CMake 3.25 or newer, a C++23 compiler and, outside Windows, iconv. SDL3, Nuklear and the other
 libraries are fetched by CMake. FFmpeg development libraries, if present, add video previews and
 audio metadata. [Asciidoctor](https://asciidoctor.org) builds the HTML manual that `cmake --install`
 ships; configure with `-DWORMEDIT_INSTALL_MANUAL=OFF` to skip it.
@@ -175,10 +174,8 @@ direction and accepts or rejects every change.
 ## License and credits
 
 Public domain under [The Unlicense](LICENSE). Bundled and fetched dependencies keep their own
-licenses, among them SDL3, Nuklear, miniaudio, stb, zlib, Catch2, nlohmann/json, Lua and, when
+licenses, among them SDL3, Nuklear, miniaudio, stb, Catch2, nlohmann/json, Lua and, when
 enabled, FFmpeg (LGPL).
 
 - The Nuklear SDL3 backend in `src/ui/nuklear/app/sdl_backend.cpp` is adapted from Nuklear's
   `demo/sdl3_renderer` and keeps its MIT notice.
-- [`libotoworm`](https://github.com/zardoru/libotoworm) (MIT) is a separate project, included as
-  the `third_party/libotoworm` submodule under its own license.

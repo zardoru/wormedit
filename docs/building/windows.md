@@ -34,8 +34,7 @@ As with Linux cross-builds, enable the full application only after its Windows-t
 ## Cross-compiling the Windows application from Linux
 
 The `windows-cross` preset builds the real SDL3 GPU application (`wormedit.exe`, Release, GUI subsystem) with
-MinGW-w64. The SDL3 source is reused from `build/_deps` when present, zlib is built from source for the
-Windows target (`cmake/dependencies/zlib.cmake`). This development preset disables FFmpeg;
+MinGW-w64. The SDL3 source is reused from `build/_deps` when present. This development preset disables FFmpeg;
 the release preset below uses the pinned Windows SDK. Pass `-DWORMEDIT_WINDOWS_CONSOLE=ON`
 to keep a console attached for debugging.
 
@@ -86,7 +85,7 @@ manual, license notices and a launch note. Its filename uses `WORMEDIT_VERSION_F
 Only the `Wormedit` and `Manual` install components are selected: dependency SDK
 headers, static libraries and absolute install paths stay out of the release.
 The shared notice installer supplies the complete `third-party/` tree, including
-the embedded SDL/miniaudio/libotoworm dependencies and static MinGW/GCC runtimes.
+the embedded SDL/miniaudio dependencies and static MinGW/GCC runtimes.
 FFmpeg's corresponding source archive, license and build configuration are included under
 `third-party/ffmpeg`; keep these when redistributing.
 Installation resolves DLL imports recursively and fails for missing third-party

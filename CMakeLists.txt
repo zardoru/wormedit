@@ -567,44 +567,6 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
     include(cmake/sdl/bounded-presentation.cmake)
     wormedit_enable_bounded_sdl_presentation("${sdl3_SOURCE_DIR}")
 
-    if(NOT EMSCRIPTEN)
-        if(WIN32)
-            include(cmake/dependencies/zlib.cmake)
-        endif()
-        set(WORMEDIT_OTOWORM_SOURCE_DIR "${CMAKE_SOURCE_DIR}/third_party/libotoworm" CACHE PATH
-            "Local libotoworm source directory (defaults to the submodule when present)")
-        if(EXISTS "${WORMEDIT_OTOWORM_SOURCE_DIR}/CMakeLists.txt")
-            if(NOT TARGET otoworm::otoworm)
-                add_subdirectory("${WORMEDIT_OTOWORM_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/_deps/libotoworm-build")
-            endif()
-        elseif(WORMEDIT_OTOWORM_SOURCE_DIR STREQUAL "${CMAKE_SOURCE_DIR}/third_party/libotoworm")
-            # GitHub source ZIPs omit the submodule. Keep this pin in sync with its gitlink.
-            FetchContent_Declare(libotoworm
-                URL https://codeload.github.com/zardoru/libotoworm/tar.gz/bfe5e4a0afd5f16981e7bb8ab9920fe251969180
-                URL_HASH SHA256=fe9001e3d64420b968ff4badeff8ca20d222a44c1070e7246fff9e6aacc07b3d
-            )
-            FetchContent_MakeAvailable(libotoworm)
-            set(WORMEDIT_OTOWORM_SOURCE_DIR "${libotoworm_SOURCE_DIR}")
-        else()
-            message(FATAL_ERROR "WORMEDIT_OTOWORM_SOURCE_DIR must contain libotoworm's CMakeLists.txt")
-        endif()
-
-        # libotoworm is a separate project that builds as C++20; keep its own sources
-        # there while wormedit uses C++23 (D14). Its C++23 fixes are kept for upstream.
-        set_target_properties(otoworm PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-
-        # libotoworm's conversion bridge selects iconv through its legacy LINUX
-        # preprocessor symbol.  Define it at the dependency boundary on Linux so
-        # its already-required Iconv target and its headers agree.
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            target_compile_definitions(otoworm PRIVATE LINUX)
-        endif()
-        # libotoworm tests the legacy WIN32 symbol, which only MSVC defines on its own.
-        if(WIN32 AND NOT MSVC)
-            target_compile_definitions(otoworm PRIVATE WIN32 MINGW)
-        endif()
-    endif()
-
     configure_file("${CMAKE_BINARY_DIR}/config.h"
         "${CMAKE_BINARY_DIR}/generated/wormedit/config.h" COPYONLY)
 
@@ -938,9 +900,6 @@ if(WORMEDIT_BUILD_APP)
             SDL3::SDL3
             nlohmann_json::nlohmann_json
     )
-    if(NOT EMSCRIPTEN)
-        target_link_libraries(wormedit PRIVATE otoworm::otoworm)
-    endif()
     if(EMSCRIPTEN)
         target_sources(wormedit PRIVATE src/common/browser_files.cpp src/common/browser_workspace.cpp)
         set_target_properties(wormedit PROPERTIES SUFFIX ".js")

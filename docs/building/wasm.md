@@ -18,7 +18,6 @@ git clone --depth 1 https://github.com/emscripten-core/emsdk.git ~/emsdk
 ~/emsdk/emsdk install 6.0.5
 ~/emsdk/emsdk activate 6.0.5
 source ~/emsdk/emsdk_env.sh          # per shell: puts emcc on PATH
-git submodule update --init --recursive
 cmake --preset wasm
 cmake --build --preset wasm
 python3 scripts/serve-wasm.py build/wasm --port 8000

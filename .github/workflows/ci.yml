@@ -41,13 +41,11 @@ jobs:
             preset: headless
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: ${{ matrix.name == 'linux-gcc' }}
 
       - name: Install frontend build tools
         if: matrix.name == 'linux-gcc'
         run: |
-          sudo apt-get update && sudo apt-get install -y zlib1g-dev python3-venv
+          sudo apt-get update && sudo apt-get install -y python3-venv
           python3 -m venv "$RUNNER_TEMP/frontend-tools"
           # The oldest CMake the docs promise, so raising the requirement fails here.
           "$RUNNER_TEMP/frontend-tools/bin/pip" install cmake==3.25.2
@@ -149,7 +147,7 @@ jobs:
       - name: Test
         run: ctest --preset headless --output-on-failure --timeout 120
 
-      - name: Configure the editor without Git, Python or submodules
+      - name: Configure the editor without Git or Python
         run: cmake --preset editor -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
 
       - name: Build the Windows editor

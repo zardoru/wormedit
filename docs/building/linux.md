@@ -42,7 +42,6 @@ The full application cross-build will receive a separate preset after SDL3 GPU, 
 On an x86_64 Linux host with Docker (no host linuxdeploy/appimagetool required):
 
 ```sh
-git submodule update --init
 scripts/linux-appimage.sh [output-dir]     # default: build/dist; at most 3 jobs
 ```
 
@@ -77,7 +76,7 @@ libraries or GPL/nonfree FFmpeg settings abort packaging. Assets, fonts,
 executable under `usr/bin/` inside the image. FFmpeg's source archive, license and
 build configuration are included; keep them when redistributing. For a custom
 native FFmpeg SDK install, set `WORMEDIT_FFMPEG_NOTICES_DIR` to that same notice
-layout; system zlib can use `WORMEDIT_ZLIB_NOTICE_FILE`.
+layout.
 
 ```sh
 chmod +x wormedit-*-x86_64.AppImage

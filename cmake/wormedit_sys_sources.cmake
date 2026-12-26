@@ -113,7 +113,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER AND TARGET SDL3::SDL3)
     target_link_libraries(wormedit_sys_shared PRIVATE
         wormedit::core wormedit::persistence wormedit::ui_frontend wormedit::audio_decoder SDL3::SDL3
         nlohmann_json::nlohmann_json)
-    foreach(shared_dep IN ITEMS otoworm::otoworm wormedit::visual_decoder wormedit::video_decoder)
+    foreach(shared_dep IN ITEMS wormedit::visual_decoder wormedit::video_decoder)
         if(TARGET ${shared_dep})
             target_link_libraries(wormedit_sys_shared PRIVATE ${shared_dep})
         endif()

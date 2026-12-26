@@ -93,7 +93,7 @@ void editor_font_t::initialize(nk_context* context, const std::filesystem::path&
 
 void editor_font_t::reset() {
     raster_scale_ = requested_raster_scale_ = 1;
-    baked_ = nullptr;
+    baked_ = small_ = nullptr;
     handle_ = {};
     display_handle_ = {};
     small_handle_ = {};
@@ -137,7 +137,6 @@ void editor_font_t::observe(nk_rune rune) {
 }
 
 void editor_font_t::adopt_drawn(nk_context* context) {
-    if (missing_.empty()) return;
     for (const auto rune : missing_) observe(rune);
     missing_.clear();
     if (dirty_) rebuild(context);
@@ -162,10 +161,26 @@ void editor_font_t::refresh(nk_context* context, nk_context* overlay) {
 }
 
 auto editor_font_t::set_raster_scale(float scale) -> bool {
-    if (!std::isfinite(scale) || scale < 1 || scale > 4 || requested_raster_scale_ == scale) return false;
+    // Window sizes round to whole pixels, so a resize wobbles the ratio; that is not worth a rebake.
+    constexpr auto wobble = 0.005f;
+    if (!std::isfinite(scale) || scale < 1 || scale > 4 ||
+        std::abs(requested_raster_scale_ - scale) < wobble) return false;
     requested_raster_scale_ = scale;
     dirty_ = true;
     return true;
+}
+
+// Nuklear puts the baseline on a fraction of a pixel, which smears every horizontal stroke over two
+// rows. Whole rows keep them sharp.
+static void align_baselines(nk_font_atlas& atlas) {
+    for (const auto* font = atlas.fonts; font; font = font->next) {
+        const auto baseline = font->info.ascent + 0.5f; // where nk_font_bake() put it
+        const auto shift = std::floor(baseline) - baseline;
+        for (auto& glyph : std::span{atlas.glyphs + font->info.glyph_offset, font->info.glyph_count}) {
+            glyph.y0 += shift;
+            glyph.y1 += shift;
+        }
+    }
 }
 
 void editor_font_t::rebuild(nk_context* context) {
@@ -197,6 +212,11 @@ void editor_font_t::rebuild(nk_context* context) {
         nk_font_atlas_add_from_memory(atlas, fallback_data_.data(), fallback_data_.size(),
                                       raster_height, &config);
     }
+    const auto small_height = ui::metrics::font_small * raster_scale_;
+    auto small_config = nk_font_config(small_height);
+    small_config.range = latin_ranges;
+    small_ = nk_font_atlas_add_from_file(atlas, latin_path.c_str(), small_height, &small_config);
+    if (!small_) small_ = nk_font_atlas_add_default(atlas, small_height, &small_config);
     const auto display_height = ui::metrics::font_display * raster_scale_;
     auto display_config = nk_font_config(display_height);
     static constexpr nk_rune display_ranges[]{0x20, 0xff, 0x2014, 0x2014, 0};
@@ -209,6 +229,7 @@ void editor_font_t::rebuild(nk_context* context) {
     auto* title = nk_font_atlas_add_from_file(atlas, latin_path.c_str(), title_height, &title_config);
     if (!title) title = nk_font_atlas_add_default(atlas, title_height, &title_config);
     nk_sdl_font_stash_end(context);
+    align_baselines(*atlas);
     title_handle_ = title->handle;
     title_handle_.height = ui::metrics::font_title;
     display_handle_ = display->handle;
@@ -228,6 +249,12 @@ auto editor_font_t::glyph(nk_rune rune) const -> const nk_font_glyph* {
     return found != glyphs_.end() ? found->second : (baked_ ? baked_->fallback : nullptr);
 }
 
+auto editor_font_t::sized_glyph(nk_rune rune, float height) const -> sized_glyph_t {
+    if (small_ && height == small_handle_.height && is_latin(rune))
+        return {nk_font_find_glyph(small_, rune), 1 / raster_scale_};
+    return {glyph(rune), height / (handle_.height * raster_scale_)};
+}
+
 auto editor_font_t::width(nk_handle self, float height, const char* text, int length) -> float {
     auto& font = *static_cast<editor_font_t*>(self.ptr);
     float result{};
@@ -235,11 +262,10 @@ auto editor_font_t::width(nk_handle self, float height, const char* text, int le
         nk_rune rune{};
         const auto consumed = nk_utf_decode(text, &rune, length);
         if (consumed <= 0) break;
-        const auto* glyph = font.glyph(rune);
         // Newly encountered full-width text has sensible first-frame layout before refresh.
-        result += !is_latin(rune) && !font.codepoints_.contains(rune) && font.supported(rune)
-            ? font.glyph(replacement)->xadvance * height / (font.handle_.height * font.raster_scale_)
-            : glyph->xadvance * height / (font.handle_.height * font.raster_scale_);
+        const auto is_unbaked = !is_latin(rune) && !font.codepoints_.contains(rune) && font.supported(rune);
+        const auto shape = font.sized_glyph(is_unbaked ? replacement : rune, height);
+        result += shape.baked->xadvance * shape.scale;
         text += consumed;
         length -= consumed;
     }
@@ -251,8 +277,7 @@ void editor_font_t::query(nk_handle self, float height, nk_user_font_glyph* glyp
     auto& font = *static_cast<editor_font_t*>(self.ptr);
     (void)next;
     if (!is_latin(codepoint) && !font.codepoints_.contains(codepoint)) font.missing_.insert(codepoint);
-    const auto* baked = font.glyph(codepoint);
-    const auto scale = height / (font.handle_.height * font.raster_scale_);
+    const auto [baked, scale] = font.sized_glyph(codepoint, height);
     glyph->width = (baked->x1 - baked->x0) * scale;
     glyph->height = (baked->y1 - baked->y0) * scale;
     glyph->offset = nk_vec2(baked->x0 * scale, baked->y0 * scale);

@@ -792,6 +792,37 @@ static void submit_sdl_draw_list(nk_context* context, nk_sdl* sdl) {
     account_sdl_regions(sdl);
 }
 
+// Text sits at whole points, which fall between pixel rows at a fractional scale and smear
+// horizontal strokes over two rows. Glyphs are the only quads using the atlas away from its white
+// texel; moving them to the nearest row keeps them sharp.
+static void align_text_rows(nk_context* context, nk_sdl& sdl) {
+    float scale{};
+    if (!SDL_GetRenderScale(sdl.renderer, nullptr, &scale) || scale <= 0) return;
+    auto* const vertices = static_cast<nk_sdl_vertex*>(nk_buffer_memory(&sdl.ogl.vertices));
+    const auto* indices = static_cast<const nk_draw_index*>(nk_buffer_memory_const(&sdl.ogl.indices));
+    const auto white = sdl.ogl.tex_null.uv;
+    const auto is_glyph = [&](const nk_sdl_vertex& vertex) {
+        return vertex.uv[0] != white.x || vertex.uv[1] != white.y;
+    };
+    const nk_draw_command* command;
+    nk_draw_foreach(command, context, &sdl.ogl.cmds) {
+        const std::span elements{indices, command->elem_count};
+        indices += command->elem_count;
+        if (command->texture.ptr != sdl.ogl.font_tex) continue;
+        for (std::size_t at = 0; at + 6 <= elements.size();) {
+            const std::span corners{vertices + elements[at], 4};
+            if (!is_glyph(corners[0])) {
+                at += 3;
+                continue;
+            }
+            const auto top = corners[0].position[1];
+            const auto shift = std::round(top * scale) / scale - top;
+            for (auto& corner : corners) corner.position[1] += shift;
+            at += 6;
+        }
+    }
+}
+
 // Converts and submits the context's visible windows without ending its frame.
 static void render_nuklear_pass(struct nk_context* ctx, struct nk_sdl* sdl, enum nk_anti_aliasing AA) {
     {
@@ -824,6 +855,7 @@ static void render_nuklear_pass(struct nk_context* ctx, struct nk_sdl* sdl, enum
         nk_buffer_clear(&vbuf);
         nk_buffer_clear(&ebuf);
         nk_convert(ctx, &sdl->ogl.cmds, &vbuf, &ebuf, &config);
+        align_text_rows(ctx, *sdl);
 
         clipping_enabled = SDL_RenderClipEnabled(sdl->renderer);
         SDL_GetRenderClipRect(sdl->renderer, &saved_clip);
@@ -1746,7 +1778,10 @@ void draw_compose_field_text(nk_context* context, wormedit::ui::field::layer_t l
         int glyphs{};
         length = nk_text_clamp(font, text, length, bounds.w, &glyphs, &width, nullptr, 0);
     }
-    compose_field(context).text(layer, {std::trunc(bounds.x), std::trunc(bounds.y)},
+    float scale{1};
+    SDL_GetRenderScale(static_cast<const nk_sdl*>(context->userdata.ptr)->renderer, nullptr, &scale);
+    const auto pixel_row = std::floor(bounds.y * scale) / scale;
+    compose_field(context).text(layer, {std::trunc(bounds.x), pixel_row},
                                {text, static_cast<std::size_t>(length)},
                                {foreground.r, foreground.g, foreground.b, foreground.a},
                                compose_field_font(font));

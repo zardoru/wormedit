@@ -2,8 +2,10 @@
 #include "ui/nuklear/app/sdl_backend.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <SDL3/SDL.h>
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <string>
 
@@ -183,6 +185,35 @@ TEST_CASE("Interface scaling increases raster density while retaining logical fo
     check_font_scaling(font.display_handle()->height == 28);
     check_font_scaling(!font.set_raster_scale(0));
     check_font_scaling(!font.set_raster_scale(5));
+}
+
+TEST_CASE("Every text size is baked at its own pixel height with strokes on whole rows",
+          "[font][display-options]") {
+    font_fixture_t fixture;
+    auto& font = fixture.font;
+    const auto density = GENERATE(1.0f, 1.25f, 1.5f, 2.0f);
+    static_cast<void>(font.set_raster_scale(density));
+    font.refresh(fixture.context);
+    const auto* texture = font.handle()->texture.ptr;
+    float atlas_height{};
+    REQUIRE(SDL_GetTextureSize(static_cast<SDL_Texture*>(const_cast<void*>(texture)), nullptr, &atlas_height));
+    for (const auto* face : {font.handle(), font.small_handle(), font.title_handle(), font.display_handle()}) {
+        CAPTURE(density, face->height);
+        nk_user_font_glyph glyph{};
+        face->query(face->userdata, face->height, &glyph, 'E', 0);
+        const auto baked_rows = (glyph.uv[1].y - glyph.uv[0].y) * atlas_height;
+        const auto top = glyph.offset.y * density;
+        CHECK(glyph.height * density == Catch::Approx(baked_rows).margin(0.01));
+        CHECK(top == Catch::Approx(std::round(top)).margin(0.01));
+    }
+}
+
+TEST_CASE("A window resize that barely moves the pixel ratio keeps the font atlas",
+          "[font][display-options]") {
+    font_fixture_t fixture;
+    REQUIRE(fixture.font.set_raster_scale(1.5f));
+    CHECK_FALSE(fixture.font.set_raster_scale(1.4993f));
+    CHECK(fixture.font.set_raster_scale(1.25f));
 }
 
 namespace { void expect_display(bool condition) { REQUIRE(condition); } }

@@ -20,15 +20,16 @@ class editor_font_t {
     // Bakes characters that were drawn as a box. Canvas text asks for its glyphs while the frame is
     // still being built and keeps the atlas texture, so call this only once the frame is submitted.
     void adopt_drawn(nk_context* context);
-    // Metrics remain in logical points; only atlas raster density changes.
+    // Pixels per logical point. Metrics stay in points; only the atlas raster density changes, at
+    // the next refresh() or adopt_drawn().
     [[nodiscard]] auto set_raster_scale(float scale) -> bool;
     void reset();
     void observe(std::string_view text);
     [[nodiscard]] auto handle() const -> const nk_user_font* { return &handle_; }
     [[nodiscard]] auto display_handle() const -> const nk_user_font* { return &display_handle_; }
-    // The body font at metrics::font_small, sharing its atlas raster, glyph query and fallback.
     // Latin-only title face at metrics::font_title, baked separately so it stays sharp.
     [[nodiscard]] auto title_handle() const -> const nk_user_font* { return &title_handle_; }
+    // The body font at metrics::font_small. Latin has its own raster; the rest shrinks the body's.
     [[nodiscard]] auto small_handle() const -> const nk_user_font* { return &small_handle_; }
     [[nodiscard]] auto glyph(nk_rune codepoint) const -> const nk_font_glyph*;
     [[nodiscard]] auto glyph_count() const -> std::size_t { return codepoints_.size(); }
@@ -39,6 +40,11 @@ class editor_font_t {
         -> std::vector<std::pair<nk_rune, nk_rune>>;
 
   private:
+    struct sized_glyph_t {
+        const nk_font_glyph* baked;
+        float scale; // atlas pixels to points
+    };
+    [[nodiscard]] auto sized_glyph(nk_rune rune, float height) const -> sized_glyph_t;
     static auto width(nk_handle self, float height, const char* text, int length) -> float;
     static void query(nk_handle self, float height, nk_user_font_glyph* glyph,
                       nk_rune codepoint, nk_rune next);
@@ -51,6 +57,7 @@ class editor_font_t {
     nk_user_font small_handle_{};
     nk_user_font title_handle_{};
     nk_font* baked_{};
+    nk_font* small_{};
     std::filesystem::path directory_;
     std::vector<unsigned char> fallback_data_;
     std::vector<std::pair<nk_rune, nk_rune>> coverage_;

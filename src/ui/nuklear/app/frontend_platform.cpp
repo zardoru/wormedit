@@ -371,6 +371,9 @@ void worm_ui_frontend_render(int window_width, int window_height) {
             notification_overlay_context());
         wormedit::ui::nuklear::render_sdl_backend(platform_state.context, NK_ANTI_ALIASING_ON,
             notification_overlay_context());
+        // The display's pixel density counts as well as the interface scale, or text is stretched.
+        if (float density{}; SDL_GetRenderScale(platform_state.renderer, nullptr, &density))
+            static_cast<void>(platform_state.editor_font.set_raster_scale(std::clamp(density, 1.0f, 4.0f)));
         platform_state.editor_font.adopt_drawn(platform_state.context);
     }
 }
@@ -400,7 +403,6 @@ static void apply_interface_scale(wormedit::ui::nuklear::interface_scale_t scale
         button.clicked_pos.y *= ratio;
     }
     platform_state.interface_scale = scale;
-    if (!platform_state.headless) static_cast<void>(platform_state.editor_font.set_raster_scale(scale.factor()));
 }
 
 // Window size in points, before the interface scale divides it.

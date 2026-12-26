@@ -119,6 +119,8 @@ auto parse_application_command(std::string_view id) noexcept
     -> std::optional<application_command_t> {
     if (id == "hitsound.toggle_palette")
         return application_command_t{.kind = application_command_kind_t::hitsound_toggle_palette};
+    if (id == "hitsound.normalize_volume")
+        return application_command_t{.kind = application_command_kind_t::hitsound_normalize_volume};
     for (const auto& entry : wormedit::hitsound_commands())
         if (entry.id == id)
             return application_command_t{.kind = application_command_kind_t::hitsound_edit,

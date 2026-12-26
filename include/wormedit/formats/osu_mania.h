@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace wormedit {
@@ -137,6 +138,20 @@ struct osu_sample_context_index_t {
     [[nodiscard]] auto fields_at(local_position_t position) const -> std::array<std::int64_t, 3>;
     [[nodiscard]] static auto from(const chart_document_t& chart) -> std::optional<osu_sample_context_index_t>;
     [[nodiscard]] auto at(local_position_t position) const -> osu_sample_context_t;
+};
+
+// Volumes of notes that share one hitsound with others on their row, so a chord is as loud as one note.
+// Filled only when the chart normalizes its hitsound volume; every other note keeps its own volume.
+struct osu_row_volumes_t {
+    struct share_t {
+        // 1 to 100, written as the note's own volume.
+        std::int64_t volume{};
+        std::size_t note_count{};
+        auto operator==(const share_t&) const -> bool = default;
+    };
+    std::unordered_map<std::uint64_t, share_t> shares;
+    [[nodiscard]] static auto from(const chart_document_t& chart) -> osu_row_volumes_t;
+    [[nodiscard]] auto find(object_id_t note) const -> const share_t*;
 };
 
 // Lift retained timing-line sample fields into editable, unique row points on import or migration.

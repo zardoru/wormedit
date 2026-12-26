@@ -23,4 +23,8 @@ struct hitsound_command_t {
                                       std::span<const object_id_t> notes, hitsound_change_t change)
     -> document_command_result_t;
 
+// Whether notes on one row that play the same hitsound share its volume.
+[[nodiscard]] auto apply_hitsound_volume_normalization(document_history_t& history, chart_id_t chart,
+                                                      bool enabled) -> document_command_result_t;
+
 } // namespace wormedit

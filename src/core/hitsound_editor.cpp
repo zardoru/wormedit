@@ -107,4 +107,19 @@ auto apply_hitsound_edit(document_history_t& history, chart_id_t chart,
         [&](chart_document_t& target, song_document_t&) { return edit_hitsounds(target, notes, change); }),
         command_noop_policy_t::accept_without_diagnostics);
 }
+
+auto apply_hitsound_volume_normalization(document_history_t& history, chart_id_t chart, bool enabled)
+    -> document_command_result_t {
+    document_command_transaction_t transaction{history};
+    if (transaction.has_bms_program(chart))
+        return transaction.reject(diagnostic_code_t::invalid_id,
+            "BMS charts do not store hitsound volume, so there is nothing to normalize");
+    return transaction.finish_execution(transaction.stage(chart, "Hitsound chart is unavailable",
+        [&](chart_document_t& target, song_document_t&) -> attempt_t<document_edit_effect_t> {
+            const bool changed = target.normalize_hitsound_volume != enabled;
+            target.normalize_hitsound_volume = enabled;
+            return {.value = document_edit_effect_t{.changed = changed,
+                .command_label = enabled ? "Normalize hitsound volume" : "Stop normalizing hitsound volume"}};
+        }), command_noop_policy_t::accept_without_diagnostics);
+}
 } // namespace wormedit

@@ -1702,12 +1702,16 @@ auto selected_hitsound(const wormedit::chart_document_t& chart,
 void populate_compose_hitsounds(const wormedit::chart_document_t& chart,
     const wormedit::editor_interaction_state_t& state, wormedit::ui::compose_view_t& view,
     compose_scene_cache_t& cache) {
+    const auto publish = [&](std::span<const wormedit::osu_hitsample_t> samples) {
+        view.hitsounds = wormedit::ui::hitsound_palette_view_t::from(
+            state.has_hitsound_palette(chart.source_family), samples);
+        view.hitsounds.can_normalize_volume = chart.source_family != wormedit::format_family_t::bms;
+        view.hitsounds.normalizes_volume = chart.normalize_hitsound_volume;
+    };
     const auto selected = view.resource_paint_mode_active || view.note_paint_mode_active ? std::vector<wormedit::object_id_t>{}
         : wormedit::editor_quantize_selection(state).notes;
     if (selected.empty()) {
-        const std::array samples{state.armed_hitsample.value_or(wormedit::osu_hitsample_t{})};
-        view.hitsounds = wormedit::ui::hitsound_palette_view_t::from(
-            state.has_hitsound_palette(chart.source_family), samples);
+        publish(std::array{state.armed_hitsample.value_or(wormedit::osu_hitsample_t{})});
         return;
     }
     const auto* index = cache.hit_test_index_for(chart, view.document_revision);
@@ -1716,8 +1720,7 @@ void populate_compose_hitsounds(const wormedit::chart_document_t& chart,
     if (index) for (const auto id : selected)
         if (const auto sample = selected_hitsound(chart, *index, id)) samples.push_back(*sample);
     if (samples.empty()) samples.push_back(state.armed_hitsample.value_or(wormedit::osu_hitsample_t{}));
-    view.hitsounds = wormedit::ui::hitsound_palette_view_t::from(
-        state.has_hitsound_palette(chart.source_family), samples);
+    publish(samples);
 }
 
 bool compose_project_scene(const compose_projection_context_t<wormedit::editor_interaction_view_model_t>& input,

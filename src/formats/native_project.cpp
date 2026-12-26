@@ -944,6 +944,7 @@ auto native_project_internal::encode_native_fields(const chart_document_t& chart
     if (!chart.sound_layer_defaults.empty()) {
         value["sound_layer_defaults"] = chart.sound_layer_defaults;
     }
+    if (chart.normalize_hitsound_volume) value["normalize_hitsound_volume"] = true;
     return value;
 }
 
@@ -971,6 +972,7 @@ void from_json(const json& value, chart_document_t& chart) {
     value.at("scrolls").get_to(chart.scrolls);
     chart.volumes = value.value("volumes", std::vector<volume_event_t>{});
     chart.sample_sets = value.value("sample_sets", std::vector<sample_set_event_t>{});
+    chart.normalize_hitsound_volume = value.value("normalize_hitsound_volume", false);
     value.at("speeds").get_to(chart.speeds);
     if (value.contains("sv_recipes")) {
         value.at("sv_recipes").get_to(chart.sv_recipes);

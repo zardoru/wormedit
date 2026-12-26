@@ -114,6 +114,18 @@ auto apply_compose_hitsound(document_history_t& history, editor_interaction_stat
     return compose_action_outcome_t::from(apply_hitsound_edit(history, state.chart, notes, change),
         compose_action_description_t{.unchanged = "Hitsounds are unchanged."}, "Hitsounds updated.");
 }
+
+auto toggle_hitsound_volume_normalization(document_history_t& history, const editor_interaction_state_t& state)
+    -> compose_action_outcome_t {
+    if (state.active_gesture)
+        return compose_action_outcome_t::blocked("Finish the current gesture before editing hitsounds.");
+    const auto* chart = history.document.read_chart(state.chart);
+    const bool enabled = chart && !chart->normalize_hitsound_volume;
+    return compose_action_outcome_t::from(apply_hitsound_volume_normalization(history, state.chart, enabled),
+        compose_action_description_t{.unchanged = "Hitsound volume is unchanged."},
+        enabled ? "Notes on one row now share the volume of a hitsound they all play."
+                : "Every note plays its hitsound at full volume again.");
+}
 using namespace compose_action_detail;
 
 namespace compose_action_detail {

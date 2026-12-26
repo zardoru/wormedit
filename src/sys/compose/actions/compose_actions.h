@@ -18,6 +18,8 @@ auto select_compose_tool(document_history_t& history, application_command_state_
 
 auto apply_compose_hitsound(document_history_t& history, editor_interaction_state_t& state,
                             hitsound_change_t change, bool arm_only = false) -> compose_action_outcome_t;
+auto toggle_hitsound_volume_normalization(document_history_t& history, const editor_interaction_state_t& state)
+    -> compose_action_outcome_t;
 
 auto dispatch_compose_view_action(const wormedit::ui::compose_window_t& action,
                                   const compose_action_inputs_t& environment,

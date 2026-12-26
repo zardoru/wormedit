@@ -136,6 +136,9 @@ void refresh_note_kind_commands(command_state_updates_t& updates,
         compose_ready && !pending && chart->source_family != format_family_t::osu_mania &&
             chart->source_family != format_family_t::quaver,
         compose_ready && compose_state->has_hitsound_palette(chart->source_family));
+    updates.set(command_id_t{"hitsound.normalize_volume"},
+        hitsounds_ready && chart->source_family != format_family_t::bms,
+        compose_ready && chart->normalize_hitsound_volume);
     const auto tools_ready = compose_ready;
     const auto layer_ready = tools_ready &&
         layer_tool_target_editable(chart, application.project.semantic_layer->semantic_layer_target);
@@ -1374,6 +1377,8 @@ auto hitsound_command(command_context_t& context) -> command_result_t {
         if (state->hitsound_palette_visible && !state->armed_hitsample) state->armed_hitsample = wormedit::osu_hitsample_t{};
         return compose_action_outcome_t::from("Hitsound palette updated.", notification_severity_t::hint);
     }
+    if (context.command.kind == command_kind_t::hitsound_normalize_volume)
+        return toggle_hitsound_volume_normalization(context.environment.document.history, *state);
     if (!context.command.hitsound) return compose_action_outcome_t::blocked("Invalid hitsound command.");
     return apply_compose_hitsound(context.environment.document.history, *state, *context.command.hitsound,
         context.environment.editor.commands.project.compose_gesture.is_paint_tool(paint_tool_t::resource) ||
@@ -1519,6 +1524,7 @@ auto application_command_route_t::from(command_kind_t kind) -> application_comma
         return {.operation = note_kind_command};
     case command_kind_t::hitsound_edit:
     case command_kind_t::hitsound_toggle_palette:
+    case command_kind_t::hitsound_normalize_volume:
         return {.operation = hitsound_command};
     case command_kind_t::measures_insert_before:
     case command_kind_t::measures_insert_after:

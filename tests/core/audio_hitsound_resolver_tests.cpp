@@ -197,3 +197,20 @@ TEST_CASE("Hitsound playback bindings distinguish typed notes from ordinary reso
     REQUIRE(schedule.music);
     CHECK_FALSE(playback.value.bindings.back().voices.front().is_hitsound);
 }
+
+TEST_CASE("Playback uses the shared volume of a normalized chord", "[unit][audio][hitsound]") {
+    decoded_source_registry_t registry;
+    hitsound_resolver_t resolver;
+    resolver.environment.bundle_directory = bundled_samples();
+    const auto note = [](std::uint64_t id) {
+        return note_t{.id = object_id_t{id}, .position = {measure_id_t{1}, 0}, .lane = lane_id_t{id},
+            .osu_hitsample = osu_hitsample_t{.volume = 80}};
+    };
+    song_document_t song{.charts = {{.measures = {{.id = measure_id_t{1}, .notes = {note(10), note(11)}}}}}};
+    auto& chart = song.charts.front();
+    CHECK(resolver.bindings(song, chart, registry, 1).front().gain == 0.8F);
+    chart.normalize_hitsound_volume = true;
+    CHECK(resolver.bindings(song, chart, registry, 1).front().gain == 0.4F);
+    // Clicking one note plays it as loud as playback does.
+    CHECK(resolver.bindings(song, chart, registry, 1, object_id_t{11}).front().gain == 0.4F);
+}

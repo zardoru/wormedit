@@ -614,12 +614,27 @@ void render_hitsound_set(const ComposeToolbarContext& toolbar, std::size_t index
     }
 }
 
+void render_volume_normalization(const ComposeToolbarContext& toolbar) {
+    namespace chrome = wormedit::ui::chrome;
+    const auto& hitsounds = toolbar.view->hitsounds;
+    const char* tooltip = !hitsounds.can_normalize_volume ? "Volume normalization: BMS does not store hitsound volume"
+        : hitsounds.normalizes_volume ? "Volume normalization: on, identical hitsounds in a chord share their volume; click toggles"
+                                      : "Volume normalization: off, each note of a chord adds volume; click toggles";
+    nk_layout_row_static(toolbar.context, compose_note_palette_button_size, compose_note_palette_button_size, 1);
+    const chrome::NativeIconCell cell{toolbar.context, hitsounds.normalizes_volume,
+        hitsounds.can_normalize_volume, tooltip};
+    wormedit::ui::vector_icons::normalize_volume(nk_window_get_canvas(toolbar.context), cell.bounds(), cell.tint());
+    if (cell.is_clicked()) emit_compose_menu_command(*toolbar.action, *toolbar.view, "hitsound.normalize_volume");
+}
+
 void render_hitsound_tiles(const ComposeToolbarContext& toolbar) {
     if (!toolbar.view->hitsounds.visible) return;
     wormedit::ui::chrome::section_separator(toolbar.context);
     for (std::size_t index = 0; index < 3; ++index) render_hitsound_toggle(toolbar, index);
     wormedit::ui::chrome::section_separator(toolbar.context);
     for (std::size_t index = 3; index < 5; ++index) render_hitsound_set(toolbar, index);
+    wormedit::ui::chrome::section_separator(toolbar.context);
+    render_volume_normalization(toolbar);
 }
 } // namespace
 

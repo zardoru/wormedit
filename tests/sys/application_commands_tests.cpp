@@ -787,6 +787,15 @@ TEST_CASE("Native projects can enable hitsounds, edit notes and arm new note def
     check_native_hitsound_placement(fixture);
 }
 
+TEST_CASE("The volume normalization command turns the chart's setting on and off", "[unit][sys][hitsound]") {
+    TimingInsertFixture fixture;
+    enable_native_hitsounds(fixture);
+    for (const bool normalized : {true, false}) {
+        fixture.invoke(application_command_kind_t::hitsound_normalize_volume);
+        CHECK(fixture.fixture.history.document.charts.front().normalize_hitsound_volume == normalized);
+    }
+}
+
 void check_paint_cell(bool downscroll, bool snap) {
     using namespace wormedit;
     TimingInsertFixture fixture;

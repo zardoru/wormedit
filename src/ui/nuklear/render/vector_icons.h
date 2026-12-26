@@ -266,5 +266,11 @@ inline void clap(struct nk_command_buffer* canvas, struct nk_rect bounds, struct
     HitsoundStroke stroke{canvas, Frame::fit(bounds), tint};
     hitsound_icons::draw(stroke, hitsound_icons::shape_t::clap);
 }
+// Three levels held under one line.
+inline void normalize_volume(struct nk_command_buffer* canvas, struct nk_rect bounds, struct nk_color tint) {
+    HitsoundStroke stroke{canvas, Frame::fit(bounds), tint};
+    stroke.line(3, 6, 21, 6);
+    for (const float x : {6.0f, 12.0f, 18.0f}) stroke.line(x, 19, x, 10);
+}
 
 } // namespace wormedit::ui::vector_icons

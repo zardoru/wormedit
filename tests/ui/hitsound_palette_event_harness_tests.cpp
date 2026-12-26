@@ -72,6 +72,7 @@ TEST_CASE("Compose palette contains complete note-kind and hitsound buttons",
     view.allowed_note_kind_mask = 0x7f;
     const std::array samples{wormedit::osu_hitsample_t{}};
     view.hitsounds = wormedit::ui::hitsound_palette_view_t::from(hitsounds, samples);
+    view.hitsounds.can_normalize_volume = true;
     (void)harness.frame();
 
     for (const auto& descriptor : view.note_palette.entries) {
@@ -81,7 +82,8 @@ TEST_CASE("Compose palette contains complete note-kind and hitsound buttons",
     if (hitsounds) {
         for (const auto* tooltip : {"Whistle (W): off; click toggles", "Finish (E): off; click toggles",
                 "Clap (R): off; click toggles", "Normal sample set: Auto; click cycles, right-click chooses",
-                "Addition sample set: Auto; click cycles, right-click chooses"}) {
+                "Addition sample set: Auto; click cycles, right-click chooses",
+                "Volume normalization: off, each note of a chord adds volume; click toggles"}) {
             CAPTURE(tooltip);
             CHECK(harness.is_widget_fully_visible(tooltip));
         }
@@ -108,6 +110,27 @@ TEST_CASE("Hitsound icons expose addition toggle states and both sample-set sele
     const auto change = click_hitsound(harness, target.first, target.second);
     CHECK(change.field == field);
     CHECK_FALSE(change.value);
+}
+
+TEST_CASE("Volume normalization tile runs its command unless the chart cannot store volume",
+          "[frontend-state][event-harness][hitsound]") {
+    nuklear_event_harness_t harness{1280, 900};
+    auto& view = harness.view().compose;
+    view.lane_key_legend_visible = false;
+    view.hitsounds = wormedit::ui::hitsound_palette_view_t::from(true, std::array{wormedit::osu_hitsample_t{}});
+    std::string_view tooltip = "Volume normalization: BMS does not store hitsound volume";
+    bool runs{};
+    SECTION("on") {
+        view.hitsounds.can_normalize_volume = view.hitsounds.normalizes_volume = runs = true;
+        tooltip = "Volume normalization: on, identical hitsounds in a chord share their volume; click toggles";
+    }
+    SECTION("BMS") {}
+    (void)harness.frame();
+    const auto [x, y] = harness.widget_center(tooltip);
+    const auto actions = wormedit::test::click_at(harness, x, y);
+    CHECK(std::ranges::any_of(actions, [](const auto& action) {
+        return action.get().menu_command_id == "hitsound.normalize_volume";
+    }) == runs);
 }
 
 TEST_CASE("Hitsound sample set context menu picks a value and closes when occluded",
@@ -142,6 +165,10 @@ TEST_CASE("Note hitsound details retain custom fields and explain inherited sets
     CHECK(details[1] == "Additions: whistle finish clap");
     CHECK(details[2] == "Custom index: 7 (inherited) · volume: 65% (inherited)");
     CHECK(details[3] == "Custom sample: custom-hit.wav");
+    auto shared = note;
+    shared.sharing_notes = 4;
+    shared.shared_volume = 16;
+    CHECK(shared.details()[2] == "Custom index: 7 (inherited) · volume: 65% (inherited), shared by 4 notes: 16% each");
 }
 
 TEST_CASE("Draw mode places a sample-set control from the armed toolbar bank",

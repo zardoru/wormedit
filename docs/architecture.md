@@ -869,7 +869,7 @@ The single schema22-to-23 migration initializes both this definition pool and em
 generated-chart bindings; both codecs also accept their absent optional additions
 on documents already tagged schema23.
 
-The current native document schema is 34. Schema28 adds per-output-group audio encoding
+The current native document schema is 35. Schema28 adds per-output-group audio encoding
 settings; migration defaults missing settings to Vorbis with quality 0.4. Schema27 adds typed volume and sample-set control
 lanes, migrating legacy osu! timing-line sample fields when the lanes are absent. Schema26 permits ordered opaque Text
 inside Chart content for flat imports. The 25-to-26 migration preserves existing

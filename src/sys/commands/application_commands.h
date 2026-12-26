@@ -104,6 +104,7 @@ enum class application_command_kind_t {
     workspace_command_menu,
     hitsound_edit,
     hitsound_toggle_palette,
+    hitsound_normalize_volume,
 };
 
 struct application_command_t {

@@ -64,6 +64,7 @@
 |Addition set: Soft |`+Alt+E+`
 |Addition set: Drum |`+Alt+R+`
 |Show hitsound palette |unbound
+|Normalize hitsound volume in chords |unbound
 |===
 
 .Selection

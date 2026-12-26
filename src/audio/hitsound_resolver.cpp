@@ -136,6 +136,7 @@ auto hitsound_resolver_t::bindings(const song_document_t& song, const chart_docu
     registry.ensure_source_capacity(registry.bindings().size() + 128);
     std::vector<hitsound_binding_t> result;
     const auto context = osu_sample_context_index_t::from(chart);
+    const auto row_volumes = osu_row_volumes_t::from(chart);
     std::unordered_set<std::uint64_t> available;
     std::unordered_set<std::uint64_t> assets;
     for (const auto& binding : registry.bindings()) assets.insert(binding.asset.value);
@@ -147,6 +148,8 @@ auto hitsound_resolver_t::bindings(const song_document_t& song, const chart_docu
             result.push_back(binding_for(note, resolved_environment, registry,
                 context ? context->at(note.position) : osu_sample_context_t{},
                 note.sound && available.contains(note.sound->value)));
+            if (const auto* share = row_volumes.find(note.id))
+                result.back().gain = static_cast<float>(share->volume) / 100;
         }
     }
     return result;

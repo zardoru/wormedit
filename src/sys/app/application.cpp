@@ -3051,6 +3051,7 @@ struct application_t::implementation_t {
         case application_command_kind_t::workspace_command_menu:
         case application_command_kind_t::hitsound_edit:
         case application_command_kind_t::hitsound_toggle_palette:
+        case application_command_kind_t::hitsound_normalize_volume:
             return std::nullopt;
         }
         if (!worm_ui_frontend_request_file_action(action, session.history.document.id.value, save_as))

@@ -286,6 +286,7 @@ add_library(wormedit_core
     src/formats/native_project_migrations.cpp
     src/formats/osu_mania_reader.cpp
     src/formats/osu_mania_writer.cpp
+    src/formats/osu_row_volumes.cpp
     src/formats/stepmania.cpp
 )
 add_library(wormedit::core ALIAS wormedit_core)

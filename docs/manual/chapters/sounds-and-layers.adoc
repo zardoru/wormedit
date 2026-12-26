@@ -352,6 +352,26 @@ Playback prefers map samples, then the folder set under *Options → Playback & 
 hitsound skin folder*, then Wormedit's bundled samples. Auto sets, index zero and volume zero
 inherit the map's timing-point settings.
 
+=== Volume normalization
+
+osu! plays the hitsound of every note, so a chord of four plain notes is four times as loud as
+one note. Click the last hitsound tile, *Volume normalization*, to even that out for the whole
+difficulty: notes on one row that play the same hitsound share the volume one of them would have.
+Four notes at 80% then play at 20% each. The setting starts off, applies to notes you add later
+and never changes the volumes you set, so you can turn it off again at any time.
+
+* Only identical hitsounds share. In a chord of three plain notes and one with a finish, the plain
+  notes play at a third of their volume and the note with the finish keeps its own, so the accent
+  stays.
+* Playback, preview audio and osu! export all use the shared volumes. The exported `.osu` has them
+  written into its notes, because osu! has no such setting; importing that file again reads them as
+  ordinary note volumes.
+* Hover a note to see its own volume and the one it plays at.
+* BMS does not store hitsound volume, so the tile is unavailable there.
+
+The same command is *Normalize hitsound volume in chords* in the command menu
+(kbd:[Ctrl+Shift+P]).
+
 To replace a default sample for one map, add a sound named the way osu! names skin samples:
 the set (`normal`, `soft` or `drum`), a dash, the sample (`hitnormal`, `hitwhistle`,
 `hitfinish` or `hitclap`), an optional custom index from 2 up, and `.wav`, `.ogg` or `.mp3`.

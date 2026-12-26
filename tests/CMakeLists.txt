@@ -315,6 +315,7 @@ add_executable(wormedit_core_tests
     formats/native_project_lua_recipe_tests.cpp
     formats/native_project_storage_tests.cpp
     formats/osu_mania_tests.cpp
+    formats/osu_row_volumes_tests.cpp
     formats/osu_mania_version_tests.cpp
     formats/osu_mania_sv_reset_tests.cpp
     formats/osu_mania_short_red_line_tests.cpp

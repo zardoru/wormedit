@@ -919,6 +919,8 @@ struct chart_document_t {
     std::vector<scroll_event_t> scrolls;
     std::vector<volume_event_t> volumes;
     std::vector<sample_set_event_t> sample_sets;
+    // Notes on one row that play the same hitsound share its volume; see osu_row_volumes_t.
+    bool normalize_hitsound_volume{false};
     std::vector<speed_event_t> speeds;
     // Vector order is the stable composition order for enabled recipes.
     std::vector<sv_recipe_t> sv_recipes;
@@ -1167,7 +1169,7 @@ struct bookmark_list_order_t {
     auto operator==(const bookmark_list_order_t&) const -> bool = default;
 };
 
-inline constexpr std::uint32_t current_document_schema_version = 34;
+inline constexpr std::uint32_t current_document_schema_version = 35;
 struct song_document_t {
     std::uint32_t schema_version{current_document_schema_version};
     song_id_t id;

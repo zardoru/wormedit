@@ -21,12 +21,18 @@ auto find_note_hitsound(const note_hitsounds_view_t& hitsounds, std::uint64_t id
 auto build_chart_note_hitsounds(const wormedit::chart_document_t& chart) -> note_hitsounds_view_t {
     note_hitsounds_view_t result;
     const auto context = wormedit::osu_sample_context_index_t::from(chart);
+    const auto row_volumes = wormedit::osu_row_volumes_t::from(chart);
     for (const auto& measure : chart.measures) {
         for (const auto& note : measure.notes) {
             if (!note.osu_hitsample) continue;
             const auto& sample = *note.osu_hitsample;
-            result.emplace(note.id.value, wormedit::ui::hitsound_note_view_t::from(sample,
-                context ? context->at(note.position) : wormedit::osu_sample_context_t{}, sample.filename));
+            auto view = wormedit::ui::hitsound_note_view_t::from(sample,
+                context ? context->at(note.position) : wormedit::osu_sample_context_t{}, sample.filename);
+            if (const auto* share = row_volumes.find(note.id)) {
+                view.sharing_notes = share->note_count;
+                view.shared_volume = share->volume;
+            }
+            result.emplace(note.id.value, view);
         }
     }
     return result;

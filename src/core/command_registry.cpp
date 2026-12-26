@@ -1007,6 +1007,8 @@ auto command_registry_t::from(command_invoker_t invoker) -> command_registry_t {
             {chord(entry.key, entry.modifiers)}, true, compose);
     add_builtin(registry, invoker, "hitsound.toggle_palette", "Show hitsound palette",
         command_category_t::edit, command_focus_scope_t::tab, {}, false, compose);
+    add_builtin(registry, invoker, "hitsound.normalize_volume", "Normalize hitsound volume in chords",
+        command_category_t::edit, command_focus_scope_t::tab, {}, true, compose);
 
     constexpr std::array layer_keys{
         shortcut_key_t::digit_1, shortcut_key_t::digit_2, shortcut_key_t::digit_3,

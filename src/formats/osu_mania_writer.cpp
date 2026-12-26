@@ -1423,6 +1423,7 @@ void apply_osu_sample_values(osu_note_sample_t& sample, const osu_hitsample_t& t
 
 template <typename fail_t>
 auto build_osu_note_sample(const note_t& note, const song_document_t& song, bool hold,
+                           const osu_row_volumes_t& row_volumes,
                            fail_t&& fail) -> osu_note_sample_t {
     auto sample = retained_osu_note_sample(note, hold);
     std::string filename;
@@ -1433,6 +1434,7 @@ auto build_osu_note_sample(const note_t& note, const song_document_t& song, bool
         apply_osu_sample_values(sample, *note.osu_hitsample);
         filename = note.osu_hitsample->filename;
     }
+    if (const auto* share = row_volumes.find(note.id)) sample.values[3] = std::to_string(share->volume);
     if (note.sound) {
         const auto name = osu_resource_path(song, *note.sound, true);
         if (!name || name->find_first_of(":,") != std::string::npos)
@@ -1452,7 +1454,7 @@ auto build_osu_note_sample(const note_t& note, const song_document_t& song, bool
 template <typename timestamp_t, typename fail_t, typename warn_t, typename account_t>
 auto serialize_osu_note(const note_t& note, std::uint64_t begin_row, std::uint64_t divisions, std::size_t lane,
                         std::size_t keys, const song_document_t& song,
-                        const measure_index_t& measures,
+                        const osu_row_volumes_t& row_volumes, const measure_index_t& measures,
                         const std::unordered_map<std::uint64_t, retained_osu_note_times_t>& retained,
                         bool lazer_profile, bool& rounded_hit_time, timestamp_t&& timestamp_at_row,
                         std::size_t serial, account_t&& account_event, fail_t&& fail,
@@ -1491,7 +1493,7 @@ auto serialize_osu_note(const note_t& note, std::uint64_t begin_row, std::uint64
             fail(osu_mania_write_diagnostic_code_t::unrepresentable_position,
                  "hold tail is outside this codec's supported osu! range", "HitObjects.end");
     }
-    const auto sample = build_osu_note_sample(note, song, hold, fail);
+    const auto sample = build_osu_note_sample(note, song, hold, row_volumes, fail);
     const auto x = static_cast<std::uint64_t>(
         ((static_cast<unsigned long long>(lane) * 2ULL + 1ULL) * 256ULL) / keys);
     std::string line = std::to_string(x) + ",192," + head.text + "," +
@@ -1758,6 +1760,7 @@ auto write_osu_chart(const song_document_t& song, osu_mania_write_options_t opti
             *chart, measures, bpm_timing, scrolls, kiais, timestamp_at_row, account_event,
             event_serial, fail);
 
+        const auto row_volumes = osu_row_volumes_t::from(*chart);
         std::vector<osu_output_event_t> hit_output;
         bool rounded_hit_time{};
         std::size_t note_serial{};
@@ -1774,7 +1777,8 @@ auto write_osu_chart(const song_document_t& song, osu_mania_write_options_t opti
                     fail(osu_mania_write_diagnostic_code_t::unrepresentable_position,
                          "note head lies outside chart geometry", "HitObjects.time");
                 hit_output.push_back(serialize_osu_note(
-                    note, *begin_row, chart->divisions_per_standard_measure, *lane, keys, song, measures, retained_note_times,
+                    note, *begin_row, chart->divisions_per_standard_measure, *lane, keys, song,
+                    row_volumes, measures, retained_note_times,
                     lazer_profile, rounded_hit_time, timestamp_at_row, note_serial, account_event,
                     fail, warn));
                 ++note_serial;

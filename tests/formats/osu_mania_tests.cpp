@@ -369,9 +369,9 @@ TEST_CASE("osu!mania import rewires measures at effective timing points only",
     REQUIRE(hold->end.has_value());
     CHECK(hold->end->measure == chart.measures[3].id);
 
-    REQUIRE(chart.scrolls.size() == 1);
+    REQUIRE(chart.scrolls.size() == 2);
     CHECK(chart.scrolls.front().position.measure == chart.measures[1].id);
-    CHECK((chart.scrolls.front().multiplier == wormedit::signed_rational_t{2, 1}));
+    CHECK((chart.scrolls.back().multiplier == wormedit::signed_rational_t{1, 1}));
     REQUIRE(chart.bpms.size() == 5);
     CHECK(chart.bpms[0].position.measure == chart.measures[1].id);
     CHECK(chart.bpms[1].position.measure == chart.measures[2].id);
@@ -1425,7 +1425,7 @@ Sample,2300,0,"clap.wav",100
     CHECK(chart.bookmarks[0].audio_milliseconds == -1000);
     CHECK(chart.bookmarks[1].audio_milliseconds == 2500);
     REQUIRE(chart.bpms.size() >= 2);
-    REQUIRE(chart.scrolls.size() == 1);
+    REQUIRE(chart.scrolls.size() == 2);
     CHECK((chart.scrolls.front().multiplier == wormedit::signed_rational_t{2, 1}));
     CHECK(std::ranges::any_of(chart.kiai, [](const auto& event) {
         return event.enabled && (event.retained_effect_bits & 1U) != 0;

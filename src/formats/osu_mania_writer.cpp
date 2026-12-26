@@ -780,20 +780,34 @@ auto osu_timing_sample_fields(const source_provenance_t& provenance)
     return fields;
 }
 
+auto active_scroll_multiplier(const std::vector<positioned_scroll_write_t>& scrolls,
+                              std::uint64_t row) -> signed_rational_t {
+    const auto after = std::ranges::upper_bound(scrolls, row, {}, &positioned_scroll_write_t::row);
+    return after == scrolls.begin() ? signed_rational_t{1, 1} : std::prev(after)->event->multiplier;
+}
+
+// osu! returns SV to 1x at every red line, so an SV that continues across one needs a green line
+// there. A scroll event on the row writes its own.
+auto rows_needing_continued_sv(const std::vector<positioned_scroll_write_t>& scrolls,
+                               const std::set<std::uint64_t>& red_rows)
+    -> std::vector<std::uint64_t> {
+    std::vector<std::uint64_t> rows;
+    for (const auto row : red_rows) {
+        if (std::ranges::binary_search(scrolls, row, {}, &positioned_scroll_write_t::row)) continue;
+        if (to_double(active_scroll_multiplier(scrolls, row)) != 1.0) rows.push_back(row);
+    }
+    return rows;
+}
+
 template <typename timestamp_t, typename effects_t, typename sample_fields_t, typename account_t, typename fail_t>
 void append_scroll_and_kiai_timing_lines(
-    std::vector<osu_output_event_t>& output, std::set<std::uint64_t>& timing_rows,
+    std::vector<osu_output_event_t>& output, const std::set<std::uint64_t>& red_rows,
+    std::set<std::uint64_t>& timing_rows,
     std::size_t& serial, const measure_index_t& measures,
     const std::vector<positioned_scroll_write_t>& scrolls,
     const std::vector<positioned_kiai_write_t>& kiais, timestamp_t&& timestamp_at_row,
     effects_t&& effects_at, sample_fields_t&& sample_fields_at, account_t&& account_event, fail_t&& fail) {
     std::set<std::uint64_t> unused_red_rows;
-    const auto scroll_at = [&](std::uint64_t row) {
-        const auto after = std::ranges::upper_bound(scrolls, row, {},
-                                                    &positioned_scroll_write_t::row);
-        return after == scrolls.begin() ? signed_rational_t{1, 1}
-                                        : std::prev(after)->event->multiplier;
-    };
     for (const auto& scroll : scrolls) {
         const auto value = rational_value(
             {scroll.event->multiplier.numerator, scroll.event->multiplier.denominator});
@@ -809,9 +823,16 @@ void append_scroll_and_kiai_timing_lines(
                                sample_fields_at(scroll.row), measures,
                                timestamp_at_row, effects_at, account_event, fail);
     }
+    // The highest order sorts these after the red line they follow.
+    for (const auto row : rows_needing_continued_sv(scrolls, red_rows))
+        append_osu_timing_line(output, unused_red_rows, timing_rows, serial, row,
+                               -100.0L / to_long_double(active_scroll_multiplier(scrolls, row)), 4,
+                               false, std::numeric_limits<std::size_t>::max(),
+                               sample_fields_at(row), measures,
+                               timestamp_at_row, effects_at, account_event, fail);
     for (const auto& kiai : kiais) {
         if (timing_rows.contains(kiai.row)) continue;
-        const auto multiplier = rational_value(scroll_at(kiai.row));
+        const auto multiplier = rational_value(active_scroll_multiplier(scrolls, kiai.row));
         if (!multiplier || *multiplier <= 0.0L)
             fail(osu_mania_write_diagnostic_code_t::unsupported_feature,
                  "osu! inherited timing requires positive finite scroll multipliers", "scrolls");
@@ -842,8 +863,7 @@ void append_sample_control_timing_lines(std::vector<osu_output_event_t>& output,
     std::set<std::uint64_t> unused_red_rows;
     for (const auto row : rows) {
         if (timing_rows.contains(row)) continue;
-        const auto after = std::ranges::upper_bound(scrolls, row, {}, &positioned_scroll_write_t::row);
-        const auto sv = after == scrolls.begin() ? 1.0L : to_long_double(std::prev(after)->event->multiplier);
+        const auto sv = to_long_double(active_scroll_multiplier(scrolls, row));
         if (!std::isfinite(sv) || sv <= 0) fail(osu_mania_write_diagnostic_code_t::unsupported_feature,
             "Sample-control timing lines require positive SV.", "scrolls");
         append_osu_timing_line(output, unused_red_rows, timing_rows, serial, row, -100.0L / sv,
@@ -914,7 +934,7 @@ auto build_osu_timing_output(
             entry.id.value ? static_cast<std::size_t>(entry.id.value) : serial,
             sample_fields_at(row), measures, timestamp_at_row, effects_at, account_event, fail);
     }
-    append_scroll_and_kiai_timing_lines(output, timing_rows, serial, measures, scrolls, kiais,
+    append_scroll_and_kiai_timing_lines(output, red_rows, timing_rows, serial, measures, scrolls, kiais,
                                         timestamp_at_row, effects_at, sample_fields_at, account_event, fail);
     append_sample_control_timing_lines(output, timing_rows, serial, chart, measures, scrolls,
         timestamp_at_row, effects_at, sample_fields_at, account_event, fail);

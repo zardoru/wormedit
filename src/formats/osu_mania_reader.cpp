@@ -729,12 +729,41 @@ void append_osu_hit_notes(chart_document_t& chart, const std::vector<hit_object_
     }
 }
 
+auto timing_points_in_time_order(std::vector<timing_point_t> points) -> std::vector<timing_point_t> {
+    std::ranges::stable_sort(points, [](const auto& left, const auto& right) {
+        if (left.time != right.time) return left.time < right.time;
+        return left.order < right.order;
+    });
+    return points;
+}
+
+// osu! returns SV to 1x at every red line, unless a green line at the same time sets it. These are
+// the source orders of the red lines that end a different SV.
+auto osu_sv_reset_orders(const std::vector<timing_point_t>& points) -> std::set<std::size_t> {
+    constexpr long double normal_sv_beat_length = -100.0L;
+    std::set<long double> green_times;
+    for (const auto& point : points)
+        if (!point.uninherited) green_times.insert(point.time);
+    std::set<std::size_t> resets;
+    auto active = normal_sv_beat_length;
+    for (const auto& point : timing_points_in_time_order(points)) {
+        if (!point.uninherited) {
+            active = point.beat_length;
+        } else if (active != normal_sv_beat_length && !green_times.contains(point.time)) {
+            resets.insert(point.order);
+            active = normal_sv_beat_length;
+        }
+    }
+    return resets;
+}
+
 template <typename position_t, typename object_id_t, typename fail_t>
 void append_osu_timing_points(chart_document_t& chart,
                               const std::vector<timing_point_t>& points,
                               const std::unordered_map<std::size_t, signed_rational_t>& adjusted_bpms,
                               position_t&& position_at, object_id_t&& take_object_id,
                               fail_t&& fail) {
+    const auto sv_resets = osu_sv_reset_orders(points);
     for (const auto& point : points) {
         const auto position = position_at(point.time);
         if (!position)
@@ -742,6 +771,9 @@ void append_osu_timing_points(chart_document_t& chart,
                  "timing point falls outside the derived measure timeline", point.order);
         const source_provenance_t provenance{format_family_t::osu_mania, "osu-mania",
                                              "TimingPoints", point.raw_line, point.order};
+        if (sv_resets.contains(point.order))
+            chart.scrolls.push_back({.id = take_object_id(point.order), .position = *position,
+                                     .multiplier = {1, 1}, .provenance = provenance});
         if (point.uninherited) {
             const auto adjusted = adjusted_bpms.find(point.order);
             const auto bpm = adjusted == adjusted_bpms.end()
@@ -778,13 +810,8 @@ void append_osu_timing_points(chart_document_t& chart,
 template <typename position_t, typename object_id_t>
 void append_osu_kiai(chart_document_t& chart, const std::vector<timing_point_t>& points,
                      position_t&& position_at, object_id_t&& take_object_id) {
-    auto ordered = points;
-    std::ranges::stable_sort(ordered, [](const auto& left, const auto& right) {
-        if (left.time != right.time) return left.time < right.time;
-        return left.order < right.order;
-    });
     std::optional<std::uint32_t> prior_effects;
-    for (const auto& point : ordered) {
+    for (const auto& point : timing_points_in_time_order(points)) {
         if (prior_effects && *prior_effects == point.effects) continue;
         const auto position = position_at(point.time);
         if (!position) continue;

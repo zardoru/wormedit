@@ -311,6 +311,7 @@ add_executable(wormedit_core_tests
     formats/native_project_storage_tests.cpp
     formats/osu_mania_tests.cpp
     formats/osu_mania_version_tests.cpp
+    formats/osu_mania_sv_reset_tests.cpp
     formats/stepmania_import_tests.cpp
     formats/stepmania_tests.cpp
     formats/song_preview_tests.cpp

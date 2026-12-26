@@ -10,6 +10,7 @@
 #include <wormedit/core/keyed_cache.h>
 #include <wormedit/core/storyboard.h>
 #include <wormedit/core/storyboard_preview.h>
+#include <wormedit/core/sv_recipe.h>
 
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
 #include <wormedit/visual/image_job.h>
@@ -181,6 +182,21 @@ auto player_preview_presenter_t::impl_t::prepare_index(
     return index.build_count() == previous_builds || status.empty();
 }
 
+namespace {
+// The chart with its SV recipes written out as export would, or nothing when none apply. Lua curves
+// run only on the recipe worker, so they are left out here.
+auto chart_with_written_recipes(const chart_document_t& chart) -> std::optional<chart_document_t> {
+    const auto is_shown = [](const sv_recipe_t& recipe) {
+        return recipe.enabled && recipe.curve != sv_recipe_curve_t::lua_expression;
+    };
+    if (std::ranges::none_of(chart.sv_recipes, is_shown)) return std::nullopt;
+    auto shown = chart;
+    std::erase_if(shown.sv_recipes, std::not_fn(is_shown));
+    auto written = bake_sv_recipes_for_export(shown);
+    return written.diagnostics.empty() ? std::move(written.value) : std::nullopt;
+}
+} // namespace
+
 auto player_preview_presenter_t::impl_t::build_index(
     const chart_document_t& chart, const player_preview_cache_key_t& key,
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
@@ -209,7 +225,8 @@ auto player_preview_presenter_t::impl_t::build_index(
     decoded_video_content_id = 0;
     video_job.cancel();
 #endif
-    auto built = player_preview_index_t::from(chart, key.stamp.document.revision,
+    const auto written = chart_with_written_recipes(chart);
+    auto built = player_preview_index_t::from(written ? *written : chart, key.stamp.document.revision,
                                               {.cut_axis = key.cut_axis.get()});
     if (!built.value || !built.diagnostics.empty()) {
         status = built.diagnostics.empty()

@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <cmath>
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -391,4 +392,33 @@ TEST_CASE("player preview hides the miss layer when state layers are off", "[bga
     CHECK_FALSE(view.show_state_layers);
     CHECK_FALSE(has_kind(visual_event_kind_t::poor));
     CHECK(has_kind(visual_event_kind_t::background));
+}
+
+TEST_CASE("player preview scrolls through SV recipes as export writes them", "[player-preview][sv-recipe]") {
+    auto song = document();
+    auto& chart = song.charts.front();
+    chart.bga_events.clear();
+    chart.measures.front().notes = {
+        {.id = object_id_t{30}, .position = {measure_id_t{1}, 0}, .lane = lane_id_t{1}},
+        {.id = object_id_t{31}, .position = {measure_id_t{1}, 480}, .lane = lane_id_t{1}}};
+    chart.sv_recipes = {{.id = recipe_id_t{40}, .name = "double",
+        .range = {{measure_id_t{1}, 0}, {measure_id_t{1}, 480}}, .curve = sv_recipe_curve_t::constant,
+        .parameters = {.value_from = {2, 1}}}};
+    const auto gap = [](const song_document_t& shown) {
+        const auto history = document_history_t::from(shown);
+        visual::image_cache_t image_cache;
+        task_scheduler_t scheduler{1, 2};
+        visual::image_job_t image_job{image_cache, scheduler};
+        visual::video_frame_cache_t video_cache;
+        visual::video_frame_job_t video_job{video_cache, scheduler};
+        sys::player_preview_presenter_t presenter;
+        wormedit::ui::player_preview_view_t view{};
+        presenter.populate(view, history, chart_id_t{7}, true, player_preview_skin_t::mania, 0, 48'000, {},
+                           image_job, video_job);
+        REQUIRE(view.note_endpoints.size() == 2);
+        return std::abs(view.note_endpoints[1].bounds.top - view.note_endpoints[0].bounds.top);
+    };
+    const auto shown = gap(song);
+    chart.sv_recipes.front().enabled = false;
+    CHECK(shown > 1.9 * gap(song));
 }

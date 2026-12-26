@@ -17,6 +17,8 @@ function(wormedit_enable_warnings target)
         target_compile_options(${target} PRIVATE
             /wd4456 /wd4457 /wd4458 /wd4459 /wd4244 /wd4267 /wd4245 /wd4838 /wd4389
             /wd4146 /wd4701 /wd4702 /wd4805)
+        # Standard functions such as std::getenv and std::fopen are not deprecated for us.
+        target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
         if(WORMEDIT_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE /WX)
         endif()

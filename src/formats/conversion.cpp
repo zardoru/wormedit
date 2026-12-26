@@ -943,6 +943,7 @@ void write_bms_outputs(conversion_context_t& context, const song_document_t& pre
                                     ? bms_branch_policy_t::preserve_tree
                                     : bms_branch_policy_t::flatten_active;
         options.output_encoding = bms_output_encoding(context.request, prepared, chart_id);
+        options.keep_path_separators = context.request.bms_chart_only;
         if (!context.request.target_profile.empty() && !player &&
             selected_chart(prepared, chart_id)->source_family != format_family_t::bmson) {
             options.lane_profile_id = context.request.target_profile;

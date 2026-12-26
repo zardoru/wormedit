@@ -58,6 +58,9 @@ struct bms_write_options_t {
     // use the player default (UTF-8 BOM for beatoraja, CP932 for LR2).
     // An explicit low-level override forces normalization; LR2 requires CP932.
     std::optional<text_encoding_t> output_encoding;
+    // Windows writes snd\kick.wav as snd/kick.wav, like every other system. Set this to write
+    // the separators a path was given with, for a chart that must name files as another does.
+    bool keep_path_separators{};
     // BMS channel payloads are bounded by both this slot count and the parser's line limit.
     std::size_t max_slots_per_line{500'000};
 };

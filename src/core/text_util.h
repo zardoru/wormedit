@@ -93,6 +93,11 @@ inline auto path_utf8(const std::filesystem::path& path) -> std::string {
     const auto text = path.generic_u8string();
     return {reinterpret_cast<const char*>(text.data()), text.size()};
 }
+// With the separators the path was given with; path_utf8 writes slashes on every system.
+inline auto native_path_utf8(const std::filesystem::path& path) -> std::string {
+    const auto text = path.u8string();
+    return {reinterpret_cast<const char*>(text.data()), text.size()};
+}
 // ASCII only: preserve every non-ASCII byte; Unicode folding is a separate operation.
 inline constexpr auto ascii_lowercase(char byte) noexcept -> char {
     return byte >= 'A' && byte <= 'Z' ? static_cast<char>(byte + ('a' - 'A')) : byte;

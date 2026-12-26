@@ -659,7 +659,9 @@ void program_emission_t::emit(const bms_resource_declaration_t& value) {
     const auto asset = assets.find(resource->second->asset);
     if (asset == assets.end() || asset->second.first != value.name_space || asset->second.second->empty())
         fail(bms_write_diagnostic_code_t::unresolved_resource, "Declaration references a missing or wrong-kind asset path.", "$.program.resources");
-    statement((value.name_space == bms_resource_namespace_t::wav ? "WAV" : "BMP") + identifier(value.identifier, true), text_util::path_utf8(*asset->second.second));
+    const auto& path = *asset->second.second;
+    statement((value.name_space == bms_resource_namespace_t::wav ? "WAV" : "BMP") + identifier(value.identifier, true),
+              options.format.keep_path_separators ? text_util::native_path_utf8(path) : text_util::path_utf8(path));
 }
 void program_emission_t::emit(const bms_metadata_declaration_t& value) {
     const auto definition = std::ranges::find(bms_metadata_definitions, value.field, &bms_metadata_definition_t::field);

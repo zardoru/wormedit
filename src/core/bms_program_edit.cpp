@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <future>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <set>
@@ -892,7 +893,7 @@ auto validate_evaluations(const bms_program_document_t* previous, const bms_prog
     }
     diagnostic_list_t diagnostics;
     for (auto& validation : found) {
-        diagnostics.append_range(std::move(validation));
+        std::ranges::move(validation, std::back_inserter(diagnostics));
         if (diagnostic_queries::has_errors(diagnostics)) break;
     }
     return diagnostics;
@@ -1295,7 +1296,7 @@ auto validate_bms_program_publication(const song_document_t& before,
             diagnostics.push_back(error(diagnostic_code_t::unsupported_feature, evaluations.error().message));
             continue;
         }
-        diagnostics.append_range(validate_evaluations(previous, *owner, *evaluations));
+        std::ranges::move(validate_evaluations(previous, *owner, *evaluations), std::back_inserter(diagnostics));
         if (diagnostic_queries::has_errors(diagnostics)) return diagnostics;
     }
     return diagnostics;

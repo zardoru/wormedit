@@ -328,7 +328,7 @@ TEST_CASE("The notes of a whole part show over its waveform, and line up with it
     slicer.draft.midi_sound = audio_midi_sound_t::whole_part;
     slicer.midi = {.summary = "lead.mid · 3 notes",
         .file = {.notes = {{48'000, 96'000, 60, 100, 0}, {48'000, 96'000, 64, 90, 0}, {96'000, 144'000, 62, 100, 1}}, .end_frame = 144'000},
-        .uses = {{2, 1}, {1, 1}}, .frames_per_beat = 24'000, .sample_rate = 48'000, .aligned_offset = "0.2500"};
+        .uses = {{2, 1}, {1, 1}}, .aligned_offset = "0.2500", .frames_per_beat = 24'000, .sample_rate = 48'000};
     (void)fixture.harness.frame();
     check(!fixture.harness.drawn_text_center("Save notes…"));
     // Right above the waveform, in step with it.

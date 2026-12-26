@@ -13,6 +13,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <map>
 #include <numeric>
 #include <ranges>
@@ -499,7 +500,7 @@ auto runtime::audio_slicer_t::missing_rows(const sound_copy_t& copy) const -> st
 
 auto runtime::audio_slicer_t::stem_cut_rows() const -> std::vector<std::uint64_t> {
     std::vector<std::uint64_t> rows;
-    for (const auto& copy : copies_) rows.append_range(missing_rows(copy));
+    for (const auto& copy : copies_) std::ranges::copy(missing_rows(copy), std::back_inserter(rows));
     return rows;
 }
 
@@ -540,7 +541,7 @@ auto runtime::audio_slicer_t::bgm_events() const -> std::vector<imported_sound_e
 auto runtime::audio_slicer_t::replaced_events() const -> std::vector<object_id_t> {
     std::vector<object_id_t> events;
     if (replaces_copies())
-        for (const auto& copy : copies_) events.append_range(copy.events);
+        for (const auto& copy : copies_) std::ranges::copy(copy.events, std::back_inserter(events));
     else if (playback_ && places_sounds()) events = playback_->events;
     return events;
 }

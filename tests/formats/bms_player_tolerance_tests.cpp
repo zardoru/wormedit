@@ -6,6 +6,7 @@
 #include <catch2/generators/catch_generators_all.hpp>
 
 #include <algorithm>
+#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -26,7 +27,7 @@ auto chart_of(const bms_parse_outcome_t& result) -> const chart_document_t& {
 }
 auto notes_of(const chart_document_t& chart) -> std::vector<note_t> {
     std::vector<note_t> notes;
-    for (const auto& measure : chart.measures) notes.append_range(measure.notes);
+    for (const auto& measure : chart.measures) std::ranges::copy(measure.notes, std::back_inserter(notes));
     return notes;
 }
 auto message_of(const bms_parse_outcome_t& result, bms_parse_diagnostic_code_t code) -> std::string {

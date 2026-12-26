@@ -2270,10 +2270,10 @@ auto without_stray_closes(std::span<const std::byte> bytes, const std::vector<so
     std::size_t copied{};
     for (const auto line : stray) {
         const auto& span = lines[line].span;
-        kept.append_range(bytes.subspan(copied, span.byte_begin - copied));
+        std::ranges::copy(bytes.subspan(copied, span.byte_begin - copied), std::back_inserter(kept));
         copied = span.byte_end;
     }
-    kept.append_range(bytes.subspan(copied));
+    std::ranges::copy(bytes.subspan(copied), std::back_inserter(kept));
     return kept;
 }
 
@@ -2284,12 +2284,12 @@ auto with_scopes_closed(std::span<const std::byte> bytes, const std::vector<sour
     std::vector<std::byte> closed;
     closed.reserve(bytes.size() + missing.size() * 16);
     const auto append = [&](std::string_view text) {
-        closed.append_range(std::as_bytes(std::span{text}));
+        std::ranges::copy(std::as_bytes(std::span{text}), std::back_inserter(closed));
     };
     std::size_t copied{};
     for (const auto& close : missing) {
         const auto at = close.before_line < lines.size() ? lines[close.before_line].span.byte_begin : bytes.size();
-        closed.append_range(bytes.subspan(copied, at - copied));
+        std::ranges::copy(bytes.subspan(copied, at - copied), std::back_inserter(closed));
         copied = at;
         if (at == bytes.size() && lines.back().ending == bms_line_ending_t::none) {
             append(ending);
@@ -2299,7 +2299,7 @@ auto with_scopes_closed(std::span<const std::byte> bytes, const std::vector<sour
         append(close.directive);
         append(ending);
     }
-    closed.append_range(bytes.subspan(copied));
+    std::ranges::copy(bytes.subspan(copied), std::back_inserter(closed));
     return closed;
 }
 

@@ -30,7 +30,7 @@ auto make_chart() -> chart_document_t {
 }
 
 auto tap(std::uint64_t id, measure_id_t measure, std::uint64_t row) -> note_t {
-    return {.id = object_id_t{id}, .kind = note_kind_t::tap, .position = {measure, row}};
+    return {.id = object_id_t{id}, .position = {measure, row}, .kind = note_kind_t::tap};
 }
 
 auto milliseconds_of(const chart_document_t& chart, local_position_t position) -> double {
@@ -177,8 +177,8 @@ TEST_CASE("timing lines past the end lengthen the chart", "[unit][core][timing-p
 
 TEST_CASE("timing lines carry holds, SV and recipes with them", "[unit][core][timing-passage]") {
     auto chart = make_chart();
-    chart.measures[1].notes = {{.id = object_id_t{31}, .kind = note_kind_t::hold, .position = {second_measure, 0},
-                                .end = local_position_t{third_measure, 480}}};
+    chart.measures[1].notes = {{.id = object_id_t{31}, .position = {second_measure, 0},
+                                .kind = note_kind_t::hold, .end = local_position_t{third_measure, 480}}};
     chart.scrolls = {{.id = object_id_t{40}, .position = {third_measure, 0}, .multiplier = {2, 1}}};
     chart.sv_recipes = {{.id = recipe_id_t{41}, .name = "rise",
                          .range = {{third_measure, 0}, {third_measure, 960}}}};

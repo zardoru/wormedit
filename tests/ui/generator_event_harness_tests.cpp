@@ -159,6 +159,16 @@ TEST_CASE("real generator inspector says how many timing lines a script writes",
     check_generator_ui(fixture.history.undo.size() == 1);
     check_generator_ui(fixture.history.document.charts.front().bpms.size() == 4);
 }
+TEST_CASE("real generator inspector says why it rejects a script's output", "[frontend-state][event-harness][generator]") {
+    auto directory = test::temporary_directory_t::from(); require_generator_ui(directory.has_value());
+    {
+        std::ofstream output{directory->path() / "pattern.lua"};
+        output << "return {notes={{key='a',measure='1',row=120,lane='101'},{key='b',measure='1',row=120,lane='101'}}}";
+    }
+    generator_ui_fixture_t fixture; fixture.base = directory->path(); fixture.run();
+    check_generator_ui(!fixture.harness.view().compose.generator.can_apply);
+    check_generator_ui(fixture.harness.view().compose.generator.status.contains("collide"));
+}
 TEST_CASE("real generator inspector Cancel discards ghosts and stale Apply cannot publish", "[frontend-state][event-harness][generator]") {
     auto directory = test::temporary_directory_t::from(); require_generator_ui(directory.has_value());
     write_generator(directory->path());

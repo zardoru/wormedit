@@ -35,8 +35,8 @@ auto osu_history() -> document_history_t {
     song_document_t song{.id = song_id_t{1}, .charts = {{.id = chart_id_t{2},
         .measures = {{.id = measure_id_t{3}}, {.id = measure_id_t{4}}, {.id = measure_id_t{5}}},
         .lane_layouts = {{.id = object_id_t{6}, .position = {measure_id_t{3}, 0}, .layout = profile->layout}},
-        .bpms = {{.id = object_id_t{7}, .position = {measure_id_t{3}, 0}, .beats_per_minute = {120, 1}}},
-        .input_profile = profile->input}}};
+        .input_profile = profile->input,
+        .bpms = {{.id = object_id_t{7}, .position = {measure_id_t{3}, 0}, .beats_per_minute = {120, 1}}}}}};
     return document_history_t::from(std::move(song));
 }
 auto tutorial_chart(const document_history_t& history) -> const chart_document_t& {

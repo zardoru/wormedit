@@ -24,11 +24,11 @@ auto timing_history() -> document_history_t {
     chart_document_t chart{.id = chart_id_t{2},
         .measures = {{.id = measure_id_t{3}}, {.id = measure_id_t{4}}},
         .lane_layouts = {{.id = object_id_t{5}, .position = {measure_id_t{3}, 0}, .layout = profile->layout}},
-        .bpms = {{.id = object_id_t{6}, .position = {measure_id_t{3}, 0}, .beats_per_minute = {120, 1}}},
-        .input_profile = profile->input};
+        .input_profile = profile->input,
+        .bpms = {{.id = object_id_t{6}, .position = {measure_id_t{3}, 0}, .beats_per_minute = {120, 1}}}};
     const auto lane = profile->layout.lanes.front().id;
-    chart.measures[0].notes = {{.id = object_id_t{7}, .kind = note_kind_t::hold, .position = {measure_id_t{3}, 240},
-                                .end = local_position_t{measure_id_t{3}, 480}, .lane = lane}};
+    chart.measures[0].notes = {{.id = object_id_t{7}, .position = {measure_id_t{3}, 240},
+                                .lane = lane, .kind = note_kind_t::hold, .end = local_position_t{measure_id_t{3}, 480}}};
     chart.measures[1].notes = {{.id = object_id_t{8}, .position = {measure_id_t{4}, 480}, .lane = lane}};
     return document_history_t::from({.id = song_id_t{1}, .charts = {std::move(chart)}});
 }

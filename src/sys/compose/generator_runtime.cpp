@@ -268,7 +268,10 @@ auto generator_runtime_t::evaluate(const generator_job_request_t& request, std::
             auto evaluated = scripting::run_lua_generator(history.document, *chart, result.recipe, request.selection, limits);
             if (!evaluated.diagnostics.empty()) return reject_result(std::move(result), evaluated.diagnostics.front().message);
             result.proposal = generator_preview_t::propose(history, result.recipe, std::move(evaluated.value), request.form.keep_recipe, request.identity_floor);
-            if (!result.proposal.diagnostics.empty()) return reject_result(std::move(result), result.proposal.diagnostics.front().message);
+            if (!result.proposal.diagnostics.empty()) {
+                auto message = result.proposal.diagnostics.front().message;
+                return reject_result(std::move(result), std::move(message));
+            }
             if (!result.proposal.value) return reject_result(std::move(result), "Generator returned no preview proposal.");
             // Proposal validation can refresh an authoring projection, even on this worker.
             const auto* prepared_chart = history.read_chart(request.chart);

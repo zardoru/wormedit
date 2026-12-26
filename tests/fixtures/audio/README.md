@@ -9,10 +9,11 @@ These tiny stereo audio files are synthesized specifically for Wormedit's Stage 
 | `sliced-seek-source.ogg`, `sliced-seek-source.mp3` | Twelve-second seek/stream source with a short tone in each two-second region and silence between regions. Regions rise through 220, 277, 330, 392, 440, and 523 Hz. This offers repeatable slice/seek locations without requiring a decoder-level test oracle. |
 | `silence.ogg`, `silence.mp3` | One second of generated digital silence for empty/quiet resource cases. |
 | `tagged-project.ogg`, `tagged-project.mp3` | Short audio with Unicode title and artist tags for the new-project import flow. |
+| `encoder-delay.mp3` | A 32-second rising tone with the MP3 Info header, which stores the encoder delay. The other MP3 files leave it out. Long enough for a seek table, for checking that a seek lands on the exact sample. |
 
 The short individual notes model a simultaneous three-key BMS/BMSON resource set. The long source is a BMSON-style sliced-resource stand-in; its approximate source windows begin at 0, 2, 4, 6, 8, and 10 seconds. Tests intentionally do not assert codec timing, silence thresholds, audible quality, or sample-accurate seeking.
 
-To regenerate in this directory, run `./generate.sh`. The script overwrites only the twelve named audio outputs in this directory.
+To regenerate in this directory, run `./generate.sh`. The script overwrites only the audio files named above.
 
 ## Future decoder and transport assertions
 

@@ -206,6 +206,12 @@ auto fallback_step_type_for_count(std::size_t count) -> std::optional<std::strin
     return std::string(step_type);
 }
 
+// StepMania's 7-key step type. Wormedit 1.0.0-rc6 and earlier wrote the game's name, "kb7", and
+// projects keep the name a chart was imported with.
+auto canonical_step_type(std::string_view step_type) -> std::string {
+    return std::string(step_type == "kb7" ? "kb7-single" : step_type);
+}
+
 struct stepmania_note_fields_t {
     std::string step_type, description, difficulty, meter, radar;
     auto operator==(const stepmania_note_fields_t&) const -> bool = default;
@@ -227,7 +233,7 @@ auto parse_note_source(const chart_source_t& source, stepmania_profile_t profile
         const auto difficulty = last_field(source.fields, "DIFFICULTY");
         const auto meter = last_field(source.fields, "METER");
         const auto radar = last_field(source.fields, "RADARVALUES");
-        return {std::string(trim(step_type->value)),
+        return {canonical_step_type(trim(step_type->value)),
                 description ? std::string(trim(description->value)) : "",
                 difficulty ? std::string(trim(difficulty->value)) : "Edit",
                 meter ? std::string(trim(meter->value)) : "1",
@@ -237,7 +243,7 @@ auto parse_note_source(const chart_source_t& source, stepmania_profile_t profile
     if (parts.size() < 6)
         fail(stepmania_parse_diagnostic_code_t::invalid_notes,
              "SM #NOTES must contain six colon-separated fields", notes->order, notes->offset);
-    return {std::string(trim(parts[0])), std::string(trim(parts[1])), std::string(trim(parts[2])),
+    return {canonical_step_type(trim(parts[0])), std::string(trim(parts[1])), std::string(trim(parts[2])),
             std::string(trim(parts[3])), std::string(trim(parts[4]))};
 }
 
@@ -2660,8 +2666,7 @@ class stepmania_writer_t {
             }
             step_type = *fallback;
         }
-        if (step_type.empty())
-            step_type = "dance-single";
+        step_type = step_type.empty() ? "dance-single" : canonical_step_type(step_type);
         const auto declared_columns = note_column_count(step_type);
         if (!declared_columns || chart.lane_layouts.empty() ||
             chart.lane_layouts.front().layout.lanes.size() != *declared_columns) {

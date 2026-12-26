@@ -1127,7 +1127,7 @@ constexpr std::array step_types{
     stepmania_step_type_descriptor_t{"dance-single", 4, true},
     stepmania_step_type_descriptor_t{"pump-single", 5, true},
     stepmania_step_type_descriptor_t{"dance-solo", 6, true},
-    stepmania_step_type_descriptor_t{"kb7", 7, true},
+    stepmania_step_type_descriptor_t{"kb7-single", 7, true},
     stepmania_step_type_descriptor_t{"dance-double", 8, true},
     stepmania_step_type_descriptor_t{"pump-double", 10, true},
     stepmania_step_type_descriptor_t{"techno-single", 4, false},

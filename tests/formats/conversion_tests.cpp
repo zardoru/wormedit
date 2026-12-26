@@ -1107,3 +1107,17 @@ TEST_CASE("Conversion preview groups cut omissions without blocking export", "[f
     REQUIRE(converted.value.outputs.size() == 1);
     CHECK(converted.diagnostics.size() == 1);
 }
+
+TEST_CASE("7K charts export StepMania's own step type and older files with kb7 still open",
+          "[unit][format][stepmania][conversion]") {
+    CHECK(wormedit::default_stepmania_step_type(7) == "kb7-single");
+    const std::string row(7, '0');
+    const std::string source = "#NOTEDATA:;#STEPSTYPE:kb7;#NOTES:\n" + row + "\n" + row + "\n" + row + "\n" + row + "\n;";
+    const auto parsed = wormedit::parse_stepmania_bytes(std::as_bytes(std::span{source}),
+                                                        {.profile = wormedit::stepmania_profile_t::ssc});
+    REQUIRE(parsed.value);
+    const auto written = wormedit::write_stepmania(*parsed.value, {.profile = wormedit::stepmania_profile_t::ssc});
+    INFO((written.diagnostics.empty() ? "no diagnostic" : written.diagnostics.front().message));
+    REQUIRE(written.value);
+    CHECK(written.value->contains("#STEPSTYPE:kb7-single;"));
+}

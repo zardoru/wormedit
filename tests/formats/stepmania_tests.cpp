@@ -669,7 +669,7 @@ TEST_CASE("StepMania empty timing lists and common column mappings are accepted"
     for (const auto [type, count] :
          {std::pair{"dance-threepanel", 3U}, std::pair{"dance-single", 4U},
           std::pair{"pump-single", 5U}, std::pair{"ez2-single", 5U}, std::pair{"dance-solo", 6U},
-          std::pair{"pump-halfdouble", 6U}, std::pair{"ez2-real", 7U},
+          std::pair{"pump-halfdouble", 6U}, std::pair{"ez2-real", 7U}, std::pair{"kb7-single", 7U},
           std::pair{"dance-double", 8U}, std::pair{"dance-couple", 8U},
           std::pair{"pump-double", 10U}, std::pair{"pump-couple", 10U},
           std::pair{"ez2-double", 10U}}) {

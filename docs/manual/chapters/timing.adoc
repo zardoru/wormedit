@@ -313,7 +313,7 @@ when the grids differ.
 
 Recipes of the same *Output* that share rows multiply together. A long ramp and a short dip over it
 stay two separate recipes, and moving either one updates the result. To add one over the selected
-recipe's area, choose *Stack another recipe here*, then change its curve and drag its edges.
+recipe's area, choose *+ Stack another recipe here*, then change its curve and drag its edges.
 
 image::sv-recipe-stack.png[The SV lane with three overlapping recipes, and the inspector listing them with their factors, the result and a plot]
 
@@ -322,11 +322,12 @@ dashed, and a faint dashed line marks 1×. Steps too small to see are drawn as a
 see each one. Clicking a recipe that is already selected selects the
 one underneath it.
 
-The inspector lists the recipes under *Multiplied together*. Use the checkbox to turn one off
-and compare, and click a name to edit it. The last column shows what each recipe
-multiplies by, and *Result at* what they come to, at the place under the pointer in the chart.
-*Chart's own value* appears when the chart already has another speed there. The plot shows the
-selected recipe's area with the same colors as the lane.
+The inspector lists the recipes in a table under *Stack*. Use the checkbox to turn one off
+and compare, and click a row to edit that recipe. The last column shows what each recipe
+multiplies by, and the row *Result at* what they come to, at the place under the pointer in the
+chart. *Chart's own value* appears when the chart already has another speed there. The plot shows
+the selected recipe's area with the same colors as the lane, and a dot marks that place on the
+result.
 
 Drag a recipe's edge or body in the lane to move it; the result follows as you drag. Edges meet the
 edges of other recipes when they come close, with a yellow line where they touch. If a drag puts the

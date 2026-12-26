@@ -199,7 +199,7 @@ TEST_CASE("overlapping recipes of one output form a stack with their product and
     check_area(!stack->point_at(1500));
     check_area(stack->scale.first <= 0.5);
     check_area(stack->scale.second >= 2.0);
-    check_area(result.areas[0].summary == "1 to 3" && result.areas[1].summary == "0.5");
+    check_area(result.areas[0].summary == "1 → 3" && result.areas[1].summary == "0.5");
 
     chart.sv_recipes[1].enabled = false;
     const auto disabled = project(chart);

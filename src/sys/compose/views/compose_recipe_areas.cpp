@@ -28,7 +28,7 @@ auto summary_of(const sv_recipe_t& recipe) -> std::string {
         return format_exact_rational(values.value_from);
     case sv_recipe_curve_t::linear:
     case sv_recipe_curve_t::exponential:
-        return format_exact_rational(values.value_from) + " to " + format_exact_rational(values.value_to);
+        return format_exact_rational(values.value_from) + " → " + format_exact_rational(values.value_to);
     case sv_recipe_curve_t::bump:
         return "Bump";
     case sv_recipe_curve_t::lua_expression:

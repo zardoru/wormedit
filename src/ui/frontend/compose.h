@@ -158,7 +158,7 @@ struct compose_recipe_entry_view_t {
     // Shares rows and an output family with the selected recipe (or is it), so their values multiply.
     bool overlaps_selection{};
     bool enabled{true};
-    // The rest is filled for the recipes that overlap the selection. `summary` is "1 to 2";
+    // The rest is filled for the recipes that overlap the selection. `summary` is "1 → 2";
     // `factor` is what the recipe multiplies by where the stack is read, nothing where it has no effect.
     std::string summary;
     std::optional<double> factor;

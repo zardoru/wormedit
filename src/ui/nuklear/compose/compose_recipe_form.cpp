@@ -6,6 +6,7 @@
 #include "ui/nuklear/render/smooth_line.h"
 #include "ui/step_curve.h"
 #include "ui/nuklear/chrome/chrome.h"
+#include "ui/nuklear/chrome/pointer_press.h"
 #include "ui/nuklear/compose/compose_panel_internal.h"
 
 #include "ui/nuklear/chrome/file_dialog_slot.h"
@@ -15,8 +16,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -110,10 +113,20 @@ auto count_input(nk_context* context, char* buffer, int capacity, std::uint64_t 
     return edit;
 }
 
+// Starts a row with the label column, then one column per width; `fill` shares what is left. All the
+// form's fields then start at the same place and end at its right edge.
+constexpr float fill = 0.0f;
+void begin_field_row(nk_context* context, std::initializer_list<float> widths) {
+    nk_layout_row_template_begin(context, row_height);
+    nk_layout_row_template_push_static(context, std::floor(context->current->layout->bounds.w * label_share));
+    for (const auto width : widths)
+        if (width > fill) nk_layout_row_template_push_static(context, width);
+        else nk_layout_row_template_push_dynamic(context);
+    nk_layout_row_template_end(context);
+}
+
 void label_row(nk_context* context, const char* label, const char* tooltip) {
-    // Nuklear reads the ratios while the row fills, after this function returns.
-    static constexpr float shares[] = {label_share, 1.0f - label_share};
-    nk_layout_row(context, NK_DYNAMIC, row_height, 2, shares);
+    begin_field_row(context, {fill});
     hint_label(context, label, tooltip);
 }
 
@@ -126,8 +139,7 @@ auto labeled_rational(nk_context* context, const char* label, const char* toolti
 // "label [a] word [b]": two values that read as one phrase, such as "From 1 to 2".
 auto phrase_rationals(nk_context* context, const char* label, const char* word, const char* tooltip,
                       rational_text_t& first, rational_text_t& second, number_step_t step) -> edit_t {
-    static constexpr float shares[] = {label_share, 0.29f, 0.08f, 0.29f};
-    nk_layout_row(context, NK_DYNAMIC, row_height, 4, shares);
+    begin_field_row(context, {fill, 20.0f, fill});
     hint_label(context, label, tooltip);
     auto edit = rational_input(context, first, step, tooltip);
     nk_label(context, word, NK_TEXT_CENTERED);
@@ -186,8 +198,7 @@ void render_header(const ComposeInspectorContext& inspector) {
     const auto& view = *inspector.view;
     auto* context = inspector.context;
     // Keep the popup anchored inside the dock even when the dock reaches the window edge.
-    static constexpr float shares[] = {0.28f, 0.5f, 0.22f};
-    nk_layout_row(context, NK_DYNAMIC, row_height, 3, shares);
+    begin_field_row(context, {fill, 48.0f});
     render_more_menu(inspector);
     nk_text(context, view.recipe_form->name.data(), static_cast<int>(view.recipe_form->name.size()), NK_TEXT_LEFT);
     const chrome::Checkbox enabled{.label = "On",
@@ -204,41 +215,139 @@ void render_header(const ComposeInspectorContext& inspector) {
 
 using recipe_entry_t = wormedit::ui::compose_recipe_entry_view_t;
 
-void factor_label(nk_context* context, std::optional<double> factor, nk_color color) {
-    char text[32] = "–";
-    if (factor) std::snprintf(text, sizeof(text), "×%.4g", *factor);
-    nk_label_colored(context, text, NK_TEXT_RIGHT, color);
+void draw_cell_text(nk_context* context, struct nk_rect cell, std::string_view text, nk_text_alignment alignment,
+                    nk_color color) {
+    const auto* font = context->style.font;
+    const auto width = chrome::text_width(font, text);
+    const auto x = alignment == NK_TEXT_RIGHT ? cell.x + std::max(0.0f, cell.w - width) : cell.x;
+    nk_draw_text(nk_window_get_canvas(context),
+                 nk_rect(x, cell.y + (cell.h - font->height) * 0.5f, std::min(cell.w, width + 1.0f), font->height),
+                 text.data(), static_cast<int>(text.size()), font, nk_rgba(0, 0, 0, 0), color);
 }
 
-void stack_columns(nk_context* context) {
-    nk_layout_row_template_begin(context, row_height);
-    nk_layout_row_template_push_static(context, 24.0f);
-    nk_layout_row_template_push_dynamic(context);
-    nk_layout_row_template_push_static(context, 82.0f);
-    nk_layout_row_template_push_static(context, 60.0f);
-    nk_layout_row_template_end(context);
+// Two decimals, so the points of a column line up; more only where two would hide the value.
+auto factor_text(std::optional<double> factor) -> std::string {
+    if (!factor) return "–";
+    char text[32]{};
+    const bool is_tiny = *factor != 0.0 && std::abs(*factor) < 0.1;
+    std::snprintf(text, sizeof(text), is_tiny ? "%.2g×" : "%.2f×", *factor);
+    return text;
 }
 
-// One recipe of the stack: whether it is on, its name, its curve, and what it multiplies by.
-void render_stack_entry(const ComposeInspectorContext& inspector, const recipe_entry_t& entry) {
+// The recipes that multiply together, one per row, then what they come to: a bordered table whose
+// numbers line up on the right.
+struct stack_table_t {
+    static constexpr float line_height = 30.0f, padding = 9.0f, factor_width = 62.0f;
+
+    explicit stack_table_t(const ComposeInspectorContext& target)
+        : inspector{target}, context{target.context}, canvas{nk_window_get_canvas(target.context)} {}
+    void render(std::span<const recipe_entry_t> entries,
+                const std::optional<wormedit::ui::compose_recipe_reading_view_t>& reading);
+
+  private:
+    const ComposeInspectorContext& inspector;
+    nk_context* context;
+    nk_command_buffer* canvas;
+    std::size_t row_count{};
+    std::size_t row{};
+    struct nk_rect first_row{};
+
+    struct cells_t {
+        struct nk_rect name, summary, factor;
+        static auto from(struct nk_rect area, float summary_width) -> cells_t {
+            const auto factor = nk_rect(area.x + area.w - padding - factor_width, area.y, factor_width, area.h);
+            const auto summary = nk_rect(factor.x - summary_width, area.y, summary_width, area.h);
+            return {.name = nk_rect(area.x, area.y, std::max(0.0f, summary.x - padding - area.x), area.h),
+                    .summary = summary, .factor = factor};
+        }
+    };
+    void begin_row(nk_color fill);
+    void render_entry(const recipe_entry_t& entry);
+    void render_value(const std::string& label, const char* tooltip, double value, bool is_result);
+};
+
+// Paints the next row's background over the whole width, inside the table's border.
+void stack_table_t::begin_row(nk_color fill) {
+    const auto area = nk_layout_widget_bounds(context);
+    const bool is_edge = row == 0 || row + 1 == row_count;
+    nk_fill_rect(canvas, nk_rect(area.x + 1.0f, area.y, area.w - 2.0f, area.h),
+                 is_edge ? metrics::radius_control - 1.0f : 0.0f, fill);
+    if (row > 0)
+        nk_stroke_line(canvas, area.x + 1.0f, area.y, area.x + area.w - 1.0f, area.y, 1.0f,
+                       chrome::color(chrome::UiColor::border));
+    if (row++ == 0) first_row = area;
+}
+
+// Whether the recipe is on, its name, its curve, and what it multiplies by. A click on the row selects it.
+void stack_table_t::render_entry(const recipe_entry_t& entry) {
+    using chrome::UiColor;
     const auto& view = *inspector.view;
-    auto* context = inspector.context;
-    const bool selected = entry.id == view.recipe_form->recipe_id;
-    stack_columns(context);
+    const bool is_selected = entry.id == view.recipe_form->recipe_id;
+    nk_layout_row_template_begin(context, line_height);
+    nk_layout_row_template_push_static(context, padding);
+    nk_layout_row_template_push_static(context, metrics::checkbox_box + metrics::gap_medium);
+    nk_layout_row_template_push_dynamic(context);
+    nk_layout_row_template_end(context);
+    const auto area = nk_layout_widget_bounds(context);
+    const bool is_hovered = nk_window_is_hovered(context) && nk_input_is_mouse_hovering_rect(&context->input, area);
+    begin_row(is_selected ? chrome::mix_color(chrome::color(UiColor::surface), chrome::color(UiColor::selected), 38)
+                          : chrome::color(is_hovered ? UiColor::surface_hover : UiColor::surface));
+    nk_spacer(context);
     if (chrome::Checkbox{.label = "", .state = entry.enabled ? chrome::CheckState::on : chrome::CheckState::off,
                          .tooltip = "A recipe that is off keeps its settings but writes nothing"}.render(context))
         queue_recipe_input(view, *inspector.action, entry.id, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND,
                            recipe_command_t::toggle_enabled);
-    const auto label_width = nk_widget_width(context) - 2.0f * context->style.button.padding.x;
-    const auto label = chrome::fit_text_with_ellipsis(context->style.font, entry.label, label_width);
-    if (chrome::Button{.label = label.c_str(),
-                       .kind = selected ? chrome::ButtonKind::primary : chrome::ButtonKind::secondary,
-                       .tooltip = label != entry.label ? entry.label.c_str()
-                           : selected ? nullptr : "Select this recipe"}.render(context) && !selected)
+    const bool is_clicked = chrome::widget_is_clicked(context, NK_BUTTON_LEFT);
+    struct nk_rect bounds{};
+    if (nk_widget(&bounds, context) == NK_WIDGET_INVALID) return;
+    const auto* font = context->style.font;
+    const auto cells = cells_t::from(bounds, chrome::text_width(font, entry.summary));
+    const auto name = chrome::fit_text_with_ellipsis(font, entry.label, cells.name.w);
+    const auto muted = entry.enabled ? chrome::color(UiColor::text_muted) : chrome::text_faint();
+    const auto text = entry.enabled ? chrome::color(is_selected ? UiColor::text_bright : UiColor::text) : muted;
+    draw_cell_text(context, cells.name, name, NK_TEXT_LEFT, text);
+    draw_cell_text(context, cells.summary, entry.summary, NK_TEXT_RIGHT, muted);
+    draw_cell_text(context, cells.factor, factor_text(entry.factor), NK_TEXT_RIGHT, text);
+    if (wormedit::ui::nuklear::tooltip::hovered(context, bounds) && (name != entry.label || !is_selected))
+        wormedit::ui::nuklear::tooltip::text(context, name != entry.label ? entry.label.c_str() : "Select this recipe");
+    if (is_clicked && !is_selected)
         queue_recipe_input(view, *inspector.action, entry.id, WORM_UI_COMPOSE_INPUT_RECIPE_SELECT);
-    const auto muted = chrome::color(chrome::UiColor::text_muted);
-    nk_label_colored(context, entry.summary.c_str(), NK_TEXT_RIGHT, muted);
-    factor_label(context, entry.factor, chrome::color(chrome::UiColor::text));
+}
+
+void stack_table_t::render_value(const std::string& label, const char* tooltip, double value, bool is_result) {
+    using chrome::UiColor;
+    nk_layout_row_dynamic(context, line_height, 1);
+    begin_row(chrome::color(UiColor::background));
+    struct nk_rect bounds{};
+    if (nk_widget(&bounds, context) == NK_WIDGET_INVALID) return;
+    auto cells = cells_t::from(bounds, 0.0f);
+    cells.name.x += padding;
+    cells.name.w -= padding;
+    draw_cell_text(context, cells.name, label, NK_TEXT_LEFT, chrome::color(UiColor::text_muted));
+    draw_cell_text(context, cells.factor, factor_text(value), NK_TEXT_RIGHT,
+                   chrome::color(is_result ? UiColor::text_bright : UiColor::text));
+    if (wormedit::ui::nuklear::tooltip::hovered(context, bounds)) wormedit::ui::nuklear::tooltip::text(context, tooltip);
+}
+
+void stack_table_t::render(std::span<const recipe_entry_t> entries,
+                           const std::optional<wormedit::ui::compose_recipe_reading_view_t>& reading) {
+    const auto entry_count = static_cast<std::size_t>(std::ranges::count_if(entries, &recipe_entry_t::overlaps_selection));
+    row_count = entry_count + (reading ? 1 : 0) + (reading && reading->chart_value ? 1 : 0);
+    const auto gap = context->style.window.spacing;
+    nk_style_push_vec2(context, &context->style.window.spacing, nk_vec2(0.0f, 0.0f));
+    for (const auto& entry : entries)
+        if (entry.overlaps_selection) render_entry(entry);
+    if (reading && reading->chart_value)
+        render_value("Chart's own value", "The recipes multiply the value the chart already has here",
+                     *reading->chart_value, false);
+    if (reading)
+        render_value("Result at " + reading->place, "Read under the pointer in the chart, otherwise at the cursor",
+                     reading->result, true);
+    nk_stroke_rect(canvas, nk_rect(first_row.x, first_row.y, first_row.w, static_cast<float>(row_count) * line_height),
+                   metrics::radius_control, 1.0f, chrome::color(chrome::UiColor::border));
+    nk_layout_row_dynamic(context, gap.y, 1);
+    nk_spacer(context);
+    nk_style_pop_vec2(context);
 }
 
 // Speeds only: SV recipes multiply to the same result in any order.
@@ -250,8 +359,7 @@ void render_order_buttons(const ComposeInspectorContext& inspector) {
         hint_label(inspector.context, text.c_str(), "The last recipe that is on sets the transition for all of them");
     }
     const auto selected = inspector.view->recipe_form->recipe_id;
-    static constexpr float shares[] = {label_share, (1.0f - label_share) * 0.5f, (1.0f - label_share) * 0.5f};
-    nk_layout_row(inspector.context, NK_DYNAMIC, row_height, 3, shares);
+    begin_field_row(inspector.context, {fill, fill});
     hint_label(inspector.context, "Order", "For Speeds the last recipe that is on sets the transition");
     if (chrome::Button{.label = "Earlier", .tooltip = "Move this recipe earlier in the order",
                        .enabled = entries.front().id != selected}.render(inspector.context))
@@ -259,21 +367,6 @@ void render_order_buttons(const ComposeInspectorContext& inspector) {
     if (chrome::Button{.label = "Later", .tooltip = "Move this recipe later in the order",
                        .enabled = entries.back().id != selected}.render(inspector.context))
         queue_command(inspector, recipe_command_t::later);
-}
-
-void render_stack_result(nk_context* context, const wormedit::ui::compose_recipe_reading_view_t& reading) {
-    static constexpr float shares[] = {0.7f, 0.3f};
-    if (reading.chart_value) {
-        nk_layout_row(context, NK_DYNAMIC, row_height, 2, shares);
-        hint_label(context, "Chart's own value", "The recipes multiply the value the chart already has here");
-        factor_label(context, reading.chart_value, chrome::color(chrome::UiColor::text));
-    }
-    nk_layout_row(context, NK_DYNAMIC, row_height, 2, shares);
-    const auto label = "Result at " + reading.place;
-    hint_label(context, label.c_str(), "Read under the pointer in the chart, otherwise at the cursor");
-    char value[32]{};
-    std::snprintf(value, sizeof(value), "%.4g×", reading.result);
-    nk_label(context, value, NK_TEXT_RIGHT);
 }
 
 // Shown after a drag puts the recipe over another one, which may not have been meant.
@@ -296,16 +389,15 @@ void render_stack(const ComposeInspectorContext& inspector) {
     auto* context = inspector.context;
     render_overlap_note(inspector);
     const bool is_speeds = view.recipe_form->form.output == wormedit::sv_recipe_output_t::speeds;
-    if (std::ranges::count_if(view.recipe_entries, &recipe_entry_t::overlaps_selection) > 1) {
-        nk_layout_row_dynamic(context, metrics::row_text, 1);
-        hint_label(context, "Multiplied together", "Overlapping recipes multiply where they share rows");
-        for (const auto& entry : view.recipe_entries)
-            if (entry.overlaps_selection) render_stack_entry(inspector, entry);
-        if (view.recipe_form->reading) render_stack_result(context, *view.recipe_form->reading);
+    if (const auto count = std::ranges::count_if(view.recipe_entries, &recipe_entry_t::overlaps_selection); count > 1) {
+        label_row(context, "Stack", "Overlapping recipes multiply where they share rows");
+        const auto note = std::to_string(count) + " recipes multiply here";
+        nk_label_colored(context, note.c_str(), NK_TEXT_LEFT, chrome::color(chrome::UiColor::text_muted));
+        stack_table_t{inspector}.render(view.recipe_entries, view.recipe_form->reading);
         if (is_speeds) render_order_buttons(inspector);
     }
     nk_layout_row_dynamic(context, row_height, 1);
-    if (chrome::Button{.label = "Stack another recipe here",
+    if (chrome::Button{.label = "+ Stack another recipe here",
                        .tooltip = "Add a recipe over the same span; the two multiply"}.render(context))
         queue_command(inspector, recipe_command_t::stack);
 }
@@ -452,63 +544,96 @@ auto shape_color(shape_role_t role, const wormedit::ui::compose_recipe_form_view
     return nk_rgb(255, 255, 255);
 }
 
+constexpr float shape_gutter = 44.0f;
+constexpr nk_color reading_color{240, 198, 116, 255};
+
 struct shape_plot_t {
+    nk_context* context;
     nk_command_buffer* canvas;
     struct nk_rect plot;
     const wormedit::ui::compose_recipe_form_view_t& view;
 
     void draw_line(const wormedit::ui::compose_recipe_shape_line_view_t& line) const;
-    void draw_guides() const;
-    void draw_scale(nk_context* context, struct nk_rect bounds) const;
+    void draw_scale(bool is_stack) const;
+    void draw_reading() const;
 
   private:
     [[nodiscard]] auto x_of(double position) const -> float { return plot.x + static_cast<float>(position) * plot.w; }
-    [[nodiscard]] auto y_of(double value) const -> float {
-        return plot.y + (1.0f - static_cast<float>(value)) * plot.h;
+    [[nodiscard]] auto y_of(double normalized) const -> float {
+        return plot.y + (1.0f - static_cast<float>(normalized)) * plot.h;
     }
+    [[nodiscard]] auto y_of_value(double value) const -> float {
+        const auto span = view.shape_maximum - view.shape_minimum;
+        return y_of(span > 0.0 ? (value - view.shape_minimum) / span : 0.5);
+    }
+    void draw_tick(double value, bool has_line) const;
 };
 
 void shape_plot_t::draw_line(const wormedit::ui::compose_recipe_shape_line_view_t& line) const {
     const auto color = shape_color(line.role, view);
-    const auto width = line.role == shape_role_t::result ? 2.5f : 1.5f;
-    static std::vector<SDL_FPoint> path;
+    static std::vector<SDL_FPoint> path, piece;
     path.clear();
     for (const auto& point : std::span{view.shape_points}.subspan(line.first, line.count))
         path.push_back({x_of(point.position), y_of(point.value)});
     wormedit::ui::blend_small_steps(path, wormedit::ui::curve_time_axis_t::horizontal);
-    wormedit::ui::nuklear::stroke_smooth_line(canvas, path, width, color);
+    const auto stroke = [&](std::span<const SDL_FPoint> points) {
+        wormedit::ui::nuklear::stroke_smooth_line(canvas, points, line.role == shape_role_t::result ? 2.5f : 1.5f, color);
+    };
+    if (line.role == shape_role_t::other) wormedit::ui::for_each_dash(path, piece, stroke);
+    else stroke(path);
 }
 
-// Where the value is 1, and where the stack is being read.
-void shape_plot_t::draw_guides() const {
-    const auto span = view.shape_maximum - view.shape_minimum;
-    if (view.shape_lines.size() < 2 || !(span > 0.0)) return;
-    const auto one = y_of((1.0 - view.shape_minimum) / span);
-    nk_stroke_line(canvas, plot.x, one, plot.x + plot.w, one, 1.0f, nk_rgba(140, 146, 170, 110));
-    if (!view.reading || !view.reading->position) return;
+void shape_plot_t::draw_tick(double value, bool has_line) const {
+    const auto y = y_of_value(value);
+    if (has_line)
+        nk_stroke_line(canvas, plot.x, y, plot.x + plot.w, y, 1.0f,
+                       value == 1.0 ? chrome::text_faint() : chrome::color(chrome::UiColor::border));
+    char text[32]{};
+    std::snprintf(text, sizeof(text), "%.3g×", value);
+    draw_cell_text(context, nk_rect(plot.x - shape_gutter, y - 8.0f, shape_gutter - metrics::gap_medium, 16.0f), text,
+                   NK_TEXT_RIGHT, chrome::color(chrome::UiColor::text_muted));
+}
+
+// A stack gets lines at round values; the small plot of one recipe only names its range.
+void shape_plot_t::draw_scale(bool is_stack) const {
+    const auto minimum = view.shape_minimum, maximum = view.shape_maximum;
+    if (is_stack && maximum > minimum) {
+        const auto step = wormedit::ui::round_scale_step((maximum - minimum) / 2.0);
+        for (auto tick = std::ceil(minimum / step - 1e-6); tick * step <= maximum + step * 1e-6; ++tick)
+            draw_tick(tick * step, true);
+        return;
+    }
+    draw_tick(maximum, false);
+    if (maximum != minimum) draw_tick(minimum, false);
+}
+
+// Where the stack is being read, and the result there.
+void shape_plot_t::draw_reading() const {
+    if (view.shape_lines.size() < 2 || !view.reading || !view.reading->position) return;
     const auto x = x_of(*view.reading->position);
-    nk_stroke_line(canvas, x, plot.y, x, plot.y + plot.h, 1.0f, nk_rgb(240, 198, 116));
+    nk_stroke_line(canvas, x, plot.y, x, plot.y + plot.h, 1.0f, reading_color);
+    const auto y = std::clamp(y_of_value(view.reading->result), plot.y, plot.y + plot.h);
+    nk_fill_circle(canvas, nk_rect(x - 4.0f, y - 4.0f, 8.0f, 8.0f), reading_color);
 }
 
-void shape_plot_t::draw_scale(nk_context* context, struct nk_rect bounds) const {
-    char top[32]{}, bottom[32]{};
-    std::snprintf(top, sizeof(top), "%.3g", view.shape_maximum);
-    std::snprintf(bottom, sizeof(bottom), "%.3g", view.shape_minimum);
-    const auto* font = context->style.font;
-    const auto muted = chrome::color(chrome::UiColor::text_muted);
-    const auto transparent = nk_rgba(0, 0, 0, 0);
-    nk_draw_text(canvas, nk_rect(bounds.x + 4.0f, plot.y - 4.0f, 34.0f, font->height), top,
-                 static_cast<int>(std::strlen(top)), font, transparent, muted);
-    if (view.shape_maximum != view.shape_minimum)
-        nk_draw_text(canvas, nk_rect(bounds.x + 4.0f, plot.y + plot.h - font->height + 4.0f, 34.0f, font->height),
-                     bottom, static_cast<int>(std::strlen(bottom)), font, transparent, muted);
-}
-
+// The color of each kind of line, from the left like the labels above it.
 void shape_key(nk_context* context, const wormedit::ui::compose_recipe_form_view_t& view) {
-    static constexpr std::array<std::pair<const char*, shape_role_t>, 3> keys{{{"Result", shape_role_t::result},
+    static constexpr std::array<std::pair<std::string_view, shape_role_t>, 3> keys{{{"Result", shape_role_t::result},
         {"This recipe", shape_role_t::selected}, {"Others", shape_role_t::other}}};
-    nk_layout_row_dynamic(context, metrics::row_text, 3);
-    for (const auto& [label, role] : keys) nk_label_colored(context, label, NK_TEXT_CENTERED, shape_color(role, view));
+    constexpr float swatch = 16.0f;
+    nk_layout_row_dynamic(context, metrics::row_text, 1);
+    struct nk_rect bounds{};
+    if (nk_widget(&bounds, context) == NK_WIDGET_INVALID) return;
+    auto x = bounds.x;
+    const auto y = bounds.y + bounds.h * 0.5f;
+    for (const auto& [label, role] : keys) {
+        nk_stroke_line(nk_window_get_canvas(context), x, y, x + swatch, y, 2.0f, shape_color(role, view));
+        x += swatch + 6.0f;
+        const auto width = chrome::text_width(context->style.font, label);
+        draw_cell_text(context, nk_rect(x, bounds.y, width + 1.0f, bounds.h), label, NK_TEXT_LEFT,
+                       chrome::color(chrome::UiColor::text_muted));
+        x += width + metrics::gap_large;
+    }
 }
 
 // The whole span's values, left to right, with their range labeled. In a stack it also shows the
@@ -516,17 +641,18 @@ void shape_key(nk_context* context, const wormedit::ui::compose_recipe_form_view
 void render_shape(nk_context* context, const wormedit::ui::compose_recipe_form_view_t& view) {
     if (view.shape_points.size() < 2) return;
     const bool is_stack = view.shape_lines.size() > 1;
-    nk_layout_row_dynamic(context, is_stack ? 96.0f : 44.0f, 1);
+    nk_layout_row_dynamic(context, is_stack ? 116.0f : 48.0f, 1);
     struct nk_rect bounds{};
     if (nk_widget(&bounds, context) == NK_WIDGET_INVALID) return;
     auto* canvas = nk_window_get_canvas(context);
     nk_fill_rect(canvas, bounds, metrics::radius_control, chrome::color(chrome::UiColor::surface));
-    const shape_plot_t shape{.canvas = canvas,
-        .plot = nk_rect(bounds.x + 40.0f, bounds.y + 6.0f, std::max(0.0f, bounds.w - 46.0f), bounds.h - 12.0f),
+    const shape_plot_t shape{.context = context, .canvas = canvas,
+        .plot = nk_rect(bounds.x + shape_gutter, bounds.y + 10.0f, std::max(0.0f, bounds.w - shape_gutter - 10.0f),
+                        bounds.h - 20.0f),
         .view = view};
-    shape.draw_guides();
+    shape.draw_scale(is_stack);
     for (const auto& line : view.shape_lines) shape.draw_line(line);
-    shape.draw_scale(context, bounds);
+    shape.draw_reading();
     if (is_stack) shape_key(context, view);
 }
 
@@ -722,8 +848,7 @@ constexpr std::array<const char*, 2> transition_units{"Beats", "Seconds"};
 
 auto transition_values(nk_context* context, form_t& form) -> edit_t {
     if (form.output != wormedit::sv_recipe_output_t::speeds) return {};
-    static constexpr float shares[] = {label_share, 0.30f, 1.0f - label_share - 0.30f};
-    nk_layout_row(context, NK_DYNAMIC, row_height, 3, shares);
+    begin_field_row(context, {fill, fill});
     hint_label(context, "Transition", "How long each speed change takes to reach its value");
     auto edit = rational_input(context, form.transition_duration, length_step,
                                "How long each speed change takes to reach its value");

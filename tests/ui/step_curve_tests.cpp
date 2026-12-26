@@ -46,11 +46,31 @@ TEST_CASE("Steps of a few pixels become a slope through their middles", "[ui][st
 }
 
 TEST_CASE("Readable steps and jumps beside a long hold stay steps", "[ui][step-curve]") {
-    const auto [hold, step] = GENERATE(std::pair{10.0f, 8.0f}, std::pair{100.0f, 3.0f});
+    const auto [hold, step] = GENERATE(std::pair{10.0f, 10.0f}, std::pair{100.0f, 3.0f});
     auto path = staircase(hold, step, curve_time_axis_t::horizontal);
     const auto points = path.size();
     blend_small_steps(path, curve_time_axis_t::horizontal);
     CHECK(path.size() == points);
+}
+
+TEST_CASE("Value scales are labeled at round steps", "[ui][step-curve]") {
+    const auto [spacing, step] = GENERATE(std::pair{0.875, 1.0}, std::pair{0.21, 0.25}, std::pair{2.0, 2.0},
+                                          std::pair{37.0, 50.0}, std::pair{0.0, 1.0});
+    CHECK(round_scale_step(spacing) == Catch::Approx(step));
+}
+
+TEST_CASE("Grid lines keep one thickness wherever they fall at a fractional scale", "[ui][field][step-curve]") {
+    const auto scale = GENERATE(1.0f, 1.25f, 1.5f, 2.0f);
+    field::renderer_t renderer;
+    renderer.begin({0, 0, 200, 200}, {scale, scale});
+    for (int line = 0; line < 12; ++line) renderer.hline(1, 0, 100, 10.0f + static_cast<float>(line) * 7.3f, 1.5f, {255, 255, 255, 255});
+    const auto vertices = renderer.vertices();
+    REQUIRE(vertices.size() == 48);
+    for (std::size_t quad = 0; quad < vertices.size(); quad += 4) {
+        const auto top = vertices[quad].position.y * scale, bottom = vertices[quad + 2].position.y * scale;
+        check_curve(bottom - top == Catch::Approx(std::round(1.5f * scale)));
+        check_curve(top == Catch::Approx(std::round(top)));
+    }
 }
 
 TEST_CASE("Dashes bend with a path and keep their length over its corners", "[ui][step-curve]") {

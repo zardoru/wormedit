@@ -18,7 +18,7 @@ enum class curve_time_axis_t : std::uint8_t { horizontal, vertical };
 // so they are drawn as a slope through their middles. A jump next to a long hold stays: a slope
 // there would show a change that does not happen.
 inline void blend_small_steps(std::vector<SDL_FPoint>& path, curve_time_axis_t time_axis) {
-    constexpr float smallest_step = 5.0f, longest_hold = 48.0f;
+    constexpr float smallest_step = 8.0f, longest_hold = 48.0f;
     const auto distance = [&](std::size_t from, std::size_t to) {  // {time, value}
         const auto x = std::abs(path[to].x - path[from].x), y = std::abs(path[to].y - path[from].y);
         return time_axis == curve_time_axis_t::horizontal ? std::pair{x, y} : std::pair{y, x};
@@ -39,6 +39,16 @@ inline void blend_small_steps(std::vector<SDL_FPoint>& path, curve_time_axis_t t
         path[written++] = point;
     }
     path.resize(written);
+}
+
+// The smallest of 1, 2, 2.5 and 5 times a power of ten that is at least `spacing`: distances between
+// the labeled lines of a value scale.
+inline auto round_scale_step(double spacing) -> double {
+    if (!(spacing > 0.0) || !std::isfinite(spacing)) return 1.0;
+    const auto power = std::pow(10.0, std::floor(std::log10(spacing)));
+    for (const auto multiple : {1.0, 2.0, 2.5, 5.0})
+        if (multiple * power >= spacing * (1.0 - 1e-9)) return multiple * power;
+    return 10.0 * power;
 }
 
 // Calls `draw` with each piece of `path` that a dash pattern leaves. A dash bends with the path, and

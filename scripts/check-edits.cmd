@@ -5,8 +5,16 @@ call "%~dp0find-msvc.cmd"
 if errorlevel 1 exit /b 1
 
 cd /d "%~dp0.." || exit /b 1
+set "tries=0"
+:claim
+rem Checks that start in the same second draw the same numbers, so draw again.
 set "work=%TEMP%\wormedit-edits-%RANDOM%-%RANDOM%"
-mkdir "%work%" || exit /b 1
+mkdir "%work%" 2>nul && goto claimed
+set /a tries+=1
+if %tries% lss 50 goto claim
+echo Setup problem, not your code. Couldn't create a folder in %TEMP%. 1>&2
+exit /b 1
+:claimed
 set "result=1"
 set "flags=/nologo /EHsc /std:c++latest /permissive- /utf-8"
 echo Checking the compiler before reading any editor code...

@@ -75,7 +75,8 @@ using osu_mania_write_diagnostic_t =
                             osu_mania_write_diagnostic_code_t::invalid_document>;
 
 struct osu_mania_write_options_t {
-    // When omitted, retain an imported supported profile; newly authored
+    // When omitted, retain an imported supported profile (older stable versions
+    // are written as v14); newly authored
     // documents default to stable v14.
     std::optional<osu_mania_file_profile_t> profile;
     std::optional<chart_id_t> chart;
@@ -92,7 +93,7 @@ struct osu_mania_write_options_t {
 
 using osu_mania_write_outcome_t = attempt_t<std::string, std::vector<osu_mania_write_diagnostic_t>>;
 
-// Parses one stable-v14 or lazer-v128 UTF-8 osu!mania .osu file. Other
+// Parses one stable v5-v14 or lazer-v128 UTF-8 osu!mania .osu file. Other
 // file-format versions reject explicitly. Parsing is bounded and transactional:
 // the song is published only when the entire source has passed validation.
 // Hit-object milliseconds remain available exactly in chart format metadata

@@ -255,9 +255,9 @@ void consume_source_line(std::string_view trimmed, std::string_view raw_line,
             fail(osu_mania_parse_diagnostic_code_t::malformed_field,
                  "osu! file format version must be an unsigned integer", order,
                  byte_offset + prefix.size());
-        if (version != 14 && version != 128)
+        if (!is_supported_osu_version(version))
             fail(osu_mania_parse_diagnostic_code_t::unsupported_version,
-                 "only stable v14 and lazer v128 osu! file formats are supported", order,
+                 "only stable v5 to v14 and lazer v128 osu! file formats are supported", order,
                  byte_offset + prefix.size());
         result.format_version = version;
         result.fields.push_back({"osu", "file_format", std::string(version_text),
@@ -340,7 +340,7 @@ auto parse_timing_points(const std::vector<source_line_t>& lines, fail_t&& fail)
 
 auto parse_osu_object_time(std::string_view text, std::uint32_t version, long double& value)
     -> bool {
-    if (version != 14) return parse_number(text, value);
+    if (!is_stable_osu_version(version)) return parse_number(text, value);
     std::int64_t integer{};
     if (!parse_integer(text, integer)) return false;
     value = static_cast<long double>(integer);
@@ -358,8 +358,9 @@ void parse_hold_fields(const std::vector<std::string>& parts, hit_object_t& obje
     if (hold_parts.empty() || !parse_osu_object_time(hold_parts.front(), version, end_time) ||
         end_time < object.time || end_time > 604'800'000.0L)
         fail(osu_mania_parse_diagnostic_code_t::invalid_hit_object,
-             version == 14 ? "hold end time must be an integer at or after its head"
-                           : "hold end time must be a finite decimal at or after its head",
+             is_stable_osu_version(version)
+                 ? "hold end time must be an integer at or after its head"
+                 : "hold end time must be a finite decimal at or after its head",
              line.order, line.byte_offset);
     object.end_time = end_time;
     object.end_time_spelling = std::string(hold_parts.front());

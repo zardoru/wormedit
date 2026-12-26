@@ -447,12 +447,14 @@ void inspect_osu_profile_groups(const std::vector<format_metadata_t>& groups,
         for (const auto& [key, value] : group.ordered_fields) {
             if (key != "osu.file_format") continue;
             std::uint32_t version{};
-            if (!parse_integer(value, version) || (version != 14 && version != 128))
+            if (!parse_integer(value, version) || !is_supported_osu_version(version))
                 fail(osu_mania_write_diagnostic_code_t::invalid_metadata,
                      "retained osu! file-format profile is malformed or unsupported",
                      "osu.file_format");
-            const auto candidate = version == 128 ? osu_mania_file_profile_t::lazer_v128
-                                                   : osu_mania_file_profile_t::stable_v14;
+            // Older stable charts are written as v14, the current stable format.
+            const auto candidate = version == lazer_osu_version
+                                       ? osu_mania_file_profile_t::lazer_v128
+                                       : osu_mania_file_profile_t::stable_v14;
             if (retained_profile && *retained_profile != candidate)
                 fail(osu_mania_write_diagnostic_code_t::invalid_metadata,
                      "retained osu! file-format profiles conflict", "osu.file_format");

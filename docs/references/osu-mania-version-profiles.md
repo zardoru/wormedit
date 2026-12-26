@@ -8,6 +8,10 @@ The official file-format reference at osu-wiki revision [`723f473aae7f3894f9f2d8
 
 Wormedit uses that inventory as positive stable-profile evidence. A field omitted from the wiki is not, by omission alone, classified as forbidden or lazer-only.
 
+## Older stable versions
+
+Wormedit also reads v5 to v13. At the lazer revision pinned below, [`LegacyBeatmapDecoder`](https://github.com/ppy/osu/blob/c834803ea9988159d67e1dc5d99cfaccada685d9/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs) and its hit-object parser have one stable-version branch that matters to mania taps and holds: files before v5 shift every time by 24 ms (`EARLY_VERSION_TIMING_OFFSET`). Those files stay rejected. Hit-object times in v5 to v13 are integers, as in v14. The declared version is retained as `osu.file_format`, and export writes the stable-v14 profile.
+
 ## Lazer v128
 
 At the current osu! `master` head checked on 2026-10-02, revision [`c834803ea9988159d67e1dc5d99cfaccada685d9`](https://github.com/ppy/osu/blob/c834803ea9988159d67e1dc5d99cfaccada685d9/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs), `LegacyBeatmapEncoder` still declares `FIRST_LAZER_VERSION = 128` and writes that version in `Encode`. Thus v128 remains the latest version emitted by the current lazer encoder; no newer profile is needed. Its emitted mania metadata includes the standard sections plus `General.SpecialStyle`, `General.WidescreenStoryboard`, optional `General.SamplesMatchPlaybackRate`, and `Editor.VelocityPresets`.

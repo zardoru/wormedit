@@ -78,7 +78,7 @@ teaches this loop first.
 | BMS family | `.bms` `.bme` `.bml` `.pms` | Lane-profile detection (BME 7K/14K, PMS 5/9-button); unchanged sections keep their original bytes; edited files are written as UTF-8 by default |
 | BMSON | `.bmson` | Exact resolution, variable bar lines, sound-channel slices and stems, BGA |
 | StepMania | `.sm` `.ssc` | Several difficulties per file; dance, pump and other step types of 3 to 8 and 10 columns; StepMania 5.1 and Etterna export targets; keysounds |
-| osu!mania | `.osu` | 1K to 18K; osu! file format v14 (stable) and v128 (lazer) |
+| osu!mania | `.osu` | 1K to 18K; reads osu! file formats v5 to v14 (stable) and v128 (lazer), writes v14 and v128 |
 
 Wormedit opens all of these and exports them through output groups. A headless converter,
 `wormedit-convert`, runs the same conversions from a JSON request. Its optional

@@ -24,12 +24,12 @@ existing value). Each chart's author and rating are set on the *Project* tab (kb
 == 3. Import the keysounds
 
 Drop the sound files onto the *Sounds* list in Compose (kbd:[F4]), or use its *+* button. Review
-the suggested groups and click *Confirm import*. Each sound gets a BMS ID (`01`, `02`, … in base
-36), shown in the first column; the exported file lists them as `#WAV01`, `#WAV02`, ….
+the suggested groups and click *Confirm import*. A sound gets its BMS ID (`01`, `02`, … in base
+36) when the chart first plays it; until then the first column shows `--`. The exported file lists
+the sounds that have an ID as `#WAV01`, `#WAV02`, ….
 
-TIP: If you will paste material copied in iBMSC or BMSE (step 6), import the sounds so that their
-IDs match the source chart's `#WAV` numbers. The *BMS slots* view of the Sounds dock shows and
-fills the numbered slots directly.
+TIP: If you will paste material copied in iBMSC or BMSE (step 6), import the sounds into
+<<bms-slots,*BMS slots*>> instead, so that each has the source chart's `#WAV` number before you paste.
 
 == 4. Set the tempo
 
@@ -49,6 +49,8 @@ timing edits until you unlock it.
 
 Sounds that are not meant to be hit go to the BGM columns: set *BGM columns* in the toolbar, then
 draw on them, or select notes and press kbd:[`] to move them there.
+
+To make another difficulty for a song that already has charts, see <<making-a-sabun>>.
 
 [#pasting-from-bms-editors]
 == 6. Paste from iBMSC, BMSE and other tools
@@ -103,6 +105,7 @@ If the text cannot be read (a different line ending, a mine or channel the layou
 a number in a decimal-comma locale), Wormedit shows `BMS editor clipboard was not pasted:` with the
 reason and changes nothing.
 
+[#save-and-export-bms]
 == 7. Save and export
 
 .A new BME project's BMS export target and its Export action (captured at {shot-project-output-groups-revision})
@@ -114,7 +117,8 @@ project.
 folder and relinks it. If a copy fails, the original link stays in place and Wormedit reports the
 failure.
 . Open *Project* (kbd:[F1]). Under *Exports*, open the *BMS* target's *⋯* menu, click *Edit*, set its
-project-relative *Destination* (for example `song/normal.bme`), then click *Save*.
+*Save to* folder inside the project (for example `exports/bms`), then click *Save*. The chart's file
+  name comes from the difficulty's name.
 . Add or remove difficulties with the target card's *+* and chart chips, or click a chart row's
   *Exports* cell for the same checklist. A chart with no compatible BMS channel layout is disabled
   and its reason is shown instead of being hidden. Each saved membership change is one Undo step.
@@ -133,6 +137,35 @@ Charts without control flow export edited BPM changes and BMS STOP events normal
 changes made by a time shift. Root comments and unknown headers are retained. When control flow
 is present, preservation safeguards remain in force: exporting only the active projection and
 discarding inactive branches is a separate, explicit conversion policy.
+
+[#making-a-sabun]
+== Making a sabun from an existing difficulty
+
+A sabun (差分) is an extra difficulty for a song that already has charts. Some songs come with an
+empty chart for this, where the BGM plays every sound. If yours has none, make one from any of its
+difficulties: moving all notes to the BGM keeps the song complete and leaves the lanes free.
+
+. Work on a copy of the song's folder. Open one of its charts with *File → Open*, then press
+  kbd:[Ctrl+S] and save the `.wormedit` project in that folder.
+. Optional: group the sounds, so that each instrument stays together in the BGM. In the Sounds dock,
+  select all sounds, click *Suggest groups…*, correct the names if needed and click *Confirm*.
+. In Compose, press kbd:[Ctrl+A] to select all notes, then kbd:[`] (*Move to BGM*). The song sounds the
+  same, and Undo brings all notes back in one step.
+. Turn BGM events into the notes of your chart. Select one or more and press a lane key, or drag them to
+  a lane. They keep their time and sound, and a long note comes back as a long note.
+. Change the difficulty's name and author, then <<save-and-export-bms,export>>.
+
+*Move to BGM* looks for room by instrument. The sounds of a group go to the columns that already play that
+group, and sounds that start together get a column each. Without groups, it does this for every single
+sound. Wormedit adds BGM columns when it runs out of room.
+
+It moves at most 4,096 notes at a time, and only taps and long notes. If it refuses, the message says why and
+nothing changes; select a part of the chart, or leave out the mines and invisible notes.
+
+IMPORTANT: The exported chart looks for its sounds in the `assets/` folder beside it. Players of a sabun put
+only the chart into the song's folder, where the sounds have no such folder. Before you share the chart
+alone, delete every `assets/` from it in a text editor. This works when the song keeps its files directly in
+its own folder. The exported chart is UTF-8; if your player expects Shift-JIS, save it in that encoding now.
 
 == Try it with the bundled tutorial
 

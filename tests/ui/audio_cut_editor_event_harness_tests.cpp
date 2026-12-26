@@ -472,7 +472,9 @@ TEST_CASE("A keysound has the stem's result settings, less the cut",
         return std::ranges::any_of(wormedit::test::click_at(fixture.harness, at->first, at->second),
                                    [](const auto& snapshot) { return snapshot.get().audio_slicer.has_value(); });
     };
-    check(shows("Place in BGM from the first measure"));
+    check(shows("Place in BGM from the first measure") && shows("Result"));
+    slicer.placement.difficulty = "ANOTHER";
+    check(shows("Result in ANOTHER"));
     slicer.placement.copies = 3;
     check(shows("Also replace the copies in the chart"));
     check(!click("Cut the stem") && !click("Make sounds"));

@@ -28,7 +28,7 @@ only.
 . Click *BMS slots* at the top of the Sounds dock. The list shows the slots `01` to `ZZ` (1295 of
 them, in base 36) and which sound each holds. The search box finds a slot or a sound.
 . Click the slot where the import should start. An empty slot is fine. Choosing a slot also sets the
-start for a multi-file import; with no chosen slot, new sounds use Automatic IDs.
+start for a multi-file import; with no chosen slot, new sounds get no ID yet.
 . Click *+* (_Choose files for consecutive BMS WAV slots_) and pick the files, or drop them onto the
 list:
 ** *One file* goes into the selected slot. If the slot already holds a sound, Wormedit asks
@@ -39,8 +39,11 @@ planned for each file for review before importing, and refuses an import that wo
 .BMS slots mode with the empty slot 09 selected as the import target (captured at {shot-bms-slots-revision})
 image::bms-slots.png[The Sounds dock in a new BME project, listing empty WAV slots 01 to 0G with slot 09 selected]
 
-Each import is one Undo step. Switch back with *Automatic IDs*, where new sounds take the next free
-IDs.
+Each import is one Undo step. Switch back with *Automatic IDs*, where a new sound has no ID (`--`) until a
+note or BGM event of the chart first plays it. A BMS export lists only the sounds that have an ID.
+
+Every difficulty has its own 1295 IDs. A sound that another difficulty plays already takes the same ID
+here when that ID is free.
 
 The armed sound goes on every note you place: lane keys, keyboard holds, Draw clicks and drags,
 and kbd:[Alt]-drag holds. A missing sound (its file was not found) cannot be armed.
@@ -284,8 +287,10 @@ In charts other than BMSON the button always does this. In a BMSON chart choose 
 * *Place in BGM from the first measure* shows instead when nothing in the chart plays the sound yet (not in a BMSON
   chart, where you draw it). It suits a recording of the whole song.
 
-A sound that already has the same slices is not sliced again. Draw it in Compose to place its slices
-once more, or change the grid to make different ones.
+A sound that already has the same slices is not sliced again. In another difficulty, or after slicing without placing
+them, the button says *Place its … slices*: the chart plays the slices the project has, and no new sounds are
+made. With several difficulties the *Result* heading names the one that changes. To place the slices once
+more, draw the sound in Compose. Change the grid to make different ones.
 
 One slicing makes at most 1,295 sounds. In a BMS chart a piece takes a WAV ID only when a note or BGM
 event first plays it; until then its *ID* in the Sounds dock is `--`. Undo gives the ID back. Placing the pieces in

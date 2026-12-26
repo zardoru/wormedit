@@ -313,7 +313,7 @@ TEST_CASE("next free BMS slot searches forward, wraps past ZZ and reports a full
     const auto* other = name_space == ns_t::wav ? "BMP" : "WAV";
     CAPTURE(label);
     auto song = assignment_song();
-    CHECK(find_next_free_bms_slot(song, name_space, std::nullopt) == bms_slot_t::from("01"));
+    CHECK(find_next_free_bms_slot(song, nullptr, name_space, std::nullopt) == bms_slot_t::from("01"));
     auto& identities = song.resources.front().target_identities;
     identities = {{format_family_t::bms, "03", other}};
     for (const auto* code : {"01", "02", "04", "ZZ"})
@@ -321,11 +321,11 @@ TEST_CASE("next free BMS slot searches forward, wraps past ZZ and reports a full
     constexpr std::pair<std::string_view, std::string_view> cases[]{
         {"00", "03"}, {"01", "03"}, {"03", "05"}, {"ZY", "03"}, {"ZZ", "03"}};
     for (const auto& [start, expected] : cases)
-        CHECK(find_next_free_bms_slot(song, name_space, bms_slot_t::from(start)) == bms_slot_t::from(expected));
-    CHECK(find_next_free_bms_slot(song, name_space, bms_slot_t::from(99'999)) == bms_slot_t::from("03"));
+        CHECK(find_next_free_bms_slot(song, nullptr, name_space, bms_slot_t::from(start)) == bms_slot_t::from(expected));
+    CHECK(find_next_free_bms_slot(song, nullptr, name_space, bms_slot_t::from(99'999)) == bms_slot_t::from("03"));
     for (std::size_t value = 1; value <= bms_max_slot; ++value)
         identities.push_back({format_family_t::bms, bms_slot_t::from(value)->to_text(), label});
-    CHECK_FALSE(find_next_free_bms_slot(song, name_space, bms_slot_t::from("07")));
+    CHECK_FALSE(find_next_free_bms_slot(song, nullptr, name_space, bms_slot_t::from("07")));
 }
 
 TEST_CASE("lowercase BMS base-36 aliases occupy their uppercase namespace ID",

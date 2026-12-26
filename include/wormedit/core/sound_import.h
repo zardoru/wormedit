@@ -12,7 +12,7 @@
 namespace wormedit {
 
 struct bulk_sound_import_entry_t {
-    // role is forced to sample; the catalog role set is derived from `kind`.
+    // role is forced to sample, and no BMS ID is allocated; the catalog role set is derived from `kind`.
     import_resource_asset_action_t asset;
     sound_kind_t kind{sound_kind_t::keysound};
     std::vector<std::string> tags;
@@ -48,10 +48,9 @@ struct bulk_sound_import_action_t {
 };
 
 // Registers 1..1295 probed audio files as assets and resources in one history
-// step, in list order. BMS WAV identifiers are allocated as one contiguous run
-// when possible, or in the fewest largest free ranges while preserving order.
-// Entries assigned to a group receive their own contiguous WAV ID run, and the
-// group edits commit with the import in the same history step.
+// step, in list order. The sounds belong to the project: a BMS chart gives one its
+// WAV ID with the first edit that plays it, and so do `bgm_events` here.
+// The group edits commit with the import in the same history step.
 // Each stem imported into a BMSON chart also gets an empty sound channel and
 // an explicitly linked empty BGM lane. It has no event or measure marker until
 // the user places one. The caller copies files and reserves consecutive asset

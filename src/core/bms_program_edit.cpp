@@ -362,8 +362,41 @@ auto is_audio(const song_document_t& document, resource_id_t sound) -> bool {
     return found != document.resources.end() && document.find_audio_asset(found->asset);
 }
 
-// An ID for every sound the chart cannot name yet: one run in the order of the sounds, or else the
-// first free ones.
+// The WAV IDs that sounds have in the project's other difficulties.
+auto wav_ids_elsewhere(const song_document_t& document, const bms_program_document_t& chart)
+    -> std::map<resource_id_t, bms_slot_t> {
+    std::map<resource_id_t, bms_slot_t> ids;
+    for (const auto& program : document.prepared_bms_programs) {
+        if (program->difficulty() == chart.difficulty()) continue;
+        for (const auto& node : program->prepared().program.nodes()) {
+            const auto* content = std::get_if<bms_chart_content_t>(&node.value);
+            if (!content) continue;
+            for (const auto& item : content->items) {
+                const auto* declaration = std::get_if<bms_resource_declaration_t>(&item.value);
+                if (!declaration || declaration->name_space != bms_resource_namespace_t::wav) continue;
+                if (const auto slot = bms_slot_t::from(declaration->identifier)) ids.emplace(declaration->resource, *slot);
+            }
+        }
+    }
+    return ids;
+}
+
+// Free slots for `count` sounds: a run that no difficulty uses, or else a run in this chart, or
+// else its first free ones. Fewer when they run out.
+auto choose_wav_slots(const std::vector<bool>& taken_here, std::vector<bool> taken_anywhere, std::size_t count)
+    -> std::vector<std::size_t> {
+    for (std::size_t slot = 0; slot < taken_here.size(); ++slot)
+        if (taken_here[slot]) taken_anywhere[slot] = true;
+    auto run = find_free_bms_run(taken_anywhere, count);
+    if (!run) run = find_free_bms_run(taken_here, count);
+    std::vector<std::size_t> slots;
+    for (auto slot = run.value_or(1); slot < taken_here.size() && slots.size() < count; ++slot)
+        if (!taken_here[slot]) slots.push_back(slot);
+    return slots;
+}
+
+// An ID in the chart's own list for every sound the chart cannot name yet. A sound keeps the ID it
+// has in another difficulty when that is free here, so that a set stays numbered alike.
 auto assign_wav_ids(const song_document_t& document, const existing_event_normalizer_t& names,
     const std::set<resource_id_t>& sounds) -> result_t<new_wav_ids_t, diagnostic_t> {
     std::vector<resource_id_t> unnamed;
@@ -372,17 +405,22 @@ auto assign_wav_ids(const song_document_t& document, const existing_event_normal
     });
     new_wav_ids_t result;
     if (unnamed.empty()) return result;
-    if (const auto run = find_bms_identifier_run(document, "WAV", unnamed.size())) {
-        for (std::size_t index = 0; index < unnamed.size(); ++index) result.emplace(unnamed[index], (*run)[index]);
-        return result;
-    }
-    const auto occupied = bms_occupied(document, bms_resource_namespace_t::wav);
-    for (std::size_t slot = 1; slot < occupied.size() && result.size() < unnamed.size(); ++slot)
-        if (!occupied[slot]) result.emplace(unnamed[result.size()], bms_slot_t::from(slot)->to_text());
-    if (result.size() == unnamed.size()) return result;
+    auto taken = wav_slots_of_chart(document, names.program.difficulty());
+    const auto elsewhere = wav_ids_elsewhere(document, names.program);
+    std::erase_if(unnamed, [&](resource_id_t sound) {
+        const auto known = elsewhere.find(sound);
+        if (known == elsewhere.end() || taken[known->second.value()]) return false;
+        taken[known->second.value()] = true;
+        result.emplace(sound, known->second.to_text());
+        return true;
+    });
+    const auto slots = choose_wav_slots(taken, bms_occupied(document, bms_resource_namespace_t::wav), unnamed.size());
+    for (std::size_t index = 0; index < slots.size(); ++index)
+        result.emplace(unnamed[index], bms_slot_t::from(slots[index])->to_text());
+    if (slots.size() == unnamed.size()) return result;
     return std::unexpected(error(diagnostic_code_t::invalid_id,
-        "BMS sound IDs are exhausted: this needs " + std::to_string(unnamed.size()) + " more, and " +
-        std::to_string(result.size()) + " are free"));
+        "The chart's WAV IDs are used up: this needs " + std::to_string(unnamed.size()) + " more, and " +
+        std::to_string(slots.size()) + " are free"));
 }
 
 // Adds the declarations of `ids` to a finished batch, with item IDs above those it inserts.

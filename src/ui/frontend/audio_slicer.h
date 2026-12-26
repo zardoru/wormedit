@@ -174,6 +174,8 @@ struct audio_slicer_view_t {
     struct placement_t {
         // Why it cannot; empty when it can.
         std::string blocked;
+        // The difficulty that gets them, when the project has several.
+        std::string difficulty;
         // The chart can play parts of this recording, so cutting it needs no new sounds.
         bool offers_stem{};
         // How many copies of the sound in the chart can be cut or replaced, and how many cuts a stem's still lack.

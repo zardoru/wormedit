@@ -322,18 +322,6 @@ auto renumber_resources(const song_document_t& document,
     return resources;
 }
 
-auto first_free_bms_start(const std::vector<bool>& occupied, std::size_t count)
-    -> std::optional<std::size_t> {
-    if (count == 0) return std::nullopt;
-    for (std::size_t candidate = 1; count <= occupied.size() - candidate; ++candidate) {
-        auto free = true;
-        for (std::size_t offset = 0; offset < count; ++offset)
-            if (occupied[candidate + offset]) { free = false; break; }
-        if (free) return candidate;
-    }
-    return std::nullopt;
-}
-
 auto has_role(const resource_entry_t& resource, resource_role_t role) -> bool {
     return resource.has_role(role);
 }
@@ -427,30 +415,34 @@ auto validate_resource_role(const song_document_t& document, resource_id_t id,
     return true;
 }
 
-auto find_bms_identifier_run(const song_document_t& document, std::string_view name_space,
-                             std::size_t count) -> std::optional<std::vector<std::string>> {
-    if ((name_space != "WAV" && name_space != "BMP") || count == 0) return std::nullopt;
-    if (count > bms_max_slot) return std::nullopt;
-    const auto occupied = bms_occupied(document,
-        name_space == "WAV" ? bms_resource_namespace_t::wav : bms_resource_namespace_t::bmp);
+auto find_free_bms_run(const std::vector<bool>& occupied, std::size_t count) -> std::optional<std::size_t> {
+    if (count == 0) return std::nullopt;
     for (std::size_t start = 1; count <= occupied.size() - start; ++start) {
         auto free = true;
         for (std::size_t offset = 0; offset < count; ++offset)
             if (occupied[start + offset]) { free = false; break; }
-        if (free) {
-            std::vector<std::string> result;
-            result.reserve(count);
-            for (std::size_t offset = 0; offset < count; ++offset)
-                result.push_back(bms_slot_t::from(start + offset)->to_text());
-            return result;
-        }
+        if (free) return start;
     }
     return std::nullopt;
 }
 
-auto find_next_free_bms_slot(const song_document_t& document,
+auto find_bms_identifier_run(const song_document_t& document, std::string_view name_space,
+                             std::size_t count) -> std::optional<std::vector<std::string>> {
+    if ((name_space != "WAV" && name_space != "BMP") || count > bms_max_slot) return std::nullopt;
+    const auto start = find_free_bms_run(bms_occupied(document,
+        name_space == "WAV" ? bms_resource_namespace_t::wav : bms_resource_namespace_t::bmp), count);
+    if (!start) return std::nullopt;
+    std::vector<std::string> result;
+    result.reserve(count);
+    for (std::size_t offset = 0; offset < count; ++offset)
+        result.push_back(bms_slot_t::from(*start + offset)->to_text());
+    return result;
+}
+
+auto find_next_free_bms_slot(const song_document_t& document, const chart_document_t* chart,
     bms_resource_namespace_t name_space, std::optional<bms_slot_t> from) -> std::optional<bms_slot_t> {
-    const auto occupied = bms_occupied(document, name_space);
+    const auto occupied = chart && name_space == bms_resource_namespace_t::wav
+        ? wav_slots_of_chart(document, chart->id) : bms_occupied(document, name_space);
     const auto last = occupied.size() - 1;
     const auto start = from ? from->value() : 0;
     for (std::size_t step = 1; step <= last; ++step) {
@@ -460,9 +452,8 @@ auto find_next_free_bms_slot(const song_document_t& document,
     return std::nullopt;
 }
 
-auto bms_identifier_capacity(const song_document_t& document, bms_resource_namespace_t name_space)
-    -> bms_identifier_capacity_t {
-    const auto occupied = bms_occupied(document, name_space);
+namespace {
+auto capacity_of(const std::vector<bool>& occupied) -> bms_identifier_capacity_t {
     bms_identifier_capacity_t result{.used = 0, .total = bms_max_slot, .largest_free_run = 0};
     auto run = std::size_t{};
     for (std::size_t value = 1; value < occupied.size(); ++value) {
@@ -474,6 +465,17 @@ auto bms_identifier_capacity(const song_document_t& document, bms_resource_names
         }
     }
     return result;
+}
+} // namespace
+
+auto bms_identifier_capacity(const song_document_t& document, bms_resource_namespace_t name_space)
+    -> bms_identifier_capacity_t {
+    return capacity_of(bms_occupied(document, name_space));
+}
+
+auto bms_wav_capacity(const song_document_t& document, const chart_document_t* chart) -> bms_identifier_capacity_t {
+    return capacity_of(chart ? wav_slots_of_chart(document, chart->id)
+                             : bms_occupied(document, bms_resource_namespace_t::wav));
 }
 
 namespace {
@@ -492,6 +494,15 @@ auto renumbered_content(const bms_content_item_t& item, const std::string& ident
         }
         return value;
     }, item.value);
+}
+
+auto declares(const bms_program_document_t& program, branch_id_t chart_node, bms_resource_namespace_t ns,
+              resource_id_t resource) -> bool {
+    const auto& chart = std::get<bms_chart_content_t>(program.prepared().program.find(chart_node)->value);
+    return std::ranges::any_of(chart.items, [&](const auto& item) {
+        const auto* declaration = std::get_if<bms_resource_declaration_t>(&item.value);
+        return declaration && declaration->name_space == ns && declaration->resource == resource;
+    });
 }
 
 auto scoped_renumber_map(const bms_program_document_t& owner, const bms_program_edit_target_t& target,
@@ -545,22 +556,33 @@ auto stage_scoped_renumber(document_command_transaction_t& transaction,
     const auto names = scoped_renumber_map(owner, *target, resources, first, ns);
     if (!names) return {.diagnostics = {error(diagnostic_code_t::unsupported_feature, names.error().message)}};
     bms_program_content_edit_batch_t batch{.target = *target, .label = "Renumber BMS identifiers"};
-    for (const auto& program : document.prepared_bms_programs)
-        for (const auto& node : program->prepared().program.nodes()) {
-            const auto* chart = std::get_if<bms_chart_content_t>(&node.value);
-            if (!chart) continue;
-            for (const auto& item : chart->items) {
-                const auto binding = item.resource_identifier();
-                if (!binding || binding->name_space != ns || !names->contains(binding->identifier)) continue;
-                if (program->difficulty() != difficulty || node.id != target->chart)
-                    return {.diagnostics = {error(diagnostic_code_t::unsupported_feature,
-                        "Renumbering would affect another semantic Chart; select resources used only by the target Chart.")}};
-                batch.edits.push_back(bms_program_content_update_t{.owner = {
-                    .scope = target->scope, .chart = target->chart, .item = item.id},
-                    .value = renumbered_content(item, names->at(binding->identifier))});
-            }
+    // Other difficulties have lists of their own.
+    for (const auto& node : owner.prepared().program.nodes()) {
+        const auto* chart = std::get_if<bms_chart_content_t>(&node.value);
+        if (!chart) continue;
+        for (const auto& item : chart->items) {
+            const auto binding = item.resource_identifier();
+            if (!binding || binding->name_space != ns || !names->contains(binding->identifier)) continue;
+            if (node.id != target->chart)
+                return {.diagnostics = {error(diagnostic_code_t::unsupported_feature,
+                    "Renumbering would affect another semantic Chart; select resources used only by the target Chart.")}};
+            batch.edits.push_back(bms_program_content_update_t{.owner = {
+                .scope = target->scope, .chart = target->chart, .item = item.id},
+                .value = renumbered_content(item, names->at(binding->identifier))});
         }
+    }
     return transaction.stage(batch);
+}
+
+// Leaves the resources that the difficulty's selected chart declares; false without any.
+auto keep_declared_resources(document_history_t& history, chart_id_t difficulty, bms_resource_namespace_t ns,
+                             std::vector<const resource_entry_t*>& resources) -> bool {
+    document_command_transaction_t transaction(history);
+    const auto target = transaction.bms_target(difficulty);
+    const auto* program = history.document.find_bms_program(difficulty);
+    if (!target || !program) return false;
+    std::erase_if(resources, [&](const auto* resource) { return !declares(*program, target->chart, ns, resource->id); });
+    return !resources.empty();
 }
 } // namespace
 
@@ -574,16 +596,25 @@ auto apply_bms_identifier_renumber(document_history_t& history,
         return result;
     }
     const auto name_space = ns == "WAV" ? bms_resource_namespace_t::wav : bms_resource_namespace_t::bmp;
-    const auto resources = renumber_resources(history.document, action, result);
+    auto resources = renumber_resources(history.document, action, result);
     if (!resources) return result;
+    // Such a chart has a WAV list of its own, with only the sounds that it names.
+    const bool has_own_list = name_space == bms_resource_namespace_t::wav && !history.document.prepared_bms_programs.empty();
+    const auto difficulty = !has_own_list ? chart_id_t{} : history.bms_edit_target ? history.bms_edit_target->difficulty
+                                                     : history.document.prepared_bms_programs.front()->difficulty();
+    if (has_own_list && !keep_declared_resources(history, difficulty, name_space, *resources) && !action.resources.empty()) {
+        reject(result, diagnostic_code_t::invalid_id, "The chart does not use these sounds yet, so they have no WAV ID.");
+        return result;
+    }
     if (resources->empty()) return result;
     std::vector<resource_id_t> selected;
     selected.reserve(resources->size());
     for (const auto* resource : *resources) selected.push_back(resource->id);
     auto transaction = document_command_transaction_t(history);
-    auto occupied = bms_occupied(history.document, name_space, selected);
+    auto occupied = has_own_list ? wav_slots_of_chart(history.document, difficulty)
+                                 : bms_occupied(history.document, name_space, selected);
     reclaim_scoped_renumber_slots(occupied, transaction, history.bms_edit_target, *resources, name_space);
-    const auto start = first_free_bms_start(occupied, resources->size());
+    const auto start = find_free_bms_run(occupied, resources->size());
     if (!start) {
         reject(result, diagnostic_code_t::invalid_resolution, "BMS identifier namespace has no contiguous run for renumbering");
         return result;
@@ -591,7 +622,7 @@ auto apply_bms_identifier_renumber(document_history_t& history,
     if (!history.document.prepared_bms_programs.empty()) {
         const auto staged = stage_scoped_renumber(transaction, history.bms_edit_target, *resources,
                                                  *start, name_space);
-        if (!staged.value || !staged.ok()) return transaction.finish_execution(staged);
+        if (has_own_list || !staged.value || !staged.ok()) return transaction.finish_execution(staged);
     }
     auto& proposed = transaction.document();
     for (std::size_t index = 0; index < resources->size(); ++index) {
@@ -619,6 +650,14 @@ auto bms_occupied(const song_document_t& document, bms_resource_namespace_t name
     }
     for (const auto& owner : document.prepared_bms_programs)
         occupy_scoped_bms_identifiers(occupied, owner->prepared().program, name_space);
+    return occupied;
+}
+
+auto wav_slots_of_chart(const song_document_t& document, chart_id_t chart) -> std::vector<bool> {
+    const auto* program = document.find_bms_program(chart);
+    if (!program) return bms_occupied(document, bms_resource_namespace_t::wav);
+    auto occupied = std::vector<bool>(bms_slot_count, false);
+    occupy_scoped_bms_identifiers(occupied, program->prepared().program, bms_resource_namespace_t::wav);
     return occupied;
 }
 
@@ -1073,7 +1112,7 @@ auto validate_bgm_stroke_resource(const song_document_t& document, const chart_d
         return false;
     }
     if (chart.source_family == format_family_t::bms && !has_bms_wav_identity(*entry) &&
-        !find_bms_identifier_run(document, "WAV", 1)) {
+        bms_wav_capacity(document, &chart).largest_free_run == 0) {
         reject(result, diagnostic_code_t::invalid_id,
                "BMS sound IDs are exhausted; this sound cannot be given an ID");
         return false;

@@ -76,8 +76,7 @@ struct sound_import_plan_t {
     std::size_t skipped_existing{};
 };
 
-auto plan_sound_import(const song_document_t& document, bool allocate_bms_identifiers,
-                       std::vector<std::string> paths) -> sound_import_plan_t {
+auto plan_sound_import(const song_document_t& document, std::vector<std::string> paths) -> sound_import_plan_t {
     std::ranges::sort(paths, [](const auto& left, const auto& right) {
         return natural_name_less(file_name_of(left), file_name_of(right));
     });
@@ -107,7 +106,6 @@ auto plan_sound_import(const song_document_t& document, bool allocate_bms_identi
         plan.entries.push_back({.asset = {.source_path = path,
                                           .role = resource_role_t::sample,
                                           .name = std::move(name),
-                                          .allocate_bms_identifier = allocate_bms_identifiers,
                                           .audio_stream = stream},
                                 .kind = sound_kind_t::keysound,
                                 .tags = {}});
@@ -126,13 +124,6 @@ auto skipped_suffix(const sound_import_plan_t& plan) -> std::string {
 
 auto sound_count_text(std::size_t count) -> std::string {
     return std::to_string(count) + (count == 1 ? " sound" : " sounds");
-}
-
-auto bms_wav_identifier_value(const resource_entry_t& resource) -> std::optional<std::size_t> {
-    for (const auto& identity : resource.target_identities)
-        if (const auto value = bms_wav_slot_value(identity))
-            return value;
-    return std::nullopt;
 }
 
 struct slot_owner_t {
@@ -207,47 +198,6 @@ auto prepare_slot_item(const song_document_t& document, std::size_t slot, const 
             .ambiguous = owner.ambiguous};
 }
 
-auto imported_bms_id_ranges(const song_document_t& document, std::size_t first_resource,
-                            std::span<const std::size_t> entry_indexes) -> std::size_t {
-    auto ranges = std::size_t{};
-    auto previous = std::optional<std::size_t>{};
-    for (const auto entry_index : entry_indexes) {
-        const auto resource_index = first_resource + entry_index;
-        if (resource_index >= document.resources.size())
-            continue;
-        const auto value = bms_wav_identifier_value(document.resources[resource_index]);
-        if (!value)
-            continue;
-        if (!previous || *value != *previous + 1)
-            ++ranges;
-        previous = *value;
-    }
-    return ranges;
-}
-
-auto imported_bms_id_ranges(const song_document_t& document, std::size_t count) -> std::size_t {
-    if (count == 0 || count > document.resources.size())
-        return 0;
-    std::vector<std::size_t> entries(count);
-    std::iota(entries.begin(), entries.end(), 0);
-    return imported_bms_id_ranges(document, document.resources.size() - count, entries);
-}
-
-auto ungrouped_entry_indexes(std::size_t entry_count,
-                             std::span<const bulk_sound_import_group_t> groups)
-    -> std::vector<std::size_t> {
-    std::vector<bool> grouped(entry_count);
-    for (const auto& group : groups)
-        for (const auto index : group.entry_indexes)
-            if (index < grouped.size())
-                grouped[index] = true;
-    std::vector<std::size_t> ungrouped;
-    for (std::size_t index = 0; index < grouped.size(); ++index)
-        if (!grouped[index])
-            ungrouped.push_back(index);
-    return ungrouped;
-}
-
 } // namespace
 
 auto import_keysound_feedback(document_history_t& history, chart_id_t chart, std::span<const std::string> paths,
@@ -262,8 +212,7 @@ auto import_keysound_feedback(document_history_t& history, chart_id_t chart, std
     if (paths.size() > maximum_bulk_sound_import)
         return compose_action_outcome_t::blocked(
             "Drop at most " + std::to_string(maximum_bulk_sound_import) + " sounds at once.");
-    auto plan = plan_sound_import(history.document, target->source_family == format_family_t::bms,
-                                  {paths.begin(), paths.end()});
+    auto plan = plan_sound_import(history.document, {paths.begin(), paths.end()});
     if (plan.entries.empty())
         return compose_action_outcome_t::from("No sounds were added" + skipped_suffix(plan) + ".",
                                               plan.skipped_unreadable
@@ -272,10 +221,6 @@ auto import_keysound_feedback(document_history_t& history, chart_id_t chart, std
     for (auto& entry : plan.entries)
         entry.kind = kind;
     const auto count = plan.entries.size();
-    const auto split_ids = target->source_family == format_family_t::bms &&
-                           count <= bms_identifier_capacity(history.document, bms_resource_namespace_t::wav).total -
-                                        bms_identifier_capacity(history.document, bms_resource_namespace_t::wav).used &&
-                           !find_bms_identifier_run(history.document, "WAV", count).has_value();
     auto applied = apply_bulk_sound_import(
         history, {.chart = kind == sound_kind_t::stem ? chart : chart_id_t{},
                   .entries = std::move(plan.entries)});
@@ -290,10 +235,6 @@ auto import_keysound_feedback(document_history_t& history, chart_id_t chart, std
         return compose_action_outcome_t::from("Sound import made no document change.",
                                               notification_severity_t::info);
     auto message = "Added " + sound_count_text(count) + skipped_suffix(plan);
-    if (split_ids)
-        message += ". Group split across " +
-                   std::to_string(imported_bms_id_ranges(history.document, count)) +
-                   " ID ranges; Renumber by name can rejoin it";
     message += ".";
     auto outcome = compose_action_outcome_t::from(
         std::move(applied),
@@ -705,7 +646,7 @@ struct import_compose_sounds_action_t {
 static_assert(compose_action<import_compose_sounds_action_t, const resource_action_context_t>);
 
 auto confirmed_import_entries(const wormedit::ui::sound_import_request_t& request, const song_document_t& document,
-                              bool bms_chart, std::string& reason)
+                              std::string& reason)
     -> std::optional<std::vector<bulk_sound_import_entry_t>> {
     if (request.items.empty() ||
         request.items.size() > maximum_bulk_sound_import) {
@@ -748,7 +689,6 @@ auto confirmed_import_entries(const wormedit::ui::sound_import_request_t& reques
         entries.push_back({.asset = {.source_path = path,
                                      .role = resource_role_t::sample,
                                      .name = std::move(name),
-                                     .allocate_bms_identifier = bms_chart,
                                      .audio_stream = stream},
                            .kind = static_cast<sound_kind_t>(item.kind)});
     }
@@ -799,16 +739,12 @@ struct confirm_compose_sound_import_action_t {
         auto& history = context.document.history;
         const auto chart = context.chart;
         auto reason = std::string{};
-        auto entries = confirmed_import_entries(action.sound_import, history.document, target->source_family == format_family_t::bms, reason);
+        auto entries = confirmed_import_entries(action.sound_import, history.document, reason);
         if (!entries)
             return compose_action_outcome_t::blocked(reason);
         auto groups = confirmed_import_groups(action.sound_import, entries->size(), reason);
         if (!groups)
             return compose_action_outcome_t::blocked(reason);
-        const bool bms_chart = target->source_family == format_family_t::bms;
-        const bool has_groups = !groups->empty();
-        const auto imported_resource_begin = history.document.resources.size();
-        const auto loose_entries = ungrouped_entry_indexes(entries->size(), *groups);
         auto import = bulk_sound_import_action_t{
             .chart = chart, .entries = std::move(*entries), .groups = std::move(*groups)};
         auto applied = apply_bulk_sound_import(history, import);
@@ -823,14 +759,6 @@ struct confirm_compose_sound_import_action_t {
             return compose_action_outcome_t::from("Sound import made no document change.",
                                                   notification_severity_t::info);
         auto message = "Added " + sound_count_text(action.sound_import.items.size());
-        const auto range_count =
-            bms_chart
-                ? imported_bms_id_ranges(history.document, imported_resource_begin, loose_entries)
-                : 0;
-        if (range_count > 1) {
-            message += has_groups ? ". Ungrouped files split across " : ". Group split across ";
-            message += std::to_string(range_count) + " ID ranges; Renumber by name can rejoin them";
-        }
         message += ".";
         auto outcome = compose_action_outcome_t::from(
             std::move(applied),
@@ -853,8 +781,7 @@ auto prepare_keysound_import(const song_document_t& document, chart_id_t chart,
     const auto* target = document.read_chart(chart);
     if (target == nullptr)
         return {.message = "Select a difficulty before adding sounds."};
-    auto plan = plan_sound_import(document, target->source_family == format_family_t::bms,
-                                  {paths.begin(), paths.end()});
+    auto plan = plan_sound_import(document, {paths.begin(), paths.end()});
     if (fixed_kind == wormedit::ui::sound_import_kind_t::stem)
         for (auto& entry : plan.entries)
             entry.kind = sound_kind_t::stem;

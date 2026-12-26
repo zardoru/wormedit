@@ -19,6 +19,16 @@ struct sound_piece_t {
     auto operator==(const sound_piece_t&) const -> bool = default;
 };
 
+// One sound that slicing made, as a stretch of the sliced sound at sound_cut_rate.
+struct made_slice_t {
+    std::uint64_t begin_frame{}, end_frame{};
+    resource_id_t sound;
+    auto operator==(const made_slice_t&) const -> bool = default;
+};
+
+// The sounds that the newest slicing of `sound` made, in the order it made them, copies included.
+[[nodiscard]] auto find_made_slices(const song_document_t& song, resource_id_t sound) -> std::vector<made_slice_t>;
+
 // The slices that together play `sound`, in order: those of its newest slicing, or none.
 [[nodiscard]] auto find_sound_pieces(const song_document_t& song, resource_id_t sound) -> std::vector<sound_piece_t>;
 
@@ -76,6 +86,25 @@ struct place_sound_pieces_action_t {
 // the sound itself has a stem's.
 [[nodiscard]] auto place_sound_pieces(document_command_transaction_t& transaction,
                                       const place_sound_pieces_action_t& action) -> placed_sound_pieces_t;
+
+// Plays a catalog sound in the BGM area at an absolute chart row.
+struct sound_event_t {
+    std::uint64_t row{};
+    resource_id_t sound;
+};
+
+struct play_slices_action_t {
+    chart_id_t chart;
+    resource_id_t sliced_sound;
+    std::vector<sound_event_t> events;
+    // The BGM events of the sliced sound that `events` take over from.
+    std::vector<object_id_t> replaced_events;
+};
+
+// Plays slices that the project has already, as apply_bulk_sound_import does with new ones. One
+// history step.
+[[nodiscard]] auto play_slices(document_history_t& history, const play_slices_action_t& action)
+    -> document_command_result_t;
 
 // insert_bmson_stem_point, and where the stem starts anew also a point at each cut stored on the
 // sound, up to the channel's next point. A stem whose start is not its first frame begins that much

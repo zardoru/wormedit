@@ -5,6 +5,10 @@
 namespace wormedit {
 [[nodiscard]] auto bms_occupied(const song_document_t& document, bms_resource_namespace_t name_space,
     std::span<const resource_id_t> ignored = {}) -> std::vector<bool>;
+// The WAV slots of one chart's own list. A chart without one shares the project's.
+[[nodiscard]] auto wav_slots_of_chart(const song_document_t& document, chart_id_t chart) -> std::vector<bool>;
+// The first run of `count` free slots.
+[[nodiscard]] auto find_free_bms_run(const std::vector<bool>& occupied, std::size_t count) -> std::optional<std::size_t>;
 [[nodiscard]] auto stage_resource_asset_import(document_command_transaction_t& transaction,
     const import_resource_asset_action_t& action, std::optional<bms_program_target_key_t> selection)
     -> attempt_t<document_edit_effect_t>;

@@ -124,6 +124,7 @@ private:
     [[nodiscard]] auto copies_problem() const -> std::string;
     void cut_stem(document_history_t&, workspace_controller_t&);
     void add_slices(document_history_t&, workspace_controller_t&);
+    void place_slices(document_history_t&, workspace_controller_t&, std::span<const resource_id_t> sounds);
     void publish(document_history_t&, workspace_controller_t&, const document_command_result_t&, std::string_view success);
     // The BGM events that the sounds take over from.
     [[nodiscard]] auto replaced_events() const -> std::vector<object_id_t>;
@@ -157,12 +158,15 @@ private:
     [[nodiscard]] auto piece_frames() const -> std::vector<std::uint64_t>;
     [[nodiscard]] auto plan_message() const -> std::string;
     [[nodiscard]] auto midi_message() const -> std::string;
+    [[nodiscard]] auto sounds_message() const -> std::string;
     [[nodiscard]] auto pieces_message() const -> std::string;
     [[nodiscard]] auto stem_message() const -> std::string;
     // Why the stem cannot be cut with these settings, or that it already is; empty when it can.
     [[nodiscard]] auto stem_problem() const -> std::string;
     [[nodiscard]] auto slice_label() const -> std::string;
-    // The slices the sound has already are the ones these settings make, and the chart does not play it whole.
+    // The slices the sound has already, one for each sound that these settings would make. Empty when they differ.
+    [[nodiscard]] auto existing_sounds() const -> std::vector<resource_id_t>;
+    // Those slices are there and nothing is left to place.
     [[nodiscard]] auto is_already_sliced() const -> bool;
     // Neither a cut nor the start takes anything off the sound.
     [[nodiscard]] auto keeps_sound_whole() const -> bool;
@@ -182,7 +186,9 @@ private:
     source_grid_t grid_;
     bool is_bms_grid_{};
     std::optional<whole_playback_t> playback_;
-    std::vector<sound_piece_t> existing_pieces_; // from the newest slicing of the sound
+    std::vector<made_slice_t> existing_slices_; // by the newest slicing of the sound
+    bool plays_slices_{}; // the chart plays some of them
+    std::size_t unnamed_slices_{}; // those without a WAV ID in a BMS chart
     bool is_bmson_{};
     std::vector<sound_copy_t> copies_;
     bool is_played_{}; // by a note or the BGM of the chart
@@ -221,6 +227,9 @@ private:
     // The piece in front of the start; none without audible sound there.
     [[nodiscard]] auto lead_in_piece() const -> const audio::slice_event_t*;
     void place_lead_in(const chart_document_t*);
+    // Where `frames` in front of the start play before the row of the beat, or the lead-in there is already.
+    [[nodiscard]] auto find_lead_in(const chart_document_t&, std::uint64_t frames, std::uint64_t beat) const
+        -> std::optional<lead_in_t>;
 
     content_job_t content_job_;
     std::optional<content_request_t> content_request_; // the plan content_ describes or is being read for

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <wormedit/core/command.h>
+#include <wormedit/core/sound_pieces.h>
 
 #include <cstdint>
 #include <optional>
@@ -9,12 +10,6 @@
 #include <vector>
 
 namespace wormedit {
-
-// Plays a catalog sound in the BGM area at an absolute chart row.
-struct sound_event_t {
-    std::uint64_t row{};
-    resource_id_t sound;
-};
 
 struct sound_events_request_t {
     chart_id_t chart;

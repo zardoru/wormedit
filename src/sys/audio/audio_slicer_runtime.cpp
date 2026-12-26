@@ -1,6 +1,7 @@
 #include "sys/audio/audio_slicer_runtime.h"
 #include "core/text_util.h"
 #include "sys/commands/document_edit_feedback.h"
+#include "sys/resources/bms_catalog_bindings.h"
 #include "ui/frontend/audio_slices_view.h"
 #include <wormedit/core/bmson_lane_mode.h>
 #include <wormedit/core/bmson_sound_channel_editor.h>
@@ -624,12 +625,22 @@ void runtime::audio_slicer_t::cut_stem(document_history_t& history, workspace_co
     publish(history, workspace, result, "Cut the stem in " + count_text(count, "place", "places") + ".");
 }
 
+void runtime::audio_slicer_t::place_slices(document_history_t& history, workspace_controller_t& workspace,
+                                           std::span<const resource_id_t> sounds) {
+    play_slices_action_t action{.chart = source_.chart.chart, .sliced_sound = source_.resource, .events = {},
+                                .replaced_events = replaced_events()};
+    for (const auto& event : bgm_events()) action.events.push_back({event.row, sounds[event.entry]});
+    publish(history, workspace, play_slices(history, action),
+            "Placed the slices, " + count_text(action.events.size(), "event", "events") + " in the BGM area.");
+}
+
 void runtime::audio_slicer_t::add_slices([[maybe_unused]] document_history_t& history,
                                          [[maybe_unused]] workspace_controller_t& workspace) {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     const auto& document = history.document;
     const auto* asset = document.find_audio_asset(source_.asset);
     if (!asset || !content_) return;
+    if (const auto sounds = existing_sounds(); !sounds.empty()) return place_slices(history, workspace, sounds);
     auto content = *content_;
     // Exactly as long as the rows it plays over, so that it leads into the first slice without a seam.
     if (lead_in_piece() && lead_in_) content.sounds.front().begin_frame = start_ - lead_in_->frames;
@@ -667,7 +678,7 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
     free_ids_.reset();
     const auto* chart = document.read_chart(source.chart.chart);
     if (chart && chart->source_family == format_family_t::bms) {
-        const auto capacity = bms_identifier_capacity(document, bms_resource_namespace_t::wav);
+        const auto capacity = bms_wav_capacity(document, chart);
         free_ids_ = capacity.total - capacity.used;
     }
     is_bmson_ = chart && chart->source_family == format_family_t::bmson;
@@ -677,7 +688,13 @@ void runtime::audio_slicer_t::rebuild_plan(const source_t& source, const song_do
         is_played_ = plays_sound(*chart, source.resource);
     }
     if (is_bmson_) find_stem(document, *chart);
-    existing_pieces_ = find_sound_pieces(document, source.resource);
+    existing_slices_ = find_made_slices(document, source.resource);
+    plays_slices_ = chart && std::ranges::any_of(existing_slices_, [&](const auto& slice) { return plays_sound(*chart, slice.sound); });
+    const bms_catalog_bindings_t names{document, chart};
+    unnamed_slices_ = static_cast<std::size_t>(std::ranges::count_if(existing_slices_, [&](const auto& slice) {
+        const auto sound = std::ranges::find(document.resources, slice.sound, &resource_entry_t::id);
+        return names.wav_identifier(*sound).empty();
+    }));
     start_ = find_start(document);
     read_midi_notes();
     if (!source.rate || !source.frames || awaits_recording()) {
@@ -826,14 +843,22 @@ auto runtime::audio_slicer_t::lead_in_piece() const -> const audio::slice_event_
     return has_lead_in ? &content_->events.front() : nullptr;
 }
 
+auto runtime::audio_slicer_t::find_lead_in(const chart_document_t& chart, std::uint64_t frames, std::uint64_t beat) const
+    -> std::optional<lead_in_t> {
+    if (existing_sounds().empty()) return lead_in_t::from(chart, frames, start_, source_.rate, beat);
+    const auto length = start_ - existing_slices_.front().begin_frame;
+    const auto row = row_before_sound(chart, length, source_.rate, beat);
+    return row ? std::optional{lead_in_t{.row = *row, .frames = length}} : std::nullopt;
+}
+
 void runtime::audio_slicer_t::place_lead_in(const chart_document_t* chart) {
     if (is_lead_in_current_ || !content_) return;
     is_lead_in_current_ = true;
     lead_in_.reset();
     const auto* piece = lead_in_piece();
     if (piece && chart && places_sounds())
-        lead_in_ = lead_in_t::from(*chart, start_ - piece->range.begin_frame, start_, source_.rate,
-                                   replaces_copies() ? copies_.front().row : cut_rows_.front());
+        lead_in_ = find_lead_in(*chart, start_ - piece->range.begin_frame,
+                                replaces_copies() ? copies_.front().row : cut_rows_.front());
 }
 #endif
 
@@ -846,25 +871,31 @@ auto runtime::audio_slicer_t::keeps_sound_whole() const -> bool {
     return plan_.ranges.size() == 1 && start_ == 0 && !draft_.cuts_recorded_notes();
 }
 
-auto runtime::audio_slicer_t::is_already_sliced() const -> bool {
+auto runtime::audio_slicer_t::existing_sounds() const -> std::vector<resource_id_t> {
+    std::vector<resource_id_t> sounds;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    const bool replaces_whole_sound = !replaced_events().empty();
-    if (!content_ || replaces_whole_sound) return false;
-    // The lead-in is left out: its length follows from the place it got in the chart.
-    std::vector<std::uint64_t> wanted, existing;
-    std::set<resource_id_t> sounds;
-    for (const auto& event : content_->events)
-        if (event.range.begin_frame >= start_) wanted.push_back(event.range.begin_frame);
-    for (const auto& piece : existing_pieces_) {
-        if (piece.begin_frame < start_) continue;
-        existing.push_back(piece.begin_frame);
-        sounds.insert(piece.sound);
+    if (!content_ || sound_count() != existing_slices_.size()) return sounds;
+    const auto copies = sound_copies();
+    for (std::size_t index = 0; index < copies.size(); ++index) {
+        const auto& wanted = content_->sounds[index];
+        for (std::size_t copy = 0; copy < copies[index]; ++copy) {
+            const auto& existing = existing_slices_[sounds.size()];
+            // The length of a lead-in follows from the place it got in a chart.
+            const bool is_lead_in = wanted.end_frame <= start_;
+            if (wanted.end_frame != existing.end_frame || (!is_lead_in && wanted.begin_frame != existing.begin_frame))
+                return {};
+            sounds.push_back(existing.sound);
+        }
     }
-    return !existing.empty() && wanted == existing &&
-           sounds.size() == content_->sounds.size() - (lead_in_piece() ? 1 : 0);
-#else
-    return false;
 #endif
+    return sounds;
+}
+
+auto runtime::audio_slicer_t::is_already_sliced() const -> bool {
+    if (existing_sounds().empty()) return false;
+    // Notes of a MIDI file can start at another measure too.
+    const bool has_place = replaces_copies() || draft_.cuts_recorded_notes() || !plays_slices_;
+    return !has_place || bgm_events().empty();
 }
 
 auto runtime::audio_slicer_t::slice_label() const -> std::string {
@@ -878,7 +909,9 @@ auto runtime::audio_slicer_t::slice_label() const -> std::string {
         return "Cut " + (copies_.size() == 1 ? "the stem" : count_text(copies, "copy", "copies")) +
                " in the chart · " + count_text(cuts, "place", "places");
     }
-    if (content_ && !keeps_sound_whole()) return "Slice into " + count_text(sound_count(), "sound", "sounds");
+    if (content_ && !keeps_sound_whole())
+        return existing_sounds().empty() ? "Slice into " + count_text(sound_count(), "sound", "sounds")
+                                         : "Place its " + count_text(sound_count(), "slice", "slices");
 #endif
     return "Slice";
 }
@@ -904,13 +937,13 @@ auto runtime::audio_slicer_t::content_problem() const -> std::string {
         return "Nothing to cut: no line of the grid falls inside this sound. Use a finer grid, or double-click the waveform to cut there.";
     // Notes of a MIDI file have no other way into the chart than slicing again.
     if (cuts_stem() && !content_->events.empty()) return stem_problem();
-    const bool places_notes = draft_.cuts_recorded_notes() && !cut_rows_.empty();
-    if (is_already_sliced() && !places_notes)
+    if (is_already_sliced())
         return "This sound already has these slices. To place them again, draw the sound in Compose.";
     const auto count = sound_count();
     if (auto problem = check_sound_count(count); !problem.empty()) return problem;
-    if (free_ids_ && places_sounds() && count > *free_ids_)
-        return count_text(count, "sound needs", "sounds need") + " a WAV ID each, and the chart has " +
+    const auto unnamed = existing_sounds().empty() ? count : unnamed_slices_;
+    if (free_ids_ && places_sounds() && unnamed > *free_ids_)
+        return count_text(unnamed, "sound needs", "sounds need") + " a WAV ID each, and the chart has " +
                std::to_string(*free_ids_) + " free. Use fewer cuts, or do not place the sounds in the chart.";
 #endif
     return {};
@@ -920,13 +953,17 @@ auto runtime::audio_slicer_t::content_problem() const -> std::string {
 auto runtime::audio_slicer_t::midi_message() const -> std::string {
     std::string message;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    message = count_text(sound_count(), "sound", "sounds");
+    message = sounds_message();
     if (!cut_rows_.empty()) message += " · plays " + count_text(midi_events().size(), "note", "notes");
     if (const auto silent = plan_.ranges.size() - content_->events.size())
         message += " · " + count_text(silent, "recorded note is", "recorded notes are") + " silent";
 #endif
-    if (is_already_sliced()) message += " · sliced before: this adds them again";
     return message;
+}
+
+auto runtime::audio_slicer_t::sounds_message() const -> std::string {
+    if (existing_sounds().empty()) return count_text(sound_count(), "sound", "sounds");
+    return "Uses the " + count_text(sound_count(), "slice", "slices") + " it has, no new sounds";
 }
 
 auto runtime::audio_slicer_t::stem_message() const -> std::string {
@@ -940,7 +977,7 @@ auto runtime::audio_slicer_t::stem_message() const -> std::string {
 auto runtime::audio_slicer_t::pieces_message() const -> std::string {
     std::string message;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    message = cuts_stem() ? stem_message() : count_text(sound_count(), "sound", "sounds");
+    message = cuts_stem() ? stem_message() : sounds_message();
     if (const auto repeats = content_->events.size() - content_->sounds.size())
         message += " · " + count_text(repeats, "repeat reuses", "repeats reuse") + " them";
     if (lead_in_piece() && !cuts_stem())
@@ -950,7 +987,7 @@ auto runtime::audio_slicer_t::pieces_message() const -> std::string {
     std::uint64_t silent{};
     for (const auto& range : content_->silences) silent += range.end_frame - range.begin_frame;
     if (silent * 10 >= source_.rate) message += silence_text(static_cast<double>(silent) / source_.rate);
-    if (!cuts_stem()) message += " · one WAV each on export";
+    if (!cuts_stem() && existing_sounds().empty()) message += " · one WAV each on export";
 #endif
     return message;
 }
@@ -1023,7 +1060,9 @@ void runtime::audio_slicer_t::populate(ui::audio_slices_view_t& audio, const ses
         view.midi.aligned_offset = part->aligned_offset(*content_->first_sound_frame, *content_->first_attack_frame,
                                                         draft_.chord_spread);
 #endif
-    view.placement = {.blocked = placement_blocked_, .offers_stem = offers_stem(), .copies = copies_.size(),
+    const auto charts = session.document.read_charts();
+    const auto* chart = charts.size() > 1 ? session.document.read_chart(source_.chart.chart) : nullptr;
+    view.placement = {.blocked = placement_blocked_, .difficulty = chart ? chart->metadata.name : std::string{}, .offers_stem = offers_stem(), .copies = copies_.size(),
                       .missing_cuts = available_ ? stem_cut_count() : 0, .is_cut_stem = playback_ && playback_->is_cut_stem()};
     view.draft = draft_;
     view.plan_key = plan_key_;

@@ -61,6 +61,29 @@ auto find_slicings(const song_document_t& song, const resource_entry_t& source, 
     return slicings;
 }
 
+// The newest slicing of a sound, and the stretch of the file that the sound plays.
+struct newest_slicing_t {
+    [[nodiscard]] static auto find(const song_document_t& song, resource_id_t sound) -> std::optional<newest_slicing_t> {
+        const auto source = std::ranges::find(song.resources, sound, &resource_entry_t::id);
+        const auto* asset = source == song.resources.end() ? nullptr : song.find_audio_asset(source->asset);
+        if (!asset) return std::nullopt;
+        auto slicings = find_slicings(song, *source, *asset);
+        const auto all = slicings;
+        std::erase_if(slicings, [&](const auto& slicing) {
+            return std::ranges::any_of(all, [&](const auto& other) {
+                return other.folder != slicing.folder && slicing.is_inside_a_slice_of(other);
+            });
+        });
+        if (slicings.empty()) return std::nullopt;
+        return newest_slicing_t{.slicing = std::move(slicings.back()), .origin = asset->part ? asset->part->begin_frame : 0,
+                                .end = asset->part ? std::optional{asset->part->end_frame} : std::nullopt};
+    }
+
+    slicing_t slicing;
+    std::uint64_t origin{};
+    std::optional<std::uint64_t> end;
+};
+
 auto bgm_event_ids(const chart_document_t& chart) -> std::unordered_set<std::uint64_t> {
     std::unordered_set<std::uint64_t> ids;
     for (const auto& measure : chart.measures)
@@ -221,22 +244,21 @@ auto song_frame_at(const timing_index_t& timing, std::uint64_t row, std::uint32_
 
 } // namespace
 
+auto find_made_slices(const song_document_t& song, resource_id_t sound) -> std::vector<made_slice_t> {
+    std::vector<made_slice_t> made;
+    const auto newest = newest_slicing_t::find(song, sound);
+    if (!newest) return made;
+    for (const auto& [slice, part] : newest->slicing.slices)
+        made.push_back({part->begin_frame - newest->origin, part->end_frame - newest->origin, slice});
+    return made;
+}
+
 auto find_sound_pieces(const song_document_t& song, resource_id_t sound) -> std::vector<sound_piece_t> {
-    const auto source = std::ranges::find(song.resources, sound, &resource_entry_t::id);
-    const auto* asset = source == song.resources.end() ? nullptr : song.find_audio_asset(source->asset);
-    if (!asset) return {};
-    auto slicings = find_slicings(song, *source, *asset);
-    const auto all = slicings;
-    std::erase_if(slicings, [&](const auto& slicing) {
-        return std::ranges::any_of(all, [&](const auto& other) {
-            return other.folder != slicing.folder && slicing.is_inside_a_slice_of(other);
-        });
-    });
-    if (slicings.empty()) return {};
-    const auto origin = asset->part ? asset->part->begin_frame : 0;
-    const auto end = asset->part ? std::optional{asset->part->end_frame} : std::nullopt;
+    const auto newest = newest_slicing_t::find(song, sound);
+    if (!newest) return {};
+    const auto& [slicing, origin, end] = *newest;
     std::vector<sound_piece_t> pieces;
-    for (const auto& [slice, part] : slicings.back().slices) {
+    for (const auto& [slice, part] : slicing.slices) {
         pieces.push_back({part->begin_frame - origin, slice});
         for (const auto frame : part->repeat_frames)
             if (frame >= origin && (!end || frame < *end)) pieces.push_back({frame - origin, slice});
@@ -337,6 +359,15 @@ auto place_sound_pieces(document_command_transaction_t& transaction, const place
     placed.command = transaction.finish_execution(stage_sound_pieces(transaction, action, placed.events));
     if (!placed.command.applied) placed.events.clear();
     return placed;
+}
+
+auto play_slices(document_history_t& history, const play_slices_action_t& action) -> document_command_result_t {
+    constexpr auto label = "Place slices";
+    document_command_transaction_t transaction(history);
+    auto placed = stage_sound_events(transaction, {.chart = action.chart, .events = action.events, .preferred_lane = {},
+        .replaced_events = action.replaced_events, .sliced_sound = action.sliced_sound, .label = label});
+    if (!placed.value || !placed.ok()) return refuse(transaction, std::move(placed.diagnostics));
+    return transaction.commit(label);
 }
 
 auto insert_bmson_cut_stem(document_history_t& history, chart_id_t chart_id, object_id_t channel_id,

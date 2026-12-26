@@ -3,7 +3,6 @@
 #include "resource_assignment_internal.h"
 #include "sound_event_staging.h"
 #include <wormedit/core/sound_groups.h>
-#include <wormedit/core/bms_slot.h>
 #include "text_util.h"
 #include <wormedit/core/sound_import.h>
 #include <wormedit/core/resource_assignment.h>
@@ -34,174 +33,22 @@ auto validate_batch(const bulk_sound_import_action_t& action, document_command_r
     return true;
 }
 
-struct bms_id_gap_t { std::size_t begin; std::size_t length; };
-
-auto requested_bms_indices(const bulk_sound_import_action_t& action) -> std::vector<std::size_t> {
-    std::vector<std::size_t> result;
-    for (std::size_t index = 0; index < action.entries.size(); ++index)
-        if (action.entries[index].asset.allocate_bms_identifier) result.push_back(index);
-    return result;
-}
-
-auto free_bms_gaps(const song_document_t& document) -> std::vector<bms_id_gap_t> {
-    const auto used = bms_occupied(document, bms_resource_namespace_t::wav);
-    auto gaps = std::vector<bms_id_gap_t>{};
-    for (std::size_t value = 1; value < used.size();) {
-        if (used[value]) { ++value; continue; }
-        const auto begin = value;
-        while (value < used.size() && !used[value]) ++value;
-        gaps.push_back({begin, value - begin});
-    }
-    std::ranges::sort(gaps, [](const auto& left, const auto& right) {
-        return left.length != right.length ? left.length > right.length : left.begin < right.begin;
-    });
-    return gaps;
-}
-
-auto free_bms_gaps(const std::vector<bool>& used) -> std::vector<bms_id_gap_t> {
-    auto gaps = std::vector<bms_id_gap_t>{};
-    for (std::size_t value = 1; value < used.size();) {
-        if (used[value]) { ++value; continue; }
-        const auto begin = value;
-        while (value < used.size() && !used[value]) ++value;
-        gaps.push_back({begin, value - begin});
-    }
-    std::ranges::sort(gaps, [](const auto& left, const auto& right) {
-        return left.length != right.length ? left.length > right.length : left.begin < right.begin;
-    });
-    return gaps;
-}
-
-auto split_bms_ids(const std::vector<bms_id_gap_t>& gaps, std::size_t count)
-    -> std::vector<std::string> {
-    auto ids = std::vector<std::string>{};
-    auto remaining = count;
-    for (const auto& gap : gaps) {
-        const auto take = std::min(remaining, gap.length);
-        for (std::size_t offset = 0; offset < take; ++offset) {
-            const auto value = gap.begin + offset;
-            ids.emplace_back(bms_slot_t::from(value)->to_text());
-        }
-        remaining -= take;
-        if (remaining == 0) break;
-    }
-    return ids;
-}
-
-auto assign_contiguous_group_ids(std::vector<bool>& used, const bulk_sound_import_action_t& action,
-                                 const bulk_sound_import_group_t& group,
-                                 std::vector<std::optional<std::string>>& ids,
-                                 document_command_result_t& result) -> bool {
-    const auto count = static_cast<std::size_t>(std::ranges::count_if(
-        group.entry_indexes, [&](const auto index) {
-            return action.entries[index].asset.allocate_bms_identifier;
-        }));
-    if (count == 0) return true;
-    const auto gaps = free_bms_gaps(used);
-    auto best = gaps.end();
-    for (auto gap = gaps.begin(); gap != gaps.end(); ++gap) {
-        if (gap->length < count) continue;
-        if (best == gaps.end() || gap->begin < best->begin) best = gap;
-    }
-    if (best == gaps.end()) {
-        reject(result, diagnostic_code_t::invalid_id, "not enough contiguous BMS WAV IDs for a sound group");
-        return false;
-    }
-    const auto begin = best->begin;
-    auto offset = std::size_t{};
-    for (const auto index : group.entry_indexes) {
-        if (!action.entries[index].asset.allocate_bms_identifier) continue;
-        const auto value = begin + offset++;
-        ids[index] = bms_slot_t::from(value)->to_text();
-        used[value] = true;
-    }
-    return true;
-}
-
-struct group_run_request_t {
-    std::size_t group_index{};
-    std::size_t count{};
-};
-
-auto assign_grouped_bms_ids(const song_document_t& document,
-                            const bulk_sound_import_action_t& action,
-                            const std::vector<std::size_t>& allocated,
-                            const std::vector<bool>& grouped,
-                            std::vector<std::optional<std::string>>& ids,
-                            document_command_result_t& result) -> bool {
-    auto used = bms_occupied(document, bms_resource_namespace_t::wav);
-    auto requests = std::vector<group_run_request_t>{};
-    for (std::size_t index = 0; index < action.groups.size(); ++index) {
-        const auto count = static_cast<std::size_t>(std::ranges::count_if(
-            action.groups[index].entry_indexes, [&](const auto entry_index) {
-                return action.entries[entry_index].asset.allocate_bms_identifier;
-            }));
-        if (count != 0) requests.push_back({index, count});
-    }
-    std::ranges::sort(requests, [](const auto& left, const auto& right) {
-        return left.count != right.count ? left.count > right.count
-                                         : left.group_index < right.group_index;
-    });
-    for (const auto& request : requests)
-        if (!assign_contiguous_group_ids(used, action, action.groups[request.group_index], ids,
-                                         result)) return false;
-    auto ungrouped = std::vector<std::size_t>{};
-    for (const auto index : allocated)
-        if (!grouped[index]) ungrouped.push_back(index);
-    const auto remaining = split_bms_ids(free_bms_gaps(used), ungrouped.size());
-    for (std::size_t index = 0; index < ungrouped.size(); ++index)
-        ids[ungrouped[index]] = remaining[index];
-    return true;
-}
-
-auto group_entry_membership(const bulk_sound_import_action_t& action,
-                            document_command_result_t& result) -> std::optional<std::vector<bool>> {
+auto has_valid_groups(const bulk_sound_import_action_t& action, document_command_result_t& result) -> bool {
     auto grouped = std::vector<bool>(action.entries.size(), false);
     for (const auto& group : action.groups) {
         if (group.entry_indexes.empty()) {
             reject(result, diagnostic_code_t::invalid_id, "sound import group has no members");
-            return std::nullopt;
+            return false;
         }
         for (const auto index : group.entry_indexes) {
             if (index >= action.entries.size() || grouped[index]) {
                 reject(result, diagnostic_code_t::invalid_id, "sound group import has an invalid or repeated member");
-                return std::nullopt;
+                return false;
             }
             grouped[index] = true;
         }
     }
-    return grouped;
-}
-
-auto assigned_bms_ids(const song_document_t& document, const bulk_sound_import_action_t& action,
-                      document_command_result_t& result)
-    -> std::optional<std::vector<std::optional<std::string>>> {
-    auto ids = std::vector<std::optional<std::string>>(action.entries.size());
-    const auto allocated = requested_bms_indices(action);
-    const auto grouped_entries = group_entry_membership(action, result);
-    if (!grouped_entries) return std::nullopt;
-    if (allocated.empty()) return ids;
-    const auto capacity = bms_identifier_capacity(document, bms_resource_namespace_t::wav);
-    if (allocated.size() > capacity.total - capacity.used) {
-        reject(result, diagnostic_code_t::invalid_id, "BMS WAV namespace has " + std::to_string(capacity.total - capacity.used) +
-                           " IDs left; import needs " + std::to_string(allocated.size()));
-        return std::nullopt;
-    }
-    if (!action.groups.empty()) {
-        if (!assign_grouped_bms_ids(document, action, allocated, *grouped_entries,
-                                    ids, result)) return std::nullopt;
-        return ids;
-    }
-    if (const auto run = find_bms_identifier_run(document, "WAV", allocated.size())) {
-        for (std::size_t offset = 0; offset < allocated.size(); ++offset)
-            ids[allocated[offset]] = (*run)[offset];
-        return ids;
-    }
-
-    const auto ids_in_order = split_bms_ids(free_bms_gaps(document), allocated.size());
-    for (std::size_t offset = 0; offset < allocated.size(); ++offset)
-        ids[allocated[offset]] = ids_in_order[offset];
-    return ids;
+    return true;
 }
 
 // The BMSON writer pairs a retained channel with its resource through the
@@ -250,16 +97,9 @@ auto append_stem(chart_document_t& chart, resource_entry_t& resource, std::size_
 
 auto stage_imported_resource_details(document_command_transaction_t& transaction,
     const bulk_sound_import_entry_t& entry, chart_id_t stem_chart, id_ceiling_t<object_id_t>& ids,
-    const std::optional<std::string>& bms_identifier, document_command_result_t& result)
-    -> attempt_t<document_edit_effect_t> {
+    document_command_result_t& result) -> attempt_t<document_edit_effect_t> {
     return transaction.stage([&](song_document_t& document) -> attempt_t<document_edit_effect_t> {
         auto& resource = document.resources.back();
-        if (bms_identifier) {
-            std::erase_if(resource.target_identities, [](const auto& identity) {
-                return identity.family == format_family_t::bms && identity.namespace_name == "WAV";
-            });
-            resource.target_identities.push_back({format_family_t::bms, *bms_identifier, "WAV"});
-        }
         if (entry.kind == sound_kind_t::stem) {
             if (std::ranges::find(resource.roles, resource_role_t::bgm) == resource.roles.end()) resource.roles.push_back(resource_role_t::bgm);
             const auto* chart = document.find_chart(stem_chart);
@@ -272,8 +112,8 @@ auto stage_imported_resource_details(document_command_transaction_t& transaction
 
 auto import_entry(document_command_transaction_t& transaction,
     const bulk_sound_import_entry_t& entry, chart_id_t stem_chart,
-    id_ceiling_t<object_id_t>& ids, const std::optional<std::string>& bms_identifier,
-    std::optional<bms_program_target_key_t> selection, document_command_result_t& result) -> bool {
+    id_ceiling_t<object_id_t>& ids, std::optional<bms_program_target_key_t> selection,
+    document_command_result_t& result) -> bool {
     auto asset = entry.asset;
     asset.role = resource_role_t::sample;
     asset.allocate_bms_identifier = false;
@@ -283,15 +123,7 @@ auto import_entry(document_command_transaction_t& transaction,
     const auto metadata = stage_resource_sound_metadata(transaction,
         {.resource = resource_id, .kind = entry.kind, .tags = entry.tags});
     if (!metadata.value || !metadata.ok()) { result.diagnostics = metadata.diagnostics; return false; }
-    if (bms_identifier && selection) {
-        const auto target = transaction.bms_target(selection->difficulty);
-        if (!target) { result.diagnostics.push_back(error(diagnostic_code_t::invalid_id, target.error().message)); return false; }
-        const auto declared = stage_bms_resource_declaration(transaction, *target,
-            {.identifier = *bms_identifier, .resource = resource_id});
-        if (!declared.value || !declared.ok()) { result.diagnostics = declared.diagnostics; return false; }
-    }
-    const auto staged = stage_imported_resource_details(transaction, entry, stem_chart, ids,
-        selection ? std::nullopt : bms_identifier, result);
+    const auto staged = stage_imported_resource_details(transaction, entry, stem_chart, ids, result);
     if (!staged.value || !staged.ok()) { result.diagnostics = staged.diagnostics; return false; }
     return true;
 }
@@ -441,17 +273,12 @@ auto apply_bulk_sound_import(document_history_t& history,
     auto staged = transaction.stage([&](song_document_t& document) -> attempt_t<document_edit_effect_t> {
         document_command_result_t result{.revision = document.revision};
         if (!validate_batch(action, result)) return {.diagnostics = std::move(result.diagnostics)};
-        const auto identifiers = assigned_bms_ids(document, action, result);
-        if (!identifiers) return {.diagnostics = std::move(result.diagnostics)};
-        if (transaction.has_bms_program(action.chart) && !history.bms_edit_target &&
-            std::ranges::any_of(*identifiers, [](const auto& value) { return value.has_value(); }))
-            return {.diagnostics = {error(diagnostic_code_t::unsupported_feature,
-                "Select a scoped Chart before importing WAV declarations.")}};
+        if (!has_valid_groups(action, result)) return {.diagnostics = std::move(result.diagnostics)};
         const auto first_resource = document.resources.size();
         auto stems = find_stem_target(document, action.chart);
         if (!stems) return {.diagnostics = {error(diagnostic_code_t::invalid_id, "Sound import chart is unknown.")}};
         for (std::size_t index = 0; index < action.entries.size(); ++index)
-            if (!import_entry(transaction, action.entries[index], stems->chart, stems->ids, (*identifiers)[index],
+            if (!import_entry(transaction, action.entries[index], stems->chart, stems->ids,
                 history.bms_edit_target, result)) return {.diagnostics = std::move(result.diagnostics)};
         if (!apply_import_groups(document, action, first_resource, result)) return {.diagnostics = std::move(result.diagnostics)};
         if (auto placed = stage_imported_events(transaction, action, first_resource); !placed.value || !placed.ok())

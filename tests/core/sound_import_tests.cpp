@@ -213,9 +213,7 @@ void check_bulk_scoped_binding(const document_history_t& history, chart_id_t dif
     branch_id_t chart, resource_id_t resource) {
     CHECK(history.document.resources.front().target_identities.empty());
     const auto* bound = history.document.find_bms_program(difficulty)->read_bound_resource(resource, chart);
-    REQUIRE(bound);
-    REQUIRE(bound->target_identities.size() == 1);
-    CHECK(bound->target_identities.front().identifier == "01");
+    CHECK_FALSE(bound);
 }
 void check_bulk_scoped_undo_redo(document_history_t& history, chart_id_t difficulty,
     branch_id_t chart, resource_id_t resource) {
@@ -226,7 +224,7 @@ void check_bulk_scoped_undo_redo(document_history_t& history, chart_id_t difficu
 }
 }
 
-TEST_CASE("Scoped bulk WAV imports keep aliases out of the shared catalog",
+TEST_CASE("Sounds imported while a BMS chart is open have no WAV ID yet",
           "[core][sounds][import][bms-public-cutover]") {
     const std::string source = "#TITLE Bulk scoped import\n#BPM 120\n#00011:00\n";
     auto parsed = parse_bms_bytes(std::as_bytes(std::span{source.data(), source.size()}),
@@ -238,7 +236,6 @@ TEST_CASE("Scoped bulk WAV imports keep aliases out of the shared catalog",
     const auto chart = *owner->prepared().program.target_chart(owner->prepared().program.root());
     history.bms_edit_target = {.difficulty = difficulty, .chart = chart};
     auto imported = entry("scoped-batch", sound_kind_t::keysound);
-    imported.asset.allocate_bms_identifier = true;
     REQUIRE(apply_bulk_sound_import(history, {.chart = difficulty, .entries = {imported}}));
     REQUIRE(history.document.resources.size() == 1);
     const auto resource = history.document.resources.front().id;
@@ -320,75 +317,21 @@ TEST_CASE("an empty BMSON stem consumes exactly two chart object IDs",
     CHECK(stem_uses_exactly_two_object_ids());
 }
 
-TEST_CASE("BMS bulk import allocates one contiguous run in entry order",
-          "[unit][core][sounds][import][bms-identifiers]") {
-    auto history = document_history_t::from(bmson_song());
-    history.document.resources.front().target_identities = {
-        {format_family_t::bms, "01", "WAV"},
-        {format_family_t::bms, "03", "WAV"},
-    };
-    auto first = entry("snd2", sound_kind_t::keysound);
-    auto second = entry("snd10", sound_kind_t::keysound);
-    first.asset.allocate_bms_identifier = true;
-    second.asset.allocate_bms_identifier = true;
-    const auto action = reserved({.entries = {first, second}}, history.document);
-    REQUIRE(apply_bulk_sound_import(history, action));
-    const auto start = history.document.resources.size() - 2;
-    CHECK(history.document.resources[start].target_identities.back().identifier == "04");
-    CHECK(history.document.resources[start + 1].target_identities.back().identifier == "05");
-    CHECK(history.undo.size() == 1);
+namespace {
+auto groups_of(const std::vector<resource_entry_t>& resources) -> std::vector<std::optional<sound_group_id_t>> {
+    std::vector<std::optional<sound_group_id_t>> groups;
+    for (const auto& resource : resources) groups.push_back(resource.sound_group);
+    return groups;
 }
 
-TEST_CASE("BMS bulk import rejects beyond namespace capacity before changing the song",
-          "[unit][core][sounds][import][bms-identifiers]") {
-    auto history = document_history_t::from(bmson_song());
-    constexpr std::string_view digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    auto& occupied = history.document.resources.front().target_identities;
-    for (std::size_t value = 1; value < 36 * 36; ++value)
-        occupied.push_back({format_family_t::bms,
-            std::string{digits[value / 36], digits[value % 36]}, "WAV"});
-    const auto before_resources = history.document.resources.size();
-    const auto before_revision = history.document.revision;
-    auto item = entry("over-capacity", sound_kind_t::keysound);
-    item.asset.allocate_bms_identifier = true;
-    const auto result = apply_bulk_sound_import(
-        history, reserved({.entries = {item}}, history.document));
-    CHECK_FALSE(result);
-    REQUIRE_FALSE(result.diagnostics.empty());
-    CHECK(result.diagnostics.front().message.find("0 IDs left") != std::string::npos);
-    CHECK(history.document.resources.size() == before_resources);
-    CHECK(history.document.revision == before_revision);
-    CHECK(history.undo.empty());
+void check_undo_restores_groups(document_history_t& history, const song_document_t& before) {
+    REQUIRE(undo_document_command(history));
+    CHECK(history.document.sound_groups == before.sound_groups);
+    CHECK(same_resource_group_links(history.document.resources, before.resources));
 }
+} // namespace
 
-TEST_CASE("fragmented BMS capacity splits an import across the largest gaps in order",
-          "[unit][core][sounds][import][bms-identifiers]") {
-    auto history = document_history_t::from(bmson_song());
-    constexpr std::string_view digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    auto& identities = history.document.resources.front().target_identities;
-    for (std::size_t value = 1; value < 36 * 36; ++value) {
-        if (value == 1 || (value >= 3 && value <= 5) || (value >= 8 && value <= 9)) continue;
-        identities.push_back({format_family_t::bms,
-            std::string{digits[value / 36], digits[value % 36]}, "WAV"});
-    }
-    std::vector<bulk_sound_import_entry_t> entries;
-    for (const auto name : {"snd2", "snd3", "snd4", "snd5", "snd10"}) {
-        auto item = entry(name, sound_kind_t::keysound);
-        item.asset.allocate_bms_identifier = true;
-        entries.push_back(std::move(item));
-    }
-    const auto result = apply_bulk_sound_import(
-        history,
-        reserved({.entries = std::move(entries)}, history.document));
-    REQUIRE(result);
-    const auto start = history.document.resources.size() - 5;
-    const std::vector<std::string> expected{"03", "04", "05", "08", "09"};
-    for (std::size_t index = 0; index < expected.size(); ++index)
-        CHECK(history.document.resources[start + index].target_identities.back().identifier == expected[index]);
-    CHECK(history.undo.size() == 1);
-}
-
-TEST_CASE("grouped bulk import creates and joins groups with independent contiguous ID runs",
+TEST_CASE("grouped bulk import creates and joins groups",
           "[unit][core][sounds][import][sound-groups]") {
     auto song = bmson_song();
     const auto existing_group = sound_group_id_t{55};
@@ -399,9 +342,6 @@ TEST_CASE("grouped bulk import creates and joins groups with independent contigu
     auto first = entry("kick_01", sound_kind_t::keysound);
     auto second = entry("kick_02", sound_kind_t::keysound);
     auto joining = entry("loops_03", sound_kind_t::keysound);
-    first.asset.allocate_bms_identifier = true;
-    second.asset.allocate_bms_identifier = true;
-    joining.asset.allocate_bms_identifier = true;
     auto action = bulk_sound_import_action_t{
         .entries = {first, second, joining},
         .groups = {{.name = "Kicks", .entry_indexes = {0, 1}},
@@ -410,29 +350,20 @@ TEST_CASE("grouped bulk import creates and joins groups with independent contigu
 
     REQUIRE(apply_bulk_sound_import(history,
                                     reserved(std::move(action), history.document)));
-    const auto start = before.resources.size();
     REQUIRE(history.document.sound_groups.size() == 2);
-    CHECK(history.document.sound_groups.back().name == "Kicks");
-    CHECK(history.document.resources[start].sound_group == history.document.sound_groups.back().id);
-    CHECK(history.document.resources[start + 1].sound_group == history.document.sound_groups.back().id);
-    CHECK(history.document.resources[start + 2].sound_group == existing_group);
-    CHECK(history.document.resources[start].target_identities.back().identifier == "01");
-    CHECK(history.document.resources[start + 1].target_identities.back().identifier == "02");
-    CHECK(history.document.resources[start + 2].target_identities.back().identifier == "03");
-    CHECK(history.document.resources.front().sound_group == existing_group);
-    CHECK(history.undo.size() == 1);
-    REQUIRE(undo_document_command(history));
-    CHECK(history.document.sound_groups == before.sound_groups);
-    CHECK(same_resource_group_links(history.document.resources, before.resources));
+    const auto& kicks = history.document.sound_groups.back();
+    CHECK((kicks.name == "Kicks" && history.undo.size() == 1));
+    auto expected = groups_of(before.resources);
+    expected.insert(expected.end(), {kicks.id, kicks.id, existing_group});
+    CHECK(groups_of(history.document.resources) == expected);
+    check_undo_restores_groups(history, before);
 }
 
-TEST_CASE("grouped import rejects name collisions and fragmented group ID runs atomically",
+TEST_CASE("grouped import rejects name collisions atomically",
           "[unit][core][sounds][import][sound-groups]") {
     auto history = document_history_t::from(bmson_song());
     auto first = entry("a", sound_kind_t::keysound);
     auto second = entry("b", sound_kind_t::keysound);
-    first.asset.allocate_bms_identifier = true;
-    second.asset.allocate_bms_identifier = true;
     auto action = bulk_sound_import_action_t{
         .entries = {first, second},
         .groups = {{.name = "Same", .entry_indexes = {0}},
@@ -444,58 +375,6 @@ TEST_CASE("grouped import rejects name collisions and fragmented group ID runs a
     CHECK(same_resource_group_links(history.document.resources, before.resources));
     CHECK(history.document.sound_groups == before.sound_groups);
     CHECK(history.undo.empty());
-
-    constexpr std::string_view digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    auto& identities = history.document.resources.front().target_identities;
-    for (std::size_t value = 1; value < 36 * 36; ++value) {
-        if (value == 1 || value == 3) continue;
-        identities.push_back({format_family_t::bms,
-            std::string{digits[value / 36], digits[value % 36]}, "WAV"});
-    }
-    const auto fragmented_before = history.document;
-    action.groups = {{.name = "Two", .entry_indexes = {0, 1}}};
-    result = apply_bulk_sound_import(history,
-                                     reserved(action, history.document));
-    CHECK_FALSE(result);
-    CHECK_FALSE(result.diagnostics.empty());
-    CHECK(same_resource_group_links(history.document.resources, fragmented_before.resources));
-    CHECK(history.document.sound_groups == fragmented_before.sound_groups);
-    CHECK(history.undo.empty());
-}
-
-TEST_CASE("group ID runs pack larger groups first while preserving entry order",
-          "[unit][core][sounds][import][sound-groups][bms-identifiers]") {
-    auto history = document_history_t::from(bmson_song());
-    constexpr std::string_view digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    auto& identities = history.document.resources.front().target_identities;
-    identities.clear();
-    for (std::size_t value = 1; value < 36 * 36; ++value) {
-        if (value == 1 || value == 2 || (value >= 4 && value <= 7)) continue;
-        identities.push_back({format_family_t::bms,
-            std::string{digits[value / 36], digits[value % 36]}, "WAV"});
-    }
-    auto entries = std::vector<bulk_sound_import_entry_t>{};
-    for (const auto name : {"small1", "small2", "large1", "large2", "large3", "large4"}) {
-        auto item = entry(name, sound_kind_t::keysound);
-        item.asset.allocate_bms_identifier = true;
-        entries.push_back(std::move(item));
-    }
-    auto action = bulk_sound_import_action_t{
-        .entries = std::move(entries),
-        .groups = {{.name = "Small", .entry_indexes = {0, 1}},
-                   {.name = "Large", .entry_indexes = {2, 3, 4, 5}}}};
-    const auto before = history.document;
-
-    REQUIRE(apply_bulk_sound_import(history,
-                                    reserved(std::move(action), before)));
-    const auto start = before.resources.size();
-    CHECK(history.document.resources[start].target_identities.back().identifier == "01");
-    CHECK(history.document.resources[start + 1].target_identities.back().identifier == "02");
-    CHECK(history.document.resources[start + 2].target_identities.back().identifier == "04");
-    CHECK(history.document.resources[start + 3].target_identities.back().identifier == "05");
-    CHECK(history.document.resources[start + 4].target_identities.back().identifier == "06");
-    CHECK(history.document.resources[start + 5].target_identities.back().identifier == "07");
-    CHECK(history.undo.size() == 1);
 }
 
 TEST_CASE("bulk import handles fifty files in one step", "[unit][core][sounds][import]") {
@@ -538,31 +417,6 @@ TEST_CASE("an invalid entry rejects the whole bulk import", "[unit][core][sounds
     rejects(too_many);
 }
 
-TEST_CASE("group import takes the first fitting BMS ID gap",
-          "[unit][core][sounds][import][sound-groups][bms-identifiers]") {
-    auto history = document_history_t::from(bmson_song());
-    constexpr std::string_view digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    auto& identities = history.document.resources.front().target_identities;
-    identities.clear();
-    for (std::size_t value = 1; value < 36 * 36; ++value) {
-        if ((value >= 1 && value <= 4) || value == 6 || value == 7) continue;
-        identities.push_back({format_family_t::bms,
-            std::string{digits[value / 36], digits[value % 36]}, "WAV"});
-    }
-    auto first = entry("first", sound_kind_t::keysound);
-    auto second = entry("second", sound_kind_t::keysound);
-    first.asset.allocate_bms_identifier = true;
-    second.asset.allocate_bms_identifier = true;
-    auto action = bulk_sound_import_action_t{
-        .entries = {first, second},
-        .groups = {{.name = "Drums", .entry_indexes = {0, 1}}}};
-    const auto start = history.document.resources.size();
-    REQUIRE(apply_bulk_sound_import(history,
-                                   reserved(std::move(action), history.document)));
-    CHECK(history.document.resources[start].target_identities.back().identifier == "01");
-    CHECK(history.document.resources[start + 1].target_identities.back().identifier == "02");
-}
-
 TEST_CASE("bulk import group names reject malformed UTF-8", "[unit][core][helpers][import]") {
     auto history = document_history_t::from(bmson_song());
     auto action = bulk_sound_import_action_t{
@@ -582,7 +436,6 @@ TEST_CASE("joining a sound group needs no fresh ID even when the group domain is
     song.resources.front().sound_group = existing;
     auto history = document_history_t::from(std::move(song));
     auto sound = entry("joining", sound_kind_t::keysound);
-    sound.asset.allocate_bms_identifier = true;
     bulk_sound_import_action_t action{.entries = {sound},
         .groups = {{.name = "Existing", .existing_group = existing, .entry_indexes = {0}}}};
     REQUIRE(apply_bulk_sound_import(history, reserved(std::move(action), history.document)));
@@ -601,7 +454,6 @@ TEST_CASE("new sound groups reserve their complete ID run before publication",
     REQUIRE(before.has_value());
     auto first = entry("first", sound_kind_t::keysound);
     auto second = entry("second", sound_kind_t::keysound);
-    first.asset.allocate_bms_identifier = second.asset.allocate_bms_identifier = true;
     bulk_sound_import_action_t action{.entries = {first, second},
         .groups = {{.name = "First", .entry_indexes = {0}},
                    {.name = "Second", .entry_indexes = {1}}}};
@@ -635,7 +487,6 @@ auto placed_import(const song_document_t& document) -> bulk_sound_import_action_
     const auto measure_rows = measure_index_t::from(*document.read_charts().front())->entries.front().row_capacity;
     auto first = entry("lead_001", sound_kind_t::keysound);
     auto second = entry("lead_002", sound_kind_t::keysound);
-    first.asset.allocate_bms_identifier = second.asset.allocate_bms_identifier = true;
     return {.chart = document.read_charts().front()->id, .entries = {first, second},
             .bgm_events = {{.row = 0, .entry = 0},
                            {.row = measure_rows / 2, .entry = 1},

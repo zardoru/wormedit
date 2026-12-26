@@ -1,5 +1,6 @@
 #include <wormedit/core/bmson_lane_mode.h>
 #include <wormedit/core/bms_program_edit.h>
+#include <wormedit/core/chart_editor.h>
 #include <wormedit/core/semantic_layer_editor.h>
 #include <wormedit/core/sound_cuts.h>
 #include <wormedit/core/sound_export.h>
@@ -8,6 +9,7 @@
 #include <wormedit/formats/bms.h>
 #include <wormedit/formats/bms_writer.h>
 #include <wormedit/formats/bmson.h>
+#include <wormedit/formats/conversion.h>
 #include <wormedit/formats/native_project.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -201,6 +203,56 @@ TEST_CASE("A slice gets its WAV ID when the chart first plays it", "[unit][sound
     check(undo_document_command(project.history) && project.wav_ids() == ids_t{"", "", ""});
 }
 
+namespace {
+// The project of drawn_project_t with a second difficulty, which is the open one.
+struct two_charts_t : drawn_project_t {
+    chart_id_t first = id;
+    two_charts_t() {
+        REQUIRE(apply_duplicate_chart_command(history, id).command.applied);
+        open(history.document.prepared_bms_programs.back()->difficulty());
+    }
+    void open(chart_id_t chart) {
+        const auto& owner = *history.document.find_bms_program(chart);
+        id = chart;
+        history.bms_edit_target = {.difficulty = chart,
+                                   .chart = *owner.prepared().program.target_chart(owner.prepared().program.root())};
+    }
+    [[nodiscard]] auto wav_id(std::size_t slice) const -> std::string {
+        const auto* bound = history.document.find_bms_program(id)->read_bound_resource(history.document.resources[slice + 1].id);
+        return bound && !bound->target_identities.empty() ? bound->target_identities.front().identifier : "";
+    }
+    [[nodiscard]] auto used_ids() const -> std::size_t { return bms_wav_capacity(history.document, &view()).used; }
+};
+} // namespace
+
+TEST_CASE("Every difficulty has WAV IDs of its own", "[unit][sound-pieces][bms-program]") {
+    two_charts_t project;
+    // Both start with the loop and one slice.
+    check(project.used_ids() == 2);
+    REQUIRE(project.draw(0, 3, 0).applied);
+    check(project.wav_id(0) == "03" && project.used_ids() == 3);
+    project.open(project.first);
+    check(project.used_ids() == 2 && project.wav_id(0).empty());
+
+    // The ID that the sound has in the other difficulty is free here too.
+    REQUIRE(project.draw(2, 1, 0).applied);
+    check(project.wav_id(2) == "04");
+    REQUIRE(project.draw(0, 2, 0).applied);
+    check(project.wav_id(0) == "03" && project.used_ids() == 4);
+}
+
+TEST_CASE("Renumbering one difficulty leaves sounds without an ID and other difficulties alone", "[unit][sound-pieces][bms-program]") {
+    two_charts_t project;
+    REQUIRE(project.draw(0, 3, 0).applied);
+    const auto text = project.exported();
+    REQUIRE(apply_bms_identifier_renumber(project.history, {.name_space = "WAV", .resources = {}}).applied);
+    // By name: loop.ogg, loop_001 and loop_002. Nothing plays loop_003.
+    check(project.wav_id(0) == "02" && project.wav_id(1) == "03" && project.wav_id(2).empty());
+    check(project.exported() == text);
+    check(!apply_bms_identifier_renumber(project.history,
+        {.name_space = "WAV", .resources = {project.history.document.resources[3].id}}).applied);
+}
+
 TEST_CASE("A slice gets its WAV ID when a note changes to it", "[unit][sound-pieces][bms-program]") {
     drawn_project_t project;
     const auto slice = project.history.document.resources[3].id;
@@ -299,6 +351,18 @@ auto exported_names(const song_document_t& song) -> std::vector<std::string> {
     return names;
 }
 } // namespace
+
+TEST_CASE("A sound that nothing plays yet does not get in the way of an export", "[unit][sound-pieces][sound-export]") {
+    drawn_project_t project;
+    auto song = project.history.document;
+    song.audio_assets.push_back({asset_id_t{9'000}, "spare.wav", {}});
+    song.resources.push_back({.id = resource_id_t{9'001}, .name = "spare.wav", .asset = asset_id_t{9'000}});
+    const auto converted = convert_document(exported_song(song), {.target = format_family_t::bms, .chart = project.id});
+    INFO((converted.diagnostics.empty() ? "converted" : converted.diagnostics.front().message));
+    REQUIRE(converted);
+    const std::string_view text = converted.outputs.front().bytes;
+    check(text.contains("loop_002") && !text.contains("spare"));
+}
 
 TEST_CASE("Exported charts leave out slices that nothing plays", "[unit][sound-pieces][sound-export]") {
     drawn_project_t project;

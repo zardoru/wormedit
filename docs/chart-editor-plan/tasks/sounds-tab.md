@@ -35,7 +35,10 @@ its `source_path` is only the name it gets in an export. Playback reads the stre
 converter and external players. Code that opens an asset's audio uses `audio_asset_t::file_path()`.
 A slice has no WAV ID until a chart plays it. `stage_bms_native_events`, `_objects` and `_edit`, which
 every edit of a BMS chart's notes and BGM passes, declare the sounds that the edit plays first, in the
-same step (`assign_wav_ids`). Imported files still get their IDs at once, since importing fills slots.
+same step (`assign_wav_ids`). So does an imported sound (2026-12-25), unless it was put into a slot in *BMS slots*.
+The song owns a sound and its slices; each BMS difficulty has a list of WAV IDs of its own. A sound takes the ID it has
+in another difficulty when that is free here. Slicing a sound the same way again, also for another difficulty, places
+the slices it has (`find_made_slices`, `play_slices`).
 Drawing a sliced sound in the BGM area places all its slices, selected. Which slices belong to a sound
 is not stored: `find_sound_pieces` derives it from the parts, whose `repeat_frames` list where a reused
 slice plays again. Cuts and parts came with native schema 30, so an older build refuses the project

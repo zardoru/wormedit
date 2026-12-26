@@ -53,6 +53,11 @@ auto inspect_imported_resource(const std::filesystem::path& path, wormedit::reso
     return metadata;
 }
 
+// An image gets its BMP ID at once. A sound waits until the chart plays it.
+auto is_bms_image(wormedit::resource_role_t role, const wormedit::chart_document_t* chart) -> bool {
+    return role == wormedit::resource_role_t::bga && chart && chart->source_family == wormedit::format_family_t::bms;
+}
+
 compose_action_outcome_t commit_primary_music(compose_action_context_t& context,
                                               const std::filesystem::path& path,
                                               const imported_resource_metadata_t& metadata) {
@@ -115,8 +120,7 @@ compose_action_outcome_t commit_resource_import(compose_action_context_t& contex
         {.source_path = path,
          .role = role,
          .name = std::move(name),
-         .allocate_bms_identifier =
-             chart != nullptr && chart->source_family == format_family_t::bms,
+         .allocate_bms_identifier = is_bms_image(role, chart),
          .audio_stream = metadata.audio,
          .image_geometry = metadata.image});
     if (!applied.diagnostics.empty())
@@ -616,8 +620,7 @@ auto create_compose_resource_action_t::perform(compose_action_context_t& context
         context.environment.document.history,
         {.asset = context.action.compose.resource.asset_id,
          .role = role,
-         .allocate_bms_identifier =
-             chart != nullptr && chart->source_family == format_family_t::bms});
+         .allocate_bms_identifier = is_bms_image(role, chart)});
     if (!applied.diagnostics.empty())
         return compose_action_outcome_t::from(
             std::move(applied),

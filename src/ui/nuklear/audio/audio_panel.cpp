@@ -677,7 +677,9 @@ void render_audio_tab(nk_context* context, const wormedit::ui::audio_slices_view
     });
     if (layout.options)
         render_slicer_group(context, *layout.options, "slicer_options", options_title, [&] { slicer.render_options(context); });
-    render_slicer_group(context, layout.result, "slicer_result", "Result", [&] { slicer.render_result(context, action); });
+    const auto& difficulty = view.slicer.placement.difficulty;
+    const auto result_title = difficulty.empty() ? std::string{"Result"} : "Result in " + difficulty;
+    render_slicer_group(context, layout.result, "slicer_result", result_title.c_str(), [&] { slicer.render_result(context, action); });
     nk_layout_space_push(context, layout.waveform);
     if (nk_group_begin(context, "sound_wave", NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
         render_audio_waveform_panel(context, view, action, audio_waveform_host_t::audio_slices, view.waveform_rows);

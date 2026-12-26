@@ -33,11 +33,15 @@ struct bms_identifier_capacity_t {
 [[nodiscard]] auto bms_identifier_capacity(const song_document_t& document,
                                            bms_resource_namespace_t name_space)
     -> bms_identifier_capacity_t;
+// Of the chart's own WAV list. A chart without one shares the project's.
+[[nodiscard]] auto bms_wav_capacity(const song_document_t& document, const chart_document_t* chart)
+    -> bms_identifier_capacity_t;
 
 // First unoccupied slot after `from`, wrapping past ZZ back to 01 and ending at `from` itself.
 // An absent or 00 start searches from before 01. The search never returns 00. A slot is occupied
 // when any resource holds it, whether or not its file is missing. Returns nothing when full.
-[[nodiscard]] auto find_next_free_bms_slot(const song_document_t& document,
+// WAV slots are those of `chart`, as for bms_wav_capacity.
+[[nodiscard]] auto find_next_free_bms_slot(const song_document_t& document, const chart_document_t* chart,
     bms_resource_namespace_t name_space, std::optional<bms_slot_t> from) -> std::optional<bms_slot_t>;
 
 // Shared case-insensitive WAV namespace and base-36 slot matching for review

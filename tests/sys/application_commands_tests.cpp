@@ -399,21 +399,6 @@ struct SoundSlotBatchDispatchFixture {
     }
 };
 
-void leave_two_fragmented_bms_ids(wormedit::song_document_t& document) {
-    constexpr std::string_view digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    make_sound_import_chart_bms(document.charts.front());
-    for (auto& resource : document.resources)
-        std::erase_if(resource.target_identities, [](const auto& identity) {
-            return identity.family == wormedit::format_family_t::bms &&
-                   identity.namespace_name == "WAV";
-        });
-    auto& identities = document.resources.front().target_identities;
-    for (std::size_t value = 1; value < 36 * 36; ++value) {
-        if (value == 1 || value == 3) continue;
-        identities.push_back({wormedit::format_family_t::bms,
-            std::string{digits[value / 36], digits[value % 36]}, "WAV"});
-    }
-}
 } // namespace
 
 namespace {
@@ -496,30 +481,6 @@ auto rejected_sound_imports_leave_history_unchanged() -> bool {
            fixture.history.document.sound_groups == before_groups &&
            fixture.history.document.audio_assets.size() == before_assets &&
            fixture.history.undo.empty();
-}
-
-auto fragmented_ungrouped_sound_import_reports_ranges() -> bool {
-    using namespace wormedit;
-    SoundImportDispatchFixture fixture;
-    leave_two_fragmented_bms_ids(fixture.history.document);
-    const auto first_path = sound_fixture_path("keysound-c4.ogg");
-    const auto second_path = sound_fixture_path("keysound-e4.ogg");
-    const std::array items{
-        wormedit::ui::sound_import_item_t{first_path.c_str(), "Loose 1", static_cast<wormedit::sound_kind_t>(2), false},
-        wormedit::ui::sound_import_item_t{second_path.c_str(), "Loose 2", static_cast<wormedit::sound_kind_t>(2), false}};
-    const auto message = fixture.dispatch(items.data(), items.size(), nullptr, 0);
-    if (!message || message->find("Group split across 2 ID ranges") == std::string::npos ||
-        fixture.history.document.resources.size() < 2) return false;
-    const auto& first = fixture.history.document.resources[fixture.history.document.resources.size() - 2];
-    const auto& second = fixture.history.document.resources.back();
-    return std::ranges::any_of(first.target_identities, [](const auto& identity) {
-               return identity.family == format_family_t::bms && identity.namespace_name == "WAV" &&
-                      identity.identifier == "01";
-           }) &&
-           std::ranges::any_of(second.target_identities, [](const auto& identity) {
-               return identity.family == format_family_t::bms && identity.namespace_name == "WAV" &&
-                      identity.identifier == "03";
-           }) && fixture.history.undo.size() == 1;
 }
 
 auto sound_slot_batch_dispatch_commits_natural_order_once() -> bool {
@@ -690,11 +651,6 @@ auto sound_import_notifications_preserve_outcomes() -> bool {
 
 TEST_CASE("sound import producer publishes exact accepted and rejected outcomes once", "[unit][sys][sounds][import][notification]") {
     CHECK(sound_import_notifications_preserve_outcomes());
-}
-
-TEST_CASE("confirmed ungrouped BMS import reports fragmented WAV ranges",
-          "[unit][sys][sounds][import][bms-identifiers]") {
-    CHECK(fragmented_ungrouped_sound_import_reports_ranges());
 }
 
 TEST_CASE("confirmed direct WAV slot batch dispatches natural order atomically",

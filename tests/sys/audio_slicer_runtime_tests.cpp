@@ -3,6 +3,8 @@
 #include "ui/frontend/audio_slices_view.h"
 #include <wormedit/audio/decoder.h>
 #include <wormedit/core/bms_slot.h>
+#include <wormedit/core/chart_editor.h>
+#include <wormedit/core/bms_program_edit.h>
 #include <wormedit/formats/bms.h>
 #include <wormedit/formats/bmson.h>
 #include <wormedit/formats/osu_mania.h>
@@ -25,6 +27,10 @@ auto slicer_source() -> std::filesystem::path {
     return std::filesystem::path{WORMEDIT_FIXTURE_DIR} / "audio/keysound-c4.ogg";
 }
 constexpr auto typed = ui::audio_slicer_tempo_t::typed;
+void check(bool condition, std::source_location at = std::source_location::current()) {
+    INFO("expectation at line " << at.line());
+    CHECK(condition);
+}
 void check_plan_ranges(const ui::audio_slicer_settings_t& settings) {
     auto plan = sys::build_audio_slicer_plan(settings, nullptr, 48'000, 48'000);
     REQUIRE(plan);
@@ -195,6 +201,70 @@ TEST_CASE("Slicer puts the slices of a keysound in place of every copy", "[unit]
     CHECK(bgm_event_count(document) == 2 * audible_pieces(plan));
     CHECK(undo_document_command(session.history));
     CHECK(bgm_event_count(document) == 2);
+}
+
+namespace {
+// Slices the keysound, and opens a second difficulty that plays the whole sound.
+struct two_charts_t : slicer_session_t {
+    explicit two_charts_t(slicer_session_t session) : slicer_session_t{.history = std::move(session.history)} {
+        REQUIRE(apply_duplicate_chart_command(history, first).command.applied);
+        const auto plan = review();
+        runtime.slice(history, workspace, *plan.plan_key);
+        workspace.selected_chart = second = history.document.read_charts().back()->id;
+        select_chart();
+    }
+    void select_chart() {
+        const auto& program = *history.document.find_bms_program(second);
+        history.bms_edit_target = {.difficulty = second,
+                                   .chart = *program.prepared().program.target_chart(program.prepared().program.root())};
+    }
+    [[nodiscard]] auto read_second() -> ui::audio_slicer_view_t {
+        auto view = slicer_source_view(history.document);
+        view.chart_id = second;
+        populate_until_read(runtime, view, history.document, slicer_source().parent_path());
+        return std::move(view.slicer);
+    }
+    [[nodiscard]] auto second_events() const -> std::size_t {
+        std::size_t count{};
+        for (const auto& measure : history.document.read_chart(second)->measures) count += measure.bgm_events.size();
+        return count;
+    }
+    chart_id_t first = history.document.read_charts().front()->id, second;
+};
+} // namespace
+
+TEST_CASE("Slicer uses the slices of a sound again in another difficulty", "[unit][audio][slicer-ui]") {
+    two_charts_t session{bms_session("#00201:01\n#00401:01\n")};
+    const auto resources = session.history.document.resources.size();
+    const auto plan = session.read_second();
+    REQUIRE(plan.can_slice);
+    check(plan.placement.difficulty == session.history.document.read_chart(session.second)->metadata.name);
+    check(!plan.placement.difficulty.empty());
+    check(plan.slice_label.starts_with("Place its "));
+    check(plan.message.contains("no new sounds"));
+    session.runtime.slice(session.history, session.workspace, *plan.plan_key);
+    check(session.second_events() == bgm_event_count(session.history.document));
+    check(session.history.document.resources.size() == resources);
+    check(!session.read_second().can_slice);
+    check(undo_document_command(session.history));
+    check(session.second_events() == 2);
+}
+
+TEST_CASE("Slicer places slices that were made without a place", "[unit][audio][slicer-ui]") {
+    auto session = bms_session("");
+    auto settings = ui::audio_slicer_settings_t{.tempo = typed, .division = 4, .bpm = "600", .place_in_chart = false};
+    session.runtime.revise_draft(settings);
+    session.runtime.slice(session.history, session.workspace, *session.read_plan().plan_key);
+    const auto resources = session.history.document.resources.size();
+    CHECK_FALSE(session.read_plan().can_slice);
+
+    settings.place_in_chart = true;
+    session.runtime.revise_draft(settings);
+    const auto plan = session.read_plan();
+    REQUIRE(plan.can_slice);
+    session.runtime.slice(session.history, session.workspace, *plan.plan_key);
+    CHECK(session.history.document.resources.size() == resources);
+    CHECK(bgm_event_count(session.history.document) == audible_pieces(plan));
 }
 
 TEST_CASE("Slicer leaves the notes of a keysound alone", "[unit][audio][slicer-ui]") {
@@ -450,13 +520,6 @@ TEST_CASE("Slicer finds where a chart plays a whole recording", "[unit][audio][s
     CHECK_FALSE(sys::whole_playback_t::find(chart, sound));
     CHECK_FALSE(sys::whole_playback_t::find(chart, resource_id_t{999}));
 }
-
-namespace {
-void check(bool condition, std::source_location at = std::source_location::current()) {
-    INFO("expectation at line " << at.line());
-    CHECK(condition);
-}
-} // namespace
 
 TEST_CASE("Slicer follows the cuts placed on a sound instead of its grid", "[unit][audio][slicer-ui][sound-cuts]") {
     stem_session_t session;

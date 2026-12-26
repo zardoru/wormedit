@@ -316,6 +316,7 @@ add_executable(wormedit_core_tests
     formats/native_project_storage_tests.cpp
     formats/osu_mania_tests.cpp
     formats/osu_row_volumes_tests.cpp
+    formats/osu_difficulty_tests.cpp
     formats/osu_mania_version_tests.cpp
     formats/osu_mania_sv_reset_tests.cpp
     formats/osu_mania_short_red_line_tests.cpp
@@ -868,6 +869,7 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         ui/bookmark_rename_event_harness_tests.cpp
         ui/popup_menu_event_harness_tests.cpp
         ui/project_chart_actions_event_harness_tests.cpp
+        ui/osu_export_settings_event_harness_tests.cpp
         ui/export_target_menu_event_harness_tests.cpp
         ui/audio_options_event_harness_tests.cpp
         ui/display_options_event_harness_tests.cpp

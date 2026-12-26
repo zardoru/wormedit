@@ -119,6 +119,10 @@ value in grey. Uncheck it to enter a local export value. An empty local value is
 kept explicitly; checking *Inherit* again restores inheritance. *Apply fields*
 commits the group together, and one Undo restores the previous settings.
 
+*Format-specific fields* on the same tab has the fields of the chart's own format. A chart in an osu!
+export target also has *osu!mania fields*: *HP drain* and *Overall difficulty* of this difficulty, and
+the song's *Original title*, *Original artist* and *Source*.
+
 Music and preview-file values refer to audio already imported into the project.
 Preview audio is a separate file; osu! preview time and StepMania sample timing
 remain in their format-specific fields. Export reports unsupported fields or

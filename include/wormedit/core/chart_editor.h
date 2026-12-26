@@ -40,7 +40,8 @@ using duplicate_chart_result_t = command_result_with_t<duplicate_chart_payload_t
     -> document_command_result_t;
 
 // nullopt creates a group; an index replaces it atomically. Empty membership is a draft.
-[[nodiscard]] auto apply_set_output_group_command(document_history_t& history, std::optional<std::size_t> index, output_group_t group)
+[[nodiscard]] auto apply_set_output_group_command(document_history_t& history, std::optional<std::size_t> index, output_group_t group,
+    std::span<const osu_difficulty_edit_t> osu_difficulties = {})
     -> document_command_result_t;
 [[nodiscard]] auto apply_delete_output_group_command(document_history_t& history, std::size_t index) -> document_command_result_t;
 

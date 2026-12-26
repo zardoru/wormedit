@@ -160,12 +160,18 @@ auto encode_bms_program_fields(const bms_program_document_t& owner, const bms_pr
         {"semantic_layers", prepared.semantic_layers}, {"sound_layer_defaults", prepared.sound_layer_defaults},
         {"evaluation", owner.evaluation().selections}, {"settings", prepared.settings},
         {"source", prepared.source}};
+    if (!prepared.settings.osu_fields.empty()) value["settings"]["osu_fields"] = prepared.settings.osu_fields;
     if (!prepared.resolved_asset_paths.empty()) value["resolved_asset_paths"] = prepared.resolved_asset_paths;
     return value;
 }
 void to_json(json& value, const bms_program_document_t& owner) {
     value = encode_bms_program_fields(owner, owner.prepared());
     value["nodes"] = owner.prepared().program.nodes();
+}
+auto read_bms_difficulty_settings(const json& value) -> bms_difficulty_settings_t {
+    auto settings = value.get<bms_difficulty_settings_t>();
+    settings.osu_fields = value.value("osu_fields", decltype(settings.osu_fields){});
+    return settings;
 }
 auto read_bms_program_document(const json& value) -> std::shared_ptr<const bms_program_document_t> {
     auto program = bms_program_t::from(value.at("nodes").get<std::vector<bms_program_node_t>>());
@@ -180,7 +186,7 @@ auto read_bms_program_document(const json& value) -> std::shared_ptr<const bms_p
             .visual_assets = value.at("visual_assets").get<std::vector<visual_asset_t>>(),
             .semantic_layers = value.at("semantic_layers").get<std::vector<semantic_layer_t>>(),
             .sound_layer_defaults = value.at("sound_layer_defaults").get<std::vector<sound_layer_default_t>>(),
-            .settings = value.at("settings").get<bms_difficulty_settings_t>(),
+            .settings = read_bms_difficulty_settings(value.at("settings")),
             .source = value.at("source").get<encoding_provenance_t>(),
             .resolved_asset_paths = value.value("resolved_asset_paths", std::vector<bms_asset_resolution_t>{})},
         {.selections = value.at("evaluation").get<std::vector<branch_selection_t>>()});

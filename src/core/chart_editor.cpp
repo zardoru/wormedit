@@ -2,6 +2,7 @@
 #include <wormedit/core/preferences.h>
 #include <wormedit/core/lane_profiles.h>
 #include <wormedit/core/measure_editor.h>
+#include <wormedit/core/metadata_editor.h>
 #include <wormedit/core/timing_links.h>
 #include "id_ceiling.h"
 #include "chart_id_visitor.h"
@@ -360,13 +361,17 @@ auto output_group_error(const song_document_t& doc, std::optional<std::size_t> i
 } // namespace
 
 auto apply_set_output_group_command(document_history_t& history,
-    std::optional<std::size_t> index, output_group_t group) -> document_command_result_t {
+    std::optional<std::size_t> index, output_group_t group,
+    std::span<const osu_difficulty_edit_t> osu_difficulties) -> document_command_result_t {
     if (const auto error = output_group_error(history.document, index, group); !error.empty())
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_id, error);
     auto transaction = document_command_transaction_t(history);
     auto& proposed = transaction.document();
     if (index) proposed.output_groups[*index] = std::move(group);
     else proposed.output_groups.push_back(std::move(group));
+    for (const auto& edit : osu_difficulties)
+        if (auto diagnostics = set_osu_difficulty(proposed, edit); !diagnostics.empty())
+            return transaction.finish_with({.revision = history.document.revision, .diagnostics = std::move(diagnostics)});
     return transaction.commit(index ? "Edit output group" : "Create output group");
 }
 auto apply_delete_output_group_command(document_history_t& history,

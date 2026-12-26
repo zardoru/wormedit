@@ -826,6 +826,7 @@ struct chart_metadata_t {
     std::optional<song_preview_t> preview_override;
 
     [[nodiscard]] auto format_group_for(format_family_t family) -> format_metadata_t&;
+    [[nodiscard]] auto find_format_group(format_family_t family) const -> const format_metadata_t*;
 };
 
 // Layers a sound receives when it is painted onto this chart. Layer IDs are

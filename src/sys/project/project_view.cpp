@@ -98,7 +98,8 @@ auto project_chart_row_view_t::from(const song_document_t& document, const chart
     -> project_chart_row_view_t {
     project_chart_row_view_t row{.chart = chart.id, .name = display_text(chart.metadata.name),
         .author = display_text(chart.metadata.author),
-        .rating = chart.metadata.rating ? decimal_value(*chart.metadata.rating, 2) : "Unset"};
+        .rating = chart.metadata.rating ? decimal_value(*chart.metadata.rating, 2) : "Unset",
+        .osu_difficulty = osu_difficulty_t::from(document, chart)};
     build_project_chart_mode_view(chart, row);
     build_project_chart_groups_view(document, row);
     for (std::size_t family = 0; family < row.output_incompatibility_reasons.size(); ++family) {
@@ -480,7 +481,7 @@ auto apply_project_output_group_ui_action(project_chart_runtime_t& runtime,
                              .bms = action.bms};
         group.charts = action.chart_ids;
         result = apply_set_output_group_command(
-            history, create ? std::nullopt : std::optional{action.group_index}, std::move(group));
+            history, create ? std::nullopt : std::optional{action.group_index}, std::move(group), action.osu_difficulties);
     }
     if (!result) return {.status = result.diagnostics.empty() ? "Output group was not changed." : result.diagnostics.front().message};
     return {.status = "Output groups updated.", .applied = true, .severity = notification_severity_t::success};
@@ -516,7 +517,8 @@ void wormedit::ui::setup_view_t::refill(const sys::project_chart_runtime_t& runt
             .rating = row.rating, .mode = row.mode, .key_count = row.key_count,
             .output_groups = row.output_groups, .compatible_output_families = row.compatible_output_families,
             .note_count = row.note_count, .length = row.length,
-            .diagnostic = error == runtime.row_errors.end() ? row.diagnostic : error->second};
+            .diagnostic = error == runtime.row_errors.end() ? row.diagnostic : error->second,
+            .osu_difficulty = row.osu_difficulty};
         for (std::size_t family = 0; family < row.output_incompatibility_reasons.size(); ++family)
             projected.output_incompatibility_reasons[family] = row.output_incompatibility_reasons[family];
     }

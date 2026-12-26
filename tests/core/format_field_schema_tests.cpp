@@ -22,7 +22,7 @@ TEST_CASE("every listed format has unique typed fields and the others have none"
           "[unit][core][format-field-schema]") {
     CHECK(format_field_schemas(format_family_t::bms).size() == 5);
     CHECK(format_field_schemas(format_family_t::stepmania).size() == 3);
-    CHECK(format_field_schemas(format_family_t::osu_mania).size() == 3);
+    CHECK(format_field_schemas(format_family_t::osu_mania).size() == 5);
     CHECK(format_field_schemas(format_family_t::bmson).size() == 3);
     CHECK(format_field_schemas(format_family_t::native_project).empty());
     CHECK(format_field_schemas(format_family_t::midi).empty());
@@ -82,5 +82,5 @@ TEST_CASE("choice fields match case-insensitively and text must stay on one line
     CHECK(check(format_family_t::stepmania, "DIFFICULTY", "Expert").has_value());
     CHECK_FALSE(check(format_family_t::stepmania, "CREDIT", "Someone & friends").has_value());
     CHECK(check(format_family_t::stepmania, "CREDIT", "two\nlines").has_value());
-    CHECK_FALSE(check(format_family_t::osu_mania, "Metadata.Version", "[7K] Hard").has_value());
+    CHECK_FALSE(check(format_family_t::osu_mania, "Metadata.Source", "[7K] Hard").has_value());
 }

@@ -58,6 +58,11 @@ struct song_preview_edit_t {
     const batch_chart_metadata_action_t& action,
     metadata_edit_limits_t limits = {}) -> document_command_result_t;
 
+// Writes the settings into the difficulty's osu! format fields, for a command that owns the
+// transaction. Unchanged values keep the fields as they are.
+[[nodiscard]] auto set_osu_difficulty(song_document_t& song, const osu_difficulty_edit_t& edit)
+    -> diagnostic_list_t;
+
 struct set_output_group_path_action_t {
     std::size_t group_index{};
     std::string relative_output_path;

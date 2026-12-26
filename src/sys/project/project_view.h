@@ -43,6 +43,7 @@ struct project_chart_row_view_t {
     std::uint64_t note_count{};
     std::string length;
     std::string diagnostic;
+    osu_difficulty_t osu_difficulty;
 
     [[nodiscard]] static auto from(const song_document_t& document, const chart_document_t& chart)
         -> project_chart_row_view_t;

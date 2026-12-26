@@ -302,6 +302,8 @@ struct bms_difficulty_settings_t {
     std::optional<std::string> author;
     std::optional<signed_rational_t> rating;
     metadata_overrides_t overrides;
+    // Fields only an osu! export of this difficulty uses; BMS has no place for them.
+    std::vector<std::pair<std::string, std::string>> osu_fields;
     std::uint64_t divisions_per_standard_measure{default_divisions_per_standard_measure};
     std::optional<object_id_t> layout_segment;
     timing_links_t timing_links;

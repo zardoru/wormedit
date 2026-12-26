@@ -505,15 +505,19 @@ static auto is_bespoke_field(std::uint8_t family, std::string_view name) -> bool
     return false;
 }
 
-static auto generic_typed_schemas(std::uint8_t family)
+// The fields of the chart's own format, then those its osu! export needs.
+static auto typed_schemas(const wormedit::ui::metadata_view_t& metadata)
     -> std::vector<const wormedit::format_field_schema_t*> {
     std::vector<const wormedit::format_field_schema_t*> result;
-    for (const auto& schema : wormedit::format_field_schemas(
-             static_cast<wormedit::format_family_t>(family))) {
-        if (result.size() < worm_ui_nuklear_metadata_state_t::typed_field_capacity &&
-            !is_bespoke_field(family, schema.name))
-            result.push_back(&schema);
-    }
+    const auto append = [&](wormedit::format_family_t family) {
+        for (const auto& schema : wormedit::format_field_schemas(family))
+            if (result.size() < worm_ui_nuklear_metadata_state_t::typed_field_capacity &&
+                !is_bespoke_field(static_cast<std::uint8_t>(family), schema.name))
+                result.push_back(&schema);
+    };
+    append(metadata.selected_chart_source_family);
+    if (metadata.offers_osu_fields && metadata.selected_chart_source_family != wormedit::format_family_t::osu_mania)
+        append(wormedit::format_family_t::osu_mania);
     return result;
 }
 
@@ -526,9 +530,10 @@ static auto typed_name_matches(std::uint8_t family, const char* stored,
     return schema.name == stored;
 }
 
-static void load_typed_field(const wormedit::ui::metadata_view_t& metadata, std::uint8_t family,
+static void load_typed_field(const wormedit::ui::metadata_view_t& metadata,
                              std::size_t slot, const wormedit::format_field_schema_t& schema) {
-    for (const bool chart_scoped : {false, true}) {
+    const auto family = static_cast<std::uint8_t>(schema.family);
+    for (const bool chart_scoped : {schema.is_per_difficulty, !schema.is_per_difficulty}) {
         for (size_t index = 0; index < metadata.format_fields.size(); ++index) {
             const auto& field = metadata.format_fields[index];
             if (field.chart_scoped != chart_scoped || static_cast<std::uint8_t>(field.family) != family ||
@@ -558,24 +563,25 @@ void initialize_typed_field_buffers(const wormedit::ui::metadata_view_t* metadat
         value.fill('\0');
     if (!metadata || !metadata->has_chart)
         return;
-    const auto family = static_cast<std::uint8_t>(metadata->selected_chart_source_family);
-    const auto schemas = generic_typed_schemas(family);
+    const auto schemas = typed_schemas(*metadata);
     for (size_t slot = 0; slot < schemas.size(); ++slot)
-        load_typed_field(*metadata, family, slot, *schemas[slot]);
+        load_typed_field(*metadata, slot, *schemas[slot]);
 }
 
-// An existing field keeps its scope; a new one goes to the song group unless only the chart has one.
-static auto typed_field_target(const wormedit::ui::metadata_view_t& metadata, std::uint8_t family,
-                               bool exists, bool existing_scope)
+// An existing field keeps its scope. A new one goes to the song group unless it differs between
+// difficulties or only the chart has a group.
+static auto typed_field_target(const wormedit::ui::metadata_view_t& metadata,
+                               const wormedit::format_field_schema_t& schema, bool exists, bool existing_scope)
     -> const wormedit::ui::metadata_format_target_view_t* {
     const wormedit::ui::metadata_format_target_view_t* song = nullptr;
     const wormedit::ui::metadata_format_target_view_t* chart = nullptr;
     for (size_t index = 0; index < metadata.format_targets.size(); ++index) {
         const auto& target = metadata.format_targets[index];
-        if (static_cast<std::uint8_t>(target.family) != family) continue;
+        if (target.family != schema.family) continue;
         (target.chart_scoped ? chart : song) = &target;
     }
     if (exists) return existing_scope ? chart : song;
+    if (schema.is_per_difficulty) return chart;
     return (!song || !song->group_exists) && chart && chart->group_exists ? chart : song;
 }
 
@@ -585,7 +591,7 @@ static void render_typed_field_buttons(const MetadataPanel& panel, std::size_t s
                                        bool editable, bool valid) {
     auto* context = panel.context;
     auto* action = panel.edit;
-    const auto family = static_cast<std::uint8_t>(panel.metadata->selected_chart_source_family);
+    const auto family = static_cast<std::uint8_t>(schema.family);
     const auto index = state.typed_field_indices[slot];
     const auto exists = index != std::numeric_limits<size_t>::max();
     const auto* source = exists ? panel.metadata->find_format_field(static_cast<wormedit::format_family_t>(family),
@@ -613,10 +619,9 @@ static void render_typed_field_buttons(const MetadataPanel& panel, std::size_t s
 static void render_typed_field(const MetadataPanel& panel, std::size_t slot,
                                const wormedit::format_field_schema_t& schema) {
     auto* context = panel.context;
-    const auto family = static_cast<std::uint8_t>(panel.metadata->selected_chart_source_family);
     const auto index = state.typed_field_indices[slot];
     const auto exists = index != std::numeric_limits<size_t>::max();
-    const auto* target = typed_field_target(*panel.metadata, family, exists,
+    const auto* target = typed_field_target(*panel.metadata, schema, exists,
                                             state.typed_field_chart_scoped[slot]);
     if (!target) return;
     auto& buffer = state.typed_fields[slot];
@@ -644,12 +649,16 @@ static void render_typed_field(const MetadataPanel& panel, std::size_t slot,
 static void render_typed_fields(const MetadataPanel& panel) {
     const auto& metadata = *panel.metadata;
     if (!metadata.has_chart) return;
-    const auto schemas = generic_typed_schemas(static_cast<std::uint8_t>(metadata.selected_chart_source_family));
+    const auto schemas = typed_schemas(metadata);
     if (schemas.empty()) return;
-    nk_layout_row_dynamic(panel.context, wormedit::ui::metrics::control_compact, 1);
-    nk_label(panel.context, "Typed fields", NK_TEXT_LEFT);
-    for (size_t slot = 0; slot < schemas.size(); ++slot)
+    for (size_t slot = 0; slot < schemas.size(); ++slot) {
+        if (slot == 0 || schemas[slot]->family != schemas[slot - 1]->family) {
+            nk_layout_row_dynamic(panel.context, wormedit::ui::metrics::control_compact, 1);
+            nk_labelf(panel.context, NK_TEXT_LEFT, "%s fields",
+                      metadata.format_families.label(schemas[slot]->family, "Typed"));
+        }
         render_typed_field(panel, slot, *schemas[slot]);
+    }
 }
 
 namespace {

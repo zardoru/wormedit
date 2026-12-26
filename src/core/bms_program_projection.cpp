@@ -476,6 +476,8 @@ void projection_builder_t::collect_declarations() {
     chart().metadata.author = prepared.settings.author.value_or(song.metadata.artist);
     chart().metadata.rating = prepared.settings.rating;
     chart().metadata.overrides = prepared.settings.overrides;
+    if (!prepared.settings.osu_fields.empty())
+        chart().metadata.format_group_for(format_family_t::osu_mania).ordered_fields = prepared.settings.osu_fields;
 
 }
 

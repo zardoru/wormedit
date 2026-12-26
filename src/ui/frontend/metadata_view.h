@@ -98,6 +98,8 @@ struct metadata_view_t {
     bool has_chart;
     chart_id_t chart_id;
     format_family_t selected_chart_source_family;
+    // An osu! chart, or one that an osu! export target includes.
+    bool offers_osu_fields{};
     std::string title;
     std::string artist;
     std::string chart_name;

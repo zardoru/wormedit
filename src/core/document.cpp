@@ -1500,6 +1500,11 @@ auto chart_metadata_t::format_group_for(format_family_t family) -> format_metada
     return format_group_in(format_groups, family);
 }
 
+auto chart_metadata_t::find_format_group(format_family_t family) const -> const format_metadata_t* {
+    const auto found = std::ranges::find(format_groups, family, &format_metadata_t::family);
+    return found == format_groups.end() ? nullptr : &*found;
+}
+
 auto song_metadata_t::format_group_for(format_family_t family) -> format_metadata_t& {
     return format_group_in(format_groups, family);
 }

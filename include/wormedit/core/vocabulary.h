@@ -226,6 +226,27 @@ struct bms_export_settings_t {
     auto operator==(const bms_export_settings_t&) const -> bool = default;
 };
 
+struct song_document_t;
+struct chart_document_t;
+
+// The osu! difficulty settings of one difficulty, as plain decimal text. They live in its osu! format
+// fields; empty means the file does not say, and osu! uses 5.
+struct osu_difficulty_t {
+    std::string hp_drain;
+    std::string overall_difficulty;
+    // The difficulty's own fields, otherwise the song's.
+    [[nodiscard]] static auto from(const song_document_t& song, const chart_document_t& chart) -> osu_difficulty_t;
+    // Why a value cannot be stored, or nullopt.
+    [[nodiscard]] auto problem() const -> std::optional<std::string>;
+    auto operator==(const osu_difficulty_t&) const -> bool = default;
+};
+
+struct osu_difficulty_edit_t {
+    chart_id_t chart;
+    osu_difficulty_t value;
+    auto operator==(const osu_difficulty_edit_t&) const -> bool = default;
+};
+
 enum class lane_role_t {
     playable,
     scratch,

@@ -63,6 +63,7 @@ struct project_chart_row_view_t {
     std::array<std::string_view, 5> output_incompatibility_reasons;
     std::uint64_t note_count{};
     std::string_view length, diagnostic;
+    wormedit::osu_difficulty_t osu_difficulty;
     auto operator==(const project_chart_row_view_t&) const -> bool = default;
 };
 } // namespace wormedit::ui

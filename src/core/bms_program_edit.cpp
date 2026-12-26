@@ -1124,12 +1124,14 @@ auto bms_program_document_t::from_native_chart(const chart_document_t& chart,
     std::optional<lane_input_profile_t> profile;
     if (!chart.lane_layouts.empty()) profile = lane_input_profile_t{
         .layout = chart.lane_layouts.front().layout, .input = chart.input_profile};
+    const auto* osu = chart.metadata.find_format_group(format_family_t::osu_mania);
     auto prepared = bms_prepared_program_t{.program = std::move(*program), .measures = std::move(build.measures),
         .lane_profile = std::move(profile),
         .bgm_columns = std::move(build.columns), .semantic_layers = std::move(build.layers),
         .sound_layer_defaults = std::move(build.defaults),
         .settings = {.name = chart.metadata.name, .author = chart.metadata.author, .rating = chart.metadata.rating,
-            .overrides = chart.metadata.overrides, .divisions_per_standard_measure = chart.divisions_per_standard_measure,
+            .overrides = chart.metadata.overrides,
+            .osu_fields = osu ? osu->ordered_fields : decltype(osu->ordered_fields){}, .divisions_per_standard_measure = chart.divisions_per_standard_measure,
             .layout_segment = layout, .timing_links = std::move(links), .show_empty_bgm_columns = true}};
     return from(chart.id, prepared.with_catalog(catalog));
 }

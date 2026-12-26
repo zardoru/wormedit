@@ -178,6 +178,7 @@ BOXED_SLICES = {
         "tests/sys/frame_projection_arena_tests.cpp",
         "tests/sys/project_view_tests.cpp",
         "tests/ui/export_target_menu_event_harness_tests.cpp",
+        "tests/ui/osu_export_settings_event_harness_tests.cpp",
         "tests/ui/menu_bar_event_harness_tests.cpp",
         "tests/ui/nuklear_event_harness.cpp",
         "tests/ui/nuklear_event_harness_tests.cpp",

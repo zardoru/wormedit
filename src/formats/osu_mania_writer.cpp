@@ -363,6 +363,22 @@ auto record_retained_field(const format_metadata_t& group, std::size_t index,
     return false;
 }
 
+// A difficulty's own value replaces the song's, except that two equal copies of one imported line are
+// one field, which keeps the place it had in the file.
+auto is_replaced_by_difficulty(const format_metadata_t& group, std::size_t index, const chart_document_t& chart) -> bool {
+    const auto& field = group.ordered_fields[index];
+    if (field.first.starts_with("Events.") || field.first.ends_with(".[]")) return false;
+    bool found{};
+    for (const auto& own : chart.metadata.format_groups) {
+        if (own.family != format_family_t::osu_mania) continue;
+        const bool is_same_file = own.encoding.original_bytes &&
+            own.encoding.original_bytes == group.encoding.original_bytes;
+        if (is_same_file && std::ranges::contains(own.ordered_fields, field)) return false;
+        found = found || std::ranges::contains(own.ordered_fields, field.first, &std::pair<std::string, std::string>::first);
+    }
+    return found;
+}
+
 auto passthrough_fields(const chart_document_t& chart, const song_document_t& song,
                         std::vector<osu_mania_write_diagnostic_t>& diagnostics)
     -> std::vector<passthrough_field_t> {
@@ -372,13 +388,16 @@ auto passthrough_fields(const chart_document_t& chart, const song_document_t& so
     for (const auto& group : song.metadata.format_groups)
         if (group.family == format_family_t::osu_mania)
             groups.push_back(&group);
+    const auto song_group_count = groups.size();
     for (const auto& group : chart.metadata.format_groups)
         if (group.family == format_family_t::osu_mania)
             groups.push_back(&group);
     std::vector<retained_field_identity_t> retained_fields;
-    for (const auto* group : groups)
+    for (std::size_t group_index = 0; group_index < groups.size(); ++group_index) {
+        const auto* group = groups[group_index];
         for (std::size_t index = 0; index < group->ordered_fields.size(); ++index) {
             const auto& [identity, value] = group->ordered_fields[index];
+            if (group_index < song_group_count && is_replaced_by_difficulty(*group, index, chart)) continue;
             if (record_retained_field(*group, index, retained_fields, identity, diagnostics))
                 continue;
             const auto dot = identity.find('.');
@@ -396,6 +415,7 @@ auto passthrough_fields(const chart_document_t& chart, const song_document_t& so
                 append_passthrough_field(result, diagnostics, identity, section, key, value);
             }
         }
+    }
     return result;
 }
 

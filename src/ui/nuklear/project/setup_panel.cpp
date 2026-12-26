@@ -91,6 +91,15 @@ struct project_metadata_popup_t : wormedit::ui::chrome::retained_popup_t {
     bool focus_pending{};
 };
 
+struct osu_difficulty_draft_t {
+    std::array<char, 40> hp_drain{};
+    std::array<char, 40> overall_difficulty{};
+    [[nodiscard]] static auto from(const wormedit::osu_difficulty_t& source) -> osu_difficulty_draft_t;
+    [[nodiscard]] auto value() const -> wormedit::osu_difficulty_t;
+    // What the form changes, if anything.
+    [[nodiscard]] auto edited_from(const wormedit::osu_difficulty_t& source) const
+        -> std::optional<wormedit::osu_difficulty_t>;
+};
 struct project_panel_state_t {
     std::optional<wormedit::ui::chrome::PopupContextStamp> creation_stamp;
     wormedit::timing_link_selection_t creation_timing;
@@ -130,6 +139,7 @@ struct project_panel_state_t {
     int group_stepmania_timing{WORM_UI_STEPMANIA_TIMING_NATIVE_WARPS};
     int group_stepmania_implementation{WORM_UI_STEPMANIA_IMPLEMENTATION_SYNTAX_ONLY};
     std::vector<nk_bool> group_charts;
+    std::vector<osu_difficulty_draft_t> group_osu; // One for every chart row.
     std::vector<std::uint64_t> shown_charts;
     wormedit::ui::chrome::ContextMenu group_menu{.title = "Export target actions"};
     wormedit::ui::chrome::Dialog group_editor_dialog;
@@ -145,6 +155,22 @@ struct project_panel_state_t {
     std::string project_directory;
 };
 project_panel_state_t project_state;
+
+auto osu_difficulty_draft_t::from(const wormedit::osu_difficulty_t& source) -> osu_difficulty_draft_t {
+    osu_difficulty_draft_t draft;
+    std::snprintf(draft.hp_drain.data(), draft.hp_drain.size(), "%s", source.hp_drain.c_str());
+    std::snprintf(draft.overall_difficulty.data(), draft.overall_difficulty.size(), "%s",
+                  source.overall_difficulty.c_str());
+    return draft;
+}
+auto osu_difficulty_draft_t::value() const -> wormedit::osu_difficulty_t {
+    return {.hp_drain = hp_drain.data(), .overall_difficulty = overall_difficulty.data()};
+}
+auto osu_difficulty_draft_t::edited_from(const wormedit::osu_difficulty_t& source) const
+    -> std::optional<wormedit::osu_difficulty_t> {
+    auto edited = value();
+    return edited == from(source).value() ? std::nullopt : std::optional{std::move(edited)};
+}
 
 struct output_destination_picker_t {
     std::mutex mutex;
@@ -798,6 +824,8 @@ void load_output_group_draft(const wormedit::ui::setup_view_t& view, const worme
     std::snprintf(state.group_path, sizeof(state.group_path), "%s",
                   group ? group->path.data() : "exports/bmson");
     state.group_charts.assign(view.charts.size(), false);
+    state.group_osu.clear();
+    for (const auto& chart : view.charts) state.group_osu.push_back(osu_difficulty_draft_t::from(chart.osu_difficulty));
     for (size_t i = 0; i < view.charts.size(); ++i) {
         state.group_charts[i] = group ? std::ranges::find(
             std::span{group->chart_ids}, view.charts[i].chart_id) !=
@@ -869,6 +897,13 @@ void publish_output_group_action(const wormedit::ui::setup_view_t& view, wormedi
     output.chart_ids.clear();
     for (size_t i = 0; i < view.charts.size(); ++i)
         if (project_state.group_charts[i]) output.chart_ids.push_back(view.charts[i].chart_id);
+    output.osu_difficulties.clear();
+    if (project_state.group_family != wormedit::format_family_t::osu_mania) return;
+    for (size_t i = 0; i < view.charts.size(); ++i) {
+        const auto edited = project_state.group_osu[i].edited_from(view.charts[i].osu_difficulty);
+        if (project_state.group_charts[i] && edited)
+            output.osu_difficulties.push_back({.chart = view.charts[i].chart_id, .value = *edited});
+    }
 }
 
 auto find_project_chart(const wormedit::ui::setup_view_t& view, std::uint64_t chart_id)
@@ -950,22 +985,55 @@ void render_chart_memberships(nk_context* context, const wormedit::ui::setup_vie
     if (result == DialogResult::cancel || result == DialogResult::secondary)
         project_state.membership_chart = 0;
 }
-void render_output_group_members(nk_context* context, const wormedit::ui::setup_view_t& view) {
-    nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-    nk_label(context, "Included charts", NK_TEXT_LEFT);
+// Why the first edited difficulty's osu! settings cannot be saved, or empty.
+auto osu_settings_problem(const wormedit::ui::setup_view_t& view) -> std::string {
+    if (project_state.group_family != wormedit::format_family_t::osu_mania) return {};
     for (size_t i = 0; i < view.charts.size(); ++i) {
-        nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
+        const auto edited = project_state.group_osu[i].edited_from(view.charts[i].osu_difficulty);
+        if (!project_state.group_charts[i] || !edited) continue;
+        if (const auto problem = edited->problem()) return std::string{view.charts[i].name} + ": " + *problem;
+    }
+    return {};
+}
+void render_osu_difficulty_fields(nk_context* context, osu_difficulty_draft_t& draft, bool enabled) {
+    if (!enabled) nk_widget_disable_begin(context);
+    for (auto* field : {&draft.hp_drain, &draft.overall_difficulty})
+        (void)wormedit::ui::chrome::worm_ui_nuklear_text_field(context, NK_EDIT_FIELD, field->data(), field->size(),
+                                                               nk_filter_float);
+    if (!enabled) nk_widget_disable_end(context);
+}
+void render_output_group_members(nk_context* context, const wormedit::ui::setup_view_t& view) {
+    using namespace wormedit::ui::chrome;
+    const bool is_osu = project_state.group_family == wormedit::format_family_t::osu_mania;
+    constexpr float osu_columns[]{0.68f, 0.16f, 0.16f};
+    const auto begin_row = [&](float height) {
+        if (is_osu) nk_layout_row(context, NK_DYNAMIC, height, 3, osu_columns);
+        else nk_layout_row_dynamic(context, height, 1);
+    };
+    begin_row(wormedit::ui::metrics::row_text);
+    nk_label(context, "Included charts", NK_TEXT_LEFT);
+    if (is_osu) {
+        nk_label(context, "HP", NK_TEXT_LEFT);
+        nk_label(context, "OD", NK_TEXT_LEFT);
+    }
+    for (size_t i = 0; i < view.charts.size(); ++i) {
+        begin_row(is_osu ? wormedit::ui::metrics::control_default : wormedit::ui::metrics::control_compact);
         const auto compatible = family_compatible(view.charts[i], project_state.group_family);
         const auto blocked = !compatible && !project_state.group_charts[i];
-        wormedit::ui::chrome::checkbox_label(context, !view.charts[i].name.empty() ? view.charts[i].name.data() : "Untitled chart",
+        checkbox_label(context, !view.charts[i].name.empty() ? view.charts[i].name.data() : "Untitled chart",
             &project_state.group_charts[i], !blocked);
+        if (is_osu) render_osu_difficulty_fields(context, project_state.group_osu[i], project_state.group_charts[i]);
         if (!compatible) {
             nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
             nk_label_colored(context, output_incompatibility_reason(view.charts[i], project_state.group_family),
-                             NK_TEXT_LEFT, wormedit::ui::chrome::color(
-                                 wormedit::ui::chrome::UiColor::text_muted));
+                             NK_TEXT_LEFT, color(UiColor::text_muted));
         }
     }
+    if (!is_osu) return;
+    const auto problem = osu_settings_problem(view);
+    dialog_text(project_state.group_editor_dialog, context,
+                problem.empty() ? "HP and OD go from 0 to 10. osu! uses 5 for an empty one." : problem.c_str(),
+                color(problem.empty() ? UiColor::text_muted : UiColor::conflict));
 }
 auto render_output_family_picker(nk_context* context, const wormedit::ui::kind_catalog_view_t<wormedit::format_family_t>& catalog,
                                  wormedit::format_family_t selected) -> wormedit::format_family_t {
@@ -1174,7 +1242,8 @@ void render_output_group_editor(nk_context* context, const wormedit::ui::setup_v
             delete_requested = dialog_button(state.group_editor_dialog, context, "Delete…",
                                               DialogButtonRole::destructive);
         (void)dialog_button(state.group_editor_dialog, context, "Cancel", DialogButtonRole::secondary);
-        save_requested = dialog_button(state.group_editor_dialog, context, "Save", DialogButtonRole::primary);
+        save_requested = dialog_button(state.group_editor_dialog, context, "Save", DialogButtonRole::primary,
+                                       osu_settings_problem(view).empty());
     }
     const auto result = dialog_end(state.group_editor_dialog, context);
     if (delete_requested) {

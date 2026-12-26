@@ -28,6 +28,8 @@ struct format_field_schema_t {
     std::optional<long double> minimum;
     std::optional<long double> maximum;
     std::span<const std::string_view> choices;
+    // Differs between the difficulties of one song, so new values belong to the difficulty.
+    bool is_per_difficulty{};
 };
 
 // The typed fields offered for a format; empty for formats without a schema.

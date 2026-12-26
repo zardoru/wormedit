@@ -364,8 +364,13 @@ void populate_metadata_tab(const workspace_projection_context_t& projection,
     metadata.format_field_total_count = rows.field_count;
     metadata.search_tags_editable = rows.search_tags_editable;
     metadata.song_fields_editable = metadata.song_fields_editable && metadata.search_tags_editable;
-    if (const auto* chart = projection.document.read_chart(metadata.chart_id))
+    if (const auto* chart = projection.document.read_chart(metadata.chart_id)) {
         metadata.selected_chart_source_family = chart->source_family;
+        metadata.offers_osu_fields = chart->source_family == format_family_t::osu_mania ||
+            std::ranges::any_of(projection.document.output_groups, [&](const auto& group) {
+                return group.family == format_family_t::osu_mania && std::ranges::contains(group.charts, chart->id);
+            });
+    }
 }
 void populate_timing_tab(const workspace_projection_context_t& projection, const wormedit::workspace_timing_view_t& tab) {
     auto& result = projection.result;

@@ -189,6 +189,8 @@ struct project_output_group_action_t {
     wormedit::export_audio_settings_t audio;
     wormedit::bms_export_settings_t bms;
     std::vector<wormedit::chart_id_t> chart_ids;
+    // Difficulties whose osu! settings the target's form changed.
+    std::vector<wormedit::osu_difficulty_edit_t> osu_difficulties;
     auto operator==(const project_output_group_action_t&) const -> bool = default;
 };
 } // namespace wormedit::ui

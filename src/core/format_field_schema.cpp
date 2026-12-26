@@ -34,10 +34,14 @@ const std::array stepmania_schema{
 
 const std::array osu_schema{
     format_field_schema_t{family_t::osu_mania, "Difficulty.HPDrainRate", "HP drain",
-                          type_t::decimal, 0, 10, {}},
+                          type_t::decimal, 0, 10, {}, true},
     format_field_schema_t{family_t::osu_mania, "Difficulty.OverallDifficulty",
-                          "Overall difficulty", type_t::decimal, 0, 10, {}},
-    format_field_schema_t{family_t::osu_mania, "Metadata.Version", "Version", type_t::text,
+                          "Overall difficulty", type_t::decimal, 0, 10, {}, true},
+    format_field_schema_t{family_t::osu_mania, "Metadata.TitleUnicode", "Original title", type_t::text,
+                          std::nullopt, std::nullopt, {}},
+    format_field_schema_t{family_t::osu_mania, "Metadata.ArtistUnicode", "Original artist", type_t::text,
+                          std::nullopt, std::nullopt, {}},
+    format_field_schema_t{family_t::osu_mania, "Metadata.Source", "Source", type_t::text,
                           std::nullopt, std::nullopt, {}},
 };
 

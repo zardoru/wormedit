@@ -5,6 +5,7 @@
 
 #include <wormedit/core/bmson_sound_channel_editor.h>
 #include <wormedit/core/lane_profile_switch.h>
+#include <wormedit/core/sound_group_proposal.h>
 
 #include <algorithm>
 #include <limits>
@@ -19,8 +20,11 @@ namespace wormedit {
 namespace {
 
 
+// What shares a BGM lane: the sounds of a group; without a group, the sounds whose names are a series
+// (kick_1, kick_2); otherwise the sound alone.
+enum class group_kind_t { sound, series, group };
 struct group_key_t {
-    bool is_group{};
+    group_kind_t kind{};
     std::uint64_t id{};
     auto operator<=>(const group_key_t&) const = default;
 };
@@ -55,13 +59,30 @@ struct candidates_t {
     auto operator==(const candidates_t&) const -> bool = default;
 };
 
+// The series that Suggest groups would find among the sounds without a group, by sound name.
+auto find_name_series(std::span<const resource_entry_t> resources) -> std::unordered_map<std::string, group_key_t> {
+    std::vector<std::string> names;
+    for (const auto& resource : resources)
+        if (!resource.sound_group && !resource.has_role(resource_role_t::bga)) names.push_back(resource.name);
+    std::unordered_map<std::string, group_key_t> series;
+    std::uint64_t index{};
+    for (const auto& proposed : propose_sound_groups(names, {}).groups) {
+        for (const auto& name : proposed.members) series.emplace(name, group_key_t{group_kind_t::series, index});
+        ++index;
+    }
+    return series;
+}
+
 auto make_resource_keys(std::span<const resource_entry_t> resources) -> resource_keys_t {
+    const auto series = find_name_series(resources);
+    const auto key_of = [&](const resource_entry_t& resource) -> group_key_t {
+        if (resource.sound_group) return {group_kind_t::group, resource.sound_group->value};
+        const auto found = series.find(resource.name);
+        return found == series.end() ? group_key_t{group_kind_t::sound, resource.id.value} : found->second;
+    };
     resource_keys_t keys;
     keys.reserve(resources.size());
-    for (const auto& resource : resources)
-        keys.emplace(resource.id.value, resource.sound_group
-                                            ? group_key_t{true, resource.sound_group->value}
-                                            : group_key_t{false, resource.id.value});
+    for (const auto& resource : resources) keys.emplace(resource.id.value, key_of(resource));
     return keys;
 }
 
@@ -70,7 +91,7 @@ auto event_group(const bgm_event_t& event,
     -> std::optional<group_key_t> {
     if (!event.sound) return std::nullopt;
     const auto found = resource_keys.find(event.sound->value);
-    return found == resource_keys.end() ? std::optional<group_key_t>{{false, event.sound->value}}
+    return found == resource_keys.end() ? std::optional<group_key_t>{{group_kind_t::sound, event.sound->value}}
                                         : std::optional<group_key_t>{found->second};
 }
 
@@ -79,7 +100,7 @@ auto note_group(const note_t& note,
     -> std::optional<group_key_t> {
     if (!note.sound) return std::nullopt;
     const auto found = resource_keys.find(note.sound->value);
-    return found == resource_keys.end() ? std::optional<group_key_t>{{false, note.sound->value}}
+    return found == resource_keys.end() ? std::optional<group_key_t>{{group_kind_t::sound, note.sound->value}}
                                         : std::optional<group_key_t>{found->second};
 }
 

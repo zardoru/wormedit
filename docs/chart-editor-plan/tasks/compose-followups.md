@@ -280,6 +280,8 @@ Apply the stale-plan check (rule 9) first.
   (`0A`, `7F`) or pitch (`C#4`) make no groups of names like `A1`, `A2`. Grouped sounds rose from 78% to 94%; in the
   worst tenth of the songs from at most 11% to at most 78%. A leading index and the folder name were tried too; neither
   changed the result.
+- **Move to BGM (2026-12-26):** *Move to BGM* uses the same rule for sounds without a group, so a series shares a BGM
+  column before anything is grouped. A sound's own group always wins.
 
 ## T-355 Review proposed groups before an import commits
 

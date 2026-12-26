@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <span>
 #include <source_location>
 #include <string>
@@ -144,6 +145,30 @@ TEST_CASE("same-asset ungrouped resources do not join a tagged sound group",
     require_move(plan.diagnostics.empty());
     check_move(plan.value.assignments[0].lane == object_id_t{10});
     check_move(plan.value.assignments[1].lane == object_id_t{9});
+}
+
+TEST_CASE("sounds without a group share a BGM lane when their names are a series", "[unit][core][note-to-bgm]") {
+    auto song = plain_song();
+    song.resources = {{.id = resource_id_t{1}, .name = "kick_1.wav"}, {.id = resource_id_t{2}, .name = "snare_1.wav"},
+                      {.id = resource_id_t{3}, .name = "kick_2.wav"}, {.id = resource_id_t{4}, .name = "snare_2.wav"}};
+    auto& chart = song.charts.front();
+    chart.measures[0].notes[0].sound = resource_id_t{1};
+    chart.measures[0].notes[1].sound = resource_id_t{2};
+    chart.measures[1].notes[0].sound = resource_id_t{4};
+    chart.measures[1].notes.push_back({.id = object_id_t{4}, .position = {measure_id_t{2}, 480}, .lane = lane_id_t{1},
+                                       .sound = resource_id_t{3}});
+    const auto lanes_of_kicks_and_snares = [&] {
+        const std::array all{object_id_t{1}, object_id_t{2}, object_id_t{3}, object_id_t{4}};
+        const auto plan = note_to_bgm_allocation_t::from(chart, song.resources, all, std::nullopt);
+        std::map<std::uint64_t, std::uint64_t> lanes;
+        for (const auto& assignment : plan.value.assignments) lanes.emplace(assignment.note.value, assignment.lane.value);
+        return lanes;
+    };
+    CHECK(lanes_of_kicks_and_snares() == std::map<std::uint64_t, std::uint64_t>{{1, 9}, {4, 9}, {2, 10}, {3, 10}});
+    // A group that the user made wins over the names.
+    song.resources[3].sound_group = sound_group_id_t{7};
+    song.resources[0].sound_group = sound_group_id_t{7};
+    CHECK(lanes_of_kicks_and_snares() == std::map<std::uint64_t, std::uint64_t>{{1, 9}, {3, 9}, {2, 10}, {4, 9}});
 }
 
 TEST_CASE("tagged groups and implicit resource keys stay distinct with deterministic tie ranking",

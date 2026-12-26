@@ -521,6 +521,11 @@ enum class sv_recipe_sampling_mode_t {
     adaptive,
 };
 
+// What makes a recipe's curve start over. `none` runs it once across the whole range; `beats` every
+// fixed length; `note_to_note` fills each gap between notes; `each_note` runs for a fixed length
+// from every note.
+enum class sv_recipe_repeat_kind_t { none, beats, note_to_note, each_note };
+
 enum class sv_recipe_curve_t {
     constant,
     linear,

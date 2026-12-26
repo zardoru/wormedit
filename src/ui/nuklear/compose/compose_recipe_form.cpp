@@ -258,8 +258,45 @@ static_assert(curve_labels.size() == static_cast<std::size_t>(wormedit::sv_recip
 struct curve_choice_t {
     wormedit::sv_recipe_curve_t curve{};
     wormedit::sv_curve_preset_t preset{};
+    bool teleport{};
     auto operator==(const curve_choice_t&) const -> bool = default;
 };
+
+// Where a bump starts when it ends with its span.
+auto last_bump_start(const form_t& form) -> std::optional<wormedit::signed_rational_t> {
+    const auto length = wormedit::parse_exact_rational(form.bump_length.text);
+    if (!length || length->numerator < 0 || static_cast<std::uint64_t>(length->numerator) > length->denominator)
+        return std::nullopt;
+    return wormedit::signed_rational_t{static_cast<std::int64_t>(length->denominator) - length->numerator,
+                                       length->denominator};
+}
+
+auto is_first_bump(const form_t& form) -> bool {
+    return wormedit::parse_exact_rational(form.bump_start.text) == wormedit::signed_rational_t{0, 1};
+}
+
+// Teleport is a repeating bump at either end of its span whose jump is solved, so every repeat covers
+// its usual distance.
+auto is_teleport(const form_t& form) -> bool {
+    return form.curve == wormedit::sv_recipe_curve_t::bump &&
+           form.repeat != wormedit::sv_recipe_repeat_kind_t::none && form.postprocess.size() == 1 &&
+           form.postprocess.front().kind == wormedit::sv_recipe_postprocess_kind_t::balance_bump &&
+           form.postprocess.front().solve == wormedit::sv_recipe_bump_solve_t::x &&
+           (is_first_bump(form) || wormedit::parse_exact_rational(form.bump_start.text) == last_bump_start(form));
+}
+
+// Freezes at 0.1x and jumps to the next note at up to 10x, the range osu! allows.
+void set_teleport(form_t& form) {
+    set_rational(form.bump_start, "0");
+    set_rational(form.bump_length, "1/11");
+    set_rational(form.bump_x, "10");
+    set_rational(form.bump_y, "0.1");
+    form.repeat = wormedit::sv_recipe_repeat_kind_t::note_to_note;
+    form.impulses.clear();
+    form.postprocess = {{.kind = wormedit::sv_recipe_postprocess_kind_t::balance_bump,
+                         .solve = wormedit::sv_recipe_bump_solve_t::x}};
+    set_rational(form.postprocess.front().value, "1");
+}
 
 void default_grid_step(const wormedit::ui::compose_recipe_form_view_t& view, form_t& form);
 void set_grid_points(const wormedit::ui::compose_recipe_form_view_t& view, form_t& form);
@@ -267,8 +304,13 @@ void set_grid_points(const wormedit::ui::compose_recipe_form_view_t& view, form_
 // A ready-made curve starts from its own values. It repeats, so it needs a point on each grid line.
 void choose_curve(const wormedit::ui::compose_recipe_form_view_t& view, curve_choice_t choice, form_t& form) {
     const bool had_preset = form.lua_preset != wormedit::sv_curve_preset_t::custom;
+    if (is_teleport(form)) {
+        form.postprocess.clear();
+        form.repeat = wormedit::sv_recipe_repeat_kind_t::none;
+    }
     form.curve = choice.curve;
     form.lua_preset = choice.preset;
+    if (choice.teleport) set_teleport(form);
     const auto* preset = wormedit::sv_curve_preset_definition_t::find(choice.preset);
     if (!preset && !had_preset) return;
     form.lua_source_reference[0] = form.lua_entry_point[0] = '\0';
@@ -276,6 +318,8 @@ void choose_curve(const wormedit::ui::compose_recipe_form_view_t& view, curve_ch
     form.lua_parameters.clear();
     form.lua_cycles.clear();
     if (!preset) return;
+    // The ready-made curves time their own repeats.
+    form.repeat = wormedit::sv_recipe_repeat_kind_t::none;
     std::snprintf(form.lua_entry_point, sizeof(form.lua_entry_point), "%.*s",
                   static_cast<int>(preset->entry_point.size()), preset->entry_point.data());
     for (const auto& parameter : preset->parameters) {
@@ -294,6 +338,7 @@ auto curve_combo(nk_context* context, const wormedit::ui::compose_recipe_form_vi
         std::vector<std::pair<const char*, curve_choice_t>> list;
         for (std::size_t index = 0; index + 1 < curve_labels.size(); ++index)
             list.push_back({curve_labels[index], {.curve = static_cast<curve_t>(index)}});
+        list.push_back({"Teleport", {.curve = curve_t::bump, .teleport = true}});
         for (const auto& preset : wormedit::sv_curve_preset_definition_t::all())
             list.push_back({preset.label, {.curve = curve_t::lua_expression, .preset = preset.id}});
         list.push_back({curve_labels.back(), {.curve = curve_t::lua_expression}});
@@ -305,7 +350,8 @@ auto curve_combo(nk_context* context, const wormedit::ui::compose_recipe_form_vi
         return list;
     }();
     const curve_choice_t current{.curve = form.curve,
-        .preset = form.curve == curve_t::lua_expression ? form.lua_preset : wormedit::sv_curve_preset_t::custom};
+        .preset = form.curve == curve_t::lua_expression ? form.lua_preset : wormedit::sv_curve_preset_t::custom,
+        .teleport = is_teleport(form)};
     const auto selected = static_cast<int>(
         std::ranges::find(choices, current, &std::pair<const char*, curve_choice_t>::second) - choices.begin());
     const auto picked = chrome::safe_combo(context, names.data(), static_cast<int>(names.size()), selected,
@@ -359,7 +405,54 @@ void render_shape(nk_context* context, const wormedit::ui::compose_recipe_form_v
                      bottom, static_cast<int>(std::strlen(bottom)), font, transparent, muted);
 }
 
+constexpr std::array<const char*, 2> jump_labels{"First", "Last"};
+
+auto teleport_values(nk_context* context, form_t& form) -> edit_t {
+    const auto was_last = is_first_bump(form) ? 0 : 1;
+    auto edit = labeled_rational(context, "Freeze", "The speed between jumps; lower looks more frozen",
+                                 form.bump_y, value_step);
+    edit |= labeled_rational(context, "Jump lasts",
+        "The jump's share of each repeat, from 0 to 1. Shorter is snappier but faster; 1/11 at a 0.1 freeze needs 10x",
+        form.bump_length, span_step);
+    label_row(context, "Jump", "First: leaps off each note, then freezes. Last: freezes, then leaps to the next note");
+    const auto is_last = chrome::Segmented{.labels = jump_labels.data(), .count = static_cast<int>(jump_labels.size()),
+                                           .selected = was_last}.render(context);
+    edit |= edit_t::picked(is_last != was_last);
+    const auto start = is_last ? last_bump_start(form) : wormedit::signed_rational_t{0, 1};
+    if (edit.changed && start)
+        set_rational(form.bump_start, wormedit::format_exact_rational(*start).c_str());
+    return edit;
+}
+
+constexpr std::array<const char*, 4> repeat_labels{"Off", "Every few beats", "Note to note", "From each note"};
+static_assert(repeat_labels.size() == static_cast<std::size_t>(wormedit::sv_recipe_repeat_kind_t::each_note) + 1);
+constexpr auto repeat_hint =
+    "Runs the whole curve again and again. The note choices use every note in the recipe's area and follow your edits";
+
+auto repeats_by_itself(const form_t& form) -> bool {
+    return form.curve == wormedit::sv_recipe_curve_t::lua_expression &&
+           form.lua_preset != wormedit::sv_curve_preset_t::custom;
+}
+
+// Impulses and repeats exclude each other, so only one of them is offered.
+auto repeat_values(nk_context* context, const wormedit::ui::compose_recipe_form_view_t& view, form_t& form)
+    -> edit_t {
+    if (repeats_by_itself(form) || !form.impulses.empty()) return {};
+    label_row(context, "Repeat", repeat_hint);
+    const auto current = static_cast<int>(form.repeat);
+    const auto picked = chrome::safe_combo(context, repeat_labels.data(), static_cast<int>(repeat_labels.size()),
+                                           current, static_cast<int>(row_height), nk_vec2(nk_widget_width(context), 160));
+    auto edit = edit_t::picked(picked != current);
+    if (edit.changed && form.repeat == wormedit::sv_recipe_repeat_kind_t::none) set_grid_points(view, form);
+    form.repeat = static_cast<wormedit::sv_recipe_repeat_kind_t>(picked);
+    if (form.repeat == wormedit::sv_recipe_repeat_kind_t::beats || form.repeat == wormedit::sv_recipe_repeat_kind_t::each_note)
+        edit |= labeled_rational(context, "Length (beats)",
+            "How long one repeat lasts; from a note, it stops early at the next note", form.repeat_beats, length_step);
+    return edit;
+}
+
 auto curve_values(nk_context* context, form_t& form) -> edit_t {
+    if (is_teleport(form)) return teleport_values(context, form);
     switch (form.curve) {
     case wormedit::sv_recipe_curve_t::constant:
         return labeled_rational(context, "Value", "The multiplier across the whole span", form.value_from, value_step);
@@ -462,6 +555,10 @@ auto automatic_points(nk_context* context, form_t& form) -> edit_t {
 }
 
 auto points_values(nk_context* context, const wormedit::ui::compose_recipe_form_view_t& view, form_t& form) -> edit_t {
+    // A repeating step curve needs a point only where its value changes.
+    if (form.repeat != wormedit::sv_recipe_repeat_kind_t::none &&
+        (form.curve == wormedit::sv_recipe_curve_t::constant || form.curve == wormedit::sv_recipe_curve_t::bump))
+        return {};
     label_row(context, "Points",
               "Count: evenly spaced points. Grid: one per grid line. Auto: as many as the curve needs");
     const auto mode = static_cast<int>(points_mode(form));
@@ -608,6 +705,7 @@ auto impulse_row(nk_context* context, wormedit::ui::timing_recipe_impulse_form_t
 }
 
 auto impulse_values(nk_context* context, form_t& form) -> edit_t {
+    if (form.repeat != wormedit::sv_recipe_repeat_kind_t::none) return {};
     char title[48]{};
     std::snprintf(title, sizeof(title), "Impulses (%zu)", form.impulses.size());
     static constexpr char key[] = "recipe-impulses";
@@ -893,6 +991,7 @@ auto render_values(const ComposeInspectorContext& inspector, form_t& form) -> ed
     render_shape(context, *view.recipe_form);
     const bool lua = form.curve == wormedit::sv_recipe_curve_t::lua_expression;
     edit |= lua ? lua_fields(context, view, form) : curve_values(context, form);
+    edit |= repeat_values(context, *view.recipe_form, form);
     edit |= points_values(context, *view.recipe_form, form);
     edit |= transition_values(context, form);
     edit |= adjust_values(context, form);

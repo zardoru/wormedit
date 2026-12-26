@@ -135,6 +135,7 @@ class sv_recipe_prepared_t {
     chart_id_t chart_;
     std::uint64_t divisions_{};
     sv_recipe_row_range_t range_{};
+    std::vector<sv_recipe_row_range_t> cycles_;
     sv_recipe_samples_t samples_;
     sv_recipe_samples_t raw_samples_;
     std::vector<sv_recipe_emission_t> emissions_;

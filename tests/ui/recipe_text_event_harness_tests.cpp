@@ -115,3 +115,29 @@ TEST_CASE("Only a live popup overrides its parent text editor", "[frontend-state
     window.edit.active = 0;
     check_recipe(!has_active_text_edit(&context));
 }
+
+TEST_CASE("Teleport is one choice in the Curve list and shows only its own values",
+          "[frontend-state][event-harness][recipe-text]") {
+    nuklear_event_harness_t harness{1280, 1000};
+    REQUIRE(harness.ready());
+    prepare_recipe(harness);
+    click_text(harness, "Linear");
+    click_text(harness, "Teleport");
+    const auto& form = worm_ui_nuklear_compose_state().recipe_editor.recipe_edit_form;
+    check_recipe(form.curve == wormedit::sv_recipe_curve_t::bump);
+    check_recipe(form.repeat == wormedit::sv_recipe_repeat_kind_t::note_to_note);
+    REQUIRE(form.postprocess.size() == 1);
+    (void)harness.frame();
+    const auto text = std::string{harness.drawn_text()};
+    check_recipe(text.contains("Teleport") && text.contains("Freeze") && text.contains("Note to note"));
+    check_recipe(!text.contains("Base value") && !text.contains("Impulses"));
+
+    click_text(harness, "Last");
+    check_recipe(std::string_view{form.bump_start.text} == "10/11");
+    check_recipe(std::string{harness.drawn_text()}.contains("Freeze"));
+
+    click_text(harness, "Teleport");
+    click_text(harness, "Linear");
+    check_recipe(form.curve == wormedit::sv_recipe_curve_t::linear);
+    check_recipe(form.repeat == wormedit::sv_recipe_repeat_kind_t::none && form.postprocess.empty());
+}

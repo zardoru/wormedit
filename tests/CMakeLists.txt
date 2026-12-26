@@ -285,6 +285,7 @@ add_executable(wormedit_core_tests
     core/bmson_layer_defaults_tests.cpp
     core/workspace_tests.cpp
     core/sv_recipe_sampling_tests.cpp
+    core/sv_recipe_repeat_tests.cpp
     formats/bms_encoding_guess_tests.cpp
     formats/bms_player_tolerance_tests.cpp
     formats/bms_scope_closing_tests.cpp

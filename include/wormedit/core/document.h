@@ -406,6 +406,18 @@ struct sv_recipe_sampling_t {
     auto operator==(const sv_recipe_sampling_t&) const -> bool = default;
 };
 
+// Notes are read from the chart whenever the recipe is evaluated, so it follows note edits.
+struct sv_recipe_repeat_t {
+    sv_recipe_repeat_kind_t kind{sv_recipe_repeat_kind_t::none};
+    // One repeat's length in beats, for `beats` and `each_note`.
+    rational_t beats{1, 1};
+    [[nodiscard]] auto is_active() const -> bool { return kind != sv_recipe_repeat_kind_t::none; }
+    [[nodiscard]] auto has_length() const -> bool {
+        return kind == sv_recipe_repeat_kind_t::beats || kind == sv_recipe_repeat_kind_t::each_note;
+    }
+    auto operator==(const sv_recipe_repeat_t&) const -> bool = default;
+};
+
 struct sv_recipe_postprocess_t {
     sv_recipe_postprocess_kind_t kind{sv_recipe_postprocess_kind_t::multiply};
     sv_recipe_normalization_t mode{sv_recipe_normalization_t::preserve_displacement};
@@ -465,7 +477,9 @@ struct sv_recipe_t {
     sv_recipe_output_t output{sv_recipe_output_t::sv};
     sv_recipe_curve_t curve{sv_recipe_curve_t::linear};
     sv_recipe_parameters_t parameters;
+    // With a repeat, the points are per repeat.
     sv_recipe_sampling_t sampling;
+    sv_recipe_repeat_t repeat;
     // Lua source for the lua_expression curve; empty for every other curve.
     std::string expression_source;
     std::optional<sv_recipe_lua_t> lua;
@@ -1152,7 +1166,7 @@ struct bookmark_list_order_t {
     auto operator==(const bookmark_list_order_t&) const -> bool = default;
 };
 
-inline constexpr std::uint32_t current_document_schema_version = 32;
+inline constexpr std::uint32_t current_document_schema_version = 33;
 struct song_document_t {
     std::uint32_t schema_version{current_document_schema_version};
     song_id_t id;

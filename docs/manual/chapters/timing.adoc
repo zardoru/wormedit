@@ -312,6 +312,31 @@ Stages run in their listed order on the same sampled step values used by preview
 Raw and final samples are transient; the project stores only the recipe and its stages.
 Zero denominators, non-finite values and target-forbidden results reject the batch.
 
+[#sv-repeat]
+=== Repeating a curve on notes
+
+*Repeat* runs the whole curve again and again inside the recipe's area:
+
+* *Every few beats* starts it over after *Length (beats)*.
+* *Note to note* fits one run into each gap between notes, however long the gap is.
+* *From each note* starts it on every note and lasts *Length (beats)*, or until the next note.
+
+The note choices use every note in the area and follow your edits: add, move or delete notes and the
+SV points move with them. Notes at the same time count once; mines, fakes and invisible notes are
+ignored. Outside the repeats the chart keeps its own speed. *Points* applies to each repeat, and
+*Constant* and *Bump* write a point only where the speed changes. A recipe can write up to 4096
+points; split a longer one into several areas.
+
+*Teleport*, in the *Curve* list, sets this up for a common effect: the chart nearly freezes, then
+jumps to the next note. *Freeze* is the slow speed and *Jump lasts* is the jump's share of each gap.
+*Jump* chooses whether it leaps off each note and then freezes (*First*) or freezes and then leaps
+(*Last*). The jump's speed is worked out for each gap, so every note keeps its usual spacing. The
+starting values, a freeze of 0.1× and a jump of 1/11, stay within the 10× osu! allows.
+
+For one steady stop-motion effect that ignores the notes, set *Repeat* to *Every few beats*.
+To make an effect grow or fade, put a second recipe over the same area, such as a *Linear* one with
+*Points* on *Grid*: overlapping recipes multiply.
+
 [#sv-ready-made-curves]
 === Ready-made curves
 

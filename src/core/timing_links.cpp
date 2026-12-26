@@ -198,6 +198,8 @@ auto link_recipe_grid_error(const chart_document_t& source, const chart_document
     if (target.divisions_per_standard_measure % source.divisions_per_standard_measure == 0) return std::nullopt;
     for (const auto& recipe : source.sv_recipes) {
         if (!recipe.enabled || timing_category_info_t::for_recipe(recipe.output) != category) continue;
+        // A repeating recipe places its points on whichever chart it is evaluated for.
+        if (recipe.repeat.is_active()) continue;
         auto sampling = recipe;
         // Script values do not affect a fixed sampling schedule. Reuse the built-in
         // sampler to prove those coordinates without executing a script here.

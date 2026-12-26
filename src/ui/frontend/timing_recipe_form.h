@@ -62,6 +62,8 @@ struct timing_recipe_form_t {
     wormedit::ui::timing_recipe_rational_text_t tolerance{};
     wormedit::ui::timing_recipe_rational_text_t transition_duration{};
     bool transition_is_seconds{};
+    wormedit::sv_recipe_repeat_kind_t repeat{};
+    wormedit::ui::timing_recipe_rational_text_t repeat_beats{"1"};
     char fixed_point_count[integer_text_bytes]{};
     char fixed_step_rows[integer_text_bytes]{};
     char adaptive_max_points[integer_text_bytes]{};

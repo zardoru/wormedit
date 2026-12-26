@@ -54,6 +54,8 @@ auto form_enums_valid(const wormedit::ui::timing_recipe_form_t& form) -> bool {
     return wormedit::is_known_sv_recipe_output(form.output) &&
            form.curve >= wormedit::sv_recipe_curve_t::constant &&
            form.curve <= wormedit::sv_recipe_curve_t::lua_expression &&
+           form.repeat >= wormedit::sv_recipe_repeat_kind_t::none &&
+           form.repeat <= wormedit::sv_recipe_repeat_kind_t::each_note &&
            form.sampling_mode >= wormedit::sv_recipe_sampling_mode_t::fixed &&
            form.sampling_mode <= wormedit::sv_recipe_sampling_mode_t::adaptive &&
            form.fixed_extent >= wormedit::ui::timing_recipe_fixed_extent_t::point_count &&
@@ -154,6 +156,14 @@ auto set_sampling(sv_recipe_t& candidate, const wormedit::ui::timing_recipe_form
                : set_adaptive_sampling(candidate, form);
 }
 
+auto set_repeat(sv_recipe_t& candidate, const wormedit::ui::timing_recipe_form_t& form) -> bool {
+    candidate.repeat.kind = form.repeat;
+    if (!candidate.repeat.has_length()) return true;
+    const auto beats = parse_unsigned_rational(form.repeat_beats);
+    if (beats) candidate.repeat.beats = *beats;
+    return beats.has_value();
+}
+
 auto set_transition(sv_recipe_t& candidate, const wormedit::ui::timing_recipe_form_t& form) -> bool {
     if (candidate.output != sv_recipe_output_t::speeds) {
         candidate.transition_duration.reset();
@@ -206,6 +216,7 @@ auto recipe_from_form(const wormedit::ui::timing_recipe_form_t& form, const sv_r
         candidate.lua.reset();
     }
     if (!set_curve_parameters(candidate, form) || !set_sampling(candidate, form) ||
+        !set_repeat(candidate, form) ||
         !set_transition(candidate, form) || !set_impulses(candidate, form) ||
         !set_postprocess(candidate, form))
         return std::nullopt;
@@ -349,6 +360,8 @@ void wormedit::ui::timing_recipe_form_t::refill(const wormedit::sv_recipe_t& rec
         set_text(field.value, stage.value);
         form.postprocess.push_back(field);
     }
+    form.repeat = recipe.repeat.kind;
+    set_text(form.repeat_beats, recipe.repeat.beats);
     form.sampling_mode = recipe.sampling.mode;
     form.fixed_extent = recipe.sampling.fixed_step_rows ? wormedit::ui::timing_recipe_fixed_extent_t::step_rows
                                                         : wormedit::ui::timing_recipe_fixed_extent_t::point_count;

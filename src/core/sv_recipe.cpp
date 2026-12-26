@@ -245,10 +245,12 @@ auto is_valid_recipe_enum_domains(const sv_recipe_t& recipe, diagnostic_list_t& 
         static_cast<unsigned int>(recipe.curve) <=
             static_cast<unsigned int>(sv_recipe_curve_t::lua_expression) &&
         static_cast<unsigned int>(recipe.sampling.mode) <=
-            static_cast<unsigned int>(sv_recipe_sampling_mode_t::adaptive);
+            static_cast<unsigned int>(sv_recipe_sampling_mode_t::adaptive) &&
+        static_cast<unsigned int>(recipe.repeat.kind) <=
+            static_cast<unsigned int>(sv_recipe_repeat_kind_t::each_note);
     if (!valid) {
         reject(diagnostics, diagnostic_code_t::invalid_id,
-               "SV recipe contains an unknown output, curve, or sampling mode");
+               "SV recipe contains an unknown output, curve, sampling mode, or repeat");
     }
     return valid;
 }
@@ -275,6 +277,8 @@ void validate_bump_region(const sv_recipe_t& recipe, std::uint64_t span,
                "bump region must be a positive subrange of normalized [0, 1]");
         return;
     }
+    // Repeats differ in length, so each one rounds its bump to its own rows.
+    if (recipe.repeat.is_active()) return;
     const auto begin_offset = offset_for_fraction(span, recipe.parameters.bump_start);
     if (!begin_offset || recipe.parameters.bump_start.numerator < 0 ||
         recipe.parameters.bump_length.numerator < 0) {
@@ -336,15 +340,16 @@ void validate_sampling(const sv_recipe_t& recipe, std::uint64_t span,
         } else if (sampling.fixed_point_count.has_value()) {
             const auto count = *sampling.fixed_point_count;
             if (count < 2 || count > maximum_sv_recipe_sample_points ||
-                span % static_cast<std::uint64_t>(count - 1) != 0) {
+                (!recipe.repeat.is_active() && span % static_cast<std::uint64_t>(count - 1) != 0)) {
                 reject(diagnostics, diagnostic_code_t::invalid_resolution,
                        uneven_point_count_message(count, span));
             }
         } else if (*sampling.fixed_step_rows == 0 ||
                    *sampling.fixed_step_rows > maximum_parameter_denominator ||
-                   span / *sampling.fixed_step_rows +
-                           static_cast<std::uint64_t>(span % *sampling.fixed_step_rows != 0) + 1 >
-                       maximum_sv_recipe_sample_points) {
+                   (!recipe.repeat.is_active() &&
+                    span / *sampling.fixed_step_rows +
+                            static_cast<std::uint64_t>(span % *sampling.fixed_step_rows != 0) + 1 >
+                        maximum_sv_recipe_sample_points)) {
             reject(diagnostics, diagnostic_code_t::invalid_resolution,
                    "fixed SV row step must be positive and bounded");
         }
@@ -360,6 +365,19 @@ void validate_sampling(const sv_recipe_t& recipe, std::uint64_t span,
         reject(diagnostics, diagnostic_code_t::invalid_resolution,
                "SV recipe point cap must be in 2..4096");
     }
+}
+
+void validate_repeat(const sv_recipe_t& recipe, diagnostic_list_t& diagnostics) {
+    if (!recipe.repeat.is_active()) return;
+    const auto& beats = recipe.repeat.beats;
+    if (recipe.repeat.has_length() &&
+        (beats.numerator == 0 || beats.denominator == 0 ||
+         beats.numerator > maximum_parameter_denominator || beats.denominator > maximum_parameter_denominator))
+        reject(diagnostics, diagnostic_code_t::invalid_rational, "A repeat needs a length above 0 beats");
+    if (!recipe.impulses.empty())
+        reject(diagnostics, diagnostic_code_t::unsupported_feature, "Impulses cannot be used with Repeat");
+    if (recipe.lua && recipe.lua->mode == sv_recipe_lua_mode_t::ordered)
+        reject(diagnostics, diagnostic_code_t::unsupported_feature, "Ordered Lua curves cannot be used with Repeat");
 }
 
 constexpr std::size_t maximum_expression_source_bytes = 16 * 1024;
@@ -596,6 +614,7 @@ auto validate_sv_recipe(const chart_document_t& chart, const sv_recipe_t& recipe
     validate_expression_source(recipe, diagnostics);
     validate_transition(recipe, diagnostics);
     validate_sampling(recipe, span, diagnostics);
+    validate_repeat(recipe, diagnostics);
     validate_curve_outputs(recipe, diagnostics);
     validate_lua_descriptor(recipe, span, diagnostics);
     validate_impulses(recipe, span, diagnostics);
@@ -794,6 +813,208 @@ auto sample_script_emissions(const chart_document_t& chart, const sv_recipe_t& r
     return result;
 }
 
+// ---- Repeats: the curve runs once per cycle -----------------------------------------------------
+
+auto is_played(note_kind_t kind) -> bool {
+    return kind == note_kind_t::tap || kind == note_kind_t::hold || kind == note_kind_t::roll ||
+           kind == note_kind_t::lift;
+}
+
+// The rows a player hits, once each however many notes share one; a note on the range's end closes
+// the last gap.
+auto played_note_rows(const chart_document_t& chart, const measure_index_t& index,
+                      const sv_recipe_row_range_t& range) -> std::vector<std::uint64_t> {
+    std::set<std::uint64_t> rows;
+    for (const auto& measure : chart.measures) {
+        for (const auto& note : measure.notes) {
+            const auto row = is_played(note.kind) ? index.row_of(note.position) : std::nullopt;
+            if (row && *row >= range.begin && *row <= range.end) rows.insert(*row);
+        }
+    }
+    return {rows.begin(), rows.end()};
+}
+
+auto beat_cycles(const sv_recipe_row_range_t& range, long double length)
+    -> std::vector<sv_recipe_row_range_t> {
+    std::vector<sv_recipe_row_range_t> cycles;
+    for (auto begin = range.begin; begin < range.end;) {
+        // Each boundary rounds on its own, so a length between rows does not drift.
+        const auto next = range.begin + static_cast<std::uint64_t>(
+            std::llround(static_cast<long double>(cycles.size() + 1) * length));
+        cycles.push_back({begin, std::clamp(next, begin + 1, range.end)});
+        begin = cycles.back().end;
+    }
+    return cycles;
+}
+
+auto note_cycles(const sv_recipe_repeat_t& repeat, const std::vector<std::uint64_t>& notes,
+                 const sv_recipe_row_range_t& range, long double length)
+    -> std::vector<sv_recipe_row_range_t> {
+    std::vector<sv_recipe_row_range_t> cycles;
+    for (std::size_t note = 0; note < notes.size(); ++note) {
+        const auto begin = notes[note];
+        const bool is_last = note + 1 == notes.size();
+        if (repeat.kind == sv_recipe_repeat_kind_t::note_to_note) {
+            if (!is_last) cycles.push_back({begin, notes[note + 1]});
+            continue;
+        }
+        const auto limit = is_last ? range.end : notes[note + 1];
+        const auto end = begin + std::max<std::uint64_t>(1, static_cast<std::uint64_t>(std::llround(length)));
+        if (begin < limit) cycles.push_back({begin, std::min(end, limit)});
+    }
+    return cycles;
+}
+
+// Where the recipe's curve starts over, in order and without overlaps. Empty when it runs once.
+auto recipe_cycles(const chart_document_t& chart, const sv_recipe_t& recipe,
+                   const measure_index_t& index, const sv_recipe_row_range_t& range)
+    -> std::vector<sv_recipe_row_range_t> {
+    if (!recipe.repeat.is_active()) return {};
+    const auto length = std::max(1.0L, to_long_double(recipe.repeat.beats) *
+        static_cast<long double>(chart.divisions_per_standard_measure) / 4.0L);
+    if (recipe.repeat.kind == sv_recipe_repeat_kind_t::beats) return beat_cycles(range, length);
+    return note_cycles(recipe.repeat, played_note_rows(chart, index, range), range, length);
+}
+
+// The bump's rows inside one cycle. The end rounds up: a jump that lasts a little longer needs less
+// speed to cover the same distance, where a shorter one could need more than a game allows.
+auto bump_rows(const sv_recipe_t& recipe, const sv_recipe_row_range_t& cycle) -> sv_recipe_row_range_t {
+    constexpr long double rounding_slack = 1.0e-6L;
+    const auto length = cycle.end - cycle.begin;
+    const auto rows = static_cast<long double>(length);
+    const auto from = to_long_double(recipe.parameters.bump_start);
+    const auto to = from + to_long_double(recipe.parameters.bump_length);
+    const auto begin = std::min(length - 1, static_cast<std::uint64_t>(from * rows + rounding_slack));
+    const auto end = static_cast<std::uint64_t>(std::ceil(to * rows - rounding_slack));
+    return {cycle.begin + begin, cycle.begin + std::clamp(end, begin + 1, length)};
+}
+
+using recipe_points_t = std::map<std::uint64_t, long double>;
+
+void add_cycle_steps(recipe_points_t& points, const sv_recipe_t& recipe,
+                     const sv_recipe_row_range_t& cycle) {
+    if (recipe.curve == sv_recipe_curve_t::constant) {
+        points.insert_or_assign(cycle.begin, to_long_double(recipe.parameters.value_from));
+        return;
+    }
+    const auto bump = bump_rows(recipe, cycle);
+    points.insert_or_assign(cycle.begin, to_long_double(recipe.parameters.bump_y));
+    points.insert_or_assign(bump.begin, to_long_double(recipe.parameters.bump_x));
+    if (bump.end < cycle.end) points.insert_or_assign(bump.end, to_long_double(recipe.parameters.bump_y));
+}
+
+void add_cycle_curve(recipe_points_t& points, const sv_recipe_t& recipe,
+                     const sv_recipe_row_range_t& cycle, sv_recipe_sample_outcome_t& result,
+                     const recipe_evaluator_t& evaluate) {
+    recipe_points_t sampled;
+    const auto rows = cycle.end - cycle.begin;
+    const auto add = [&](std::uint64_t offset) {
+        return ensure_sample_point(sampled, cycle.begin + offset, recipe, cycle, result.diagnostics, evaluate);
+    };
+    if (recipe.sampling.mode == sv_recipe_sampling_mode_t::adaptive) {
+        (void)add_adaptive_sample_points(sampled, recipe, cycle, result, evaluate);
+    } else if (const auto step = recipe.sampling.fixed_step_rows) {
+        for (std::uint64_t offset = 0; offset < rows && add(offset); offset += *step) {}
+    } else {
+        // Evenly spaced as if the last point were on the cycle's end, where the next one takes over.
+        const std::uint64_t last = *recipe.sampling.fixed_point_count - 1;
+        for (std::uint64_t point = 0; point < last && add((point * rows + last / 2) / last); ++point) {}
+    }
+    sampled.erase(sampled.lower_bound(cycle.end), sampled.end());
+    points.merge(sampled);
+}
+
+auto is_step_curve(sv_recipe_curve_t curve) -> bool {
+    return curve == sv_recipe_curve_t::constant || curve == sv_recipe_curve_t::bump;
+}
+
+// Rows outside every cycle keep the chart's own speed.
+void fill_between_cycles(recipe_points_t& points, std::span<const sv_recipe_row_range_t> cycles,
+                         const sv_recipe_row_range_t& range) {
+    points.try_emplace(range.begin, 1.0L);
+    for (const auto& cycle : cycles)
+        if (cycle.end < range.end) points.try_emplace(cycle.end, 1.0L);
+}
+
+auto cycle_emissions(const recipe_points_t& points) -> diagnosed_t<std::vector<sv_recipe_emission_t>> {
+    diagnosed_t<std::vector<sv_recipe_emission_t>> result;
+    if (points.size() > maximum_sv_recipe_sample_points) {
+        reject(result.diagnostics, diagnostic_code_t::invalid_resolution,
+               "This recipe needs " + std::to_string(points.size()) + " SV points; the most is " +
+                   std::to_string(maximum_sv_recipe_sample_points) +
+                   ". Use fewer points per repeat, or split it into shorter recipes.");
+        return result;
+    }
+    for (const auto& [row, value] : points) result.value.push_back({.absolute_row = row, .value = value});
+    return result;
+}
+
+struct cycle_sampling_t {
+    const sv_recipe_t& recipe;
+    std::span<const sv_recipe_row_range_t> cycles;
+    const sv_recipe_row_range_t& range;
+
+    // `evaluator_for` returns how one cycle's rows are evaluated.
+    template <class EvaluatorFor>
+    auto sample(sv_recipe_sample_outcome_t& result, const EvaluatorFor& evaluator_for) const -> recipe_points_t {
+        recipe_points_t points;
+        for (const auto& cycle : cycles) {
+            // Points already past the cap only make the rejection's count larger.
+            if (!result.diagnostics.empty() || points.size() > 16 * maximum_sv_recipe_sample_points) break;
+            if (is_step_curve(recipe.curve)) add_cycle_steps(points, recipe, cycle);
+            else add_cycle_curve(points, recipe, cycle, result, evaluator_for(cycle));
+        }
+        fill_between_cycles(points, cycles, range);
+        return points;
+    }
+};
+
+auto sample_script_cycles(const chart_document_t& chart, const cycle_sampling_t& sampling,
+                          const measure_index_t& index, sv_recipe_sample_outcome_t& result) -> recipe_points_t {
+    const auto* backend = sv_recipe_evaluation_scope_t::current();
+    auto started = backend ? backend->start(chart, sampling.recipe)
+                           : diagnosed_t<std::unique_ptr<sv_recipe_script_session_t>>{};
+    result.diagnostics = std::move(started.diagnostics);
+    if (!started.value) {
+        if (result.diagnostics.empty())
+            reject(result.diagnostics, diagnostic_code_t::unsupported_feature,
+                   "Lua SV recipes require an explicit evaluation scope");
+        return {};
+    }
+    const auto baseline = base_events_for(chart, sampling.recipe.output, index);
+    auto points = sampling.sample(result, [&](const sv_recipe_row_range_t& cycle) -> recipe_evaluator_t {
+        return [&, cycle](std::uint64_t row) {
+            script_sampling_context_t context{sampling.recipe, *started.value, cycle, baseline, result.diagnostics};
+            return context.evaluate(row);
+        };
+    });
+    const auto finished = started.value->finish();
+    result.diagnostics.insert(result.diagnostics.end(), finished.begin(), finished.end());
+    return points;
+}
+
+struct cycle_samples_t {
+    std::vector<sv_recipe_emission_t> emissions;
+    bool tolerance_met{true};
+};
+
+auto sample_cycles(const chart_document_t& chart, const sv_recipe_t& recipe) -> diagnosed_t<cycle_samples_t> {
+    if (auto invalid = validate_sv_recipe(chart, recipe); !invalid.empty())
+        return {.diagnostics = std::move(invalid)};
+    const auto index = measure_index_t::from(chart);
+    const auto range = *recipe_range(chart, recipe, *index);
+    const auto cycles = recipe_cycles(chart, recipe, *index, range);
+    const cycle_sampling_t sampling{.recipe = recipe, .cycles = cycles, .range = range};
+    sv_recipe_sample_outcome_t sampled;
+    const auto points = recipe.curve == sv_recipe_curve_t::lua_expression
+        ? sample_script_cycles(chart, sampling, *index, sampled)
+        : sampling.sample(sampled, [](const sv_recipe_row_range_t&) { return recipe_evaluator_t{}; });
+    if (!sampled.diagnostics.empty()) return {.diagnostics = std::move(sampled.diagnostics)};
+    auto emissions = cycle_emissions(points);
+    return {.value = {.emissions = std::move(emissions.value), .tolerance_met = sampled.value.tolerance_met},
+            .diagnostics = std::move(emissions.diagnostics)};
+}
+
 auto materialize_sample_points(const chart_document_t&, const sv_recipe_t& recipe,
                                const measure_index_t& index,
                                const sv_recipe_row_range_t& range,
@@ -841,9 +1062,9 @@ auto sv_recipe_samples_t::from(const chart_document_t& chart, const sv_recipe_t&
     if (!result.diagnostics.empty()) {
         return result;
     }
-    if (recipe.curve == sv_recipe_curve_t::lua_expression) {
+    if (recipe.curve == sv_recipe_curve_t::lua_expression || recipe.repeat.is_active()) {
         reject(result.diagnostics, diagnostic_code_t::unsupported_feature,
-               "raw Lua SV inspection requires the prepared recipe owner");
+               "raw Lua or repeating SV inspection requires the prepared recipe owner");
         return result;
     }
     const auto index_result = measure_index_t::from(chart);
@@ -1119,10 +1340,71 @@ void scale_impulse_boxes(std::vector<sv_recipe_impulse_box_t>& boxes, long doubl
     }
 }
 
+// The distance the chart's own scroll covers between two rows.
+auto baseline_distance(const std::vector<authored_multiplier_t>& events, std::uint64_t from, std::uint64_t to)
+    -> long double {
+    long double distance{};
+    auto next = std::upper_bound(events.begin(), events.end(), from,
+        [](std::uint64_t sought, const auto& event) { return sought < event.row; });
+    for (auto row = from; row < to;) {
+        const auto end = next == events.end() ? to : std::min(to, next->row);
+        distance += base_value_at(events, row) * static_cast<long double>(end - row);
+        row = end;
+        if (next != events.end()) ++next;
+    }
+    return distance;
+}
+
+// What one cycle's solved region must be worth for the cycle to cover `target` times its own distance.
+// Nothing when that region is empty; a non-finite value when the chart does not move in it.
+auto balanced_cycle_value(const std::vector<authored_multiplier_t>& base, const sv_recipe_t& recipe,
+    const sv_recipe_row_range_t& cycle, const sv_recipe_postprocess_t& stage,
+    std::span<const sv_recipe_emission_t> emissions) -> std::optional<long double> {
+    const auto bump = bump_rows(recipe, cycle);
+    const auto inside = baseline_distance(base, bump.begin, bump.end);
+    const auto before = baseline_distance(base, cycle.begin, bump.begin);
+    const auto after = baseline_distance(base, bump.end, cycle.end);
+    const auto total = (inside + before + after) * to_long_double(stage.value);
+    if (stage.solve == sv_recipe_bump_solve_t::x) {
+        const auto outside_value = [&](std::uint64_t row, long double distance) {
+            return distance == 0 ? 0.0L : emission_value_at(emissions, row) * distance;
+        };
+        return (total - outside_value(cycle.begin, before) - outside_value(bump.end, after)) / inside;
+    }
+    if (bump.end - bump.begin == cycle.end - cycle.begin) return std::nullopt;
+    return (total - emission_value_at(emissions, bump.begin) * inside) / (before + after);
+}
+
+auto balance_cycles(const chart_document_t& chart, const sv_recipe_t& recipe,
+    std::span<const sv_recipe_row_range_t> cycles, const sv_recipe_postprocess_t& stage,
+    std::vector<sv_recipe_emission_t>& emissions) -> diagnostic_list_t {
+    const auto index = measure_index_t::from(chart);
+    const auto base = base_events_for(chart, recipe.output, *index);
+    for (const auto& cycle : cycles) {
+        const auto value = balanced_cycle_value(base, recipe, cycle, stage, emissions);
+        if (!value) continue;
+        if (!is_valid_curve_result(*value, recipe.output))
+            return {error(diagnostic_code_t::invalid_rational,
+                "A repeat cannot be balanced with these values: the speed it needs is out of range")};
+        const auto bump = bump_rows(recipe, cycle);
+        const auto first = std::ranges::lower_bound(emissions, cycle.begin, {}, &sv_recipe_emission_t::absolute_row);
+        for (auto point = first; point != emissions.end() && point->absolute_row < cycle.end; ++point) {
+            const bool is_inside = point->absolute_row >= bump.begin && point->absolute_row < bump.end;
+            if (is_inside == (stage.solve == sv_recipe_bump_solve_t::x)) point->value = *value;
+        }
+    }
+    return {};
+}
+
 auto transform_recipe_batch(const chart_document_t& chart, const sv_recipe_t& recipe,
-    const sv_recipe_row_range_t& range,
+    const sv_recipe_row_range_t& range, std::span<const sv_recipe_row_range_t> cycles,
     std::vector<sv_recipe_emission_t>& emissions, std::vector<sv_recipe_impulse_box_t>& boxes) -> diagnostic_list_t {
     for (const auto& stage : recipe.postprocess) {
+        if (recipe.repeat.is_active() && stage.kind == sv_recipe_postprocess_kind_t::balance_bump) {
+            if (auto failed = balance_cycles(chart, recipe, cycles, stage, emissions); !failed.empty())
+                return failed;
+            continue;
+        }
         const auto factor = postprocess_factor(chart, recipe, range, emissions, boxes, stage);
         if (!factor)
             return {error(diagnostic_code_t::invalid_rational, "SV postprocess denominator is zero or non-finite")};
@@ -1141,7 +1423,8 @@ auto transform_recipe_batch(const chart_document_t& chart, const sv_recipe_t& re
 auto add_bump_emission_boundaries(const sv_recipe_t& recipe,
     const sv_recipe_row_range_t& range,
     std::vector<sv_recipe_emission_t>& emissions) -> diagnostic_list_t {
-    if (recipe.curve != sv_recipe_curve_t::bump || recipe.postprocess.empty()) return {};
+    if (recipe.curve != sv_recipe_curve_t::bump || recipe.postprocess.empty() || recipe.repeat.is_active())
+        return {};
     const auto span = range.end - range.begin;
     const std::array offsets{*offset_for_fraction(span, recipe.parameters.bump_start),
         *offset_for_fraction_sum(span, recipe.parameters.bump_start, recipe.parameters.bump_length)};
@@ -1190,6 +1473,14 @@ auto sv_recipe_prepared_t::from(const chart_document_t& chart, const sv_recipe_t
         if (const auto* prepared = scope->find(chart, recipe)) return {.value = *prepared};
         if (recipe.curve == sv_recipe_curve_t::lua_expression) return {.value = sv_recipe_prepared_t{}, .diagnostics = {
             error(diagnostic_code_t::invalid_binding, "Lua recipe has no matching prepared snapshot")}};
+    }
+    if (recipe.repeat.is_active()) {
+        auto sampled = sample_cycles(chart, recipe);
+        if (!sampled.diagnostics.empty()) return {.value = sv_recipe_prepared_t{}, .diagnostics = std::move(sampled.diagnostics)};
+        auto prepared = from_emissions(chart, recipe, sampled.value.emissions);
+        prepared.value.samples_.tolerance_met = sampled.value.tolerance_met;
+        prepared.value.raw_samples_.tolerance_met = sampled.value.tolerance_met;
+        return prepared;
     }
     if (recipe.curve == sv_recipe_curve_t::lua_expression) {
         auto sampled = sample_script_emissions(chart, recipe);
@@ -1253,9 +1544,10 @@ auto sv_recipe_prepared_t::from_emissions(const chart_document_t& chart,
         if (!raw.diagnostics.empty()) return {.value = std::move(prepared), .diagnostics = std::move(raw.diagnostics)};
         prepared.raw_samples_ = std::move(raw.value);
     }
+    auto cycles = recipe_cycles(chart, recipe, *index, range);
     std::vector<sv_recipe_emission_t> processed{emissions.begin(), emissions.end()};
     diagnostics = add_bump_emission_boundaries(recipe, range, processed);
-    if (diagnostics.empty()) diagnostics = transform_recipe_batch(chart, recipe, range, processed, boxes.value);
+    if (diagnostics.empty()) diagnostics = transform_recipe_batch(chart, recipe, range, cycles, processed, boxes.value);
     if (!diagnostics.empty())
         return {.value = std::move(prepared), .diagnostics = std::move(diagnostics)};
     auto sampled = sample_recipe_emissions(*index, recipe, range, processed, boxes.value);
@@ -1265,6 +1557,7 @@ auto sv_recipe_prepared_t::from_emissions(const chart_document_t& chart,
         prepared.chart_ = chart.id;
         prepared.divisions_ = chart.divisions_per_standard_measure;
         prepared.range_ = range;
+        prepared.cycles_ = std::move(cycles);
         prepared.emissions_ = std::move(processed);
         prepared.impulse_boxes_ = std::move(boxes.value);
     }
@@ -1297,6 +1590,7 @@ auto sv_recipe_prepared_t::has_matching_geometry(const chart_document_t& chart,
         chart.divisions_per_standard_measure == divisions_ &&
         index.row_of(recipe_.range.begin) == range_.begin &&
         index.row_of(recipe_.range.end, measure_chart_end_policy_t::allow) == range_.end &&
+        cycles_ == recipe_cycles(chart, recipe_, index, range_) &&
         std::ranges::all_of(samples_.points, [&](const auto& point) {
             return index.row_of(point.position) == point.absolute_row;
         });

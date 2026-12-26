@@ -58,3 +58,10 @@ TEST_CASE("osu!mania older stable versions keep integer hit-object times",
         return diagnostic.code == osu_mania_parse_diagnostic_code_t::invalid_hit_object;
     }));
 }
+
+TEST_CASE("osu!mania reader skips a byte-order mark", "[unit][format][osu-mania]") {
+    const auto plain = versioned_chart("14", "12720");
+    const auto marked = parse_text("\xef\xbb\xbf" + plain);
+    REQUIRE(marked.value);
+    CHECK(has_same_timeline(marked.value->charts.front(), parse_text(plain).value->charts.front()));
+}

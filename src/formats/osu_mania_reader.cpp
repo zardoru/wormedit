@@ -898,7 +898,7 @@ auto read_osu_mania(std::span<const std::byte> bytes, osu_mania_parse_options_t 
     try {
         std::string source;
         const auto bom_size = decode_osu_source(bytes, options, source, fail);
-        std::string_view text(source);
+        const auto text = std::string_view{source}.substr(bom_size);
 
         auto scanned = scan_source_lines(text, bom_size, options, fail);
         auto fields = std::move(scanned.fields);

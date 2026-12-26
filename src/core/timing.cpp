@@ -2057,6 +2057,40 @@ auto scroll_speed_components_at(scroll_speed_event_context_t& context,
     return std::pair{scroll, speed};
 }
 
+// The multiplier that covers a span whose speed ramps linearly from begin to end.
+auto average_effective_multiplier(signed_rational_t scroll, signed_rational_t speed_begin,
+                                  signed_rational_t speed_end) -> std::optional<signed_rational_t> {
+    const auto speed_sum = add_exact(speed_begin, speed_end);
+    const auto average_speed = speed_sum ? multiply_exact(*speed_sum, {1, 2}) : std::nullopt;
+    return average_speed ? multiply_exact(scroll, *average_speed) : std::nullopt;
+}
+
+// Scroll displacement after moving a signed row distance at one effective multiplier. Multipliers
+// imported from decimals leave large, unrelated denominators that overflow the exact sum, above all
+// at a chart cursor between grid rows; that sum is then rounded to 1e-12 beats.
+auto displacement_after(signed_rational_t begin, signed_rational_t effective,
+                        signed_rational_t row_distance, std::uint64_t divisions)
+    -> std::optional<signed_rational_t> {
+    const auto beats = multiply_exact(row_distance, {4, divisions});
+    const auto delta = beats ? multiply_exact(effective, *beats) : std::nullopt;
+    const auto exact = delta ? add_exact(begin, *delta) : std::nullopt;
+    if (exact) {
+        return exact;
+    }
+    const auto begin_ticks = timing_arithmetic::clock_ticks(begin);
+    const auto delta_ticks = timing_arithmetic::rounded_factor_ratio(
+        {magnitude(row_distance.numerator), 4, magnitude(effective.numerator),
+         timing_arithmetic::clock_quantum},
+        {row_distance.denominator, divisions, effective.denominator});
+    if (!begin_ticks || !delta_ticks) {
+        return std::nullopt;
+    }
+    const bool is_backwards = (row_distance.numerator < 0) != (effective.numerator < 0);
+    const auto ticks = is_backwards ? timing_arithmetic::retreat_ticks(*begin_ticks, *delta_ticks)
+                                    : timing_arithmetic::advance_ticks(*begin_ticks, *delta_ticks);
+    return ticks ? std::optional{timing_arithmetic::clock_value(*ticks)} : std::nullopt;
+}
+
 auto append_displacement_segment(scroll_speed_event_context_t& context, scroll_speed_index_t& index,
                                  signed_rational_t begin_row, signed_rational_t end_row,
                                  signed_rational_t& cumulative_displacement) -> bool {
@@ -2093,18 +2127,12 @@ auto append_displacement_segment(scroll_speed_event_context_t& context, scroll_s
     if (warped) {
         return true;
     }
-    const auto beat_width =
-        positive_fraction({magnitude(row_width->numerator), 4},
-                          {row_width->denominator, context.chart.divisions_per_standard_measure});
-    const auto speed_sum = add_exact(begin_components->second, end_components->second);
-    const auto average_speed = speed_sum ? multiply_exact(*speed_sum, {1, 2}) : std::nullopt;
-    const auto average_effective =
-        average_speed ? multiply_exact(begin_components->first, *average_speed) : std::nullopt;
-    const auto displacement = average_effective && beat_width
-                                  ? multiply_exact(*average_effective, *beat_width)
-                                  : std::nullopt;
+    const auto effective = average_effective_multiplier(
+        begin_components->first, begin_components->second, end_components->second);
     const auto next_cumulative =
-        displacement ? add_exact(cumulative_displacement, *displacement) : std::nullopt;
+        effective ? displacement_after(cumulative_displacement, *effective, *row_width,
+                                       context.chart.divisions_per_standard_measure)
+                  : std::nullopt;
     if (!next_cumulative) {
         context.diagnostics.push_back(error(timing_error_code_t::arithmetic_overflow,
                                             "scroll displacement exceeds exact arithmetic bounds"));
@@ -2261,24 +2289,17 @@ auto scroll_displacement_at(const scroll_speed_index_t& index, signed_rational_t
         return error(timing_error_code_t::invalid_document,
                      "scroll displacement segment does not contain the query row");
     }
-    auto displacement = segment.cumulative_begin_beats;
     if (segment.warped || *begin_comparison <= 0) {
-        return displacement;
+        return segment.cumulative_begin_beats;
     }
     const auto row_distance = subtract_exact(row, segment.begin_row);
-    const auto beat_distance =
-        row_distance && row_distance->numerator >= 0
-            ? positive_fraction({magnitude(row_distance->numerator), 4},
-                                {row_distance->denominator, index.divisions_per_standard_measure})
+    const auto effective = average_effective_multiplier(
+        segment.scroll_multiplier, segment.speed_begin_multiplier, speed_multiplier);
+    const auto accumulated =
+        row_distance && effective
+            ? displacement_after(segment.cumulative_begin_beats, *effective, *row_distance,
+                                 index.divisions_per_standard_measure)
             : std::nullopt;
-    const auto speed_sum = add_exact(segment.speed_begin_multiplier, speed_multiplier);
-    const auto average_speed = speed_sum ? multiply_exact(*speed_sum, {1, 2}) : std::nullopt;
-    const auto average_effective =
-        average_speed ? multiply_exact(segment.scroll_multiplier, *average_speed) : std::nullopt;
-    const auto partial = average_effective && beat_distance
-                             ? multiply_exact(*average_effective, *beat_distance)
-                             : std::nullopt;
-    const auto accumulated = partial ? add_exact(displacement, *partial) : std::nullopt;
     if (!accumulated) {
         return error(timing_error_code_t::arithmetic_overflow,
                      "scroll displacement query exceeds exact arithmetic bounds");
@@ -2309,15 +2330,11 @@ auto extrapolated_scroll_speed_before_chart(const scroll_speed_index_t& index,
                                             const timing_index_t& timing, signed_rational_t row)
     -> scroll_speed_query_result_t {
     const auto at_zero = scroll_speed_at(index, timing, {0, 1}, timing_boundary_side_t::event);
-    const auto beat_distance = multiply_exact(row, {4, index.divisions_per_standard_measure});
-    const auto displacement_delta =
-        at_zero && beat_distance
-            ? multiply_exact(*beat_distance, at_zero.state->effective_multiplier)
-            : std::nullopt;
     const auto displacement =
-        at_zero && displacement_delta
-            ? add_exact(at_zero.state->displacement_beats, *displacement_delta)
-            : std::nullopt;
+        at_zero ? displacement_after(at_zero.state->displacement_beats,
+                                     at_zero.state->effective_multiplier, row,
+                                     index.divisions_per_standard_measure)
+                : std::nullopt;
     if (!at_zero || !displacement) {
         return {.error = error(timing_error_code_t::arithmetic_overflow,
                                "pre-zero scroll extrapolation exceeds exact bounds")};

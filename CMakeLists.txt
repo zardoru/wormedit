@@ -608,6 +608,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
     configure_file("${CMAKE_BINARY_DIR}/config.h"
         "${CMAKE_BINARY_DIR}/generated/wormedit/config.h" COPYONLY)
 
+    # SYSTEM: warnings inside Nuklear must not fail Wormedit's own warnings-as-errors build.
     add_library(nuklear_headers INTERFACE)
     if(MINGW)
         # Nuklear's printf attribute selects legacy MSVCRT formatting on MinGW,
@@ -618,10 +619,10 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
             wormedit_nuklear_header "${wormedit_nuklear_header}")
         file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/nuklear/nuklear.h"
             CONTENT "${wormedit_nuklear_header}" @ONLY)
-        target_include_directories(nuklear_headers INTERFACE "${CMAKE_CURRENT_BINARY_DIR}/generated/nuklear")
+        target_include_directories(nuklear_headers SYSTEM INTERFACE "${CMAKE_CURRENT_BINARY_DIR}/generated/nuklear")
         target_compile_definitions(nuklear_headers INTERFACE __USE_MINGW_ANSI_STDIO=1)
     else()
-        target_include_directories(nuklear_headers INTERFACE "${nuklear_SOURCE_DIR}")
+        target_include_directories(nuklear_headers SYSTEM INTERFACE "${nuklear_SOURCE_DIR}")
     endif()
 
     add_library(wormedit_ui_views STATIC src/ui/frontend/compose.cpp src/ui/frontend/workspace.cpp)

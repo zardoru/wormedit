@@ -457,7 +457,7 @@ auto numbered_matches(const nlohmann::json& numbered, const numbered_stages_t& g
     for (std::size_t stage = 0; stage < groups.size(); ++stage) {
         if (stages[stage].size() != groups[stage].size()) return false;
         for (std::size_t key = 0; key < groups[stage].size(); ++key)
-            if (stages[stage][key] != semantic_class(*groups[stage][key])) return false;
+            if (stages[stage][key] != nlohmann::json(semantic_class(*groups[stage][key]))) return false;
     }
     return true;
 }

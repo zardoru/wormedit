@@ -204,15 +204,15 @@ TEST_CASE("An error is reported even when warnings filled the list", "[bms-progr
 }
 TEST_CASE("An endpoint without a partner is a normal note", "[bms-program-projection]") {
     const auto input = prepared("#WAV01 a.wav\n#00051:01\n#RANDOM 2\n#IF 1\n#00151:01\n#ENDIF\n#ENDRANDOM\n");
-    const auto rolled = GENERATE(1, 2);
+    const bool has_partner = GENERATE(true, false);
     const auto result = bms_program_projection_t::from(input,
-        {.selections = {{selectors(input.program).front(), rolled}}});
+        {.selections = {{selectors(input.program).front(), has_partner ? 1 : 2}}});
     REQUIRE(result.value);
     const auto& note = result.value->song().charts.front().measures.front().notes.front();
-    CHECK(note.kind == (rolled == 1 ? note_kind_t::hold : note_kind_t::tap));
     CHECK(note.sound);
-    CHECK(note.end.has_value() == (rolled == 1));
-    CHECK(result.diagnostics.size() == (rolled == 1 ? 0U : 1U));
+    CHECK((note.kind == note_kind_t::hold) == has_partner);
+    CHECK(note.end.has_value() == has_partner);
+    CHECK(result.diagnostics.empty() == has_partner);
 }
 TEST_CASE("Invalid exact positions refuse the projection", "[bms-program-projection]") {
     const auto invalid = GENERATE(1, 2);

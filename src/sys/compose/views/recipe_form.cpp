@@ -64,6 +64,8 @@ auto form_enums_valid(const wormedit::ui::timing_recipe_form_t& form) -> bool {
            form.curve <= wormedit::sv_recipe_curve_t::lua_expression &&
            form.repeat >= wormedit::sv_recipe_repeat_kind_t::none &&
            form.repeat <= wormedit::sv_recipe_repeat_kind_t::each_note &&
+           form.after_end >= wormedit::sv_recipe_after_end_t::chart_sv &&
+           form.after_end <= wormedit::sv_recipe_after_end_t::keep_last &&
            form.sampling_mode >= wormedit::sv_recipe_sampling_mode_t::fixed &&
            form.sampling_mode <= wormedit::sv_recipe_sampling_mode_t::adaptive &&
            form.fixed_extent >= wormedit::ui::timing_recipe_fixed_extent_t::point_count &&
@@ -219,6 +221,7 @@ auto recipe_from_form(const wormedit::ui::timing_recipe_form_t& form, const sv_r
     auto candidate = current;
     candidate.output = static_cast<sv_recipe_output_t>(form.output);
     candidate.curve = static_cast<sv_recipe_curve_t>(form.curve);
+    candidate.after_end = form.after_end;
     if (candidate.curve != sv_recipe_curve_t::lua_expression) {
         candidate.expression_source.clear();
         candidate.lua.reset();
@@ -370,6 +373,7 @@ void wormedit::ui::timing_recipe_form_t::refill(const wormedit::sv_recipe_t& rec
     }
     form.repeat = recipe.repeat.kind;
     set_text(form.repeat_beats, recipe.repeat.beats);
+    form.after_end = recipe.after_end;
     form.sampling_mode = recipe.sampling.mode;
     form.fixed_extent = recipe.sampling.fixed_step_rows ? wormedit::ui::timing_recipe_fixed_extent_t::step_rows
                                                         : wormedit::ui::timing_recipe_fixed_extent_t::point_count;

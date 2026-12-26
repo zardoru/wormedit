@@ -48,6 +48,7 @@
 #include "ui/nuklear/project/compare_panel.h"
 #include "ui/nuklear/project/setup_panel.h"
 #include "ui/nuklear/render/image_quad.h"
+#include "ui/nuklear/render/smooth_line.h"
 #include "ui/nuklear/render/sdl_region_scope.h"
 #include "ui/nuklear/resources/sound_import_runtime.h"
 #include "ui/nuklear/timing/timing_settings_panel.h"
@@ -100,6 +101,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_workspace_error(
     const wormedit::ui::close_confirmation_view_t* close) {
     worm_ui_nuklear_compose_state().layer_editor->layer_creation_request.reset();
     worm_ui_nuklear_begin_image_quad_frame();
+    wormedit::ui::nuklear::begin_smooth_line_frame();
     wormedit::ui::workspace_action_t action{};
     action.kind = WORM_UI_WORKSPACE_ACTION_NONE;
     consume_project_file_dialog(action);
@@ -405,6 +407,7 @@ wormedit::ui::workspace_action_t worm_ui_frontend_compose(wormedit::ui::workspac
     remember_context_menu_scope(view);
     remember_project_saving(view);
     worm_ui_nuklear_begin_image_quad_frame();
+    wormedit::ui::nuklear::begin_smooth_line_frame();
     wormedit::ui::workspace_action_t action{};
     action.kind = WORM_UI_WORKSPACE_ACTION_NONE;
     action.tab = wormedit::workspace_tab_t::setup;

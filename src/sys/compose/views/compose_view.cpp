@@ -94,6 +94,7 @@ void compose_scene_cache_t::invalidate_scene_cache() {
     timing.kiai_spans.reset();
     timing.sv_steps.reset();
     timing.recipe_areas.reset();
+    timing.live_recipes.reset();
     timing.speed_spans.reset();
     timing.proposed_offset_timing_index = {};
     timing.beat_fit_drag.reset();
@@ -111,6 +112,8 @@ void compose_scene_cache_t::invalidate_scene_cache() {
     frame.projection_error.clear();
     frame.paint_pointer.reset();
     frame.bgm_draw_hover.reset();
+    frame.recipe_drag.reset();
+    frame.reading_y_pixels.reset();
 }
 
 bool compose_scene_cache_t::ensure_scene_key(const wormedit::song_document_t& document,
@@ -1808,10 +1811,9 @@ bool compose_project_scene(const compose_projection_context_t<wormedit::editor_i
                                  pixels_per_row, canvas_rows, application_state.project.timing_recipe.kiai_selected_head);
     populate_compose_speed_spans(flattened, cache, interaction_view, view, downscroll, pixels_per_row);
     drop_stale_recipe_preview(application_state, chart, history.document.revision);
+    refresh_live_recipe_areas(cache, history, *retained_state, interaction_view, downscroll, application_state);
     populate_compose_recipe_areas(flattened, chart, cache, interaction_view, view, downscroll,
-                                  pixels_per_row, canvas_rows, application_state.project.timing_recipe.recipe_selected,
-                                  application_state.project.timing_recipe.recipe_preview ? &*application_state.project.timing_recipe.recipe_preview
-                                                                   : nullptr);
+                                  pixels_per_row, canvas_rows, application_state);
     populate_compose_recipe_form(flattened, chart, application_state,
                                  interaction_view.supported_snap_denominators, view);
     prepare_compose_bgm_widths(chart, history.document.id.value, cache, application_state);

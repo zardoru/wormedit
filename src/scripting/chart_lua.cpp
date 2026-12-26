@@ -500,7 +500,7 @@ class chart_decoder_t {
                                          .beats_per_minute = {120, 1}});
     }
     auto span_value(const values::table_t& value) -> sv_recipe_t {
-        values::only_fields(value, {"_kind", "key", "name", "from", "to", "curve", "value_from", "value_to", "shape", "points", "step_rows", "output"});
+        values::only_fields(value, {"_kind", "key", "name", "from", "to", "curve", "value_from", "value_to", "shape", "points", "step_rows", "output", "after_end"});
         sv_recipe_t recipe{.name = values::field(value, "key") ? values::text(*values::field(value, "key")) : "Generated SV",
                            .range = {position_value(values::required(value, "from")),
                                      position_value(values::required(value, "to"))}};
@@ -513,6 +513,9 @@ class chart_decoder_t {
         const auto output = values::field(value, "output") ? values::text(*values::field(value, "output")) : "sv";
         if (output == "speeds") recipe.output = sv_recipe_output_t::speeds;
         else if (output != "sv") values::malformed("SV span output must be sv or speeds.");
+        const auto after_end = values::field(value, "after_end") ? values::text(*values::field(value, "after_end")) : "chart";
+        if (after_end == "keep") recipe.after_end = sv_recipe_after_end_t::keep_last;
+        else if (after_end != "chart") values::malformed("SV span after_end must be chart or keep.");
         recipe.parameters.value_from = signed_value(values::required(value, "value_from"), "SV span value_from");
         if (const auto* item = values::field(value, "value_to")) recipe.parameters.value_to = signed_value(*item, "SV span value_to");
         else recipe.parameters.value_to = recipe.parameters.value_from;

@@ -431,3 +431,37 @@ TEST_CASE("Timing span endpoint presses select the span while capturing the chos
     CHECK(drag.kiai_drag_active);
     CHECK(drag.kiai_drag_edge == edge);
 }
+
+TEST_CASE("Clicking a selected recipe again selects the one it covers",
+          "[frontend-state][event-harness][recipe-stack]") {
+    timing_drag_fixture_t f;
+    auto& v = f.h.view().compose;
+    auto above = f.recipe;
+    above.recipe_id.value = 31;
+    above.bounds = {0, 250, 0, 350};
+    v.recipe_areas = {f.recipe, above};
+    const auto clicked = [&](std::uint64_t selected) {
+        for (auto& area : v.recipe_areas) area.selected = area.recipe_id.value == selected;
+        const auto p = f.press(wormedit::timing_lane_kind_t::scroll, 300);
+        const auto released = f.h.frame(std::array{fit_button(p.first, p.second, false)});
+        const auto* select = find_fit_input(released.get(), WORM_UI_COMPOSE_INPUT_RECIPE_SELECT);
+        return select ? select->object_id.value : 0;
+    };
+    CHECK(clicked(31) == 30);
+    CHECK(clicked(30) == 31);
+}
+
+TEST_CASE("A held recipe edge reports the drag every frame until it is released",
+          "[frontend-state][event-harness][recipe-stack]") {
+    timing_drag_fixture_t f;
+    const auto [x, y] = f.press(wormedit::timing_lane_kind_t::scroll, 200);
+    const auto moved = f.h.frame(std::array{fit_motion(x, y + 30)});
+    REQUIRE(moved.get().input.recipe_drag);
+    CHECK(moved.get().input.recipe_drag->recipe.value == 30);
+    CHECK(moved.get().input.recipe_drag->handle != wormedit::span_handle_t::body);
+    const auto held = f.h.frame();
+    CHECK(held.get().input.recipe_drag == moved.get().input.recipe_drag);
+    const auto released = f.h.frame(std::array{fit_button(x, y + 30, false)});
+    CHECK(find_fit_input(released.get(), WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT));
+    CHECK_FALSE(f.h.frame().get().input.recipe_drag);
+}

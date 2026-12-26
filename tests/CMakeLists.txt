@@ -80,6 +80,7 @@ add_executable(wormedit_core_tests
     sys/document_edit_feedback_tests.cpp
     ../src/sys/compose/views/compose_resource_presenter.cpp
     ../src/sys/compose/actions/compose_area_actions.cpp
+    ../src/sys/compose/recipe_range_drag.cpp
     ../src/sys/compose/actions/compose_quantize.cpp
     ../src/sys/commands/document_edit_feedback.cpp
     ../src/sys/compose/actions/compose_action_outcome.cpp
@@ -287,6 +288,7 @@ add_executable(wormedit_core_tests
     core/workspace_tests.cpp
     core/sv_recipe_sampling_tests.cpp
     core/sv_recipe_repeat_tests.cpp
+    core/sv_recipe_after_end_tests.cpp
     formats/bms_encoding_guess_tests.cpp
     formats/bms_player_tolerance_tests.cpp
     formats/bms_scope_closing_tests.cpp
@@ -699,6 +701,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
 
     add_executable(wormedit_field_renderer_tests
         ui/field_renderer_tests.cpp
+        ui/step_curve_tests.cpp
         ui/field_tile_cache_tests.cpp
     )
     target_include_directories(wormedit_field_renderer_tests PRIVATE
@@ -978,7 +981,6 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
         sys/compose_hover_timing_tests.cpp
         sys/timing_lane_ui_tests.cpp
         ../src/sys/app/application_timing_stage.cpp
-        ../src/sys/compose/views/compose_hover_timing.cpp
         sys/frame_timing_hooks.cpp
         sys/frame_timing_phase_tests.cpp
         sys/compose_quantize_ghost_tests.cpp

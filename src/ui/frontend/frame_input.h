@@ -142,7 +142,9 @@ using bga_lane_target_t = std::variant<std::monostate, visual_event_kind_t, bga_
 }
 
 enum class compose_recipe_command_t : std::uint8_t {
-    toggle_enabled, materialize, remove, duplicate, earlier, later
+    toggle_enabled, materialize, remove, duplicate, earlier, later,
+    // Adds a recipe over the same span; cuts the span back to where it touches the recipe it was dragged over.
+    stack, trim_overlap
 };
 
 struct kiai_span_create_t {
@@ -218,6 +220,13 @@ struct compose_viewport_input_t {
 } // namespace wormedit::ui
 
 namespace wormedit::ui {
+// The recipe edge or body being dragged, shown before the release commits it.
+struct recipe_drag_input_t {
+    wormedit::recipe_id_t recipe;
+    wormedit::span_handle_t handle{};
+    double anchor_y_pixels{}, y_pixels{};
+    auto operator==(const recipe_drag_input_t&) const -> bool = default;
+};
 /* Input the frontend sampled this frame. Read by the shortcut and Compose input dispatch; not a request. */
 /* The shell's keyboard state this frame: events and what currently owns text input. */
 struct shortcut_input_t {
@@ -264,6 +273,9 @@ struct frame_input_t {
     double compose_pointer_hover_x_pixels;
     double compose_pointer_hover_y_pixels;
     std::optional<bgm_draw_hover_t> bgm_draw_hover;
+    std::optional<recipe_drag_input_t> recipe_drag;
+    // The height under the pointer anywhere in the Compose field; stacked recipes are read there.
+    std::optional<double> compose_reading_y_pixels;
     bool compose_viewport_pointer_valid;
     double compose_viewport_pointer_x_pixels;
     double compose_viewport_pointer_y_pixels;

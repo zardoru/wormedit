@@ -223,7 +223,6 @@ struct frontend_workspace_view_t {
             sv_graph_t sv_graph;
             sv_graph_t speed_graph;
             recipe_graph_t recipe_graph;
-            recipe_area_t recipe_preview;
         } timing_geometry;
     } compose;
     keyed_cache_t<bookmark_chooser_key_t,

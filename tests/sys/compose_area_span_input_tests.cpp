@@ -316,6 +316,100 @@ TEST_CASE("Recipe order inputs project stored order and undo restores it",
     CHECK(fixture.history.document.charts.front().sv_recipes.front().id == recipe_id_t{7001});
 }
 
+namespace {
+// "rise" on rows 240-720 and a halving "slow" on 720-960, touching it.
+auto touching_recipes_song() -> song_document_t {
+    auto song = recipe_test_song();
+    auto& chart = song.charts.front();
+    auto slow = chart.sv_recipes.front();
+    slow.id = recipe_id_t{7002};
+    slow.name = "slow";
+    slow.range = {{chart.measures.front().id, 720}, {chart.measures.front().id, 960}};
+    slow.curve = sv_recipe_curve_t::constant;
+    slow.parameters.value_from = {1, 2};
+    chart.sv_recipes.push_back(slow);
+    return song;
+}
+auto select_recipe(compose_test_fixture_t& fixture, std::uint64_t id) {
+    project_with_eighth_snap(fixture);
+    auto select = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_SELECT, id);
+    CHECK(dispatch_paste_action(fixture, select) == "SV recipe selected.");
+    fixture.project();
+}
+} // namespace
+
+TEST_CASE("Dragging a recipe shows its new range and stack without editing the chart",
+          "[sys][recipe-areas][recipe-stack]") {
+    compose_test_fixture_t fixture{touching_recipes_song()};
+    select_recipe(fixture, 7001);
+    const auto revision = fixture.history.document.revision;
+    const auto& compose = fixture.flattened.view.compose;
+    expect_compose_test(compose.recipe_stacks.empty());
+    const auto stored_bounds = compose.recipe_areas[0].bounds;
+
+    fixture.cache.frame.recipe_drag = ui::recipe_drag_input_t{.recipe = recipe_id_t{7001},
+        .handle = span_handle_t::end, .anchor_y_pixels = kiai_screen_y(fixture, 720),
+        .y_pixels = kiai_screen_y(fixture, 840)};
+    fixture.project();
+    expect_compose_test(compose.recipe_stacks.size() == 1);
+    expect_compose_test(!(compose.recipe_areas[0].bounds == stored_bounds));
+    expect_compose_test(compose.recipe_form->overlap_note.starts_with("Multiplies with slow"));
+    expect_compose_test(fixture.history.document.revision == revision);
+
+    fixture.cache.frame.recipe_drag.reset();
+    fixture.project();
+    expect_compose_test(compose.recipe_areas[0].bounds == stored_bounds);
+    expect_compose_test(compose.recipe_form->overlap_note.empty());
+}
+
+TEST_CASE("Dropping a recipe over another offers to trim it back until the two touch",
+          "[sys][recipe-areas][recipe-stack]") {
+    compose_test_fixture_t fixture{touching_recipes_song()};
+    select_recipe(fixture, 7001);
+    auto drag = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_RANGE_EDIT, 7001, span_handle_t::end,
+                           kiai_screen_y(fixture, 840), kiai_screen_y(fixture, 720));
+    expect_compose_test(dispatch_paste_action(fixture, drag) == "SV recipe moved.");
+    fixture.project();
+    const auto& form = *fixture.flattened.view.compose.recipe_form;
+    expect_compose_test(form.overlap_note.starts_with("Multiplies with slow"));
+    expect_compose_test(form.can_trim_overlap);
+
+    auto trim = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001,
+                           ui::compose_recipe_command_t::trim_overlap);
+    expect_compose_test(dispatch_paste_action(fixture, trim) == "SV recipe trimmed.");
+    expect_compose_test(recipe_range_rows(fixture) == std::pair<std::uint64_t, std::uint64_t>{240, 720});
+    expect_compose_test(fixture.history.undo.size() == 2);
+    fixture.project();
+    expect_compose_test(fixture.flattened.view.compose.recipe_form->overlap_note.empty());
+    auto again = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001,
+                            ui::compose_recipe_command_t::trim_overlap);
+    expect_compose_test(dispatch_paste_action(fixture, again) == "The SV recipes no longer overlap at one end.");
+}
+
+TEST_CASE("Stacking adds a selected recipe over the same span and reads both factors",
+          "[sys][recipe-areas][recipe-stack]") {
+    compose_test_fixture_t fixture{recipe_test_song()};
+    select_recipe(fixture, 7001);
+    auto stack = kiai_input(fixture, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND, 7001, ui::compose_recipe_command_t::stack);
+    expect_compose_test(dispatch_paste_action(fixture, stack) == "SV recipe added over the same span.");
+    const auto& recipes = fixture.history.document.charts.front().sv_recipes;
+    REQUIRE(recipes.size() == 2);
+    expect_compose_test(recipes[1].range == recipes[0].range);
+    expect_compose_test(recipes[1].sampling.fixed_step_rows ==
+          fixture.history.document.charts.front().divisions_per_standard_measure / 16);
+    expect_compose_test(fixture.application.project.timing_recipe.recipe_selected == recipes[1].id.value);
+
+    fixture.project();
+    fixture.cache.frame.reading_y_pixels = kiai_screen_y(fixture, 480);
+    fixture.project();
+    const auto& compose = fixture.flattened.view.compose;
+    REQUIRE(compose.recipe_entries.size() == 2);
+    REQUIRE((compose.recipe_entries[0].factor && compose.recipe_entries[1].factor && compose.recipe_form->reading));
+    expect_compose_test(compose.recipe_form->reading->result ==
+          Catch::Approx(*compose.recipe_entries[0].factor * *compose.recipe_entries[1].factor));
+    expect_compose_test(*compose.recipe_entries[0].factor == Catch::Approx(2.0));
+}
+
 TEST_CASE("Recipe boundary and unknown inputs preserve the stored recipe list",
           "[sys][recipe-areas]") {
     compose_test_fixture_t fixture{recipe_test_song()};

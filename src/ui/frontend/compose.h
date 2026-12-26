@@ -149,15 +149,21 @@ struct compose_sv_graph_point_view_t {
 
 /* One stored SV recipe, shown as an area in its timing lane (SV for sv output, SPD for
    speeds). Only top/bottom of bounds are meaningful. The recipe's own relative value is drawn as a
-   continuous line normalized to the visible range: graph_count vertices starting at graph_first
-   in the view's recipe_graph_points. */
+   continuous line normalized to its own range, or to its stack's when it is stacked: graph_count
+   vertices starting at graph_first in the view's recipe_graph_points. */
 namespace wormedit::ui {
 struct compose_recipe_entry_view_t {
     wormedit::recipe_id_t id{};
     std::string label;
-    // Shares rows and an output family with the selected recipe (or is it), so their stored
-    // order decides which value wins.
+    // Shares rows and an output family with the selected recipe (or is it), so their values multiply.
     bool overlaps_selection{};
+    bool enabled{true};
+    // The rest is filled for the recipes that overlap the selection. `summary` is "1 to 2";
+    // `factor` is what the recipe multiplies by where the stack is read, nothing where it has no effect.
+    std::string summary;
+    std::optional<double> factor;
+    // The last enabled SPEEDS recipe of the stack, whose transition the result uses.
+    bool sets_transition{};
     auto operator==(const compose_recipe_entry_view_t&) const -> bool = default;
 };
 
@@ -176,7 +182,22 @@ struct compose_recipe_area_view_t {
     bool previewing{};
     size_t graph_first{};
     size_t graph_count{};
+    /* Multiplies with other recipes; the stack's result is in recipe_stacks. */
+    bool stacked{};
+    /* Where a kept last value ends, and its place in the graph. */
+    std::optional<double> kept_until_y;
+    double kept_fraction{};
     auto operator==(const compose_recipe_area_view_t&) const -> bool = default;
+};
+
+/* What overlapping recipes multiply to, drawn over their areas with one scale for all of them. */
+struct compose_recipe_stack_view_t {
+    wormedit::ui::compose_rect_t bounds{};
+    wormedit::timing_lane_kind_t lane{};
+    size_t graph_first{};
+    size_t graph_count{};
+    double one_fraction{};
+    auto operator==(const compose_recipe_stack_view_t&) const -> bool = default;
 };
 } // namespace wormedit::ui
 
@@ -1103,6 +1124,9 @@ struct compose_view_t {
     wormedit::ui::compose_generator_view_t generator{};
     std::vector<wormedit::ui::compose_paste_ghost_view_t> generator_ghosts;
     std::vector<wormedit::ui::compose_recipe_area_view_t> recipe_areas;
+    std::vector<wormedit::ui::compose_recipe_stack_view_t> recipe_stacks;
+    // Where a dragged recipe meets the edge of another one.
+    std::optional<double> recipe_snap_y_pixels;
     std::vector<wormedit::ui::compose_recipe_entry_view_t> recipe_entries;
     std::vector<wormedit::ui::compose_sv_graph_point_view_t> recipe_graph_points;
     std::vector<wormedit::ui::compose_sv_graph_point_view_t> sv_graph_points;

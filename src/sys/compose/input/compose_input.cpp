@@ -847,6 +847,8 @@ void update_compose_pointer_hover(const wormedit::ui::frame_input_t& frame, bool
         ? std::optional{compose_view_point_t{frame.compose_pointer_hover_x_pixels,
                                   frame.compose_pointer_hover_y_pixels}} : std::nullopt;
     scene_cache.frame.bgm_draw_hover = gesture_active ? std::nullopt : frame.bgm_draw_hover;
+    scene_cache.frame.recipe_drag = frame.recipe_drag;
+    scene_cache.frame.reading_y_pixels = frame.compose_reading_y_pixels;
     if (!frame.compose_has_pointer_hover || gesture_active || !chart || !interaction_view) {
         scene_cache.frame.hover.reset();
     } else {
@@ -1532,8 +1534,10 @@ auto dispatch_timing_lane_area_input(const wormedit::ui::compose_input_action_t&
             return compose_input_rejection(*error, result);
         return compose_input_family_result_t::continue_with_result();
     case WORM_UI_COMPOSE_INPUT_RECIPE_SELECT:
-        if (context.environment.commands.project.timing_recipe.recipe_selected != input.object_id.value)
+        if (context.environment.commands.project.timing_recipe.recipe_selected != input.object_id.value) {
             context.environment.commands.project.timing_recipe.recipe_preview.reset();
+            context.environment.commands.project.timing_recipe.dragged_over = {};
+        }
         context.environment.commands.project.timing_recipe.recipe_selected = input.object_id.value;
         result.accepted = true;
         accepted = input.object_id.value != 0 ? "SV recipe selected." : "SV recipe selection cleared.";

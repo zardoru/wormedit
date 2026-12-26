@@ -12,6 +12,7 @@
 #include "ui/nuklear/compose/compose_export_cuts.h"
 #include "ui/nuklear/compose/compose_spectrogram_texture.h"
 #include "ui/compose_timing_geometry.h"
+#include "ui/step_curve.h"
 #include "ui/nuklear/compose/compose_timing_input.h"
 #include "ui/nuklear/compose/compose_input_queries.h"
 #include "ui/nuklear/compose/compose_inspector.h"
@@ -387,51 +388,68 @@ static void draw_compose_kiai_spans(const ComposePaintContext& paint,
     }
 }
 
-// Stored SV recipes: a translucent area over the recipe's rows with its relative value as a
-// continuous line, grabbable begin and end edges, and a muted look when disabled.
-// While a recipe edge or body is dragged, the span it would become follows the pointer.
-static void draw_compose_recipe_drag_preview(const ComposePaintContext& paint) {
-    if (!state.timing_drag.recipe_drag_active || !state.timing_drag.recipe_drag_moved) return;
-    const std::span areas(paint.view->recipe_areas);
-    const auto found = std::ranges::find_if(
-        areas, [](const auto& area) { return area.recipe_id.value == state.timing_drag.recipe_drag_id; });
-    if (found == areas.end()) return;
-    const auto extent = compose_timing_lane_inner_extent(
-        *paint.view, static_cast<wormedit::timing_lane_kind_t>(found->lane));
-    if (!extent) return;
-    double top = found->bounds.top, bottom = found->bounds.bottom;
-    const bool begin_is_top = !paint.view->downscroll;
-    if (state.timing_drag.recipe_drag_edge == wormedit::span_handle_t::body) {
-        const auto travel = state.timing_drag.recipe_drag_current_y - state.timing_drag.recipe_drag_anchor_y;
-        top += travel;
-        bottom += travel;
-    } else {
-        const bool moving_top = (state.timing_drag.recipe_drag_edge == wormedit::span_handle_t::begin) == begin_is_top;
-        const auto fixed = moving_top ? bottom : top;
-        top = std::min(fixed, state.timing_drag.recipe_drag_current_y);
-        bottom = std::max(fixed, state.timing_drag.recipe_drag_current_y);
-    }
-    const wormedit::ui::compose_rect_t bounds{extent->first, top, extent->second, bottom};
-    const auto rect = compose_screen_rect(&bounds, paint.view, paint.viewport);
-    if (rect.w <= 0.0f || rect.h <= 0.0f) return;
-    field_rect(paint, rect, 0.0f, nk_rgba(214, 226, 255, 60), 10);
-    field_stroke_rect(paint, rect, 0.0f, 1.5f, nk_rgb(214, 226, 255), 10);
+// A dashed straight line along the pixel grid, for guides.
+static void draw_dashed_guide(const ComposePaintContext& paint, SDL_FPoint from, SDL_FPoint to, float width,
+                              nk_color color) {
+    static std::vector<SDL_FPoint> piece;
+    wormedit::ui::for_each_dash(std::array{from, to}, piece, [&](std::span<const SDL_FPoint> dash) {
+        field_line(paint, dash.front().x, dash.front().y, dash.back().x, dash.back().y, width, color, 10);
+    });
 }
 
-// The line of one recipe's relative value inside its area rectangle.
-static void draw_compose_recipe_graph(const ComposePaintContext& paint,
-                                      const wormedit::ui::compose_recipe_area_view_t& area, struct nk_rect rect) {
-    const auto x_of = [&](double fraction) {
-        return rect.x + 2.0f + static_cast<float>(fraction) * std::max(0.0f, rect.w - 4.0f);
+struct recipe_line_style_t {
+    nk_color color;
+    float width{1.5f};
+    bool is_dashed{};
+};
+
+static auto recipe_graph_x(struct nk_rect rect, double fraction) -> float {
+    return rect.x + 2.0f + static_cast<float>(fraction) * std::max(0.0f, rect.w - 4.0f);
+}
+
+static void draw_recipe_curve(const ComposePaintContext& paint, std::span<const SDL_FPoint> path,
+                              const recipe_line_style_t& style) {
+    static std::vector<SDL_FPoint> piece;
+    const auto draw = [&](std::span<const SDL_FPoint> points) {
+        paint_field(paint.context).polyline(10, points, style.width, field_color(style.color));
     };
-    const auto color = area.previewing ? nk_rgb(255, 196, 98)
-                       : area.enabled ? nk_rgb(214, 226, 255) : nk_rgb(150, 156, 170);
-    for (size_t vertex = 1; vertex < area.graph_count; ++vertex) {
-        const auto& from = paint.view->recipe_graph_points[area.graph_first + vertex - 1];
-        const auto& to = paint.view->recipe_graph_points[area.graph_first + vertex];
-        field_line(paint, x_of(from.x_fraction), compose_projected_y(paint, from.y_pixels),
-                   x_of(to.x_fraction), compose_projected_y(paint, to.y_pixels), 1.5f, color, 10);
-    }
+    if (style.is_dashed) wormedit::ui::for_each_dash(path, piece, draw);
+    else draw(path);
+}
+
+// A recipe or stack graph inside its lane rectangle.
+static void draw_compose_recipe_graph(const ComposePaintContext& paint, std::size_t first, std::size_t count,
+                                      struct nk_rect rect, const recipe_line_style_t& style) {
+    static std::vector<SDL_FPoint> path;
+    path.clear();
+    for (const auto& point : std::span{paint.view->recipe_graph_points}.subspan(first, count))
+        path.push_back({recipe_graph_x(rect, point.x_fraction), compose_projected_y(paint, point.y_pixels)});
+    wormedit::ui::blend_small_steps(path, wormedit::ui::curve_time_axis_t::vertical);
+    draw_recipe_curve(paint, path, style);
+}
+
+// On its own a recipe is one bright line. In a stack the result takes that role: the selected
+// recipe is green and the others are dashed behind it.
+static auto recipe_line_style(const wormedit::ui::compose_recipe_area_view_t& area) -> recipe_line_style_t {
+    if (area.previewing) return {.color = nk_rgb(255, 196, 98)};
+    if (!area.enabled) return {.color = nk_rgb(150, 156, 170), .is_dashed = area.stacked};
+    if (!area.stacked) return {.color = nk_rgb(214, 226, 255)};
+    if (area.selected) return {.color = nk_rgb(74, 222, 128)};
+    return {.color = nk_rgb(132, 147, 200), .is_dashed = true};
+}
+
+// The value a recipe stays at after its end, up to where something else sets the speed.
+static void draw_compose_recipe_kept_value(const ComposePaintContext& paint,
+                                           const wormedit::ui::compose_recipe_area_view_t& area, struct nk_rect rect) {
+    if (!area.kept_until_y) return;
+    const auto height = paint.view->viewport_height_pixels;
+    const auto end_y = paint.view->downscroll ? area.bounds.top : area.bounds.bottom;
+    const auto from = std::clamp(end_y, 0.0, height), to = std::clamp(*area.kept_until_y, 0.0, height);
+    if (from == to) return;
+    const auto x = recipe_graph_x(rect, area.kept_fraction);
+    draw_recipe_curve(paint, std::array<SDL_FPoint, 2>{{{x, compose_projected_y(paint, from)},
+                                                        {x, compose_projected_y(paint, to)}}},
+                      {.color = recipe_line_style(area).color, .is_dashed = true});
 }
 
 // Area fill, outline and the grabbable begin and end edges of one recipe.
@@ -455,19 +473,49 @@ static void draw_compose_recipe_frame(const ComposePaintContext& paint,
     }
 }
 
+static auto recipe_lane_rect(const ComposePaintContext& paint, wormedit::timing_lane_kind_t lane,
+                             const wormedit::ui::compose_rect_t& rows) -> std::optional<struct nk_rect> {
+    const auto extent = compose_timing_lane_inner_extent(*paint.view, lane);
+    if (!extent) return std::nullopt;
+    const wormedit::ui::compose_rect_t bounds{extent->first, rows.top, extent->second, rows.bottom};
+    const auto rect = compose_screen_rect(&bounds, paint.view, paint.viewport);
+    if (rect.w <= 0.0f) return std::nullopt;
+    return rect;
+}
+
+// What a stack multiplies to, with a reference line where the speed is 1.
+static void draw_compose_recipe_stack(const ComposePaintContext& paint,
+                                      const wormedit::ui::compose_recipe_stack_view_t& stack) {
+    const auto rect = recipe_lane_rect(paint, stack.lane, stack.bounds);
+    if (!rect || rect->h <= 0.0f) return;
+    const auto one_x = recipe_graph_x(*rect, stack.one_fraction);
+    draw_dashed_guide(paint, {one_x, rect->y}, {one_x, rect->y + rect->h}, 1.0f, nk_rgba(140, 146, 170, 130));
+    draw_compose_recipe_graph(paint, stack.graph_first, stack.graph_count, *rect,
+                              {.color = nk_rgb(255, 255, 255), .width = 2.5f});
+}
+
+// Stored SV recipes: a translucent area over the recipe's rows with its relative value as a
+// continuous line, grabbable begin and end edges, and a muted look when disabled. A drag shows the
+// recipe where it would land.
 static void draw_compose_recipe_areas(const ComposePaintContext& paint,
                                       const std::optional<compose_span_target_t>& target) {
-    draw_compose_recipe_drag_preview(paint);
-    for (size_t index = 0; index < paint.view->recipe_areas.size(); ++index) {
-        const auto& area = paint.view->recipe_areas[index];
-        const auto extent = compose_timing_lane_inner_extent(
-            *paint.view, static_cast<wormedit::timing_lane_kind_t>(area.lane));
-        if (!extent) continue;
-        const wormedit::ui::compose_rect_t bounds{extent->first, area.bounds.top, extent->second, area.bounds.bottom};
-        const auto rect = compose_screen_rect(&bounds, paint.view, paint.viewport);
-        if (rect.w <= 0.0f || rect.h <= 0.0f) continue;
-        draw_compose_recipe_frame(paint, area, rect, target);
-        if (area.evaluable) draw_compose_recipe_graph(paint, area, rect);
+    for (const auto& area : paint.view->recipe_areas) {
+        const auto rect = recipe_lane_rect(paint, area.lane, area.bounds);
+        if (!rect) continue;
+        if (rect->h > 0.0f) {
+            draw_compose_recipe_frame(paint, area, *rect, target);
+            if (area.evaluable)
+                draw_compose_recipe_graph(paint, area.graph_first, area.graph_count, *rect, recipe_line_style(area));
+        }
+        draw_compose_recipe_kept_value(paint, area, *rect);
+    }
+    for (const auto& stack : paint.view->recipe_stacks) draw_compose_recipe_stack(paint, stack);
+    if (!paint.view->recipe_snap_y_pixels || !state.timing_drag.recipe_drag_active) return;
+    for (const auto& area : paint.view->recipe_areas) {
+        if (area.recipe_id.value != state.timing_drag.recipe_drag_id) continue;
+        const auto rect = recipe_lane_rect(paint, area.lane, area.bounds);
+        const auto y = compose_projected_y(paint, *paint.view->recipe_snap_y_pixels);
+        if (rect) draw_dashed_guide(paint, {rect->x, y}, {rect->x + rect->w, y}, 2.0f, nk_rgb(240, 198, 116));
     }
 }
 

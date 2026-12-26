@@ -541,13 +541,19 @@ void populate_compose_kiai_and_sv(frontend_workspace_view_t& flattened,
                                   wormedit::ui::compose_view_t& view, bool downscroll, double pixels_per_row,
                                   std::uint64_t total_rows, std::uint64_t kiai_selected_head);
 
+// Decides whether Compose shows the stored recipes or the form's unapplied values and the drag
+// under way; call before populate_compose_recipe_areas.
+void refresh_live_recipe_areas(compose_scene_cache_t& cache, const wormedit::document_history_t& history,
+    const wormedit::editor_interaction_state_t& state,
+    const wormedit::editor_interaction_view_model_t& interaction_view, bool downscroll,
+    const application_command_state_t& application_state);
 
 void populate_compose_recipe_areas(
     frontend_workspace_view_t& flattened, const wormedit::chart_document_t& chart,
     const compose_scene_cache_t& cache,
     const wormedit::editor_interaction_view_model_t& interaction_view, wormedit::ui::compose_view_t& view,
-    bool downscroll, double pixels_per_row, std::uint64_t total_rows, std::uint64_t selected_recipe,
-    const recipe_form_outcome_t* preview);
+    bool downscroll, double pixels_per_row, std::uint64_t total_rows,
+    const application_command_state_t& application_state);
 
 void populate_compose_speed_spans(frontend_workspace_view_t& flattened,
                                   const compose_scene_cache_t& cache,

@@ -67,7 +67,7 @@ void refill_owned_timing_geometry(compose_test_fixture_t& fixture) {
     compose_projection_detail::populate_compose_speed_spans(fixture.flattened,
         fixture.cache, interaction, view, false, pixels);
     compose_projection_detail::populate_compose_recipe_areas(fixture.flattened,
-        chart, fixture.cache, interaction, view, false, pixels, rows, 0, nullptr);
+        chart, fixture.cache, interaction, view, false, pixels, rows, fixture.application);
 }
 } // namespace
 
@@ -389,13 +389,13 @@ void refill_lua_recipe_views(compose_test_fixture_t& fixture) {
     const auto& chart = fixture.history.document.charts.front();
     const auto& interaction = *fixture.cache.frame.interaction_view;
     auto& view = fixture.flattened.view.compose;
-    const auto& state = fixture.application.project.timing_recipe;
     compose_projection_detail::populate_compose_recipe_form(fixture.flattened, chart,
         fixture.application, interaction.supported_snap_denominators, view);
+    compose_projection_detail::refresh_live_recipe_areas(fixture.cache, fixture.history, *fixture.interaction,
+        interaction, false, fixture.application);
     compose_projection_detail::populate_compose_recipe_areas(fixture.flattened,
         chart, fixture.cache, interaction, view, false, compose_pixels_per_row(chart, interaction),
-        fixture.cache.scene.index.value()->measures.total_rows, state.recipe_selected,
-        state.recipe_preview ? &*state.recipe_preview : nullptr);
+        fixture.cache.scene.index.value()->measures.total_rows, fixture.application);
 }
 
 void prepare_lua_recipe_view(compose_test_fixture_t& fixture) {
@@ -428,14 +428,14 @@ TEST_CASE("Lua inspector and prepared recipe graph reuse their warmed buffers", 
     auto& form = fixture.flattened.view.compose.recipe_form->form;
     const auto* parameters = form.lua_parameters.data();
     const auto* cycles = form.lua_cycles.data();
-    const auto* points = fixture.flattened.compose.timing_geometry.recipe_preview.points.data();
+    const auto* points = fixture.cache.timing.live_recipe_areas.value().areas.front().points.data();
     const auto before = frame_heap_allocation_snapshot();
     refill_lua_recipe_views(fixture);
     const auto after = frame_heap_allocation_snapshot();
     check_heap_counter(after.count, before.count);
     check_heap_counter(after.bytes, before.bytes);
     expect_compose_test(form.lua_parameters.data() == parameters && form.lua_cycles.data() == cycles);
-    expect_compose_test(fixture.flattened.compose.timing_geometry.recipe_preview.points.data() == points);
+    expect_compose_test(fixture.cache.timing.live_recipe_areas.value().areas.front().points.data() == points);
     expect_compose_test(!fixture.flattened.view.compose.recipe_form->sampled_points.empty());
     fixture.history.document.charts.front().sv_recipes.front().lua->parameters.front().value = {7, 2};
     ++fixture.history.document.revision;

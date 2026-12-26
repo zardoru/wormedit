@@ -323,6 +323,8 @@ public:
             bool timing_locked{};
             std::uint64_t kiai_selected_head{};
             std::uint64_t recipe_selected{};
+            // The recipe that the selected one was just dragged over.
+            recipe_id_t dragged_over{};
             std::optional<recipe_form_outcome_t> recipe_preview;
             std::shared_ptr<recipe_evaluation_runtime_t> evaluation;
             bool audio_offset_locked{};

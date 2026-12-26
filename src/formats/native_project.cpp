@@ -438,6 +438,7 @@ void to_json(json& value, const sv_recipe_t& recipe) {
         {"impulses", recipe.impulses},
         {"finite_box_width_milliseconds", recipe.finite_box_width_milliseconds}};
     if (recipe.repeat.is_active()) value["repeat"] = recipe.repeat;
+    if (recipe.after_end != sv_recipe_after_end_t::chart_sv) value["after_end"] = recipe.after_end;
 }
 
 void from_json(const json& value, sv_recipe_t& recipe) {
@@ -460,6 +461,7 @@ void from_json(const json& value, sv_recipe_t& recipe) {
     value.at("impulses").get_to(recipe.impulses);
     value.at("finite_box_width_milliseconds").get_to(recipe.finite_box_width_milliseconds);
     recipe.repeat = value.value("repeat", sv_recipe_repeat_t{});
+    recipe.after_end = value.value("after_end", sv_recipe_after_end_t::chart_sv);
 }
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(sv_recipe_definition_t, id, value)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(kiai_event_t, id, position, enabled, retained_effect_bits,
@@ -1290,6 +1292,7 @@ auto is_valid_chart_effect_domains(const chart_document_t& chart) -> bool {
                    is_enum_at_most(recipe.curve, sv_recipe_curve_t::lua_expression) &&
                    is_enum_at_most(recipe.sampling.mode, sv_recipe_sampling_mode_t::adaptive) &&
                    is_enum_at_most(recipe.repeat.kind, sv_recipe_repeat_kind_t::each_note) &&
+                   is_enum_at_most(recipe.after_end, sv_recipe_after_end_t::keep_last) &&
                    (!recipe.lua || is_enum_at_most(recipe.lua->mode, sv_recipe_lua_mode_t::ordered));
         })) {
         return false;

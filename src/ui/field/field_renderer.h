@@ -140,6 +140,8 @@ class renderer_t {
     void hline(layer_t layer, float x0, float x1, float y, float width, color_t color);
     void vline(layer_t layer, float x, float y0, float y1, float width, color_t color);
     void line(layer_t layer, SDL_FPoint a, SDL_FPoint b, float width, color_t color);
+    // An open path with joined corners and soft edges, for curves and slopes.
+    void polyline(layer_t layer, std::span<const SDL_FPoint> points, float width, color_t color);
     void polygon(layer_t layer, std::span<const SDL_FPoint> points, color_t color,
                  float aa_fringe = 0);
     void stroke_polygon(layer_t layer, std::span<const SDL_FPoint> points, float width,

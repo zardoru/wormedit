@@ -845,6 +845,14 @@ weighting by nonparticipating continuous recipes.
 Preview and export consume the same prepared boxes and expose realized area/error without
 persisting sampled clouds.
 
+A recipe's effect can outlast its range: `after_end` keeps its last value until the next enabled
+recipe of the output starts or an authored event of that output (`sv_recipe_effect_end`), and the
+compiler, bakes, magnets and lane drawing all read that one bound. Compose draws overlapping recipes
+as a `recipe_stack_t`, compiled by the same code as export. While an edge or body is dragged the
+frontend only reports the pointer; `recipe_range_drag_t::propose` turns it into a range for both the
+live preview and the edit on release, so the two cannot disagree. Schema34 stores `after_end` per
+recipe; migration defaults it to the chart's own value.
+
 SV recipe Copy/Paste retains a project-owned definition with a stable recipe key.
 Each placement keeps its own ID, range and enabled flag; the definition owns all
 other built-in and Lua configuration, including frozen source and its descriptor.
@@ -861,7 +869,7 @@ The single schema22-to-23 migration initializes both this definition pool and em
 generated-chart bindings; both codecs also accept their absent optional additions
 on documents already tagged schema23.
 
-The current native document schema is 28. Schema28 adds per-output-group audio encoding
+The current native document schema is 34. Schema28 adds per-output-group audio encoding
 settings; migration defaults missing settings to Vorbis with quality 0.4. Schema27 adds typed volume and sample-set control
 lanes, migrating legacy osu! timing-line sample fields when the lanes are absent. Schema26 permits ordered opaque Text
 inside Chart content for flat imports. The 25-to-26 migration preserves existing

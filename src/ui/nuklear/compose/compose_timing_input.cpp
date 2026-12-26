@@ -222,27 +222,61 @@ static auto point_in_recipe_lane(const wormedit::ui::compose_view_t& view, doubl
     return false;
 }
 
-// Which recipe edge or body a press at (x, y) lands on; the last drawn (topmost) area wins.
-static auto recipe_press_at(const wormedit::ui::compose_view_t& view, double x, double y, double tolerance)
-    -> std::optional<compose_span_target_t> {
-    std::optional<compose_span_target_t> body;
+static auto recipe_edge_at(const wormedit::ui::compose_view_t& view,
+                           const wormedit::ui::compose_recipe_area_view_t& area, double y, double tolerance)
+    -> std::optional<wormedit::span_handle_t> {
+    const auto begin_y = view.downscroll ? area.bounds.bottom : area.bounds.top;
+    const auto end_y = view.downscroll ? area.bounds.top : area.bounds.bottom;
+    if (area.begin_visible && std::abs(y - begin_y) <= tolerance) return wormedit::span_handle_t::begin;
+    if (area.end_visible && std::abs(y - end_y) <= tolerance) return wormedit::span_handle_t::end;
+    return std::nullopt;
+}
+
+// The recipes drawn at x, the selected one first, then the topmost.
+static auto recipes_at_x(const wormedit::ui::compose_view_t& view, double x)
+    -> std::vector<const wormedit::ui::compose_recipe_area_view_t*> {
+    std::vector<const wormedit::ui::compose_recipe_area_view_t*> areas;
     for (std::size_t index = view.recipe_areas.size(); index-- > 0;) {
         const auto& area = view.recipe_areas[index];
         const auto extent = recipe_area_extent(view, area);
-        if (!extent || x < extent->first || x >= extent->second) continue;
-        const auto begin_y = view.downscroll ? area.bounds.bottom : area.bounds.top;
-        const auto end_y = view.downscroll ? area.bounds.top : area.bounds.bottom;
-        if (area.begin_visible && std::abs(y - begin_y) <= tolerance)
-            return compose_span_target_t{.family = compose_span_family_t::recipe,
-                .id = area.recipe_id.value, .edge = wormedit::span_handle_t::begin};
-        if (area.end_visible && std::abs(y - end_y) <= tolerance)
-            return compose_span_target_t{.family = compose_span_family_t::recipe,
-                .id = area.recipe_id.value, .edge = wormedit::span_handle_t::end};
-        if (!body && y > area.bounds.top && y < area.bounds.bottom)
-            body = compose_span_target_t{.family = compose_span_family_t::recipe,
-                .id = area.recipe_id.value, .edge = wormedit::span_handle_t::body};
+        if (extent && x >= extent->first && x < extent->second) areas.push_back(&area);
     }
-    return body;
+    std::ranges::stable_partition(areas, &wormedit::ui::compose_recipe_area_view_t::selected);
+    return areas;
+}
+
+static auto is_inside_recipe(const wormedit::ui::compose_recipe_area_view_t& area, double y) -> bool {
+    return y > area.bounds.top && y < area.bounds.bottom;
+}
+
+// Which recipe edge or body a press at (x, y) lands on. Edges win over bodies, so a stack's inner
+// edges stay reachable; among equals the selected recipe wins, then the topmost one.
+static auto recipe_press_at(const wormedit::ui::compose_view_t& view, double x, double y, double tolerance)
+    -> std::optional<compose_span_target_t> {
+    const auto areas = recipes_at_x(view, x);
+    for (const auto* area : areas)
+        if (const auto edge = recipe_edge_at(view, *area, y, tolerance))
+            return compose_span_target_t{.family = compose_span_family_t::recipe,
+                .id = area->recipe_id.value, .edge = *edge};
+    for (const auto* area : areas)
+        if (is_inside_recipe(*area, y))
+            return compose_span_target_t{.family = compose_span_family_t::recipe,
+                .id = area->recipe_id.value, .edge = wormedit::span_handle_t::body};
+    return std::nullopt;
+}
+
+// The recipe under `current` at (x, y), going back to the topmost one after the lowest.
+static auto recipe_beneath(const wormedit::ui::compose_view_t& view, double x, double y, std::uint64_t current)
+    -> std::optional<std::uint64_t> {
+    std::vector<std::uint64_t> stacked;
+    for (const auto& area : view.recipe_areas) {
+        const auto extent = recipe_area_extent(view, area);
+        if (extent && x >= extent->first && x < extent->second && is_inside_recipe(area, y))
+            stacked.push_back(area.recipe_id.value);
+    }
+    const auto found = std::ranges::find(stacked, current);
+    if (found == stacked.end() || stacked.size() < 2) return std::nullopt;
+    return found == stacked.begin() ? stacked.back() : *std::prev(found);
 }
 
 static auto kiai_target_at(const wormedit::ui::compose_view_t& view, double y, double tolerance)
@@ -372,6 +406,9 @@ static void begin_recipe_drag(const ComposePointerEventContext& input) {
     state.timing_drag.recipe_drag_moved = false;
     state.timing_drag.recipe_drag_edge = press->edge;
     state.timing_drag.recipe_drag_id = press->id;
+    state.timing_drag.recipe_drag_was_selected = std::ranges::any_of(view.recipe_areas, [&](const auto& area) {
+        return area.selected && area.recipe_id.value == press->id;
+    });
     state.timing_drag.recipe_drag_anchor_y = y;
     state.timing_drag.recipe_drag_current_y = y;
 }
@@ -389,10 +426,29 @@ static void commit_recipe_drag(const ComposePointerEventContext& input) {
     queued.span_anchor_y_pixels = state.timing_drag.recipe_drag_anchor_y;
 }
 
+// A click on the selected recipe's body reaches the one it covers.
+static void select_recipe_beneath(const ComposePointerEventContext& input) {
+    const auto& drag = state.timing_drag;
+    if (!drag.recipe_drag_was_selected || drag.recipe_drag_edge != wormedit::span_handle_t::body) return;
+    const auto x = input.pointer_started_x, y = drag.recipe_drag_anchor_y;
+    if (const auto next = recipe_beneath(*input.view, x, y, drag.recipe_drag_id))
+        append_compose_input(input.action, WORM_UI_COMPOSE_INPUT_RECIPE_SELECT, x, y, 0, false,
+                             wormedit::editor_area_selection_mode_t::replace,
+                             wormedit::editor_navigation_action_t::cursor_backward, *next);
+}
+
 static void continue_recipe_drag(const ComposePointerEventContext& input) {
-    if (continue_span_capture(input, state.timing_drag.recipe_capture, state.timing_drag.recipe_drag_active,
-                              state.timing_drag.recipe_drag_moved, state.timing_drag.recipe_drag_current_y))
+    auto& drag = state.timing_drag;
+    const auto had_moved = drag.recipe_drag_moved;
+    if (continue_span_capture(input, drag.recipe_capture, drag.recipe_drag_active,
+                              drag.recipe_drag_moved, drag.recipe_drag_current_y))
         commit_recipe_drag(input);
+    else if (drag.recipe_drag_active && drag.recipe_drag_moved)
+        input.action->input.recipe_drag = wormedit::ui::recipe_drag_input_t{
+            .recipe = wormedit::recipe_id_t{drag.recipe_drag_id}, .handle = drag.recipe_drag_edge,
+            .anchor_y_pixels = drag.recipe_drag_anchor_y, .y_pixels = drag.recipe_drag_current_y};
+    else if (!drag.recipe_drag_active && !had_moved && !drag.recipe_drag_moved && input.left_released)
+        select_recipe_beneath(input);
     if (!state.timing_drag.recipe_drag_active) state.timing_drag.recipe_capture.cancel();
 }
 

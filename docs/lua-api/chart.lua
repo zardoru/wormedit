@@ -145,6 +145,8 @@
 -- @field step_rows Optional positive integer sample spacing, mutually exclusive with points.
 -- Sampling is evaluated by the existing recipe owner and retains its point cap/grid rules.
 -- @field output Optional `sv` (default: osu!mania SV / StepMania SCROLLS) or `speeds`.
+-- @field after_end Optional `chart` (default: the chart's own SV returns) or `keep`: the last value
+-- stays until the next span or SV event.
 -- SPEEDS spans use instantaneous transitions. Sampling, composition and format rounding
 -- follow the ordinary SV recipe preview/export path.
 -- @table SpanDescriptor

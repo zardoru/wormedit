@@ -289,6 +289,8 @@ be written.
 * *Points*: *Count* (evenly spaced), *Grid* (one per line of a snap grid, such as every 1/16) or
 *Auto* (added where the curve bends, up to a maximum; see <<sv-max-error>>). Points are only
 generated when the chart is exported.
+* *After end*: *Chart SV* lets the chart's own speed return where the area ends. *Keep last* holds
+the curve's last value until the next recipe or SV event.
 
 *Add SPEEDS span* does the same for a StepMania speed change across the area.
 
@@ -305,8 +307,36 @@ Choose *More → Duplicate as independent* to make a separate definition before 
 Shared recipe Copy/Paste is currently unavailable in scoped BMS charts. Recipes using
 a fixed row step require matching chart resolutions; use an independent duplicate
 when the grids differ.
-When recipes overlap, an *Order* row lists
-them; overlapping recipes multiply, and for Speeds the last one sets the transition.
+
+[#sv-stacking]
+=== Stacking recipes
+
+Recipes of the same *Output* that share rows multiply together. A long ramp and a short dip over it
+stay two separate recipes, and moving either one updates the result. To add one over the selected
+recipe's area, choose *Stack another recipe here*, then change its curve and drag its edges.
+
+image::sv-recipe-stack.png[The SV lane with three overlapping recipes, and the inspector listing them with their factors, the result and a plot]
+
+In the lane, the thick white line is the result. The selected recipe is green, the others are
+dashed, and a faint dashed line marks 1×. Steps too small to see are drawn as a slope; zoom in to
+see each one. Clicking a recipe that is already selected selects the
+one underneath it.
+
+The inspector lists the recipes under *Multiplied together*. Use the checkbox to turn one off
+and compare, and click a name to edit it. The last column shows what each recipe
+multiplies by, and *Result at* what they come to, at the place under the pointer in the chart.
+*Chart's own value* appears when the chart already has another speed there. The plot shows the
+selected recipe's area with the same colors as the lane.
+
+Drag a recipe's edge or body in the lane to move it; the result follows as you drag. Edges meet the
+edges of other recipes when they come close, with a yellow line where they touch. If a drag puts the
+recipe over another one, the inspector says where they now multiply; *Trim … to touch* cuts
+the recipe back so that one starts where the other ends.
+
+SV recipes give the same result in any order. For Speeds, the last recipe that is on sets the
+transition of the whole stack, so those also have an *Order* row with *Earlier* and *Later*.
+
+=== Adjust stages
 
 Under *Adjust*, a recipe can carry an ordered post-process pipeline.
 *Multiply* scales the batch. *Normalize displacement* (also called *Normalize average*)
@@ -340,8 +370,7 @@ jumps to the next note. *Freeze* is the slow speed and *Jump lasts* is the jump'
 starting values, a freeze of 0.1× and a jump of 1/11, stay within the 10× osu! allows.
 
 For one steady stop-motion effect that ignores the notes, set *Repeat* to *Every few beats*.
-To make an effect grow or fade, put a second recipe over the same area, such as a *Linear* one with
-*Points* on *Grid*: overlapping recipes multiply.
+To make an effect grow or fade, <<sv-stacking,stack>> a *Linear* recipe over it.
 
 [#sv-ready-made-curves]
 === Ready-made curves
@@ -377,10 +406,11 @@ osu!mania does not allow one, so shorten the jump there.
 A recipe stays a curve in the project, but osu!mania and StepMania files only hold separate SV
 points, each one lasting until the next. *Points* decides where those points go:
 
-* *Count* places that many points evenly across the range, both ends included. A new recipe uses
-  2, which writes only its start and end values. Raise it for a smooth ramp.
+* *Count* places that many points evenly across the range, both ends included. With 2 it writes only
+  the start and end values, so a ramp stays flat until its end. Raise it for a smooth ramp.
 * *Grid* places a point on every line of a snap grid: *Every* `1/16` puts one on each sixteenth
-  note. It is predictable, and the right choice for waves and other repeating shapes.
+  note, which is how a new recipe starts. It is predictable, and the right choice for waves and
+  other repeating shapes.
 * *Auto* adds points only where the curve needs them, controlled by *Max error* and *Max points*.
 
 *Max error* is how far the written points may stray from the curve, in the curve's own units:

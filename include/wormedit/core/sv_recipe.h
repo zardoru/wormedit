@@ -121,6 +121,8 @@ class sv_recipe_prepared_t {
     }
     [[nodiscard]] auto value_at(std::uint64_t row) const -> std::optional<long double>;
     [[nodiscard]] auto continuous_value_at(std::uint64_t row) const -> std::optional<long double>;
+    // The value a recipe with sv_recipe_after_end_t::keep_last stays at.
+    [[nodiscard]] auto last_value() const -> long double;
     [[nodiscard]] auto has_impulse_at(std::uint64_t entry_row) const -> bool;
     [[nodiscard]] auto impulse_boxes() const -> std::span<const sv_recipe_impulse_box_t> { return impulse_boxes_; }
     [[nodiscard]] auto has_matching_geometry(const chart_document_t& chart,
@@ -131,6 +133,7 @@ class sv_recipe_prepared_t {
     sv_recipe_prepared_t() = default;
     [[nodiscard]] static auto from_builtin_samples(const chart_document_t&, const sv_recipe_t&,
         sv_recipe_sample_outcome_t) -> diagnosed_t<sv_recipe_prepared_t>;
+    [[nodiscard]] auto curve_at(std::uint64_t row) const -> long double;
     sv_recipe_t recipe_;
     chart_id_t chart_;
     std::uint64_t divisions_{};
@@ -263,6 +266,23 @@ struct sv_recipe_draft_preview_t {
 [[nodiscard]] auto sample_sv_recipe(const chart_document_t& chart, const sv_recipe_t& recipe)
     -> sv_recipe_sample_result_t;
 
+// Rows where two enabled recipes with the same output both apply, so their values multiply.
+struct sv_recipe_overlap_t {
+    recipe_id_t other;
+    sv_recipe_row_range_t rows;
+    // The recipe's range cut back to where it touches the other one; empty when one covers the other.
+    std::optional<position_span_t> trimmed;
+    // In chart order, the overlaps of `recipe` with the chart's other recipes. Rows of a kept last
+    // value do not count: another recipe ends it.
+    [[nodiscard]] static auto from(const chart_document_t& chart, const measure_index_t& index,
+        const sv_recipe_t& recipe) -> std::vector<sv_recipe_overlap_t>;
+    auto operator==(const sv_recipe_overlap_t&) const -> bool = default;
+};
+
+// Where the recipe stops having an effect: the end of its range, or later when it keeps its last value.
+[[nodiscard]] auto sv_recipe_effect_end(const chart_document_t& chart, const measure_index_t& index,
+    const sv_recipe_t& recipe) -> std::optional<std::uint64_t>;
+
 // Compiles enabled recipes of one output family into a transient composed
 // batch. Authored scroll/speed values form the baseline and overlapping recipe
 // values multiply that baseline in chart vector order.
@@ -346,6 +366,8 @@ struct sv_recipe_range_drag_t {
     position_span_t preview_range;
     local_position_t snapped_pointer_anchor;
     snap_grid_t snap;
+    // An edge this close to an edge of another recipe with the same output meets it exactly.
+    std::uint64_t magnet_rows{};
     auto operator==(const sv_recipe_range_drag_t&) const -> bool = default;
 };
 

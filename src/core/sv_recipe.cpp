@@ -247,10 +247,12 @@ auto is_valid_recipe_enum_domains(const sv_recipe_t& recipe, diagnostic_list_t& 
         static_cast<unsigned int>(recipe.sampling.mode) <=
             static_cast<unsigned int>(sv_recipe_sampling_mode_t::adaptive) &&
         static_cast<unsigned int>(recipe.repeat.kind) <=
-            static_cast<unsigned int>(sv_recipe_repeat_kind_t::each_note);
+            static_cast<unsigned int>(sv_recipe_repeat_kind_t::each_note) &&
+        static_cast<unsigned int>(recipe.after_end) <=
+            static_cast<unsigned int>(sv_recipe_after_end_t::keep_last);
     if (!valid) {
         reject(diagnostics, diagnostic_code_t::invalid_id,
-               "SV recipe contains an unknown output, curve, sampling mode, or repeat");
+               "SV recipe contains an unknown output, curve, sampling mode, repeat, or after-end choice");
     }
     return valid;
 }
@@ -1581,6 +1583,15 @@ auto sv_recipe_prepared_t::has_impulse_at(std::uint64_t entry_row) const -> bool
 
 auto sv_recipe_prepared_t::continuous_value_at(std::uint64_t row) const -> std::optional<long double> {
     if (row < range_.begin || row >= range_.end) return std::nullopt;
+    return curve_at(row);
+}
+
+auto sv_recipe_prepared_t::last_value() const -> long double {
+    // A sliding curve arrives at its last value on the end row; a stepped one is already past it there.
+    return curve_at(is_step_curve(recipe_.curve) ? range_.end - 1 : range_.end);
+}
+
+auto sv_recipe_prepared_t::curve_at(std::uint64_t row) const -> long double {
     if (emissions_.empty() || uses_analytic_curve_)
         return curve_value(recipe_, recipe_position_for_row(range_, row));
     const auto after = std::upper_bound(emissions_.begin(), emissions_.end(), row,
@@ -1665,11 +1676,38 @@ void add_authored_event_rows(const std::vector<authored_multiplier_t>& events,
     }
 }
 
+// The first row at or after `end` where something else sets the speed.
+auto next_speed_change(std::uint64_t end, std::span<const std::uint64_t> recipe_begins,
+                       const std::vector<authored_multiplier_t>& base_events, std::uint64_t total_rows)
+    -> std::uint64_t {
+    auto next = total_rows;
+    for (const auto begin : recipe_begins)
+        if (begin >= end) next = std::min(next, begin);
+    const auto event = std::ranges::lower_bound(base_events, end, {}, &authored_multiplier_t::row);
+    return event == base_events.end() ? next : std::min(next, event->row);
+}
+
 struct recipe_composition_context_t {
     sv_recipe_output_t output{};
     const measure_index_t& index;
     std::span<const sv_recipe_prepared_t> recipes;
     const std::vector<authored_multiplier_t>& base_events;
+    std::vector<std::uint64_t> effect_ends{};  // parallel to `recipes`
+
+    void find_effect_ends() {
+        std::vector<std::uint64_t> begins;
+        for (const auto& recipe : recipes) begins.push_back(recipe.range().begin);
+        for (const auto& recipe : recipes)
+            effect_ends.push_back(recipe.recipe().after_end == sv_recipe_after_end_t::keep_last
+                ? next_speed_change(recipe.range().end, begins, base_events, index.total_rows)
+                : recipe.range().end);
+    }
+    // What a recipe multiplies the speed by at `row`, including the value it keeps after its end.
+    [[nodiscard]] auto factor_at(std::size_t recipe, std::uint64_t row) const -> std::optional<long double> {
+        const auto& prepared = recipes[recipe];
+        if (row >= prepared.range().end && row < effect_ends[recipe]) return prepared.last_value();
+        return prepared.continuous_value_at(row);
+    }
 };
 
 auto composed_impulse_height(const recipe_composition_context_t& context, std::uint64_t row) -> long double {
@@ -1678,9 +1716,9 @@ auto composed_impulse_height(const recipe_composition_context_t& context, std::u
         for (const auto& box : source.impulse_boxes()) {
             if (row < box.entry_row || row >= box.exit_row) continue;
             auto weighted = box.height * base_value_at(context.base_events, box.entry_row);
-            for (const auto& other : context.recipes) {
-                if (other.has_impulse_at(box.entry_row)) continue;
-                weighted *= other.continuous_value_at(box.entry_row).value_or(1);
+            for (std::size_t other = 0; other < context.recipes.size(); ++other) {
+                if (context.recipes[other].has_impulse_at(box.entry_row)) continue;
+                weighted *= context.factor_at(other, box.entry_row).value_or(1);
             }
             height += weighted;
         }
@@ -1693,12 +1731,13 @@ auto compose_recipe_point(const recipe_composition_context_t& context, std::uint
     -> std::optional<sv_recipe_point_t> {
     long double value = base_value_at(context.base_events, row);
     const sv_recipe_t* transition_source{};
-    for (const auto& recipe : context.recipes) {
-        const auto prepared_value = recipe.continuous_value_at(row);
-        if (!prepared_value) continue;
-        value *= *prepared_value;
-        if (context.output == sv_recipe_output_t::speeds) {
-            transition_source = &recipe.recipe();
+    for (std::size_t index = 0; index < context.recipes.size(); ++index) {
+        const auto factor = context.factor_at(index, row);
+        if (!factor) continue;
+        value *= *factor;
+        // A kept value no longer moves, so it leaves the transition to the recipes that do.
+        if (context.output == sv_recipe_output_t::speeds && row <= context.recipes[index].range().end) {
+            transition_source = &context.recipes[index].recipe();
         }
     }
     value += composed_impulse_height(context, row);
@@ -1820,10 +1859,41 @@ auto sv_recipe_compiled_output_t::from(const chart_document_t& chart, sv_recipe_
     }
     const auto base_events = base_events_for(chart, output, index);
     add_authored_event_rows(base_events, recipes, rows);
-    const recipe_composition_context_t context{
+    recipe_composition_context_t context{
         .output = output, .index = index, .recipes = recipes, .base_events = base_events};
+    context.find_effect_ends();
     (void)compose_recipe_points(context, rows, result);
     return result;
+}
+auto sv_recipe_overlap_t::from(const chart_document_t& chart, const measure_index_t& index,
+    const sv_recipe_t& recipe) -> std::vector<sv_recipe_overlap_t> {
+    std::vector<sv_recipe_overlap_t> result;
+    const auto range = recipe_range(chart, recipe, index);
+    if (!range || !recipe.enabled) return result;
+    for (const auto& other : chart.sv_recipes) {
+        const auto rows = recipe_range(chart, other, index);
+        if (!rows || !other.enabled || other.id == recipe.id || other.output != recipe.output ||
+            rows->begin >= range->end || range->begin >= rows->end) continue;
+        sv_recipe_overlap_t overlap{.other = other.id, .rows = {std::max(rows->begin, range->begin),
+                                                               std::min(rows->end, range->end)}};
+        if (range->begin < rows->begin && range->end < rows->end)
+            overlap.trimmed = position_span_t{recipe.range.begin, other.range.begin};
+        else if (range->begin > rows->begin && range->end > rows->end)
+            overlap.trimmed = position_span_t{other.range.end, recipe.range.end};
+        result.push_back(overlap);
+    }
+    return result;
+}
+auto sv_recipe_effect_end(const chart_document_t& chart, const measure_index_t& index,
+    const sv_recipe_t& recipe) -> std::optional<std::uint64_t> {
+    const auto range = recipe_range(chart, recipe, index);
+    if (!range) return std::nullopt;
+    if (recipe.after_end != sv_recipe_after_end_t::keep_last) return range->end;
+    std::vector<std::uint64_t> begins;
+    for (const auto& other : chart.sv_recipes)
+        if (other.enabled && other.output == recipe.output && other.id != recipe.id)
+            if (const auto begin = index.row_of(other.range.begin)) begins.push_back(*begin);
+    return next_speed_change(range->end, begins, base_events_for(chart, recipe.output, index), index.total_rows);
 }
 auto compile_sv_recipes(const chart_document_t& chart, sv_recipe_output_t output) -> sv_recipe_compilation_t {
     return sv_recipe_compilation_t::from(sv_recipe_compiled_output_t::from(chart, output));
@@ -2202,6 +2272,32 @@ auto sv_recipe_range_drag_t::propose(const document_history_t& history, chart_id
 }
 
 namespace {
+// The pointer row that makes the dragged edge, or either end of the dragged span, meet the nearest
+// edge of another recipe. Nothing when none is close enough.
+auto neighbour_target(const chart_document_t& chart, const sv_recipe_t& recipe, const measure_index_t& index,
+    const sv_recipe_range_drag_t& drag, span_rows_t original, std::uint64_t anchor, std::uint64_t pointer)
+    -> std::optional<std::uint64_t> {
+    if (drag.magnet_rows == 0) return std::nullopt;
+    std::vector<std::uint64_t> grabbed{anchor};  // an edge follows the pointer itself
+    if (drag.handle == span_handle_t::body) grabbed = {original.begin, original.end};
+    std::optional<std::uint64_t> nearest;
+    auto nearest_distance = drag.magnet_rows;
+    for (const auto& other : chart.sv_recipes) {
+        const auto rows = recipe_range(chart, other, index);
+        if (!rows || !other.enabled || other.id == recipe.id || other.output != recipe.output) continue;
+        for (const auto edge : {rows->begin, rows->end})
+            for (const auto from : grabbed) {
+                if (edge + anchor < from) continue;
+                const auto target = edge + anchor - from;
+                const auto distance = target < pointer ? pointer - target : target - pointer;
+                if (distance > nearest_distance) continue;
+                nearest = target;
+                nearest_distance = distance;
+            }
+    }
+    return nearest;
+}
+
 auto prepare_sv_recipe_range(const chart_document_t& chart, const sv_recipe_t& recipe,
     const measure_index_t& index, const sv_recipe_range_drag_t& drag,
     local_position_t pointer_position) -> diagnosed_t<std::optional<position_span_t>> {
@@ -2217,8 +2313,14 @@ auto prepare_sv_recipe_range(const chart_document_t& chart, const sv_recipe_t& r
             "SV recipe range drag is outside the chart grid"));
         return outcome;
     }
-    const auto manipulated = manipulate_span({*original_begin, *original_end}, drag.handle, *anchor,
-                                             *target, index.total_rows);
+    const span_rows_t original{*original_begin, *original_end};
+    const auto pointer_row = index.row_of(pointer_position, measure_chart_end_policy_t::allow).value_or(*target);
+    const auto pulled = neighbour_target(chart, recipe, index, drag, original, *anchor, pointer_row);
+    auto destination = pulled.value_or(*target);
+    // A whole recipe stops at the chart's ends instead of refusing to go further.
+    if (drag.handle == span_handle_t::body && *anchor >= original.begin && original.end <= index.total_rows)
+        destination = std::clamp(destination, *anchor - original.begin, *anchor + (index.total_rows - original.end));
+    const auto manipulated = manipulate_span(original, drag.handle, *anchor, destination, index.total_rows);
     if (!manipulated) {
         outcome.diagnostics.push_back(error(diagnostic_code_t::invalid_hold,
             "SV recipe range drag cannot produce a valid interval"));
@@ -2483,6 +2585,25 @@ auto next_event_source_order(const std::vector<Event>& events) -> std::size_t {
     return next;
 }
 
+// A kept value ends where the next recipe starts, but events have no such rule: restate the chart's
+// own value there before the recipe's events are written.
+auto close_kept_value(chart_document_t& scratch, const measure_index_t& index, const sv_recipe_t& recipe,
+                      std::uint64_t effect_end) -> bool {
+    const auto position = index.position_at(effect_end);
+    if (recipe.after_end != sv_recipe_after_end_t::keep_last || !position) return true;
+    const auto events = base_events_for(scratch, recipe.output, index);
+    if (std::ranges::contains(events, effect_end, &authored_multiplier_t::row)) return true;
+    const auto value = export_rational(static_cast<double>(base_value_at(events, effect_end)));
+    const auto id = next_chart_object_id(scratch).id;
+    if (!value || !id) return false;
+    const source_provenance_t provenance{.family = format_family_t::native_project, .profile = "sv-recipe-export"};
+    if (recipe.output == sv_recipe_output_t::speeds)
+        scratch.speeds.push_back({.id = *id, .position = *position, .multiplier = *value, .provenance = provenance});
+    else
+        scratch.scrolls.push_back({.id = *id, .position = *position, .multiplier = *value, .provenance = provenance});
+    return true;
+}
+
 void apply_recipe_operation(sv_recipe_edit_context_t& context,
                             chart_document_t& chart,
                             const materialize_sv_recipe_action_t& edit) {
@@ -2493,6 +2614,13 @@ void apply_recipe_operation(sv_recipe_edit_context_t& context,
     auto scratch = chart;
     scratch.sv_recipes = {*recipe};
     scratch.sv_recipes.front().enabled = true;
+    const auto index = measure_index_t::from(chart);
+    const auto effect_end = index ? sv_recipe_effect_end(chart, *index, *recipe) : std::nullopt;
+    if (!effect_end || !close_kept_value(scratch, *index, *recipe, *effect_end)) {
+        reject(context.transaction.outcome().diagnostics, diagnostic_code_t::invalid_id,
+               "SV recipe could not be materialized");
+        return;
+    }
     auto baked = bake_sv_recipes_for_export(scratch);
     if (!baked.value || !baked.diagnostics.empty()) {
         context.transaction.outcome().diagnostics.insert(context.transaction.outcome().diagnostics.end(),

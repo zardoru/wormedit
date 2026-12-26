@@ -6,6 +6,7 @@
 #include "sys/compose/actions/compose_action_routes.h"
 #include "sys/compose/actions/compose_quantize.h"
 #include "sys/compose/actions/compose_quantize_request.h"
+#include "sys/compose/recipe_range_drag.h"
 #include <algorithm>
 #include <array>
 #include <ranges>
@@ -97,11 +98,7 @@ auto add_sv_recipe_over_area_action_t::perform(compose_action_context_t& context
     using namespace wormedit;
     const auto& chart = *source_chart;
     const auto chart_id = chart.id;
-    sv_recipe_t recipe{.name = "Recipe " + std::to_string(chart.sv_recipes.size() + 1),
-                       .range = *context.state.retained_selection_range,
-                       .output = sv_recipe_output_t::sv,
-                       .curve = sv_recipe_curve_t::linear,
-                       .parameters = {.value_from = {1, 1}, .value_to = {2, 1}}};
+    auto recipe = new_sv_recipe(chart, *context.state.retained_selection_range, sv_recipe_output_t::sv);
     auto inserted = apply_sv_recipe_edit(context.environment.document.history,
                                          wormedit::insert_edit_t<wormedit::sv_recipe_t>{
                                              .chart = chart.id, .value = std::move(recipe)});

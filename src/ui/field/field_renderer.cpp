@@ -39,6 +39,17 @@ auto outward_corner(std::span<const SDL_FPoint> points, std::size_t index, float
     const auto factor = squared > 0 ? std::min(100.0f, 1.0f / squared) * width : 0;
     return {point.x + x * factor, point.y + y * factor};
 }
+// What one pixel of line width moves a corner of an open path by. Sharp corners are cut short.
+auto path_corner(std::span<const SDL_FPoint> points, std::size_t index) -> SDL_FPoint {
+    constexpr float sharpest = 4.0f;
+    const auto last = points.size() - 1;
+    const auto before = index > 0 ? normal(points[index - 1], points[index]) : normal(points[0], points[1]);
+    const auto after = index < last ? normal(points[index], points[index + 1]) : before;
+    const auto x = (before.x + after.x) * .5f, y = (before.y + after.y) * .5f;
+    const auto squared = x * x + y * y;
+    const auto factor = squared > 0 ? std::min(sharpest, 1.0f / squared) : 0;
+    return {x * factor, y * factor};
+}
 auto clipped_uv(float start, float end, float offset, float size) -> float {
     return start + (end - start) * offset / size;
 }
@@ -854,6 +865,37 @@ void renderer_t::line(layer_t layer, SDL_FPoint a, SDL_FPoint b, float width, co
     const auto clipped = rect_intersection(bounds_of(points), viewport_);
     if (clipped.w > 0 && clipped.h > 0)
         quad(layer, points, color);
+}
+void renderer_t::polyline(layer_t layer, std::span<const SDL_FPoint> points, float width, color_t color) {
+    if (points.size() < 2 || width <= 0 || color.a == 0) return;
+    const auto fringe = 1.0f / std::max(scale_.x, 1.0f);
+    const auto inner = std::max(0.0f, (width - fringe) * .5f);
+    const std::array offsets{inner + fringe, inner, -inner, -inner - fringe};
+    const auto bounds = bounds_of(points);
+    const auto margin = offsets.front();
+    const auto visible = rect_intersection({bounds.x - margin, bounds.y - margin,
+                                       bounds.w + margin * 2, bounds.h + margin * 2}, viewport_);
+    if (visible.w <= 0 || visible.h <= 0) return;
+    constexpr std::uint32_t rings = 4;
+    const auto count = (points.size() - 1) * (rings - 1) * 6;
+    if (!reserve_geometry(points.size() * rings, count)) return;
+    const auto base = static_cast<std::uint32_t>(vertices_.size());
+    auto transparent = color;
+    transparent.a = 0;
+    for (std::size_t index = 0; index < points.size(); ++index) {
+        const auto corner = path_corner(points, index);
+        for (std::uint32_t ring = 0; ring < rings; ++ring)
+            vertices_.push_back({{points[index].x + corner.x * offsets[ring], points[index].y + corner.y * offsets[ring]},
+                                 rgba(ring == 0 || ring + 1 == rings ? transparent : color), solid_.white_uv});
+    }
+    for (std::uint32_t index = 0; index + 1 < points.size(); ++index) {
+        const auto current = base + index * rings, next = current + rings;
+        for (std::uint32_t ring = 0; ring + 1 < rings; ++ring)
+            for (const auto vertex : {current + ring, next + ring, next + ring + 1,
+                                      current + ring, next + ring + 1, current + ring + 1})
+                indices_.push_back(vertex);
+    }
+    append_batch(layer, solid_.texture, count);
 }
 void renderer_t::polygon_fringe(layer_t layer, std::span<const SDL_FPoint> points, color_t color,
                                 float width, std::uint32_t base) {

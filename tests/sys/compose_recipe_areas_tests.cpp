@@ -4,6 +4,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <source_location>
 
 using namespace wormedit;
 using namespace wormedit::sys;
@@ -37,6 +38,10 @@ auto project(const chart_document_t& chart, std::size_t limit = 16) -> recipe_ar
 
 auto y_of(std::uint64_t row) { return static_cast<double>(row); }
 
+void check_area(bool value, std::source_location where = std::source_location::current()) {
+    INFO("check at line " << where.line());
+    CHECK(value);
+}
 } // namespace
 
 TEST_CASE("recipe areas project each stored recipe with its sampled values", "[unit][sys][recipe-areas]") {
@@ -144,7 +149,7 @@ TEST_CASE("recipe graph value axes keep offscreen extrema while clipping both ed
     // Reuse the frame workspace while scrolling into a constant section. Neither extreme
     // is visible, but its held value must stay in the same place across scroll directions.
     auto window = full;
-    build_recipe_graph(area, 350, 450, [downscroll](std::uint64_t row) {
+    build_recipe_graph(recipe_value_curve_t::from(area), 350, 450, [downscroll](std::uint64_t row) {
         return downscroll ? 450.0 - static_cast<double>(row) : static_cast<double>(row) - 350.0;
     }, window);
     const auto held_x = output == sv_recipe_output_t::speeds
@@ -166,4 +171,51 @@ TEST_CASE("recipe area projection uses postprocessed values", "[unit][sys][recip
     REQUIRE(result.areas.front().points.size() == 3);
     CHECK(result.areas.front().points.front().value == Catch::Approx(2));
     CHECK(result.areas.front().points.back().value == Catch::Approx(6));
+}
+
+TEST_CASE("overlapping recipes of one output form a stack with their product and factors",
+          "[unit][sys][recipe-areas][recipe-stack]") {
+    auto chart = base_chart();
+    auto constant = linear_recipe(11, {measure_id_t{1}, 480}, {measure_id_t{2}, 480}, {1, 2}, {1, 2});
+    constant.curve = sv_recipe_curve_t::constant;
+    auto alone = linear_recipe(12, {measure_id_t{1}, 0}, {measure_id_t{2}, 0}, {1, 1}, {2, 1});
+    alone.output = sv_recipe_output_t::speeds;
+    chart.sv_recipes = {linear_recipe(10, {measure_id_t{1}, 0}, {measure_id_t{2}, 0}, {1, 1}, {3, 1}), constant, alone};
+    const auto result = project(chart);
+    REQUIRE(result.stacks.size() == 2);
+    const auto* stack = result.stack_of(result.areas[0]);
+    REQUIRE(stack);
+    check_area(result.stack_of(result.areas[1]) == stack);
+    check_area(stack->is_combined());
+    check_area(stack->begin_row == 0 && stack->end_row == 1440);
+    check_area(!result.stack_of(result.areas[2])->is_combined());
+
+    // Row 600: the ramp holds 2, the constant halves it.
+    const auto point = stack->point_at(600);
+    REQUIRE(point);
+    check_area(stack->points[*point].value == Catch::Approx(1.0));
+    check_area(result.areas[0].factors[*point] == Catch::Approx(2.0));
+    check_area(result.areas[1].factors[*point] == Catch::Approx(0.5));
+    check_area(!stack->point_at(1500));
+    check_area(stack->scale.first <= 0.5);
+    check_area(stack->scale.second >= 2.0);
+    check_area(result.areas[0].summary == "1 to 3" && result.areas[1].summary == "0.5");
+
+    chart.sv_recipes[1].enabled = false;
+    const auto disabled = project(chart);
+    check_area(!disabled.stack_of(disabled.areas[0])->is_combined());
+}
+
+TEST_CASE("a recipe that keeps its last value has effect until the next recipe or SV event",
+          "[unit][sys][recipe-areas][recipe-stack]") {
+    auto chart = base_chart();
+    auto kept = linear_recipe(10, {measure_id_t{1}, 0}, {measure_id_t{1}, 480}, {1, 1}, {2, 1});
+    kept.after_end = sv_recipe_after_end_t::keep_last;
+    chart.sv_recipes = {kept, linear_recipe(11, {measure_id_t{2}, 480}, {measure_id_t{2}, 720}, {1, 1}, {2, 1})};
+    CHECK(project(chart).areas[0].effect_end_row == 1440);
+    chart.scrolls.push_back({.id = object_id_t{50}, .position = {measure_id_t{2}, 0}, .multiplier = {2, 1}});
+    const auto cut = project(chart);
+    CHECK(cut.areas[0].effect_end_row == 960);
+    CHECK((cut.areas[0].keeps_value() && cut.areas[0].has_effect_at(959) && !cut.areas[0].has_effect_at(960)));
+    CHECK_FALSE(cut.areas[1].keeps_value());
 }

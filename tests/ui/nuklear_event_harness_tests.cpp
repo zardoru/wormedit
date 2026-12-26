@@ -9630,7 +9630,8 @@ auto recipe_management_song() -> song_document_t {
     auto song = t422_song();
     const auto measure = song.charts.front().measures.front().id;
     sv_recipe_t first{.id = recipe_id_t{7001}, .name = "first",
-        .range = {{measure, 0}, {measure, 480}}, .curve = sv_recipe_curve_t::constant};
+        .range = {{measure, 0}, {measure, 480}}, .output = sv_recipe_output_t::speeds,
+        .curve = sv_recipe_curve_t::constant, .transition_duration = rational_t{1, 1}, .transition_is_seconds = false};
     auto second = first;
     second.id = recipe_id_t{7002};
     second.name = "second";
@@ -9651,7 +9652,7 @@ auto click_recipe(nuklear_event_harness_t& harness, const char* text,
         const auto order = harness.drawn_text_center("Order");
         REQUIRE(order);
         const auto label = std::ranges::find_if(harness.drawn_text_bounds(), [&](const auto& item) {
-            return item.text == text && item.y > order->second;
+            return item.text == text && item.y + item.height > order->second;
         });
         REQUIRE(label != harness.drawn_text_bounds().end());
         center = std::pair{label->x + label->width * 0.5f, label->y + label->height * 0.5f};
@@ -9747,18 +9748,17 @@ TEST_CASE("Compose recipe selector exposes overlapping recipes and their evaluat
           "[ui][event-harness][recipe-areas]") {
     t422_fixture_t fixture{recipe_management_song()};
     prepare_recipe_inspector(fixture);
-    (void)click_button(fixture.harness, "1. first");
-    (void)fixture.harness.frame();
+    expect_t422(fixture.harness.drawn_text_center("Transition from 2. second").has_value());
     const auto selection = click_recipe(fixture.harness, "2. second", WORM_UI_COMPOSE_INPUT_RECIPE_SELECT);
     REQUIRE(selection);
-    CHECK(fixture.dispatch(*selection) == "SV recipe selected.");
+    expect_t422(fixture.dispatch(*selection) == "SV recipe selected.");
     fixture.project();
     (void)fixture.harness.frame();
-    CHECK_FALSE(click_recipe(fixture.harness, "Later"));
+    expect_t422(!click_recipe(fixture.harness, "Later"));
     const auto earlier = click_recipe(fixture.harness, "Earlier");
     REQUIRE(earlier);
-    CHECK(fixture.dispatch(*earlier) == "SV recipe reordered.");
-    CHECK(fixture.history.document.charts.front().sv_recipes.front().id == recipe_id_t{7002});
+    expect_t422(fixture.dispatch(*earlier) == "SV recipe reordered.");
+    expect_t422(fixture.history.document.charts.front().sv_recipes.front().id == recipe_id_t{7002});
 }
 
 TEST_CASE("BMS import profile choice submits its stable identity after explicit selection", "[frontend-state][event-harness][bms-public-cutover]") {

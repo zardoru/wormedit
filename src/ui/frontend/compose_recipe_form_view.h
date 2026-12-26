@@ -6,6 +6,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -38,10 +40,34 @@ struct compose_recipe_shape_point_view_t {
     double value{};
     auto operator==(const compose_recipe_shape_point_view_t&) const -> bool = default;
 };
+// One line of the selected recipe's plot: `count` shape points from `first`.
+enum class compose_recipe_shape_role_t { other, selected, result };
+struct compose_recipe_shape_line_view_t {
+    compose_recipe_shape_role_t role{};
+    std::size_t first{};
+    std::size_t count{};
+    auto operator==(const compose_recipe_shape_line_view_t&) const -> bool = default;
+};
+// What the selected recipe and the ones it overlaps multiply to at one place.
+struct compose_recipe_reading_view_t {
+    // "M3:1"
+    std::string place;
+    double result{};
+    // The chart's own value there when it is not 1.
+    std::optional<double> chart_value;
+    // The place across the selected recipe's span; nothing outside it.
+    std::optional<double> position;
+    auto operator==(const compose_recipe_reading_view_t&) const -> bool = default;
+};
 struct compose_recipe_form_view_t {
     std::vector<compose_recipe_sample_view_t> sampled_points;
     std::vector<compose_recipe_spacing_view_t> spacing_options;
     std::vector<compose_recipe_shape_point_view_t> shape_points;
+    std::vector<compose_recipe_shape_line_view_t> shape_lines;
+    std::optional<compose_recipe_reading_view_t> reading;
+    // Set when a drag made the recipe overlap another one: "Multiplies with Rise, M2:3 to M2:4".
+    std::string overlap_note;
+    bool can_trim_overlap{};
     double shape_minimum{};
     double shape_maximum{};
     // The shape and lane show the edited candidate rather than the stored recipe.

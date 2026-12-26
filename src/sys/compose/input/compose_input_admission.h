@@ -96,6 +96,8 @@ inline auto admit_recipe_command(const wormedit::ui::compose_span_selector_t& se
     case duplicate:
     case earlier:
     case later:
+    case stack:
+    case trim_overlap:
         return *command;
     }
     return std::nullopt;

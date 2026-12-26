@@ -1477,6 +1477,7 @@ void wormedit::ui::compose_view_t::reset() {
         kiai_spans,
         speed_spans,
         recipe_areas,
+        recipe_stacks,
         recipe_graph_points,
         generator.recipes,
         generator.selected_form,
@@ -1560,6 +1561,7 @@ void wormedit::ui::compose_view_t::reset() {
     kiai_spans.clear();
     speed_spans.clear();
     recipe_areas.clear();
+    recipe_stacks.clear();
     recipe_graph_points.clear();
     sv_graph_points.clear();
     speed_graph_points.clear();

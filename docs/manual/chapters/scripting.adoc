@@ -358,7 +358,9 @@ measure name or ordinal. Rows are zero-based integer chart rows. Inside a diffic
 The link:lua-api/modules/chart.html[chart reference] lists the fields and defaults.
 
 Spans use *relative multipliers*. They multiply existing chart SV and overlapping enabled
-spans within their half-open ranges; they do not replace the existing baseline. A span's
+spans within their half-open ranges; they do not replace the existing baseline. Where a span ends the
+chart's own SV returns; `after_end='keep'` holds the span's last value until the next span or SV
+event instead. A span's
 `output="speeds"` instead targets StepMania SPEEDS with instantaneous transitions. The default
 `output="sv"` targets the scroll/SV family. Values are signed and dimensionless; zero and
 reverse scroll are allowed. `ratio(3,2)` is exactly 1.5. Computed finite Lua numbers are

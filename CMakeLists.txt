@@ -654,6 +654,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
     )
     wormedit_add_frontend_library(wormedit_ui_player_preview
         src/ui/nuklear/render/image_quad.cpp
+        src/ui/nuklear/render/smooth_line.cpp
         src/ui/nuklear/audio/player_preview.cpp
         src/ui/nuklear/audio/player_preview_texture.cpp
     )
@@ -795,7 +796,6 @@ if(WORMEDIT_BUILD_APP)
         src/sys/resources/bga_usage_view.cpp
         src/sys/resources/sound_usage_actions.cpp
         src/sys/resources/bga_usage_actions.cpp
-        src/sys/compose/views/compose_hover_timing.cpp
         src/sys/project/compare_view.cpp
         src/sys/compose/actions/compose_actions.cpp
         src/sys/compose/actions/compose_resource_actions.cpp

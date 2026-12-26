@@ -480,6 +480,7 @@ struct sv_recipe_t {
     // With a repeat, the points are per repeat.
     sv_recipe_sampling_t sampling;
     sv_recipe_repeat_t repeat;
+    sv_recipe_after_end_t after_end{sv_recipe_after_end_t::chart_sv};
     // Lua source for the lua_expression curve; empty for every other curve.
     std::string expression_source;
     std::optional<sv_recipe_lua_t> lua;
@@ -1166,7 +1167,7 @@ struct bookmark_list_order_t {
     auto operator==(const bookmark_list_order_t&) const -> bool = default;
 };
 
-inline constexpr std::uint32_t current_document_schema_version = 33;
+inline constexpr std::uint32_t current_document_schema_version = 34;
 struct song_document_t {
     std::uint32_t schema_version{current_document_schema_version};
     song_id_t id;

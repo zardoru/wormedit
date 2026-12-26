@@ -566,7 +566,7 @@ namespace {
 auto compose_full_layout_is_ordered() -> bool {
     using namespace wormedit::sys;
     const auto full = compose_horizontal_layout(900, 5, true, true, 0xff);
-    return full.bga_pane_left_pixels == 426.0 && full.bga_pane_width_pixels == 48.0 &&
+    return full.bga_pane_left_pixels == 466.0 && full.bga_pane_width_pixels == 48.0 &&
            full.field_left_pixels == full.bga_pane_left_pixels + full.bga_pane_width_pixels &&
            full.bgm_pane_left_pixels ==
                full.field_left_pixels + full.playable_field_width_pixels &&
@@ -594,8 +594,8 @@ auto compose_hidden_lane_layout_is_ordered() -> bool {
     const auto no_bgm = compose_horizontal_layout(900, 5, false, true, 0xff);
     return no_bga.bga_pane_width_pixels == 0.0 &&
            no_bga.field_left_pixels == no_bga.bga_pane_left_pixels &&
-           no_bga.field_left_pixels == 426.0 && no_bgm.bga_pane_left_pixels == 426.0 &&
-           no_bgm.field_left_pixels == 474.0 &&
+           no_bga.field_left_pixels == 466.0 && no_bgm.bga_pane_left_pixels == 466.0 &&
+           no_bgm.field_left_pixels == 514.0 &&
            no_bgm.playable_field_width_pixels == 240.0 &&
            no_bgm.bgm_pane_width_pixels == 0.0;
 }
@@ -622,14 +622,14 @@ TEST_CASE("A user-chosen timing width replaces the natural one within its limits
           "[sys][horizontal-layout][timing-region]") {
     using namespace wormedit::sys;
     const auto automatic = compose_horizontal_layout(900, 5, true, 0, 0xFF);
-    check_timing_width(automatic.bga_pane_left_pixels == 426.0);
+    check_timing_width(automatic.bga_pane_left_pixels == 466.0);
     check_timing_width(automatic.timing_lane_mask == 0xFFU);
     const auto narrowed = compose_horizontal_layout(900, 5, true, 0, 0xFF, 100.0);
     check_timing_width(narrowed.bga_pane_left_pixels == compose_measure_rail_width_pixels + 100.0);
     check_timing_width(narrowed.timing_lane_mask == 0x1BU);
     // Wider than twice natural is capped; the window still limits what fits.
     const auto widened = compose_horizontal_layout(2000, 5, true, 0, 0xFF, 5000.0);
-    check_timing_width(widened.bga_pane_left_pixels == compose_measure_rail_width_pixels + 768.0);
+    check_timing_width(widened.bga_pane_left_pixels == compose_measure_rail_width_pixels + 848.0);
     const auto cramped = compose_horizontal_layout(900, 5, true, 0, 0xFF, 5000.0);
     check_timing_width(cramped.bga_pane_left_pixels == 900.0 - 240.0);
     // Never smaller than one icon, which keeps BPM.

@@ -694,3 +694,14 @@ TEST_CASE("a recipe's repeat survives a trip through its form", "[unit][sys][rec
     form.repeat = sv_recipe_repeat_kind_t::note_to_note;
     CHECK(recipe_from_form(form, recipe)->repeat.kind == sv_recipe_repeat_kind_t::note_to_note);
 }
+
+TEST_CASE("what happens after a recipe's end survives a trip through its form", "[unit][sys][recipe-form]") {
+    auto recipe = sample_recipe();
+    recipe.after_end = wormedit::sv_recipe_after_end_t::keep_last;
+    auto form = wormedit::ui::timing_recipe_form_t::from(recipe);
+    CHECK(recipe_from_form(form, recipe) == recipe);
+    form.after_end = wormedit::sv_recipe_after_end_t::chart_sv;
+    const auto edited = recipe_from_form(form, recipe);
+    REQUIRE(edited.has_value());
+    CHECK(edited->after_end == wormedit::sv_recipe_after_end_t::chart_sv);
+}

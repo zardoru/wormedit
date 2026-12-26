@@ -616,6 +616,8 @@ bool initialize_compose_view_state(
         cache.frame.hover.reset();
         cache.frame.paint_pointer.reset();
         cache.frame.bgm_draw_hover.reset();
+        cache.frame.recipe_drag.reset();
+        cache.frame.reading_y_pixels.reset();
         cache.frame.focus_note_label_editor = false;
         cache.frame.viewport_autoscroll_active = false;
         return false;
@@ -714,6 +716,8 @@ bool initialize_compose_view_state(
     view.dead_spans.clear();
     view.kiai_spans.clear();
     view.recipe_areas.clear();
+    view.recipe_stacks.clear();
+    view.recipe_snap_y_pixels.reset();
     view.recipe_entries.clear();
     view.speed_spans.clear();
     view.recipe_graph_points.clear();

@@ -37,7 +37,7 @@ TEST_CASE("Timing lanes hide in priority order when the region is too narrow",
 TEST_CASE("A squeezed timing region keeps every lane at least icon wide",
           "[ui][timing-region]") {
     using wormedit::ui::compose_timing_lane_scaled_width;
-    constexpr std::uint16_t mask = 0b111; // BPM, SV, speed: 64 + 64 + 64 natural.
+    constexpr std::uint16_t mask = 0b111; // BPM, SV, speed: 64 + 84 + 84 natural.
     double total{};
     for (unsigned lane = 0; lane < 3; ++lane) {
         const auto width = compose_timing_lane_scaled_width(mask, lane, 100.0);
@@ -45,7 +45,7 @@ TEST_CASE("A squeezed timing region keeps every lane at least icon wide",
         total += width;
     }
     CHECK(std::abs(total - 100.0) < 1e-9);
-    CHECK(std::abs(compose_timing_lane_scaled_width(mask, 0, 384.0) - 128.0) < 1e-9);
+    CHECK(std::abs(compose_timing_lane_scaled_width(mask, 0, 464.0) - 128.0) < 1e-9);
     CHECK(compose_timing_lane_scaled_width(mask, 0, 10.0) == wormedit::ui::compose_timing_lane_minimum_width);
 }
 

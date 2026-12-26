@@ -630,3 +630,20 @@ TEST_CASE("Adding generated spans cannot acquire independently authored recipe o
     check_chart(!(prepare_chart(history, recipe).value));
     check_chart(history.document.charts.back().sv_recipes.front().name == "Authored");
 }
+
+TEST_CASE("Lua SV spans choose what follows their end", "[lua-generator][sv]") {
+    const auto [text, kept] = GENERATE(table<std::string, sv_recipe_after_end_t>({
+        {"", sv_recipe_after_end_t::chart_sv},
+        {",after_end='chart'", sv_recipe_after_end_t::chart_sv},
+        {",after_end='keep'", sv_recipe_after_end_t::keep_last}}));
+    auto history = chart_history();
+    const auto source = [](const std::string& extra) {
+        return "local m=wormedit.measures[1].id; return {sv_spans={sv_span{key='a',from=at_measure(m,0),"
+               "to=at_measure(m,480),value_from=1,value_to=2,points=5" + extra + "}}}";
+    };
+    auto proposal = prepare_chart(history, chart_recipe(source(text)));
+    require_chart(proposal.value.has_value());
+    require_chart(apply_generator(history, *proposal.value).applied);
+    check_chart(history.document.charts.front().sv_recipes.front().after_end == kept);
+    check_chart(!prepare_chart(history, chart_recipe(source(",after_end='stay'"))).value);
+}

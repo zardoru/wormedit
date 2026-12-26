@@ -464,6 +464,20 @@ struct compose_scene_cache_t {
         std::optional<kiai_spans_view_t> kiai_spans;
         std::optional<sv_steps_view_t> sv_steps;
         std::optional<recipe_areas_view_t> recipe_areas;
+        // The areas with the form's unapplied values and the drag under way.
+        struct live_recipes_key_t {
+            wormedit::chart_stamp_t stamp;
+            std::uint64_t preview{};
+            wormedit::recipe_id_t dragged;
+            wormedit::position_span_t range;
+            auto operator==(const live_recipes_key_t&) const -> bool = default;
+        };
+        wormedit::keyed_cache_t<live_recipes_key_t, recipe_areas_view_t> live_recipe_areas;
+        std::optional<live_recipes_key_t> live_recipes;
+        [[nodiscard]] auto shown_recipe_areas() const -> const recipe_areas_view_t* {
+            if (live_recipes) return &live_recipe_areas.value();
+            return recipe_areas ? &*recipe_areas : nullptr;
+        }
         std::optional<speed_spans_view_t> speed_spans;
         wormedit::keyed_cache_t<wormedit::signed_rational_t,
             std::optional<wormedit::timing_index_t>> proposed_offset_timing_index;
@@ -599,6 +613,8 @@ struct compose_scene_cache_t {
         std::optional<wormedit::editor_object_hover_state_t> hover;
         std::optional<compose_view_point_t> paint_pointer;
         std::optional<wormedit::ui::bgm_draw_hover_t> bgm_draw_hover;
+        std::optional<wormedit::ui::recipe_drag_input_t> recipe_drag;
+        std::optional<double> reading_y_pixels;
         struct bgm_draw_key_t {
             wormedit::chart_stamp_t stamp;
             wormedit::object_id_t lane;

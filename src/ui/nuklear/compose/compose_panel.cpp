@@ -215,6 +215,10 @@ static bool compose_recipe_areas_valid(const wormedit::ui::compose_view_t* view)
             area.graph_first > view->recipe_graph_points.size() ||
             area.graph_count > view->recipe_graph_points.size() - area.graph_first) return false;
     }
+    for (const auto& stack : view->recipe_stacks)
+        if (!stack.bounds.is_valid() || stack.graph_first > view->recipe_graph_points.size() ||
+            stack.graph_count > view->recipe_graph_points.size() - stack.graph_first ||
+            !std::isfinite(stack.one_fraction)) return false;
     for (size_t index = 0; index < view->recipe_graph_points.size(); ++index) {
         const auto& point = view->recipe_graph_points[index];
         if (!std::isfinite(point.x_fraction) || point.x_fraction < 0.0 || point.x_fraction > 1.0 ||
@@ -1388,6 +1392,7 @@ static void render_compose_editor_canvas(const ComposePanelRenderContext& panel,
         compose_pointer_captured, window_focused);
     pointer_event.compose_pointer_captured = compose_pointer_captured;
     action->input.bgm_draw_hover = bgm_draw_hover_at(pointer_event);
+    if (pointer_inside && window_focused) action->input.compose_reading_y_pixels = pointer_y;
     update_compose_sound_hover(pointer_event);
     pointer_event.compose_note_double_click_in_view = compose_note_double_click_in_view;
     bool paint_pointer_consumed = compose_input_queries_t{state}.is_paint_blocked() ||

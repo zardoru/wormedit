@@ -526,6 +526,11 @@ enum class sv_recipe_sampling_mode_t {
 // from every note.
 enum class sv_recipe_repeat_kind_t { none, beats, note_to_note, each_note };
 
+// What the speed does once a recipe's range is over. `chart_sv` returns to the chart's own value.
+// `keep_last` stays at the recipe's last value until another recipe of the same output starts, the
+// chart changes the speed itself, or the chart ends.
+enum class sv_recipe_after_end_t { chart_sv, keep_last };
+
 enum class sv_recipe_curve_t {
     constant,
     linear,

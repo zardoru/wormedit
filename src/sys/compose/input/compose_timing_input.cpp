@@ -4,6 +4,7 @@
 #include <wormedit/core/song_preview_timing.h>
 #include <wormedit/core/span_manipulation.h>
 #include "core/timing_arithmetic.h"
+#include "sys/compose/recipe_range_drag.h"
 #include "sys/compose/input/compose_input_internal.h"
 namespace wormedit::sys::compose_input_detail {
 auto select_compose_timing_marker(const wormedit::ui::compose_input_action_t& input,
@@ -331,38 +332,44 @@ auto edit_compose_recipe_range(const wormedit::ui::compose_input_action_t& input
         return stale_action_message("SV recipe edit");
     if (!find_input_recipe(*chart, input.object_id.value))
         return "The SV recipe no longer exists.";
-    const auto press = context.position_at_compose_y_unrestricted(
-        *chart, *view,
-        std::clamp(input.span_anchor_y_pixels, 0.0, view->viewport_height_pixels - 0.001));
-    const auto release = context.position_at_compose_y_unrestricted(
-        *chart, *view, std::clamp(input.y_pixels, 0.0, view->viewport_height_pixels - 0.001));
-    if (!press || !release)
-        return "SV recipe edit has no valid destination.";
     const auto handle = context.require_admitted<span_handle_t>();
-    auto drag = sv_recipe_range_drag_t::propose(
-        context.environment.document.history, chart->id, recipe_id_t{input.object_id.value}, handle, *press,
-        edit_snap_grid(*chart, context.state),
-        context.environment.commands.project.timing_recipe.timing_locked);
-    if (!drag.value) {
-        result.diagnostics = drag.diagnostics;
-        return drag.diagnostics.empty() ? "SV recipe edit was rejected."
-                                        : drag.diagnostics.front().message;
-    }
-    auto revised = drag.value->revise(context.environment.document.history,
-        {.is_timing_locked = context.environment.commands.project.timing_recipe.timing_locked}, *release);
-    if (!revised.value) {
-        result.diagnostics = std::move(revised.diagnostics);
+    const auto is_timing_locked = context.environment.commands.project.timing_recipe.timing_locked;
+    const recipe_range_drag_t drag{.history = context.environment.document.history, .state = context.state,
+        .view = *view,
+        .is_downscroll = compose_field_downscroll(*chart, context.environment.commands.preferences.editor_preferences),
+        .is_timing_locked = is_timing_locked};
+    auto moved = drag.propose({.recipe = recipe_id_t{input.object_id.value}, .handle = handle,
+        .anchor_y_pixels = input.span_anchor_y_pixels, .y_pixels = input.y_pixels});
+    if (!moved.value) {
+        result.diagnostics = std::move(moved.diagnostics);
         return result.diagnostics.empty() ? "SV recipe edit was rejected."
                                           : result.diagnostics.front().message;
     }
-    const auto committed = apply_proposal(
-        context.environment.document.history, *revised.value,
-        proposal_application_input_t{
-            .is_timing_locked = context.environment.commands.project.timing_recipe.timing_locked});
+    auto dragged = *find_input_recipe(*chart, input.object_id.value);
+    dragged.range = moved.value->payload.preview_range;
+    const auto* indices = context.environment.document.history.indices(chart->id);
+    const auto overlap = indices && indices->measures
+        ? new_recipe_overlap(*chart, *indices->measures, *find_input_recipe(*chart, input.object_id.value), dragged)
+        : std::nullopt;
+    const auto committed = apply_proposal(context.environment.document.history, *moved.value,
+        proposal_application_input_t{.is_timing_locked = is_timing_locked});
+    if (committed.applied)
+        context.environment.commands.project.timing_recipe.dragged_over = overlap ? overlap->other : recipe_id_t{};
     result.accepted = committed.applied;
     result.document_changed = committed.applied;
     result.diagnostics = committed.diagnostics;
     accepted = committed.applied ? "SV recipe moved." : "SV recipe unchanged.";
+    return std::nullopt;
+}
+
+// The recipe's span cut back to where it touches the one it was just dragged over.
+auto trimmed_recipe_range(const wormedit::document_history_t& history, const wormedit::chart_document_t& chart,
+                          const wormedit::sv_recipe_t& recipe, wormedit::recipe_id_t dragged_over)
+    -> std::optional<wormedit::position_span_t> {
+    const auto* indices = history.indices(chart.id);
+    if (!indices || !indices->measures) return std::nullopt;
+    for (const auto& overlap : wormedit::sv_recipe_overlap_t::from(chart, *indices->measures, recipe))
+        if (overlap.other == dragged_over) return overlap.trimmed;
     return std::nullopt;
 }
 
@@ -409,6 +416,19 @@ auto run_compose_recipe_command(std::uint64_t id, wormedit::ui::compose_recipe_c
         accepted = "SV recipe reordered.";
         break;
     }
+    case ui::compose_recipe_command_t::stack:
+        action = insert_edit_t<sv_recipe_t>{.chart = chart_id,
+                                            .value = new_sv_recipe(*chart, recipe->range, recipe->output)};
+        accepted = "SV recipe added over the same span.";
+        break;
+    case ui::compose_recipe_command_t::trim_overlap: {
+        const auto range = trimmed_recipe_range(context.environment.document.history, *chart, *recipe,
+            context.environment.commands.project.timing_recipe.dragged_over);
+        if (!range) return "The SV recipes no longer overlap at one end.";
+        action = move_sv_recipe_range_action_t{chart_id, recipe_id, *range};
+        accepted = "SV recipe trimmed.";
+        break;
+    }
     }
     const auto edited = apply_sv_recipe_edit(
         context.environment.document.history, action);
@@ -420,6 +440,9 @@ auto run_compose_recipe_command(std::uint64_t id, wormedit::ui::compose_recipe_c
     if (edited.applied && (command == ui::compose_recipe_command_t::remove ||
                            command == ui::compose_recipe_command_t::materialize))
         context.environment.commands.project.timing_recipe.recipe_selected = 0;
+    if (edited.applied && command == ui::compose_recipe_command_t::stack)
+        context.environment.commands.project.timing_recipe.recipe_selected =
+            context.environment.document.history.read_chart(chart_id)->sv_recipes.back().id.value;
     return std::nullopt;
 }
 } // namespace wormedit::sys::compose_input_detail

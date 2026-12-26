@@ -125,6 +125,7 @@ BOXED_SLICES = {
     },
     "src/ui/frontend/compose_recipe_form_view.h": {
         "src/sys/compose/views/compose_marker_view.cpp",
+        "src/sys/compose/views/compose_recipe_view.cpp",
         "src/sys/project/workspace_view.cpp",
         "src/ui/frontend/compose.cpp",
         "src/ui/nuklear/compose/compose_recipe_form.cpp",

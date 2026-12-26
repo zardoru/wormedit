@@ -471,6 +471,7 @@ struct worm_ui_nuklear_compose_state_t {
         // SV recipe edge or whole-span drag.
         bool recipe_drag_active{};
         bool recipe_drag_moved{};
+        bool recipe_drag_was_selected{};
         wormedit::span_handle_t recipe_drag_edge{};
         std::uint64_t recipe_drag_id{};
         double recipe_drag_anchor_y{};

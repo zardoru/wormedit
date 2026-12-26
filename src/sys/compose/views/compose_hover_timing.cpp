@@ -2,7 +2,9 @@
 
 #include "../../../core/wide_int.h"
 
+#include <cmath>
 #include <cstdio>
+#include <format>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -94,6 +96,19 @@ auto beat_at_row(const chart_document_t& chart, const measure_index_t& measures,
     auto beat_index = scaled / beat_units;
     if (scaled < 0 && scaled % beat_units != 0) --beat_index;
     return {measure_index + 1, static_cast<std::int64_t>(beat_index + 1)};
+}
+
+auto measure_beat_label(const chart_document_t& chart, const measure_index_t& measures, std::uint64_t row)
+    -> std::string {
+    const auto [measure, beat] = beat_at_row(chart, measures, {static_cast<std::int64_t>(row), 1});
+    auto exact_beat = static_cast<double>(beat);
+    if (measure <= chart.measures.size() && chart.divisions_per_standard_measure != 0) {
+        const auto meter = chart.measures[measure - 1].definition.meter.value_or(meter_t{4, 4});
+        const auto local = static_cast<double>(row - measures.entries[measure - 1].absolute_begin_row);
+        exact_beat = 1.0 + local * static_cast<double>(meter.denominator) /
+                               static_cast<double>(chart.divisions_per_standard_measure);
+    }
+    return std::format("M{}:{:.4g}", measure, std::round(exact_beat * 100.0) / 100.0);
 }
 
 auto format_compose_hover_timing(const chart_document_t& chart,

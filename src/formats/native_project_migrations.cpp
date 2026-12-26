@@ -528,7 +528,10 @@ auto migrate_v31_to_v32(nlohmann::json&) -> std::string { return {}; }
 // Schema33 adds what makes an SV recipe repeat. It is absent when the curve runs once.
 auto migrate_v32_to_v33(nlohmann::json&) -> std::string { return {}; }
 
-constexpr std::array<migration_t, 32> released_migrations{{
+// Schema34 adds whether an SV recipe keeps its last value. It is absent when the chart's own SV returns.
+auto migrate_v33_to_v34(nlohmann::json&) -> std::string { return {}; }
+
+constexpr std::array<migration_t, 33> released_migrations{{
     {1, &migrate_v1_to_v2},
     {2, &migrate_v2_to_v3},
     {3, &migrate_v3_to_v4},
@@ -561,6 +564,7 @@ constexpr std::array<migration_t, 32> released_migrations{{
     {30, &migrate_v30_to_v31},
     {31, &migrate_v31_to_v32},
     {32, &migrate_v32_to_v33},
+    {33, &migrate_v33_to_v34},
 }};
 
 } // namespace

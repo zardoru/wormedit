@@ -2,6 +2,9 @@
 #include "ui/nuklear/compose/compose_recipe_form.h"
 #include "ui/frontend/compose_recipe_form_view.h"
 
+#include "ui/nuklear/chrome/text_fit.h"
+#include "ui/nuklear/render/smooth_line.h"
+#include "ui/step_curve.h"
 #include "ui/nuklear/chrome/chrome.h"
 #include "ui/nuklear/compose/compose_panel_internal.h"
 
@@ -14,8 +17,10 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <span>
 #include <string_view>
 #include <utility>
+#include <string>
 #include <vector>
 
 namespace {
@@ -134,7 +139,7 @@ void set_rational(rational_text_t& value, const char* text) {
     std::snprintf(value.text, sizeof(value.text), "%s", text);
 }
 
-// ---- Header, order and commands --------------------------------------------------------------
+// ---- Header and commands --------------------------------------------------------------
 
 using recipe_command_t = wormedit::ui::compose_recipe_command_t;
 
@@ -195,54 +200,114 @@ void render_header(const ComposeInspectorContext& inspector) {
     }
 }
 
-auto overlapping_count(const wormedit::ui::compose_view_t& view) -> std::size_t {
-    return static_cast<std::size_t>(std::ranges::count_if(view.recipe_entries,
-        &wormedit::ui::compose_recipe_entry_view_t::overlaps_selection));
+// ---- Stack -------------------------------------------------------------------------------------
+
+using recipe_entry_t = wormedit::ui::compose_recipe_entry_view_t;
+
+void factor_label(nk_context* context, std::optional<double> factor, nk_color color) {
+    char text[32] = "–";
+    if (factor) std::snprintf(text, sizeof(text), "×%.4g", *factor);
+    nk_label_colored(context, text, NK_TEXT_RIGHT, color);
 }
 
-void render_order_buttons(const ComposeInspectorContext& inspector,
-                          const wormedit::ui::compose_recipe_entry_view_t* earlier,
-                          const wormedit::ui::compose_recipe_entry_view_t* later) {
+void stack_columns(nk_context* context) {
+    nk_layout_row_template_begin(context, row_height);
+    nk_layout_row_template_push_static(context, 24.0f);
+    nk_layout_row_template_push_dynamic(context);
+    nk_layout_row_template_push_static(context, 82.0f);
+    nk_layout_row_template_push_static(context, 60.0f);
+    nk_layout_row_template_end(context);
+}
+
+// One recipe of the stack: whether it is on, its name, its curve, and what it multiplies by.
+void render_stack_entry(const ComposeInspectorContext& inspector, const recipe_entry_t& entry) {
+    const auto& view = *inspector.view;
+    auto* context = inspector.context;
+    const bool selected = entry.id == view.recipe_form->recipe_id;
+    stack_columns(context);
+    if (chrome::Checkbox{.label = "", .state = entry.enabled ? chrome::CheckState::on : chrome::CheckState::off,
+                         .tooltip = "A recipe that is off keeps its settings but writes nothing"}.render(context))
+        queue_recipe_input(view, *inspector.action, entry.id, WORM_UI_COMPOSE_INPUT_RECIPE_COMMAND,
+                           recipe_command_t::toggle_enabled);
+    const auto label_width = nk_widget_width(context) - 2.0f * context->style.button.padding.x;
+    const auto label = chrome::fit_text_with_ellipsis(context->style.font, entry.label, label_width);
+    if (chrome::Button{.label = label.c_str(),
+                       .kind = selected ? chrome::ButtonKind::primary : chrome::ButtonKind::secondary,
+                       .tooltip = label != entry.label ? entry.label.c_str()
+                           : selected ? nullptr : "Select this recipe"}.render(context) && !selected)
+        queue_recipe_input(view, *inspector.action, entry.id, WORM_UI_COMPOSE_INPUT_RECIPE_SELECT);
+    const auto muted = chrome::color(chrome::UiColor::text_muted);
+    nk_label_colored(context, entry.summary.c_str(), NK_TEXT_RIGHT, muted);
+    factor_label(context, entry.factor, chrome::color(chrome::UiColor::text));
+}
+
+// Speeds only: SV recipes multiply to the same result in any order.
+void render_order_buttons(const ComposeInspectorContext& inspector) {
+    const auto& entries = inspector.view->recipe_entries;
+    if (const auto last = std::ranges::find_if(entries, &recipe_entry_t::sets_transition); last != entries.end()) {
+        const auto text = "Transition from " + last->label;
+        nk_layout_row_dynamic(inspector.context, row_height, 1);
+        hint_label(inspector.context, text.c_str(), "The last recipe that is on sets the transition for all of them");
+    }
+    const auto selected = inspector.view->recipe_form->recipe_id;
     static constexpr float shares[] = {label_share, (1.0f - label_share) * 0.5f, (1.0f - label_share) * 0.5f};
     nk_layout_row(inspector.context, NK_DYNAMIC, row_height, 3, shares);
-    nk_spacing(inspector.context, 1);
+    hint_label(inspector.context, "Order", "For Speeds the last recipe that is on sets the transition");
     if (chrome::Button{.label = "Earlier", .tooltip = "Move this recipe earlier in the order",
-                       .enabled = earlier != nullptr}.render(inspector.context))
+                       .enabled = entries.front().id != selected}.render(inspector.context))
         queue_command(inspector, recipe_command_t::earlier);
     if (chrome::Button{.label = "Later", .tooltip = "Move this recipe later in the order",
-                       .enabled = later != nullptr}.render(inspector.context))
+                       .enabled = entries.back().id != selected}.render(inspector.context))
         queue_command(inspector, recipe_command_t::later);
 }
 
-// Only shown when other recipes share rows with this one: they multiply together, and the
-// order decides which one sets a SPEEDS transition.
-void render_overlap_order(const ComposeInspectorContext& inspector) {
+void render_stack_result(nk_context* context, const wormedit::ui::compose_recipe_reading_view_t& reading) {
+    static constexpr float shares[] = {0.7f, 0.3f};
+    if (reading.chart_value) {
+        nk_layout_row(context, NK_DYNAMIC, row_height, 2, shares);
+        hint_label(context, "Chart's own value", "The recipes multiply the value the chart already has here");
+        factor_label(context, reading.chart_value, chrome::color(chrome::UiColor::text));
+    }
+    nk_layout_row(context, NK_DYNAMIC, row_height, 2, shares);
+    const auto label = "Result at " + reading.place;
+    hint_label(context, label.c_str(), "Read under the pointer in the chart, otherwise at the cursor");
+    char value[32]{};
+    std::snprintf(value, sizeof(value), "%.4g×", reading.result);
+    nk_label(context, value, NK_TEXT_RIGHT);
+}
+
+// Shown after a drag puts the recipe over another one, which may not have been meant.
+void render_overlap_note(const ComposeInspectorContext& inspector) {
+    const auto& form = *inspector.view->recipe_form;
+    if (form.overlap_note.empty()) return;
+    nk_layout_row_dynamic(inspector.context, 36.0f, 1);
+    nk_label_colored_wrap(inspector.context, form.overlap_note.c_str(), nk_rgb(240, 198, 116));
+    if (!form.can_trim_overlap) return;
+    const auto label = "Trim " + std::string{form.name} + " to touch";
+    nk_layout_row_dynamic(inspector.context, row_height, 1);
+    if (chrome::Button{.label = label.c_str(), .tooltip = "Cut this recipe back to where the other one starts or ends"}
+            .render(inspector.context))
+        queue_command(inspector, recipe_command_t::trim_overlap);
+}
+
+// The recipes sharing these rows, which multiply together, and what they come to.
+void render_stack(const ComposeInspectorContext& inspector) {
     const auto& view = *inspector.view;
     auto* context = inspector.context;
-    if (overlapping_count(view) < 2) return;
-    static std::vector<const char*> names;
-    static std::vector<const wormedit::ui::compose_recipe_entry_view_t*> entries;
-    names.clear();
-    entries.clear();
-    int current = 0;
-    for (const auto& entry : view.recipe_entries) {
-        if (!entry.overlaps_selection) continue;
-        if (entry.id == view.recipe_form->recipe_id) current = static_cast<int>(entries.size());
-        names.push_back(entry.label.c_str());
-        entries.push_back(&entry);
+    render_overlap_note(inspector);
+    const bool is_speeds = view.recipe_form->form.output == wormedit::sv_recipe_output_t::speeds;
+    if (std::ranges::count_if(view.recipe_entries, &recipe_entry_t::overlaps_selection) > 1) {
+        nk_layout_row_dynamic(context, metrics::row_text, 1);
+        hint_label(context, "Multiplied together", "Overlapping recipes multiply where they share rows");
+        for (const auto& entry : view.recipe_entries)
+            if (entry.overlaps_selection) render_stack_entry(inspector, entry);
+        if (view.recipe_form->reading) render_stack_result(context, *view.recipe_form->reading);
+        if (is_speeds) render_order_buttons(inspector);
     }
-    label_row(context, "Order",
-              "Recipes sharing these rows multiply together, in this order; for Speeds the last one sets the transition");
-    const auto choice = chrome::safe_combo(context, names.data(), static_cast<int>(names.size()), current,
-                                           static_cast<int>(row_height), nk_vec2(nk_widget_width(context), 200));
-    if (choice != current)
-        queue_recipe_input(view, *inspector.action, entries[static_cast<std::size_t>(choice)]->id,
-                           WORM_UI_COMPOSE_INPUT_RECIPE_SELECT);
-    const auto* selected = entries[static_cast<std::size_t>(current)];
-    const auto* first = view.recipe_entries.data();
-    const auto* last = first + view.recipe_entries.size() - 1;
-    render_order_buttons(inspector, selected != first ? selected - 1 : nullptr,
-                         selected != last ? selected + 1 : nullptr);
+    nk_layout_row_dynamic(context, row_height, 1);
+    if (chrome::Button{.label = "Stack another recipe here",
+                       .tooltip = "Add a recipe over the same span; the two multiply"}.render(context))
+        queue_command(inspector, recipe_command_t::stack);
 }
 
 // ---- Output, curve and shape -------------------------------------------------------------------
@@ -373,24 +438,59 @@ auto render_output_and_curve(nk_context* context, const wormedit::ui::compose_re
     return edit | curve_combo(context, view, form);
 }
 
-// The whole span's values, left to right, scaled to their own range, with that range labeled.
-void render_shape(nk_context* context, const wormedit::ui::compose_recipe_form_view_t& view) {
-    if (view.shape_points.size() < 2) return;
-    nk_layout_row_dynamic(context, 44.0f, 1);
-    struct nk_rect bounds{};
-    if (nk_widget(&bounds, context) == NK_WIDGET_INVALID) return;
-    auto* canvas = nk_window_get_canvas(context);
-    nk_fill_rect(canvas, bounds, metrics::radius_control, chrome::color(chrome::UiColor::surface));
-    const auto plot = nk_rect(bounds.x + 40.0f, bounds.y + 6.0f, std::max(0.0f, bounds.w - 46.0f), bounds.h - 12.0f);
-    const auto line = view.previewing ? nk_rgb(255, 196, 98) : nk_rgb(214, 226, 255);
-    for (std::size_t index = 1; index < view.shape_points.size(); ++index) {
-        const auto& from = view.shape_points[index - 1];
-        const auto& to = view.shape_points[index];
-        nk_stroke_line(canvas, plot.x + static_cast<float>(from.position) * plot.w,
-                       plot.y + (1.0f - static_cast<float>(from.value)) * plot.h,
-                       plot.x + static_cast<float>(to.position) * plot.w,
-                       plot.y + (1.0f - static_cast<float>(to.value)) * plot.h, 1.5f, line);
+using shape_role_t = wormedit::ui::compose_recipe_shape_role_t;
+
+auto shape_color(shape_role_t role, const wormedit::ui::compose_recipe_form_view_t& view) -> nk_color {
+    const bool has_result = view.shape_lines.size() > 1;
+    switch (role) {
+    case shape_role_t::other: return nk_rgb(132, 147, 200);
+    case shape_role_t::selected:
+        if (view.previewing) return nk_rgb(255, 196, 98);
+        return has_result ? nk_rgb(74, 222, 128) : nk_rgb(214, 226, 255);
+    case shape_role_t::result: break;
     }
+    return nk_rgb(255, 255, 255);
+}
+
+struct shape_plot_t {
+    nk_command_buffer* canvas;
+    struct nk_rect plot;
+    const wormedit::ui::compose_recipe_form_view_t& view;
+
+    void draw_line(const wormedit::ui::compose_recipe_shape_line_view_t& line) const;
+    void draw_guides() const;
+    void draw_scale(nk_context* context, struct nk_rect bounds) const;
+
+  private:
+    [[nodiscard]] auto x_of(double position) const -> float { return plot.x + static_cast<float>(position) * plot.w; }
+    [[nodiscard]] auto y_of(double value) const -> float {
+        return plot.y + (1.0f - static_cast<float>(value)) * plot.h;
+    }
+};
+
+void shape_plot_t::draw_line(const wormedit::ui::compose_recipe_shape_line_view_t& line) const {
+    const auto color = shape_color(line.role, view);
+    const auto width = line.role == shape_role_t::result ? 2.5f : 1.5f;
+    static std::vector<SDL_FPoint> path;
+    path.clear();
+    for (const auto& point : std::span{view.shape_points}.subspan(line.first, line.count))
+        path.push_back({x_of(point.position), y_of(point.value)});
+    wormedit::ui::blend_small_steps(path, wormedit::ui::curve_time_axis_t::horizontal);
+    wormedit::ui::nuklear::stroke_smooth_line(canvas, path, width, color);
+}
+
+// Where the value is 1, and where the stack is being read.
+void shape_plot_t::draw_guides() const {
+    const auto span = view.shape_maximum - view.shape_minimum;
+    if (view.shape_lines.size() < 2 || !(span > 0.0)) return;
+    const auto one = y_of((1.0 - view.shape_minimum) / span);
+    nk_stroke_line(canvas, plot.x, one, plot.x + plot.w, one, 1.0f, nk_rgba(140, 146, 170, 110));
+    if (!view.reading || !view.reading->position) return;
+    const auto x = x_of(*view.reading->position);
+    nk_stroke_line(canvas, x, plot.y, x, plot.y + plot.h, 1.0f, nk_rgb(240, 198, 116));
+}
+
+void shape_plot_t::draw_scale(nk_context* context, struct nk_rect bounds) const {
     char top[32]{}, bottom[32]{};
     std::snprintf(top, sizeof(top), "%.3g", view.shape_maximum);
     std::snprintf(bottom, sizeof(bottom), "%.3g", view.shape_minimum);
@@ -402,6 +502,32 @@ void render_shape(nk_context* context, const wormedit::ui::compose_recipe_form_v
     if (view.shape_maximum != view.shape_minimum)
         nk_draw_text(canvas, nk_rect(bounds.x + 4.0f, plot.y + plot.h - font->height + 4.0f, 34.0f, font->height),
                      bottom, static_cast<int>(std::strlen(bottom)), font, transparent, muted);
+}
+
+void shape_key(nk_context* context, const wormedit::ui::compose_recipe_form_view_t& view) {
+    static constexpr std::array<std::pair<const char*, shape_role_t>, 3> keys{{{"Result", shape_role_t::result},
+        {"This recipe", shape_role_t::selected}, {"Others", shape_role_t::other}}};
+    nk_layout_row_dynamic(context, metrics::row_text, 3);
+    for (const auto& [label, role] : keys) nk_label_colored(context, label, NK_TEXT_CENTERED, shape_color(role, view));
+}
+
+// The whole span's values, left to right, with their range labeled. In a stack it also shows the
+// other recipes and the result, all on one scale.
+void render_shape(nk_context* context, const wormedit::ui::compose_recipe_form_view_t& view) {
+    if (view.shape_points.size() < 2) return;
+    const bool is_stack = view.shape_lines.size() > 1;
+    nk_layout_row_dynamic(context, is_stack ? 96.0f : 44.0f, 1);
+    struct nk_rect bounds{};
+    if (nk_widget(&bounds, context) == NK_WIDGET_INVALID) return;
+    auto* canvas = nk_window_get_canvas(context);
+    nk_fill_rect(canvas, bounds, metrics::radius_control, chrome::color(chrome::UiColor::surface));
+    const shape_plot_t shape{.canvas = canvas,
+        .plot = nk_rect(bounds.x + 40.0f, bounds.y + 6.0f, std::max(0.0f, bounds.w - 46.0f), bounds.h - 12.0f),
+        .view = view};
+    shape.draw_guides();
+    for (const auto& line : view.shape_lines) shape.draw_line(line);
+    shape.draw_scale(context, bounds);
+    if (is_stack) shape_key(context, view);
 }
 
 constexpr std::array<const char*, 2> jump_labels{"First", "Last"};
@@ -478,6 +604,19 @@ auto curve_values(nk_context* context, form_t& form) -> edit_t {
         break;
     }
     return {};
+}
+
+constexpr std::array<const char*, 2> after_end_labels{"Chart SV", "Keep last"};
+static_assert(after_end_labels.size() == static_cast<std::size_t>(wormedit::sv_recipe_after_end_t::keep_last) + 1);
+
+auto after_end_values(nk_context* context, form_t& form) -> edit_t {
+    label_row(context, "After end",
+              "Chart SV: the chart's own speed returns. Keep last: the recipe's last value stays until the next recipe or SV event");
+    const auto current = static_cast<int>(form.after_end);
+    const auto chosen = chrome::Segmented{.labels = after_end_labels.data(),
+        .count = static_cast<int>(after_end_labels.size()), .selected = current}.render(context);
+    form.after_end = static_cast<wormedit::sv_recipe_after_end_t>(chosen);
+    return edit_t::picked(chosen != current);
 }
 
 // ---- Points ------------------------------------------------------------------------------------
@@ -991,6 +1130,7 @@ auto render_values(const ComposeInspectorContext& inspector, form_t& form) -> ed
     render_shape(context, *view.recipe_form);
     const bool lua = form.curve == wormedit::sv_recipe_curve_t::lua_expression;
     edit |= lua ? lua_fields(context, view, form) : curve_values(context, form);
+    edit |= after_end_values(context, form);
     edit |= repeat_values(context, *view.recipe_form, form);
     edit |= points_values(context, *view.recipe_form, form);
     edit |= transition_values(context, form);
@@ -1016,7 +1156,7 @@ void render_compose_recipe_form(const ComposeInspectorContext& inspector) {
     }
     synchronize_buffers(view);
     render_header(inspector);
-    render_overlap_order(inspector);
+    render_stack(inspector);
     auto& form = state.recipe_editor.recipe_edit_form;
     commit_edit(inspector, render_values(inspector, form));
     render_status(inspector);

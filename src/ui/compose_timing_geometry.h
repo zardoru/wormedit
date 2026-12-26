@@ -17,9 +17,10 @@ namespace wormedit::ui {
 
 inline constexpr double compose_measure_rail_width = 42.0;
 // Numeric lanes fit a sign, five significant digits and a decimal at the
-// normal field font. Boolean Kiai and Anchor lanes keep their compact width.
+// normal field font. SV and Speed also draw recipe curves, which need more room to compare.
+// Boolean Kiai and Anchor lanes keep their compact width.
 inline constexpr std::array<double, wormedit::timing_lane_kind_count> compose_timing_lane_widths{
-    64, 64, 64, 48, 48, 48, 24, 24, 48, 36};
+    64, 84, 84, 48, 48, 48, 24, 24, 48, 36};
 
 // Pointer targets and slice-point tiles use the head; area selection keeps the full tail.
 inline auto compose_bgm_head_bounds(const wormedit::ui::compose_bgm_event_view_t& event) -> wormedit::ui::compose_rect_t {

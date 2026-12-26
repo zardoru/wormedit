@@ -336,7 +336,7 @@ TEST_CASE("Timing geometry keeps numeric widths and compact boolean lanes",
     wormedit::ui::compose_view_t view{};
     view.viewport_height_pixels = 600;
     view.timing_lane_visibility_mask = 0xff;
-    view.playable_field_left_pixels = 426;
+    view.playable_field_left_pixels = 466;
     const auto bpm = compose_timing_lane_extent(view, wormedit::timing_lane_kind_t::bpm);
     const auto sv = compose_timing_lane_extent(view, wormedit::timing_lane_kind_t::scroll);
     const auto stop = compose_timing_lane_extent(view, wormedit::timing_lane_kind_t::stop);
@@ -344,12 +344,12 @@ TEST_CASE("Timing geometry keeps numeric widths and compact boolean lanes",
     const auto anchor = compose_timing_lane_extent(view, wormedit::timing_lane_kind_t::anchor);
     REQUIRE(bpm); REQUIRE(sv); REQUIRE(stop); REQUIRE(kiai); REQUIRE(anchor);
     expect_compose_test(bpm->first == 42); expect_compose_test(bpm->second - bpm->first == 64);
-    expect_compose_test(sv->first == 106); expect_compose_test(sv->second - sv->first == 64);
+    expect_compose_test(sv->first == 106); expect_compose_test(sv->second - sv->first == 84);
     expect_compose_test(stop->second - stop->first == 48);
     expect_compose_test(kiai->second - kiai->first == 24);
     expect_compose_test(anchor->second - anchor->first == 24);
-    expect_compose_test(anchor->second == 426);
-    expect_compose_test(!(compose_timing_lane_at(view, 426)));
+    expect_compose_test(anchor->second == 466);
+    expect_compose_test(!(compose_timing_lane_at(view, 466)));
     expect_compose_test(!(compose_timing_lane_at(view, 41)));
     expect_compose_test(!(compose_timing_lane_extent(view,
         static_cast<wormedit::timing_lane_kind_t>(wormedit::timing_lane_kind_count))));

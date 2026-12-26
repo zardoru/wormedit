@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <utility>
 
 namespace wormedit::sys {
@@ -13,6 +14,10 @@ namespace wormedit::sys {
 // Requires a nonempty measure index matching the chart.
 [[nodiscard]] auto beat_at_row(const chart_document_t& chart, const measure_index_t& measures,
                               signed_rational_t row) -> std::pair<std::uint64_t, std::int64_t>;
+
+// "M2:3", or "M2:3.5" between beats.
+[[nodiscard]] auto measure_beat_label(const chart_document_t& chart, const measure_index_t& measures,
+                                      std::uint64_t row) -> std::string;
 
 // Writes a fixed-size hover label for a source audio frame. Returns false when
 // the frame cannot be mapped through the current chart timing.

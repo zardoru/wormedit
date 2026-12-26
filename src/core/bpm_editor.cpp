@@ -373,7 +373,7 @@ auto stage_bpm_warp_geometry(chart_document_t& chart, const bpm_range_warp_plan_
         if (!outcome.diagnostics.empty()) return {};
     }
     if (!resize_span) {
-        if (!timing_index_t::from(chart).value) {
+        if (!timing_index_t::from(chart, {.allow_bounded_clock = true}).value) {
             reject(outcome, diagnostic_code_t::invalid_rational, "The warped timing exceeds clock bounds.");
             return {};
         }
@@ -387,7 +387,7 @@ auto stage_bpm_warp_geometry(chart_document_t& chart, const bpm_range_warp_plan_
         reject(outcome, diagnostic_code_t::invalid_resolution, "The selected range cannot be warped on an exact chart grid.");
         return {};
     }
-    if (!timing_index_t::from(chart).value) {
+    if (!timing_index_t::from(chart, {.allow_bounded_clock = true}).value) {
         reject(outcome, diagnostic_code_t::invalid_rational, "The warped timing exceeds clock bounds.");
         return {};
     }
@@ -415,7 +415,7 @@ auto apply_bpm_range_warp(document_history_t& history, chart_id_t chart, positio
     const auto last = measures ? measures->row_of(range.end) : std::nullopt;
     if (!first || !last || *first >= *last)
         return transaction.reject(diagnostic_code_t::invalid_measure, "Select a nonempty timing range.");
-    const auto timing = timing_index_t::from(*source);
+    const auto timing = timing_index_t::from(*source, {.allow_bounded_clock = true});
     bpm_range_warp_plan_t plan{.chart = chart, .range = range,
         .multiplier = {static_cast<std::int64_t>(multiplier.numerator), multiplier.denominator},
         .first = *first, .last = *last, .edits = {}};
@@ -505,7 +505,7 @@ auto beat_interval_drag_t::from(const song_document_t& document, const chart_doc
                              local_position_t beat, std::uint32_t sample_rate)
     -> beat_interval_drag_outcome_t {
     beat_interval_drag_outcome_t result;
-    const auto timing = timing_index_t::from(chart);
+    const auto timing = timing_index_t::from(chart, {.allow_bounded_clock = true});
     const auto measures = measure_index_t::from(chart);
     if (!timing.value || !measures) {
         result.diagnostics.push_back(
@@ -659,7 +659,7 @@ auto beat_interval_drag_t::prepare_snapped_revision(const proposal_read_scope_t<
     if (!measures)
         return {.value = std::nullopt, .diagnostics = measures.error()};
     const auto beat_row = measures->row_of(drag.beat);
-    const auto timing = timing_index_t::from(*candidate);
+    const auto timing = timing_index_t::from(*candidate, {.allow_bounded_clock = true});
     if (!beat_row || !timing.value) {
         beat_interval_drag_outcome_t rejected;
         rejected.diagnostics.push_back(error(

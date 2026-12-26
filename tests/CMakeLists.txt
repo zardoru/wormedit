@@ -271,6 +271,7 @@ add_executable(wormedit_core_tests
     sys/timing_settings_tests.cpp
     core/timing_tests.cpp
     core/timing_fractional_row_tests.cpp
+    core/beat_fit_overflow_tests.cpp
     core/timing_negative_bpm_tests.cpp
     ui/compose_timing_region_tests.cpp
     core/timing_discontinuity_tests.cpp

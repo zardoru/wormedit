@@ -1225,7 +1225,7 @@ auto extend_chart_to_row(chart_document_t& chart, std::uint64_t row, measure_edi
 auto extend_chart_to_audio_end(chart_document_t& chart, const audio_stream_info_t& stream,
                                measure_edit_limits_t limits) -> bool {
     if (!stream.frame_count || stream.sample_rate == 0) return true;
-    const auto timing = timing_index_t::from(chart);
+    const auto timing = timing_index_t::from(chart, {.allow_bounded_clock = true});
     if (!timing.value || timing.value->rows.empty()) return false;
     const auto& end = timing.value->rows.back();
     const auto end_seconds = to_long_double(timing.value->latest_seconds());

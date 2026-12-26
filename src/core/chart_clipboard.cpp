@@ -617,7 +617,7 @@ auto stem_audio_playing(const song_document_t& document, const chart_document_t&
 auto apply_stem_run_rules(const song_document_t& document, const chart_document_t& chart,
                           const measure_index_t& index, std::vector<chart_paste_stem_event_t>& events)
     -> std::optional<std::string> {
-    const auto timing = timing_index_t::from(chart);
+    const auto timing = timing_index_t::from(chart, {.allow_bounded_clock = true});
     if (!timing.value) return std::nullopt;
     std::vector<object_id_t> done;
     for (const auto& lead : events) {

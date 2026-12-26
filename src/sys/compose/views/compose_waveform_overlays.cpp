@@ -412,7 +412,7 @@ void build_proposed_timing_index(const Factory& make_candidate, std::optional<ti
     value.reset();
     const auto candidate = make_candidate();
     if (!candidate) return;
-    auto built = timing_index_t::from(*candidate);
+    auto built = timing_index_t::from(*candidate, {.allow_bounded_clock = true});
     if (built.value) value = std::move(*built.value);
 }
 

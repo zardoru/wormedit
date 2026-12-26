@@ -272,7 +272,7 @@ auto find_sound_pieces(const song_document_t& song, resource_id_t sound) -> std:
 
 auto rows_of_sound_frames(const chart_document_t& chart, std::span<const std::uint64_t> frames, std::uint32_t rate,
                           std::optional<std::uint64_t> source_row) -> result_t<std::vector<std::uint64_t>, std::string> {
-    const auto timing = timing_index_t::from(chart);
+    const auto timing = timing_index_t::from(chart, {.allow_bounded_clock = true});
     const auto start = timing.value && source_row
         ? timing.value->seconds_at_approx(*source_row, chart_end_policy_t::extrapolate_tail) : std::optional{0.0};
     if (!timing.value || !start)
@@ -291,7 +291,7 @@ auto rows_of_sound_frames(const chart_document_t& chart, std::span<const std::ui
 
 auto row_before_sound(const chart_document_t& chart, std::uint64_t frames, std::uint32_t rate, std::uint64_t source_row)
     -> std::optional<std::uint64_t> {
-    const auto timing = timing_index_t::from(chart);
+    const auto timing = timing_index_t::from(chart, {.allow_bounded_clock = true});
     const auto beat = timing.value ? song_frame_at(*timing.value, source_row, rate) : std::nullopt;
     const auto first = timing.value ? song_frame_at(*timing.value, 0, rate) : std::nullopt;
     if (!beat || !first || *beat - *first < static_cast<std::int64_t>(frames)) return std::nullopt;
@@ -302,7 +302,7 @@ auto row_before_sound(const chart_document_t& chart, std::uint64_t frames, std::
 
 auto lead_in_t::from(const chart_document_t& chart, std::uint64_t frames, std::uint64_t available, std::uint32_t rate,
                      std::uint64_t source_row) -> std::optional<lead_in_t> {
-    const auto timing = timing_index_t::from(chart);
+    const auto timing = timing_index_t::from(chart, {.allow_bounded_clock = true});
     const auto beat = timing.value ? song_frame_at(*timing.value, source_row, rate) : std::nullopt;
     if (!beat || frames == 0) return std::nullopt;
     // Rows of a 192nd note keep the measure readable in a BMS file.

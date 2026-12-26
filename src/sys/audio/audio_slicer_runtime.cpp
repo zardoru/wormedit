@@ -44,7 +44,7 @@ auto with_grid_request(const ui::audio_slicer_settings_t& settings, const chart_
     if (settings.tempo == ui::audio_slicer_tempo_t::chart) {
         if (!chart) return std::unexpected("Select a difficulty, or type a tempo.");
         const auto measures = measure_index_t::from(*chart);
-        const auto timing = timing_index_t::from(*chart);
+        const auto timing = timing_index_t::from(*chart, {.allow_bounded_clock = true});
         if (!measures || !timing.value)
             return std::unexpected("The chart's timing has errors. Fix them or type a tempo.");
         return use(chart_slicer_request_t{.measures = *measures, .timing = *timing.value,

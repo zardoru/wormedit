@@ -1056,6 +1056,19 @@ auto chart_indices_t::from(const chart_document_t& chart) -> chart_indices_t {
 
 namespace {
 
+auto timing_at_bounded_integer_row(const timing_index_t& index, std::uint64_t absolute_row,
+                                  timing_boundary_side_t side) -> timing_query_result_t {
+    if (absolute_row > index.total_rows || index.rows.empty()) {
+        return {.error = error(timing_error_code_t::position_out_of_range,
+                               "timing query lies outside chart geometry")};
+    }
+    if (absolute_row > maximum_i64_magnitude) {
+        return {.error = error(timing_error_code_t::arithmetic_overflow,
+                               "bounded timing row exceeds signed position bounds")};
+    }
+    return timing_seconds_at_row(index, {static_cast<std::int64_t>(absolute_row), 1}, side);
+}
+
 auto timing_at_exact_integer_row(const timing_index_t& index, std::uint64_t absolute_row,
                                 timing_boundary_side_t side) -> timing_query_result_t {
     if (absolute_row > index.total_rows || index.rows.empty()) {
@@ -1090,23 +1103,10 @@ auto timing_at_exact_integer_row(const timing_index_t& index, std::uint64_t abso
                      containing.effective_bpm);
     const auto seconds = duration ? add_exact(containing.begin_seconds, *duration) : std::nullopt;
     if (!seconds) {
-        return {.error = error(timing_error_code_t::arithmetic_overflow,
-                               "timing query exceeds exact arithmetic bounds")};
+        // The segment's ends fit exact arithmetic, but a row between them may not.
+        return timing_at_bounded_integer_row(index, absolute_row, side);
     }
     return {.seconds = *seconds};
-}
-
-auto timing_at_bounded_integer_row(const timing_index_t& index, std::uint64_t absolute_row,
-                                  timing_boundary_side_t side) -> timing_query_result_t {
-    if (absolute_row > index.total_rows || index.rows.empty()) {
-        return {.error = error(timing_error_code_t::position_out_of_range,
-                               "timing query lies outside chart geometry")};
-    }
-    if (absolute_row > maximum_i64_magnitude) {
-        return {.error = error(timing_error_code_t::arithmetic_overflow,
-                               "bounded timing row exceeds signed position bounds")};
-    }
-    return timing_seconds_at_row(index, {static_cast<std::int64_t>(absolute_row), 1}, side);
 }
 
 } // namespace
@@ -1292,12 +1292,73 @@ auto beat_fit_selection(const chart_document_t& chart, const measure_index_t& me
 auto candidate_beat_time(chart_document_t& candidate, const beat_fit_selection_t& selected,
                          std::int64_t bpm) -> std::optional<signed_rational_t> {
     candidate.bpms[selected.selected_index].beats_per_minute = {bpm, 1};
-    const auto built = timing_index_t::from(candidate);
+    const auto built = timing_index_t::from(candidate, {.allow_bounded_clock = true});
     if (!built.value) {
         return std::nullopt;
     }
     const auto end = (*built.value).seconds_at(selected.beat_row);
     return end ? end.seconds : std::nullopt;
+}
+
+// The beat's time is a fixed part plus a part inversely proportional to the fitted BPM; its times
+// at 60 and 120 BPM separate the two.
+struct beat_fit_times_t {
+    signed_rational_t at_sixty;
+    signed_rational_t at_one_twenty;
+    signed_rational_t target;
+};
+
+// A BPM beyond this denominator leaves no headroom to time its own segment.
+constexpr std::uint64_t maximum_fitted_bpm_denominator = 1'000'000'000;
+
+auto exact_fitted_bpm(const beat_fit_times_t& times) -> beat_interval_fit_outcome_t {
+    const auto varying = subtract_exact(times.at_sixty, times.at_one_twenty);
+    const auto scaled = varying ? multiply_exact(*varying, {120, 1}) : std::nullopt;
+    const auto twice_fast = multiply_exact(times.at_one_twenty, {2, 1});
+    const auto fixed = twice_fast ? subtract_exact(*twice_fast, times.at_sixty) : std::nullopt;
+    const auto available = fixed ? subtract_exact(times.target, *fixed) : std::nullopt;
+    if (!scaled || !available) {
+        return std::unexpected(error(timing_error_code_t::arithmetic_overflow,
+                                     "beat fit exceeds exact rational arithmetic bounds"));
+    }
+    if (scaled->numerator <= 0 || available->numerator <= 0) {
+        return std::unexpected(error(timing_error_code_t::invalid_fit,
+                                     "target frame leaves no positive BPM interval"));
+    }
+    const auto bpm =
+        positive_fraction({static_cast<std::uint64_t>(scaled->numerator), available->denominator},
+                          {scaled->denominator, static_cast<std::uint64_t>(available->numerator)});
+    if (!bpm || bpm->numerator <= 0 || bpm->denominator > maximum_fitted_bpm_denominator) {
+        return std::unexpected(error(timing_error_code_t::arithmetic_overflow,
+                                     "fitted BPM exceeds exact rational arithmetic bounds"));
+    }
+    return *bpm;
+}
+
+// Earlier fits leave BPMs whose denominators share no factors, so a later exact solution can
+// overflow. This one has a small denominator and still lands within the target frame.
+auto rounded_fitted_bpm(const beat_fit_times_t& times) -> beat_interval_fit_outcome_t {
+    const auto at_sixty = to_long_double(times.at_sixty);
+    const auto at_one_twenty = to_long_double(times.at_one_twenty);
+    const auto available = to_long_double(times.target) - (2.0L * at_one_twenty - at_sixty);
+    const auto scaled = (at_sixty - at_one_twenty) * 120.0L;
+    if (scaled <= 0.0L || available <= 0.0L) {
+        return std::unexpected(error(timing_error_code_t::invalid_fit,
+                                     "target frame leaves no positive BPM interval"));
+    }
+    const auto bpm = rationalized_value_t::from(static_cast<double>(scaled / available));
+    if (!bpm || bpm->value.numerator > maximum_i64_magnitude) {
+        return std::unexpected(error(timing_error_code_t::arithmetic_overflow,
+                                     "fitted BPM exceeds rational arithmetic bounds"));
+    }
+    return signed_rational_t{static_cast<std::int64_t>(bpm->value.numerator),
+                             bpm->value.denominator};
+}
+
+auto fitted_bpm_through(const beat_fit_times_t& times) -> beat_interval_fit_outcome_t {
+    auto exact = exact_fitted_bpm(times);
+    if (exact || exact.error().code != timing_error_code_t::arithmetic_overflow) return exact;
+    return rounded_fitted_bpm(times);
 }
 
 } // namespace
@@ -1327,50 +1388,35 @@ auto build_beat_interval_fit(const chart_document_t& chart, object_id_t bpm_even
         return std::unexpected(*failure);
     }
     const auto& selected = std::get<beat_fit_selection_t>(selection);
-    const auto original_build = timing_index_t::from(chart);
-    if (!original_build.value) {
+    if (!timing_index_t::from(chart, {.allow_bounded_clock = true}).value) {
         return std::unexpected(error(timing_error_code_t::invalid_document,
                       "beat fit requires a valid timing index"));
     }
     auto candidate = chart;
     const auto at_sixty = candidate_beat_time(candidate, selected, 60);
     const auto at_one_twenty = candidate_beat_time(candidate, selected, 120);
-    const auto varying =
-        at_sixty && at_one_twenty ? subtract_exact(*at_sixty, *at_one_twenty) : std::nullopt;
-    const auto scaled = varying ? multiply_exact(*varying, {120, 1}) : std::nullopt;
-    const auto twice_fast = at_one_twenty ? multiply_exact(*at_one_twenty, {2, 1}) : std::nullopt;
-    const auto fixed =
-        twice_fast && at_sixty ? subtract_exact(*twice_fast, *at_sixty) : std::nullopt;
-    const auto target_time =
-        signed_rational_t{static_cast<std::int64_t>(target_sample_frame), sample_rate};
-    const auto available = fixed ? subtract_exact(target_time, *fixed) : std::nullopt;
-    if (!scaled || !available) {
+    if (!at_sixty || !at_one_twenty) {
         return std::unexpected(error(timing_error_code_t::arithmetic_overflow,
-                      "beat fit exceeds exact rational arithmetic bounds"));
+                      "beat fit exceeds timing clock bounds"));
     }
-    if (scaled->numerator <= 0 || available->numerator <= 0) {
-        return std::unexpected(error(timing_error_code_t::invalid_fit,
-                      "target frame leaves no positive BPM interval"));
-    }
-    const auto fitted_bpm =
-        positive_fraction({static_cast<std::uint64_t>(scaled->numerator), available->denominator},
-                          {scaled->denominator, static_cast<std::uint64_t>(available->numerator)});
-    if (!fitted_bpm || fitted_bpm->numerator <= 0) {
-        return std::unexpected(error(timing_error_code_t::arithmetic_overflow,
-                      "fitted BPM exceeds exact rational arithmetic bounds"));
-    }
+    const auto fitted_bpm = fitted_bpm_through(
+        {*at_sixty, *at_one_twenty,
+         {static_cast<std::int64_t>(target_sample_frame), sample_rate}});
+    if (!fitted_bpm) return fitted_bpm;
     candidate.bpms[selected.selected_index].beats_per_minute = *fitted_bpm;
-    const auto fitted_build = timing_index_t::from(candidate);
+    const auto fitted_build = timing_index_t::from(candidate, {.allow_bounded_clock = true});
     if (!fitted_build.value) {
         return std::unexpected(error(timing_error_code_t::invalid_fit,
                       "fitted BPM does not produce a valid timing index"));
     }
     const auto fitted_beat = (*fitted_build.value).seconds_at(selected.beat_row);
-    const auto matched =
-        fitted_beat ? compare_exact(*fitted_beat.seconds, target_time) : std::nullopt;
-    if (!matched || *matched != 0) {
+    const auto fitted_frame =
+        fitted_beat ? sample_frame_at(*fitted_beat.seconds, sample_rate,
+                                      sample_rounding_t::nearest_ties_to_even)
+                    : sample_frame_result_t{};
+    if (!fitted_frame || *fitted_frame.frame != target_sample_frame) {
         return std::unexpected(error(timing_error_code_t::invalid_fit,
-                      "fitted BPM does not reach the exact target frame"));
+                      "fitted BPM does not reach the target frame"));
     }
     if (!is_locked_anchors_preserved(chart, measures, *fitted_build.value, selected.anchor_row,
                                   sample_rate)) {

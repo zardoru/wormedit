@@ -123,6 +123,11 @@ failure.
   *Exports* cell for the same checklist. A chart with no compatible BMS channel layout is disabled
   and its reason is shown instead of being hidden. Each saved membership change is one Undo step.
 . In the same editor, choose *Ask*, *Replace*, or *Keep* under *Existing files*.
+. Under *Write*, keep *Chart and all its sounds*, or choose *Chart only, for the song's folder* when the chart
+  goes into the folder of a song that already has its sounds: see <<making-a-sabun>>.
+. *Text encoding* is how titles and names are written. *Automatic* writes UTF-8. For a chart alone the
+  first choice is *Same as the opened chart*. Choose Shift-JIS (CP932) for players that expect it. If the encoding has no
+  character for some text, the export stops and shows the line.
 . Open the target's *⋯* menu and click *Preview* for the conversion file and warning counts. Preview does not yet list whether the
 publication destination already exists.
 . Click the target card's *Export* action to use its saved policy. With *Ask*, Wormedit publishes
@@ -145,23 +150,28 @@ A sabun (差分) is an extra difficulty for a song that already has charts. Some
 empty chart for this, where the BGM plays every sound. If yours has none, make one from any of its
 difficulties: moving all notes to the BGM keeps the song complete and leaves the lanes free.
 
-. Work on a copy of the song's folder. Open one of its charts with *File → Open*, then press
-  kbd:[Ctrl+S] and save the `.wormedit` project in that folder.
-. Group the sounds, so that each instrument <<bgm-lanes,stays together in the BGM columns>>. In the Sounds dock,
-  select all sounds, click *Suggest groups…*, correct the names if needed and click *Confirm*.
+. Open one of the song's charts with *File → Open*, then press kbd:[Ctrl+S] and save the `.wormedit` project
+  in a folder of its own. The song's folder stays as it is.
+. Optional: group the sounds. Numbered sounds <<bgm-lanes,stay together in the BGM columns>> without it, and
+  groups let you correct what belongs together. In the Sounds dock, select all sounds, click
+  *Suggest groups…*, correct the names if needed and click *Confirm*.
 . In Compose, press kbd:[Ctrl+A] to select all notes, then kbd:[`] (*Move to BGM*). The song sounds the
   same, and Undo brings all notes back in one step.
 . Turn BGM events into the notes of your chart. Select one or more and press a lane key, or drag them to
   a lane. They keep their time and sound, and a long note comes back as a long note.
-. Change the difficulty's name and author, then <<save-and-export-bms,export>>.
+. Change the difficulty's name and author.
+. On *Project*, edit the BMS target, set *Write* to *Chart only, for the song's folder*, click *Save* and
+  <<save-and-export-bms,export>>. Put the exported chart into the song's folder.
 
 *Move to BGM* moves at most 4,096 notes at a time, and only taps and long notes. If it refuses, the message says why and
 nothing changes; select a part of the chart, or leave out the mines and invisible notes.
 
-IMPORTANT: The exported chart looks for its sounds in the `assets/` folder beside it. Players of a sabun put
-only the chart into the song's folder, where the sounds have no such folder. Before you share the chart
-alone, delete every `assets/` from it in a text editor. This works when the song keeps its files directly in
-its own folder. The exported chart is UTF-8; if your player expects Shift-JIS, save it in that encoding now.
+The chart names every sound and image as the chart you opened does, and has the same text encoding, so it plays
+in the song's folder as it is. Only the files you added yourself are written beside it; share them with the
+chart. An added file whose name the song already uses gets another name.
+
+*Chart only* needs a project that began by opening the song's BMS chart. For any other project the export
+says that it does not know the names in the song's folder.
 
 == Try it with the bundled tutorial
 

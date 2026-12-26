@@ -100,3 +100,34 @@ TEST_CASE("Export target menu rows do not click the card underneath",
         return frame.get().project_output_group.kind == WORM_UI_PROJECT_OUTPUT_GROUP_PREVIEW;
     }));
 }
+
+TEST_CASE("A BMS target can write only the chart, in a chosen encoding",
+          "[frontend-state][event-harness][export-target-menu]") {
+    export_menu_fixture_t f;
+    f.harness.view().setup->bms_encodings.entries = {{.id = wormedit::text_encoding_t::cp932, .label = "CP932 (Japanese)"}};
+    f.open_first_menu();
+    const auto click = [&](std::string_view text) {
+        (void)f.harness.frame();
+        // The lowest copy: the menu bar has an Edit of its own.
+        const auto bounds = f.harness.drawn_text_bounds();
+        const auto lowest = std::ranges::max_element(bounds, {}, [&](const auto& drawn) {
+            return drawn.text == text ? drawn.y : -1.0f;
+        });
+        INFO(text);
+        REQUIRE((lowest != bounds.end() && lowest->text == text));
+        return wormedit::test::click_at(f.harness, lowest->x + lowest->width / 2.0f, lowest->y + lowest->height / 2.0f);
+    };
+    (void)click("Edit");
+    (void)click("Chart and all its sounds");
+    (void)click("Chart only, for the song's folder");
+    (void)click("Same as the opened chart");
+    (void)click("CP932 (Japanese)");
+    const auto frames = click("Save");
+    const auto saved = std::ranges::find_if(frames, [](const auto& frame) {
+        return frame.get().project_output_group.kind == WORM_UI_PROJECT_OUTPUT_GROUP_UPDATE;
+    });
+    REQUIRE(saved != frames.end());
+    const auto& bms = saved->get().project_output_group.bms;
+    CHECK(bms.is_chart_only);
+    CHECK(bms.encoding == wormedit::text_encoding_t::cp932);
+}

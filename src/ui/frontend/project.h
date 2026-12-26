@@ -187,6 +187,7 @@ struct project_output_group_action_t {
     std::optional<wormedit::stepmania_export_policy_t> stepmania;
     bool flatten_bms_branches{};
     wormedit::export_audio_settings_t audio;
+    wormedit::bms_export_settings_t bms;
     std::vector<wormedit::chart_id_t> chart_ids;
     auto operator==(const project_output_group_action_t&) const -> bool = default;
 };

@@ -522,7 +522,10 @@ auto migrate_v29_to_v30(nlohmann::json&) -> std::string { return {}; }
 // Schema31 adds where the slices of a sound start and which sounds an export leaves out. Both are absent by default.
 auto migrate_v30_to_v31(nlohmann::json&) -> std::string { return {}; }
 
-constexpr std::array<migration_t, 30> released_migrations{{
+// Schema32 adds the text encoding of a BMS export and whether it writes only the chart. Absent by default.
+auto migrate_v31_to_v32(nlohmann::json&) -> std::string { return {}; }
+
+constexpr std::array<migration_t, 31> released_migrations{{
     {1, &migrate_v1_to_v2},
     {2, &migrate_v2_to_v3},
     {3, &migrate_v3_to_v4},
@@ -553,6 +556,7 @@ constexpr std::array<migration_t, 30> released_migrations{{
     {28, &migrate_v28_to_v29},
     {29, &migrate_v29_to_v30},
     {30, &migrate_v30_to_v31},
+    {31, &migrate_v31_to_v32},
 }};
 
 } // namespace

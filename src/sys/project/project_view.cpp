@@ -403,6 +403,7 @@ void build_output_group_view(const project_chart_runtime_t& runtime, const song_
         projected.policy_problem = output_group_policy_problem(group);
         projected.flatten_bms_branches = group.flatten_bms_branches;
         projected.audio = group.audio;
+        projected.bms = group.bms;
         build_output_preview_view(record, projected);
     }
 }
@@ -475,7 +476,8 @@ auto apply_project_output_group_ui_action(project_chart_runtime_t& runtime,
                                  action.existing_files,
                              .stepmania = action.stepmania,
                              .flatten_bms_branches = action.flatten_bms_branches,
-                             .audio = action.audio};
+                             .audio = action.audio,
+                             .bms = action.bms};
         group.charts = action.chart_ids;
         result = apply_set_output_group_command(
             history, create ? std::nullopt : std::optional{action.group_index}, std::move(group));

@@ -866,6 +866,13 @@ void from_json(const json& value, export_audio_settings_t& audio) {
     value.at("ogg_quality").get_to(audio.ogg_quality);
     if (!audio.is_valid()) throw std::invalid_argument("Invalid export audio settings.");
 }
+void to_json(json& value, const bms_export_settings_t& bms) {
+    value = json{{"chart_only", bms.is_chart_only}, {"encoding", bms.encoding}};
+}
+void from_json(const json& value, bms_export_settings_t& bms) {
+    value.at("chart_only").get_to(bms.is_chart_only);
+    value.at("encoding").get_to(bms.encoding);
+}
 void to_json(json& value, const output_group_t& group) {
     value = json{{"name", group.name},
                  {"family", group.family},
@@ -875,6 +882,7 @@ void to_json(json& value, const output_group_t& group) {
                  {"existing_files", group.existing_files},
                  {"stepmania", group.stepmania},
                  {"flatten_bms_branches", group.flatten_bms_branches}, {"audio", group.audio}};
+    if (group.bms != bms_export_settings_t{}) value["bms"] = group.bms;
 }
 
 void from_json(const json& value, output_group_t& group) {
@@ -888,6 +896,7 @@ void from_json(const json& value, output_group_t& group) {
     value.at("stepmania").get_to(group.stepmania);
     group.flatten_bms_branches = value.value("flatten_bms_branches", false);
     value.at("audio").get_to(group.audio);
+    group.bms = value.value("bms", bms_export_settings_t{});
 }
 
 template<class Id>
@@ -1398,6 +1407,7 @@ auto is_valid_enum_domains(const song_document_t& song, std::size_t maximum_dept
                    is_enum_at_most(group.destination_kind, output_destination_kind_t::file) &&
                    is_enum_at_most(group.existing_files, existing_files_policy_t::keep) &&
                    valid_policy &&
+                   (!group.bms.encoding || is_enum_at_most(*group.bms.encoding, text_encoding_t::windows_1252)) &&
                    (group.family != format_family_t::stepmania || group.stepmania.has_value());
         })) {
         return false;

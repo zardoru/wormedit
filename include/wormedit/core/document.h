@@ -1093,6 +1093,7 @@ struct output_group_t {
     std::optional<stepmania_export_policy_t> stepmania;
     bool flatten_bms_branches{};
     export_audio_settings_t audio;
+    bms_export_settings_t bms;
 };
 
 struct song_metadata_t {
@@ -1151,7 +1152,7 @@ struct bookmark_list_order_t {
     auto operator==(const bookmark_list_order_t&) const -> bool = default;
 };
 
-inline constexpr std::uint32_t current_document_schema_version = 31;
+inline constexpr std::uint32_t current_document_schema_version = 32;
 struct song_document_t {
     std::uint32_t schema_version{current_document_schema_version};
     song_id_t id;

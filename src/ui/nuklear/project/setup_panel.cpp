@@ -125,6 +125,7 @@ struct project_panel_state_t {
     int group_existing_files{};
     nk_bool group_flatten_bms_branches{};
     wormedit::export_audio_settings_t group_audio;
+    wormedit::bms_export_settings_t group_bms;
     int group_stepmania_file{WORM_UI_STEPMANIA_FILE_SSC};
     int group_stepmania_timing{WORM_UI_STEPMANIA_TIMING_NATIVE_WARPS};
     int group_stepmania_implementation{WORM_UI_STEPMANIA_IMPLEMENTATION_SYNTAX_ONLY};
@@ -789,6 +790,7 @@ void load_output_group_draft(const wormedit::ui::setup_view_t& view, const worme
                                                : WORM_UI_STEPMANIA_IMPLEMENTATION_SYNTAX_ONLY;
     state.group_flatten_bms_branches = group && group->flatten_bms_branches;
     state.group_audio = group ? group->audio : wormedit::export_audio_settings_t{};
+    state.group_bms = group ? group->bms : wormedit::bms_export_settings_t{};
     state.group_editor_dialog = {};
     if (group) std::snprintf(state.group_name, sizeof(state.group_name), "%.*s",
                              static_cast<int>(group->name.size()), group->name.data());
@@ -855,6 +857,8 @@ void publish_output_group_action(const wormedit::ui::setup_view_t& view, wormedi
     output.existing_files = static_cast<wormedit::existing_files_policy_t>(project_state.group_existing_files);
     output.flatten_bms_branches = project_state.group_flatten_bms_branches;
     output.audio = project_state.group_audio;
+    output.bms = project_state.group_family == wormedit::format_family_t::bms ? project_state.group_bms
+                                                                              : wormedit::bms_export_settings_t{};
     output.stepmania.reset();
     if (project_state.group_family == wormedit::format_family_t::stepmania)
         output.stepmania = wormedit::stepmania_export_policy_t{
@@ -1063,8 +1067,8 @@ void render_export_audio_settings(nk_context* context) {
     nk_label(context, "Cut audio", NK_TEXT_LEFT);
     audio.codec = static_cast<export_audio_codec_t>(safe_combo(context, labels.data(), labels.size(),
         static_cast<int>(audio.codec), 24, nk_vec2(280, 100)));
-    nk_layout_row(context, NK_DYNAMIC, 28, 2, fields);
     if (audio.codec == export_audio_codec_t::ogg) {
+        nk_layout_row(context, NK_DYNAMIC, 28, 2, fields);
         nk_label(context, "Vorbis quality", NK_TEXT_LEFT);
         nk_property_float(context, "Quality", -0.1F, &audio.ogg_quality, 1.0F, 0.1F, 0.01F);
         return;
@@ -1078,6 +1082,33 @@ void render_export_audio_settings(nk_context* context) {
             audio.mp3_bitrate_kbps = bitrate;
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
     nk_label(context, "Auto uses source bitrate, up to 192 kbps", NK_TEXT_LEFT);
+}
+
+void render_bms_export_settings(nk_context* context,
+    const wormedit::ui::kind_catalog_view_t<wormedit::text_encoding_t>& encodings) {
+    using namespace wormedit::ui::chrome;
+    auto& bms = project_state.group_bms;
+    constexpr std::array contents{"Chart and all its sounds", "Chart only, for the song's folder"};
+    constexpr float fields[]{0.22f, 0.78f};
+    nk_layout_row(context, NK_DYNAMIC, 28, 2, fields);
+    nk_label(context, "Write", NK_TEXT_LEFT);
+    bms.is_chart_only = safe_combo(context, contents.data(), contents.size(), bms.is_chart_only ? 1 : 0, 24,
+                                   nk_vec2(280, 100)) == 1;
+    if (bms.is_chart_only)
+        dialog_text(project_state.group_editor_dialog, context,
+                    "For a sabun. Sounds and images keep the names they have in the song's folder. "
+                    "Only files you added are written beside the chart.",
+                    color(UiColor::text_muted));
+    const char* const automatic = bms.is_chart_only ? "Same as the opened chart" : "Automatic (UTF-8)";
+    nk_layout_row(context, NK_DYNAMIC, 28, 2, fields);
+    nk_label(context, "Text encoding", NK_TEXT_LEFT);
+    const auto selected = bms.encoding ? encodings.label(*bms.encoding, "Unsupported") : automatic;
+    if (!safe_combo_begin_label(context, selected, nk_vec2(280, 200))) return;
+    nk_layout_row_dynamic(context, wormedit::ui::metrics::control_compact, 1);
+    if (nk_combo_item_label(context, automatic, NK_TEXT_LEFT)) bms.encoding.reset();
+    for (const auto& encoding : encodings.entries)
+        if (nk_combo_item_label(context, encoding.label.data(), NK_TEXT_LEFT)) bms.encoding = encoding.id;
+    safe_combo_end(context);
 }
 
 void render_output_group_form(nk_context* context, const wormedit::ui::setup_view_t& view) {
@@ -1106,6 +1137,7 @@ void render_output_group_form(nk_context* context, const wormedit::ui::setup_vie
     nk_label(context, "Existing files", NK_TEXT_LEFT);
     state.group_existing_files = render_existing_files_picker(context, state.group_existing_files);
     if (state.group_family == wormedit::format_family_t::stepmania) render_stepmania_policy(context);
+    if (state.group_family == wormedit::format_family_t::bms) render_bms_export_settings(context, view.bms_encodings);
     if (state.group_family != wormedit::format_family_t::native_project) render_export_audio_settings(context);
     if (state.group_family != wormedit::format_family_t::native_project &&
         state.group_family != wormedit::format_family_t::bms) {

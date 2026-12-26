@@ -52,6 +52,10 @@ inline auto output_group_export_plan_t::from(const song_document_t&, output_grou
     if (group.family == format_family_t::stepmania) {
         request.stepmania = group.stepmania;
     }
+    if (group.family == format_family_t::bms) {
+        request.bms_chart_only = group.bms.is_chart_only;
+        request.encoding = group.bms.encoding;
+    }
     return {
         .group = std::move(group), .request = std::move(request), .existing_files = existing_files};
 }

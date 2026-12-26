@@ -421,7 +421,7 @@ auto prepare_output(const output_group_export_request_t& input, std::stop_token 
 #else
         return std::unexpected("BMSON sliced-audio conversion requires the audio decoder build.");
 #endif
-    } else {
+    } else if (!prepared.request.bms_chart_only) {
         auto pending = prepare_output_assets(input, prepared.request, stop);
         if (!pending) return std::unexpected(pending.error());
         prepared.pending_assets = std::move(*pending);

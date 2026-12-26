@@ -1294,6 +1294,7 @@ void frontend_workspace_view_t::refill(const wormedit::workspace_view_t& source,
     result.view.compose.timing_lane_captions.refill(timing_caption_view);
     result.view.compose.note_palette.refill(note_palette_view);
     result.view.setup->output_families.refill(output_family_view);
+    result.view.setup->bms_encodings.refill(bms_encoding_view);
     result.view.metadata->format_families.refill(metadata_family_view);
     result.view.transport_rate_id = audio::playback_rate_id_t::normal;
 

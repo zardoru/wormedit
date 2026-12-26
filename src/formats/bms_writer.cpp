@@ -73,6 +73,15 @@ auto generated_or_channel_token(std::string_view token) -> bool {
                               [](char digit) { return digit >= '0' && digit <= '9'; });
 }
 
+constexpr std::string_view utf8_bom = "\xef\xbb\xbf";
+
+// The line of `text` that holds the byte at `offset`.
+auto line_around(std::string_view text, std::size_t offset) -> std::string_view {
+    const auto before = text.substr(0, offset).find_last_of("\r\n");
+    const auto line = text.substr(before == std::string_view::npos ? 0 : before + 1);
+    return line.substr(0, line.find_first_of("\r\n"));
+}
+
 auto encode_bms_text(std::string_view utf8, text_encoding_t encoding) -> std::string {
     auto encoded = encode_normalized_bms(utf8, encoding);
     if (has_unsupported_codec_error(encoded))
@@ -81,8 +90,9 @@ auto encode_bms_text(std::string_view utf8, text_encoding_t encoding) -> std::st
              "$.output_encoding");
     if (!encoded)
         fail(bms_write_diagnostic_code_t::unrepresentable_text,
-             "BMS text cannot be represented as " + std::string(text_encoding_label(encoding)) +
-             " near UTF-8 byte " + std::to_string(encoded.error().error_offset), "$.output_encoding");
+             std::string(text_encoding_label(encoding)) + " has no character for some of this text: " +
+             std::string(line_around(utf8.substr(utf8_bom.size()), encoded.error().error_offset)) +
+             ". Choose another text encoding, such as UTF-8.", "$.output_encoding");
     return std::move(*encoded);
 }
 
@@ -98,8 +108,7 @@ auto write_retained_bms_source(const bms_source_t& source, const bms_write_optio
     if (!decoded)
         fail(bms_write_diagnostic_code_t::unrepresentable_text,
              "retained BMS source could not be decoded for the selected profile", "$.source");
-    constexpr std::string_view bom = "\xef\xbb\xbf";
-    if (!decoded->starts_with(bom)) decoded->insert(0, bom);
+    if (!decoded->starts_with(utf8_bom)) decoded->insert(0, utf8_bom);
     return encode_bms_text(*decoded, modern ? text_encoding_t::utf8 : text_encoding_t::cp932);
 }
 

@@ -44,6 +44,9 @@ struct conversion_request_t {
     std::string bms_output_extension;
     // Independent of target_profile's existing BMS lane-map selection.
     std::optional<bms_export_profile_t> bms_profile;
+    // For the folder of the song that the charts were opened from: its files keep the names they have
+    // there, and only other files are copied beside the chart. Needs no staged assets.
+    bool bms_chart_only{};
     export_audio_settings_t audio;
 };
 

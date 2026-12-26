@@ -2,9 +2,11 @@
 #include <wormedit/core/bms36.h>
 #include <wormedit/core/catalogs.h>
 #include "../core/text_util.h"
+#include <wormedit/core/metadata_inheritance.h>
 #include <wormedit/core/rational.h>
 #include <wormedit/core/relative_path.h>
 #include "conversion_target_diagnostics.h"
+#include "song_folder_names.h"
 #include <wormedit/formats/conversion.h>
 #include <wormedit/formats/slice_spans.h>
 
@@ -170,6 +172,89 @@ auto is_valid_staged_relative_path(const std::filesystem::path& staged_path) -> 
            is_safe_relative_path(staged_path);
 }
 
+using file_names_t = std::map<asset_id_t, std::filesystem::path>;
+
+// Points the metadata of a BMS chart at the renamed audio, such as its preview.
+void rename_metadata_audio(song_document_t& song, const file_names_t& paths, const file_names_t& names) {
+    const auto rename = [&](std::filesystem::path& reference) {
+        const auto file = std::ranges::find_if(names, [&](const auto& entry) {
+            return paths.at(entry.first).lexically_normal() == reference.lexically_normal();
+        });
+        if (file != names.end()) reference = file->second;
+    };
+    for (auto& chart : song.charts) chart.metadata.overrides.transform_audio_paths(rename);
+    for (auto& owner : song.prepared_bms_programs) {
+        auto prepared = owner->prepared();
+        if (!prepared.settings.overrides.transform_audio_paths(rename)) continue;
+        auto renamed = bms_program_document_t::from(owner->difficulty(), std::move(prepared), owner->evaluation());
+        if (renamed.value && renamed.ok()) owner = std::move(*renamed.value);
+    }
+}
+
+// Gives files of the detached song the names they have in the export.
+void rename_files(song_document_t& song, const file_names_t& names) {
+    file_names_t paths;
+    for (const auto& asset : song.audio_assets) paths.emplace(asset.id, asset.source_path);
+    for (const auto& asset : song.visual_assets) paths.emplace(asset.id, asset.source_path);
+    rename_metadata_audio(song, paths, names);
+    const auto rename = [&](auto& asset) {
+        if (const auto name = names.find(asset.id); name != names.end()) asset.source_path = name->second;
+    };
+    std::ranges::for_each(song.audio_assets, rename);
+    std::ranges::for_each(song.visual_assets, rename);
+    for (auto& resource : song.resources)
+        if (const auto name = names.find(resource.asset); name != names.end()) resource.name = name->second.generic_string();
+}
+
+// The files that a chart plays, shows or lists.
+void add_used_files(file_names_t& files, const song_document_t& song, const bms_program_document_t& program) {
+    std::set<resource_id_t> used;
+    const auto& chart = *program.read_chart();
+    for (const auto& measure : chart.measures) {
+        for (const auto& note : measure.notes) if (note.sound) used.insert(*note.sound);
+        for (const auto& event : measure.bgm_events) if (event.sound) used.insert(*event.sound);
+    }
+    for (const auto& event : chart.bga_events) used.insert(event.resource);
+    for (const auto& node : program.prepared().program.nodes()) {
+        const auto* content = std::get_if<bms_chart_content_t>(&node.value);
+        if (!content) continue;
+        for (const auto& item : content->items)
+            if (const auto* declared = std::get_if<bms_resource_declaration_t>(&item.value)) used.insert(declared->resource);
+    }
+    const auto named = metadata_audio_references_t::from(song, program.prepared().settings.overrides).value.assets;
+    std::set<asset_id_t> assets{named.begin(), named.end()};
+    for (const auto& resource : song.resources)
+        if (used.contains(resource.id)) assets.insert(resource.asset);
+    const auto add = [&](const auto& asset) { if (assets.contains(asset.id)) files.emplace(asset.id, asset.source_path); };
+    std::ranges::for_each(song.audio_assets, add);
+    std::ranges::for_each(song.visual_assets, add);
+}
+
+auto prepare_chart_only(conversion_context_t& context, song_document_t& prepared,
+                        const std::vector<chart_id_t>& charts) -> bool {
+    const auto folder = song_folder_names_t::from(prepared);
+    file_names_t files;
+    for (const auto id : charts) {
+        const auto* program = prepared.find_bms_program(id);
+        if (program && !folder.names.empty()) {
+            add_used_files(files, prepared, *program);
+            continue;
+        }
+        add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
+                       conversion_diagnostic_code_t::invalid_request, conversion_stage_t::request,
+                       context.request.target, id,
+                       "Exporting only the chart needs a song that was opened from its BMS folder. "
+                       "This project does not know the file names there.");
+        return false;
+    }
+    std::erase_if(files, [&](const auto& file) { return folder.names.contains(file.first); });
+    auto names = folder.names_beside(files);
+    for (const auto& [asset, name] : names) context.result.value.asset_copies.push_back({asset, name});
+    names.insert(folder.names.begin(), folder.names.end());
+    rename_files(prepared, names);
+    return true;
+}
+
 auto prepare_staged_assets(conversion_context_t& context, song_document_t& prepared) -> bool {
     std::unordered_map<std::uint64_t, std::size_t> known_assets;
     known_assets.reserve(prepared.audio_assets.size() + prepared.visual_assets.size());
@@ -179,14 +264,13 @@ auto prepare_staged_assets(conversion_context_t& context, song_document_t& prepa
     for (const auto& asset : prepared.visual_assets) {
         ++known_assets[asset.id.value];
     }
-    std::unordered_map<std::uint64_t, std::filesystem::path> paths_by_id;
-    paths_by_id.reserve(context.request.staged_assets.size());
+    file_names_t names;
     std::unordered_set<std::string> paths;
     for (const auto& staged : context.request.staged_assets) {
         const auto path = staged.relative_path.generic_string();
         if (!staged.asset || !is_valid_staged_relative_path(staged.relative_path) ||
             known_assets[staged.asset.value] != 1 ||
-            !paths_by_id.emplace(staged.asset.value, staged.relative_path).second ||
+            !names.emplace(staged.asset, staged.relative_path).second ||
             !paths.insert(path).second) {
             add_conversion_diagnostic(context.result, diagnostic_severity_t::error,
                            conversion_diagnostic_code_t::invalid_request,
@@ -196,25 +280,7 @@ auto prepare_staged_assets(conversion_context_t& context, song_document_t& prepa
             return false;
         }
     }
-    for (auto& asset : prepared.audio_assets) {
-        if (const auto found = paths_by_id.find(asset.id.value); found != paths_by_id.end()) {
-            for (auto& chart : prepared.charts)
-                chart.metadata.overrides.transform_audio_paths([&](std::filesystem::path& reference) {
-                    if (reference.lexically_normal() == asset.source_path.lexically_normal()) reference = found->second;
-                });
-            asset.source_path = found->second;
-        }
-    }
-    for (auto& asset : prepared.visual_assets) {
-        if (const auto found = paths_by_id.find(asset.id.value); found != paths_by_id.end()) {
-            asset.source_path = found->second;
-        }
-    }
-    for (auto& resource : prepared.resources) {
-        if (const auto found = paths_by_id.find(resource.asset.value); found != paths_by_id.end()) {
-            resource.name = found->second.generic_string();
-        }
-    }
+    rename_files(prepared, names);
     return true;
 }
 
@@ -276,6 +342,7 @@ auto prepare_document(conversion_context_t& context, const song_document_t& song
     if (!context.request.staged_assets.empty() && !prepare_staged_assets(context, prepared)) {
         return std::nullopt;
     }
+    if (context.request.bms_chart_only && !prepare_chart_only(context, prepared, charts)) return std::nullopt;
     if (!context.request.quantization)
         return prepared;
     if (!apply_quantization(context, prepared, charts)) {
@@ -633,8 +700,19 @@ auto has_bms_tree(const song_document_t& song, const std::vector<chart_id_t>& ch
     });
 }
 
-auto make_bms_reimport_options(const conversion_request_t& request, const conversion_output_t& output)
-    -> bms_parse_options_t {
+// Unset leaves the choice to the writer.
+auto bms_output_encoding(const conversion_request_t& request, const song_document_t& song, chart_id_t chart)
+    -> std::optional<text_encoding_t> {
+    const auto* program = song.find_bms_program(chart);
+    if (request.encoding || !request.bms_chart_only || !program) return request.encoding;
+    const auto& source = program->prepared().source;
+    const auto opened = source.user_override.value_or(source.detected);
+    const bool has_encoding = opened != text_encoding_t::unknown && opened != text_encoding_t::ascii;
+    return has_encoding ? opened : text_encoding_t::cp932;
+}
+
+auto make_bms_reimport_options(const conversion_request_t& request, const conversion_output_t& output,
+                               std::optional<text_encoding_t> encoding) -> bms_parse_options_t {
     bms_parse_options_t options;
     options.file_extension = output.suggested_filename.substr(
         output.suggested_filename.find_last_of('.'));
@@ -644,9 +722,8 @@ auto make_bms_reimport_options(const conversion_request_t& request, const conver
     if (request.bms_profile.value_or(player ? player->profile : bms_export_profile_t::beatoraja) ==
         bms_export_profile_t::lr2_compatible)
         options.encoding_override = text_encoding_t::cp932;
-    if (request.encoding && *request.encoding != text_encoding_t::ascii &&
-        *request.encoding != text_encoding_t::utf8)
-        options.encoding_override = request.encoding;
+    if (encoding && *encoding != text_encoding_t::ascii && *encoding != text_encoding_t::utf8)
+        options.encoding_override = encoding;
     return options;
 }
 
@@ -679,8 +756,9 @@ auto reimports_output(conversion_context_t& context, const conversion_output_t& 
     case format_family_t::native_project:
         return passes_reimport(context, output, parse_native_project(output.bytes));
     case format_family_t::bms: {
-        auto options = make_bms_reimport_options(context.request, output);
         const auto* chart = output.chart ? prepared.read_chart(*output.chart) : nullptr;
+        auto options = make_bms_reimport_options(context.request, output,
+            bms_output_encoding(context.request, prepared, output.chart.value_or(chart_id_t{})));
         if (!options.lane_profile_id && chart && !chart->lane_layouts.empty())
             options.authored_lane_profile = lane_input_profile_t{chart->lane_layouts.front().layout, chart->input_profile};
         return passes_reimport(context, output,
@@ -746,9 +824,9 @@ auto validate_request_policies(conversion_context_t& context, const song_documen
                       "StepMania export policy was supplied for a different target");
     }
     if (context.request.target != format_family_t::bms &&
-        (context.request.encoding || context.request.bms_profile)) {
+        (context.request.encoding || context.request.bms_profile || context.request.bms_chart_only)) {
         return reject(conversion_diagnostic_code_t::invalid_request,
-                      "Output text encoding and BMS player profiles are BMS-family policies");
+                      "Output text encoding, BMS player profiles and chart-only output are BMS-family policies");
     }
     if (context.request.target == format_family_t::native_project && !allow_native_selection &&
         (context.request.chart || !context.request.charts.empty())) {
@@ -864,7 +942,7 @@ void write_bms_outputs(conversion_context_t& context, const song_document_t& pre
         options.branch_policy = context.request.branches == branch_projection_t::preserve_tree
                                     ? bms_branch_policy_t::preserve_tree
                                     : bms_branch_policy_t::flatten_active;
-        options.output_encoding = context.request.encoding;
+        options.output_encoding = bms_output_encoding(context.request, prepared, chart_id);
         if (!context.request.target_profile.empty() && !player &&
             selected_chart(prepared, chart_id)->source_family != format_family_t::bmson) {
             options.lane_profile_id = context.request.target_profile;

@@ -81,6 +81,7 @@ struct project_output_group_view_t {
     std::optional<wormedit::stepmania_export_policy_t> stepmania;
     bool flatten_bms_branches{};
     wormedit::export_audio_settings_t audio;
+    wormedit::bms_export_settings_t bms;
     std::vector<output_plan_row_view_t> plan_rows;
     bool plan_rows_truncated{};
     std::vector<output_diagnostic_row_view_t> diagnostics;
@@ -111,6 +112,7 @@ struct project_settings_view_t {
 struct setup_view_t {
     std::vector<timing_link_category_view_t> timing_categories;
     kind_catalog_view_t<wormedit::format_family_t> output_families;
+    kind_catalog_view_t<wormedit::text_encoding_t> bms_encodings;
     bool visible{};
     bool project_has_native_path{};
     wormedit::song_id_t song_id;
@@ -125,6 +127,7 @@ struct setup_view_t {
     void reset() {
         auto retained_timing_categories = std::move(timing_categories);
         auto families = std::move(output_families);
+        auto encodings = std::move(bms_encodings);
         auto retained_charts = std::move(charts);
         auto groups = std::move(output_groups);
         auto suggestions = std::move(output_suggestions);
@@ -132,6 +135,7 @@ struct setup_view_t {
         *this = {};
         timing_categories = std::move(retained_timing_categories);
         output_families = std::move(families);
+        bms_encodings = std::move(encodings);
         charts = std::move(retained_charts);
         output_groups = std::move(groups);
         output_suggestions = std::move(suggestions);

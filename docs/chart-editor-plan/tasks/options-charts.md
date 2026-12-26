@@ -251,6 +251,10 @@ Completion, 2026-10-11: Project now has a dedicated **Output groups** section be
 Normal/Release builds and **3,407/3,407 full CTest checks in each** pass. Focused checks pass **54 assertions / 5 core/sys cases**, **31 assertions / 3 production event cases**, **348 assertions / 1 publication case** and **4 arena assertions**. Affected default clang-tidy has no new/increased complexity violations; a lexer crash during an overlapping source write was rerun successfully after the source was stable. Native authenticated isolated Xvfb verifies the visible section, create, exact name/path edits, Save/Undo/Redo, asynchronous preview, row Export into a private destination, and delete while retaining published files. The entire authored chart/timing/resource/asset content and original group remain unchanged. The older running user process still references the deleted morning executable; relaunching loads the new UI. The previous SDL timeout does not reproduce in either current full suite; no audio fix is claimed.
 
 Evidence: `/tmp/output-groups-{normal,release}-full.log`, `/tmp/output-groups-{core,events,arena,export,release-core,release-events,release-export}.log`, `/tmp/output-groups-{tidy,final-tests-tidy}.log`, `/tmp/output-groups-native-{project,create,created,preview,edit,exported,deleted}.png`. Preview is read-only conversion validation; filesystem/overwrite checks still run at publication. Scope remains bounded to the first 256 groups/charts in the Project UI; truncated chart catalogs disable existing-group editing to preserve hidden membership.
+- **Extended (2026-12-26):** a BMS target has two more settings (`bms` in the group, schema 32). *Write: Chart only, for
+  the song's folder* names files as the opened chart did, read again from its retained source, and writes only added
+  files beside the chart. *Text encoding* defaults to UTF-8, or to the opened chart's encoding for a chart alone. A
+  read-only check on 1,830 published songs gave the original `#WAV`/`#BMP` names every time.
 
 ## T-262 Import a chart from another file into the current project
 

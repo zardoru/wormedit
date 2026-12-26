@@ -377,6 +377,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
         ../src/sys/audio/midi_slicing.cpp
         ../src/sys/audio/sound_cut_actions.cpp
         ../src/sys/project/project_open.cpp
+        ../src/sys/project/project_save_paths.cpp
         ../src/sys/app/application_defaults.cpp
         ../src/sys/audio/audio_project_import.cpp
         ../src/sys/audio/audio_source_registration.cpp
@@ -418,6 +419,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
         sys/midi_slicing_tests.cpp
         sys/slice_model_tests.cpp
         sys/audio_part_tests.cpp
+        sys/chart_only_export_tests.cpp
         core/audio_slice_content_tests.cpp
         core/audio_slice_render_tests.cpp
         formats/slice_span_render_tests.cpp

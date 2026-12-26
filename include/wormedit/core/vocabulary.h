@@ -218,6 +218,14 @@ enum class text_encoding_t {
     windows_1252,
 };
 
+struct bms_export_settings_t {
+    // For the song's own folder, such as a sabun: the files the song has keep their names and are left out.
+    bool is_chart_only{};
+    // Unset writes UTF-8; a chart only, the encoding it was opened in.
+    std::optional<text_encoding_t> encoding;
+    auto operator==(const bms_export_settings_t&) const -> bool = default;
+};
+
 enum class lane_role_t {
     playable,
     scratch,

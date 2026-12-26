@@ -272,6 +272,7 @@ add_library(wormedit_core
     src/formats/bms_encoding_guess.cpp
     src/formats/bms_scope_closing.cpp
     src/formats/bms_text_codec.cpp
+    src/formats/song_folder_names.cpp
     src/formats/bmson.cpp
     src/formats/bmson_writer.cpp
     src/formats/conversion.cpp

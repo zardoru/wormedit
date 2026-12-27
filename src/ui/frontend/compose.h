@@ -1160,6 +1160,7 @@ struct compose_view_t {
     uint64_t export_confirmation_revision{};
     std::string_view export_confirmation_message{};
     std::string_view export_confirmation_detail{};
+    std::string_view export_confirmation_leftover_charts{};
     std::vector<wormedit::ui::compose_difference_view_t> differences;
     std::vector<wormedit::ui::compose_hold_view_t> hold_bodies;
     std::vector<wormedit::ui::compose_note_view_t> note_endpoints;

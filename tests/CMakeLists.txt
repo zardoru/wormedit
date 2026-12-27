@@ -861,6 +861,7 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         ui/export_cut_drag_event_harness_tests.cpp
         ui/bookmark_chooser_event_harness_tests.cpp
         ui/dock_shortcut_event_harness_tests.cpp
+        ui/export_leftover_event_harness_tests.cpp
         ui/dock_layout_event_harness_tests.cpp
         ui/measure_length_event_harness_tests.cpp
         ui/recipe_text_event_harness_tests.cpp

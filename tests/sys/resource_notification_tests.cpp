@@ -476,6 +476,32 @@ TEST_CASE("export keeps its captured identity and reports exceptions once",
     check_resource_notification(!exports.poll(fixture.history));
 }
 
+namespace {
+// Asks about 13 charts, then reports how many it may delete.
+auto leftover_worker(const output_group_export_request_t& request, std::stop_token)
+    -> output_group_export_task_result_t {
+    if (request.plan.deleted_charts)
+        return {.published = true, .message = std::to_string(request.plan.deleted_charts->size()) + " deleted."};
+    return {.confirmation_required = true, .message = "Other charts in the export folder",
+            .leftover_charts = std::vector<std::filesystem::path>(13, "osu/old.osu")};
+}
+}
+
+TEST_CASE("Confirming an export passes on whether the listed charts may be deleted",
+          "[unit][sys][resource-notification]") {
+    const auto [deletes, expected] = GENERATE(std::pair{true, "13 deleted."}, std::pair{false, "0 deleted."});
+    resource_notification_fixture_t fixture;
+    runtime::output_group_export_t exports{fixture.sink};
+    auto plan = output_group_export_plan_t::from(fixture.history.document, {.charts = {chart_id_t{1}}});
+    require_resource_notification(exports.start(fixture.history.document, std::move(plan), {}, leftover_worker).has_value());
+    require_resource_notification(wait_for_export_result(exports, fixture.history).has_value());
+    const auto view = exports.confirmation_view();
+    check_resource_notification(view.detail.empty());
+    check_resource_notification(view.leftover_charts.ends_with("osu/old.osu\nand 1 more\n"));
+    require_resource_notification(exports.confirm(fixture.history, deletes).has_value());
+    check_resource_notification(wait_for_export_result(exports, fixture.history) == expected);
+}
+
 TEST_CASE("Ask export confirmation is retained until one-run replace or cancel",
           "[unit][sys][resource-notification]") {
     resource_notification_fixture_t fixture;

@@ -63,6 +63,14 @@ using staged_asset_discovery_outcome_t =
     std::span<const conversion_request_t::staged_asset_t> mappings)
     -> result_t<std::vector<project_asset_copy_request_t>, std::string>;
 
+// Charts of the target's format that an export leaves in its folder without writing them: earlier exports that
+// were changed since, charts of targets that `groups` no longer has, and charts from elsewhere. Paths are
+// project-relative. An unchanged earlier export of `group` is not listed, since publication removes it, and a
+// target that exports only its chart into a song's folder has no leftovers.
+[[nodiscard]] auto find_leftover_charts(const std::filesystem::path& project_directory, const output_group_t& group,
+    const conversion_publication_plan_payload_t& plan, std::span<const output_group_t> groups)
+    -> std::vector<std::filesystem::path>;
+
 enum class conversion_publication_stage_t {
     copy_existing,
     write_output,
@@ -76,6 +84,8 @@ struct conversion_publication_options_t {
     job_progress_t* progress{};
     // Copied only into private staging; source roots retain their original meaning.
     std::vector<project_asset_copy_request_t> pending_assets;
+    // Project-relative charts from find_leftover_charts that the user chose to delete.
+    std::vector<std::filesystem::path> deleted_charts;
     std::function<bool(conversion_publication_stage_t)> allow_stage;
     // Called only inside private atomic staging, after all destination preflight.
     std::function<std::optional<std::string>(const std::filesystem::path&)> stage_generated_files;

@@ -612,6 +612,7 @@ struct worm_ui_nuklear_compose_state_t {
         std::array<char, 96> go_to_measure_error{};
         std::size_t export_group_document_index{};
         wormedit::ui::chrome::Dialog export_confirmation_dialog{};
+        nk_bool export_deletes_leftover_charts{};
     } dialogs;
 
     struct waveform_drag_t {

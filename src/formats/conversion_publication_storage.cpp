@@ -1,7 +1,9 @@
 #include <wormedit/formats/conversion_publication.h>
+#include <wormedit/core/catalogs.h>
 #include <wormedit/core/numeric_text.h>
 #include <wormedit/core/relative_path.h>
 #include "../core/browser_file_publication.h"
+#include "../core/text_util.h"
 
 #include <algorithm>
 #include <array>
@@ -474,6 +476,55 @@ auto prune_stale_chart_files(const fs::path& staging, const output_ownership_t& 
     return std::nullopt;
 }
 
+auto output_directory(const output_group_t& group) -> fs::path {
+    return group.destination_kind == output_destination_kind_t::file ? group.relative_output_path.parent_path()
+                                                                     : group.relative_output_path;
+}
+
+auto is_chart_of_family(const fs::path& path, format_family_t family) -> bool {
+    const auto extension = text_util::lowercase_extension(path);
+    switch (family) {
+    case format_family_t::osu_mania: return extension == ".osu";
+    case format_family_t::stepmania: return extension == ".sm" || extension == ".ssc";
+    case format_family_t::bms: return is_bms_extension(extension);
+    case format_family_t::bmson: return extension == ".bmson";
+    // Another project in the folder is not an old export.
+    case format_family_t::native_project:
+    case format_family_t::midi:
+    case format_family_t::quaver: return false;
+    }
+    return false;
+}
+
+// Whether the export leaves the file alone for a known reason, or removes it by itself.
+auto is_expected_chart(const fs::path& path, const std::string& name, const output_ownership_t& ownership,
+                       std::string_view group_key, std::span<const output_group_t> groups) -> bool {
+    for (const auto& [owner, files] : ownership) {
+        const auto file = files.find(name);
+        if (file == files.end()) continue;
+        if (owner == group_key) return file_identity(path) == file->second;
+        return std::ranges::any_of(groups, [&](const auto& group) {
+            return group.relative_output_path.generic_string() == owner;
+        });
+    }
+    return false;
+}
+
+auto delete_charts(const fs::path& staging, const fs::path& relative_directory, const std::vector<fs::path>& charts,
+                   const std::set<std::string>& current_files, output_ownership_t& ownership)
+    -> std::optional<std::string> {
+    for (const auto& chart : charts) {
+        const auto name = chart.filename().generic_string();
+        if (chart.parent_path() != relative_directory || !is_safe_name(name) || current_files.contains(name))
+            return "A chart to delete is not a leftover of this export.";
+        std::error_code error;
+        fs::remove(staging / name, error);
+        if (error) return "Could not remove a leftover chart from staging.";
+        for (auto& [owner, files] : ownership) files.erase(name);
+    }
+    return std::nullopt;
+}
+
 struct staged_chart_write_t {
     const conversion_publication_plan_payload_t& plan;
     const conversion_result_t& converted;
@@ -711,6 +762,35 @@ void install_staged_conversion(publication_commit_t context) {
 
 } // namespace
 
+auto find_leftover_charts(const fs::path& project_directory, const output_group_t& group,
+    const conversion_publication_plan_payload_t& plan, std::span<const output_group_t> groups) -> std::vector<fs::path> {
+    if (group.family == format_family_t::bms && group.bms.is_chart_only) return {};
+    const auto relative_directory = output_directory(group);
+    const auto directory = project_directory / relative_directory;
+    output_ownership_t ownership;
+    std::string failure;
+    // Publication reports an unreadable manifest.
+    if (!read_ownership(directory, ownership, failure)) return {};
+    std::set<std::string> written;
+    for (const auto& file : plan.files)
+        written.insert(text_util::ascii_lowercase(file.project_relative_path.filename().generic_string()));
+    const auto group_key = group.relative_output_path.generic_string();
+    std::vector<fs::path> result;
+    std::error_code error;
+    for (fs::directory_iterator it(directory, error), end; !error && it != end; it.increment(error)) {
+        const auto name = it->path().filename().generic_string();
+        std::error_code status_error;
+        const auto status = it->symlink_status(status_error);
+        if (status_error || !fs::is_regular_file(status) || name.starts_with('.') || !is_safe_name(name) ||
+            !is_chart_of_family(it->path(), group.family) || written.contains(text_util::ascii_lowercase(name)))
+            continue;
+        if (!is_expected_chart(it->path(), name, ownership, group_key, groups))
+            result.push_back(relative_directory / it->path().filename());
+    }
+    std::ranges::sort(result);
+    return result;
+}
+
 auto create_conversion_group(const fs::path& project_directory, const output_group_t& group,
                                      const conversion_request_t& request,
                                      const conversion_result_t& converted,
@@ -738,9 +818,7 @@ auto create_conversion_group(const fs::path& project_directory, const output_gro
             {conversion_publication_code_t::invalid_request, "Generated audio staging callback is required."});
         return result;
     }
-    const auto relative_directory = effective_group.destination_kind == output_destination_kind_t::file
-                                        ? group.relative_output_path.parent_path()
-                                        : group.relative_output_path;
+    const auto relative_directory = output_directory(effective_group);
     if (relative_directory.empty()) {
         result.diagnostics.errors.push_back(
             {conversion_publication_code_t::invalid_request,
@@ -786,6 +864,10 @@ auto create_conversion_group(const fs::path& project_directory, const output_gro
     std::size_t pruned_files{};
     if (auto failure = prune_stale_chart_files(staging.path, ownership, group_key, current_files,
                                               pruned_files)) {
+        result.diagnostics.errors.push_back({conversion_publication_code_t::staging_failed, std::move(*failure)});
+        return result;
+    }
+    if (auto failure = delete_charts(staging.path, relative_directory, options.deleted_charts, current_files, ownership)) {
         result.diagnostics.errors.push_back({conversion_publication_code_t::staging_failed, std::move(*failure)});
         return result;
     }

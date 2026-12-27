@@ -5,6 +5,7 @@
 #include <wormedit/core/resource_assignment.h>
 
 #include <algorithm>
+#include <span>
 #include <utility>
 
 namespace wormedit::sys {
@@ -249,6 +250,15 @@ auto runtime::output_group_export_t::start(const song_document_t& document,
     return {};
 }
 
+// One path per line, as many as a dialog can show.
+static auto path_lines(std::span<const std::filesystem::path> paths) -> std::string {
+    static constexpr std::size_t maximum_lines = 12;
+    std::string lines;
+    for (const auto& path : paths.first(std::min(paths.size(), maximum_lines))) lines += path.generic_string() + "\n";
+    if (paths.size() > maximum_lines) lines += "and " + std::to_string(paths.size() - maximum_lines) + " more\n";
+    return lines;
+}
+
 auto runtime::output_group_export_t::poll(const wormedit::document_history_t& history)
     -> std::optional<std::string> {
     const auto completed = job_.poll();
@@ -274,6 +284,8 @@ auto runtime::output_group_export_t::poll(const wormedit::document_history_t& hi
         confirmation_ = confirmation_t{.request = std::move(submission->request),
                                        .message = exported->message,
                                        .detail = exported->detail,
+                                       .leftover_charts = exported->leftover_charts,
+                                       .leftover_text = path_lines(exported->leftover_charts),
                                        .work = submission->work};
         return exported->message;
     }
@@ -291,7 +303,8 @@ auto runtime::output_group_export_t::poll(const wormedit::document_history_t& hi
     return status;
 }
 
-auto runtime::output_group_export_t::confirm(const document_history_t& history) -> start_outcome_t {
+auto runtime::output_group_export_t::confirm(const document_history_t& history, bool deletes_leftover_charts)
+    -> start_outcome_t {
     if (!confirmation_)
         return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_request,
                                                        "No export confirmation is pending."});
@@ -304,8 +317,10 @@ auto runtime::output_group_export_t::confirm(const document_history_t& history) 
     }
     auto request = std::move(confirmation_->request);
     const auto work = confirmation_->work;
+    auto leftovers = std::move(confirmation_->leftover_charts);
     confirmation_.reset();
-    request.plan.replace_asked_files();
+    if (!deletes_leftover_charts) leftovers.clear();
+    request.plan.answer(std::move(leftovers));
     return start(request.document, std::move(request.plan), std::move(request.asset_base), work);
 }
 
@@ -334,7 +349,8 @@ auto runtime::output_group_export_t::confirmation_view() const
             .project_id = confirmation_->request.document.id.value,
             .document_revision = confirmation_->request.document.revision,
             .message = confirmation_->message,
-            .detail = confirmation_->detail};
+            .detail = confirmation_->detail,
+            .leftover_charts = confirmation_->leftover_text};
 }
 
 void runtime::output_group_export_t::shutdown() {

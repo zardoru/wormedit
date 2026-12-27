@@ -368,7 +368,7 @@ struct confirm_output_export_action_t {
                                                   notification_source_t::export_);
         }
         auto started = context.environment.resources->jobs.exporter.confirm(
-            context.environment.document.history);
+            context.environment.document.history, context.action.compose.resource.deletes_leftover_charts);
         if (!started)
             return compose_action_outcome_t::blocked(started.error().message,
                                                      notification_source_t::export_);

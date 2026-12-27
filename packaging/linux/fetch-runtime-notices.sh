@@ -10,6 +10,8 @@ done < /opt/tools/runtime-downloads.txt
 tar -xOf type2-runtime-20251108.tar.gz type2-runtime-20251108/LICENSE > runtime-LICENSE
 tar -xOf fuse-3.15.0.tar.xz fuse-3.15.0/LGPL2.txt > libfuse-LGPL2.txt
 tar -xOf squashfuse-0.5.2.tar.gz squashfuse-0.5.2/LICENSE > squashfuse-LICENSE
+tar -xOf musl-1.2.5.tar.gz musl-1.2.5/COPYRIGHT > musl-COPYRIGHT
+rm musl-1.2.5.tar.gz
 cat > README.txt <<'TEXT'
 AppImage type-2 runtime 20251108 (MIT), and embedded dependency notices.
 The included runtime archive contains BUILD.md, Makefile, dependency build

@@ -62,6 +62,21 @@ void expect_recovery(int late, const char* what) {
         expected += refresh * static_cast<std::uint64_t>(frame == 59 ? 1 + late : 1);
     }
 }
+// A slow frame that the next ones catch up with from the display's queue, as on Linux at 144 Hz.
+void expect_even_after_a_caught_up_frame() {
+    frame_cadence_t cadence;
+    constexpr double refresh = 6'951'000;
+    auto expected = static_cast<double>(start_ns);
+    auto previous = start_ns;
+    for (int frame = 0; frame < 400; ++frame) {
+        const auto shown = cadence.presentation_ns(static_cast<std::uint64_t>(expected), static_cast<std::uint64_t>(refresh));
+        const auto step = static_cast<double>(shown - previous);
+        if (frame > 60) expect(std::abs(step - refresh) < refresh * 0.06, "frames that catch up do not slow the picture");
+        previous = shown;
+        const auto since = frame % 100;
+        expected += since == 0 ? refresh + 14e6 : since <= 7 ? refresh - 2e6 : refresh;
+    }
+}
 // Frames that keep taking one, one and two refreshes, as when the display is a little too fast.
 void expect_no_jumps_among_missed_refreshes() {
     frame_cadence_t cadence;
@@ -91,6 +106,7 @@ int main() {
     expect_recovery(2, "nor do two");
     expect_recovery(4, "nor a long hitch");
     expect_no_jumps_among_missed_refreshes();
+    expect_even_after_a_caught_up_frame();
     expect_even(run(1e9 / 100, 0, static_cast<std::uint64_t>(at_144)), 1e9 / 100, "even with a variable refresh rate");
     expect_even(run(at_60, 5e5, 0), at_60, "even with an unknown refresh rate");
     // A display that really runs a little faster than it says is followed.

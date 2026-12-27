@@ -20,7 +20,8 @@ constexpr double maximum_bend = 0.05;
 
 // One slow frame among steady ones says nothing about their rate. Several do, as when every third
 // one misses a refresh; leaving those out would put the picture further behind with each of them.
-// `expected` stands in while there is only a slow one.
+// The frames after a slow one may catch up with it, and then belong with it. `expected`, the rate so far, tells
+// which it is, and stands in while there is only a slow one.
 auto usual_interval(std::span<const double> intervals, double expected) noexcept -> double {
     double sum{}, longest{}, second{};
     for (const auto interval : intervals) {
@@ -30,7 +31,8 @@ auto usual_interval(std::span<const double> intervals, double expected) noexcept
     }
     const auto count = static_cast<double>(intervals.size());
     if (intervals.size() == 1) return longest > 1.5 * expected ? expected : longest;
-    return longest > 1.5 * second ? (sum - longest) / (count - 1) : sum / count;
+    const auto all = sum / count, others = (sum - longest) / (count - 1);
+    return longest > 1.5 * second && std::abs(others - expected) < std::abs(all - expected) ? others : all;
 }
 
 } // namespace

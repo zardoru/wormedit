@@ -764,6 +764,8 @@ struct compose_output_group_view_t {
     size_t document_index{};
     std::string name;
     std::string relative_output_path;
+    // The folder of the exported charts, and the one that their song goes into.
+    std::string relative_chart_directory;
     std::string relative_asset_directory;
     WormUiExistingFilesChoice existing_files{};
     auto operator==(const compose_output_group_view_t&) const -> bool = default;

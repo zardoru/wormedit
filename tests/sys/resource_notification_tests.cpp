@@ -673,8 +673,7 @@ TEST_CASE("Music export publishes its chart and automatic asset together", "[uni
                                [](const auto& entry) {
                                    return entry.path().extension() == ".osu";
                                }));
-    REQUIRE(std::filesystem::is_regular_file(output_directory / "assets" /
-                                             fixture.source.filename()));
+    REQUIRE(std::filesystem::is_regular_file(output_directory / fixture.source.filename()));
 }
 
 TEST_CASE("Inactive export confirmation safely populates Compose text views",
@@ -753,7 +752,8 @@ TEST_CASE("Cut output groups copy only source assets still referenced after conv
     const auto published = run_output_group_export(request, {});
     INFO(published.message);
     require_resource_notification(published.published);
-    check_resource_notification(std::filesystem::exists(fixture.root / "exports/assets/music.ogg") == keep_original);
+    check_resource_notification(std::filesystem::exists(fixture.root / "exports" / export_song_folder(target) /
+        "music.ogg") == keep_original);
     check_resource_notification(std::filesystem::exists(fixture.root / "music.ogg"));
     if (mode != 0) check_resource_notification(std::filesystem::exists(
         fixture.root / "exports" / prepared->converted.cut_audio_plans.front().filename));

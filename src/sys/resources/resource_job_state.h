@@ -25,6 +25,7 @@ struct resource_copy_identity_t {
     wormedit::document_stamp_t document;
     std::filesystem::path source_path;
     std::filesystem::path output_path;
+    std::filesystem::path export_folder{default_project_asset_directory};
     bool export_copy{};
     auto operator==(const resource_copy_identity_t&) const -> bool = default;
 };

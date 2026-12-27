@@ -13,15 +13,16 @@
 
 namespace wormedit::sys {
 auto metadata_output_path_key_t::operator==(const metadata_output_path_query_t& query) const -> bool {
-    return path == query.path && destination == query.destination;
+    return path == query.path && destination == query.destination && family == query.family;
 }
 auto metadata_output_path_key_t::from(const metadata_output_path_query_t& query)
     -> metadata_output_path_key_t {
-    return {query.path, query.destination};
+    return {query.path, query.destination, query.family};
 }
 void metadata_output_path_key_t::assign(const metadata_output_path_query_t& query) {
     path = query.path;
     destination = query.destination;
+    family = query.family;
 }
 auto metadata_channel_summary_key_t::operator==(const channel_map_preview_view_t& preview) const -> bool {
     return report.has_value() == (preview.report != nullptr) &&
@@ -274,10 +275,13 @@ auto metadata_output_path_text(frontend_workspace_view_t& flattened,
     -> const metadata_output_path_text_t& {
     auto& caches = flattened.metadata_projection_cache.output_paths;
     return caches[index].get_or_build(
-        metadata_output_path_query_t{group.relative_output_path, group.destination_kind}, [&] {
-            const auto directory = export_asset_directory(group.relative_output_path, group.destination_kind);
-            return metadata_output_path_text_t{group.relative_output_path.generic_string(),
-                directory ? directory->generic_string() : std::string{}};
+        metadata_output_path_query_t{group.relative_output_path, group.destination_kind, group.family}, [&] {
+            const auto directory = [&](const std::filesystem::path& folder) {
+                const auto found = export_asset_directory(group.relative_output_path, group.destination_kind, folder);
+                return found ? found->generic_string() : std::string{};
+            };
+            return metadata_output_path_text_t{group.relative_output_path.generic_string(), directory({}),
+                directory(export_song_folder(group.family))};
         });
 }
 
@@ -316,7 +320,8 @@ void populate_metadata_paths(frontend_workspace_view_t& flattened,
         if (row.document_index >= groups.size()) continue;
         const auto& text = metadata_output_path_text(flattened, groups[row.document_index], row.document_index);
         row.relative_output_path = text.path;
-        row.relative_asset_directory = text.asset_directory;
+        row.relative_chart_directory = text.chart_directory;
+        row.relative_asset_directory = text.song_directory;
     }
 }
 } // namespace

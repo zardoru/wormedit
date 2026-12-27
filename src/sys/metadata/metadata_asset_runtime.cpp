@@ -34,6 +34,11 @@ struct metadata_asset_import_task_result_t {
     std::string decode_error;
 };
 
+struct metadata_export_target_t {
+    std::filesystem::path output_path;
+    std::filesystem::path song_folder;
+};
+
 struct pending_metadata_asset_import_t {
     wormedit::task_graph_handle_t graph;
     wormedit::task_id_t task;
@@ -42,7 +47,7 @@ struct pending_metadata_asset_import_t {
     wormedit::chart_id_t chart;
     wormedit::asset_id_t asset;
     std::filesystem::path source_path;
-    std::filesystem::path output_path;
+    metadata_export_target_t export_target;
     std::filesystem::path project_asset_directory;
     bool export_copy{};
     bool allocate_bms_identifier{};
@@ -50,7 +55,7 @@ struct pending_metadata_asset_import_t {
 
 struct metadata_copy_inspection_request_t {
     wormedit::project_asset_copy_request_t copy;
-    std::filesystem::path output_path;
+    metadata_export_target_t export_target;
     bool export_copy{};
 };
 using metadata_copy_inspection_job_t =
@@ -76,9 +81,10 @@ auto inspect_copy(const metadata_copy_inspection_request_t& request, std::stop_t
         request.export_copy
             ? inspect_export_asset_file({.project_directory = request.copy.project_directory,
                                          .source_path = request.copy.source_path,
-                                         .relative_output_path = request.output_path,
+                                         .relative_output_path = request.export_target.output_path,
                                          .asset = request.copy.asset,
-                                         .maximum_bytes = request.copy.maximum_bytes},
+                                         .maximum_bytes = request.copy.maximum_bytes,
+                                         .folder = request.export_target.song_folder},
                                         stop)
             : inspect_project_asset_file(request.copy, stop);
     return metadata_copy_inspection_job_t::work_outcome_t{std::in_place, std::move(inspected)};
@@ -282,8 +288,9 @@ auto process_pending_metadata_asset_import(
                                    ? wormedit::discard_unlinked_export_asset_copy(
                                          {.project_directory = asset_base,
                                           .source_path = request.source_path,
-                                          .relative_output_path = request.output_path,
-                                          .asset = request.asset},
+                                          .relative_output_path = request.export_target.output_path,
+                                          .asset = request.asset,
+                                          .folder = request.export_target.song_folder},
                                          *imported->copy)
                                    : wormedit::discard_unlinked_project_asset_copy(
                                          copy_request, *imported->copy);
@@ -309,7 +316,7 @@ void process_metadata_copy_preview(metadata_copy_preview_t& runtime,
 auto resolve_export_copy_path(const wormedit::ui::compose_resource_request_t& request,
                               const wormedit::document_history_t& history,
                               const wormedit::workspace_controller_t& workspace,
-                              std::filesystem::path& output_path) -> std::optional<std::string> {
+                              metadata_export_target_t& target) -> std::optional<std::string> {
     if (request.output_group_index >= history.document.output_groups.size()) {
         return "The selected output group is no longer available.";
     }
@@ -317,7 +324,7 @@ auto resolve_export_copy_path(const wormedit::ui::compose_resource_request_t& re
     if (std::ranges::find(group.charts, *workspace.selected_chart) == group.charts.end()) {
         return "The selected output group no longer includes this difficulty.";
     }
-    output_path = group.relative_output_path;
+    target = {group.relative_output_path, export_song_folder(group.family)};
     return std::nullopt;
 }
 
@@ -347,7 +354,7 @@ auto resolve_copy_preview_source(const wormedit::ui::compose_resource_request_t&
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 auto copy_and_decode_metadata_audio(const wormedit::project_asset_copy_request_t& copy_request,
-                                    const std::filesystem::path& output_path, bool export_copy,
+                                    const metadata_export_target_t& target, bool export_copy,
                                     std::stop_token stop) -> wormedit::task_outcome_t {
     using namespace wormedit;
     auto completed = std::make_shared<metadata_asset_import_task_result_t>();
@@ -363,10 +370,11 @@ auto copy_and_decode_metadata_audio(const wormedit::project_asset_copy_request_t
         completed->copy =
             create_export_asset_copy({.project_directory = copy_request.project_directory,
                                             .source_path = copy_request.source_path,
-                                            .relative_output_path = output_path,
+                                            .relative_output_path = target.output_path,
                                             .asset = copy_request.asset,
                                             .maximum_bytes = copy_request.maximum_bytes,
-                                            .validate_temporary = validate},
+                                            .validate_temporary = validate,
+                                            .folder = target.song_folder},
                                            stop);
     } else {
         auto request = copy_request;
@@ -393,8 +401,9 @@ auto copy_and_decode_metadata_audio(const wormedit::project_asset_copy_request_t
             (void)discard_unlinked_export_asset_copy(
                 {.project_directory = copy_request.project_directory,
                  .source_path = copy_request.source_path,
-                 .relative_output_path = output_path,
-                 .asset = copy_request.asset},
+                 .relative_output_path = target.output_path,
+                 .asset = copy_request.asset,
+                 .folder = target.song_folder},
                 *completed->copy);
         else
             (void)discard_unlinked_project_asset_copy(copy_request, *completed->copy);
@@ -451,9 +460,9 @@ auto metadata_asset_t::start_copy_preview(
     if (auto error = resolve_copy_preview_source(resource, history, asset, import_copy,
                                                  source_path))
         return finish(*error, notification_severity_t::warning);
-    std::filesystem::path output_path;
+    metadata_export_target_t export_target;
     if (edit.inspect_export) {
-        if (auto error = resolve_export_copy_path(resource, history, workspace, output_path)) {
+        if (auto error = resolve_export_copy_path(resource, history, workspace, export_target)) {
             return finish(*error, notification_severity_t::warning);
         }
     }
@@ -461,9 +470,9 @@ auto metadata_asset_t::start_copy_preview(
         .project_directory = asset_base, .source_path = source_path, .asset = asset,
         .relative_directory = history.document.settings.audio_directory()};
     const auto started = runtime.job.request(
-        [&request, &output_path, &edit] {
+        [&request, &export_target, &edit] {
             return metadata_copy_inspection_request_t{.copy = request,
-                                                      .output_path = output_path,
+                                                      .export_target = export_target,
                                                       .export_copy =
                                                           edit.inspect_export};
         },
@@ -476,7 +485,7 @@ auto metadata_asset_t::start_copy_preview(
                                     .chart = *workspace.selected_chart,
                                     .asset = asset,
                                     .source_path = source_path,
-                                    .output_path = output_path,
+                                    .output_path = export_target.output_path,
                                     .output_group_index = resource.output_group_index,
                                     .export_copy = edit.inspect_export,
                                     .import_copy = import_copy};
@@ -543,9 +552,9 @@ auto metadata_asset_t::start_import_copy(
     if (chart == nullptr)
         return finish("The selected difficulty is no longer available.",
                       notification_severity_t::warning);
-    std::filesystem::path output_path;
+    metadata_export_target_t export_target;
     if (export_copy) {
-        if (auto error = resolve_export_copy_path(resource, history, workspace, output_path)) {
+        if (auto error = resolve_export_copy_path(resource, history, workspace, export_target)) {
             return finish(*error, notification_severity_t::warning);
         }
     }
@@ -553,8 +562,8 @@ auto metadata_asset_t::start_import_copy(
     const project_asset_copy_request_t copy_request{
         .project_directory = asset_base, .source_path = normalized_source, .asset = *reserved,
         .relative_directory = history.document.settings.audio_directory()};
-    const auto added = graph.create_task([copy_request, output_path, export_copy](std::stop_token stop) {
-        return copy_and_decode_metadata_audio(copy_request, output_path, export_copy, stop);
+    const auto added = graph.create_task([copy_request, export_target, export_copy](std::stop_token stop) {
+        return copy_and_decode_metadata_audio(copy_request, export_target, export_copy, stop);
     });
     if (!added)
         return finish(!added.has_value() ? added.error().message : "Import-copy could not start.",
@@ -571,7 +580,7 @@ auto metadata_asset_t::start_import_copy(
         .chart = *workspace.selected_chart,
         .asset = *reserved,
         .source_path = normalized_source,
-        .output_path = output_path,
+        .export_target = export_target,
         .project_asset_directory = copy_request.relative_directory,
         .export_copy = export_copy,
         .allocate_bms_identifier = chart->source_family == format_family_t::bms};
@@ -610,8 +619,9 @@ void metadata_asset_t::cleanup(const std::filesystem::path& asset_base) {
                     (void)wormedit::discard_unlinked_export_asset_copy(
                         {.project_directory = asset_base,
                          .source_path = request.source_path,
-                         .relative_output_path = request.output_path,
-                         .asset = request.asset},
+                         .relative_output_path = request.export_target.output_path,
+                         .asset = request.asset,
+                         .folder = request.export_target.song_folder},
                         *imported->copy);
                 else
                     (void)wormedit::discard_unlinked_project_asset_copy(

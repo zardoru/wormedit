@@ -546,14 +546,18 @@ auto write_generated_audio(staged_chart_write_t context) -> std::optional<std::s
     return std::nullopt;
 }
 
-auto stage_pending_assets(const conversion_publication_options_t& options, const fs::path& staging)
-    -> std::optional<std::string> {
+auto stage_pending_assets(const conversion_publication_options_t& options, const conversion_request_t& request,
+                          const fs::path& staging) -> std::optional<std::string> {
     for (auto copy : options.pending_assets) {
         if (options.stop.stop_requested()) return "Export cancelled while copying assets.";
         if (!copy.source_path.is_absolute()) copy.source_path = copy.project_directory / copy.source_path;
         copy.project_directory = staging;
-        // Export staging is rooted beside its chart, independently of project asset folders.
-        copy.relative_directory = "assets";
+        // Export staging is rooted beside its chart, independently of project asset folders. The plan has
+        // checked that every copy has a staged path.
+        const auto staged = std::ranges::find(request.staged_assets, copy.asset, &conversion_request_t::staged_asset_t::asset);
+        if (staged == request.staged_assets.end()) return "A pending asset has no staged path.";
+        const auto folder = staged->relative_path.parent_path();
+        copy.relative_directory = folder.empty() ? fs::path{"."} : folder;
         const auto copied = create_project_asset_copy(copy, options.stop);
         if (!copied) return copied.error().message;
         if (options.progress) ++options.progress->completed;
@@ -785,7 +789,7 @@ auto create_conversion_group(const fs::path& project_directory, const output_gro
         result.diagnostics.errors.push_back({conversion_publication_code_t::staging_failed, std::move(*failure)});
         return result;
     }
-    if (auto failure = stage_pending_assets(options, staging.path)) {
+    if (auto failure = stage_pending_assets(options, request, staging.path)) {
         result.diagnostics.errors.push_back({conversion_publication_code_t::staging_failed, std::move(*failure)});
         return result;
     }

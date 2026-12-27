@@ -722,7 +722,7 @@ static void render_export_copy_info(const MetadataPanel& panel,
         return;
     }
     metadata_read_only_path(context, "Output group directory",
-        (info.project / std::filesystem::path{selected.relative_asset_directory.c_str()}.parent_path())
+        (info.project / selected.relative_chart_directory)
             .lexically_normal().generic_string(),
         {WORM_UI_METADATA_DROP_EXPORT, selected.document_index});
     if (!info.has_music) return;

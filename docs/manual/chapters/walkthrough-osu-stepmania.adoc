@@ -133,8 +133,10 @@ The target's *⋯* menu also contains *Preview*, *Duplicate* and *Delete…*. *P
   write files. It also reports the plan's conversion and publication refusals.
 
 Save the project before exporting. Saving copies linked assets outside the project directory into
-*assets/* and relinks them; a failed copy keeps the original link and reports the file. osu!mania and
-StepMania exports copy the song audio next to the chart file. A project with more than one music
+*assets/* and relinks them; a failed copy keeps the original link and reports the file. An osu!mania
+export puts the song beside the `.osu` file, because osu!'s editor forgets the folder of the song when it
+saves a chart. Images and other sounds go into *assets/*, and so does the song of a StepMania export.
+A project with more than one music
 resource cannot be exported to them, even if the resources refer to the same file; Wormedit reports
 the refusal without publishing partial files.
 

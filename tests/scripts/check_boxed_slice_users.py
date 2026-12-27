@@ -215,6 +215,7 @@ BOXED_SLICES = {
         "tests/sys/application_frame_projection_tests.cpp",
         "tests/sys/audio_waveform_projection_tests.cpp",
         "tests/sys/frame_projection_arena_tests.cpp",
+        "tests/sys/metadata_notification_tests.cpp",
         "tests/ui/bga_lane_event_harness_tests.cpp",
         "tests/ui/menu_bar_event_harness_tests.cpp",
         "tests/ui/metadata_inheritance_event_harness_tests.cpp",

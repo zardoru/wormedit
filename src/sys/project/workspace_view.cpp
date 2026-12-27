@@ -412,8 +412,12 @@ void populate_compose_output_groups(const workspace_projection_context_t& projec
             row.document_index = index;
             row.name = group.name;
             row.relative_output_path = group.relative_output_path.generic_string();
-            const auto directory = wormedit::export_asset_directory(group.relative_output_path, group.destination_kind);
-            row.relative_asset_directory = directory ? directory->generic_string() : std::string{};
+            const auto directory = [&](const std::filesystem::path& folder) {
+                const auto found = wormedit::export_asset_directory(group.relative_output_path, group.destination_kind, folder);
+                return found ? found->generic_string() : std::string{};
+            };
+            row.relative_chart_directory = directory({});
+            row.relative_asset_directory = directory(wormedit::export_song_folder(group.family));
             row.existing_files = static_cast<WormUiExistingFilesChoice>(group.existing_files);
         }
         return true;

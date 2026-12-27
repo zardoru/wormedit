@@ -1,7 +1,10 @@
 #include "../support/workspace_result_assertions.h"
 #include "../sys/application_dispatch_fixture.h"
 #include "sys/metadata/metadata_actions.h"
+#include "sys/metadata/metadata_view.h"
+#include "sys/project/workspace_view.h"
 #include "ui/frontend/actions.h"
+#include "ui/frontend/metadata_view.h"
 #include <catch2/catch_test_macros.hpp>
 #include <wormedit/core/chart_editor.h>
 #include <wormedit/core/format_field_schema.h>
@@ -628,4 +631,26 @@ TEST_CASE("Timing link dispatch rejects actions from a previous project session"
     REQUIRE(fixture.dispatch(action));
     check_metadata_notification(fixture.history.undo.empty());
     check_metadata_notification(!fixture.history.document.charts.front().timing_links.value(timing_category_t::offset));
+}
+
+TEST_CASE("The Metadata tab copies an osu! song beside the chart and other songs into assets",
+          "[unit][sys][metadata-output-groups]") {
+    metadata_notification_fixture_t fixture;
+    fixture.history.document.output_groups = {{.name = "Target", .family = format_family_t::stepmania,
+        .charts = {fixture.history.document.charts.front().id},
+        .destination_kind = output_destination_kind_t::file, .relative_output_path = "exports/song.ssc"}};
+    frontend_workspace_view_t frame{};
+    const auto directories = [&](format_family_t family) {
+        fixture.history.document.output_groups.front().family = family;
+        frame.reset();
+        frame.view.metadata->visible = true;
+        frame.view.metadata->has_chart = true;
+        frame.view.metadata->chart_id = fixture.history.document.charts.front().id;
+        populate_metadata_view_projection(frame, fixture.history, fixture.workspace, "/project", fixture.drop, fixture.assets);
+        REQUIRE(frame.view.metadata->output_groups.size() == 1);
+        const auto& row = frame.view.metadata->output_groups.front();
+        return std::pair{row.relative_chart_directory, row.relative_asset_directory};
+    };
+    CHECK(directories(format_family_t::stepmania) == std::pair<std::string, std::string>{"exports", "exports/assets"});
+    CHECK(directories(format_family_t::osu_mania) == std::pair<std::string, std::string>{"exports", "exports"});
 }

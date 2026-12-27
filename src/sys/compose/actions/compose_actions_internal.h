@@ -124,6 +124,7 @@ struct resource_copy_plan_t {
     wormedit::asset_id_t asset;
     std::filesystem::path source;
     std::filesystem::path output;
+    std::filesystem::path export_folder;
     bool export_copy{};
 };
 

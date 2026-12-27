@@ -1,4 +1,5 @@
 #include <wormedit/core/timing.h>
+#include <wormedit/formats/conversion_publication.h>
 #include "sys/compose/actions/compose_actions_internal.h"
 #include "ui/frontend/runtime.h"
 #include "sys/resources/resource_action_context.h"
@@ -230,6 +231,7 @@ auto copy_compose_resource_action_t::validate(compose_action_context_t& context)
             "Resource source is already in the project assets directory.",
             notification_severity_t::info, notification_source_t::import_);
     std::filesystem::path output;
+    std::filesystem::path export_folder;
     if (exporting) {
         if (action.compose.resource.output_group_index >= history.document.output_groups.size())
             return compose_action_outcome_t::blocked(
@@ -241,8 +243,9 @@ auto copy_compose_resource_action_t::validate(compose_action_context_t& context)
                 "The selected output group does not include this chart.",
                 notification_source_t::export_);
         output = group.relative_output_path;
+        export_folder = export_asset_folder(history.document, group, id);
     }
-    plan = resource_copy_plan_t{id, source, output, exporting};
+    plan = resource_copy_plan_t{id, source, output, export_folder, exporting};
     return std::nullopt;
 }
 
@@ -265,6 +268,7 @@ compose_action_outcome_t start_resource_copy(compose_action_context_t& context,
                         document_stamp_t::from(context.environment.document.history.document),
                     .source_path = plan.source,
                     .output_path = plan.output,
+                    .export_folder = plan.export_folder,
                     .export_copy = plan.export_copy},
          .project_directory = context.environment.resources->asset_base, .relative_directory = directory});
     if (!started) {

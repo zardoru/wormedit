@@ -195,9 +195,22 @@ static void VULKAN_ReleaseFence(SDL_GPURenderer *, SDL_GPUFence *);
         windowData->surface = VK_NULL_HANDLE;
         if (!videoDevice->Vulkan_CreateSurface(""")
     text = replace_once(text, "            if (windowData->inFlightFences[windowData->frameCounter] != NULL) {", "            if (!renderer->wormeditBoundedPresent && windowData->inFlightFences[windowData->frameCounter] != NULL) {")
+    anchor = "    // The command buffer is flagged for cleanup when the swapchain is requested as a cleanup timing mechanism"
+    text = replace_once(text, anchor, "    const Uint64 wormeditStarted = SDL_GetTicksNS();\n\n" + anchor)
+    old = """            if (!VULKAN_QueryFence(
+                    (SDL_GPURenderer *)renderer,
+                    windowData->inFlightFences[windowData->frameCounter])) {
+                return true;"""
+    new = """            if (renderer->wormeditBoundedPresent
+                    ? WORMEDIT_AwaitFence(renderer, windowData, ((VulkanFenceHandle *)windowData->inFlightFences[windowData->frameCounter])->fence, wormeditStarted) != 1
+                    : !VULKAN_QueryFence(
+                          (SDL_GPURenderer *)renderer,
+                          windowData->inFlightFences[windowData->frameCounter])) {
+                return true;"""
+    text = replace_once(text, old, new)
     anchor = "    // Finally, try to acquire!"
     new = """    if (renderer->wormeditBoundedPresent) {
-        Uint32 ready = WORMEDIT_CheckFence(renderer, windowData->wormeditPresentFences[windowData->frameCounter]);
+        Uint32 ready = WORMEDIT_AwaitFence(renderer, windowData, windowData->wormeditPresentFences[windowData->frameCounter], wormeditStarted);
         if (ready != 1) {
             return ready == VULKAN_INTERNAL_TRY_AGAIN;
         }
@@ -205,7 +218,7 @@ static void VULKAN_ReleaseFence(SDL_GPURenderer *, SDL_GPUFence *);
 
 """ + anchor
     text = replace_once(text, anchor, new)
-    text = replace_once(text, "            windowData->swapchain,\n            SDL_MAX_UINT64,", "            windowData->swapchain,\n            renderer->wormeditBoundedPresent && !block ? 0 : SDL_MAX_UINT64,")
+    text = replace_once(text, "            windowData->swapchain,\n            SDL_MAX_UINT64,", "            windowData->swapchain,\n            renderer->wormeditBoundedPresent && !block ? WORMEDIT_RemainingWait(windowData, wormeditStarted) : SDL_MAX_UINT64,")
     anchor = "        // Surface lost — flag for surface + swapchain recreation on next call"
     new = """        if (renderer->wormeditBoundedPresent && (acquireResult == VK_NOT_READY || acquireResult == VK_TIMEOUT)) {
             return true;

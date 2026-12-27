@@ -818,6 +818,8 @@ if(WORMEDIT_BUILD_APP)
         src/sys/app/application_frame_view.cpp
         src/sys/app/application_frame_services.cpp
         src/sys/resources/resource_drop_router.cpp
+        src/sys/app/frame_cadence.cpp
+        src/sys/app/frame_motion_log.cpp
         src/sys/app/frame_pacing.cpp
         src/sys/app/display_health.cpp
         src/sys/app/display_watchdog.cpp

@@ -42,6 +42,9 @@ void rebind_workspace_after_edit(workspace_controller_t& workspace, document_his
                                  notification_sink_t notifications,
                                  workspace_edit_feedback_t& feedback);
 
+// The refresh period of the display the window is on, or 0 when SDL does not know it.
+[[nodiscard]] auto display_refresh_period_ns(SDL_Window* window) -> std::uint64_t;
+
 // Renders and presents. A continuous demand (or a pending presentation) also keeps
 // the vsync/5 ms cadence here, and an inactive window sleeps here. Returns true when
 // the frame was idle and the caller should call wait_for_next_frame() once the frame is

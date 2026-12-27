@@ -53,16 +53,24 @@ static int is_present_fence(VkFence fence)
     for (unsigned i = 0; i < fence_count; ++i) if (present_fences[i] == fence) return 1;
     return 0;
 }
+/* One attempt may wait this long for the display; the attempt after a skipped one only polls. */
+static const uint64_t longest_wait_ns = 50000000;
+static int last_withheld;
 static VKAPI_ATTR VkResult VKAPI_CALL acquire(VkDevice device, VkSwapchainKHR swapchain,
     uint64_t timeout, VkSemaphore semaphore, VkFence fence, uint32_t *index)
 {
     const char *fault = mode();
     log_event("acquire_timeout", timeout);
-    if (timeout != 0) {
+    if (timeout > longest_wait_ns) {
         log_event("unbounded_acquire", timeout);
         _exit(86);
     }
-    if (!strcmp(fault, "withhold")) {
+    if (last_withheld && timeout != 0) {
+        log_event("repeated_wait", timeout);
+        _exit(86);
+    }
+    last_withheld = !strcmp(fault, "withhold");
+    if (last_withheld) {
         log_event("withheld", 1);
         return VK_NOT_READY;
     }

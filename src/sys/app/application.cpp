@@ -23,7 +23,9 @@
 #include "sys/app/macos_menu.h"
 #endif
 #include "sys/app/caret_blink.h"
+#include "sys/app/frame_cadence.h"
 #include "sys/app/frame_demand.h"
+#include "sys/app/frame_motion_log.h"
 #include "sys/app/frame_pacing.h"
 #include "sys/app/frame_timing.h"
 #include "sys/app/display_watchdog.h"
@@ -1689,6 +1691,8 @@ struct application_t::implementation_t {
 
     // Nuklear settles in the frames after an input event (popups open, hover resolves).
     int input_settle_frames_{};
+    wormedit::sys::frame_cadence_t frame_cadence_;
+    std::uint64_t expected_presentation_ns_{};
     wormedit::sys::caret_blink_t caret_blink_{};
 
     struct AudioOffsetDragContext {
@@ -4029,14 +4033,35 @@ struct application_t::implementation_t {
                                                     "background job");
     }
 
+    void record_frame_motion([[maybe_unused]] std::uint64_t frame_start_ns, [[maybe_unused]] bool drawn) {
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+        const auto& row = commands.project.transport.preview_playhead_absolute_row;
+        if (!wormedit::sys::is_frame_motion_logged() || !row || !transport.preview_output().playing()) return;
+        const auto& interaction = views.project.compose_interaction_state;
+        wormedit::sys::log_frame_motion({
+            .frame_start_ns = frame_start_ns,
+            .expected_presentation_ns = expected_presentation_ns_,
+            .presented_ns = SDL_GetTicksNS(),
+            .drawn = drawn,
+            .presented = wormedit::common::window_presentation_t::from(
+                platform.lifetime.runtime.window.handle).can_draw(),
+            .report = transport.preview_state().presentation_report,
+            .playhead_frame = transport.preview_state().presentation_frame.value_or(0),
+            .playhead_row = *row,
+            .viewport_scroll_pixels = interaction ? interaction->viewport_scroll_pixels : 0.0});
+#endif
+    }
+
     void finish_frame(std::uint64_t frame_start_ns) {
         persist_session_preferences(preferences.program_preferences, commands,
                                     platform.notification_sink);
         wormedit::sys::frame_timing().enter(wormedit::sys::frame_phase_t::render);
         const auto demand = next_frame_demand();
+        const auto before = wormedit::common::window_presentation_t::from(platform.lifetime.runtime.window.handle);
         const auto idle = wormedit::sys::render_application_frame(
             platform.lifetime.runtime.window, frame_start_ns, demand);
         wormedit::sys::frame_timing().end_frame();
+        record_frame_motion(frame_start_ns, before.can_draw());
         if (platform.display_watchdog) {
             auto* window = platform.lifetime.runtime.window.handle;
             const auto presentation = wormedit::common::window_presentation_t::from(window);
@@ -4083,8 +4108,11 @@ struct application_t::implementation_t {
         views.project_chart_runtime.collect_output_preview(session.history.document);
         wormedit::sys::frame_timing().restore(wormedit::sys::frame_phase_t::count);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
+        expected_presentation_ns_ = frame_cadence_.presentation_ns(
+            wormedit::sys::frame_timing().expected_presentation_ns(frame_start_ns),
+            wormedit::sys::display_refresh_period_ns(platform.lifetime.runtime.window.handle));
         transport.service_frame(preferences.program_preferences.preferences, preferences.options_runtime,
-                                wormedit::sys::frame_timing().expected_presentation_ns(frame_start_ns));
+                                expected_presentation_ns_);
 #endif
         const auto field_skin_lanes = configure_frame_field_skin();
         workspace_view_outcome_t model;

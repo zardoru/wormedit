@@ -49,6 +49,25 @@ TEST_CASE("Presentation clock follows timestamped jittery audio smoothly at 144H
     }
 }
 
+TEST_CASE("Presentation clock moves evenly while reports arrive a block at a time", "[audio][presentation-clock]") {
+    presentation_clock_t clock;
+    constexpr std::uint64_t block = 1024, step_ns = 6'944'444;
+    constexpr double even_step = step_ns * 1e-9 * sample_rate;
+    std::uint64_t previous{};
+    for (std::uint64_t frame = 0; frame < 1440; ++frame) {
+        const auto elapsed_ns = frame * step_ns;
+        // The device takes whole blocks, so its position stands still and then jumps by one.
+        const auto position = elapsed_ns * sample_rate / 1'000'000'000 / block * block + block;
+        const auto projected = clock.frame(report_at(position, origin_ns + elapsed_ns),
+                                           origin_ns + elapsed_ns + 10'000'000, sample_rate);
+        const auto step = static_cast<double>(projected - std::min(projected, previous));
+        // One frame for rounding and the two percent the clock may bend.
+        if (frame > 432 && std::abs(step - even_step) > 1 + even_step * 0.02)
+            FAIL_CHECK("frame " << frame << " moved by " << step << " instead of " << even_step);
+        previous = projected;
+    }
+}
+
 TEST_CASE("Presentation clock resets on seek and effective playback rate changes", "[audio][presentation-clock]") {
     presentation_clock_t clock;
     auto report = report_at(10'000);
@@ -67,8 +86,9 @@ TEST_CASE("Presentation clock absorbs a late negative report correction without 
     auto report = report_at(1000);
     REQUIRE(clock.frame(report, origin_ns + 5'000'000, sample_rate) == 1220);
     report = report_at(1200, origin_ns + 6'000'000);
-    CHECK(clock.frame(report, report.report_time_ns, sample_rate) == 1220);
-    CHECK(clock.frame(report, report.report_time_ns + 1'000'000, sample_rate) == 1244);
+    // The report is 65 frames behind. The clock lets it catch up by going two percent slower.
+    CHECK(clock.frame(report, report.report_time_ns, sample_rate) == 1263);
+    CHECK(clock.frame(report, report.report_time_ns + 1'000'000, sample_rate) == 1306);
 }
 
 TEST_CASE("Presentation clock wraps a coherent unwrapped loop without carrying seek correction", "[audio][presentation-clock]") {
@@ -89,7 +109,7 @@ TEST_CASE("Presentation clock wraps a coherent unwrapped loop without carrying s
     CHECK(clock.frame(report, report.report_time_ns, 1000) == 300);
 }
 
-TEST_CASE("Presentation clock holds stalled reports and never outruns rendered or draining audio", "[audio][presentation-clock]") {
+TEST_CASE("Presentation clock waits for the audio to start and stops soon after it stalls", "[audio][presentation-clock]") {
     presentation_clock_t clock;
     auto report = report_at(1000);
     report.rendered_frame = 1200;
@@ -98,8 +118,13 @@ TEST_CASE("Presentation clock holds stalled reports and never outruns rendered o
     report = report_at(0);
     report.rendered_frame = 100'000;
     ++report.generation;
-    CHECK(clock.frame(report, origin_ns + 1'000'000'000, sample_rate) == 4410);
-    CHECK(clock.frame(report, origin_ns + 2'000'000'000, sample_rate) == 4410);
+    // 50 ms past the last report and at most 200 ms of what it had queued.
+    CHECK(clock.frame(report, origin_ns + 1'000'000'000, sample_rate) == 11'025);
+    CHECK(clock.frame(report, origin_ns + 2'000'000'000, sample_rate) == 11'025);
+    // Nothing queued yet: the output is still starting.
+    report.rendered_frame = report.unwrapped_frame = 0;
+    ++report.generation;
+    CHECK(clock.frame(report, origin_ns + 20'000'000, sample_rate) == 0);
     report.active = false;
     report.timeline_frame = 90;
     CHECK(clock.frame(report, origin_ns + 2'000'000'000, sample_rate) == 90);

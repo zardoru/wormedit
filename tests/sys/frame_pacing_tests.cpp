@@ -26,6 +26,13 @@ void check_period_and_clock_boundaries() {
     expect(frame_pacing_remainder_ns(maximum, 0, false) == 0, "wrapped clock bounded");
 }
 
+// A display faster than the shortest active frame gets three quarters of its refresh.
+void check_refresh_period() {
+    expect(frame_pacing_remainder_ns(10, 10, false, 16'666'667) == 5'000'000, "60 Hz keeps the active period");
+    expect(frame_pacing_remainder_ns(10, 10, false, 4'166'667) == 3'125'000, "240 Hz shortens it");
+    expect(frame_pacing_remainder_ns(10, 10, true, 4'166'667) == 50'000'000, "an inactive window keeps its own");
+}
+
 // Useful work and present wait are separate injected durations. No SDL sleep or device runs.
 void check_simulated_active_schedule() {
     constexpr std::uint64_t start = 1'000'000'000;
@@ -71,6 +78,7 @@ void check_visibility_and_fresh_frame_sequence() {
 int main() {
     try {
         check_period_and_clock_boundaries();
+        check_refresh_period();
         check_simulated_active_schedule();
         check_visibility_and_fresh_frame_sequence();
         std::printf("PASS %zu active pacing checks (injected clocks; no display certification)\n", checks);

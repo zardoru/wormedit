@@ -161,6 +161,13 @@ void rebind_workspace_after_edit(workspace_controller_t& workspace, document_his
     feedback.rebind(workspace, history, notifications);
 }
 
+auto display_refresh_period_ns(SDL_Window* window) -> std::uint64_t {
+    const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+    if (!mode || mode->refresh_rate_numerator <= 0 || mode->refresh_rate_denominator <= 0) return 0;
+    return 1'000'000'000ULL * static_cast<std::uint64_t>(mode->refresh_rate_denominator) /
+        static_cast<std::uint64_t>(mode->refresh_rate_numerator);
+}
+
 auto render_application_frame(WormWindow& window, std::uint64_t frame_start_ns,
                               const frame_demand_t& demand) -> bool {
     const auto presentation = common::window_presentation_t::from(window.handle);
@@ -185,7 +192,8 @@ auto render_application_frame(WormWindow& window, std::uint64_t frame_start_ns,
     // does not pace here: the loop sleeps in wait_for_next_frame() once the frame has
     // been accounted, so the sleep never counts as frame time.
     if (!demand.continuous && !pending) return true;
-    const auto remainder = frame_pacing_remainder_ns(frame_start_ns, SDL_GetTicksNS(), inactive);
+    const auto remainder = frame_pacing_remainder_ns(frame_start_ns, SDL_GetTicksNS(), inactive,
+                                                     display_refresh_period_ns(window.handle));
     if (remainder != 0) SDL_DelayPrecise(remainder);
 #else
     (void)frame_start_ns;

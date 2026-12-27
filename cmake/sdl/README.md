@@ -28,9 +28,14 @@ and [stable 3.4.18](https://github.com/libsdl-org/SDL/tree/release-3.4.18), rele
 
 ## Linux behavior
 
-- GPU presentation uses `SDL_AcquireGPUSwapchainTexture`; Vulkan acquisition
-  has timeout zero. `VK_NOT_READY` and `VK_TIMEOUT` skip presentation. The current
-  frame's offscreen work still submits, preserving texture updates.
+- GPU presentation uses `SDL_AcquireGPUSwapchainTexture`. One attempt waits at most
+  50 ms in total for the previous frame's fences and a free image, so vertical sync
+  paces a visible window. `VK_NOT_READY` and `VK_TIMEOUT` skip presentation. The
+  current frame's offscreen work still submits, preserving texture updates.
+- An attempt that follows a skipped one waits zero and only polls, so a stalled or
+  hidden surface costs one bounded wait and the loop keeps serving input and audio.
+  Never go back to polling a visible window: the loop then draws frames at its own
+  rate, and the display picks them up at uneven steps (up to 46% of a step at 144 Hz).
 - An acquisition performs at most one driver attempt. Out-of-date and lost
   surfaces schedule recovery for a later frame rather than looping.
 - Swapchain recovery polls submitted GPU fences and presentation fences. It
@@ -103,8 +108,8 @@ data, state, cache and runtime directories, and a private session bus when
 available. It clears desktop/compositor connection variables and uses dummy
 audio; it never opens the user's desktop window. It withholds acquisition,
 holds presentation-fence readiness across resize, injects out-of-date and lost
-surface results, and checks recovery after each fault. The shim rejects a
-nonzero acquire timeout, device-idle during an active fault, or a present without
+surface results, and checks recovery after each fault. The shim rejects an
+acquire timeout over 50 ms, a repeated wait after a withheld image, device-idle during an active fault, or a present without
 a presentation fence. Repeated polls demonstrate main-loop progress; input,
 audio and watchdog behavior also have separate application tests. Logs and
 `result.json` are kept for review. A successful source-only test is not evidence

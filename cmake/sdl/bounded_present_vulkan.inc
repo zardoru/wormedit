@@ -18,6 +18,32 @@ static Uint32 WORMEDIT_CheckFence(VulkanRenderer *renderer, VkFence fence)
     return 0;
 }
 
+/* The longest one presentation attempt waits for the display. It covers a refresh at 24 Hz,
+ * so a visible window is paced by vertical sync and shows evenly spaced frames. */
+#define WORMEDIT_PRESENT_WAIT_NS SDL_MS_TO_NS(50)
+
+/* What is left of an attempt's wait. An attempt that follows a skipped one does not wait, so
+ * a stalled or hidden surface costs one bounded wait and then only polls. */
+static Uint64 WORMEDIT_RemainingWait(WindowData *windowData, Uint64 started)
+{
+    Uint64 elapsed;
+    if (SDL_GetBooleanProperty(SDL_GetWindowProperties(windowData->window), "wormedit.gpu.presentation_pending", false)) {
+        return 0;
+    }
+    elapsed = SDL_GetTicksNS() - started;
+    return elapsed < WORMEDIT_PRESENT_WAIT_NS ? WORMEDIT_PRESENT_WAIT_NS - elapsed : 0;
+}
+
+/* Waits for a fence within the attempt, then reports it like WORMEDIT_CheckFence. */
+static Uint32 WORMEDIT_AwaitFence(VulkanRenderer *renderer, WindowData *windowData, VkFence fence, Uint64 started)
+{
+    const Uint64 wait = WORMEDIT_RemainingWait(windowData, started);
+    if (fence != VK_NULL_HANDLE && wait != 0) {
+        (void)renderer->vkWaitForFences(renderer->logicalDevice, 1, &fence, VK_TRUE, wait);
+    }
+    return WORMEDIT_CheckFence(renderer, fence);
+}
+
 static void WORMEDIT_CleanIdle(VulkanRenderer *renderer)
 {
     for (Sint32 i = renderer->submittedCommandBufferCount - 1; i >= 0; --i) {

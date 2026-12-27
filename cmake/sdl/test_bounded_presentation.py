@@ -185,6 +185,10 @@ def integration(executable, shim, icd, artifacts, unsupported=False, stall_secon
         directory = state / child
         directory.mkdir(mode=0o700)
         environment[key] = str(directory.resolve())
+    # The first-run question about updates would cover the titlebar's Close button.
+    preferences = state / "data" / "otoworld" / "wormedit" / "preferences.json"
+    preferences.parent.mkdir(parents=True)
+    preferences.write_text(json.dumps({"version": 1, "first_run": {"completed": ["updates"]}}))
     xvfb = None
     display = None
     for number in range(140, 160):
@@ -274,7 +278,7 @@ def integration(executable, shim, icd, artifacts, unsupported=False, stall_secon
                 if fault == "withhold" and stall_seconds:
                     check_watchdog_resume(application, artifacts / "application.log", state, stderr_before, crash_before)
             recorded = events(log)
-            forbidden = {"unbounded_acquire", "forbidden_device_idle", "missing_present_fence"}
+            forbidden = {"unbounded_acquire", "repeated_wait", "forbidden_device_idle", "missing_present_fence"}
             if any(event["event"] in forbidden for event in recorded):
                 raise RuntimeError("bounded presentation contract was violated; inspect Vulkan event log")
             modes = effective_present_modes(recorded)

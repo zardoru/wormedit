@@ -3993,6 +3993,7 @@ struct application_t::implementation_t {
         if (viewport.is_autoscroll_active() || viewport.is_momentum_active() ||
             viewport.is_trackpad_active())
             return frame_demand_t::every_frame("viewport scroll");
+        if (worm_ui_frontend_take_scroll_settle()) return frame_demand_t::every_frame("scroll settle");
         const auto now_ns = SDL_GetTicksNS();
         return wormedit::sys::merge_all({notification_expiry_demand(now_ns),
                                          background_job_demand(now_ns),

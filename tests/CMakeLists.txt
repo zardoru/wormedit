@@ -705,6 +705,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
 
     add_executable(wormedit_field_renderer_tests
         ui/field_renderer_tests.cpp
+        ui/field_motion_tests.cpp
         ui/step_curve_tests.cpp
         ui/field_tile_cache_tests.cpp
     )
@@ -809,6 +810,7 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         ../src/sys/audio/chart_audio_export.cpp
         ../src/sys/project/output_group_export.cpp
         ui/compose_stem_lane_render_tests.cpp
+        ui/compose_scroll_scope_tests.cpp
         ui/nuklear_event_harness.cpp
         ui/nuklear_event_harness_tests.cpp
         ui/layers_panel_event_harness_tests.cpp

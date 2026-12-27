@@ -68,6 +68,12 @@ static auto compose_bgm_lane_width_digest(const wormedit::ui::compose_view_t& vi
 
 }  // namespace
 namespace compose_canvas_internal {
+// Tiles outlive the start and end of scrolling, so their key must not follow the scroll shift.
+// Sixty-fourths absorb the rounding of taking it off again.
+static auto compose_still_viewport_y(const ComposePaintContext& paint) -> float {
+    return std::round((paint.viewport.y - paint.scroll_shift) * 64) / 64;
+}
+
 auto compose_tile_request(const ComposePaintContext& paint, unsigned pass, bool scrolling)
     -> wormedit::ui::field::tile_request_t {
     const auto& view=*paint.view;
@@ -98,7 +104,7 @@ auto compose_tile_request(const ComposePaintContext& paint, unsigned pass, bool 
         std::bit_cast<std::uint64_t>(view.bgm_horizontal_scroll_pixels),
         std::bit_cast<std::uint64_t>(view.playable_field_left_pixels),
         std::bit_cast<std::uint64_t>(view.playable_field_right_pixels),
-        std::bit_cast<std::uint32_t>(paint.viewport.x),std::bit_cast<std::uint32_t>(paint.viewport.y),
+        std::bit_cast<std::uint32_t>(paint.viewport.x),std::bit_cast<std::uint32_t>(compose_still_viewport_y(paint)),
         std::bit_cast<std::uint32_t>(paint.viewport.w),std::bit_cast<std::uint32_t>(paint.viewport.h),
         view.timing_lane_visibility_mask,view.downscroll,
         reinterpret_cast<std::uintptr_t>(paint.context->style.font) ^

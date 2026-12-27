@@ -48,6 +48,7 @@
 #include <unordered_map>
 
 #include "ui/nuklear/compose/compose_canvas_internal.h"
+#include "ui/nuklear/compose/compose_scroll_scope.h"
 
 using wormedit::ui::theme::ComposeColor;
 using wormedit::ui::theme::compose;
@@ -410,13 +411,14 @@ static void pin_compose_stem_envelopes(const ComposePaintContext& paint) {
 }
 
 // The song, stem and channel waveforms skip Stop and Delay bands: that time takes no rows.
-static void draw_compose_waveforms_outside_pauses(const ComposePaintContext& paint) {
+static void draw_compose_waveforms_outside_pauses(const ComposePaintContext& paint,
+                                                  const ComposePaintContext& scrolling) {
     std::vector<std::pair<float, float>> bands;
     for (size_t index = 0; index < paint.view->dead_spans.size(); ++index) {
         const auto& span = paint.view->dead_spans[index];
         if (span.kind != wormedit::timing_lane_kind_t::stop &&
             span.kind != wormedit::timing_lane_kind_t::delay) continue;
-        const auto rect = compose_screen_rect(&span.bounds, paint.view, paint.viewport);
+        const auto rect = compose_screen_rect(&span.bounds, scrolling.view, scrolling.viewport);
         if (rect.h > 0.0f) bands.emplace_back(rect.y, rect.y + rect.h);
     }
     auto& field = paint_field(paint.context);
@@ -439,9 +441,10 @@ void draw_compose_waveform_layer(const ComposePaintContext& paint,
     pin_compose_stem_envelopes(paint);
     reserve_compose_song_envelope(paint);
     reserve_compose_channel_envelope(paint);
-    draw_compose_waveforms_outside_pauses(paint);
-    draw_compose_beat_fit_region(paint, layout);
-    draw_compose_differences(paint);
+    const compose_scroll_scope_t scroll(paint);
+    draw_compose_waveforms_outside_pauses(compose_waveform_paint(paint), scroll.paint());
+    draw_compose_beat_fit_region(scroll.paint(), layout);
+    draw_compose_differences(scroll.paint());
 }
 
 void draw_compose_proposed_grid(const ComposePaintContext& paint) {

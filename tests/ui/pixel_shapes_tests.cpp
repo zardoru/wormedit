@@ -1,5 +1,7 @@
 // Where Nuklear's shapes end up on the display's pixels at whole and fractional interface scales.
 #include "ui/nuklear/render/pixel_shapes.h"
+#include "ui/nuklear/render/scroll_motion.h"
+#include "ui/nuklear/render/shape_slide.h"
 #include "ui/nuklear/render/smooth_line.h"
 
 #include <SDL3/SDL_render.h>
@@ -9,8 +11,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
+#include <initializer_list>
 #include <span>
+#include <vector>
 
 using namespace wormedit::ui::nuklear;
 
@@ -79,6 +84,13 @@ void check_rows(rows_t rows, float top, float bottom) {
     CHECK(rows.bottom == near(bottom));
 }
 constexpr nk_color white{255, 255, 255, 255};
+// Which frames of a field at these positions are part of a motion.
+auto moves_at(std::initializer_list<double> positions) -> std::vector<bool> {
+    scroll_motion_t motion;
+    std::vector<bool> moves;
+    for (const auto position : positions) moves.push_back(motion.update({1, 1, position}));
+    return moves;
+}
 } // namespace
 
 TEST_CASE("Boxes, borders and straight lines cover whole pixels at any interface scale", "[ui][pixel-shapes]") {
@@ -106,4 +118,47 @@ TEST_CASE("A smooth line keeps its fractions and scales its width", "[ui][pixel-
     CHECK((once.top + once.bottom) / 2 == near(20.25f));
     CHECK((twice.top + twice.bottom) / 2 == near(40.5f));
     CHECK(twice.bottom - twice.top - (once.bottom - once.top) == near(4));
+}
+
+TEST_CASE("A sliding shape is shown at its exact place and keeps its height", "[ui][pixel-shapes]") {
+    const auto scale = GENERATE(1.0f, 1.25f, 1.5f, 2.0f);
+    const auto y = GENERATE(20.0f, 20.25f, 20.9375f, 21.5f);
+    INFO("scale " << scale << ", y " << y);
+    shape_fixture_t shapes;
+    const auto rows = shapes.rows_of(scale, [&](nk_command_buffer* canvas) {
+        const shape_slide_t slide(canvas, y);
+        nk_fill_rect(canvas, nk_rect(11, std::floor(y), 100, 12), 0, white);
+    });
+    // The fade reaches half a pixel to either side.
+    check_rows(rows, y * scale - 0.5f, y * scale + std::round(12 * scale) + 0.5f);
+}
+
+TEST_CASE("Shapes after a slide stand still again", "[ui][pixel-shapes]") {
+    shape_fixture_t shapes;
+    check_rows(shapes.rows_of(1.5f, [](nk_command_buffer* canvas) {
+        { const shape_slide_t slide(canvas, 20.25f); }
+        nk_fill_rect(canvas, nk_rect(11, 11, 100, 19), 0, white);
+    }), 17, 45);
+}
+
+TEST_CASE("Two moves in a row are a scroll and one is a jump", "[ui][pixel-shapes]") {
+    CHECK(moves_at({0, 5, 6, 4, 4, 4}) == std::vector{false, false, true, true, false, false});
+}
+
+TEST_CASE("Coming to rest asks for one more frame to draw the still picture", "[ui][pixel-shapes]") {
+    static_cast<void>(take_scroll_settle());
+    static_cast<void>(moves_at({0, 5}));
+    CHECK_FALSE(take_scroll_settle());
+    static_cast<void>(moves_at({0, 5, 6}));
+    CHECK(take_scroll_settle());
+    CHECK_FALSE(take_scroll_settle());
+}
+
+TEST_CASE("Zooming and changing charts are not scrolls", "[ui][pixel-shapes]") {
+    scroll_motion_t motion;
+    for (const double position : {0, 1, 2}) static_cast<void>(motion.update({1, 1, position}));
+    CHECK_FALSE(motion.update({1, 2, 3}));
+    CHECK_FALSE(motion.update({1, 2, 4}));
+    CHECK(motion.update({1, 2, 5}));
+    CHECK_FALSE(motion.update({2, 2, 6}));
 }

@@ -368,6 +368,7 @@ void renderer_t::invalidate_envelopes() noexcept {
     stem_zoom_ = 0;
     stem_zoom_cursor_ = 0;
     tiles_.reset();
+    motion_layer_.reset();
 }
 auto renderer_t::envelope(std::size_t slot, layer_t layer, std::span<const envelope_row_t> rows,
                           SDL_FRect bounds, double origin, std::uint64_t generation,
@@ -653,6 +654,8 @@ void renderer_t::begin(SDL_FRect viewport, SDL_FPoint scale, solid_texture_t sol
     device_ = device;
     if (!tiles_) tiles_ = std::make_unique<field_tile_cache_t>();
     tiles_->begin(device);
+    motion_ = 0;
+    if (!motion_layer_ || motion_layer_->device() != device) motion_layer_ = motion_layer_t::from(device);
     for (auto& [key, cache] : envelopes_) {
         cache->active = cache->deferred = false;
         cache->refill_attempts = 0;
@@ -689,6 +692,22 @@ auto renderer_t::push_clip(SDL_FRect clip) -> SDL_FRect {
     return previous;
 }
 void renderer_t::pop_clip(SDL_FRect clip) { viewport_ = clip; }
+namespace {
+// Moving content is drawn up to one row outside the area it is shown in.
+auto motion_bounds(SDL_FRect bounds, float rows) -> SDL_FRect {
+    return {bounds.x, bounds.y - rows, bounds.w, bounds.h + rows * 2};
+}
+} // namespace
+motion_scope_t::motion_scope_t(renderer_t& field, float offset) : field_(field), previous_(field.motion_) {
+    if (!field.can_move()) offset = 0;
+    if ((offset != 0) != (previous_ != 0)) field.viewport_ = motion_bounds(field.viewport_, offset != 0 ? 1.0f : -1.0f);
+    field.motion_ = offset;
+}
+motion_scope_t::~motion_scope_t() {
+    if ((previous_ != 0) != (field_.motion_ != 0))
+        field_.viewport_ = motion_bounds(field_.viewport_, previous_ != 0 ? 1.0f : -1.0f);
+    field_.motion_ = previous_;
+}
 auto renderer_t::composite_tiles(const tile_request_t& request,
                                  std::span<const SDL_FRect> holes) -> bool {
     return tiles_ && tiles_->composite(*this, request, holes);
@@ -735,12 +754,13 @@ void renderer_t::append_batch(layer_t layer, SDL_Texture* texture, std::size_t c
     const auto offset = indices_.size() - count;
     const auto maximum = static_cast<std::size_t>(std::numeric_limits<int>::max());
     if (!batches_.empty() && batches_.back().layer == layer && batches_.back().texture == texture &&
+        batches_.back().motion == motion_ &&
         batches_.back().index_count <= maximum - count &&
         batches_.back().clip.x == viewport_.x && batches_.back().clip.y == viewport_.y &&
         batches_.back().clip.w == viewport_.w && batches_.back().clip.h == viewport_.h) {
         batches_.back().index_count += count;
     } else {
-        batches_.push_back({layer, texture, offset, count, viewport_});
+        batches_.push_back({layer, texture, offset, count, viewport_, motion_});
     }
 }
 void renderer_t::limit_geometry(std::size_t bytes) noexcept {
@@ -1072,11 +1092,78 @@ auto renderer_t::submit_envelope_fallback(SDL_Renderer* renderer, SDL_Texture* t
         }
     return success;
 }
+auto renderer_t::submit_batch(SDL_Renderer* renderer, const batch_t& batch, std::size_t first_index,
+                              std::size_t end_index, submission_t hooks) const -> bool {
+    const auto draw = hooks.geometry ? hooks.geometry : SDL_RenderGeometryRaw;
+    const auto clip = hooks.clip ? hooks.clip : SDL_SetRenderClipRect;
+    const auto begin = std::max(first_index, batch.index_offset);
+    const auto end = std::min(end_index, batch.index_offset + batch.index_count);
+    const auto region = rect_intersection(batch.clip, batch.motion != 0 ? motion_bounds(viewport_, 1) : viewport_);
+    const SDL_Rect batch_clip{static_cast<int>(std::floor(region.x)),
+        static_cast<int>(std::floor(region.y)),
+        static_cast<int>(std::ceil(region.x+region.w)-std::floor(region.x)),
+        static_cast<int>(std::ceil(region.y+region.h)-std::floor(region.y))};
+    bool success = clip(renderer, &batch_clip);
+    bool fallback = false;
+    success = submit_envelope_fallback(renderer, batch.texture, hooks, fallback) && success;
+    if (fallback) return success;
+    const auto& first = vertices_.front();
+    return draw(renderer, batch.texture, &first.position.x, sizeof(SDL_Vertex), &first.color,
+                sizeof(SDL_Vertex), &first.tex_coord.x, sizeof(SDL_Vertex),
+                static_cast<int>(vertices_.size()), indices_.data() + begin,
+                static_cast<int>(end - begin), sizeof(std::uint32_t)) && success;
+}
+// Draws the batches into the motion layer and shows that between pixels. Without a layer they are
+// drawn where they are, on whole pixels.
+auto renderer_t::submit_still(SDL_Renderer* renderer, std::span<const batch_t> batches, std::size_t first_index,
+                              std::size_t end_index, submission_t hooks) const -> bool {
+    bool success = true;
+    for (const auto& batch : batches)
+        success = submit_batch(renderer, batch, first_index, end_index, hooks) && success;
+    return success;
+}
+auto renderer_t::submit_moving(SDL_Renderer* renderer, std::span<const batch_t> batches, std::size_t first_index,
+                               std::size_t end_index, submission_t hooks) const -> bool {
+    const bool layered = motion_layer_ && motion_layer_->device() == renderer && motion_layer_->begin(viewport_);
+    bool success = submit_still(renderer, batches, first_index, end_index, hooks);
+    if (!layered) return success;
+    success = motion_layer_->end() && success;
+    SDL_FPoint scale{1, 1};
+    success = SDL_GetRenderScale(renderer, &scale.x, &scale.y) && success;
+    renderer_t picture;
+    picture.begin(viewport_);
+    for (const auto& strip : motion_strips(viewport_.y, viewport_.h, batches.front().motion, 1 / scale.y)) {
+        if (strip.bottom <= strip.top) continue;
+        picture.cached_quad(0, {viewport_.x, strip.top, viewport_.w, strip.bottom - strip.top}, motion_layer_->texture(),
+                            motion_layer_->uv({viewport_.x, strip.source_top}),
+                            motion_layer_->uv({viewport_.x + viewport_.w, strip.source_bottom}));
+    }
+    return picture.submit(renderer, hooks) && success;
+}
+auto renderer_t::submit_batches(SDL_Renderer* renderer, std::size_t first_index, std::size_t end_index,
+                                submission_t hooks) const -> bool {
+    // Batches are in index order, so the ones that take part are next to each other.
+    const auto takes_part = [&](const batch_t& batch) {
+        return batch.index_offset < end_index && batch.index_offset + batch.index_count > first_index;
+    };
+    auto rest = std::span<const batch_t>(batches_);
+    while (!rest.empty() && !takes_part(rest.front())) rest = rest.subspan(1);
+    while (!rest.empty() && !takes_part(rest.back())) rest = rest.first(rest.size() - 1);
+    bool success = true;
+    while (!rest.empty()) {
+        const auto motion = rest.front().motion;
+        const auto next = std::ranges::find_if(rest, [&](const batch_t& batch) { return batch.motion != motion; });
+        const auto run = rest.first(static_cast<std::size_t>(next - rest.begin()));
+        rest = rest.subspan(run.size());
+        success = (motion != 0 ? submit_moving(renderer, run, first_index, end_index, hooks)
+                               : submit_still(renderer, run, first_index, end_index, hooks)) && success;
+    }
+    return success;
+}
 auto renderer_t::submit_range(SDL_Renderer* renderer, std::size_t first_index,
                               std::size_t index_count, submission_t hooks) const -> bool {
     if (!renderer || vertices_.empty() || index_count == 0)
         return renderer != nullptr;
-    const auto draw = hooks.geometry ? hooks.geometry : SDL_RenderGeometryRaw;
     const auto clip = hooks.clip ? hooks.clip : SDL_SetRenderClipRect;
     const bool was_clipped = SDL_RenderClipEnabled(renderer);
     SDL_BlendMode previous_blend{};
@@ -1096,28 +1183,8 @@ auto renderer_t::submit_range(SDL_Renderer* renderer, std::size_t first_index,
             refill_envelope(*cache, hooks);
     }
     success = clip(renderer, &viewport) && success;
-    const auto& first = vertices_.front();
-    const auto end = std::min(indices_.size(), first_index + index_count);
-    for (const auto& batch : batches_) {
-        const auto begin = std::max(first_index, batch.index_offset);
-        const auto batch_end = std::min(end, batch.index_offset + batch.index_count);
-        if (begin >= batch_end)
-            continue;
-        const auto region = rect_intersection(batch.clip, viewport_);
-        const SDL_Rect batch_clip{static_cast<int>(std::floor(region.x)),
-            static_cast<int>(std::floor(region.y)),
-            static_cast<int>(std::ceil(region.x+region.w)-std::floor(region.x)),
-            static_cast<int>(std::ceil(region.y+region.h)-std::floor(region.y))};
-        success = clip(renderer, &batch_clip) && success;
-        bool fallback = false;
-        success = submit_envelope_fallback(renderer, batch.texture, hooks, fallback) && success;
-        if (fallback) continue;
-        success = draw(renderer, batch.texture, &first.position.x, sizeof(SDL_Vertex), &first.color,
-                       sizeof(SDL_Vertex), &first.tex_coord.x, sizeof(SDL_Vertex),
-                       static_cast<int>(vertices_.size()), indices_.data() + begin,
-                       static_cast<int>(batch_end - begin), sizeof(std::uint32_t)) &&
-                  success;
-    }
+    success = submit_batches(renderer, first_index, std::min(indices_.size(), first_index + index_count), hooks) &&
+              success;
     const bool restored_clip = clip(renderer, was_clipped ? &before : nullptr);
     const bool restored_blend = SDL_SetRenderDrawBlendMode(renderer, previous_blend);
     return restored_clip && restored_blend && success;

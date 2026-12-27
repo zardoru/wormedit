@@ -1,15 +1,29 @@
 #include "ui/nuklear/render/pixel_shapes.h"
+#include "ui/nuklear/render/shape_slide.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <optional>
 #include <span>
-#include <utility>
 
 namespace wormedit::ui::nuklear {
 namespace {
 SDL_FPoint conversion_scale{1, 1};
+// How the shape_slide_t whose shapes are being converted places them. All in pixels.
+struct slide_t {
+    float lead{};   // What rounding the whole position to a pixel would move it by.
+    float offset{}; // From that pixel to where the shape is shown.
+
+    static auto from_conversion() -> std::optional<slide_t> {
+        const auto y = shape_slide_t::converting();
+        if (!y) return std::nullopt;
+        const auto whole = std::floor(*y) * conversion_scale.y;
+        const auto pixel = std::round(whole);
+        return slide_t{static_cast<float>(whole - pixel), static_cast<float>(*y * conversion_scale.y - pixel)};
+    }
+};
 // SDL multiplies by the scale again, and its software renderer then drops the fractions of a box's
 // corner and size. This part of a pixel keeps 37 from coming back as 36.99999 and landing on 36.
 constexpr float rounding_guard = 1.0f / 1024;
@@ -22,9 +36,11 @@ template <typename Command> auto as(const nk_command& command) -> const Command&
 struct pixel_pen_t {
     nk_draw_list* list;
     SDL_FPoint scale;
+    std::optional<slide_t> slide{slide_t::from_conversion()};
 
     template <typename X, typename Y> [[nodiscard]] auto point(X x, Y y) const -> struct nk_vec2 {
-        return nk_vec2(static_cast<float>(x) * scale.x, static_cast<float>(y) * scale.y);
+        return nk_vec2(static_cast<float>(x) * scale.x,
+                       static_cast<float>(y) * scale.y - (slide ? slide->lead : 0.0f));
     }
     [[nodiscard]] auto point(const struct nk_vec2i& at) const -> struct nk_vec2 { return point(at.x, at.y); }
     [[nodiscard]] auto length(float units) const -> float { return units * scale.y; }
@@ -38,9 +54,10 @@ struct pixel_pen_t {
         return nk_rect(left, top, std::max(1.0f, std::round(last.x) - left), std::max(1.0f, std::round(last.y) - top));
     }
 
-    // A square box ends exactly between pixels, so it needs no fade.
+    // A square box ends exactly between pixels, so it needs no fade unless it slides.
     void fill_box(const struct nk_rect& at, nk_color color) const {
-        const auto anti_aliasing = std::exchange(list->config.shape_AA, NK_ANTI_ALIASING_OFF);
+        const auto anti_aliasing = list->config.shape_AA;
+        if (!slide) list->config.shape_AA = NK_ANTI_ALIASING_OFF;
         nk_draw_list_path_rect_to(list, nk_vec2(at.x, at.y),
                                   nk_vec2(at.x + at.w + rounding_guard, at.y + at.h + rounding_guard), 0);
         nk_draw_list_path_fill(list, color);
@@ -195,13 +212,15 @@ pixel_scope_t::pixel_scope_t(nk_draw_list& target)
     : list{target}, scale{conversion_scale}, first_vertex_{target.vertex_count} {}
 
 pixel_scope_t::~pixel_scope_t() {
-    if (scale.x == 1 && scale.y == 1) return;
+    const auto slide = slide_t::from_conversion();
+    if (scale.x == 1 && scale.y == 1 && !slide) return;
+    const auto down = slide ? slide->offset : 0.0f;
     auto* vertices = static_cast<std::byte*>(nk_buffer_memory(list.vertices)) + position_offset(list.config);
     for (std::size_t index = first_vertex_; index < list.vertex_count; ++index) {
         auto* position = vertices + index * list.config.vertex_size;
         SDL_FPoint at{};
         std::memcpy(&at, position, sizeof(at));
-        at = {(at.x + rounding_guard) / scale.x, (at.y + rounding_guard) / scale.y};
+        at = {(at.x + rounding_guard) / scale.x, (at.y + down + rounding_guard) / scale.y};
         std::memcpy(position, &at, sizeof(at));
     }
 }
@@ -209,6 +228,7 @@ pixel_scope_t::~pixel_scope_t() {
 auto convert_on_pixel_grid(nk_context& context, nk_buffer& commands, nk_buffer& vertices, nk_buffer& indices,
                            const nk_convert_config& config, SDL_FPoint scale) -> nk_flags {
     conversion_scale = scale.x > 0 && scale.y > 0 ? scale : SDL_FPoint{1, 1};
+    shape_slide_t::begin_conversion();
     nk_draw_list_setup(&context.draw_list, &config, &commands, &vertices, &indices, config.line_AA, config.shape_AA);
     const nk_command* command{};
     nk_foreach(command, &context) convert_command(context.draw_list, *command);

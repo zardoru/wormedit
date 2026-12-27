@@ -5,6 +5,7 @@
 #include "ui/nuklear/app/sdl_backend.h"
 #include "ui/nuklear/compose/compose_canvas.h"
 #include "ui/nuklear/compose/compose_bookmark_label.h"
+#include "ui/nuklear/render/scroll_motion.h"
 #include "ui/frontend/compose_bga_event_view.h"
 
 struct ComposePaintContext;
@@ -320,6 +321,7 @@ struct static_paint_storage_t {
 struct canvas_cache_state_t final : wormedit::ui::nuklear::compose_canvas_cache_t {
     static_paint_indices_t indices;
     static_paint_storage_t scratch{indices};
+    wormedit::ui::nuklear::scroll_motion_t scroll_motion;
     bool measure_static_work{};
     wormedit::ui::nuklear::compose_static_work_t static_work;
 };

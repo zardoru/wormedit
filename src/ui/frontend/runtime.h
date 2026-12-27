@@ -55,6 +55,8 @@ void worm_ui_frontend_begin_input(void);
 void worm_ui_frontend_set_caret_visible(bool visible);
 // True while a text field has keyboard focus, so the caret needs a frame per phase change.
 bool worm_ui_frontend_text_caret_active(void);
+// True once after a frame that drew a field in motion: draw another to show it at rest.
+bool worm_ui_frontend_take_scroll_settle(void);
 bool worm_ui_frontend_handle_event(const SDL_Event* event);
 wormedit::ui::metadata_drop_target_t worm_ui_frontend_metadata_drop_target(uint32_t window_id, float x,
                                                                 float y);

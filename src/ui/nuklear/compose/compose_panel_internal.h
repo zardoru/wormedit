@@ -1,13 +1,15 @@
 #pragma once
 
+#include "ui/nuklear/compose/compose_paint_context.h"
 #include "ui/nuklear/compose/compose_ui_window.h"
 #include "ui/compose_mode.h"
 #include "ui/compose_timing_geometry.h"
 #include "ui/nuklear/compose/compose_state.h"
-#include "ui/nuklear/chrome/panel_input.h"
 #include "wormedit/nuklear_config.h"
 
 #include <optional>
+
+struct worm_ui_nuklear_pointer_click_t;
 
 static auto& state = worm_ui_nuklear_compose_state();
 using wormedit::ui::compose_measure_rail_width;
@@ -17,15 +19,6 @@ using wormedit::ui::compose_measure_rail_width;
     return view.timing_focus ? wormedit::ui::compose_mode_t::timing_focus
                              : wormedit::ui::compose_mode_t::full;
 }
-
-struct ComposePaintContext {
-    struct nk_context* context;
-    const wormedit::ui::compose_view_t* view;
-    struct nk_command_buffer* canvas;
-    struct nk_rect viewport;
-    struct nk_rect rail;
-};
-
 
 struct ComposeToolbarContext {
     nk_context* context;

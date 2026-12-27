@@ -317,9 +317,20 @@ retire frontend commands without submitting them, while input, audio, jobs and
 autosave continue. The application-owned display watchdog reads atomic progress,
 reports a presentation stall once, and stops before SDL teardown.
 SDL remains the cross-platform renderer abstraction. The audited private SDL
-source override uses bounded acquire/recovery polling with presentation fences
-on Linux, requires the maintenance extensions at startup, and preserves Metal
-on Apple platforms. See [the override contract and checks](../cmake/sdl/README.md).
+source override waits at most 50 ms per frame for the display, and only polls while it is
+stalled. It uses presentation fences on Linux, requires the maintenance extensions at startup,
+and preserves Metal on Apple platforms. See [the override contract and checks](../cmake/sdl/README.md).
+
+Smooth playback depends on three steps, each with one owner. `frame_cadence_t` turns the uneven
+times at which the loop wakes into evenly spaced display times. `presentation_clock_t` gives the
+song position at such a time: it keeps a steady line through the output's reports, which arrive a
+block at a time, instead of following each one. Drawing then shows content that scrolls from
+frame to frame between whole pixels: `scroll_motion_t` tells a scroll from a jump,
+`motion_scope_t` moves Compose's scrolling content as one filtered picture, and `shape_slide_t`
+moves single shapes in the player preview, where scroll speeds differ per note. A field at rest is
+always drawn on whole pixels, as is everything under the software renderer. To measure the result,
+run with `WORMEDIT_FRAME_MOTION_LOG=<file.csv>`: it records when each frame was shown and which
+playhead and scroll position it was drawn for.
 
 ### Compose input and selection
 

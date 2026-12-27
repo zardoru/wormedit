@@ -93,13 +93,18 @@ struct nk_rect compose_screen_rect(const wormedit::ui::compose_rect_t* source,
     return nk_rect(overlap.x, overlap.y, overlap.w, overlap.h);
 }
 
+// Rounded shapes fade over their outline, so they stay sharp only with their sides between pixels.
+static auto on_whole_pixels(struct nk_rect bounds, SDL_FPoint pixels) -> SDL_FRect {
+    return {std::trunc(bounds.x * pixels.x) / pixels.x, std::trunc(bounds.y * pixels.y) / pixels.y,
+            std::trunc(bounds.w * pixels.x) / pixels.x, std::trunc(bounds.h * pixels.y) / pixels.y};
+}
+
 void field_rect(const ComposePaintContext& paint, struct nk_rect bounds, float rounding,
                        nk_color color, wormedit::ui::field::layer_t layer) {
     auto& field = paint_field(paint.context);
     if (rounding >= 1) {
         const auto points = wormedit::ui::field::rounded_rectangle_points(
-            {std::trunc(bounds.x), std::trunc(bounds.y), std::trunc(bounds.w), std::trunc(bounds.h)},
-            std::trunc(rounding));
+            on_whole_pixels(bounds, field.pixels_per_unit()), std::trunc(rounding));
         field.polygon(layer, points, field_color(color));
     } else {
         field.rect(layer, {bounds.x, bounds.y, bounds.w, bounds.h}, field_color(color));
@@ -111,8 +116,7 @@ void field_stroke_rect(const ComposePaintContext& paint, struct nk_rect bounds, 
                               wormedit::ui::field::layer_t layer) {
     if (rounding >= 1) {
         const auto rounded = wormedit::ui::field::rounded_rectangle_points(
-            {std::trunc(bounds.x), std::trunc(bounds.y), std::trunc(bounds.w), std::trunc(bounds.h)},
-            std::trunc(rounding));
+            on_whole_pixels(bounds, paint_field(paint.context).pixels_per_unit()), std::trunc(rounding));
         paint_field(paint.context).stroke_polygon(
             layer, rounded, width, field_color(color));
         return;

@@ -48,6 +48,7 @@
 #include <unordered_map>
 
 #include "ui/nuklear/compose/compose_canvas_internal.h"
+#include "ui/nuklear/compose/compose_scroll_scope.h"
 #include "ui/frontend/compose_semantic_layers_view.h"
 #include "ui/frontend/compose_bga_event_view.h"
 
@@ -504,13 +505,20 @@ static void draw_compose_bga_lane(const ComposePaintContext& paint,
                nk_rgba(25, 30, 39, 225), nk_rgb(192, 204, 221), 3);
 }
 
-static void draw_compose_bga(const ComposePaintContext& paint) {
-    if (!paint.view->bga_lane_visible) return;
+static void draw_compose_bga_lanes(const ComposePaintContext& paint) {
     const auto lanes = paint.view->bga_lanes.entries();
     if (lanes.empty())
         draw_compose_bga_lane(paint, paint.view->bga_lane_bounds, wormedit::visual_event_kind_t::background);
     for (const auto& lane : lanes)
         draw_compose_bga_lane(paint, lane.bounds, lane.kind);
+}
+
+static void draw_compose_bga(const ComposePaintContext& paint) {
+    if (!paint.view->bga_lane_visible) return;
+    {
+        const compose_still_scope_t still(paint);
+        draw_compose_bga_lanes(still.paint());
+    }
     const bool selected = std::ranges::any_of(
         std::span(paint.view->bga_events),
         [](const auto& event) { return event.selected; });
@@ -568,7 +576,11 @@ ComposeHoveredBgm draw_compose_audio_markers(const ComposePaintContext& paint,
     draw_bgm_draw_ghost(paint);
     draw_compose_stem_resize_edge(paint);
     draw_compose_timing_resize_edge(paint);
-    if (const auto filename = draw_compose_bgm_lane_labels(paint); !filename.empty()) {
+    const auto filename = [&] {
+        const compose_still_scope_t still(paint);
+        return draw_compose_bgm_lane_labels(still.paint());
+    }();
+    if (!filename.empty()) {
         hovered = {};
         wormedit::ui::nuklear::tooltip::text(paint.context, filename);
     }

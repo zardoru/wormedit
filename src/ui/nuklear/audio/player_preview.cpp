@@ -1,7 +1,10 @@
 #include "ui/nuklear/audio/player_preview.h"
+#include "ui/field/field_motion.h"
 #include "ui/nuklear/compose/compose_screen_point.h"
 #include "ui/nuklear/audio/player_preview_texture.h"
 #include "ui/nuklear/render/arrow_glyph.h"
+#include "ui/nuklear/render/scroll_motion.h"
+#include "ui/nuklear/render/shape_slide.h"
 
 #include "wormedit/nuklear_config.h"
 
@@ -222,7 +225,30 @@ struct PreviewCanvas {
     struct nk_rect field;
     struct nk_rect bga;
     bool draw_field{true};
+    // The field scrolls from frame to frame, so its shapes are drawn between whole pixels.
+    bool moving{};
 };
+
+// The edge that says where a scrolling shape is. The other one follows at a whole height, so a
+// shape never changes size while it moves.
+enum class shape_anchor_t : std::uint8_t { top, bottom };
+
+// Draws one shape of the scrolling field with `draw(rect)`.
+template <typename Draw>
+void draw_scrolling(struct nk_command_buffer* target, const PreviewCanvas& canvas, struct nk_rect rect,
+                    shape_anchor_t anchor, Draw draw) {
+    if (!canvas.moving) {
+        draw(rect);
+        return;
+    }
+    // Nuklear drops fractions; this part keeps 14 from arriving as 13.99999.
+    const auto height = std::floor(rect.h + 1.0f / 512);
+    const auto edge = anchor == shape_anchor_t::top ? rect.y : rect.y + rect.h;
+    const wormedit::ui::nuklear::shape_slide_t slide{target, edge};
+    rect.y = std::floor(edge) - (anchor == shape_anchor_t::top ? 0.0f : height);
+    rect.h = height;
+    draw(rect);
+}
 
 auto aspect_field_width(const wormedit::ui::player_preview_view_t& view, float height) -> float {
     return height * static_cast<float>(view.viewport_width_pixels / view.viewport_height_pixels);
@@ -540,10 +566,13 @@ auto preview_hold_color(const wormedit::ui::player_preview_hold_view_t& hold,
 }
 
 void draw_preview_holds(struct nk_command_buffer* target, const PreviewCanvas& canvas) {
+    // The head ends under its note, or under the receptor while the hold is held.
+    const auto tail = canvas.view->downscroll ? shape_anchor_t::top : shape_anchor_t::bottom;
     for (std::size_t index = 0; index < canvas.view->hold_bodies.size(); ++index) {
         const auto& hold = canvas.view->hold_bodies[index];
-        const auto rect = screen_rect(&hold.bounds, canvas.view, canvas.field);
-        nk_fill_rect(target, rect, 0.0f, preview_hold_color(hold, canvas.view->color_view));
+        const auto color = preview_hold_color(hold, canvas.view->color_view);
+        draw_scrolling(target, canvas, screen_rect(&hold.bounds, canvas.view, canvas.field), tail,
+                       [&](struct nk_rect rect) { nk_fill_rect(target, rect, 0.0f, color); });
     }
 }
 
@@ -552,8 +581,11 @@ void draw_preview_measure_lines(struct nk_command_buffer* target, const PreviewC
     const auto scale = wormedit::ui::screen_per_view_pixel_y(canvas.field, canvas.view->viewport_height_pixels);
     for (const auto& line : canvas.view->measure_lines) {
         const auto y = canvas.field.y + static_cast<float>(line.y_pixels) * scale;
-        nk_stroke_line(target, canvas.field.x, y, canvas.field.x + canvas.field.w, y, 1.5f,
-                       nk_rgba(210, 220, 240, 150));
+        draw_scrolling(target, canvas, nk_rect(canvas.field.x, y, canvas.field.w, 0.0f), shape_anchor_t::top,
+                       [&](struct nk_rect rect) {
+                           nk_stroke_line(target, rect.x, rect.y, rect.x + rect.w, rect.y, 1.5f,
+                                          nk_rgba(210, 220, 240, 150));
+                       });
     }
 }
 
@@ -570,12 +602,15 @@ void draw_preview_receptors(struct nk_command_buffer* target, const PreviewCanva
 void draw_preview_notes(struct nk_command_buffer* target, const PreviewCanvas& canvas) {
     for (std::size_t index = 0; index < canvas.view->note_endpoints.size(); ++index) {
         const auto& note = canvas.view->note_endpoints[index];
-        const auto rect = screen_rect(&note.bounds, canvas.view, canvas.field);
         const auto glyph = static_cast<std::uint8_t>(note.glyph);
-        draw_glyph(target, rect, glyph, preview_note_color(note, canvas.view->color_view));
-        // Compose outlines arrow notes in dark ink and bar notes in light.
-        stroke_glyph(target, rect, glyph, preview_outline_radius(*canvas.view, 1.5f), 1.0f,
-                     wormedit::ui::is_arrow_glyph(glyph) ? nk_rgb(17, 24, 34) : nk_rgb(239, 245, 255));
+        const auto draw_note = [&](struct nk_rect rect) {
+            draw_glyph(target, rect, glyph, preview_note_color(note, canvas.view->color_view));
+            // Compose outlines arrow notes in dark ink and bar notes in light.
+            stroke_glyph(target, rect, glyph, preview_outline_radius(*canvas.view, 1.5f), 1.0f,
+                         wormedit::ui::is_arrow_glyph(glyph) ? nk_rgb(17, 24, 34) : nk_rgb(239, 245, 255));
+        };
+        draw_scrolling(target, canvas, screen_rect(&note.bounds, canvas.view, canvas.field), shape_anchor_t::top,
+                       draw_note);
     }
 }
 
@@ -635,8 +670,11 @@ void draw_preview_canvas(struct nk_context* context, struct SDL_Renderer* render
     const auto previous_clip = target->clip;
     nk_push_scissor(target, clip_to(previous_clip, viewport));
     nk_fill_rect(target, viewport, 2.0f, nk_rgb(14, 17, 24));
-    if (view->scene_available)
-        draw_preview_scene(make_preview_canvas(context, renderer, view, viewport));
+    static wormedit::ui::nuklear::scroll_motion_t motion;
+    auto canvas = make_preview_canvas(context, renderer, view, viewport);
+    canvas.moving = wormedit::ui::field::can_draw_between_pixels(renderer) &&
+        motion.update({view->chart_id.value, view->zoom, static_cast<double>(view->sample_frame)});
+    if (view->scene_available) draw_preview_scene(canvas);
     nk_push_scissor(target, previous_clip);
 }
 

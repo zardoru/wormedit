@@ -1,3 +1,4 @@
+#include "ui/nuklear/render/scroll_motion.h"
 #include "ui/nuklear/project/setup_panel.h"
 #include "ui/frontend/options_notification_actions.h"
 #include "ui/nuklear/app/frontend_platform.h"
@@ -324,6 +325,10 @@ void worm_ui_frontend_set_caret_visible(bool visible) {
 
 bool worm_ui_frontend_text_caret_active(void) {
     return platform_state.context && wormedit::ui::chrome::has_active_text_edit(platform_state.context);
+}
+
+bool worm_ui_frontend_take_scroll_settle(void) {
+    return wormedit::ui::nuklear::take_scroll_settle();
 }
 
 bool worm_ui_frontend_window_bounds_for_testing(const char* name, wormedit::ui::testing_rect_view_t* output) {

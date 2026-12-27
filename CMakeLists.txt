@@ -619,6 +619,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
     )
     wormedit_add_frontend_library(wormedit_ui_field_renderer
         src/ui/field/field_renderer.cpp
+        src/ui/field/field_motion.cpp
         src/ui/field/field_tile_cache.cpp
         src/ui/field/field_glyphs.cpp
     )
@@ -631,6 +632,10 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         src/ui/nuklear/render/lucide_icons.cpp
         src/ui/nuklear/render/pixel_shapes.cpp
         src/ui/nuklear/render/smooth_line.cpp
+    )
+    wormedit_add_frontend_library(wormedit_ui_scroll_motion
+        src/ui/nuklear/render/scroll_motion.cpp
+        src/ui/nuklear/render/shape_slide.cpp
     )
     wormedit_add_frontend_library(wormedit_ui_arrow_glyph
         src/ui/nuklear/render/arrow_glyph.cpp
@@ -667,12 +672,13 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
     target_link_libraries(wormedit_ui_field_renderer PRIVATE wormedit_ui_interval_index)
     target_link_libraries(wormedit_ui_region_cache PRIVATE
         wormedit_ui_command_mesh wormedit_ui_field_renderer)
-    target_link_libraries(wormedit_ui_sdl_backend PRIVATE wormedit_ui_region_cache)
+    target_link_libraries(wormedit_ui_sdl_backend PRIVATE wormedit_ui_region_cache wormedit_ui_scroll_motion)
     target_link_libraries(wormedit_ui_nuklear_theme PRIVATE
         wormedit::core nlohmann_json::nlohmann_json wormedit_ui_arrow_glyph)
     target_link_libraries(wormedit_ui_nuklear_state PRIVATE
         wormedit::core wormedit_ui_nuklear_theme wormedit_ui_arrow_glyph)
-    target_link_libraries(wormedit_ui_player_preview PRIVATE wormedit::core)
+    target_link_libraries(wormedit_ui_player_preview PRIVATE
+        wormedit::core wormedit_ui_field_renderer wormedit_ui_scroll_motion)
     target_link_libraries(wormedit_ui_nuklear_tooltip PRIVATE wormedit_ui_nuklear_theme)
     target_link_libraries(wormedit_ui_notifications PRIVATE wormedit_ui_nuklear_tooltip)
 
@@ -721,6 +727,7 @@ if(WORMEDIT_BUILD_APP OR (BUILD_TESTING AND WORMEDIT_BUILD_EVENT_HARNESS))
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_canvas_field.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_canvas_tiles.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_canvas_lanes.cpp"
+        "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_scroll_scope.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_canvas_timing.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_canvas_waveforms.cpp"
         "${CMAKE_SOURCE_DIR}/src/ui/nuklear/compose/compose_canvas_notes.cpp"

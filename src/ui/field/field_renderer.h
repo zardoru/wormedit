@@ -1,6 +1,7 @@
 #pragma once
 #include "ui/field/color.h"
 #include "ui/field/field_glyphs.h"
+#include "ui/field/field_motion.h"
 #include "ui/field/field_tile_cache.h"
 #include <array>
 #include <span>
@@ -23,6 +24,8 @@ struct batch_t {
     std::size_t index_offset{};
     std::size_t index_count{};
     SDL_FRect clip{};
+    // How far down this batch is shown from where it is drawn; see motion_scope_t.
+    float motion{};
 };
 struct workload_t {
     std::size_t vertices{}, indices{}, draw_calls{};
@@ -122,6 +125,9 @@ class renderer_t {
     auto can_retain_tiles() const noexcept -> bool { return tiles_ && tiles_->can_retain(); }
     auto push_clip(SDL_FRect clip) -> SDL_FRect;
     void pop_clip(SDL_FRect clip);
+    // Whether this device can show content between whole pixels; see motion_scope_t.
+    auto can_move() const noexcept -> bool { return motion_layer_ != nullptr; }
+    auto pixels_per_unit() const noexcept -> SDL_FPoint { return scale_; }
     auto composite_tiles(const tile_request_t& request,
                          std::span<const SDL_FRect> holes = {}) -> bool;
     auto missing_tiles(const tile_request_t& request) -> std::vector<SDL_FRect>;
@@ -165,6 +171,7 @@ class renderer_t {
     }
 
   private:
+    friend class motion_scope_t;
     SDL_FRect viewport_{};
     SDL_FPoint scale_{1, 1};
     solid_texture_t solid_{};
@@ -174,7 +181,17 @@ class renderer_t {
     SDL_Renderer* device_{};
     std::size_t geometry_limit_{};
     bool geometry_overflow_{};
+    float motion_{};
+    std::unique_ptr<motion_layer_t> motion_layer_;
     auto reserve_geometry(std::size_t vertices, std::size_t indices) -> bool;
+    auto submit_batch(SDL_Renderer* renderer, const batch_t& batch, std::size_t first_index,
+                      std::size_t end_index, submission_t hooks) const -> bool;
+    auto submit_batches(SDL_Renderer* renderer, std::size_t first_index, std::size_t end_index,
+                        submission_t hooks) const -> bool;
+    auto submit_still(SDL_Renderer* renderer, std::span<const batch_t> batches, std::size_t first_index,
+                      std::size_t end_index, submission_t hooks) const -> bool;
+    auto submit_moving(SDL_Renderer* renderer, std::span<const batch_t> batches, std::size_t first_index,
+                       std::size_t end_index, submission_t hooks) const -> bool;
     // Reserved keys are separate from all channel IDs, including 0 and 1.
     using envelope_key_t = waveform_piece_key_t;
     std::map<envelope_key_t, std::unique_ptr<envelope_cache_t>> envelopes_;
@@ -211,6 +228,21 @@ class renderer_t {
                        color_t color, float aa_fringe);
     void polygon_fringe(layer_t layer, std::span<const SDL_FPoint> points, color_t color,
                         float width, std::uint32_t base);
+};
+// Scrolling content is drawn on whole pixels, as it is at rest, and everything drawn in this scope
+// is then shown `offset` further down as one picture. With an offset of less than a pixel, motion
+// no longer steps from pixel to pixel. An offset of 0 draws as usual, also inside another scope.
+// Open it outside push_clip.
+class motion_scope_t {
+  public:
+    motion_scope_t(renderer_t& field, float offset);
+    ~motion_scope_t();
+    motion_scope_t(const motion_scope_t&) = delete;
+    auto operator=(const motion_scope_t&) -> motion_scope_t& = delete;
+
+  private:
+    renderer_t& field_;
+    float previous_{};
 };
 void draw_envelope_rows(renderer_t& renderer, layer_t layer, std::span<const envelope_row_t> rows,
                         SDL_FRect bounds, double origin, envelope_style_t style,

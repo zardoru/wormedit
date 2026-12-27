@@ -49,6 +49,7 @@
 #include <unordered_map>
 
 #include "ui/nuklear/compose/compose_canvas_internal.h"
+#include "ui/nuklear/compose/compose_scroll_scope.h"
 
 using wormedit::ui::theme::ComposeColor;
 using wormedit::ui::theme::compose;
@@ -636,8 +637,11 @@ void draw_compose_timing_layer(const ComposePaintContext& paint,
     draw_compose_measure_resize_affordance(paint);
     draw_compose_measure_resize_overlay(paint);
     draw_compose_offset_fit_overlay(paint);
-    draw_compose_timing_preview_legend(paint);
-    draw_compose_unbound_lane_keys_hint(paint);
+    {
+        const compose_still_scope_t still(paint);
+        draw_compose_timing_preview_legend(still.paint());
+        draw_compose_unbound_lane_keys_hint(still.paint());
+    }
     const bool active_marker=state.timing_marker.timing_marker_drag_active || state.timing_marker.timing_missing_initial_selected ||
         compose_hovered_timing_marker(paint)!=nullptr ||
         std::ranges::any_of(std::span(paint.view->timing_markers),

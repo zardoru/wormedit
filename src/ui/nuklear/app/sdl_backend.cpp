@@ -1731,6 +1731,14 @@ static auto field_frame_for(nk_sdl& backend, std::size_t slot) -> ComposeFieldFr
     }
     return backend.field_frames[slot];
 }
+// The pixels a field keeps its lines and boxes on. At whole scales every unit already ends on one,
+// and staying on units matches the retained tiles, which are drawn at one pixel per unit.
+static auto field_pixels_per_unit(SDL_Renderer* renderer) -> SDL_FPoint {
+    SDL_FPoint scale{1, 1};
+    if (!renderer || !SDL_GetRenderScale(renderer, &scale.x, &scale.y) || !(scale.x > 0) || !(scale.y > 0) ||
+        (scale.x == std::trunc(scale.x) && scale.y == std::trunc(scale.y))) return {1, 1};
+    return scale;
+}
 static void begin_field_frame(nk_context* context, nk_sdl& backend, ComposeFieldFrame& frame,
                               SDL_FRect viewport, bool retained) {
     if (!retained) retire_compose_field(frame);
@@ -1741,7 +1749,8 @@ static void begin_field_frame(nk_context* context, nk_sdl& backend, ComposeField
     if (context->style.font && context->style.font->texture.ptr == white.texture.ptr) {
         solid = {static_cast<SDL_Texture*>(white.texture.ptr), {white.uv.x, white.uv.y}};
     }
-    frame.geometry.begin(viewport, {1, 1}, solid, retained ? backend.renderer : nullptr);
+    frame.geometry.begin(viewport, field_pixels_per_unit(backend.renderer), solid,
+                         retained ? backend.renderer : nullptr);
 }
 auto begin_compose_field(nk_context* context, SDL_FRect viewport)
     -> wormedit::ui::field::renderer_t& {

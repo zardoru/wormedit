@@ -46,8 +46,10 @@
 #include <ranges>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 #include "ui/nuklear/compose/compose_canvas_internal.h"
+#include "ui/nuklear/compose/compose_scroll_scope.h"
 #include "ui/nuklear/compose/compose_bga_catalog_state.h"
 #include "ui/frontend/compose_semantic_layers_view.h"
 #include "ui/nuklear/compose/compose_layers_state.h"
@@ -371,6 +373,56 @@ auto compose_quantize_ghost_draw_state_for_testing() -> WormUiTestingComposeGhos
     return quantize_ghost_draw_state;
 }
 
+namespace {
+auto track_compose_scroll(nk_context* context, const wormedit::ui::compose_view_t& view, struct nk_rect viewport)
+    -> float {
+    const auto& field = paint_field(context);
+    // Compare's panes cannot move either, and must not get a canvas cache here.
+    if (!field.can_move()) return 0;
+    const bool moving = canvas_cache(context).scroll_motion.update(
+        {view.chart_id.value, view.pixels_per_standard_measure, view.area_scroll_pixels});
+    return moving ? compose_scroll_shift(view, viewport, field.pixels_per_unit().y) : 0.0f;
+}
+
+// Everything that scrolls with the chart above the lane backgrounds and the waveforms.
+auto draw_compose_scrolling_content(const ComposePaintContext& still, const ComposeTimingLaneLayout& layout)
+    -> ComposeHoveredBgm {
+    const compose_scroll_scope_t scroll(still);
+    const auto& paint = scroll.paint();
+    draw_compose_cached_pass(paint,5,true,paint.view->beat_fit_drag_active ||
+        !wormedit::ui::nuklear::can_retain_compose_grid(paint.context) ||
+        paint.view->selected_bms_measure_number_plus_one!=0,[&](const ComposePaintContext& cached) { draw_compose_grid_lines(cached); });
+    draw_compose_lane_layout_segments(paint);
+    draw_compose_measure_lane(paint);
+    draw_compose_dead_spans(paint);
+    draw_compose_export_cuts(paint);
+    draw_compose_area_band(paint);
+    draw_compose_timing_layer(paint, layout);
+    const bool active_notes=compose_notes_require_direct(*paint.view);
+    const bool active_bgm=std::ranges::any_of(std::span(paint.view->bgm_events),
+        [](const auto& event) { return event.selected || event.proposal_ghost; });
+    const auto hold_holes=compose_hover_holes(paint,7);
+    const auto note_holes=compose_note_holes(paint);
+    const bool grouped=!active_notes && !active_bgm && hold_holes.has_value();
+    draw_compose_cached_pass(paint,7,true,!grouped,[&](const ComposePaintContext& cached) {
+        draw_compose_hold_bodies(cached);
+        if (grouped) {
+            ComposeHoveredBgm ignored{};
+            draw_compose_bgm_events(cached,ignored);
+        }
+    },hold_holes ? std::span<const SDL_FRect>(*hold_holes) : std::span<const SDL_FRect>{});
+    const auto hovered_bgm = draw_compose_audio_markers(paint,!grouped);
+    draw_compose_cached_pass(paint,9,true,active_notes || !note_holes ||
+        !wormedit::ui::nuklear::can_retain_compose_glyphs(paint.context),
+        [&](const ComposePaintContext& cached) { draw_compose_notes(cached); },
+        note_holes ? std::span<const SDL_FRect>(*note_holes) : std::span<const SDL_FRect>{});
+    if (wormedit::ui::compose_notes_dimmed(compose_mode_of(*paint.view)))
+        draw_compose_notes_veil(paint);
+    draw_compose_paint_ghost(paint);
+    return hovered_bgm;
+}
+}  // namespace
+
 void draw_compose_scene_canvas(nk_context* context, const wormedit::ui::compose_view_t* view,
                                       nk_command_buffer* canvas, struct nk_rect viewport) {
     last_compose_viewport_for_testing = wormedit::ui::testing_rect_view_t{
@@ -399,7 +451,8 @@ void draw_compose_scene_canvas(nk_context* context, const wormedit::ui::compose_
         const auto field_left =
             viewport.x + static_cast<float>(view->playable_field_left_pixels) * viewport.w /
                              static_cast<float>(view->viewport_width_pixels);
-        const ComposePaintContext paint{context, view, canvas, viewport, rail};
+        const ComposePaintContext paint{context, view, canvas, viewport, rail,
+                                        track_compose_scroll(context, *view, viewport)};
         ComposeTimingLaneLayout timing_layout{};
         timing_layout.field_left = view->bga_lane_visible
             ? viewport.x + static_cast<float>(view->bga_lane_bounds.left) * viewport.w /
@@ -407,36 +460,7 @@ void draw_compose_scene_canvas(nk_context* context, const wormedit::ui::compose_
             : field_left;
         draw_compose_scene_background(paint, timing_layout);
         draw_compose_waveform_layer(paint, timing_layout);
-        draw_compose_cached_pass(paint,5,true,view->beat_fit_drag_active ||
-            !wormedit::ui::nuklear::can_retain_compose_grid(context) ||
-            view->selected_bms_measure_number_plus_one!=0,[&](const ComposePaintContext& cached) { draw_compose_grid_lines(cached); });
-        draw_compose_lane_layout_segments(paint);
-        draw_compose_measure_lane(paint);
-        draw_compose_dead_spans(paint);
-        draw_compose_export_cuts(paint);
-        draw_compose_area_band(paint);
-        draw_compose_timing_layer(paint, timing_layout);
-        const bool active_notes=compose_notes_require_direct(*view);
-        const bool active_bgm=std::ranges::any_of(std::span(view->bgm_events),
-            [](const auto& event) { return event.selected || event.proposal_ghost; });
-        const auto hold_holes=compose_hover_holes(paint,7);
-        const auto note_holes=compose_note_holes(paint);
-        const bool grouped=!active_notes && !active_bgm && hold_holes.has_value();
-        draw_compose_cached_pass(paint,7,true,!grouped,[&](const ComposePaintContext& cached) {
-            draw_compose_hold_bodies(cached);
-            if (grouped) {
-                ComposeHoveredBgm ignored{};
-                draw_compose_bgm_events(cached,ignored);
-            }
-        },hold_holes ? std::span<const SDL_FRect>(*hold_holes) : std::span<const SDL_FRect>{});
-        const auto hovered_bgm = draw_compose_audio_markers(paint,!grouped);
-        draw_compose_cached_pass(paint,9,true,active_notes || !note_holes ||
-            !wormedit::ui::nuklear::can_retain_compose_glyphs(context),
-            [&](const ComposePaintContext& cached) { draw_compose_notes(cached); },
-            note_holes ? std::span<const SDL_FRect>(*note_holes) : std::span<const SDL_FRect>{});
-        if (wormedit::ui::compose_notes_dimmed(compose_mode_of(*paint.view)))
-            draw_compose_notes_veil(paint);
-        draw_compose_paint_ghost(paint);
+        const auto hovered_bgm = draw_compose_scrolling_content(paint, timing_layout);
         draw_compose_foreground_markers(paint);
         draw_compose_editor_overlays(paint, hovered_bgm);
     }

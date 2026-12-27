@@ -565,6 +565,8 @@ auto renderer_t::envelope_for_key(envelope_key_t key, layer_t layer, std::span<c
         cache.zoom = stem_zoom_enabled_ ? stem_zoom_ : 1;
         if (stem_zoom_enabled_) generation = hash_value(generation, std::bit_cast<std::uint64_t>(stem_zoom_));
     }
+    // The frame that these rows were prepared for was never shown, so the texture does not have them.
+    if (cache.pending) cache.plan.invalidate();
     cache.plan.update(generation, first, cache.fingerprints);
     prepare_envelope_raster(cache, first);
     composite_envelope(layer, cache);

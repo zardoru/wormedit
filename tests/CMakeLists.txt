@@ -707,6 +707,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
     add_executable(wormedit_field_renderer_tests
         ui/field_renderer_tests.cpp
         ui/field_motion_tests.cpp
+        ui/field_envelope_tests.cpp
         ui/step_curve_tests.cpp
         ui/field_tile_cache_tests.cpp
     )

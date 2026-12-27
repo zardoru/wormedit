@@ -435,47 +435,6 @@ auto collect_owned_chart_names(const conversion_publication_plan_payload_t& plan
     return std::nullopt;
 }
 
-auto prune_stale_chart_files(const fs::path& staging, const output_ownership_t& ownership,
-                             std::string_view group_key,
-                             const std::set<std::string>& current_files,
-                             std::size_t& pruned_files) -> std::optional<std::string> {
-    const auto previous = ownership.find(std::string{group_key});
-    if (previous == ownership.end()) {
-        return std::nullopt;
-    }
-    std::error_code error;
-    for (const auto& [filename, recorded] : previous->second) {
-        const auto old_path = staging / filename;
-        const auto old_status = fs::symlink_status(old_path, error);
-        if (error == std::errc::no_such_file_or_directory) {
-            error.clear();
-            continue;
-        }
-        if (error || !fs::is_regular_file(old_status)) {
-            return "A tracked generated chart is no longer a regular file.";
-        }
-        const auto actual = file_identity(old_path);
-        if (!actual) {
-            return "Could not verify an earlier generated chart.";
-        }
-        if (*actual != recorded) {
-            if (current_files.contains(filename)) {
-                return "A generated chart was edited since publication; move it before replacing.";
-            }
-            continue;
-        }
-        if (current_files.contains(filename)) {
-            continue;
-        }
-        const auto removed = fs::remove(old_path, error);
-        if (error) {
-            return "Could not remove a stale generated chart from staging.";
-        }
-        pruned_files += removed ? 1 : 0;
-    }
-    return std::nullopt;
-}
-
 auto output_directory(const output_group_t& group) -> fs::path {
     return group.destination_kind == output_destination_kind_t::file ? group.relative_output_path.parent_path()
                                                                      : group.relative_output_path;
@@ -494,6 +453,68 @@ auto is_chart_of_family(const fs::path& path, format_family_t family) -> bool {
     case format_family_t::quaver: return false;
     }
     return false;
+}
+
+// Chart file names end with the ID of their chart.
+auto has_chart_named(const output_group_t& group, std::string_view filename) -> bool {
+    const auto stem = filename.substr(0, filename.rfind('.'));
+    return std::ranges::any_of(group.charts, [&](chart_id_t chart) {
+        return stem.ends_with("-" + std::to_string(chart.value));
+    });
+}
+
+// Targets with the same destination share one ownership record. The chart in a name tells whose file it is; one
+// without a chart, such as cut audio, may be of any of them.
+auto may_belong_to_other_group(const std::string& filename, const output_group_t& group,
+                               std::span<const output_group_t> groups) -> bool {
+    const bool has_own_format = is_chart_of_family(filename, group.family);
+    if (has_own_format && has_chart_named(group, filename)) return false;
+    return std::ranges::any_of(groups, [&](const auto& other) {
+        if (other.name == group.name || other.relative_output_path != group.relative_output_path) return false;
+        return is_chart_of_family(filename, other.family) ? has_chart_named(other, filename) : !has_own_format;
+    });
+}
+
+struct stale_file_context_t {
+    const fs::path& staging;
+    const output_group_t& group;
+    const conversion_publication_options_t& options;
+    const std::set<std::string>& current_files;
+};
+
+// Removes a file of an earlier export that this one does not write, unless it was changed since.
+auto prune_stale_file(const stale_file_context_t& context, const std::string& filename,
+                      const file_identity_t& recorded, std::size_t& pruned_files) -> std::optional<std::string> {
+    std::error_code error;
+    const auto path = context.staging / filename;
+    const auto status = fs::symlink_status(path, error);
+    if (error == std::errc::no_such_file_or_directory) return std::nullopt;
+    if (error || !fs::is_regular_file(status)) return "A tracked generated chart is no longer a regular file.";
+    const auto actual = file_identity(path);
+    if (!actual) return "Could not verify an earlier generated chart.";
+    const bool is_current = context.current_files.contains(filename);
+    if (*actual != recorded && is_current && !context.options.replaces_changed_files)
+        return "A generated chart was edited since publication; move it before replacing.";
+    if (*actual != recorded || is_current) return std::nullopt;
+    const auto removed = fs::remove(path, error);
+    if (error) return "Could not remove a stale generated chart from staging.";
+    pruned_files += removed ? 1 : 0;
+    return std::nullopt;
+}
+
+// Leaves only the records that may belong to another group.
+auto prune_stale_files(const stale_file_context_t& context, std::map<std::string, file_identity_t>& records,
+                       std::size_t& pruned_files) -> std::optional<std::string> {
+    std::map<std::string, file_identity_t> kept;
+    for (const auto& [filename, recorded] : records) {
+        if (!context.current_files.contains(filename) &&
+            may_belong_to_other_group(filename, context.group, context.options.groups))
+            kept.emplace(filename, recorded);
+        else if (auto failure = prune_stale_file(context, filename, recorded, pruned_files))
+            return failure;
+    }
+    records = std::move(kept);
+    return std::nullopt;
 }
 
 // Whether the export leaves the file alone for a known reason, or removes it by itself.
@@ -537,7 +558,6 @@ struct staged_chart_write_t {
 
 auto write_generated_charts(staged_chart_write_t context) -> std::optional<std::string> {
     std::error_code error;
-    context.ownership[context.group_key].clear();
     for (const auto& file : context.plan.files) {
         if (!is_allowed(context.options, conversion_publication_stage_t::write_output)) {
             return "Output writing was interrupted.";
@@ -782,12 +802,34 @@ auto find_leftover_charts(const fs::path& project_directory, const output_group_
         std::error_code status_error;
         const auto status = it->symlink_status(status_error);
         if (status_error || !fs::is_regular_file(status) || name.starts_with('.') || !is_safe_name(name) ||
-            !is_chart_of_family(it->path(), group.family) || written.contains(text_util::ascii_lowercase(name)))
+            !is_chart_of_family(it->path(), group.family) || written.contains(text_util::ascii_lowercase(name)) ||
+            may_belong_to_other_group(name, group, groups))
             continue;
         if (!is_expected_chart(it->path(), name, ownership, group_key, groups))
             result.push_back(relative_directory / it->path().filename());
     }
     std::ranges::sort(result);
+    return result;
+}
+
+auto find_changed_files(const fs::path& project_directory, const output_group_t& group,
+                        const conversion_publication_plan_payload_t& plan) -> std::vector<fs::path> {
+    const auto relative_directory = output_directory(group);
+    output_ownership_t ownership;
+    std::string failure;
+    // Publication reports an unreadable manifest.
+    if (!read_ownership(project_directory / relative_directory, ownership, failure)) return {};
+    const auto& records = ownership[group.relative_output_path.generic_string()];
+    std::vector<fs::path> result;
+    const auto inspect = [&](const fs::path& path) {
+        const auto record = records.find(path.lexically_relative(relative_directory).generic_string());
+        std::error_code error;
+        if (record != records.end() && fs::is_regular_file(project_directory / path, error) &&
+            file_identity(project_directory / path) != record->second)
+            result.push_back(path);
+    };
+    for (const auto& file : plan.files) inspect(file.project_relative_path);
+    for (const auto& file : plan.generated_files) inspect(file);
     return result;
 }
 
@@ -862,8 +904,8 @@ auto create_conversion_group(const fs::path& project_directory, const output_gro
         return result;
     }
     std::size_t pruned_files{};
-    if (auto failure = prune_stale_chart_files(staging.path, ownership, group_key, current_files,
-                                              pruned_files)) {
+    if (auto failure = prune_stale_files({staging.path, group, options, current_files}, ownership[group_key],
+                                         pruned_files)) {
         result.diagnostics.errors.push_back({conversion_publication_code_t::staging_failed, std::move(*failure)});
         return result;
     }

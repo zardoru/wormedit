@@ -71,6 +71,11 @@ using staged_asset_discovery_outcome_t =
     const conversion_publication_plan_payload_t& plan, std::span<const output_group_t> groups)
     -> std::vector<std::filesystem::path>;
 
+// Files that the export would write over although something else changed them since `group` last wrote them, such
+// as osu!'s editor. Project-relative.
+[[nodiscard]] auto find_changed_files(const std::filesystem::path& project_directory, const output_group_t& group,
+    const conversion_publication_plan_payload_t& plan) -> std::vector<std::filesystem::path>;
+
 enum class conversion_publication_stage_t {
     copy_existing,
     write_output,
@@ -86,6 +91,10 @@ struct conversion_publication_options_t {
     std::vector<project_asset_copy_request_t> pending_assets;
     // Project-relative charts from find_leftover_charts that the user chose to delete.
     std::vector<std::filesystem::path> deleted_charts;
+    // Whether the user agreed to replace the files from find_changed_files. Without it they stop the publication.
+    bool replaces_changed_files{};
+    // The project's targets. An earlier file that may belong to another one with the same destination is kept.
+    std::span<const output_group_t> groups;
     std::function<bool(conversion_publication_stage_t)> allow_stage;
     // Called only inside private atomic staging, after all destination preflight.
     std::function<std::optional<std::string>(const std::filesystem::path&)> stage_generated_files;

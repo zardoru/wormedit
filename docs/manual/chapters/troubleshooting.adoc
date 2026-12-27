@@ -57,7 +57,8 @@ conversion loss, conflicting metadata or missing resource before Export. A disab
 target's membership checklist includes the incompatibility reason.
 
 If files already exist, *Ask* opens a conflict confirmation, *Keep* leaves existing files alone
-and *Replace* allows replacement. Preview does not publish files. Read the completion notification
+and *Replace* allows replacement, asking only about files that another program changed since the last
+export. Preview does not publish files. Read the completion notification
 for the actual destination; do not assume the working directory is the export directory.
 
 == No sound or an input key does nothing

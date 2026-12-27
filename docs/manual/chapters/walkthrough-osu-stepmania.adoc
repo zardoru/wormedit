@@ -117,6 +117,10 @@ charts.
   saved in the game's own editor before you renamed the difficulty. They stay unless you check
   *Delete these charts permanently*. *Replace* and *Keep* never delete them and name them in the notification.
   An earlier export that nothing has changed is removed without a question.
++
+A file marked *changed since the last export* was saved by another program, such as the game's own editor.
+Replacing it loses what was changed there, so *Replace* asks about such files too. Targets with the same
+folder keep each other's charts.
 . In the osu!mania target's editor, set *HP* and *OD* beside each included chart, from
   0 to 10. osu! uses 5 for an empty one. The values belong to the difficulty, so its other osu! targets
   use them too, and BMS and native charts can have them.

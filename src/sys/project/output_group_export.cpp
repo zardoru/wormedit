@@ -257,7 +257,9 @@ auto publish_prepared_output(const output_group_export_request_t& input,
     publication.stop = stop;
     publication.progress = input.progress.get();
     publication.pending_assets = prepared.pending_assets;
+    publication.groups = input.document.output_groups;
     if (input.plan.deleted_charts) publication.deleted_charts = prepared.leftover_charts;
+    publication.replaces_changed_files = input.plan.deleted_charts.has_value();
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (is_conversion_needs_slice_spans(input.document, prepared.request) || !prepared.converted.cut_audio_plans.empty() ||
         !prepared.converted.asset_copies.empty()) {
@@ -278,7 +280,6 @@ auto publish_prepared_output(const output_group_export_request_t& input,
 
 struct prepared_output_batch_t {
     std::vector<output_group_export_preparation_t> preparations;
-    std::string conflicts;
 
     // Leaves each leftover with one target, and none that another target of the batch writes.
     void settle_leftovers(const std::optional<std::vector<std::filesystem::path>>& deleted) {
@@ -345,20 +346,29 @@ class export_input_t {
     std::shared_ptr<const song_document_t> charts_;
 };
 
-// What the user has to decide before anything is written.
-auto prepared_output_question(const prepared_output_batch_t& batch, std::span<const output_group_export_target_t> targets,
-                              bool is_answered) -> std::optional<output_group_export_task_result_t> {
+// What the user has to decide before anything is written. A target that always replaces asks only about files that
+// something else changed.
+auto prepared_output_question(const prepared_output_batch_t& batch, std::span<const output_group_export_target_t> targets)
+    -> std::optional<output_group_export_task_result_t> {
+    std::string replaced;
     std::vector<std::filesystem::path> leftovers;
-    for (std::size_t index = 0; !is_answered && index < targets.size(); ++index)
-        if (const auto& found = batch.preparations[index].leftover_charts;
-            targets[index].existing_files == existing_files_policy_t::ask)
-            leftovers.insert(leftovers.end(), found.begin(), found.end());
-    if (batch.conflicts.empty() && leftovers.empty()) return std::nullopt;
+    for (std::size_t index = 0; index < targets.size(); ++index) {
+        const auto& prepared = batch.preparations[index];
+        const bool asks = targets[index].existing_files == existing_files_policy_t::ask;
+        for (const auto& path : prepared.conflicts) {
+            const bool is_changed = std::ranges::contains(prepared.changed_files, path);
+            if (asks || is_changed)
+                replaced += targets[index].group.name + ": " + path.generic_string() +
+                            (is_changed ? " (changed since the last export)\n" : "\n");
+        }
+        if (asks) leftovers.insert(leftovers.end(), prepared.leftover_charts.begin(), prepared.leftover_charts.end());
+    }
+    if (replaced.empty() && leftovers.empty()) return std::nullopt;
     return output_group_export_task_result_t{
         .confirmation_required = true,
-        .message = batch.conflicts.empty() ? "Other charts in the export folder" : "Replace existing files?",
+        .message = replaced.empty() ? "Other charts in the export folder" : "Replace existing files?",
         .severity = notification_severity_t::warning,
-        .detail = batch.conflicts,
+        .detail = std::move(replaced),
         .leftover_charts = std::move(leftovers)};
 }
 
@@ -383,9 +393,6 @@ auto prepare_output_targets(const export_input_t& input,
             return std::unexpected(
                 output_group_export_task_result_t{.message = prefix + prepared->blocking_error,
                     .target = prepared->blocking_target});
-        if (target.existing_files == existing_files_policy_t::ask)
-            for (const auto& path : prepared->conflicts)
-                batch.conflicts += target.group.name + ": " + path.generic_string() + "\n";
         if (!prepared->conflicts.empty() &&
             target.existing_files == existing_files_policy_t::keep)
             return std::unexpected(output_group_export_task_result_t{
@@ -507,6 +514,7 @@ auto prepare_output(const output_group_export_request_t& input, std::stop_token 
     if (!conflicts)
         return std::unexpected(conflicts.error());
     prepared.conflicts = std::move(*conflicts);
+    prepared.changed_files = find_changed_files(input.asset_base, input.plan.group, prepared.publication);
     build_file_plan(input, prepared);
     return prepared;
 }
@@ -524,8 +532,8 @@ auto run_output_group_export(const output_group_export_request_t& input, std::st
     auto prepared = prepare_output_targets(*source, targets, stop);
     if (!prepared) return std::move(prepared.error());
     prepared->settle_leftovers(input.plan.deleted_charts);
-    if (auto question = prepared_output_question(*prepared, targets, input.plan.deleted_charts.has_value()))
-        return std::move(*question);
+    if (!input.plan.deleted_charts)
+        if (auto question = prepared_output_question(*prepared, targets)) return std::move(*question);
     output_group_export_task_result_t completed{
         .published = true,
         .message = targets.size() == 1

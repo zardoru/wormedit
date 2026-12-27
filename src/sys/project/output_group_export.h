@@ -95,6 +95,8 @@ struct output_group_export_preparation_t {
     std::vector<project_asset_copy_request_t> pending_assets;
     conversion_publication_plan_payload_t publication;
     std::vector<std::filesystem::path> conflicts;
+    // Those of `conflicts` that something else changed; see find_changed_files.
+    std::vector<std::filesystem::path> changed_files;
     // Other charts in the export folder; see find_leftover_charts.
     std::vector<std::filesystem::path> leftover_charts;
     std::vector<output_group_export_file_plan_t> files;

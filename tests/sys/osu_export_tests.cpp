@@ -4,6 +4,7 @@
 #include <wormedit/formats/osu_mania.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <filesystem>
@@ -264,4 +265,81 @@ TEST_CASE("Exporting all targets does not ask about charts that the same run wri
     CHECK(project.run(*plan).published);
     CHECK(project.exported_files("ssc") == names_t{"assets/kick.wav", "assets/song.mp3", "first.ssc", "second.ssc"});
     CHECK(text_of(project.root / "ssc/second.ssc") != "old");
+}
+
+namespace {
+// Two targets that write into the same folder, one for each difficulty.
+struct shared_folder_t : osu_project_t {
+    shared_folder_t() {
+        song.output_groups = {easy(), hard()};
+        song.output_groups.back().name = "osu! hard";
+        publish(song.output_groups.front());
+        publish(song.output_groups.back());
+    }
+};
+const names_t both_charts{"assets/kick.wav", "easy-1.osu", "hard-1001.osu", "song.mp3"};
+}
+
+TEST_CASE("Targets with the same folder keep each other's charts", "[integration][export][shared-folder]") {
+    const shared_folder_t project;
+    CHECK(project.exported_files() == both_charts);
+    for (const auto& group : project.song.output_groups) {
+        CHECK(project.export_with(group).leftover_charts.empty());
+        CHECK(project.run_answered(group, {}).published);
+        CHECK(project.exported_files() == both_charts);
+    }
+}
+
+TEST_CASE("A target does not ask about a chart of its folder that osu! saved for another target",
+          "[integration][export][shared-folder]") {
+    const shared_folder_t project;
+    project.save_in_osu("hard-1001.osu");
+    const auto saved = text_of(project.root / "osu/hard-1001.osu");
+    CHECK(project.export_with(project.song.output_groups.front()).leftover_charts.empty());
+    CHECK(project.run_answered(project.song.output_groups.front(), {}).published);
+    CHECK(text_of(project.root / "osu/hard-1001.osu") == saved);
+    // The other target still knows that the chart is not the one that it wrote.
+    CHECK(project.export_with(project.song.output_groups.back()).detail.contains("changed since the last export"));
+}
+
+TEST_CASE("Targets with the same folder still replace their own renamed charts", "[integration][export][shared-folder]") {
+    shared_folder_t project;
+    project.song.charts.back().metadata.name = "Expert";
+    // The new chart does not exist until its own target is exported.
+    CHECK(project.run_answered(project.song.output_groups.front(), {}).published);
+    CHECK(project.exported_files() == both_charts);
+    project.publish(project.song.output_groups.back());
+    CHECK(project.exported_files() == names_t{"assets/kick.wav", "easy-1.osu", "expert-1001.osu", "song.mp3"});
+}
+
+TEST_CASE("A chart that no target of a shared folder has any more is removed", "[integration][export][shared-folder]") {
+    shared_folder_t project;
+    project.song.output_groups.back().charts = project.song.output_groups.front().charts;
+    CHECK(project.run_answered(project.song.output_groups.front(), {}).published);
+    CHECK(project.exported_files() == names_t{"assets/kick.wav", "easy-1.osu", "song.mp3"});
+}
+
+TEST_CASE("Replacing a chart that osu! saved needs a yes", "[integration][export][changed-charts]") {
+    const osu_project_t project;
+    auto group = project.easy();
+    project.publish(group);
+    const auto exported = text_of(project.root / "osu/easy-1.osu");
+    project.save_in_osu("easy-1.osu");
+    group.existing_files = GENERATE(existing_files_policy_t::ask, existing_files_policy_t::replace);
+    const auto asked = project.export_with(group);
+    CHECK(asked.confirmation_required);
+    CHECK(asked.detail == "osu!: osu/easy-1.osu (changed since the last export)\n");
+    CHECK(text_of(project.root / "osu/easy-1.osu") != exported);
+    const auto answered = project.run_answered(group, {});
+    INFO(answered.message);
+    CHECK(answered.published);
+    CHECK(text_of(project.root / "osu/easy-1.osu") == exported);
+}
+
+TEST_CASE("A target that always replaces does not ask about its unchanged charts", "[integration][export][changed-charts]") {
+    const osu_project_t project;
+    auto group = project.easy();
+    group.existing_files = existing_files_policy_t::replace;
+    project.publish(group);
+    project.publish(group);
 }

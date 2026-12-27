@@ -224,7 +224,8 @@ TEST_CASE("new audio project imports places saves and publishes a background for
              .source_path = music,
              .relative_output_path = group.relative_output_path,
              .destination_kind = group.destination_kind,
-             .asset = document->audio_assets.front().id});
+             .asset = document->audio_assets.front().id,
+             .folder = wormedit::export_song_folder(group.family)});
         require_publication(copied.has_value());
         const auto copied_image = wormedit::create_export_asset_copy(
             {.project_directory = temporary.path, .source_path = image,

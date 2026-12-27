@@ -53,12 +53,19 @@ struct export_asset_copy_request_t {
     asset_id_t asset;
     std::uintmax_t maximum_bytes{64ULL * 1024ULL * 1024ULL * 1024ULL};
     std::function<bool(const std::filesystem::path&)> validate_temporary{};
+    // Relative to the chart's folder; empty for the chart's folder itself.
+    std::filesystem::path folder{default_project_asset_directory};
 };
+
+// Where an exported chart's song goes, relative to the chart's folder. osu!'s editor drops the folder from the
+// song's name when it saves a chart, so for osu! the song lies beside the chart.
+[[nodiscard]] auto export_song_folder(format_family_t family) -> std::filesystem::path;
 
 [[nodiscard]] auto export_asset_directory(const std::filesystem::path& relative_output_path)
     -> std::optional<std::filesystem::path>;
 [[nodiscard]] auto export_asset_directory(const std::filesystem::path& relative_output_path,
-                                          output_destination_kind_t destination_kind)
+                                          output_destination_kind_t destination_kind,
+                                          const std::filesystem::path& folder = default_project_asset_directory)
     -> std::optional<std::filesystem::path>;
 
 // Converts the copy result's project-relative path to the reference a chart
@@ -66,7 +73,8 @@ struct export_asset_copy_request_t {
 [[nodiscard]] auto
 export_asset_reference_path(const std::filesystem::path& relative_output_path,
                             const std::filesystem::path& copied_project_relative_path,
-                            std::optional<output_destination_kind_t> destination_kind = std::nullopt)
+                            std::optional<output_destination_kind_t> destination_kind = std::nullopt,
+                            const std::filesystem::path& folder = default_project_asset_directory)
     -> std::optional<std::filesystem::path>;
 
 struct project_asset_copy_receipt_t {
@@ -107,7 +115,7 @@ using project_asset_copy_outcome_t =
                                               std::stop_token stop = {})
     -> project_asset_copy_outcome_t;
 
-// Stages a resource beside one output group's chart under its assets folder.
+// Stages a resource beside one output group's chart, in the folder that the request names.
 // The result's relative path is project-relative. No document reference is
 // changed; the exporter may use the path relative to the output directory.
 [[nodiscard]] auto create_export_asset_copy(const export_asset_copy_request_t& request,

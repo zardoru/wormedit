@@ -428,6 +428,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
         sys/slice_model_tests.cpp
         sys/audio_part_tests.cpp
         sys/chart_only_export_tests.cpp
+        sys/osu_export_tests.cpp
         core/audio_slice_content_tests.cpp
         core/audio_slice_render_tests.cpp
         formats/slice_span_render_tests.cpp

@@ -678,46 +678,57 @@ auto inspect_project_asset_file(const project_asset_copy_request_t& request, std
     return copy_resource_file_to_relative_directory(planned->front(), request.relative_directory, stop, true);
 }
 
+static auto default_destination_kind(const std::filesystem::path& relative_output_path) -> output_destination_kind_t {
+    return relative_output_path.has_extension() ? output_destination_kind_t::file : output_destination_kind_t::directory;
+}
+
+static auto requested_export_directory(const export_asset_copy_request_t& request)
+    -> std::optional<std::filesystem::path> {
+    return export_asset_directory(request.relative_output_path,
+        request.destination_kind.value_or(default_destination_kind(request.relative_output_path)), request.folder);
+}
+
+auto export_song_folder(format_family_t family) -> std::filesystem::path {
+    return family == format_family_t::osu_mania ? std::filesystem::path{}
+                                                : std::filesystem::path{default_project_asset_directory};
+}
+
 auto export_asset_directory(const std::filesystem::path& relative_output_path)
     -> std::optional<std::filesystem::path> {
-    return export_asset_directory(
-        relative_output_path, relative_output_path.has_extension()
-                                  ? output_destination_kind_t::file
-                                  : output_destination_kind_t::directory);
+    return export_asset_directory(relative_output_path, default_destination_kind(relative_output_path));
 }
 
 auto export_asset_directory(const std::filesystem::path& relative_output_path,
-                            output_destination_kind_t destination_kind)
+                            output_destination_kind_t destination_kind, const std::filesystem::path& folder)
     -> std::optional<std::filesystem::path> {
     if (!is_valid_relative(relative_output_path) || relative_output_path.filename().empty() ||
         relative_output_path.filename() == "." || relative_output_path.filename() == "..")
         return std::nullopt;
-    return (destination_kind == output_destination_kind_t::file
-                ? relative_output_path.parent_path()
-                : relative_output_path) /
-           "assets";
+    const auto directory = destination_kind == output_destination_kind_t::file
+                               ? relative_output_path.parent_path()
+                               : relative_output_path;
+    // An empty folder must not leave a trailing separator.
+    const auto result = folder.empty() ? directory : directory / folder;
+    return result.empty() ? std::nullopt : std::optional{result};
 }
 
 auto export_asset_reference_path(const std::filesystem::path& relative_output_path,
                                  const std::filesystem::path& copied_project_relative_path,
-                                 std::optional<output_destination_kind_t> destination_kind)
+                                 std::optional<output_destination_kind_t> destination_kind,
+                                 const std::filesystem::path& folder)
     -> std::optional<std::filesystem::path> {
-    const auto directory = destination_kind
-                               ? export_asset_directory(relative_output_path, *destination_kind)
-                               : export_asset_directory(relative_output_path);
+    const auto directory = export_asset_directory(relative_output_path,
+        destination_kind.value_or(default_destination_kind(relative_output_path)), folder);
     if (!directory || !is_valid_relative(copied_project_relative_path) ||
         copied_project_relative_path.parent_path() != *directory ||
         copied_project_relative_path.filename().empty())
         return std::nullopt;
-    return std::filesystem::path{"assets"} / copied_project_relative_path.filename();
+    return folder / copied_project_relative_path.filename();
 }
 
 auto create_export_asset_copy(const export_asset_copy_request_t& request, std::stop_token stop)
     -> project_asset_copy_outcome_t {
-    const auto directory = request.destination_kind
-                               ? export_asset_directory(request.relative_output_path,
-                                                        *request.destination_kind)
-                               : export_asset_directory(request.relative_output_path);
+    const auto directory = requested_export_directory(request);
     if (!directory) {
         return std::unexpected(error_t<failure_code_t>{
             failure_code_t::invalid_request,
@@ -736,10 +747,7 @@ auto create_export_asset_copy(const export_asset_copy_request_t& request, std::s
 
 auto inspect_export_asset_file(const export_asset_copy_request_t& request, std::stop_token stop)
     -> project_asset_copy_outcome_t {
-    const auto directory = request.destination_kind
-                               ? export_asset_directory(request.relative_output_path,
-                                                        *request.destination_kind)
-                               : export_asset_directory(request.relative_output_path);
+    const auto directory = requested_export_directory(request);
     if (!directory)
         return std::unexpected(error_t<failure_code_t>{
             failure_code_t::invalid_request,
@@ -761,7 +769,7 @@ auto discard_unlinked_project_asset_copy(const project_asset_copy_request_t& req
 
 auto discard_unlinked_export_asset_copy(const export_asset_copy_request_t& request,
                                         const project_asset_copy_receipt_t& copy) -> bool {
-    const auto directory = export_asset_directory(request.relative_output_path);
+    const auto directory = requested_export_directory(request);
     if (!directory)
         return false;
     return discard_unlinked_copy({.project_directory = request.project_directory,

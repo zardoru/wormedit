@@ -18,10 +18,12 @@ namespace wormedit::sys {
 struct metadata_output_path_query_t {
     const std::filesystem::path& path;
     output_destination_kind_t destination;
+    format_family_t family;
 };
 struct metadata_output_path_key_t {
     std::filesystem::path path;
     output_destination_kind_t destination;
+    format_family_t family;
     [[nodiscard]] auto operator==(const metadata_output_path_query_t& query) const -> bool;
     [[nodiscard]] static auto from(const metadata_output_path_query_t& query)
         -> metadata_output_path_key_t;
@@ -29,7 +31,8 @@ struct metadata_output_path_key_t {
 };
 struct metadata_output_path_text_t {
     std::string path;
-    std::string asset_directory;
+    std::string chart_directory;
+    std::string song_directory;
 };
 struct metadata_channel_summary_key_t {
     std::optional<channel_map_report_t> report;

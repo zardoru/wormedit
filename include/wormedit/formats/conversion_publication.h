@@ -42,6 +42,10 @@ struct conversion_publication_plan_payload_t {
 using staged_asset_discovery_outcome_t =
     result_t<std::vector<conversion_request_t::staged_asset_t>, std::string>;
 
+// The folder that an export of `group` puts an asset into, relative to the charts.
+[[nodiscard]] auto export_asset_folder(const song_document_t& song, const output_group_t& group,
+                                       asset_id_t asset) -> std::filesystem::path;
+
 // Rebuilds chart-relative asset mappings from byte-identical copies already
 // present beside the output group. Reads resource and selected sound-channel assets; missing
 // or changed source files reject rather than silently exporting stale copies.

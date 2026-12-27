@@ -347,7 +347,7 @@ TEST_CASE("Osu StepMania walkthrough saves and publishes both groups with song a
         const project_asset_copy_request_t music{.source_path = song_path(),
             .asset = history.document.audio_assets.front().id};
         const auto asset_directory = export_asset_directory(group.relative_output_path,
-                                                             group.destination_kind);
+            group.destination_kind, export_song_folder(group.family));
         expect(asset_directory);
         expect(std::filesystem::is_regular_file(root / *asset_directory /
                                                 music.source_path.filename()));

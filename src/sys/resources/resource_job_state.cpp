@@ -99,7 +99,8 @@ auto complete_resource_copy(const resource_copy_identity_t& request,
     using namespace wormedit;
     if (!request.export_copy)
         return complete_project_resource_copy(request, copied, history, workspace);
-    const auto reference = export_asset_reference_path(request.output_path, copied.relative_path);
+    const auto reference = export_asset_reference_path(request.output_path, copied.relative_path, std::nullopt,
+                                                       request.export_folder);
     if (!reference)
         return {.message = "Export copy finished, but its chart-relative path is invalid.",
                 .severity = notification_severity_t::warning};
@@ -150,7 +151,8 @@ auto runtime::resource_copy_t::copy_file(const resource_copy_request_t& request,
             ? create_export_asset_copy({.project_directory = request.project_directory,
                                         .source_path = request.target.source_path,
                                         .relative_output_path = request.target.output_path,
-                                        .asset = request.target.asset},
+                                        .asset = request.target.asset,
+                                        .folder = request.target.export_folder},
                                        stop)
             : create_project_asset_copy({.project_directory = request.project_directory,
                                          .source_path = request.target.source_path,

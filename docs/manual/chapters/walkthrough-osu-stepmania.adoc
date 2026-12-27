@@ -113,6 +113,10 @@ charts.
   This opens the normal target editor; nothing is added until you click *Save*.
 . Set *Existing files* to *Ask*, *Replace*, or *Keep*. *Ask* publishes immediately when every
   planned filename is free, and shows one confirmation listing conflicts before replacing any file.
+  It also asks when the folder has other charts of the target's format, such as an earlier export that you
+  saved in the game's own editor before you renamed the difficulty. They stay unless you check
+  *Delete these charts permanently*. *Replace* and *Keep* never delete them and name them in the notification.
+  An earlier export that nothing has changed is removed without a question.
 . In the osu!mania target's editor, set *HP* and *OD* beside each included chart, from
   0 to 10. osu! uses 5 for an empty one. The values belong to the difficulty, so its other osu! targets
   use them too, and BMS and native charts can have them.

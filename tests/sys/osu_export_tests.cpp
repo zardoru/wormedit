@@ -51,6 +51,11 @@ struct osu_project_t {
         return {.name = "osu!", .family = format_family_t::osu_mania, .charts = std::move(charts),
                 .relative_output_path = "osu"};
     }
+    [[nodiscard]] auto ssc(const char* path) const -> output_group_t {
+        return {.name = path, .family = format_family_t::stepmania, .charts = {song.charts.front().id},
+                .destination_kind = output_destination_kind_t::file, .relative_output_path = path,
+                .stepmania = stepmania_export_policy_t{}};
+    }
     [[nodiscard]] auto easy() const -> output_group_t { return group({song.charts.front().id}); }
     [[nodiscard]] auto hard() const -> output_group_t { return group({song.charts.back().id}); }
     [[nodiscard]] auto export_with(const output_group_t& group) const -> sys::output_group_export_task_result_t {
@@ -58,6 +63,17 @@ struct osu_project_t {
     }
     [[nodiscard]] auto run(sys::output_group_export_plan_t plan) const -> sys::output_group_export_task_result_t {
         return sys::run_output_group_export({.document = song, .plan = std::move(plan), .asset_base = root}, {});
+    }
+    // Answers the question of an export of `group`.
+    [[nodiscard]] auto run_answered(const output_group_t& group, std::vector<std::filesystem::path> deleted) const
+        -> sys::output_group_export_task_result_t {
+        auto plan = sys::output_group_export_plan_t::from(song, group);
+        plan.answer(std::move(deleted));
+        return run(std::move(plan));
+    }
+    // As osu!'s editor does it.
+    void save_in_osu(const std::string& chart) const {
+        std::ofstream(root / "osu" / chart, std::ios::app) << "\n";
     }
     void publish(const output_group_t& group) const {
         const auto exported = export_with(group);
@@ -76,6 +92,7 @@ struct osu_project_t {
 };
 
 using names_t = std::vector<std::string>;
+using paths_t = std::vector<std::filesystem::path>;
 
 } // namespace
 
@@ -150,4 +167,101 @@ TEST_CASE("Only osu! wants the song beside the chart", "[unit][export][osu]") {
     CHECK(export_asset_folder(project.song, group, music) == "assets");
     CHECK(export_song_folder(format_family_t::bms) == "assets");
     CHECK(export_song_folder(format_family_t::osu_mania).empty());
+}
+
+TEST_CASE("A renamed difficulty replaces its untouched chart without a question", "[integration][export][leftovers]") {
+    osu_project_t project;
+    project.publish(project.easy());
+    project.song.charts.front().metadata.name = "Beginner";
+    project.publish(project.easy());
+    CHECK(project.exported_files() == names_t{"assets/kick.wav", "beginner-1.osu", "song.mp3"});
+}
+
+namespace {
+// A difficulty that was exported, saved in osu! and then renamed.
+struct renamed_in_wormedit_t : osu_project_t {
+    renamed_in_wormedit_t() {
+        publish(easy());
+        save_in_osu("easy-1.osu");
+        song.charts.front().metadata.name = "Beginner";
+    }
+};
+}
+
+TEST_CASE("A renamed difficulty asks about the chart that osu! saved", "[integration][export][leftovers]") {
+    const renamed_in_wormedit_t project;
+    const auto asked = project.export_with(project.easy());
+    CHECK(asked.confirmation_required);
+    CHECK_FALSE(asked.published);
+    CHECK(asked.detail.empty());
+    CHECK(asked.leftover_charts == paths_t{"osu/easy-1.osu"});
+    CHECK(project.exported_files() == names_t{"assets/kick.wav", "easy-1.osu", "song.mp3"});
+}
+
+TEST_CASE("A chart that osu! saved can stay beside the renamed one", "[integration][export][leftovers]") {
+    const renamed_in_wormedit_t project;
+    CHECK(project.run_answered(project.easy(), {}).published);
+    CHECK(project.exported_files() == names_t{"assets/kick.wav", "beginner-1.osu", "easy-1.osu", "song.mp3"});
+    // The question comes back, even though the export no longer knows that it once wrote the chart.
+    CHECK(project.export_with(project.easy()).leftover_charts == paths_t{"osu/easy-1.osu"});
+}
+
+TEST_CASE("A chart that osu! saved can be deleted for the renamed one", "[integration][export][leftovers]") {
+    const renamed_in_wormedit_t project;
+    CHECK(project.run_answered(project.easy(), {"osu/easy-1.osu"}).published);
+    CHECK(project.exported_files() == names_t{"assets/kick.wav", "beginner-1.osu", "song.mp3"});
+    CHECK(project.export_with(project.easy()).leftover_charts.empty());
+}
+
+TEST_CASE("An export deletes only leftover charts that it asked about", "[integration][export][leftovers]") {
+    const osu_project_t project;
+    project.publish(project.easy());
+    std::ofstream(project.root / "osu/guest.osu") << "guest";
+    std::ofstream(project.root / "osu/late.osu") << "late";
+    std::ofstream(project.root / "osu/notes.txt") << "notes";
+    std::ofstream(project.root / "osu/.hidden.osu") << "hidden";
+    CHECK(project.export_with(project.easy()).leftover_charts == paths_t{"osu/guest.osu", "osu/late.osu"});
+    // Neither the chart being written nor a file outside the question is deleted.
+    CHECK(project.run_answered(project.easy(), {"osu/guest.osu", "osu/easy-1.osu", "osu/notes.txt"}).published);
+    CHECK(project.exported_files() == names_t{"assets/kick.wav", "easy-1.osu", "late.osu", "notes.txt", "song.mp3"});
+}
+
+TEST_CASE("A policy that does not ask keeps leftover charts and names them", "[integration][export][leftovers]") {
+    const osu_project_t project;
+    project.publish(project.easy());
+    std::ofstream(project.root / "osu/guest.osu") << "guest";
+    auto group = project.easy();
+    group.existing_files = existing_files_policy_t::replace;
+    const auto exported = project.export_with(group);
+    CHECK(exported.published);
+    CHECK(exported.message.contains("Another chart is still in the export folder: osu/guest.osu"));
+    CHECK(text_of(project.root / "osu/guest.osu") == "guest");
+}
+
+TEST_CASE("Charts of the project's other targets are not leftovers", "[integration][export][leftovers]") {
+    osu_project_t project;
+    project.song.output_groups = {project.ssc("ssc/first.ssc"), project.ssc("ssc/second.ssc")};
+    project.publish(project.song.output_groups[0]);
+    project.publish(project.song.output_groups[1]);
+    // A target that got another file name leaves its old chart behind.
+    project.song.output_groups[0].relative_output_path = "ssc/renamed.ssc";
+    const auto asked = project.export_with(project.song.output_groups[1]);
+    CHECK(asked.detail == "ssc/second.ssc: ssc/second.ssc\n");
+    CHECK(asked.leftover_charts == paths_t{"ssc/first.ssc"});
+}
+
+TEST_CASE("Exporting all targets does not ask about charts that the same run writes", "[integration][export][leftovers]") {
+    osu_project_t project;
+    std::filesystem::create_directories(project.root / "ssc");
+    std::ofstream(project.root / "ssc/second.ssc") << "old";
+    std::ofstream(project.root / "ssc/other.ssc") << "other";
+    project.song.output_groups = {project.ssc("ssc/first.ssc"), project.ssc("ssc/second.ssc")};
+    auto plan = sys::output_group_export_plan_t::from_all(project.song, project.song.output_groups);
+    REQUIRE(plan);
+    const auto asked = project.run(*plan);
+    CHECK(asked.leftover_charts == paths_t{"ssc/other.ssc"});
+    plan->answer(asked.leftover_charts);
+    CHECK(project.run(*plan).published);
+    CHECK(project.exported_files("ssc") == names_t{"assets/kick.wav", "assets/song.mp3", "first.ssc", "second.ssc"});
+    CHECK(text_of(project.root / "ssc/second.ssc") != "old");
 }

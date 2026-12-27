@@ -3713,6 +3713,7 @@ struct application_t::implementation_t {
         flattened.view.compose.export_confirmation_revision = export_confirmation.document_revision;
         flattened.view.compose.export_confirmation_message = export_confirmation.message;
         flattened.view.compose.export_confirmation_detail = export_confirmation.detail;
+        flattened.view.compose.export_confirmation_leftover_charts = export_confirmation.leftover_charts;
         validate_minimap_start_frame(commands, session.history, views.project.compose_interaction_state);
         flattened.view.minimap_click_moves_paused_playhead =
             commands.preferences.minimap_click_moves_paused_playhead;

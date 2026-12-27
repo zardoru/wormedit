@@ -12,6 +12,7 @@
 #endif
 #include <wormedit/core/sound_export.h>
 #include <algorithm>
+#include <set>
 #include <utility>
 
 namespace wormedit::sys {
@@ -237,6 +238,18 @@ void build_file_plan(const output_group_export_request_t& input,
     }
 }
 
+// For the policies that do not ask.
+void report_leftover_charts(const std::vector<std::filesystem::path>& charts,
+                            output_group_export_task_result_t& completed) {
+    if (charts.empty()) return;
+    completed.message += charts.size() == 1
+        ? " Another chart is still in the export folder: " + charts.front().generic_string()
+        : " " + std::to_string(charts.size()) + " other charts are still in the export folder.";
+    truncate_notification_text(completed.message, notification_message_max_bytes);
+    for (const auto& chart : charts) completed.detail += "Still in the folder: " + chart.generic_string() + "\n";
+    truncate_notification_text(completed.detail, notification_detail_max_bytes);
+}
+
 auto publish_prepared_output(const output_group_export_request_t& input,
                              const output_group_export_preparation_t& prepared,
                              std::stop_token stop) -> output_group_export_task_result_t {
@@ -244,6 +257,7 @@ auto publish_prepared_output(const output_group_export_request_t& input,
     publication.stop = stop;
     publication.progress = input.progress.get();
     publication.pending_assets = prepared.pending_assets;
+    if (input.plan.deleted_charts) publication.deleted_charts = prepared.leftover_charts;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (is_conversion_needs_slice_spans(input.document, prepared.request) || !prepared.converted.cut_audio_plans.empty() ||
         !prepared.converted.asset_copies.empty()) {
@@ -258,12 +272,24 @@ auto publish_prepared_output(const output_group_export_request_t& input,
                                         prepared.converted, std::move(publication));
     output_group_export_task_result_t completed;
     complete_output_publication(published, prepared.converted, stop, completed);
+    if (completed.published && !input.plan.deleted_charts) report_leftover_charts(prepared.leftover_charts, completed);
     return completed;
 }
 
 struct prepared_output_batch_t {
     std::vector<output_group_export_preparation_t> preparations;
     std::string conflicts;
+
+    // Leaves each leftover with one target, and none that another target of the batch writes.
+    void settle_leftovers(const std::optional<std::vector<std::filesystem::path>>& deleted) {
+        std::set<std::filesystem::path> settled;
+        for (const auto& preparation : preparations)
+            for (const auto& file : preparation.publication.files) settled.insert(file.project_relative_path);
+        for (auto& preparation : preparations)
+            std::erase_if(preparation.leftover_charts, [&](const auto& chart) {
+                return !settled.insert(chart).second || (deleted && !std::ranges::contains(*deleted, chart));
+            });
+    }
 };
 
 // The songs the targets are written from. A project keeps everything. Charts leave out the sounds that
@@ -307,6 +333,7 @@ class export_input_t {
         auto request = original_;
         if (charts_ && target.group.family != format_family_t::native_project) request.document = *charts_;
         request.plan = single_target_plan(std::move(target));
+        request.plan.deleted_charts = original_.plan.deleted_charts;
         return request;
     }
 
@@ -317,6 +344,23 @@ class export_input_t {
     // Keeps the files of the slices alive.
     std::shared_ptr<const song_document_t> charts_;
 };
+
+// What the user has to decide before anything is written.
+auto prepared_output_question(const prepared_output_batch_t& batch, std::span<const output_group_export_target_t> targets,
+                              bool is_answered) -> std::optional<output_group_export_task_result_t> {
+    std::vector<std::filesystem::path> leftovers;
+    for (std::size_t index = 0; !is_answered && index < targets.size(); ++index)
+        if (const auto& found = batch.preparations[index].leftover_charts;
+            targets[index].existing_files == existing_files_policy_t::ask)
+            leftovers.insert(leftovers.end(), found.begin(), found.end());
+    if (batch.conflicts.empty() && leftovers.empty()) return std::nullopt;
+    return output_group_export_task_result_t{
+        .confirmation_required = true,
+        .message = batch.conflicts.empty() ? "Other charts in the export folder" : "Replace existing files?",
+        .severity = notification_severity_t::warning,
+        .detail = batch.conflicts,
+        .leftover_charts = std::move(leftovers)};
+}
 
 auto prepare_output(const output_group_export_request_t& input, std::stop_token stop)
     -> result_t<output_group_export_preparation_t, std::string>;
@@ -367,7 +411,8 @@ auto output_group_export_plan_t::from_all(const song_document_t& document,
     return plan;
 }
 
-void output_group_export_plan_t::replace_asked_files() {
+void output_group_export_plan_t::answer(std::vector<std::filesystem::path> deleted) {
+    deleted_charts = std::move(deleted);
     if (existing_files == existing_files_policy_t::ask) {
         existing_files = existing_files_policy_t::replace;
         request.overwrite = true;
@@ -456,6 +501,8 @@ auto prepare_output(const output_group_export_request_t& input, std::stop_token 
         prepared.pending_assets);
     if (!publication) return std::unexpected(std::move(publication.error()));
     prepared.publication = std::move(*publication);
+    prepared.leftover_charts = find_leftover_charts(input.asset_base, input.plan.group, prepared.publication,
+                                                    input.document.output_groups);
     auto conflicts = existing_publication_files(input.asset_base, prepared.publication);
     if (!conflicts)
         return std::unexpected(conflicts.error());
@@ -476,11 +523,9 @@ auto run_output_group_export(const output_group_export_request_t& input, std::st
                                                                              : notification_severity_t::error};
     auto prepared = prepare_output_targets(*source, targets, stop);
     if (!prepared) return std::move(prepared.error());
-    if (!prepared->conflicts.empty())
-        return {.confirmation_required = true,
-                .message = "Replace existing files?",
-                .severity = notification_severity_t::warning,
-                .detail = std::move(prepared->conflicts)};
+    prepared->settle_leftovers(input.plan.deleted_charts);
+    if (auto question = prepared_output_question(*prepared, targets, input.plan.deleted_charts.has_value()))
+        return std::move(*question);
     output_group_export_task_result_t completed{
         .published = true,
         .message = targets.size() == 1

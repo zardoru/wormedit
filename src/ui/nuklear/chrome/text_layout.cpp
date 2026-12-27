@@ -31,10 +31,8 @@ void split_long_word(const nk_user_font* font, std::string_view word, float widt
     line = word.substr(begin);
 }
 
-// Dialogs retain their space-delimited paragraphs; only overlong words split.
-auto wrap_words(const nk_user_font* font, std::string_view text, float width)
-    -> std::vector<std::string> {
-    std::vector<std::string> lines;
+// Only overlong words split.
+void wrap_paragraph(const nk_user_font* font, std::string_view text, float width, std::vector<std::string>& lines) {
     std::string line;
     std::size_t position = 0;
     while (position < text.size()) {
@@ -49,8 +47,19 @@ auto wrap_words(const nk_user_font* font, std::string_view text, float width)
         if (!line.empty()) lines.push_back(std::exchange(line, {}));
         split_long_word(font, word, width, lines, line);
     }
-    if (!line.empty() || lines.empty()) lines.push_back(line);
-    return lines;
+    lines.push_back(std::move(line));
+}
+
+// Dialogs retain their space-delimited paragraphs. A newline ends one; the last newline of a list adds no row.
+auto wrap_words(const nk_user_font* font, std::string_view text, float width)
+    -> std::vector<std::string> {
+    std::vector<std::string> lines;
+    while (true) {
+        const auto end = text.find('\n');
+        wrap_paragraph(font, text.substr(0, end), width, lines);
+        if (end == std::string_view::npos || end + 1 == text.size()) return lines;
+        text.remove_prefix(end + 1);
+    }
 }
 
 // Tooltips preserve explicit newlines; the whitespace at a wrap boundary is dropped.

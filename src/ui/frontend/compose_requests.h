@@ -130,6 +130,7 @@ struct compose_resource_request_t {
     bool sound_slot_confirmed;
     size_t output_group_index;
     WormUiExistingFilesChoice existing_files;
+    bool deletes_leftover_charts;
     std::optional<resource_role_t> role;
     std::string import_path;
 

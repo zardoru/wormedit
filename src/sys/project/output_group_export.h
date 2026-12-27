@@ -28,11 +28,14 @@ struct output_group_export_plan_t {
     [[nodiscard]] static auto from_all(const song_document_t& document,
                                        std::span<const output_group_t> groups)
         -> std::optional<output_group_export_plan_t>;
-    void replace_asked_files();
+    // Applies the answer to the export's question.
+    void answer(std::vector<std::filesystem::path> deleted);
     output_group_t group;
     conversion_request_t request;
     existing_files_policy_t existing_files{existing_files_policy_t::ask};
     std::vector<output_group_export_target_t> additional_targets;
+    // The charts to delete from the export folders. No value until the user has answered.
+    std::optional<std::vector<std::filesystem::path>> deleted_charts;
 };
 
 inline auto output_group_export_plan_t::from(const song_document_t&, output_group_t group,
@@ -92,6 +95,8 @@ struct output_group_export_preparation_t {
     std::vector<project_asset_copy_request_t> pending_assets;
     conversion_publication_plan_payload_t publication;
     std::vector<std::filesystem::path> conflicts;
+    // Other charts in the export folder; see find_leftover_charts.
+    std::vector<std::filesystem::path> leftover_charts;
     std::vector<output_group_export_file_plan_t> files;
     std::string blocking_error;
     notification_target_t blocking_target;
@@ -104,6 +109,8 @@ struct output_group_export_task_result_t {
     notification_severity_t severity{notification_severity_t::error};
     std::string detail;
     notification_target_t target;
+    // With confirmation_required: charts in the export folders that the user may delete.
+    std::vector<std::filesystem::path> leftover_charts;
 };
 
 [[nodiscard]] auto run_output_group_export(const output_group_export_request_t& request,

@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace wormedit::sys {
 
@@ -48,6 +49,8 @@ struct output_export_confirmation_view_t {
     std::uint64_t document_revision{};
     std::string_view message;
     std::string_view detail;
+    // The charts that confirming may delete, one per line.
+    std::string_view leftover_charts;
     auto operator==(const output_export_confirmation_view_t&) const -> bool = default;
 };
 
@@ -102,7 +105,7 @@ public:
                std::filesystem::path asset_base,
                work_function_t work = run_output_group_export) -> start_outcome_t;
     auto poll(const document_history_t& history) -> std::optional<std::string>;
-    auto confirm(const document_history_t& history) -> start_outcome_t;
+    auto confirm(const document_history_t& history, bool deletes_leftover_charts = false) -> start_outcome_t;
     void cancel_confirmation();
     void cancel();
     void shutdown();
@@ -123,6 +126,8 @@ private:
         output_group_export_request_t request;
         std::string message;
         std::string detail;
+        std::vector<std::filesystem::path> leftover_charts;
+        std::string leftover_text;
         work_function_t work{};
     };
     notification_sink_t notifications_;

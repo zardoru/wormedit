@@ -171,26 +171,48 @@ void render_export_dialog(const ComposePanelContext& panel) {
     if (chrome::dialog_end(dialog, panel.context) == chrome::DialogResult::cancel) close_export(dialogs);
 }
 
+void render_leftover_charts(const ComposePanelContext& panel, wormedit::ui::chrome::Dialog& dialog, nk_bool& deletes) {
+    namespace chrome = wormedit::ui::chrome;
+    chrome::dialog_text(dialog, panel.context,
+                        "The export folder also has charts that this export won't update. They may be older versions, "
+                        "or charts from another program. The game will list them as separate difficulties.",
+                        chrome::color(chrome::UiColor::text));
+    chrome::dialog_text(dialog, panel.context, panel.view->export_confirmation_leftover_charts.data(),
+                        chrome::color(chrome::UiColor::text_muted));
+    nk_layout_row_dynamic(panel.context, wormedit::ui::metrics::control_compact, 1);
+    (void)chrome::checkbox_label(panel.context, "Delete these charts permanently", &deletes);
+}
+
 void render_export_confirmation(const ComposePanelContext& panel) {
     namespace chrome = wormedit::ui::chrome;
     auto& dialog = panel.state->dialogs.export_confirmation_dialog;
+    auto& deletes_leftovers = panel.state->dialogs.export_deletes_leftover_charts;
     if (!panel.view->export_confirmation_required) {
         dialog = {};
+        deletes_leftovers = false;
         return;
     }
+    const bool replaces = !panel.view->export_confirmation_detail.empty();
+    const bool has_leftovers = !panel.view->export_confirmation_leftover_charts.empty();
     const auto stamp = wormedit::ui::request_stamp_t::of(*panel.view);
-    if (chrome::dialog_begin(dialog, panel.context, "Confirm export replacement",
+    if (chrome::dialog_begin(dialog, panel.context, "Confirm export",
                              panel.view->export_confirmation_message.data(),
                              {.width = 620.0f, .enter_confirms = false})) {
-        chrome::dialog_text(dialog, panel.context,
-                            "These files already exist. Replace them for this run?",
-                            chrome::color(chrome::UiColor::text));
-        chrome::dialog_text(dialog, panel.context, panel.view->export_confirmation_detail.data(),
-                            chrome::color(chrome::UiColor::text_muted));
+        if (replaces) {
+            chrome::dialog_text(dialog, panel.context,
+                                "These files already exist. Replace them for this run?",
+                                chrome::color(chrome::UiColor::text));
+            chrome::dialog_text(dialog, panel.context, panel.view->export_confirmation_detail.data(),
+                                chrome::color(chrome::UiColor::text_muted));
+        }
+        if (has_leftovers) render_leftover_charts(panel, dialog, deletes_leftovers);
         chrome::dialog_footer_begin(dialog, panel.context, 2, true);
-        if (chrome::dialog_button(dialog, panel.context, "Replace",
-                                  chrome::DialogButtonRole::destructive)) {
+        const bool destroys = replaces || deletes_leftovers;
+        if (chrome::dialog_button(dialog, panel.context, replaces ? "Replace" : "Export",
+                                  destroys ? chrome::DialogButtonRole::destructive
+                                           : chrome::DialogButtonRole::primary)) {
             panel.action->stamp = stamp;
+            panel.action->compose.resource.deletes_leftover_charts = has_leftovers && deletes_leftovers;
             panel.action->compose.kind = WORM_UI_COMPOSE_ACTION_CONFIRM_OUTPUT_EXPORT;
         }
         if (chrome::dialog_button(dialog, panel.context, "Cancel",

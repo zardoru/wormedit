@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace wormedit::sys {
@@ -21,7 +22,8 @@ class frame_cadence_t {
 
     std::uint64_t previous_expected_ns_{};
     std::uint64_t previous_shown_ns_{};
-    std::array<double, 3> recent_intervals_ns_{};
+    std::array<double, 16> recent_intervals_ns_{};
+    std::size_t intervals_{}; // Since the sequence started.
     double average_interval_ns_{};
 };
 

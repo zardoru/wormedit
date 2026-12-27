@@ -62,6 +62,24 @@ void expect_recovery(int late, const char* what) {
         expected += refresh * static_cast<std::uint64_t>(frame == 59 ? 1 + late : 1);
     }
 }
+// Frames that keep taking one, one and two refreshes, as when the display is a little too fast.
+void expect_no_jumps_among_missed_refreshes() {
+    frame_cadence_t cadence;
+    constexpr std::uint64_t refresh = 8'333'333;
+    auto expected = start_ns;
+    auto previous = expected;
+    for (int frame = 0; frame < 3000; ++frame) {
+        const auto shown = cadence.presentation_ns(expected, refresh);
+        const auto step = static_cast<double>(shown - previous);
+        const auto drift = std::abs(static_cast<double>(shown) - static_cast<double>(expected));
+        if (frame > 60) {
+            expect(step > refresh * 1.2 && step < refresh * 1.5, "regularly missed refreshes give even steps");
+            expect(drift < refresh, "and the picture keeps up with them");
+        }
+        previous = shown;
+        expected += refresh * (frame % 3 == 2 ? 2 : 1);
+    }
+}
 } // namespace
 
 int main() {
@@ -72,6 +90,7 @@ int main() {
     expect_recovery(1, "a dropped frame does not disturb the ones after it");
     expect_recovery(2, "nor do two");
     expect_recovery(4, "nor a long hitch");
+    expect_no_jumps_among_missed_refreshes();
     expect_even(run(1e9 / 100, 0, static_cast<std::uint64_t>(at_144)), 1e9 / 100, "even with a variable refresh rate");
     expect_even(run(at_60, 5e5, 0), at_60, "even with an unknown refresh rate");
     // A display that really runs a little faster than it says is followed.

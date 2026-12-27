@@ -168,6 +168,12 @@ auto display_refresh_period_ns(SDL_Window* window) -> std::uint64_t {
         static_cast<std::uint64_t>(mode->refresh_rate_numerator);
 }
 
+void set_minimum_presentation(SDL_Window* window, std::uint64_t minimum_ns) {
+    // Read by the override in cmake/sdl/patch_bounded_presentation.py.
+    SDL_SetFloatProperty(SDL_GetWindowProperties(window), "wormedit.gpu.minimum_present_seconds",
+                         static_cast<float>(static_cast<double>(minimum_ns) * 1e-9));
+}
+
 auto render_application_frame(WormWindow& window, std::uint64_t frame_start_ns,
                               const frame_demand_t& demand) -> bool {
     const auto presentation = common::window_presentation_t::from(window.handle);

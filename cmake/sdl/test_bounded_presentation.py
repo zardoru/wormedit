@@ -75,6 +75,7 @@ class OverrideTests(unittest.TestCase):
             start = text.index("windowData->drawable = [windowData->layer nextDrawable];")
             self.assertLess(text.index("if (windowData->drawable == nil)", start),
                 text.index("// Set up presentation", start))
+            self.assertEqual(text.count("afterMinimumDuration:wormeditMinimum"), 1)
             self.assertNotIn("wormeditBoundedPresent", text)
 
     def test_unaudited_source_fails_before_any_override_is_published(self):

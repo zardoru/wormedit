@@ -24,6 +24,7 @@
 #endif
 #include "sys/app/caret_blink.h"
 #include "sys/app/frame_cadence.h"
+#include "sys/app/frame_pace.h"
 #include "sys/app/frame_demand.h"
 #include "sys/app/frame_motion_log.h"
 #include "sys/app/frame_pacing.h"
@@ -1692,6 +1693,7 @@ struct application_t::implementation_t {
     // Nuklear settles in the frames after an input event (popups open, hover resolves).
     int input_settle_frames_{};
     wormedit::sys::frame_cadence_t frame_cadence_;
+    wormedit::sys::frame_pace_t frame_pace_;
     std::uint64_t expected_presentation_ns_{};
     wormedit::sys::caret_blink_t caret_blink_{};
 
@@ -4110,9 +4112,14 @@ struct application_t::implementation_t {
         views.project_chart_runtime.collect_output_preview(session.history.document);
         wormedit::sys::frame_timing().restore(wormedit::sys::frame_phase_t::count);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
+        auto* window = platform.lifetime.runtime.window.handle;
+        const auto refresh_period_ns = wormedit::sys::display_refresh_period_ns(window);
         expected_presentation_ns_ = frame_cadence_.presentation_ns(
-            wormedit::sys::frame_timing().expected_presentation_ns(frame_start_ns),
-            wormedit::sys::display_refresh_period_ns(platform.lifetime.runtime.window.handle));
+            wormedit::sys::frame_timing().expected_presentation_ns(frame_start_ns), refresh_period_ns);
+        const auto refreshes = transport.preview_output().playing()
+            ? frame_pace_.refreshes_per_frame(frame_start_ns, refresh_period_ns) : 1;
+        wormedit::sys::set_minimum_presentation(window,
+            wormedit::sys::minimum_presentation_ns(refreshes, refresh_period_ns));
         transport.service_frame(preferences.program_preferences.preferences, preferences.options_runtime,
                                 expected_presentation_ns_);
 #endif

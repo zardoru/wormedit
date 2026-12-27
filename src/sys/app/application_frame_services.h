@@ -45,6 +45,9 @@ void rebind_workspace_after_edit(workspace_controller_t& workspace, document_his
 // The refresh period of the display the window is on, or 0 when SDL does not know it.
 [[nodiscard]] auto display_refresh_period_ns(SDL_Window* window) -> std::uint64_t;
 
+// Shows each following frame for at least `minimum_ns`; 0 lifts the limit. Only the Metal backend can.
+void set_minimum_presentation(SDL_Window* window, std::uint64_t minimum_ns);
+
 // Renders and presents. A continuous demand (or a pending presentation) also keeps
 // the vsync/5 ms cadence here, and an inactive window sleeps here. Returns true when
 // the frame was idle and the caller should call wait_for_next_frame() once the frame is

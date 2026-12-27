@@ -39,11 +39,25 @@ def patch_metal(text):
         windowData->layer.allowsNextDrawableTimeout = YES;
     }""")
     anchor = "        windowData->drawable = [windowData->layer nextDrawable];"
-    return replace_once(text, anchor, anchor + """
+    text = replace_once(text, anchor, anchor + """
         if (windowData->drawable == nil) {
             windowData->texture.handle = nil;
             return true; /* *texture remains NULL; no nil drawable is presented. */
         }""")
+    anchor = "            [metalCommandBuffer->handle presentDrawable:windowData->drawable];"
+    return replace_once(text, anchor, """            /* Wormedit: a frame may ask that the one before it stays for a minimum time. */
+            const float wormeditMinimum = SDL_GetFloatProperty(SDL_GetWindowProperties(windowData->window),
+                "wormedit.gpu.minimum_present_seconds", 0.0f);
+            bool wormeditHeld = false;
+            if (@available(macOS 10.15.4, iOS 10.3, tvOS 10.2, *)) {
+                if (wormeditMinimum > 0.0f) {
+                    [metalCommandBuffer->handle presentDrawable:windowData->drawable afterMinimumDuration:wormeditMinimum];
+                    wormeditHeld = true;
+                }
+            }
+            if (!wormeditHeld) {
+                [metalCommandBuffer->handle presentDrawable:windowData->drawable];
+            }""")
 
 def patch_vulkan(text, helpers):
     text = replace_once(text, "    Uint8 EXT_texture_compression_astc_hdr;", "    Uint8 EXT_texture_compression_astc_hdr;\n    Uint8 EXT_swapchain_maintenance1;")

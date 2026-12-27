@@ -2,7 +2,8 @@
 
 The application keeps SDL's GPU renderer abstraction. This override is applied
 to the selected SDL tree as immutable input. Linux receives the Vulkan recovery
-changes. Apple platforms receive only a native Metal timeout/nil-drawable guard;
+changes. Apple platforms receive only a native Metal timeout/nil-drawable guard and
+a minimum presentation time;
 Windows keeps its native SDL GPU backend. No Vulkan extension requirement is
 added on Apple or Windows.
 
@@ -130,6 +131,12 @@ skips registration of a drawable for presentation. It never calls
 remain intact. The one-second drawable timeout therefore does not establish a
 bounded overall Metal presentation call; the bounded Linux Vulkan fault results
 do not apply to Apple.
+
+The same source reads `wormedit.gpu.minimum_present_seconds` from the window's
+properties. A positive value presents with `presentDrawable:afterMinimumDuration:`,
+which keeps the previous frame on screen for at least that long. `frame_pace_t` in
+`src/sys/app/frame_pace.h` sets it while a chart plays on a display that is a little
+too fast for the machine. The Vulkan and Direct3D backends ignore it.
 
 The source-immutability/idempotence test also covers this Metal guard. Compiling
 and exercising it under withheld drawables requires an Apple SDK and native Mac

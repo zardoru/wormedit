@@ -328,7 +328,10 @@ block at a time, instead of following each one. Drawing then shows content that 
 frame to frame between whole pixels: `scroll_motion_t` tells a scroll from a jump,
 `motion_scope_t` moves Compose's scrolling content as one filtered picture, and `shape_slide_t`
 moves single shapes in the player preview, where scroll speeds differ per note. A field at rest is
-always drawn on whole pixels, as is everything under the software renderer. To measure the result,
+always drawn on whole pixels, as is everything under the software renderer. When frames keep missing
+refreshes of a fast display, `frame_pace_t` holds them to a lower even rate, which looks smoother than a
+higher uneven one: 60 on a fixed 120 Hz display, 80 on one that adapts. Only Metal can hold a frame. To
+measure the result,
 run with `WORMEDIT_FRAME_MOTION_LOG=<file.csv>`: it records when each frame was shown and which
 playhead and scroll position it was drawn for.
 

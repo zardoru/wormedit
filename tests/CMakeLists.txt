@@ -1177,6 +1177,12 @@ add_executable(wormedit_frame_cadence_tests
     ../src/sys/app/frame_cadence.cpp)
 target_include_directories(wormedit_frame_cadence_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
 add_test(NAME frame-cadence COMMAND wormedit_frame_cadence_tests)
+
+add_executable(wormedit_frame_pace_tests
+    sys/frame_pace_tests.cpp
+    ../src/sys/app/frame_pace.cpp)
+target_include_directories(wormedit_frame_pace_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
+add_test(NAME frame-pace COMMAND wormedit_frame_pace_tests)
 set_tests_properties(frame-cadence PROPERTIES LABELS "unit;sys")
 
 # Frame demand merging and wait budgets are header-only and SDL-free.

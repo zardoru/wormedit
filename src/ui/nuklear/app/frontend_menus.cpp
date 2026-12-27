@@ -163,9 +163,6 @@ void frontend::service_native_menu(const wormedit::ui::workspace_view_t& view, w
     if (!native_menu_active()) return;
     if (nuklear_text_entry_active() || ime_composition_active())
         for (auto& item : menus_state.workspace_menu) if (item.command_id) item.enabled = false;
-    char title[512]{};
-    std::snprintf(title, sizeof(title), "%s%s", view.project_title.data(), view.dirty ? " *" : "");
-    if (std::strcmp(SDL_GetWindowTitle(ui_window()), title) != 0) SDL_SetWindowTitle(ui_window(), title);
     wormedit::sys::refresh_macos_menu(menus_state.workspace_menu);
     const auto chosen = wormedit::sys::take_macos_menu_action();
     const auto found = std::ranges::find(menus_state.workspace_menu, chosen, &wormedit::ui::workspace_menu_item_t::action);

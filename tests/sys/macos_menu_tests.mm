@@ -99,3 +99,24 @@ TEST_CASE("Native menus retain model order when project-dependent items appear")
     sys::refresh_macos_menu(fixture.model);
     CHECK([copy.menu itemAtIndex:0] == copy);
 }
+
+TEST_CASE("Native menus are left alone until what they show changes") {
+    menu_fixture_t fixture;
+    NSMenuItem* copy = fixture.initialize();
+    // A write would put the shared title back.
+    copy.title = @"Untouched";
+    sys::refresh_macos_menu(fixture.model);
+    CHECK([copy.title isEqualToString:@"Untouched"]);
+    fixture.model[0].enabled = false;
+    sys::refresh_macos_menu(fixture.model);
+    CHECK([copy.title isEqualToString:@"Copy"]);
+    CHECK_FALSE(copy.enabled);
+}
+
+TEST_CASE("Native menus are written again after a restart") {
+    menu_fixture_t fixture;
+    (void)fixture.initialize();
+    sys::shutdown_macos_menu();
+    NSMenuItem* copy = fixture.initialize();
+    CHECK([copy.title isEqualToString:@"Copy"]);
+}

@@ -1,3 +1,4 @@
+#include <wormedit/formats/native_project_filename.h>
 #include <wormedit/formats/native_project_storage.h>
 #include <wormedit/persistence/command_journal.h>
 
@@ -92,6 +93,19 @@ auto fails_at(wormedit::native_project_storage_stage_t failed_stage)
 }
 
 } // namespace
+
+TEST_CASE("a project without a file is offered its song title as the filename", "[formats][native-project][storage]") {
+    using wormedit::suggested_native_project_filename;
+    CHECK(suggested_native_project_filename("夜明けのうた (TV Size)") == "夜明けのうた (TV Size).wormedit");
+    CHECK(suggested_native_project_filename("AC/DC: \"Who?\"\tLive") == "AC_DC_ _Who___Live.wormedit");
+    CHECK(suggested_native_project_filename(" ...Vol.2 ") == "Vol.2.wormedit");
+    CHECK(suggested_native_project_filename("") == "Untitled.wormedit");
+    CHECK(suggested_native_project_filename(" .. ") == "Untitled.wormedit");
+    // Shortened between characters, three bytes each here.
+    std::string longest;
+    for (int count = 0; count < 100; ++count) longest += "夜";
+    CHECK(suggested_native_project_filename(longest) == longest.substr(0, 159) + ".wormedit");
+}
 
 TEST_CASE("native project storage validates before atomically replacing a primary file",
           "[unit][format][native-project][storage]") {

@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 #include <wormedit/core/catalogs.h>
+#include <wormedit/formats/native_project_filename.h>
 
 namespace frontend = wormedit::ui::nuklear::frontend;
 using namespace frontend;
@@ -179,7 +180,7 @@ static uint64_t begin_project_file_dialog(WormUiWorkspaceActionKind kind) {
     return generation;
 }
 
-void frontend::start_project_file_dialog(WormUiWorkspaceActionKind kind) {
+void frontend::start_project_file_dialog(WormUiWorkspaceActionKind kind, std::string_view project_title) {
     const auto generation = begin_project_file_dialog(kind);
     if (!generation) return;
     auto token = std::unique_ptr<std::uint64_t>{new (std::nothrow) std::uint64_t{generation}};
@@ -202,7 +203,8 @@ void frontend::start_project_file_dialog(WormUiWorkspaceActionKind kind) {
                                open_filters, SDL_arraysize(open_filters), nullptr, false);
     else
         wormedit::platform::show_save_file_dialog(project_file_dialog_callback, token.release(), ui_window(),
-                               save_filters, SDL_arraysize(save_filters), "Untitled.wormedit");
+                               save_filters, SDL_arraysize(save_filters),
+                               wormedit::suggested_native_project_filename(project_title).c_str());
 }
 
 void frontend::consume_project_file_dialog(wormedit::ui::workspace_action_t& action) {
@@ -251,7 +253,7 @@ static void apply_close_result(const wormedit::ui::close_confirmation_view_t& vi
         decision = WORM_UI_CLOSE_SAVE;
         if (view.has_native_path)
             action.kind = WORM_UI_WORKSPACE_ACTION_SAVE_PROJECT;
-        else start_project_file_dialog(WORM_UI_WORKSPACE_ACTION_SAVE_PROJECT);
+        else start_project_file_dialog(WORM_UI_WORKSPACE_ACTION_SAVE_PROJECT, view.project_title);
     }
     if (decision == WORM_UI_CLOSE_NONE) return;
     action.close.decision = decision;
@@ -732,7 +734,7 @@ void frontend::consume_pending_file_action(const wormedit::ui::workspace_view_t*
     if (needs_project && !view->project_loaded) return;
     if (pending.kind == WORM_UI_WORKSPACE_ACTION_OPEN_FILE || pending.save_as ||
         (pending.kind == WORM_UI_WORKSPACE_ACTION_SAVE_PROJECT && !view->project_has_native_path))
-        start_project_file_dialog(pending.kind);
+        start_project_file_dialog(pending.kind, view->project_title);
     else action.kind = pending.kind;
 }
 

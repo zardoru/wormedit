@@ -91,7 +91,8 @@ An osu!mania or StepMania chart gets empty measures after its last note, through
 song. If the song is missing from the chart's folder, the chart opens with its own measures only.
 
 An opened chart becomes a new, unsaved project that keeps reading its sounds from the chart's
-folder. Save it with kbd:[Ctrl+S] to get a `.wormedit` project; exporting needs a saved project
+folder. Save it with kbd:[Ctrl+S] to get a `.wormedit` project, named after the song unless you
+change it; exporting needs a saved project
 (see <<walkthrough-bms>>).
 
 Starting Wormedit with a chart path uses the same importer as *Open chart or project…*.

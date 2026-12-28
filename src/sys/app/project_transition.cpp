@@ -79,14 +79,16 @@ auto project_transition_t::save_completed(document_stamp_t stamp, bool dirty) ->
     return nullptr;
 }
 
-auto project_transition_t::close_view(bool has_native_path) const -> ui::close_confirmation_view_t {
+auto project_transition_t::close_view(bool has_native_path, std::string_view project_title) const
+    -> ui::close_confirmation_view_t {
     const auto* pending = decision();
     if (!pending) return {};
     const auto* deciding = std::get_if<deciding_t>(&phase_);
     return {.visible = true, .application = std::holds_alternative<close_application_t>(pending->intent),
             .has_native_path = has_native_path, .project_id = pending->origin.document.project,
             .revision = pending->origin.document.revision,
-            .status_text = deciding ? std::string_view{deciding->save_failure} : std::string_view{}};
+            .status_text = deciding ? std::string_view{deciding->save_failure} : std::string_view{},
+            .project_title = project_title};
 }
 
 void project_transition_t::open_started(open_project_t intent, project_open_identity_t origin) {

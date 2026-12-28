@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 
 namespace wormedit::ui {
@@ -53,7 +54,7 @@ public:
     void save_rejected(std::string message);
     void save_failed(document_stamp_t stamp, std::string message);
     [[nodiscard]] auto save_completed(document_stamp_t stamp, bool dirty) -> const decision_t*;
-    [[nodiscard]] auto close_view(bool has_native_path) const -> ui::close_confirmation_view_t;
+    [[nodiscard]] auto close_view(bool has_native_path, std::string_view project_title = {}) const -> ui::close_confirmation_view_t;
     void open_started(open_project_t intent, project_open_identity_t origin);
     auto complete_open(project_open_identity_t captured, project_open_identity_t current,
                        const project_open_result_t* result) -> bool;

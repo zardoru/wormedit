@@ -1,5 +1,6 @@
 #include "../core/text_util.h"
 #include "../core/browser_file_publication.h"
+#include <wormedit/formats/native_project_filename.h>
 #include <wormedit/formats/native_project_storage.h>
 #include <wormedit/persistence/command_journal.h>
 
@@ -1300,6 +1301,18 @@ auto publish_prevalidated_bytes(const std::filesystem::path& destination, std::s
 }
 
 } // namespace
+
+auto suggested_native_project_filename(std::string_view song_title) -> std::string {
+    // Leaves room for the suffixes of the backup and journal beside the project.
+    constexpr std::size_t maximum_stem_bytes = 160;
+    // A leading dot would hide the file.
+    const auto title = text_util::trim(song_title, " .\t\r\n");
+    auto stem = std::string{text_util::truncate_utf8(title, maximum_stem_bytes)};
+    std::ranges::replace_if(stem, [](char character) {
+        return static_cast<unsigned char>(character) < 0x20 || std::string_view{"<>:\"/\\|?*"}.contains(character);
+    }, '_');
+    return (stem.empty() ? std::string{"Untitled"} : stem) + ".wormedit";
+}
 
 auto native_project_adjacent_backup_path(const std::filesystem::path& primary)
     -> std::filesystem::path {

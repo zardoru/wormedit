@@ -1797,6 +1797,11 @@ struct application_t::implementation_t {
                                   "No project loaded.");
     }
 
+    [[nodiscard]] auto close_confirmation() const -> wormedit::ui::close_confirmation_view_t {
+        return session.transition.close_view(session.project_identity.has_native_path(),
+                                             session.history.document.metadata.title);
+    }
+
     auto save_project_session(std::filesystem::path destination) -> bool {
         using namespace wormedit;
         if (!session.project_identity.is_loaded()) {
@@ -3180,7 +3185,7 @@ struct application_t::implementation_t {
               wormedit::to_notification_severity(model.diagnostics),
               wormedit::notification_source_t::document, diagnostic}},
             platform.notification_sink);
-        const auto close = session.transition.close_view(session.project_identity.has_native_path());
+        const auto close = close_confirmation();
         const auto action =
             worm_ui_frontend_workspace_error(diagnostic.c_str(), &notifications, &close);
         views.pending_notification = action.notifications;
@@ -3745,7 +3750,7 @@ struct application_t::implementation_t {
             commands.has_transport();
         flattened.view.metronome_count_in = commands.metronome_settings().count_in;
         flattened.view.chart_import.refill(views.project.chart_import, session.history.document.revision);
-        flattened.view.close_confirmation = session.transition.close_view(session.project_identity.has_native_path());
+        flattened.view.close_confirmation = close_confirmation();
         flattened.view.setup->selected_chart_id = flattened.view.selected_chart_id;
         flattened.view.setup->project_has_native_path = session.project_identity.has_native_path();
         if (flattened.view.setup->visible) {

@@ -82,6 +82,7 @@ struct close_confirmation_view_t {
     wormedit::song_id_t project_id;
     uint64_t revision;
     std::string_view status_text;
+    std::string_view project_title;
 
     auto operator==(const close_confirmation_view_t&) const -> bool = default;
 };

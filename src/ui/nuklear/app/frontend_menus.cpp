@@ -89,7 +89,7 @@ static void open_user_manual() {
 #endif
 }
 
-static void apply_workspace_menu_action(MenuAction chosen,
+static void apply_workspace_menu_action(MenuAction chosen, const wormedit::ui::workspace_view_t& view,
                                          wormedit::ui::workspace_action_t& action) {
     const auto found = std::ranges::find(menus_state.workspace_menu, chosen, &wormedit::ui::workspace_menu_item_t::action);
     if (found == menus_state.workspace_menu.end() || !found->enabled) return;
@@ -117,7 +117,7 @@ static void apply_workspace_menu_action(MenuAction chosen,
         break;
 #endif
     case MenuAction::open: start_project_file_dialog(WORM_UI_WORKSPACE_ACTION_OPEN_FILE); break;
-    case MenuAction::save_as: start_project_file_dialog(WORM_UI_WORKSPACE_ACTION_SAVE_PROJECT); break;
+    case MenuAction::save_as: start_project_file_dialog(WORM_UI_WORKSPACE_ACTION_SAVE_PROJECT, view.project_title); break;
     case MenuAction::close: action.kind = WORM_UI_WORKSPACE_ACTION_CLOSE_PROJECT; break;
     case MenuAction::quit: action.kind = WORM_UI_WORKSPACE_ACTION_QUIT; break;
     case MenuAction::reset_view: action.compose.kind = WORM_UI_COMPOSE_ACTION_RESET_VIEW; break;
@@ -168,7 +168,7 @@ void frontend::service_native_menu(const wormedit::ui::workspace_view_t& view, w
     const auto found = std::ranges::find(menus_state.workspace_menu, chosen, &wormedit::ui::workspace_menu_item_t::action);
     if (found == menus_state.workspace_menu.end() || !found->enabled || action.kind != WORM_UI_WORKSPACE_ACTION_NONE) return;
     if (found->command_id) action.menu_command_id = found->command_id;
-    else apply_workspace_menu_action(chosen, action);
+    else apply_workspace_menu_action(chosen, view, action);
 
 #endif
 }
@@ -218,12 +218,12 @@ MenuPointerCapture::~MenuPointerCapture() {
     menus_state.menu_pointer_capture = nullptr;
 }
 
-static void render_menu_titles(wormedit::ui::workspace_action_t& action) {
+static void render_menu_titles(const wormedit::ui::workspace_view_t& view, wormedit::ui::workspace_action_t& action) {
     for (const auto* title : wormedit::ui::workspace_menu_titles) {
         const auto chosen = wormedit::ui::render_workspace_menu(ui_context(), menus_state.workspace_menu,
             title, window_focused(), menus_state.menu_popup);
         if (chosen != MenuAction::none && action.kind == WORM_UI_WORKSPACE_ACTION_NONE)
-            apply_workspace_menu_action(chosen, action);
+            apply_workspace_menu_action(chosen, view, action);
     }
 }
 
@@ -255,7 +255,7 @@ void frontend::render_title_bar(const wormedit::ui::workspace_view_t* view,
     if (nk_widget(&app_icon, ui_context()) != NK_WIDGET_INVALID)
         wormedit::ui::lucide::draw(ui_context(), app_icon, Glyph::audio_lines,
             wormedit::ui::chrome::color(wormedit::ui::chrome::UiColor::text_muted));
-    render_menu_titles(*action);
+    render_menu_titles(*view, *action);
     render_title_label(*view);
 #ifdef __EMSCRIPTEN__
     // Where a native window keeps its controls, the browser build offers the native app.

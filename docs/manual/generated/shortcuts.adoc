@@ -123,6 +123,7 @@
 |Toggle Timing Lock |`+Ctrl+Shift+T+`
 |Insert BPM Change |unbound
 |Insert Scroll Velocity |unbound
+|Normalize BPM speed |unbound
 |Timing Settings |unbound
 |===
 

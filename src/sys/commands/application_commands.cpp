@@ -93,6 +93,7 @@ constexpr command_name_t command_names[]{
     {"timing.toggle_lock", application_command_kind_t::timing_toggle_lock},
     {"timing.insert_bpm", application_command_kind_t::timing_insert_bpm},
     {"timing.insert_sv", application_command_kind_t::timing_insert_sv},
+    {"timing.normalize_bpm_speed", application_command_kind_t::timing_normalize_bpm_speed},
     {"timing.open_settings", application_command_kind_t::timing_open_settings},
     {"semantic_layer.clear_target", application_command_kind_t::semantic_layer_clear_target},
     {"semantic_layer.apply", application_command_kind_t::semantic_layer_apply},

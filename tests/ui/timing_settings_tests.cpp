@@ -34,6 +34,7 @@ auto click_text(nuklear_event_harness_t& harness, std::string_view label)
         pressed.get().tap_timing.choose_bpm || pressed.get().timing_settings.toggle ||
         pressed.get().timing_settings.close || pressed.get().timing_settings.change_enable ||
         pressed.get().timing_settings.change_volume || pressed.get().timing_settings.change_count_in ||
+        !pressed.get().menu_command_id.empty() ||
         pressed.get().compose.kind != WORM_UI_COMPOSE_ACTION_NONE) return pressed;
     return released;
 }
@@ -232,6 +233,18 @@ TEST_CASE("Timing Settings moves all timing lane controls into a modeless panel"
     view.timing_settings_visible = true;
     (void)harness.frame();
     CHECK(harness.drawn_text().find("ANC: On") != std::string::npos);
+}
+
+TEST_CASE("Timing Settings toggles BPM speed normalization where the chart allows it",
+          "[event-harness][timing-panels]") {
+    const auto enabled = GENERATE(true, false);
+    nuklear_event_harness_t harness;
+    REQUIRE(harness.ready());
+    auto& view = harness.view();
+    view.timing_settings_visible = true;
+    view.menu_commands = {{.id = "timing.normalize_bpm_speed", .label = "Normalize BPM speed", .enabled = enabled}};
+    const auto action = click_text(harness, "Normalize BPM speed");
+    CHECK(action.get().menu_command_id == (enabled ? "timing.normalize_bpm_speed" : ""));
 }
 
 TEST_CASE("Volume and sample-set columns toggle independently in Timing Settings",

@@ -42,7 +42,7 @@ auto kept(sv_recipe_t recipe) -> sv_recipe_t {
 
 // The speed at a row once every recipe is written as events, as an export has it.
 auto exported_speed(const chart_document_t& chart, std::uint64_t row) -> double {
-    const auto baked = bake_sv_recipes_for_export(chart);
+    const auto baked = bake_sv_for_export(chart);
     INFO((baked.diagnostics.empty() ? "no diagnostic" : baked.diagnostics.front().message));
     REQUIRE(baked.value);
     std::map<std::uint64_t, double> events;

@@ -2316,7 +2316,7 @@ class stepmania_writer_t {
     }
     baked_charts_.reserve(charts_.size());
     for (const auto* chart : charts_) {
-        auto baked = bake_sv_recipes_for_export(*chart);
+        auto baked = bake_sv_for_export(*chart);
         if (!baked.value || !baked.diagnostics.empty()) {
             report(stepmania_write_diagnostic_code_t::unrepresentable_position,
                    "SV recipe export bake failed: " + baked.diagnostics.front().message,

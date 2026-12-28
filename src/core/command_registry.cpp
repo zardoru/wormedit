@@ -973,6 +973,9 @@ auto command_registry_t::from(command_invoker_t invoker) -> command_registry_t {
     add_builtin(registry, invoker, "timing.insert_sv", "Insert Scroll Velocity",
                 command_category_t::timing, command_focus_scope_t::tab, {}, true,
                 workspace_tab_t::compose);
+    add_builtin(registry, invoker, "timing.normalize_bpm_speed", "Normalize BPM speed",
+                command_category_t::timing, command_focus_scope_t::tab, {}, true,
+                workspace_tab_t::compose, false);
     add_builtin(registry, invoker, "timing.open_settings", "Timing Settings",
                 command_category_t::timing, command_focus_scope_t::tab, {}, false,
                 workspace_tab_t::compose);

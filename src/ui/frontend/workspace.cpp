@@ -8,6 +8,11 @@
 
 namespace wormedit::ui {
 
+auto workspace_view_t::find_menu_command(std::string_view id) const -> const menu_command_view_t* {
+    const auto found = std::ranges::find(menu_commands, id, &menu_command_view_t::id);
+    return found == menu_commands.end() ? nullptr : &*found;
+}
+
 auto workspace_view_t::is_options_open() const -> bool {
     return options->visible;
 }

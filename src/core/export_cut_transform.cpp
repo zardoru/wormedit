@@ -657,7 +657,7 @@ auto reserve_baked_ids(const chart_document_t& original, chart_document_t& baked
 auto transform_chart(const chart_document_t& original, transform_context_t& context)
     -> std::optional<chart_document_t> {
     if (!context.reserve_work(context.timeline.intervals().size() * 2 + original.measures.size() + original.speeds.size())) return {};
-    auto baked = bake_sv_recipes_for_export(original);
+    auto baked = bake_sv_for_export(original);
     for (const auto& diagnostic : baked.diagnostics)
         context.report(diagnostic.severity, diagnostic.code, diagnostic.message, diagnostic.object);
     if (!baked.value || !baked.ok() || !reserve_baked_ids(original, *baked.value, context)) return {};

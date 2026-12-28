@@ -796,6 +796,19 @@ TEST_CASE("The volume normalization command turns the chart's setting on and off
     }
 }
 
+TEST_CASE("The BPM speed command turns the chart's setting on and off unless timing is locked", "[unit][sys][bpm-speed]") {
+    TimingInsertFixture fixture;
+    const auto& chart = fixture.fixture.history.document.charts.front();
+    fixture.invoke(application_command_kind_t::timing_normalize_bpm_speed);
+    CHECK(chart.normalize_bpm_speed);
+    fixture.application_state.project.timing_recipe.timing_locked = true;
+    fixture.invoke(application_command_kind_t::timing_normalize_bpm_speed);
+    CHECK(chart.normalize_bpm_speed);
+    fixture.application_state.project.timing_recipe.timing_locked = false;
+    fixture.invoke(application_command_kind_t::timing_normalize_bpm_speed);
+    CHECK_FALSE(chart.normalize_bpm_speed);
+}
+
 void check_paint_cell(bool downscroll, bool snap) {
     using namespace wormedit;
     TimingInsertFixture fixture;

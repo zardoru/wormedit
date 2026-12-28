@@ -92,6 +92,7 @@ enum class application_command_kind_t {
     timing_toggle_lock,
     timing_insert_bpm,
     timing_insert_sv,
+    timing_normalize_bpm_speed,
     timing_open_settings,
     semantic_layer_select_slot,
     semantic_layer_clear_target,

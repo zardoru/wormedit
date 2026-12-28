@@ -3050,6 +3050,7 @@ struct application_t::implementation_t {
         case application_command_kind_t::timing_toggle_lock:
         case application_command_kind_t::timing_insert_bpm:
         case application_command_kind_t::timing_insert_sv:
+        case application_command_kind_t::timing_normalize_bpm_speed:
         case application_command_kind_t::timing_open_settings:
         case application_command_kind_t::semantic_layer_select_slot:
         case application_command_kind_t::semantic_layer_clear_target:

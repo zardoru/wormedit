@@ -76,15 +76,34 @@ static void render_metronome_controls(nk_context* context, const wormedit::ui::w
     if (!view.transport_metronome_available) nk_widget_disable_end(context);
 }
 
+static void render_bpm_speed_control(nk_context* context, const wormedit::ui::workspace_view_t& view,
+                                     std::string& menu_command) {
+    constexpr const char* command_id = "timing.normalize_bpm_speed";
+    const auto* command = view.find_menu_command(command_id);
+    const auto enabled = command && command->enabled;
+    nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 1);
+    const auto bounds = nk_widget_bounds(context);
+    nk_bool normalized = command && command->checked;
+    if (!enabled) nk_widget_disable_begin(context);
+    if (wormedit::ui::chrome::checkbox_label(context, "Normalize BPM speed", &normalized))
+        menu_command = command_id;
+    if (!enabled) nk_widget_disable_end(context);
+    if (wormedit::ui::nuklear::tooltip::hovered(context, bounds))
+        wormedit::ui::nuklear::tooltip::text(context,
+            "Notes keep the scroll speed of the first BPM through every BPM change, in the preview and in "
+            "exports. Your SV events and recipes still apply on top, and the SV lane does not change.");
+}
+
 void worm_ui_nuklear_render_timing_settings_panel(nk_context* context,
     const wormedit::ui::workspace_view_t& view, wormedit::ui::timing_settings_action_t& settings,
-    wormedit::ui::compose_request_t& compose) {
+    wormedit::ui::compose_request_t& compose, std::string& menu_command) {
     namespace chrome = wormedit::ui::chrome;
     if (!context || !view.timing_settings_visible) return;
     static chrome::Dialog dialog;
     if (chrome::dialog_begin(dialog, context, "Timing Settings", "Timing Settings",
                              {.modal = false, .closable = true, .width = 420.0f})) {
         render_metronome_controls(context, view, settings);
+        render_bpm_speed_control(context, view, menu_command);
         render_timing_lane_visibility(context, view, compose);
     }
     if (chrome::dialog_end(dialog, context) == chrome::DialogResult::cancel)

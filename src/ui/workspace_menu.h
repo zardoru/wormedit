@@ -50,7 +50,7 @@ inline constexpr std::array workspace_menu_command_ids{
     "edit.move_to_bgm", "selection.select_all", "selection.select_all_objects",
     "selection.select_all_after_cursor", "selection.select_all_objects_after_cursor", "selection.invert", "selection.clear",
     "selection.select_same_sound_chart", "view.notifications", "view.toggle_sounds", "view.open_layers",
-    "timing.tap_assistant", "document.new_chart", "timing.toggle_lock", "timing.insert_bpm",
+    "timing.tap_assistant", "document.new_chart", "timing.toggle_lock", "timing.normalize_bpm_speed", "timing.insert_bpm",
     "timing.insert_sv", "transport.play_stop", "transport.play_pause", "transport.play_from_start",
     "transport.stop", "transport.toggle_metronome", "transport.external_play_start",
     "audio.toggle_playback_audition",

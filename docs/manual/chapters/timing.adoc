@@ -62,6 +62,14 @@ kbd:[Ctrl+Shift+P], type `timing settings`, open *Timing Settings*, and click *V
 *SET: Off* under *Timing lanes*; each button turns to *On* and its lane appears beside the
 others. Timing focus respects these two choices. Hiding a lane only hides it: its events keep working in playback and export.
 
+[#normalize-bpm-speed]
+*Normalize BPM speed* in *Timing Settings* keeps notes moving at the first BPM's speed through every
+BPM change, to the end of the chart. It is one setting per difficulty, saved with the project, and
+works in the preview and in exported files. The SV lane does not change: your own SV events and
+<<sv-ready-made-curves,recipes>> multiply on top, so SV `2` is twice the first BPM's speed at any
+BPM. Exports write the correction as ordinary SV events, so the format must support SV: a `.sm` file
+cannot hold them, while `.ssc` can. BMS difficulties do not have this setting.
+
 [#editing-timing-events]
 == Adding and editing timing events
 
@@ -397,7 +405,8 @@ slow and ends fast), *Every (beats)*
 |*Swing*, *Variation*
 |*Steady speed* |Undoes what BPM changes do to the scroll speed, so notes keep moving at one speed
 through them. It follows the chart: edit a BPM later and the recipe adjusts. |*Match BPM* (the BPM
-whose speed is kept; 0 keeps the speed at the start of the recipe)
+whose speed is kept; 0 keeps the speed at the start of the recipe). For a whole chart, turn on
+<<normalize-bpm-speed,*Normalize BPM speed*>> instead.
 |===
 
 A *Stutter* whose *Jump* times *Lasts* is more than 1 needs a negative speed to make up for it.

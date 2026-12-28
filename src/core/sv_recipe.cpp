@@ -175,35 +175,29 @@ struct ordered_multiplier_t {
     auto operator==(const ordered_multiplier_t&) const -> bool = default;
 };
 
-auto base_events_for(const chart_document_t& chart, sv_recipe_output_t output,
-                     const measure_index_t& index)
-    -> std::vector<authored_multiplier_t> {
+// The values of timing events in playback order; the last on a row is the one that lasts.
+template <typename Event>
+auto ordered_values(const std::vector<Event>& events, signed_rational_t Event::* value,
+                    const measure_index_t& index) -> std::vector<authored_multiplier_t> {
     std::vector<ordered_multiplier_t> ordered;
-    if (output == sv_recipe_output_t::speeds) {
-        ordered.reserve(chart.speeds.size());
-        for (std::size_t i = 0; i < chart.speeds.size(); ++i) {
-            const auto& event = chart.speeds[i];
-            if (const auto row = index.row_of(event.position)) {
-                ordered.emplace_back(*row, event.provenance.source_order, i,
-                                     to_long_double(event.multiplier));
-            }
-        }
-    } else {
-        ordered.reserve(chart.scrolls.size());
-        for (std::size_t i = 0; i < chart.scrolls.size(); ++i) {
-            const auto& event = chart.scrolls[i];
-            if (const auto row = index.row_of(event.position)) {
-                ordered.emplace_back(*row, event.provenance.source_order, i,
-                                     to_long_double(event.multiplier));
-            }
-        }
-    }
+    ordered.reserve(events.size());
+    for (std::size_t i = 0; i < events.size(); ++i)
+        if (const auto row = index.row_of(events[i].position))
+            ordered.emplace_back(*row, events[i].provenance.source_order, i, to_long_double(events[i].*value));
     std::ranges::sort(ordered);
     std::vector<authored_multiplier_t> result;
     result.reserve(ordered.size());
     for (const auto& event : ordered)
         result.emplace_back(event.row, event.value);
     return result;
+}
+
+auto base_events_for(const chart_document_t& chart, sv_recipe_output_t output,
+                     const measure_index_t& index)
+    -> std::vector<authored_multiplier_t> {
+    return output == sv_recipe_output_t::speeds
+        ? ordered_values(chart.speeds, &speed_event_t::multiplier, index)
+        : ordered_values(chart.scrolls, &scroll_event_t::multiplier, index);
 }
 
 auto base_value_at(const std::vector<authored_multiplier_t>& events,
@@ -2182,9 +2176,7 @@ auto bake_speed_events(chart_document_t& chart, const measure_index_t& index,
     return true;
 }
 
-} // namespace
-
-auto bake_sv_recipes_for_export(const chart_document_t& chart) -> sv_recipe_export_bake_outcome_t {
+auto bake_recipes(const chart_document_t& chart) -> sv_recipe_export_bake_outcome_t {
     sv_recipe_export_bake_outcome_t result{};
     auto baked = chart;
     if (std::ranges::none_of(baked.sv_recipes, &sv_recipe_t::enabled)) {
@@ -2222,6 +2214,65 @@ auto bake_sv_recipes_for_export(const chart_document_t& chart) -> sv_recipe_expo
     }
     baked.sv_recipes.clear();
     result.value = std::move(baked);
+    return result;
+}
+
+// Scroll speed follows BPM times SV. Multiplying SV by first BPM / current BPM cancels the BPM out;
+// a BPM change without an SV event of its own gets one. A negative BPM scrolls as its magnitude.
+auto bake_bpm_speed(chart_document_t& chart) -> diagnostic_list_t {
+    const auto index = measure_index_t::from(chart);
+    if (!index) return index.error();
+    const auto bpms = ordered_values(chart.bpms, &bpm_event_t::beats_per_minute, *index);
+    if (bpms.empty()) return {};
+    const auto authored = base_events_for(chart, sv_recipe_output_t::sv, *index);
+    const auto first_id = next_chart_object_id(chart).id;
+    if (!first_id) return {error(diagnostic_code_t::invalid_id, "BPM speed cannot allocate transient event IDs")};
+    auto next_id = first_id->value;
+    const auto first_row = bpms.front().row;
+    const auto kept_bpm = base_value_at(bpms, first_row);
+    const auto factor_at = [&](std::uint64_t row) {
+        return std::abs(kept_bpm / base_value_at(bpms, std::max(row, first_row)));
+    };
+    const auto unrepresentable = [] {
+        return diagnostic_list_t{error(diagnostic_code_t::invalid_rational,
+                                       "BPM speed cannot represent a corrected scroll value")};
+    };
+    for (auto& event : chart.scrolls) {
+        const auto row = index->row_of(event.position);
+        const auto factor = row ? factor_at(*row) : 1.0L;
+        // At the first BPM the authored value stays exact.
+        if (factor == 1.0L) continue;
+        const auto value = export_rational(static_cast<double>(to_long_double(event.multiplier) * factor));
+        if (!value) return unrepresentable();
+        event.multiplier = *value;
+    }
+    for (std::size_t change = 1; change < bpms.size(); ++change) {
+        const auto row = bpms[change].row;
+        if (std::ranges::binary_search(authored, row, {}, &authored_multiplier_t::row) ||
+            factor_at(row) == factor_at(bpms[change - 1].row)) continue;
+        const auto position = index->position_at(row);
+        const auto value = export_rational(static_cast<double>(base_value_at(authored, row) * factor_at(row)));
+        const auto id = allocate_transient_id(next_id);
+        if (!position || !value || !id) return unrepresentable();
+        // The highest order writes the event after the BPM change on its row.
+        chart.scrolls.push_back({.id = *id, .position = *position, .multiplier = *value,
+                                 .provenance = {.family = format_family_t::native_project,
+                                                .profile = "bpm-speed-export",
+                                                .source_field = "SCROLLS",
+                                                .source_order = std::numeric_limits<std::size_t>::max()}});
+    }
+    return {};
+}
+
+} // namespace
+
+auto bake_sv_for_export(const chart_document_t& chart) -> sv_recipe_export_bake_outcome_t {
+    auto result = bake_recipes(chart);
+    if (!result.value || !result.value->normalize_bpm_speed) return result;
+    result.diagnostics = bake_bpm_speed(*result.value);
+    // Baking the copy again must not correct it twice.
+    result.value->normalize_bpm_speed = false;
+    if (!result.diagnostics.empty()) result.value.reset();
     return result;
 }
 
@@ -2621,7 +2672,7 @@ void apply_recipe_operation(sv_recipe_edit_context_t& context,
                "SV recipe could not be materialized");
         return;
     }
-    auto baked = bake_sv_recipes_for_export(scratch);
+    auto baked = bake_recipes(scratch);
     if (!baked.value || !baked.diagnostics.empty()) {
         context.transaction.outcome().diagnostics.insert(context.transaction.outcome().diagnostics.end(),
                                           baked.diagnostics.begin(), baked.diagnostics.end());

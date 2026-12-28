@@ -317,12 +317,9 @@ static void render_shortcut_sheet(const wormedit::ui::workspace_view_t& view) {
         std::pair{"timing.toggle_lock", "Timing lock"},
         std::pair{"measures.split_at_cursor", "Split measure at cursor"},
         std::pair{"transport.loop_selection", "Loop selected range"}};
-    const auto end = view.menu_commands.end();
     for (const auto& [id, label] : rows) {
-        const auto command = std::find_if(view.menu_commands.begin(), end, [id](const auto& row) {
-            return row.id == id;
-        });
-        const char* shortcut = command == end ? "Unavailable" :
+        const auto* command = view.find_menu_command(id);
+        const char* shortcut = !command ? "Unavailable" :
             (!command->shortcut.empty() ? command->shortcut.data() : "Unbound");
         const float columns[]{0.58f, 0.42f};
         nk_layout_row(ui_context(), NK_DYNAMIC, wormedit::ui::metrics::menu_item_height, 2, columns);

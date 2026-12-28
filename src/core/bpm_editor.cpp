@@ -216,6 +216,20 @@ auto apply_bpm_edit(document_history_t& history,
     return transaction.finish_execution(stage_bpm_edit(transaction, action, limits, anchoring));
 }
 
+auto apply_bpm_speed_normalization(document_history_t& history, chart_id_t chart, bool enabled)
+    -> document_command_result_t {
+    auto transaction = document_command_transaction_t(history);
+    if (transaction.has_bms_program(chart))
+        return transaction.reject(diagnostic_code_t::invalid_id, "BPM speed cannot be normalized on a BMS chart");
+    return transaction.finish_execution(transaction.stage(chart, "Timing edit refers to an unknown chart.",
+        [&](chart_document_t& target, song_document_t&) -> attempt_t<document_edit_effect_t> {
+            const auto changed = target.normalize_bpm_speed != enabled;
+            target.normalize_bpm_speed = enabled;
+            return {.value = document_edit_effect_t{.changed = changed,
+                .command_label = enabled ? "Normalize BPM speed" : "Stop normalizing BPM speed"}};
+        }), command_noop_policy_t::accept_without_diagnostics);
+}
+
 auto stage_bpm_edit(document_command_transaction_t& transaction, const bpm_edit_action_t& action,
                     bpm_edit_limits_t limits, timing_anchoring_t anchoring) -> attempt_t<document_edit_effect_t> {
     auto staged = transaction.stage<bpm_operation_visitor_t>(action, limits);

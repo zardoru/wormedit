@@ -199,7 +199,7 @@ TEST_CASE("Impulse export bake carries generated entry and exit events and leave
           "[unit][sv-recipe][impulse][export]") {
     auto chart = make_impulse_chart();
     chart.sv_recipes = {make_impulse_recipe()};
-    const auto baked = bake_sv_recipes_for_export(chart);
+    const auto baked = bake_sv_for_export(chart);
     REQUIRE(baked.diagnostics.empty());
     REQUIRE(baked.value);
     CHECK(baked.value->sv_recipes.empty());

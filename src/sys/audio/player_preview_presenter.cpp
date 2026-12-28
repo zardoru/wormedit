@@ -183,16 +183,16 @@ auto player_preview_presenter_t::impl_t::prepare_index(
 }
 
 namespace {
-// The chart with its SV recipes written out as export would, or nothing when none apply. Lua curves
-// run only on the recipe worker, so they are left out here.
-auto chart_with_written_recipes(const chart_document_t& chart) -> std::optional<chart_document_t> {
+// The chart with its SV recipes and BPM speed normalization written out as export would, or nothing
+// when neither applies. Lua curves run only on the recipe worker, so they are left out here.
+auto chart_with_written_sv(const chart_document_t& chart) -> std::optional<chart_document_t> {
     const auto is_shown = [](const sv_recipe_t& recipe) {
         return recipe.enabled && recipe.curve != sv_recipe_curve_t::lua_expression;
     };
-    if (std::ranges::none_of(chart.sv_recipes, is_shown)) return std::nullopt;
+    if (!chart.normalize_bpm_speed && std::ranges::none_of(chart.sv_recipes, is_shown)) return std::nullopt;
     auto shown = chart;
     std::erase_if(shown.sv_recipes, std::not_fn(is_shown));
-    auto written = bake_sv_recipes_for_export(shown);
+    auto written = bake_sv_for_export(shown);
     return written.diagnostics.empty() ? std::move(written.value) : std::nullopt;
 }
 } // namespace
@@ -225,7 +225,7 @@ auto player_preview_presenter_t::impl_t::build_index(
     decoded_video_content_id = 0;
     video_job.cancel();
 #endif
-    const auto written = chart_with_written_recipes(chart);
+    const auto written = chart_with_written_sv(chart);
     auto built = player_preview_index_t::from(written ? *written : chart, key.stamp.document.revision,
                                               {.cut_axis = key.cut_axis.get()});
     if (!built.value || !built.diagnostics.empty()) {

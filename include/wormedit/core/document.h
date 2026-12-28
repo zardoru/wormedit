@@ -925,6 +925,9 @@ struct chart_document_t {
     std::vector<speed_event_t> speeds;
     // Vector order is the stable composition order for enabled recipes.
     std::vector<sv_recipe_t> sv_recipes;
+    // Notes keep the first BPM's scroll speed through BPM changes. The events and recipes above
+    // hold only the author's SV; bake_sv_for_export multiplies the correction into it.
+    bool normalize_bpm_speed{false};
     std::vector<kiai_event_t> kiai;
     std::vector<timing_anchor_t> timing_anchors;
     std::vector<bookmark_t> bookmarks;
@@ -1170,7 +1173,7 @@ struct bookmark_list_order_t {
     auto operator==(const bookmark_list_order_t&) const -> bool = default;
 };
 
-inline constexpr std::uint32_t current_document_schema_version = 35;
+inline constexpr std::uint32_t current_document_schema_version = 36;
 struct song_document_t {
     std::uint32_t schema_version{current_document_schema_version};
     song_id_t id;

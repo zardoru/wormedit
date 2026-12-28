@@ -42,6 +42,7 @@ struct workspace_view_t {
     wormedit::audio::playback_rate_id_t transport_rate_id{};
     std::vector<recent_file_view_t> recent_files;
     std::vector<menu_command_view_t> menu_commands;
+    [[nodiscard]] auto find_menu_command(std::string_view id) const -> const menu_command_view_t*;
     wormedit::ui::notification_view_t notifications{};
     indirect_t<options_view_t> options;
     [[nodiscard]] auto is_options_open() const -> bool;

@@ -45,7 +45,7 @@ auto compose(const chart_document_t& document, const sv_recipe_prepared_t& prepa
     return std::move(result.value);
 }
 void check_baked(const chart_document_t& document) {
-    const auto baked=bake_sv_recipes_for_export(document);
+    const auto baked=bake_sv_for_export(document);
     REQUIRE(baked.ok()); REQUIRE(baked.value);
     REQUIRE(baked.value->scrolls.size()>=3);
     std::vector<double> values;

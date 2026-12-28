@@ -149,4 +149,8 @@ using beat_interval_drag_outcome_t = proposal_outcome_t<beat_interval_drag_t>;
                                   const bpm_edit_action_t& action, bpm_edit_limits_t limits = {}, timing_anchoring_t anchoring = {})
     -> document_command_result_t;
 
+// Whether the chart keeps the first BPM's scroll speed through its BPM changes.
+[[nodiscard]] auto apply_bpm_speed_normalization(document_history_t& history, chart_id_t chart, bool enabled)
+    -> document_command_result_t;
+
 } // namespace wormedit

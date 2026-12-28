@@ -91,12 +91,9 @@ void append_playback(workspace_menu_t& menu, bool enabled) {
 void apply_command_rows(workspace_menu_t& menu, const wormedit::ui::workspace_view_t& view) {
     for (auto& item : menu) {
         if (!item.command_id) continue;
-        const auto end = view.menu_commands.end();
-        const auto row = std::find_if(view.menu_commands.begin(), end, [&](const auto& command) {
-            return command.id == item.command_id;
-        });
-        item.enabled = item.enabled && row != end && row->enabled;
-        if (row == end) continue;
+        const auto* row = view.find_menu_command(item.command_id);
+        item.enabled = item.enabled && row && row->enabled;
+        if (!row) continue;
         item.checked = row->checked;
         item.shortcut = row->shortcut.data();
     }

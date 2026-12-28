@@ -451,7 +451,7 @@ auto validate_and_bake_osu_chart(const song_document_t& song, const chart_docume
     if (invalid != validation.end())
         fail(osu_mania_write_diagnostic_code_t::invalid_document,
              "document failed core validation: " + invalid->message, "chart");
-    auto baked = bake_sv_recipes_for_export(chart);
+    auto baked = bake_sv_for_export(chart);
     if (!baked.value || !baked.diagnostics.empty())
         fail(osu_mania_write_diagnostic_code_t::unrepresentable_position,
              "SV recipe export bake failed: " + baked.diagnostics.front().message, "scrolls");

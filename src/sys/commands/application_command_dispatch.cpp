@@ -258,8 +258,8 @@ auto refresh_semantic_layer_target(const wormedit::chart_document_t* chart,
 }
 
 void refresh_workspace_commands(command_state_updates_t& updates,
-    const wormedit::workspace_controller_t& workspace, bool compose_ready,
-    const application_command_state_t& application_state) {
+    const wormedit::workspace_controller_t& workspace, const wormedit::chart_document_t* chart,
+    bool compose_ready, const application_command_state_t& application_state) {
     using namespace wormedit;
     constexpr std::array<std::pair<std::string_view, workspace_tab_t>, 7> tabs{{
         {"workspace.open_setup", workspace_tab_t::setup},
@@ -282,6 +282,10 @@ void refresh_workspace_commands(command_state_updates_t& updates,
         application_state.project.timing_recipe.timing_locked);
     updates.set({"timing.insert_bpm"}, compose_ready && !application_state.project.timing_recipe.timing_locked);
     updates.set({"timing.insert_sv"}, compose_ready && !application_state.project.timing_recipe.timing_locked);
+    updates.set({"timing.normalize_bpm_speed"},
+        compose_ready && !application_state.project.timing_recipe.timing_locked &&
+            chart->source_family != format_family_t::bms,
+        compose_ready && chart->normalize_bpm_speed);
     updates.set({"timing.open_settings"}, true);
 }
 
@@ -407,7 +411,7 @@ auto refresh_application_command_states(
     updates.set({"navigation.next_snap"}, compose_ready);
     refresh_transport_commands(updates, chart, application_state);
 
-    refresh_workspace_commands(updates, workspace, compose_ready, application_state);
+    refresh_workspace_commands(updates, workspace, chart, compose_ready, application_state);
 
     refresh_semantic_layer_slots(updates, chart, compose_ready, application_state);
     refresh_semantic_membership_commands(updates, compose_ready, target_valid,
@@ -1284,6 +1288,22 @@ auto effective_scroll_multiplier_at(const wormedit::chart_document_t& chart,
     return value ? std::optional{value->value.scroll_multiplier} : std::nullopt;
 }
 
+auto normalize_bpm_speed_command(command_context_t& context) -> command_result_t {
+    if (context.environment.editor.commands.project.timing_recipe.timing_locked)
+        return compose_action_outcome_t::blocked("Timing edits are locked.");
+    const auto* state = context.compose();
+    if (!state) return compose_action_outcome_t::blocked("BPM speed requires the active Compose chart.");
+    if (state->active_gesture || context.environment.editor.timing_stage)
+        return compose_action_outcome_t::blocked("Finish the current edit before changing BPM speed.");
+    auto& history = context.environment.document.history;
+    const auto* chart = history.document.read_chart(state->chart);
+    const auto enabled = chart && !chart->normalize_bpm_speed;
+    return compose_action_outcome_t::from(apply_bpm_speed_normalization(history, state->chart, enabled),
+        compose_action_description_t{.unchanged = "BPM speed is unchanged."},
+        enabled ? "The preview and exports now keep the first BPM's scroll speed."
+                : "BPM changes affect the scroll speed again.");
+}
+
 auto timing_insert_command(command_context_t& context) -> command_result_t {
     using namespace wormedit;
     timing_lane_kind_t lane{};
@@ -1616,6 +1636,8 @@ auto application_command_route_t::from(command_kind_t kind) -> application_comma
         return {.operation = timing_insert_command};
     case command_kind_t::timing_toggle_lock:
         return {.operation = timing_lock_command};
+    case command_kind_t::timing_normalize_bpm_speed:
+        return {.operation = normalize_bpm_speed_command};
     case command_kind_t::semantic_layer_select_slot:
         return {.operation = semantic_layer_slot_command};
     case command_kind_t::semantic_layer_apply:

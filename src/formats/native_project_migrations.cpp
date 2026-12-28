@@ -534,7 +534,10 @@ auto migrate_v33_to_v34(nlohmann::json&) -> std::string { return {}; }
 // Schema35 adds whether notes on one row share their hitsound volume. It is absent when they do not.
 auto migrate_v34_to_v35(nlohmann::json&) -> std::string { return {}; }
 
-constexpr std::array<migration_t, 34> released_migrations{{
+// Schema36 adds whether a chart keeps the first BPM's scroll speed. It is absent when it does not.
+auto migrate_v35_to_v36(nlohmann::json&) -> std::string { return {}; }
+
+constexpr std::array<migration_t, 35> released_migrations{{
     {1, &migrate_v1_to_v2},
     {2, &migrate_v2_to_v3},
     {3, &migrate_v3_to_v4},
@@ -569,6 +572,7 @@ constexpr std::array<migration_t, 34> released_migrations{{
     {32, &migrate_v32_to_v33},
     {33, &migrate_v33_to_v34},
     {34, &migrate_v34_to_v35},
+    {35, &migrate_v35_to_v36},
 }};
 
 } // namespace

@@ -42,7 +42,11 @@ Some useful commands have no default key and are easiest to reach from the palet
 |*Toggle Metronome*.
 
 |`timing settings`
-|*Timing Settings*: timing lane visibility and metronome options.
+|*Timing Settings*: timing lane visibility, BPM speed normalization and metronome options.
+
+|`normalize bpm`
+|*Normalize BPM speed*: keep the first BPM's scroll speed through BPM changes (see
+<<normalize-bpm-speed>>).
 
 |`insert bpm` / `insert scroll`
 |*Insert BPM Change* / *Insert Scroll Velocity* at the cursor.

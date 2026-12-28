@@ -300,7 +300,7 @@ TEST_CASE("export baking materializes ordinary events only in a detached chart c
     recipe.output = sv_recipe_output_t::sv;
     chart.sv_recipes.push_back(recipe);
 
-    const auto baked = bake_sv_recipes_for_export(chart);
+    const auto baked = bake_sv_for_export(chart);
     require_export_bake(baked);
     REQUIRE(baked.value->sv_recipes.empty());
     REQUIRE(baked.value->scrolls.size() == 3);
@@ -312,7 +312,7 @@ TEST_CASE("export baking materializes ordinary events only in a detached chart c
 
     auto malformed = chart;
     malformed.sv_recipes.front().range.end = {measure_id_t{11}, 0};
-    const auto rejected = bake_sv_recipes_for_export(malformed);
+    const auto rejected = bake_sv_for_export(malformed);
     check_export_bake_rejection(rejected);
     CHECK_FALSE(rejected.diagnostics.empty());
 }
@@ -692,7 +692,7 @@ TEST_CASE("materializing a recipe replaces it with ordinary events in one undo s
     // The materialized events match what export baking produces for the same recipe.
     auto expected = song.charts.front();
     expected.sv_recipes.front().enabled = true;
-    const auto baked = bake_sv_recipes_for_export(expected);
+    const auto baked = bake_sv_for_export(expected);
     require_export_bake(baked);
     for (std::size_t index = 0; index < after.scrolls.size(); ++index) {
         CHECK(after.scrolls[index].position == baked.value->scrolls[index].position);
@@ -741,7 +741,7 @@ TEST_CASE("Lua expression recipes are validated and reject sampling without a ba
     CHECK_FALSE(sampled);
     CHECK(sampled.diagnostics.front().code == diagnostic_code_t::unsupported_feature);
     chart.sv_recipes.push_back(recipe);
-    check_export_bake_rejection(bake_sv_recipes_for_export(chart));
+    check_export_bake_rejection(bake_sv_for_export(chart));
 
     auto stray = make_linear_recipe(recipe_id_t{22}, measure_id_t{11}, measure_id_t{12}, {1, 1}, {2, 1});
     stray.expression_source = "return 2";
@@ -953,7 +953,7 @@ TEST_CASE("SV primary compilation factory retains the output family", "[unit][sv
 }
 
 TEST_CASE("SV primary bake factory publishes a chart without recipes", "[unit][sv-recipe][results]") {
-    const auto bake = bake_sv_recipes_for_export(make_recipe_chart());
+    const auto bake = bake_sv_for_export(make_recipe_chart());
     REQUIRE(bake.ok());
     REQUIRE(bake.value.has_value());
     CHECK(bake.value->sv_recipes.empty());
@@ -1248,7 +1248,7 @@ TEST_CASE("SV draft preview and export agree at authored rows between samples",
     const auto preview = preview_sv_recipe_draft(history, *draft.value);
     REQUIRE(preview);
     REQUIRE(apply_proposal(history, *draft.value));
-    const auto baked = bake_sv_recipes_for_export(history.document.charts.front());
+    const auto baked = bake_sv_for_export(history.document.charts.front());
     require_export_bake(baked);
     const auto point = std::ranges::find(preview.effective_output.points, rows[i],
                                          &sv_recipe_point_t::absolute_row);
@@ -1287,7 +1287,7 @@ void check_postprocess_denominator_rejection(const diagnosed_t<sv_recipe_prepare
     CHECK(prepared.diagnostics.front().code == diagnostic_code_t::invalid_rational);
 }
 void check_processed_export(const chart_document_t& chart, const sv_recipe_compilation_t& compiled) {
-    const auto baked = bake_sv_recipes_for_export(chart);
+    const auto baked = bake_sv_for_export(chart);
     REQUIRE(baked.value);
     REQUIRE(baked.value->scrolls.size() == compiled.points.size());
     for (std::size_t i = 0; i < compiled.points.size(); ++i)

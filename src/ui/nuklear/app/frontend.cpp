@@ -382,7 +382,7 @@ static void render_auxiliary_windows(const WorkspaceRenderContext& frame) {
     render_frame_timing_overlay(frame.width, frame.height);
     render_tap_timing_tool(frame);
     worm_ui_nuklear_render_timing_settings_panel(ui_context(), frame.view, frame.action.timing_settings,
-                                                  frame.action.compose);
+                                                  frame.action.compose, frame.action.menu_command_id);
     render_player_preview(frame);
 }
 

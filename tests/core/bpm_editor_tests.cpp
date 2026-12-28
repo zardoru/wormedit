@@ -27,7 +27,7 @@ TEST_CASE("BPM edits extend native music charts through the audio end atomically
                     .measures = {{.id = measure_id_t{3}}},
                     .bpms = {{.id = object_id_t{10}, .position = {measure_id_t{3}, 0},
                                .beats_per_minute = {120, 1}}}}}};
-    REQUIRE(extend_native_charts_to_audio_end(song));
+    REQUIRE(extend_charts_to_audio_end(song));
     REQUIRE(song.charts.front().measures.size() == 7);
     auto history = document_history_t::from(song);
     REQUIRE(apply_bpm_edit(history,

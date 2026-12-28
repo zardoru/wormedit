@@ -135,7 +135,7 @@ struct bpm_operation_visitor_t : chart_edit_context_t<bpm_edit_limits_t> {
     }
 
     auto postvalidate(chart_document_t&, song_document_t& proposed) -> bool {
-        if (extend_native_charts_to_audio_end(proposed))
+        if (extend_charts_to_audio_end(proposed))
             return true;
         reject(result, diagnostic_code_t::invalid_measure,
                "BPM edit would exceed the audio chart measure limits");

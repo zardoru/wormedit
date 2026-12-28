@@ -3,6 +3,7 @@
 #include <wormedit/core/chart_import.h>
 
 #include <wormedit/core/chart_editor.h>
+#include <wormedit/core/measure_editor.h>
 #include <wormedit/core/resource_assignment.h>
 
 #include <algorithm>
@@ -200,6 +201,15 @@ auto imported_preview_override(const std::optional<song_preview_t>& song,
                                const std::optional<song_preview_t>& imported)
     -> std::optional<song_preview_t> {
     return song && imported && imported != song ? imported : std::nullopt;
+}
+
+// Gives an added chart the project's song: its preview, and measures to its end, which may be
+// later than that of the song the chart was read with.
+void fit_to_project_song(chart_document_t& added, song_document_t& project,
+                         const std::optional<song_preview_t>& imported) {
+    added.metadata.preview_override = imported_preview_override(project.metadata.preview, imported);
+    if (!project.metadata.preview) project.metadata.preview = imported;
+    if (const auto* song = project.longest_music_or_bgm_stream()) extend_imported_chart_to_audio_end(added, *song);
 }
 
 void compare_timing(const chart_document_t& reference, const chart_document_t& imported,
@@ -474,16 +484,12 @@ auto apply_chart_import(document_history_t& history,
         }
         scratch.document = proposed;
         auto added = import_one_chart(scratch, *chart, maps);
-        if (added) {
-            const auto& imported = source.effective_preview(*chart);
-            added->metadata.preview_override = imported_preview_override(proposed.metadata.preview, imported);
-            if (!proposed.metadata.preview) proposed.metadata.preview = imported;
-        }
         if (!added) {
             result.command = transaction.reject(diagnostic_code_t::invalid_id,
                 "a chart could not be given fresh identities");
             return result;
         }
+        fit_to_project_song(*added, proposed, source.effective_preview(*chart));
         result.payload.charts.push_back(added->id);
         if (!proposed.chart_order.empty()) proposed.chart_order.push_back(added->id);
         proposed.charts.push_back(std::move(*added));

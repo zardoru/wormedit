@@ -1,9 +1,7 @@
 #include "sys/audio/audio_project_import.h"
+#include "sys/audio/audio_probe.h"
 #include "core/text_util.h"
 
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-#include <wormedit/audio/decoder.h>
-#endif
 #if defined(WORMEDIT_HAS_FFMPEG)
 extern "C" {
 #include <libavformat/avformat.h>
@@ -100,19 +98,14 @@ auto inspect_audio_for_project(const std::filesystem::path& source_path)
         return result;
     }
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    audio::decoder_t decoder;
-    if (!decoder.open(source_path, &result.error)) return result;
-    const auto info = decoder.info();
-    if (!info || info->source_sample_rate == 0) {
-        result.error = "Could not inspect the audio stream.";
+    const auto stream = probe_audio(source_path, &result.error);
+    if (!stream || !stream->frame_count) {
+        if (result.error.empty()) result.error = "Could not inspect the audio stream.";
         return result;
     }
-    result.stream = {.sample_rate = info->source_sample_rate,
-                     .channels = info->source_channel_count,
-                     .frame_count = info->source_frame_count,
-                     .seekable = info->seekable};
-    result.duration_seconds = static_cast<double>(info->source_frame_count) /
-                              static_cast<double>(info->source_sample_rate);
+    result.stream = *stream;
+    result.duration_seconds = static_cast<double>(*stream->frame_count) /
+                              static_cast<double>(stream->sample_rate);
 #else
     if (!has_audio_signature(source_path, extension)) {
         result.error = "The file does not appear to contain supported audio.";

@@ -400,6 +400,7 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
         core/audio_decoder_tests.cpp
         sys/audio_project_import_tests.cpp
         sys/audio_source_registration_tests.cpp
+        sys/imported_song_length_tests.cpp
         core/audio_preview_bridge_tests.cpp
         core/audio_export_cut_bridge_tests.cpp
         sys/export_cut_preview_tests.cpp

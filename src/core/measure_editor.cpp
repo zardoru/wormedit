@@ -958,9 +958,9 @@ auto apply_measure_action(measure_edit_context_t& context,
         }
         context.changed = true;
     }
-    // Shortening measures can leave the chart ending before the music does; native charts grow
+    // Shortening measures can leave the chart ending before the music does; charts grow
     // back to cover the longest linked audio, as after a timing edit.
-    if (!extend_native_charts_to_audio_end(context.proposed)) {
+    if (!extend_charts_to_audio_end(context.proposed)) {
         reject(context.result, diagnostic_code_t::invalid_resolution,
                "the chart cannot be extended to cover the audio after this resize");
         return;
@@ -1222,8 +1222,10 @@ auto extend_chart_to_row(chart_document_t& chart, std::uint64_t row, measure_edi
     return append_default_measures(chart, chart.measures.size() + static_cast<std::size_t>(extra), limits);
 }
 
-auto extend_chart_to_audio_end(chart_document_t& chart, const audio_stream_info_t& stream,
-                               measure_edit_limits_t limits) -> bool {
+namespace {
+
+auto append_measures_to_audio_end(chart_document_t& chart, const audio_stream_info_t& stream,
+                                  measure_edit_limits_t limits, const measure_definition_t& added) -> bool {
     if (!stream.frame_count || stream.sample_rate == 0) return true;
     const auto timing = timing_index_t::from(chart, {.allow_bounded_clock = true});
     if (!timing.value || timing.value->rows.empty()) return false;
@@ -1234,7 +1236,7 @@ auto extend_chart_to_audio_end(chart_document_t& chart, const audio_stream_info_
     const auto bpm = to_long_double(end.effective_bpm);
     // A chart that ends running backwards never gets there.
     if (bpm < 0) return true;
-    const auto extra = std::ceil((audio_seconds - end_seconds) * bpm / 240.0L);
+    const auto extra = std::ceil((audio_seconds - end_seconds) * bpm / (240.0L * to_long_double(added.length)));
     if (!std::isfinite(extra) || extra < 1 || chart.measures.size() > limits.maximum_measures ||
         extra > limits.maximum_measures - chart.measures.size() ||
         chart.divisions_per_standard_measure > limits.maximum_rows_per_measure) return false;
@@ -1243,18 +1245,34 @@ auto extend_chart_to_audio_end(chart_document_t& chart, const audio_stream_info_
     if (!first) return false;
     chart.measures.reserve(chart.measures.size() + count);
     for (std::size_t index = 0; index < count; ++index)
-        chart.measures.push_back({.id = measure_id_t{first->value + index}});
+        chart.measures.push_back({.id = measure_id_t{first->value + index}, .definition = added});
     return true;
 }
 
-auto extend_native_charts_to_audio_end(song_document_t& document) -> bool {
+} // namespace
+
+auto extend_chart_to_audio_end(chart_document_t& chart, const audio_stream_info_t& stream,
+                               measure_edit_limits_t limits) -> bool {
+    return append_measures_to_audio_end(chart, stream, limits, measure_chunk_t{}.definition);
+}
+
+void extend_imported_chart_to_audio_end(chart_document_t& chart, const audio_stream_info_t& stream) {
+    if (chart.source_family == format_family_t::bms || chart.measures.empty()) return;
+    const auto closing_bar = chart.measures.back().definition;
+    (void)append_measures_to_audio_end(chart, stream, {}, closing_bar);
+}
+
+auto extend_charts_to_audio_end(song_document_t& document, const audio_stream_info_t& stream) -> bool {
+    auto extended = true;
+    for (auto& chart : document.charts)
+        if (chart.source_family != format_family_t::bms && !extend_chart_to_audio_end(chart, stream))
+            extended = false;
+    return extended;
+}
+
+auto extend_charts_to_audio_end(song_document_t& document) -> bool {
     const auto* longest = document.longest_music_or_bgm_stream();
-    if (!longest) return true;
-    for (auto& chart : document.charts) {
-        if ((chart.source_family == format_family_t::native_project || chart.virtual_tail_measures != 0) &&
-            !extend_chart_to_audio_end(chart, *longest)) return false;
-    }
-    return true;
+    return !longest || extend_charts_to_audio_end(document, *longest);
 }
 
 } // namespace wormedit

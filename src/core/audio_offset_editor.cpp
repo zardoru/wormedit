@@ -171,7 +171,7 @@ struct audio_offset_edit_t {
                 "audio offset edit refers to an unknown chart")}};
         if (selected->beat_zero_audio_offset_seconds == offset) return {};
         selected->beat_zero_audio_offset_seconds = offset;
-        if (!extend_native_charts_to_audio_end(proposed))
+        if (!extend_charts_to_audio_end(proposed))
             return {.diagnostics = {error(diagnostic_code_t::invalid_measure,
                 "Offset edit would exceed the audio chart measure limits")}};
         return {.value = "Set audio offset"};

@@ -87,6 +87,9 @@ and names are shown as they would read: pick another encoding if they look like 
 A StepMania song may hold a chart Wormedit has no lanes for, such as `lights-cabinet`. The other
 charts open and a warning says what was left out, so an export of that project lacks it.
 
+An osu!mania or StepMania chart gets empty measures after its last note, through the end of its
+song. If the song is missing from the chart's folder, the chart opens with its own measures only.
+
 An opened chart becomes a new, unsaved project that keeps reading its sounds from the chart's
 folder. Save it with kbd:[Ctrl+S] to get a `.wormedit` project; exporting needs a saved project
 (see <<walkthrough-bms>>).

@@ -3,6 +3,7 @@
 #include "sys/request_stamp_check.h"
 #include <wormedit/core/bms_slot.h>
 #include "sys/compose/actions/compose_sound_actions.h"
+#include "sys/audio/audio_probe.h"
 #include "sys/app/application_edit_inputs.h"
 #include "sys/compose/actions/compose_action_outcome.h"
 #include "sys/compose/actions/compose_action_routes.h"
@@ -15,10 +16,6 @@
 #include <wormedit/core/semantic_layer_editor.h>
 #include <wormedit/core/sound_groups.h>
 #include <wormedit/core/sound_import.h>
-
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-#include <wormedit/audio/decoder.h>
-#endif
 
 #include <algorithm>
 #include <array>
@@ -35,25 +32,6 @@ namespace {
 
 auto file_name_of(const std::string& path) -> std::string {
     return std::filesystem::path{path}.filename().string();
-}
-
-auto probe_audio(const std::filesystem::path& path) -> std::optional<audio_stream_info_t> {
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    audio::decoder_t decoder;
-    std::string error;
-    if (!decoder.open(path, &error))
-        return std::nullopt;
-    const auto info = decoder.info();
-    if (!info)
-        return std::nullopt;
-    return audio_stream_info_t{.sample_rate = info->source_sample_rate,
-                               .channels = info->source_channel_count,
-                               .frame_count = info->source_frame_count,
-                               .seekable = info->seekable};
-#else
-    static_cast<void>(path);
-    return std::nullopt;
-#endif
 }
 
 // Asset paths that already back a sample, compared without case folding because

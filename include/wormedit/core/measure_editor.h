@@ -167,13 +167,21 @@ struct measure_removal_proposal_t {
                                              const audio_stream_info_t& stream,
                                              measure_edit_limits_t limits = {}) -> bool;
 
+// The same for a chart that comes from a chart file, whose own measures stop near its last note.
+// The added measures repeat its closing bar, so they bring no meter change to write back. A BMS
+// chart, or one that cannot reach the end, stays as it is.
+void extend_imported_chart_to_audio_end(chart_document_t& chart, const audio_stream_info_t& stream);
+
 // Extend default measure storage through an object head at this absolute row.
 [[nodiscard]] auto extend_chart_to_row(chart_document_t&, std::uint64_t row,
     measure_edit_limits_t limits = {}) -> bool;
 
-// Extend native charts to the longest linked music/BGM source after a timing
-// edit. Apply to a document draft so a failed extent rejects the whole command.
-[[nodiscard]] auto extend_native_charts_to_audio_end(song_document_t& document) -> bool;
+// Extend every chart to the end of `stream`, or of the longest linked music/BGM source.
+// BMS charts are left alone: their canvas already reaches the last addressable measure.
+// False when a chart could not be extended; an edit rejects its whole draft then.
+[[nodiscard]] auto extend_charts_to_audio_end(song_document_t& document,
+                                              const audio_stream_info_t& stream) -> bool;
+[[nodiscard]] auto extend_charts_to_audio_end(song_document_t& document) -> bool;
 
 // Rebuilds only bar geometry as standard 4/4 measures while preserving every
 // absolute object/timing row. The final empty tail pads to a complete bar.

@@ -1,11 +1,13 @@
 #include <wormedit/core/bms_program_edit.h>
 #include "core/text_util.h"
 #include "sys/project/project_open.h"
+#include "sys/audio/audio_probe.h"
 #include "sys/project/project_view.h"
 
 #include <wormedit/core/compiler.h>
 #include <wormedit/core/bmson_layer_defaults.h>
 #include <wormedit/core/lane_profiles.h>
+#include <wormedit/core/measure_editor.h>
 #include <wormedit/formats/bms.h>
 #include <wormedit/formats/bms_encoding_guess.h>
 #include <wormedit/formats/bmson.h>
@@ -229,6 +231,11 @@ auto existing_bms_asset_path(const std::filesystem::path& source,
     return std::nullopt;
 }
 
+auto asset_file(const audio_asset_t& asset, const std::filesystem::path& asset_base) -> std::filesystem::path {
+    const auto& file = asset.file_path();
+    return file.is_absolute() ? file : asset_base / file;
+}
+
 using audio_missing_t = std::map<asset_id_t, bool>;
 
 void apply_audio_missing(song_document_t& document, const audio_missing_t& missing) {
@@ -245,9 +252,8 @@ void mark_audio_availability(song_document_t& document, const std::filesystem::p
     for (const auto& asset : document.audio_assets) {
         std::error_code error;
         const auto& file = asset.file_path();
-        const auto path = file.is_absolute() ? file : asset_base / file;
         missing.emplace(asset.id, file.empty() || (!file.is_absolute() && asset_base.empty()) ||
-                        !std::filesystem::is_regular_file(path, error));
+                        !std::filesystem::is_regular_file(asset_file(asset, asset_base), error));
     }
     apply_audio_missing(document, missing);
 }
@@ -464,6 +470,20 @@ void parse_selected_file(std::string_view extension, const std::string& source,
     }
 }
 
+// Chart files name their song but not its length. Reads it, so the charts can cover the whole song;
+// one that is missing or unreadable leaves them as written.
+void cover_song_audio(song_document_t& document, const std::filesystem::path& asset_base) {
+    for (const auto& resource : document.resources) {
+        if (!resource.has_role(resource_role_t::music) || resource.missing) continue;
+        auto* asset = document.find_audio_asset(resource.asset);
+        if (!asset) continue;
+        if (const auto stream = probe_audio(asset_file(*asset, asset_base))) asset->stream = *stream;
+    }
+    const auto* longest = document.longest_music_or_bgm_stream();
+    if (!longest) return;
+    for (auto& chart : document.charts) extend_imported_chart_to_audio_end(chart, *longest);
+}
+
 void normalize_empty_input_profiles(song_document_t& document) {
     for (auto& chart : document.charts) {
         // The BMSON reader names its profile "bmson-unbound" and leaves the keys to us.
@@ -620,6 +640,7 @@ auto open_project_file(const std::filesystem::path& selected_path,
         result.document.reset();
         return result;
     }
+    if (result.document && !result.native_project) cover_song_audio(*result.document, result.asset_base);
     validate_opened_document(result);
     return result;
 }

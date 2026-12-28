@@ -177,7 +177,7 @@ auto tap_timing_apply_proposal_t::prepare_document(const proposal_read_scope_t<c
     auto proposed = document;
     const auto chart = proposed.find_chart(selected_chart);
     if (chart == nullptr || !apply_proposal_to_chart(*chart, *verified) ||
-        !extend_native_charts_to_audio_end(proposed)) return std::nullopt;
+        !extend_charts_to_audio_end(proposed)) return std::nullopt;
     const auto diagnostics = validate_document(proposed);
     if (diagnostic_queries::has_errors(diagnostics)) return std::nullopt;
     if (!timing_index_t::from(*chart, {.allow_bounded_clock = true}).value) return std::nullopt;

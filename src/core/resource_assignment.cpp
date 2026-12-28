@@ -1798,13 +1798,19 @@ auto append_imported_asset(song_document_t& document, const import_resource_asse
     return true;
 }
 
-auto extend_native_charts_to_audio(song_document_t& document, const audio_stream_info_t& stream,
-                                   document_command_result_t& result) -> bool {
+void reject_overlong_audio(document_command_result_t& result) {
+    reject(result, diagnostic_code_t::invalid_measure,
+           "imported audio exceeds the chart's timing or measure limits");
+}
+
+// A BGM added to an imported chart that already has a timed song is one more sound in it, so that
+// chart keeps its measures.
+auto extend_charts_to_added_bgm(song_document_t& document, const audio_stream_info_t& stream,
+                                document_command_result_t& result) -> bool {
     for (auto& chart : document.charts) {
         if ((chart.source_family == format_family_t::native_project || chart.virtual_tail_measures != 0) &&
             !extend_chart_to_audio_end(chart, stream)) {
-            reject(result, diagnostic_code_t::invalid_measure,
-                   "imported audio exceeds the chart's timing or measure limits");
+            reject_overlong_audio(result);
             return false;
         }
     }
@@ -1854,7 +1860,10 @@ auto relink_primary_music(document_history_t& history, const resource_entry_t& m
         const auto resource = std::ranges::find(proposed.resources, music.id, &resource_entry_t::id);
         resource->name = action.name;
     }
-    if (!extend_native_charts_to_audio(proposed, *action.audio_stream, result)) return result;
+    if (!extend_charts_to_audio_end(proposed, *action.audio_stream)) {
+        reject_overlong_audio(result);
+        return result;
+    }
     return transaction.commit("Replace song audio");
 }
 
@@ -1885,7 +1894,7 @@ auto stage_resource_asset_import(document_command_transaction_t& transaction,
             .allocate_bms_identifier = action.allocate_bms_identifier}, selection);
     if (!created.value || !created.ok()) return created;
     if (action.role == resource_role_t::bgm &&
-        !extend_native_charts_to_audio(proposed, *action.audio_stream, result)) return {.diagnostics = std::move(result.diagnostics)};
+        !extend_charts_to_added_bgm(proposed, *action.audio_stream, result)) return {.diagnostics = std::move(result.diagnostics)};
     return {.value = document_edit_effect_t{.changed = true, .command_label = "Import resource asset"}};
     });
 }

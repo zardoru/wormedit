@@ -22,6 +22,8 @@
 |16K |16 |`+1 Q 2 W 3 E 4 R Y 7 U 8 I 9 O 0+` |osu!mania
 |17K |17 |none by default |osu!mania
 |18K |18 |`+1 2 3 4 Q W E R F 7 8 9 0 Y U I O H+` |osu!mania
+|6K SpecialStyle |6 |`+1 2 3 4 5 6+` |osu!mania
+|8K SpecialStyle |8 |`+1 2 3 4 5 6 7 8+` |osu!mania
 |12K SpecialStyle |12 |`+1 Q 2 W 3 E U 8 I 9 O 0+` |osu!mania
 |16K SpecialStyle |16 |`+1 Q 2 W 3 E 4 R Y 7 U 8 I 9 O 0+` |osu!mania
 |BMS 5K (outside scratch) |6 |`+1 2 3 4 5 6+` |BMS

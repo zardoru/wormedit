@@ -1206,14 +1206,14 @@ void account_osu_metadata(const std::vector<std::string>& music_files,
             account(field.line);
 }
 
-// Layout selection owns SpecialStyle for the two supported split-key modes.
+// Layout selection owns SpecialStyle for the key counts that have one.
 // Other counts retain their original metadata, including unknown style values.
 void project_osu_specialstyle_field(const chart_document_t& chart,
                                     std::vector<passthrough_field_t>& fields) {
     if (chart.lane_layouts.empty()) return;
     const auto& layout = chart.lane_layouts.front().layout;
     const auto keys = layout.lanes.size();
-    if (keys != 12 && keys != 16) return;
+    if (!has_osu_special_style(keys)) return;
     const auto base = "osu-mania-" + std::to_string(keys) + "k";
     if (layout.profile_id != base && layout.profile_id != base + "-specialstyle") return;
     std::erase_if(fields, [](const auto& field) {

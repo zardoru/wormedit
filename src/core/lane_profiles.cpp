@@ -858,9 +858,14 @@ auto make_osu_mania_profile(std::uint32_t keys) -> std::optional<lane_input_prof
     return make_osu_mania_profile(keys, false);
 }
 
+auto has_osu_special_style(std::size_t keys) -> bool {
+    return std::ranges::contains(osu_special_style_keys, keys);
+}
+
 auto make_osu_mania_profile(std::uint32_t keys, bool special_style) -> std::optional<lane_input_profile_t> {
     if (keys < minimum_osu_mania_keys || keys > maximum_osu_mania_keys) return std::nullopt;
-    const bool split = special_style && (keys == 12 || keys == 16);
+    const bool special = special_style && has_osu_special_style(keys);
+    const bool split = special && keys > 10;
     std::vector<lane_definition_t> lanes;
     lanes.reserve(keys);
     for (std::uint32_t index = 0; index < keys; ++index) {
@@ -874,7 +879,7 @@ auto make_osu_mania_profile(std::uint32_t keys, bool special_style) -> std::opti
     auto input = make_number_row_input_profile(lane_layout_t{.lanes = lanes})
                      .value_or(input_profile_t{.profile_id = "unbound-" + std::to_string(keys) + "k"});
     const auto id = "osu-mania-" + std::to_string(keys) + "k" +
-                    (split ? "-specialstyle" : "");
+                    (special ? "-specialstyle" : "");
     if (split) input = make_two_stage_row_input(lanes, id + "-stage-rows");
     return make_profile(id, std::to_string(keys) + "K", std::move(lanes), std::move(input),
                         split, split ? std::optional{keys / 2} : std::nullopt);
@@ -1055,8 +1060,7 @@ void assign_lane_key_colors(lane_layout_t& layout) {
     for (auto& lane : layout.lanes) {
         lane.key_color = lane_role_key_color(lane.role);
     }
-    if (layout.profile_id == "osu-mania-12k-specialstyle" ||
-        layout.profile_id == "osu-mania-16k-specialstyle") {
+    if (layout.profile_id.starts_with("osu-mania-") && layout.profile_id.ends_with("-specialstyle")) {
         color_osu_special_stage(layout, stage_group_t::left);
         color_osu_special_stage(layout, stage_group_t::right);
         return;
@@ -1235,6 +1239,8 @@ constexpr std::array project_layouts{
     new_project_layout_descriptor_t{"osu-mania-16k", "16K", &make_catalog_mania_profile<16>, catalog_mania_outputs(16), catalog_default_step_type(16), dp7_keys, "osu!mania", "16 keys", "Standard"},
     new_project_layout_descriptor_t{"osu-mania-17k", "17K", &make_catalog_mania_profile<17>, catalog_mania_outputs(17), catalog_default_step_type(17), {}, "osu!mania", "17 keys", "Standard"},
     new_project_layout_descriptor_t{"osu-mania-18k", "18K", &make_catalog_mania_profile<18>, catalog_mania_outputs(18), catalog_default_step_type(18), mania_18k_keys, "osu!mania", "18 keys", "Standard"},
+    new_project_layout_descriptor_t{"osu-mania-6k-specialstyle", "6K SpecialStyle", &make_catalog_mania_profile<6, true>, mania_outputs, "", {}, "osu!mania", "6 keys", "SpecialStyle"},
+    new_project_layout_descriptor_t{"osu-mania-8k-specialstyle", "8K SpecialStyle", &make_catalog_mania_profile<8, true>, mania_outputs, "", {}, "osu!mania", "8 keys", "SpecialStyle"},
     new_project_layout_descriptor_t{"osu-mania-12k-specialstyle", "12K SpecialStyle", &make_catalog_mania_profile<12, true>, mania_outputs, "", dp5_outer_keys, "osu!mania", "12 keys", "SpecialStyle"},
     new_project_layout_descriptor_t{"osu-mania-16k-specialstyle", "16K SpecialStyle", &make_catalog_mania_profile<16, true>, mania_outputs, "", dp7_keys, "osu!mania", "16 keys", "SpecialStyle"},
     new_project_layout_descriptor_t{"bms-5k-outside-scratch", "BMS 5K (outside scratch)", &make_catalog_single_scratch_profile<make_bms_5k_standard_profile, scratch_placement_t::outside>, bms_outputs, "", {}, "BMS / BME", "BMS 5K", "Outside scratch"},

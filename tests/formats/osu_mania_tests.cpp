@@ -2231,16 +2231,15 @@ void check_osu_split_layout(const wormedit::lane_layout_t& actual,
 void check_ordinary_osu_class(wormedit::lane_key_color_t actual, std::uint32_t keys,
                               std::uint32_t column) {
     // Ordinary even-key osu layouts mirror their classes around the center.
-    const std::string_view classes = keys == 12 ? "wbwbwbbwbwbw" : "wbwbwbwbbwbwbwbw";
-    CHECK(actual == (classes[column] == 'w'
+    CHECK(actual == (std::min(column, keys - column - 1) % 2 == 0
         ? wormedit::lane_key_color_t::white : wormedit::lane_key_color_t::black));
 }
 } // namespace
 
-TEST_CASE("osu SpecialStyle 12K and 16K survive native and osu roundtrips",
+TEST_CASE("osu SpecialStyle layouts survive native and osu roundtrips",
           "[unit][format][osu-mania][lanes]") {
     using namespace wormedit;
-    for (const auto keys : {12U, 16U}) {
+    for (const auto keys : osu_special_style_keys) {
         for (const auto style : {"", "SpecialStyle:0\n", "SpecialStyle:1\n", "SpecialStyle:2\n"}) {
             CAPTURE(keys, style);
             std::string source = "osu file format v14\n[General]\nMode:3\n";
@@ -2255,12 +2254,13 @@ TEST_CASE("osu SpecialStyle 12K and 16K survive native and osu roundtrips",
             const auto& chart = imported.value->charts.front();
             const auto& layout = chart.lane_layouts.front().layout;
             const bool special = std::string_view(style) == "SpecialStyle:1\n";
-            CHECK(layout.split_stage == special);
+            CHECK(layout.split_stage == (special && keys > 10));
             REQUIRE(layout.lanes.size() == keys);
             for (std::uint32_t column = 0; column < keys; ++column) {
                 const auto spelling = std::to_string((2 * column + 1) * 512 / (2 * keys)) + ",192,";
                 CHECK(lane_for_source(chart, spelling) == layout.lanes[column].id);
                 CHECK(layout.lanes[column].role == lane_role_t::playable);
+                if (special && column == 0) CHECK(layout.lanes[column].key_color == lane_key_color_t::scratch);
                 if (!special) check_ordinary_osu_class(layout.lanes[column].key_color, keys, column);
             }
             auto reopened = native_reopen(*imported.value);
@@ -2300,7 +2300,7 @@ void check_specialstyle(bool value) { CHECK(value); }
 TEST_CASE("Selected SpecialStyle layout replaces retained osu style on export",
           "[format][osu-mania][scratchpad-specialstyle]") {
     using namespace wormedit;
-    for (const auto keys : {12U, 16U}) {
+    for (const auto keys : osu_special_style_keys) {
         const auto source = "osu file format v14\n[General]\nMode:3\nSpecialStyle:0\n"
             "[Difficulty]\nCircleSize:" + std::to_string(keys) +
             "\n[TimingPoints]\n0,500,4,0,0,100,1,0\n[HitObjects]\n16,192,100,1,0,0:0:0:0:\n";
@@ -2317,7 +2317,7 @@ TEST_CASE("Selected SpecialStyle layout replaces retained osu style on export",
         check_specialstyle(exported.value->find("SpecialStyle:0") == std::string::npos);
         auto reopened = parse_inline(*exported.value);
         require_specialstyle(reopened.value.has_value());
-        check_specialstyle(reopened.value->charts.front().lane_layouts.front().layout.split_stage);
+        check_specialstyle(reopened.value->charts.front().lane_layouts.front().layout.profile_id.ends_with("-specialstyle"));
         require_specialstyle(static_cast<bool>(apply_lane_profile_switch(
             history, id, position, make_osu_mania_profile(keys)->layout)));
         exported = write_inline(history.document, {.preserve_unknown_fields = false});

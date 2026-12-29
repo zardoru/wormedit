@@ -89,7 +89,7 @@ TEST_CASE("initial profile choices include every built-in family",
     const auto bms = make_bms_7k_profile();
     const auto step = make_stepmania_profile_for("pump-double");
     const auto osu = make_osu_mania_profile(18);
-    CHECK(choices.size() == 41);
+    CHECK(choices.size() == 43);
     CHECK(std::ranges::find(choices, bms.layout.profile_id, [](const auto& profile) {
         return std::string_view{profile.layout.profile_id};
     }) != choices.end());
@@ -103,10 +103,10 @@ TEST_CASE("initial profile choices include every built-in family",
     }) != choices.end());
 }
 
-TEST_CASE("first profile choices include and create both osu SpecialStyle variants",
+TEST_CASE("first profile choices include and create every osu SpecialStyle variant",
           "[unit][core][lane-profile-switch][osu]") {
     const auto choices = lane_profile_choices();
-    for (const auto keys : {12u, 16u}) {
+    for (const auto keys : osu_special_style_keys) {
         const auto target = make_osu_mania_profile(keys, true);
         require_profile(target.has_value());
         const auto choice = std::ranges::find(choices, target->layout.profile_id,
@@ -480,6 +480,29 @@ TEST_CASE("SpecialStyle switches expose both stages and preserve playable column
         check_profile(lane_identity_matches(history.document.charts.front().lane_layouts.front().layout,
                                             before.lane_layouts.front().layout));
     }
+}
+
+TEST_CASE("SpecialStyle 8K switches one column to a turntable and back",
+          "[core][lane-profile-switch]") {
+    const auto song = switch_song(8, "osu");
+    const auto& before = song.charts.front();
+    auto history = document_history_t::from(song);
+    const auto choices = lane_profile_choices(8);
+    const auto special = make_osu_mania_profile(8, true)->layout;
+    require_profile(std::ranges::any_of(choices, [&](const auto& value) {
+        return value.layout.profile_id == special.profile_id;
+    }));
+    const auto position = local_position_t{measure_id_t{3}, 0};
+    require_profile(static_cast<bool>(apply_lane_profile_switch(history, before.id, position, special)));
+    const auto switched = history.document.charts.front().lane_layouts.front().layout;
+    check_profile(!switched.split_stage);
+    check_profile(switched.lanes.front().key_color == lane_key_color_t::scratch);
+    check_profile(history.document.charts.front().measures.front().notes.front().lane ==
+                  before.measures.front().notes.front().lane);
+    require_profile(static_cast<bool>(apply_lane_profile_switch(
+        history, before.id, position, make_osu_mania_profile(8)->layout)));
+    check_profile(history.document.charts.front().lane_layouts.front().layout.lanes.front().key_color ==
+                  lane_key_color_t::white);
 }
 
 TEST_CASE("Leaving SpecialStyle restores an ordinary field without replacing input bindings",

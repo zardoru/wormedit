@@ -75,7 +75,7 @@ void append_osu_layout(chart_document_t& chart, std::int64_t keys, bool special_
                                 .role = lane_role_t::playable,
                                 .display_order = static_cast<std::uint32_t>(column)});
     assign_lane_key_colors(layout);
-    if (special_style && (keys == 12 || keys == 16)) {
+    if (special_style && has_osu_special_style(static_cast<std::size_t>(keys))) {
         auto profile = make_osu_mania_profile(static_cast<std::uint32_t>(keys), true);
         layout = std::move(profile->layout);
         chart.input_profile = std::move(profile->input);

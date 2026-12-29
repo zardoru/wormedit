@@ -231,6 +231,7 @@ auto edit_players(program_preferences_t& p, const wormedit::ui::options_action_t
         players.selected = players.players.size() - 1;
         return true;
     }
+    if (a.field == WORM_UI_OPTIONS_FIELD_OSU_PATH) { players.osu_path = a.text; return true; }
     if (a.player_index >= players.players.size()) return false;
     if (a.field == WORM_UI_OPTIONS_FIELD_PLAYER_SELECTED) { players.selected = a.player_index; return true; }
     if (a.field == WORM_UI_OPTIONS_FIELD_PLAYER_REMOVE) {
@@ -415,6 +416,7 @@ void wormedit::ui::options_view_t::refill(sys::options_runtime_t& r) {
         .theme = p.display.theme.c_str(),
         .shortcut_profile_path = p.general.shortcut_profile_path.c_str(),
         .selected_player = p.players.selected,
+        .osu_path = p.players.osu_path,
         .status = r.status};
     players = std::move(retained_players);
     diagnostics = std::move(retained_diagnostics);

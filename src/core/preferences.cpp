@@ -344,7 +344,7 @@ auto read_player(preference_reader_t& reader, const json_t& item, std::size_t in
 
 void read_players(preference_reader_t& reader, const json_t& root) {
     const auto& section = reader.section(root, "players");
-    reader.check_keys(section, {"selected", "definitions"});
+    reader.check_keys(section, {"selected", "definitions", "osu_path"});
     auto& value = reader.result.preferences.players;
     const auto definitions = section.find("definitions");
     if (definitions != section.end()) {
@@ -356,6 +356,7 @@ void read_players(preference_reader_t& reader, const json_t& root) {
         }
     }
     reader.integer(section, "selected", value.selected, 0, value.players.size() - 1);
+    reader.string(section, "osu_path", value.osu_path);
 }
 
 auto is_valid_preferences(const program_preferences_t& value) -> bool {
@@ -400,7 +401,8 @@ auto preferences_json(const program_preferences_t& value) -> json_t {
             {"snap_colored_grid", value.display.snap_colored_grid},
             {"snap_grid_opacity_percent", value.display.snap_grid_opacity_percent},
             {"field_waveform_opacity_percent", value.display.field_waveform_opacity_percent}}},
-        {"players", {{"selected", value.players.selected}, {"definitions", std::move(players)}}},
+        {"players", {{"selected", value.players.selected}, {"definitions", std::move(players)},
+            {"osu_path", value.players.osu_path}}},
         {"minimap", {{"click_moves_paused_playhead", value.minimap.click_moves_paused_playhead}}},
         {"updates", {{"check_on_startup", value.updates.check_on_startup}}},
         {"first_run", {{"completed", value.first_run.completed}}},
@@ -438,7 +440,8 @@ auto audio_preferences_t::is_valid() const -> bool {
 }
 auto program_preferences_t::with_defaults() -> program_preferences_t { return {}; }
 auto is_valid_external_player_preferences(const external_player_preferences_t& value) -> bool {
-    if (value.players.empty() || value.players.size() > maximum_external_players || value.selected >= value.players.size())
+    if (value.players.empty() || value.players.size() > maximum_external_players ||
+        value.selected >= value.players.size() || !is_valid_string(value.osu_path))
         return false;
     return std::ranges::all_of(value.players, [](const auto& player) {
         return is_valid_string(player.name) && is_valid_string(player.path) && is_valid_string(player.start_arguments) &&

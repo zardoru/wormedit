@@ -106,4 +106,7 @@ void show_open_folder_dialog(SDL_DialogFileCallback callback, void* data, SDL_Wi
 void download_browser_project(const char* path) {
     MAIN_THREAD_EM_ASM({ Module.browserFiles.downloadProject(UTF8ToString($0)); }, path);
 }
+void download_browser_file(const char* path) {
+    MAIN_THREAD_EM_ASM({ Module.browserFiles.downloadFile(UTF8ToString($0)); }, path);
+}
 } // namespace wormedit::platform

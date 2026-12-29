@@ -110,6 +110,7 @@
 |External Play from Start |unbound
 |External Play from Here |unbound
 |External Stop |unbound
+|Open in osu! |unbound
 |Slower Playback |`+Ctrl+F11+`
 |Faster Playback |`+Ctrl+F12+`
 |===

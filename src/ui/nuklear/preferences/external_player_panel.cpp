@@ -11,24 +11,40 @@ void emit(wormedit::ui::options_action_t& action, const wormedit::ui::options_vi
     action = {.kind = WORM_UI_OPTIONS_EDIT_FIELD, .revision = view.revision,
         .category = WORM_UI_OPTIONS_PLAYERS, .field = field, .player_index = index};
 }
-void edit_player_field(nk_context* context, const wormedit::ui::options_view_t& view,
-                       wormedit::ui::options_action_t& action, const char* label,
-                       std::string_view value, WormUiOptionsField field) {
+// The caller has laid out the field's row.
+void edit_text_field(nk_context* context, const wormedit::ui::options_view_t& view,
+                     wormedit::ui::options_action_t& action, std::string_view value, WormUiOptionsField field) {
     std::array<char, wormedit::maximum_preference_string_bytes + 1> text{};
     std::snprintf(text.data(), text.size(), "%.*s", static_cast<int>(value.size()), value.empty() ? "" : value.data());
-    nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
-    nk_label(context, label, NK_TEXT_LEFT);
-    nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 1);
     wormedit::ui::chrome::worm_ui_nuklear_text_field(context, NK_EDIT_FIELD,
         text.data(), text.size(), nk_filter_default);
     if (value == text.data() || action.kind != WORM_UI_OPTIONS_NONE) return;
     emit(action, view, field, static_cast<std::uint32_t>(view.selected_player));
     action.text = text.data();
 }
+void edit_player_field(nk_context* context, const wormedit::ui::options_view_t& view,
+                       wormedit::ui::options_action_t& action, const char* label,
+                       std::string_view value, WormUiOptionsField field) {
+    nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+    nk_label(context, label, NK_TEXT_LEFT);
+    nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 1);
+    edit_text_field(context, view, action, value, field);
+}
+// At the top of the page and small, because a failed Open in osu! shows the page for it.
+void render_osu_path(nk_context* context, const wormedit::ui::options_view_t& view,
+                     wormedit::ui::options_action_t& action) {
+    static constexpr std::array ratios{0.35F, 0.65F};
+    nk_layout_row(context, NK_DYNAMIC, wormedit::ui::metrics::control_default, 2, ratios.data());
+    nk_label(context, "osu! path (optional)", NK_TEXT_LEFT);
+    edit_text_field(context, view, action, view.osu_path, WORM_UI_OPTIONS_FIELD_OSU_PATH);
+    nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
+    nk_label(context, "Empty: the installed osu!. An AppImage needs its path.", NK_TEXT_LEFT);
+}
 }
 
 void worm_ui_nuklear_render_external_players_page(nk_context* context,
     const wormedit::ui::options_view_t* view, wormedit::ui::options_action_t* action) {
+    render_osu_path(context, *view, *action);
     nk_layout_row_dynamic(context, wormedit::ui::metrics::control_default, 1);
     for (std::size_t index = 0; index < view->players.size(); ++index) {
         const auto name = view->players[index].name;

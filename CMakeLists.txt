@@ -231,6 +231,7 @@ add_library(wormedit_core
     src/core/shortcut_profile_storage.cpp
     src/core/atomic_file_storage.cpp
     src/core/preferences.cpp
+    src/core/private_folder.cpp
     src/core/first_run.cpp
     src/core/release_version.cpp
     src/core/update_check.cpp
@@ -799,6 +800,7 @@ endif()
 include(cmake/wormedit_sys_sources.cmake)
 
 if(WORMEDIT_BUILD_APP)
+    include(cmake/dependencies/miniz.cmake)
     add_executable(wormedit
         src/sys/audio/audio.cpp
         src/sys/updates/update_service.cpp
@@ -852,6 +854,9 @@ if(WORMEDIT_BUILD_APP)
         src/sys/audio/chart_audio_mix.cpp
         src/sys/audio/chart_audio_export.cpp
         src/sys/project/output_group_export.cpp
+        src/sys/project/osu_program.cpp
+        src/sys/project/osu_test_archive.cpp
+        src/sys/project/osu_test_play.cpp
         src/sys/audio/player_preview_presenter.cpp
         src/sys/project/workspace_view.cpp
         src/sys/project/workspace_frame_view.cpp
@@ -914,6 +919,7 @@ if(WORMEDIT_BUILD_APP)
             wormedit_ui_frontend_common
             SDL3::SDL3
             nlohmann_json::nlohmann_json
+            wormedit::miniz
     )
     if(EMSCRIPTEN)
         target_sources(wormedit PRIVATE src/common/browser_files.cpp src/common/browser_workspace.cpp)

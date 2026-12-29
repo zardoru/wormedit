@@ -642,6 +642,25 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
         DISCOVERY_MODE PRE_TEST
     )
 
+    if(WORMEDIT_ENABLE_AUDIO_DECODER)
+        add_executable(wormedit_osu_test_play_tests
+            sys/osu_test_play_tests.cpp
+            ../src/sys/project/osu_program.cpp
+            ../src/sys/project/osu_test_archive.cpp
+            ../src/sys/project/osu_test_play.cpp
+            ../src/sys/project/output_group_export.cpp
+        )
+        target_include_directories(wormedit_osu_test_play_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
+        target_compile_definitions(wormedit_osu_test_play_tests PRIVATE WORMEDIT_HAS_AUDIO_DECODER=1)
+        target_link_libraries(wormedit_osu_test_play_tests PRIVATE
+            wormedit::core wormedit::audio_decoder wormedit::miniz SDL3::SDL3 Catch2::Catch2WithMain)
+        wormedit_use_utf8_code_page(wormedit_osu_test_play_tests)
+        catch_discover_tests(wormedit_osu_test_play_tests
+            TEST_PREFIX "osu-test-play."
+            PROPERTIES LABELS integration LABELS sys
+            DISCOVERY_MODE PRE_TEST)
+    endif()
+
     add_executable(wormedit_frontend_state_tests
         ui/theme_tests.cpp
         ui/nuklear_audio_state_tests.cpp

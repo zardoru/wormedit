@@ -39,8 +39,10 @@ auto has_single_music(const output_group_export_request_t& input) -> bool {
 auto prepare_output_assets(const output_group_export_request_t& input,
                            conversion_request_t& request, std::stop_token stop)
     -> result_t<std::vector<project_asset_copy_request_t>, std::string> {
-    auto discovered = discover_staged_export_assets(input.document, input.plan.group,
-                                                         input.asset_base, stop);
+    // Another output folder starts without copies that the charts could use.
+    auto discovered = input.output_base.empty()
+        ? discover_staged_export_assets(input.document, input.plan.group, input.asset_base, stop)
+        : staged_asset_discovery_outcome_t{};
     if (!discovered) return std::unexpected(std::move(discovered.error()));
     if (!has_single_music(input)) return std::unexpected("The output has more than one music resource.");
     request.staged_assets = std::move(*discovered);
@@ -229,7 +231,7 @@ void build_file_plan(const output_group_export_request_t& input,
                                 ? (pending->source_path.is_absolute()
                                        ? pending->source_path
                                        : input.asset_base / pending->source_path)
-                                : input.asset_base / asset.project_relative_path;
+                                : input.target_base() / asset.project_relative_path;
         prepared.files.push_back(
             {.path = asset.project_relative_path,
              .action = copied ? output_group_export_file_action_t::copy
@@ -270,7 +272,7 @@ auto publish_prepared_output(const output_group_export_request_t& input,
     }
 #endif
     const auto published =
-        create_conversion_group(input.asset_base, input.plan.group, prepared.request,
+        create_conversion_group(input.target_base(), input.plan.group, prepared.request,
                                         prepared.converted, std::move(publication));
     output_group_export_task_result_t completed;
     complete_output_publication(published, prepared.converted, stop, completed);
@@ -504,17 +506,17 @@ auto prepare_output(const output_group_export_request_t& input, std::stop_token 
     auto planning_request = prepared.request;
     planning_request.overwrite = true;
     auto publication = conversion_publication_plan_payload_t::from(
-        input.asset_base, input.plan.group, planning_request, prepared.converted,
+        input.target_base(), input.plan.group, planning_request, prepared.converted,
         prepared.pending_assets);
     if (!publication) return std::unexpected(std::move(publication.error()));
     prepared.publication = std::move(*publication);
-    prepared.leftover_charts = find_leftover_charts(input.asset_base, input.plan.group, prepared.publication,
+    prepared.leftover_charts = find_leftover_charts(input.target_base(), input.plan.group, prepared.publication,
                                                     input.document.output_groups);
-    auto conflicts = existing_publication_files(input.asset_base, prepared.publication);
+    auto conflicts = existing_publication_files(input.target_base(), prepared.publication);
     if (!conflicts)
         return std::unexpected(conflicts.error());
     prepared.conflicts = std::move(*conflicts);
-    prepared.changed_files = find_changed_files(input.asset_base, input.plan.group, prepared.publication);
+    prepared.changed_files = find_changed_files(input.target_base(), input.plan.group, prepared.publication);
     build_file_plan(input, prepared);
     return prepared;
 }

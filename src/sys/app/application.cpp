@@ -16,6 +16,7 @@
 #include "sys/app/project_session.h"
 #include "sys/app/application_edit_inputs.h"
 #include "sys/preferences/external_player_runtime.h"
+#include "sys/project/osu_test_play.h"
 #include "sys/audio/audio_offset_actions.h"
 #include "sys/audio/audio_slicer_runtime.h"
 #include "sys/audio/sound_cut_actions.h"
@@ -1592,6 +1593,7 @@ struct application_t::implementation_t {
         task_scheduler_t resource_copy_scheduler{2, 5, background_scheduler_options()};
         runtime::resource_copy_t resource_copy_runtime{resource_copy_scheduler, notifications};
         runtime::rendered_audio_export_t rendered_audio_runtime{resource_copy_scheduler, notifications};
+        runtime::osu_test_play_t osu_test_play_runtime{resource_copy_scheduler, notifications};
         runtime::audio_slicer_t audio_slicer_runtime{resource_copy_scheduler, notifications};
         runtime::metadata_asset_t metadata_asset_runtime{notifications};
         runtime::output_group_export_t export_runtime{notifications};
@@ -1600,7 +1602,7 @@ struct application_t::implementation_t {
         [[nodiscard]] auto active_file_job() const -> file_job_t {
             using slot_t = file_job_t::slot_t;
             auto exporting = file_job_t::from<&background_jobs_t::rendered_audio_runtime,
-                &background_jobs_t::export_runtime>(*this, slot_t::exporting);
+                &background_jobs_t::export_runtime, &background_jobs_t::osu_test_play_runtime>(*this, slot_t::exporting);
             if (exporting.progress.active) return exporting;
             if (resource_copy_runtime.is_project_save_busy())
                 return {.progress = {.active = true, .label = "Saving project…"},
@@ -2062,6 +2064,13 @@ struct application_t::implementation_t {
         auto finished = finish_compose_action(document_inputs(), platform.notification_sink,
                                               std::move(outcome));
         return std::move(finished.message);
+    }
+
+    void open_in_osu() {
+        const auto* chart = selected_chart(session.history, session.workspace);
+        (void)jobs.osu_test_play_runtime.start(
+            session.history.document, chart ? std::optional{chart->id} : std::nullopt,
+            session.project_identity.asset_base, preferences.program_preferences.preferences.players.osu_path);
     }
 
     void launch_external_player(wormedit::sys::external_player_action_t action) {
@@ -3004,6 +3013,7 @@ struct application_t::implementation_t {
         case application_command_kind_t::transport_external_play_start:
         case application_command_kind_t::transport_external_play_here:
         case application_command_kind_t::transport_external_stop:
+        case application_command_kind_t::transport_open_in_osu:
         case application_command_kind_t::transport_rate_slower:
         case application_command_kind_t::transport_rate_faster:
         case application_command_kind_t::edit_delete:
@@ -3361,6 +3371,7 @@ struct application_t::implementation_t {
         commands.services.external_player = [this](external_player_action_t action) {
             launch_external_player(action);
         };
+        commands.services.open_in_osu = [this] { open_in_osu(); };
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         transport.bind_commands();
 #endif
@@ -3407,6 +3418,7 @@ struct application_t::implementation_t {
         jobs.project_open_runtime.shutdown();
         jobs.resource_copy_runtime.cancel();
         jobs.rendered_audio_runtime.cancel();
+        jobs.osu_test_play_runtime.cancel();
         jobs.metadata_asset_runtime.cancel();
         jobs.export_runtime.cancel();
         update_service.reset();
@@ -3586,6 +3598,9 @@ struct application_t::implementation_t {
                 jobs.metadata_asset_runtime, jobs.resource_copy_runtime, jobs.export_runtime,
                 jobs.rendered_audio_runtime,
                 session.history, session.workspace, session.project_identity.asset_base);
+            if (!jobs.osu_test_play_runtime.poll())
+                wormedit::sys::open_options_category(preferences.options_runtime,
+                    preferences.program_preferences.preferences, WORM_UI_OPTIONS_PLAYERS);
             if (update_service) update_service->poll();
             poll_recipe_evaluation();
             poll_generator_jobs();

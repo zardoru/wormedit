@@ -40,6 +40,7 @@ enum class application_command_kind_t {
     transport_external_play_start,
     transport_external_play_here,
     transport_external_stop,
+    transport_open_in_osu,
     transport_rate_slower,
     transport_rate_faster,
     edit_delete,

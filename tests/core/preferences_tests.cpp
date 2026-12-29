@@ -157,6 +157,18 @@ TEST_CASE("Program preferences bound and repair external player entries", "[unit
     expect_preference(parsed.preferences.players.selected == 1);
     expect_preference(parsed.preferences.players.players[0].name == "mBMplay");
     expect_preference(parsed.preferences.players.players[1].path == "/usr/bin/player");
+    expect_preference(parsed.preferences.players.osu_path.empty());
+}
+
+TEST_CASE("Program preferences keep the path to osu!", "[unit][core][preferences]") {
+    auto values = program_preferences_t::with_defaults();
+    values.players.osu_path = "/Applications/osu!.app";
+    const auto bytes = serialize_program_preferences(values);
+    REQUIRE(bytes);
+    const auto parsed = preferences_parse_effect_t::from(*bytes);
+    expect_preference(parsed.warnings.empty() && parsed.preferences.players.osu_path == values.players.osu_path);
+    values.players.osu_path = std::string{"a\0b", 3};
+    expect_preference(!serialize_program_preferences(values));
 }
 
 TEST_CASE("Program preferences refuse serializing invalid in-memory values", "[unit][core][preferences]") {

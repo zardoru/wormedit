@@ -68,6 +68,13 @@ struct output_group_export_request_t {
     output_group_export_plan_t plan;
     std::filesystem::path asset_base;
     std::shared_ptr<job_progress_t> progress;
+    // The existing folder that the target's own path starts in. Empty for the project's folder, asset_base.
+    // Any other folder must not have the target's folder yet.
+    std::filesystem::path output_base{};
+
+    [[nodiscard]] auto target_base() const -> const std::filesystem::path& {
+        return output_base.empty() ? asset_base : output_base;
+    }
 };
 
 enum class output_group_export_file_action_t {

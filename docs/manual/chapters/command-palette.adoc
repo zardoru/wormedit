@@ -65,6 +65,9 @@ Cursor*.
 |*External Play from Start*, *External Play from Here*, *External Stop*: preview in an external
 player.
 
+|`osu`
+|*Open in osu!*: send the selected difficulty to osu! as a beatmap. See <<open-in-osu>>.
+
 |`export`
 |*Export Output Group…*.
 

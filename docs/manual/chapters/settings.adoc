@@ -35,7 +35,7 @@ made during playback wait until Stop.
 shortcut capture. Use *Find shortcut* to filter by command name or chord. Click *Change*, press a
 chord, or Escape to cancel capture. Conflicts remain
 visible so you can resolve them.
-|External players |Your player executable or wrapper and its launch arguments.
+|External players |Your player executable or wrapper and its launch arguments, and the path to osu!.
 |===
 
 If keysounds are skipped because of the memory budget, raise it on Playback & audio. Raising it
@@ -78,4 +78,32 @@ player still using that preview must finish before another preview can replace i
 
 *External Stop* launches your configured stop arguments; it does not forcibly terminate an
 arbitrary player. Its filename substitution is empty, so configure Stop with the player's own
-stop/remote-control option. Use ordinary in-editor playback for other chart formats.
+stop/remote-control option.
+
+[#open-in-osu]
+== Open a chart in osu!
+
+*Playback → Open in osu!* sends the selected difficulty to osu! as a beatmap. It works for every
+chart that exports to osu!mania, whichever format it came from, and needs no export target. Save
+the project first.
+
+An installed osu! needs no setup. On Windows and macOS, Wormedit uses the program that opens
+`.osz` files. On Linux it looks for the `osu-lazer` and `osu!` commands and for the Flatpak from
+Flathub.
+
+Wormedit does not look for AppImages. For one of those, or when osu! is not found, enter the
+program in *Options → External players → osu! path (optional)*. The file must be executable; on
+macOS it may be `osu!.app`. When osu! does not open, Wormedit shows this page.
+
+Wormedit converts the chart as an osu!mania export does, with its music, sounds and images, and a
+BMS chart uses its active branch outcome. If an osu!mania target on the *Project* tab includes the
+chart, its audio settings apply. Conversion losses are listed in the notification. Your project
+folder stays as it is.
+
+* osu! imports the beatmap and shows a notification. Click it to go to the map, which plays from
+  its beginning.
+* The title ends with `[wormedit test]`, and the copy has no online IDs, so the map you started from
+  stays in your osu! library.
+* osu! keeps every version you send. Search for `wormedit test` in song select to delete old ones.
+
+In the browser, *Open in osu!* downloads the `.osz` instead.

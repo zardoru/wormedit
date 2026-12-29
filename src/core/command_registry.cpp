@@ -939,6 +939,8 @@ auto command_registry_t::from(command_invoker_t invoker) -> command_registry_t {
                 command_category_t::transport, workspace, {});
     add_builtin(registry, invoker, "transport.external_stop", "External Stop",
                 command_category_t::transport, workspace, {});
+    add_builtin(registry, invoker, "transport.open_in_osu", "Open in osu!",
+                command_category_t::transport, workspace, {});
 
     add_builtin(registry, invoker, "transport.rate_slower", "Slower Playback",
                 command_category_t::transport, workspace,

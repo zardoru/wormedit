@@ -26,8 +26,21 @@ auto rational_label(signed_rational_t value) -> std::string {
            (value.denominator == 1 ? std::string{} : "/" + std::to_string(value.denominator));
 }
 
-auto position_label(local_position_t position) -> std::string {
-    return std::to_string(position.measure.value) + ":" + std::to_string(position.row);
+// What a tooltip needs to name a position.
+struct tooltip_rows_t {
+    const measure_index_t& measures;
+    std::uint64_t per_standard_measure{};
+};
+
+// Shows the measure's place in the chart, as the measure rail does. Its ID differs from that once
+// measures are inserted, removed or split. The row carries the rows of a 4/4 measure, so that
+// 95:8/960 does not read as a position on a musical subdivision.
+auto position_label(const tooltip_rows_t& rows, local_position_t position) -> std::string {
+    const auto& measures = rows.measures;
+    const auto* entry = measures.entry_for(position.measure);
+    const auto number = entry ? std::to_string(entry - measures.entries.data() + 1) : std::string{"?"};
+    return number + ":" + std::to_string(position.row) + "/" +
+           std::to_string(rows.per_standard_measure);
 }
 
 auto position_at_row_y_pixels(const chart_document_t& chart, const measure_index_t& index,
@@ -37,17 +50,17 @@ auto position_at_row_y_pixels(const chart_document_t& chart, const measure_index
     return row ? position_at(index, *row) : std::nullopt;
 }
 
-auto note_tooltip(const note_t& note) -> std::string {
+auto note_tooltip(const tooltip_rows_t& rows, const note_t& note) -> std::string {
     auto tooltip = std::string{note_kind_label(note.kind)} + " · lane " +
-                   std::to_string(note.lane.value) + " · row " + position_label(note.position);
-    if (note.end) tooltip += "–" + position_label(*note.end);
+                   std::to_string(note.lane.value) + " · row " + position_label(rows, note.position);
+    if (note.end) tooltip += "–" + position_label(rows, *note.end);
     if (note.label && !note.label->empty()) tooltip += " · " + *note.label;
     if (note.sound) tooltip += " · sample " + std::to_string(note.sound->value);
     return tooltip;
 }
 
-auto bgm_tooltip(const bgm_event_t& event) -> std::string {
-    auto tooltip = std::string{"BGM event · row "} + position_label(event.position);
+auto bgm_tooltip(const tooltip_rows_t& rows, const bgm_event_t& event) -> std::string {
+    auto tooltip = std::string{"BGM event · row "} + position_label(rows, event.position);
     if (event.sound) tooltip += " · sample " + std::to_string(event.sound->value);
     return tooltip;
 }
@@ -62,40 +75,40 @@ auto pause_unit_label(pause_unit_t unit) -> std::string_view {
     }
 }
 
-auto pause_tooltip(const pause_event_t& event) -> std::string {
+auto pause_tooltip(const tooltip_rows_t& rows, const pause_event_t& event) -> std::string {
     const auto* name = event.kind == pause_kind_t::stop ? "Stop " : "Delay ";
     return std::string{name} + rational_label(event.duration) +
            std::string{pause_unit_label(event.source_unit)} + " · row " +
-           position_label(event.position);
+           position_label(rows, event.position);
 }
 
-auto warp_tooltip(const warp_event_t& event) -> std::string {
-    return std::string{"Warp · "} + position_label(event.span.begin) + "–" +
-           position_label(event.span.end);
+auto warp_tooltip(const tooltip_rows_t& rows, const warp_event_t& event) -> std::string {
+    return std::string{"Warp · "} + position_label(rows, event.span.begin) + "–" +
+           position_label(rows, event.span.end);
 }
 
-auto bpm_tooltip(const bpm_event_t& event) -> std::string {
+auto bpm_tooltip(const tooltip_rows_t& rows, const bpm_event_t& event) -> std::string {
     return std::string{"BPM "} + rational_label(event.beats_per_minute) + " · row " +
-           position_label(event.position);
+           position_label(rows, event.position);
 }
 
-auto scroll_tooltip(const scroll_event_t& event) -> std::string {
+auto scroll_tooltip(const tooltip_rows_t& rows, const scroll_event_t& event) -> std::string {
     return std::string{"Scroll ×"} + rational_label(event.multiplier) + " · row " +
-           position_label(event.position);
+           position_label(rows, event.position);
 }
 
-auto speed_tooltip(const speed_event_t& event) -> std::string {
+auto speed_tooltip(const tooltip_rows_t& rows, const speed_event_t& event) -> std::string {
     auto tooltip = std::string{"Speed ×"} + rational_label(event.multiplier);
     if (event.transition_beats.numerator != 0)
         tooltip += " · transition " + std::to_string(event.transition_beats.numerator) + "/" +
                    std::to_string(event.transition_beats.denominator) +
                    (event.transition_is_seconds ? " seconds" : " beats");
-    return tooltip + " · row " + position_label(event.position);
+    return tooltip + " · row " + position_label(rows, event.position);
 }
 
-auto kiai_tooltip(const kiai_event_t& event) -> std::string {
+auto kiai_tooltip(const tooltip_rows_t& rows, const kiai_event_t& event) -> std::string {
     return std::string{"Kiai "} + (event.enabled ? "on" : "off") + " · row " +
-           position_label(event.position);
+           position_label(rows, event.position);
 }
 
 auto timing_anchor_tooltip(const timing_anchor_t& event) -> std::string {
@@ -103,9 +116,9 @@ auto timing_anchor_tooltip(const timing_anchor_t& event) -> std::string {
            (event.locked ? " · locked" : "");
 }
 
-auto bga_tooltip(const bga_event_t& event) -> std::string {
+auto bga_tooltip(const tooltip_rows_t& rows, const bga_event_t& event) -> std::string {
     return std::string{"BGA resource "} + std::to_string(event.resource.value) + " · row " +
-           position_label(event.position);
+           position_label(rows, event.position);
 }
 
 auto bookmark_tooltip(const bookmark_t& bookmark) -> std::string {
@@ -126,29 +139,38 @@ auto source_tooltip(const Events& events, std::size_t source_index, object_id_t 
     return tooltip_of(events[source_index]);
 }
 
-auto measure_objects_tooltip(const chart_document_t& chart,
+// Adapts a tooltip that names a position to the one-argument form source_tooltip calls.
+auto with_rows(const tooltip_rows_t& rows) {
+    return [&rows](auto tooltip_of) {
+        return [&rows, tooltip_of](const auto& event) { return tooltip_of(rows, event); };
+    };
+}
+
+auto measure_objects_tooltip(const chart_document_t& chart, const tooltip_rows_t& rows,
                              const editor_hover_index_entry_t& entry) -> std::string {
     if (entry.source_group >= chart.measures.size()) return {};
     const auto& measure = chart.measures[entry.source_group];
+    const auto placed = with_rows(rows);
     if (entry.object.kind == editor_selection_object_kind_t::note)
-        return source_tooltip(measure.notes, entry.source_index, entry.object.id, note_tooltip);
-    return source_tooltip(measure.bgm_events, entry.source_index, entry.object.id, bgm_tooltip);
+        return source_tooltip(measure.notes, entry.source_index, entry.object.id, placed(note_tooltip));
+    return source_tooltip(measure.bgm_events, entry.source_index, entry.object.id, placed(bgm_tooltip));
 }
 
-auto hover_tooltip(const chart_document_t& chart, const editor_hover_index_entry_t& entry)
-    -> std::string {
+auto hover_tooltip(const chart_document_t& chart, const tooltip_rows_t& rows,
+                   const editor_hover_index_entry_t& entry) -> std::string {
+    const auto placed = with_rows(rows);
     const auto index = entry.source_index;
     const auto id = entry.object.id;
     switch (entry.object.kind) {
     case editor_selection_object_kind_t::note:
-    case editor_selection_object_kind_t::bgm_event: return measure_objects_tooltip(chart, entry);
+    case editor_selection_object_kind_t::bgm_event: return measure_objects_tooltip(chart, rows, entry);
     case editor_selection_object_kind_t::bpm_event:
-        return source_tooltip(chart.bpms, index, id, bpm_tooltip);
+        return source_tooltip(chart.bpms, index, id, placed(bpm_tooltip));
     case editor_selection_object_kind_t::stop_event:
     case editor_selection_object_kind_t::delay_event:
-        return source_tooltip(chart.pauses, index, id, pause_tooltip);
+        return source_tooltip(chart.pauses, index, id, placed(pause_tooltip));
     case editor_selection_object_kind_t::warp_event:
-        return source_tooltip(chart.warps, index, id, warp_tooltip);
+        return source_tooltip(chart.warps, index, id, placed(warp_tooltip));
     case editor_selection_object_kind_t::volume_event:
         return source_tooltip(chart.volumes, index, id, [](const auto& event) { return "Volume " + std::to_string(event.value) + "%"; });
     case editor_selection_object_kind_t::sample_set_event:
@@ -156,15 +178,15 @@ auto hover_tooltip(const chart_document_t& chart, const editor_hover_index_entry
             return std::string{"Sample set: "} + (event.is_valid() ? osu_sample_set_names[static_cast<std::size_t>(event.value)] : "Invalid");
         });
     case editor_selection_object_kind_t::scroll_event:
-        return source_tooltip(chart.scrolls, index, id, scroll_tooltip);
+        return source_tooltip(chart.scrolls, index, id, placed(scroll_tooltip));
     case editor_selection_object_kind_t::speed_event:
-        return source_tooltip(chart.speeds, index, id, speed_tooltip);
+        return source_tooltip(chart.speeds, index, id, placed(speed_tooltip));
     case editor_selection_object_kind_t::kiai_event:
-        return source_tooltip(chart.kiai, index, id, kiai_tooltip);
+        return source_tooltip(chart.kiai, index, id, placed(kiai_tooltip));
     case editor_selection_object_kind_t::timing_anchor:
         return source_tooltip(chart.timing_anchors, index, id, timing_anchor_tooltip);
     case editor_selection_object_kind_t::bga_event:
-        return source_tooltip(chart.bga_events, index, id, bga_tooltip);
+        return source_tooltip(chart.bga_events, index, id, placed(bga_tooltip));
     case editor_selection_object_kind_t::bookmark:
         return source_tooltip(chart.bookmarks, index, id, bookmark_tooltip);
     case editor_selection_object_kind_t::section:
@@ -842,7 +864,7 @@ auto hover_editor_object(const chart_document_t& chart, const editor_hit_test_in
         .editor = best->editor,
         .position = best->position,
         .document_revision = index.document_revision,
-        .tooltip = hover_tooltip(chart, *best),
+        .tooltip = hover_tooltip(chart, {index.measures, chart.divisions_per_standard_measure}, *best),
     };
 }
 

@@ -650,6 +650,8 @@ struct worm_ui_nuklear_compose_state_t {
         float measure_resize_anchor_screen_y{};
         // Shift+Alt: only the line moves, so the next measure trades length with this one.
         bool measure_resize_move_line{};
+        // Ctrl+Shift+Alt: later content moves with the bar line whatever the toggle says.
+        bool measure_resize_carries{};
         std::uint64_t measure_resize_next_numerator{1};
         std::uint64_t measure_resize_next_denominator{1};
         std::uint32_t measure_resize_second_numerator{};

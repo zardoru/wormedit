@@ -4,6 +4,7 @@
 #include <wormedit/core/rational.h>
 #include <wormedit/core/measure_editor.h>
 #include <wormedit/core/snap.h>
+#include <wormedit/core/time_shift.h>
 #include <wormedit/core/timing.h>
 #include <wormedit/core/virtual_canvas.h>
 
@@ -917,6 +918,53 @@ void apply_measure_action(measure_edit_context_t& context, const convert_range_t
     context.label = edit.kind == pause_kind_t::stop ? "Convert range to Stop" : "Convert range to Delay";
 }
 
+// Lengthening or shortening a measure moves the bar line that ends it, so the propagating resize is
+// a propagated move of that bar line. The chart's last measure has nothing after it to carry.
+auto resize_carrying_content(measure_edit_context_t& context, chart_document_t& chart,
+                             const measure_assignment_t& assignment) -> bool {
+    const auto new_rows = validate_measure(chart.divisions_per_standard_measure, assignment.definition).row_capacity;
+    if (!new_rows) return false;
+    if (assignment.index + 1 >= chart.measures.size())
+        return resize_keeping_rows(chart, std::span{&assignment, 1}, context.limits);
+    const auto rows = static_cast<std::int64_t>(*new_rows) -
+                      static_cast<std::int64_t>(measure_rows(chart, assignment.index));
+    if (rows != 0) {
+        auto shifted = stage_shift_selection(context.proposed,
+            {.chart = chart.id, .notes = {}, .bgm_events = {}, .rows = rows,
+             .bar_lines = {chart.measures[assignment.index + 1].id},
+             .bar_line_time = bar_line_time_t::propagate,
+             .already_moved_notes = {}, .already_moved_bgm_events = {}});
+        if (!shifted.command.diagnostics.empty()) {
+            std::ranges::move(shifted.command.diagnostics, std::back_inserter(context.result.diagnostics));
+            return false;
+        }
+    }
+    // The move leaves a plain length; the edit's own meter goes with it.
+    chart.measures[assignment.index].definition = assignment.definition;
+    return true;
+}
+
+// Gives the measures at `ascending` their new definitions. The latest goes first, so carrying its
+// later content never moves a measure that is still waiting.
+auto resize_measures(measure_edit_context_t& context, chart_document_t& chart,
+                     const resize_measure_keep_rows_action_t& edit, std::span<const std::size_t> ascending) -> bool {
+    const bool carries = edit.bar_line_time == bar_line_time_t::propagate;
+    for (const auto at : ascending | std::views::reverse) {
+        const auto definition = edit.definition_for(chart.measures[at].definition);
+        if (measure_definition_equal(chart.measures[at].definition, definition)) continue;
+        const measure_assignment_t assignment{at, definition};
+        if (!(carries ? resize_carrying_content(context, chart, assignment)
+                      : resize_keeping_rows(chart, std::span{&assignment, 1}, context.limits))) {
+            if (context.result.diagnostics.empty())
+                reject(context.result, diagnostic_code_t::invalid_measure,
+                       "the measure cannot be resized without losing objects beyond the chart");
+            return false;
+        }
+        context.changed = true;
+    }
+    return true;
+}
+
 auto apply_measure_action(measure_edit_context_t& context,
                           const resize_measure_keep_rows_action_t& edit) -> void {
     auto* chart = target_measure_chart(context, edit.chart);
@@ -947,17 +995,7 @@ auto apply_measure_action(measure_edit_context_t& context,
                "measure selection names a measure twice");
         return;
     }
-    for (const auto at : sorted) {
-        const auto definition = edit.definition_for(chart->measures[at].definition);
-        if (measure_definition_equal(chart->measures[at].definition, definition)) continue;
-        const measure_assignment_t assignment{at, definition};
-        if (!resize_keeping_rows(*chart, std::span{&assignment, 1}, context.limits)) {
-            reject(context.result, diagnostic_code_t::invalid_measure,
-                   "the measure cannot be resized without losing objects beyond the chart");
-            return;
-        }
-        context.changed = true;
-    }
+    if (!resize_measures(context, *chart, edit, sorted)) return;
     // Shortening measures can leave the chart ending before the music does; charts grow
     // back to cover the longest linked audio, as after a timing edit.
     if (!extend_charts_to_audio_end(context.proposed)) {
@@ -965,7 +1003,8 @@ auto apply_measure_action(measure_edit_context_t& context,
                "the chart cannot be extended to cover the audio after this resize");
         return;
     }
-    context.label = "Resize measures";
+    context.label = edit.bar_line_time == bar_line_time_t::propagate ? "Resize measures and move later content"
+                                                                     : "Resize measures";
 }
 
 auto apply_measure_action(measure_edit_context_t& context,

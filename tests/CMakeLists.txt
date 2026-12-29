@@ -205,6 +205,7 @@ add_executable(wormedit_core_tests
     core/interaction_tests.cpp
     core/interaction_hover_tooltip_tests.cpp
     core/note_move_snap_tests.cpp
+    core/measure_resize_carry_tests.cpp
     core/interaction_lane_key_sound_tests.cpp
     core/cursor_write_guard_tests.cpp
     core/chart_clipboard_tests.cpp

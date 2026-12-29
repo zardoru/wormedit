@@ -188,3 +188,31 @@ TEST_CASE("A bar line drag starts when it is the only bar line on screen",
     const auto action = f.harness.frame(release, both);
     check_resize(action.get().compose.kind == WORM_UI_COMPOSE_ACTION_MOVE_BAR_LINE);
 }
+
+TEST_CASE("Ctrl+Shift+Alt drag resizes the measure and carries later content",
+          "[frontend-state][event-harness][measure-resize]") {
+    resize_fixture_t f;
+    const auto chord = static_cast<SDL_Keymod>(SDL_KMOD_LALT | SDL_KMOD_LSHIFT | SDL_KMOD_LCTRL);
+    const std::array press{resize_motion(f.x, f.y_line), resize_button(f.x, f.y_line, true)};
+    (void)f.harness.frame(press, chord);
+    auto& state = worm_ui_nuklear_compose_state();
+    require_resize(state.measure_resize.measure_resize_active);
+    check_resize(!state.measure_resize.measure_resize_move_line);
+    const std::array drag{resize_motion(f.x, f.screen_y(-50))};
+    (void)f.harness.frame(drag, chord);
+    check_resize(std::string(state.measure_resize.measure_resize_label.data()) == "7/8 · carries later content");
+    const std::array release{resize_motion(f.x, f.screen_y(-50)), resize_button(f.x, f.screen_y(-50), false)};
+    const auto action = f.harness.frame(release, chord);
+    require_resize(action.get().compose.kind == WORM_UI_COMPOSE_ACTION_SET_MEASURES_METER);
+    check_resize(action.get().compose.measure.carry_later_content);
+    check_resize(std::string(action.get().compose.measure.meter_numerator_text) == "7");
+}
+
+TEST_CASE("Ctrl+Alt without Shift does not start a measure resize",
+          "[frontend-state][event-harness][measure-resize]") {
+    resize_fixture_t f;
+    const auto chord = static_cast<SDL_Keymod>(SDL_KMOD_LALT | SDL_KMOD_LCTRL);
+    const std::array press{resize_motion(f.x, f.y_line), resize_button(f.x, f.y_line, true)};
+    (void)f.harness.frame(press, chord);
+    check_resize(!worm_ui_nuklear_compose_state().measure_resize.measure_resize_active);
+}

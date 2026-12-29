@@ -515,7 +515,19 @@ void draw_compose_beat_fit_overlay(const ComposePaintContext& paint) {
     }
 }
 
-// Holding Alt (Shift+Alt moves only the line) shows every measure end line that can be dragged as a band, like a bookmark's hit
+// What a drag of the bar line ending `measure` would do with the modifiers held now.
+static auto measure_resize_hint(const wormedit::ui::compose_view_t& view, unsigned measure) -> std::string {
+    const auto modifiers = SDL_GetModState();
+    const auto shift = (modifiers & SDL_KMOD_SHIFT) != 0;
+    const auto carries = shift && (modifiers & SDL_KMOD_CTRL) != 0;
+    if (shift && !carries) return "Drag to move only this bar line";
+    auto hint = "Drag to resize measure " + std::to_string(measure);
+    if (carries || view.measure_lane.bar_line_time == wormedit::bar_line_time_t::propagate)
+        hint += " and carry later content";
+    return hint;
+}
+
+// Holding Alt (Shift+Alt moves only the line, Ctrl+Shift+Alt also carries later content) shows every measure end line that can be dragged as a band, like a bookmark's hit
 // area; the one under the pointer is stronger and named.
 void draw_compose_measure_resize_affordance(const ComposePaintContext& paint) {
     const auto& view = *paint.view;
@@ -536,14 +548,10 @@ void draw_compose_measure_resize_affordance(const ComposePaintContext& paint) {
         if (!hovered) continue;
         field_line(paint, paint.viewport.x, y, paint.viewport.x + paint.viewport.w, y, 2.2f,
                    nk_rgba(110, 222, 236, 230), 4);
-        char label[48]{};
-        if ((SDL_GetModState() & SDL_KMOD_SHIFT) != 0)
-            snprintf(label, sizeof(label), "Drag to move only this bar line");
-        else
-            snprintf(label, sizeof(label), "Drag to resize measure %u", line.measure_number - 1);
+        const auto label = measure_resize_hint(view, line.measure_number - 1);
         field_text(paint, nk_rect(paint.viewport.x + paint.rail.w + 4.0f, std::max(paint.viewport.y, y - 22.0f),
-                                  std::min(220.0f, paint.viewport.w - paint.rail.w - 8.0f), 18.0f),
-                   label, static_cast<int>(strlen(label)), paint.context->style.font,
+                                  std::min(420.0f, paint.viewport.w - paint.rail.w - 8.0f), 18.0f),
+                   label.c_str(), static_cast<int>(label.size()), paint.context->style.font,
                    nk_rgba(18, 21, 29, 235), nk_rgb(148, 229, 238), 4);
     }
 }

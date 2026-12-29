@@ -719,6 +719,7 @@ bool initialize_compose_view_state(
     view.proposed_grid_lines.clear();
     view.timing_preview_rects.clear();
     view.timing_preview_markers.clear();
+    view.timing_readouts.clear();
     view.dead_spans.clear();
     view.kiai_spans.clear();
     view.recipe_areas.clear();

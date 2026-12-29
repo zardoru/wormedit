@@ -307,18 +307,12 @@ auto prepare_options_apply(options_runtime_t& r, const program_preferences_t& pr
     return candidate;
 }
 
-auto toggle_audition_on_click(program_preferences_runtime_t& program, bool& enabled) -> std::string {
+auto toggle_editor_preference(program_preferences_runtime_t& program,
+                              bool editor_preferences_t::* setting, bool& enabled) -> std::string {
     auto candidate = program.preferences;
-    candidate.editor.audition_on_click = !enabled;
+    candidate.editor.*setting = !enabled;
     auto error = apply_program_preferences(program, std::move(candidate));
-    enabled = program.preferences.editor.audition_on_click;
-    return error;
-}
-auto toggle_audition_on_playback(program_preferences_runtime_t& program, bool& enabled) -> std::string {
-    auto candidate = program.preferences;
-    candidate.editor.audition_on_playback = !enabled;
-    auto error = apply_program_preferences(program, std::move(candidate));
-    enabled = program.preferences.editor.audition_on_playback;
+    enabled = program.preferences.editor.*setting;
     return error;
 }
 void set_options_field_layout(options_runtime_t& r, std::string_view key, std::string_view name) {

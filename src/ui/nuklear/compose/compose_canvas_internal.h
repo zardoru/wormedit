@@ -71,6 +71,8 @@ auto has_compose_pass_edge_guard(unsigned pass, bool retained) -> bool;
 void draw_compose_grid_lines(const ComposePaintContext& paint);
 void draw_compose_lane_layout_segments(const ComposePaintContext& paint);
 float compose_projected_y(const ComposePaintContext& paint, double y_pixels);
+// The line drawn across the field: at the playhead while it shows, otherwise at the edit cursor.
+auto compose_head_y(const ComposePaintContext& paint) -> std::optional<float>;
 // Bar-line handles in the measure lane. Drawn every frame (not in the cached grid pass) because
 // they follow the selection; the grid line itself stays the one bar-line projection.
 void draw_compose_measure_lane(const ComposePaintContext& paint);

@@ -267,3 +267,17 @@ TEST_CASE("Volume and sample-set columns toggle independently in Timing Settings
     CHECK(disabled.get().compose.kind == WORM_UI_COMPOSE_ACTION_TOGGLE_TIMING_LANE_VISIBILITY);
     CHECK(disabled.get().compose.recipe.timing_lane == lane);
 }
+
+TEST_CASE("The toolbar shows and hides the timing values at the playhead", "[event-harness][timing-readout]") {
+    const auto visible = GENERATE(false, true);
+    const auto width = GENERATE(840, 1280);
+    nuklear_event_harness_t harness{width, 900};
+    REQUIRE(harness.ready());
+    harness.view().compose.timing_readout_visible = visible;
+    (void)harness.frame();
+    const auto actions = harness.click_widget(visible ? "Hide BPM, SV and SPD values at the playhead"
+                                                      : "Show BPM, SV and SPD values at the playhead");
+    CHECK(std::ranges::any_of(actions, [](const auto& action) {
+        return action.get().menu_command_id == "view.toggle_timing_readout";
+    }));
+}

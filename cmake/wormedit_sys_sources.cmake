@@ -84,6 +84,7 @@ wormedit_sys_source(compose/views/compose_recipe_view.cpp app event_harness fram
 wormedit_sys_source(compose/views/compose_resource_presenter.cpp app event_harness frame_timing frame_projection_arena)
 wormedit_sys_source(compose/views/compose_scene_view.cpp app event_harness frame_timing)
 wormedit_sys_source(compose/views/compose_selection_view.cpp app event_harness frame_timing)
+wormedit_sys_source(compose/views/compose_timing_readout.cpp app event_harness frame_timing)
 wormedit_sys_source(compose/views/compose_view.cpp app event_harness frame_timing)
 wormedit_sys_source(compose/views/generator_view.cpp app event_harness frame_projection_arena)
 wormedit_sys_source(compose/views/recipe_form.cpp app event_harness frame_timing frame_projection_arena)

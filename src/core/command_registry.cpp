@@ -891,6 +891,8 @@ auto command_registry_t::from(command_invoker_t invoker) -> command_registry_t {
     add_builtin(registry, invoker, "view.toggle_sounds", "Toggle Sounds Dock",
                 command_category_t::workspace, command_focus_scope_t::tab,
                 {chord(shortcut_key_t::k, modified(shortcut_modifier_t::shift))}, true, compose);
+    add_builtin(registry, invoker, "view.toggle_timing_readout", "Show Timing Values at Playhead",
+                command_category_t::workspace, command_focus_scope_t::tab, {}, true, compose);
     add_builtin(registry, invoker, "markers.add_bookmark", "Add Bookmark",
                 command_category_t::edit, command_focus_scope_t::tab,
                 {chord(shortcut_key_t::b, primary())}, true, compose);

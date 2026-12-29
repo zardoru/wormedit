@@ -102,6 +102,7 @@ constexpr command_name_t command_names[]{
     {"audio.paint_hitsound", application_command_kind_t::audio_paint_hitsound},
     {"audio.toggle_click_audition", application_command_kind_t::audio_toggle_click_audition},
     {"audio.toggle_playback_audition", application_command_kind_t::audio_toggle_playback_audition},
+    {"view.toggle_timing_readout", application_command_kind_t::view_toggle_timing_readout},
 };
 
 constexpr std::string_view semantic_layer_slot_prefix = "semantic_layer.select_slot_";

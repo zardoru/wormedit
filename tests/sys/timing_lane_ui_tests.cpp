@@ -1,6 +1,7 @@
 #include "sys/app/application_timing_stage.h"
 #include "ui/frontend/actions.h"
 #include "sys/compose/views/compose_view_internal.h"
+#include "frame_timing_fixtures.h"
 #include <wormedit/core/timing_lane_catalog.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -77,4 +78,27 @@ TEST_CASE("Sample-control draw requests enter the existing timing proposal trans
     CHECK(points.front().value == 3);
     CHECK(points.front().position == local_position_t{{3}, 480});
     CHECK(history.undo.size() == 1);
+}
+
+TEST_CASE("Timing readouts follow the playhead, or the edit cursor while no playhead shows",
+          "[sys][timing-readout]") {
+    using namespace wormedit::sys;
+    auto song = compose_test_song();
+    auto& chart = song.charts.front();
+    chart.bpms.push_back({.id = object_id_t{9001}, .position = {chart.measures.front().id, 480},
+                          .beats_per_minute = {17438, 100}});
+    compose_test_fixture_t fixture{std::move(song)};
+    const auto shown = [&] {
+        fixture.project();
+        std::vector<std::string> texts;
+        for (const auto& readout : fixture.flattened.view.compose.timing_readouts) texts.push_back(readout.text);
+        return texts;
+    };
+    CHECK(shown() == std::vector<std::string>{"120", "1", "1"});
+    fixture.interaction->cursor.row = 480;
+    CHECK(shown().front() == "174.38");
+    fixture.application.project.transport.preview_playhead_absolute_row = 100.0;
+    CHECK(shown().front() == "120");
+    fixture.application.preferences.editor_preferences.timing_readout_visible = false;
+    CHECK(shown().empty());
 }

@@ -1735,6 +1735,7 @@ bool compose_project_scene(const compose_projection_context_t<wormedit::editor_i
     view.note_kind_palette_visible = application_state.preferences.editor_preferences.note_kind_palette_visible;
     view.lane_key_legend_visible = application_state.preferences.editor_preferences.lane_key_legend_visible;
     view.audition_on_click = application_state.preferences.editor_preferences.audition_on_click;
+    view.timing_readout_visible = application_state.preferences.editor_preferences.timing_readout_visible;
     view.area_band_alpha = application_state.preferences.editor_preferences.area_band_alpha;
     view.armed_note_kind = retained_state->armed_note_kind;
     view.resource_paint_available = wormedit::ui::compose_notes_editable(compose_mode_of(application_state)) &&
@@ -1817,6 +1818,8 @@ bool compose_project_scene(const compose_projection_context_t<wormedit::editor_i
     refresh_live_recipe_areas(cache, history, *retained_state, interaction_view, downscroll, application_state);
     populate_compose_recipe_areas(flattened, chart, cache, interaction_view, view, downscroll,
                                   pixels_per_row, canvas_rows, application_state);
+    populate_compose_timing_readouts(cache, *retained_state,
+        application_state.project.transport.preview_playhead_absolute_row, view);
     populate_compose_recipe_form(flattened, chart, application_state,
                                  interaction_view.supported_snap_denominators, view);
     prepare_compose_bgm_widths(chart, history.document.id.value, cache, application_state);

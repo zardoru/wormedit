@@ -167,6 +167,7 @@
 |Quit |`+Ctrl+Q+`
 |Open Layers |`+Ctrl+L+`
 |Toggle Sounds Dock |`+Ctrl+Shift+K+`
+|Show Timing Values at Playhead |unbound
 |Open Project |`+F1+`
 |Open Metadata |`+F2+`
 |Open Timing |`+F3+`

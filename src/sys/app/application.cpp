@@ -1418,31 +1418,37 @@ auto read_tap_clock([[maybe_unused]] tap_clock_context_t& context) -> wormedit::
         return clock;
 }
 
-auto dispatch_audition_toggle(const wormedit::command_invocation_context_t& invocation,
+// The commands that only switch one saved editor preference on or off.
+struct preference_toggle_t {
+    wormedit::sys::application_command_kind_t command{};
+    bool wormedit::editor_preferences_t::* setting{};
+    std::string_view label;
+};
+constexpr std::array preference_toggles{
+    preference_toggle_t{wormedit::sys::application_command_kind_t::audio_toggle_click_audition,
+        &wormedit::editor_preferences_t::audition_on_click, "Play sound on click"},
+    preference_toggle_t{wormedit::sys::application_command_kind_t::audio_toggle_playback_audition,
+        &wormedit::editor_preferences_t::audition_on_playback, "Play hitsounds on playback"},
+    preference_toggle_t{wormedit::sys::application_command_kind_t::view_toggle_timing_readout,
+        &wormedit::editor_preferences_t::timing_readout_visible, "Timing values at the playhead"},
+};
+
+auto dispatch_preference_toggle(const wormedit::command_invocation_context_t& invocation,
     wormedit::sys::program_preferences_runtime_t& program, application_command_state_t& state,
     wormedit::notification_sink_t& notifications)
     -> std::optional<wormedit::dispatch_outcome_t> {
     const auto command = parse_application_command(invocation.command.value);
     if (!command)
         return std::nullopt;
-    auto& editor = state.preferences.editor_preferences;
-    std::string error;
-    bool enabled{};
-    std::string label;
-    if (command->kind == wormedit::sys::application_command_kind_t::audio_toggle_click_audition) {
-        error = wormedit::sys::toggle_audition_on_click(program, editor.audition_on_click);
-        enabled = editor.audition_on_click;
-        label = "Play sound on click";
-    } else if (command->kind == wormedit::sys::application_command_kind_t::audio_toggle_playback_audition) {
-        error = wormedit::sys::toggle_audition_on_playback(program, editor.audition_on_playback);
-        enabled = editor.audition_on_playback;
-        label = "Play hitsounds on playback";
-    } else return std::nullopt;
-    if (!error.empty())
-        return wormedit::sys::reject_application_command(notifications, error,
+    const auto toggle = std::ranges::find(preference_toggles, command->kind, &preference_toggle_t::command);
+    if (toggle == preference_toggles.end())
+        return std::nullopt;
+    auto& enabled = state.preferences.editor_preferences.*toggle->setting;
+    if (auto error = wormedit::sys::toggle_editor_preference(program, toggle->setting, enabled); !error.empty())
+        return wormedit::sys::reject_application_command(notifications, std::move(error),
             wormedit::notification_severity_t::error, wormedit::notification_source_t::system);
     notifications.post(wormedit::notification_severity_t::success, wormedit::notification_source_t::input,
-        label + (enabled ? " enabled." : " disabled."));
+        std::string{toggle->label} + (enabled ? " enabled." : " disabled."));
     return wormedit::dispatch_outcome_t{.value = true};
 }
 
@@ -3060,6 +3066,7 @@ struct application_t::implementation_t {
         case application_command_kind_t::audio_paint_hitsound:
         case application_command_kind_t::audio_toggle_click_audition:
         case application_command_kind_t::audio_toggle_playback_audition:
+        case application_command_kind_t::view_toggle_timing_readout:
         case application_command_kind_t::workspace_command_menu:
         case application_command_kind_t::hitsound_edit:
         case application_command_kind_t::hitsound_toggle_palette:
@@ -3085,8 +3092,7 @@ struct application_t::implementation_t {
 
         using severity_t = wormedit::notification_severity_t;
         using source_t = wormedit::notification_source_t;
-        if (auto toggled = dispatch_audition_toggle(invocation, program,
-                                                          application_command_state, notifications))
+        if (auto toggled = dispatch_preference_toggle(invocation, program, application_command_state, notifications))
             return *toggled;
         const auto command = parse_application_command(invocation.command.value);
         if (!command) {

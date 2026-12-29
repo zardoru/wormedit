@@ -109,6 +109,7 @@ add_executable(wormedit_core_tests
     ../src/sys/compose/compose_kiai_spans.cpp
     ../src/sys/compose/compose_sv_graph.cpp
     ../src/sys/compose/views/compose_recipe_areas.cpp
+    ../src/sys/compose/views/compose_timing_readout.cpp
     ../src/sys/compose/compose_speed_spans.cpp
     ../src/sys/compose/views/recipe_form.cpp
     ../src/sys/compose/recipe_evaluation_runtime.cpp
@@ -171,6 +172,7 @@ add_executable(wormedit_core_tests
     sys/compose_kiai_spans_tests.cpp
     sys/compose_sv_graph_tests.cpp
     sys/compose_recipe_areas_tests.cpp
+    sys/compose_timing_readout_tests.cpp
     sys/compose_speed_spans_tests.cpp
     sys/compose_clipboard_selection_tests.cpp
     sys/recipe_form_tests.cpp

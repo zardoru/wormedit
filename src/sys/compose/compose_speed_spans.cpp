@@ -45,4 +45,13 @@ auto speed_spans_view_t::from(const chart_document_t& chart, const timing_index_
     return result;
 }
 
+auto speed_spans_view_t::value_at(double row) const -> double {
+    const auto after = std::ranges::upper_bound(spans, row, {}, &speed_span_t::begin_row);
+    if (after == spans.begin()) return 1.0;
+    const auto& span = *std::prev(after);
+    if (row >= span.end_row) return span.end_multiplier();
+    return std::lerp(span.initial_multiplier, span.end_multiplier(),
+                     (row - span.begin_row) / (span.end_row - span.begin_row));
+}
+
 } // namespace wormedit::sys

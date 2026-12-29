@@ -45,4 +45,9 @@ auto sv_steps_view_t::from(const chart_document_t& chart, const measure_index_t&
     return result;
 }
 
+auto sv_steps_view_t::value_at(std::uint64_t row) const -> double {
+    const auto after = std::ranges::upper_bound(steps, row, {}, &sv_step_t::row);
+    return after == steps.begin() ? 1.0 : std::prev(after)->value;
+}
+
 } // namespace wormedit::sys

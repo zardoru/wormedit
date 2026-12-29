@@ -27,6 +27,7 @@ struct sv_steps_view_t {
 
     [[nodiscard]] static auto from(const chart_document_t& chart, const measure_index_t& measures,
                                    std::size_t limit) -> sv_steps_view_t;
+    [[nodiscard]] auto value_at(std::uint64_t row) const -> double;
 };
 
 // A point of the drawn graph. `x` is the value normalized to the chart range in [0, 1] and `y`

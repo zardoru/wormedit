@@ -897,6 +897,8 @@ struct compose_view_t {
     wormedit::ui::hitsound_palette_view_t hitsounds{};
     // Editor preference: whether clicks, placements, and selections play their sound.
     bool audition_on_click{};
+    // Editor preference: whether the timing lanes show their values at the playhead.
+    bool timing_readout_visible{};
     uint32_t area_band_alpha{};
     bool visible{};
     bool scene_available{};
@@ -1119,6 +1121,8 @@ struct compose_view_t {
     std::vector<wormedit::ui::compose_timing_preview_rect_view_t> timing_preview_rects;
     std::vector<wormedit::ui::compose_timing_marker_view_t> timing_preview_markers;
     std::vector<wormedit::ui::compose_timing_marker_view_t> timing_markers;
+    // One per lane that keeps a value between events; empty while the readout is switched off.
+    std::vector<wormedit::ui::compose_timing_readout_view_t> timing_readouts;
     std::vector<wormedit::ui::compose_dead_span_view_t> dead_spans;
     std::vector<wormedit::ui::compose_kiai_span_view_t> kiai_spans;
     std::vector<wormedit::ui::compose_speed_span_view_t> speed_spans;

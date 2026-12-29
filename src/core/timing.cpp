@@ -3360,6 +3360,10 @@ auto timing_index_t::latest_seconds() const -> signed_rational_t {
     return rows.empty() ? signed_rational_t{} : rows.back().after_stops_seconds;
 }
 
+auto timing_index_t::bpm_at(std::uint64_t row) const -> signed_rational_t {
+    return std::prev(std::ranges::upper_bound(rows, row, {}, &timing_row_state_t::absolute_row))->effective_bpm;
+}
+
 auto timing_index_t::tail_seconds_per_row() const -> std::optional<double> {
     if (rows.empty() || divisions_per_standard_measure == 0) return std::nullopt;
     const auto bpm = rows.back().effective_bpm;

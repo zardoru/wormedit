@@ -468,6 +468,15 @@ void draw_compose_timing_preview_rects(const ComposePaintContext& paint) {
     }
 }
 
+auto compose_head_y(const ComposePaintContext& paint) -> std::optional<float> {
+    const auto& view = *paint.view;
+    if (view.playhead_visible) return compose_projected_y(paint, view.playhead_y_pixels);
+    if (!view.cursor) return std::nullopt;
+    const auto cursor = compose_screen_rect(&view.cursor->bounds, paint.view, paint.viewport);
+    if (cursor.w <= 0.0f || cursor.h <= 0.0f) return std::nullopt;
+    return cursor.y + cursor.h * 0.5f;
+}
+
 void draw_compose_playhead(const ComposePaintContext& paint) {
     if (!paint.view->playhead_visible) {
         return;
@@ -487,9 +496,7 @@ void draw_compose_cursor(const ComposePaintContext& paint) {
     }
     // During preview the edit position remains snapped for note placement, but
     // its full-width guide follows the continuous transport position.
-    const auto head_y = paint.view->playhead_visible
-        ? compose_projected_y(paint, paint.view->playhead_y_pixels)
-        : rect.y + rect.h * 0.5f;
+    const auto head_y = *compose_head_y(paint);
     field_line(paint, paint.viewport.x, head_y, paint.viewport.x + paint.viewport.w,
                    head_y, 1.4f, nk_rgb(255, 223, 108), 5);
     field_rect(paint, rect, 0.0f, nk_rgb(248, 226, 115), 5);

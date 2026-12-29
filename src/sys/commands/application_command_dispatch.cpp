@@ -419,6 +419,7 @@ auto refresh_application_command_states(
     refresh_resource_paint_command(updates, history, compose_state, application_state, compose_ready);
     updates.set({"audio.toggle_click_audition"}, true, application_state.preferences.editor_preferences.audition_on_click);
     updates.set({"audio.toggle_playback_audition"}, true, application_state.preferences.editor_preferences.audition_on_playback);
+    updates.set({"view.toggle_timing_readout"}, compose_ready, application_state.preferences.editor_preferences.timing_readout_visible);
     wormedit::sys::apply_timing_focus_command_policy(
         registry, !application_state.project.compose_view.compose_timing_focus);
     return std::move(updates.diagnostics);
@@ -1662,6 +1663,7 @@ auto application_command_route_t::from(command_kind_t kind) -> application_comma
     case command_kind_t::timing_tap:
     case command_kind_t::audio_toggle_click_audition:
     case command_kind_t::audio_toggle_playback_audition:
+    case command_kind_t::view_toggle_timing_readout:
     case command_kind_t::workspace_command_menu:
         break;
     }

@@ -622,6 +622,43 @@ static void draw_compose_speed_graph(const ComposePaintContext& paint) {
                              paint.view->speed_graph_one_fraction, nk_rgb(137, 207, 239));
 }
 
+static auto has_event_on_line(const ComposePaintContext& paint, wormedit::timing_lane_kind_t lane, float line_y) -> bool {
+    return std::ranges::any_of(paint.view->timing_markers, [&](const auto& marker) {
+        if (marker.lane != lane) return false;
+        const auto box = compose_timing_marker_screen_rect(paint, marker);
+        return line_y >= box.y && line_y <= box.y + box.h;
+    });
+}
+
+// The value in force on the lanes that keep one, as faint text hanging on the head line. Only events
+// have a box and a border, so this does not look like something to grab; events are drawn over it.
+static void draw_compose_timing_readouts(const ComposePaintContext& paint, const ComposeTimingLaneLayout& layout) {
+    constexpr float height = 16.0f;
+    const auto head_y = compose_head_y(paint);
+    if (!head_y) return;
+    // On the side that has played, clear of the events still to come.
+    const bool fits_below = *head_y + height <= paint.viewport.y + paint.viewport.h;
+    const bool fits_above = *head_y - height >= paint.viewport.y;
+    const auto y = (paint.view->downscroll ? fits_below : !fits_above) ? *head_y : *head_y - height;
+    const auto* font = paint.context->style.font;
+    for (const auto& readout : paint.view->timing_readouts) {
+        const auto index = static_cast<std::size_t>(readout.lane);
+        const auto lane = layout.lanes[index];
+        // An event on the line shows the value itself, and would cover half of this.
+        if (lane.w <= 4.0f || has_event_on_line(paint, readout.lane, *head_y)) continue;
+        const auto length = static_cast<int>(readout.text.size());
+        const auto text_width = font->width(font->userdata, font->height, readout.text.c_str(), length);
+        // Dims the graphs and spans behind the digits.
+        auto plate = wormedit::ui::theme::compose_timing_color(index).lane;
+        plate.a = 150;
+        field_rect(paint, nk_rect(lane.x + 1.0f, y, std::min(text_width + 4.0f, lane.w - 2.0f), height), 0.0f, plate);
+        auto tint = layout.colors[index];
+        tint.a = 200;
+        field_text(paint, nk_rect(lane.x + 3.0f, y + (height - font->height) * 0.5f, lane.w - 4.0f, font->height),
+                   readout.text.c_str(), length, font, plate, tint);
+    }
+}
+
 }  // namespace
 namespace compose_canvas_internal {
 void draw_compose_timing_layer(const ComposePaintContext& paint,
@@ -639,6 +676,7 @@ void draw_compose_timing_layer(const ComposePaintContext& paint,
     draw_compose_offset_fit_overlay(paint);
     {
         const compose_still_scope_t still(paint);
+        draw_compose_timing_readouts(still.paint(), layout);
         draw_compose_timing_preview_legend(still.paint());
         draw_compose_unbound_lane_keys_hint(still.paint());
     }

@@ -335,6 +335,8 @@ bool populate_compose_bookmark_and_section_storage(frontend_workspace_view_t& fl
                                                    const wormedit::measure_index_t& measures,
                                                    wormedit::ui::compose_view_t& view);
 
+auto compose_timing_short_number(double value) -> std::string;
+
 auto compose_timing_short_number(wormedit::signed_rational_t value) -> std::string;
 
 auto compose_timing_exact_number(wormedit::signed_rational_t value) -> std::string;
@@ -559,6 +561,12 @@ void populate_compose_speed_spans(frontend_workspace_view_t& flattened,
                                   const compose_scene_cache_t& cache,
                                   const wormedit::editor_interaction_view_model_t& interaction_view,
                                   wormedit::ui::compose_view_t& view, bool downscroll, double pixels_per_row);
+
+// The value of each lane under the line drawn across the field: the playhead's row while it shows,
+// otherwise the cursor's. Call after refresh_live_recipe_areas.
+void populate_compose_timing_readouts(const compose_scene_cache_t& cache,
+                                      const wormedit::editor_interaction_state_t& state,
+                                      std::optional<double> playhead_row, wormedit::ui::compose_view_t& view);
 
 void drop_stale_recipe_preview(application_command_state_t& application_state,
                                const wormedit::chart_document_t& chart, std::uint64_t revision);

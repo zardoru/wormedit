@@ -160,6 +160,16 @@ static void render_measure_lane_toggles(const ComposeToolbarContext& toolbar, bo
         request(WORM_UI_COMPOSE_ACTION_TOGGLE_BAR_LINE_TIME);
 }
 
+// Issues the registry command, so the choice is saved like the other editor preferences.
+static void render_timing_readout_toggle(const ComposeToolbarContext& toolbar, bool enabled) {
+    const bool visible = toolbar.view->timing_readout_visible;
+    if (wormedit::ui::chrome::DrawnIconButton{wormedit::ui::vector_icons::playhead_value,
+            visible ? "Hide BPM, SV and SPD values at the playhead" : "Show BPM, SV and SPD values at the playhead",
+            visible, enabled}.render(toolbar.context) &&
+        toolbar.action->menu_command_id[0] == '\0')
+        toolbar.action->menu_command_id = "view.toggle_timing_readout";
+}
+
 static auto resource_brush_tool_count(const wormedit::ui::compose_view_t& view) -> int {
     return view.timing_focus ? 0 : 1;
 }
@@ -219,6 +229,7 @@ static void render_tool_group(const ComposeToolbarContext& toolbar) {
         action->compose.kind = WORM_UI_COMPOSE_ACTION_TOGGLE_BGA_LANE_VISIBILITY;
     render_measure_lane_toggles(toolbar, scene);
     render_loop_selection_button(toolbar);
+    render_timing_readout_toggle(toolbar, scene);
 }
 
 static void render_color_view_group(const ComposeToolbarContext& toolbar) {
@@ -748,7 +759,7 @@ static void render_compact_toolbar(const ComposeToolbarContext& toolbar) {
     nk_layout_row_template_begin(context, 27);
     layout_toolbar_icons(context, 4);
     wormedit::ui::chrome::layout_separator(context);
-    layout_toolbar_icons(context, 9 + (toolbar.view->measure_lane.visible ? 1 : 0) +
+    layout_toolbar_icons(context, 10 + (toolbar.view->measure_lane.visible ? 1 : 0) +
                                     resource_brush_tool_count(*toolbar.view));
     nk_layout_row_template_push_dynamic(context);
     nk_layout_row_template_end(context);
@@ -799,7 +810,7 @@ void render_compose_toolbar(const ComposeToolbarContext& toolbar) {
         if (spacing_pushed) (void)nk_style_pop_vec2(context);
         return;
     }
-    layout_compose_toolbar(context, 9 + (toolbar.view->measure_lane.visible ? 1 : 0) +
+    layout_compose_toolbar(context, 10 + (toolbar.view->measure_lane.visible ? 1 : 0) +
                                resource_brush_tool_count(*toolbar.view),
                            1 + (worm_ui_nuklear_bms_branch_panel_visible(toolbar.view) ? 1 : 0),
                            toolbar.view->timing_focus);

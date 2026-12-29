@@ -10,12 +10,15 @@
 #include <wormedit/core/export_cut_axis.h>
 #include <wormedit/core/marker_editor.h>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <source_location>
 #include <cstring>
 #include <cstdio>
+#include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 using wormedit::ui::field::renderer_t;
@@ -1282,4 +1285,67 @@ TEST_CASE("Timing span grips distinguish hovered selected and captured endpoints
             check_span_endpoint_feedback(lane, downscroll);
         }
     }
+}
+
+namespace {
+struct pixel_rows_t {
+    std::size_t first{}, last{};
+};
+
+// A BPM lane with the playhead at y 64 of 128, and a readout that reads 120.
+struct timing_readout_canvas_t {
+    field_submission_fixture_t fixture;
+    wormedit::ui::compose_view_t view;
+
+    timing_readout_canvas_t() {
+        expect_field(fixture.context != nullptr);
+        worm_ui_nuklear_reset_compose_state();
+        view.scene_available = view.playhead_visible = true;
+        view.viewport_width_pixels = view.viewport_height_pixels = 128;
+        view.playable_field_left_pixels = 110;
+        view.playable_field_right_pixels = 126;
+        view.timing_lane_visibility_mask = 1U << static_cast<unsigned>(wormedit::timing_lane_kind_t::bpm);
+        view.playhead_y_pixels = 64;
+    }
+
+    void put_event_at(double y) {
+        view.timing_markers = {{.object_id = {1}, .marker_y_pixels = y, .marker_right_fraction = 1,
+                                .lane = wormedit::timing_lane_kind_t::bpm}};
+    }
+
+    // The rows of pixels that showing the readout changes.
+    auto changed_rows() -> std::optional<pixel_rows_t> {
+        view.timing_readouts.clear();
+        const auto without = render_static_pixels(fixture, view);
+        view.timing_readouts = {{.lane = wormedit::timing_lane_kind_t::bpm, .text = "120"}};
+        const auto with = render_static_pixels(fixture, view);
+        const auto first = std::ranges::mismatch(with, without).in1 - with.begin();
+        if (first == std::ssize(with)) return std::nullopt;
+        const auto from_end = std::ranges::mismatch(with | std::views::reverse, without | std::views::reverse).in1;
+        const auto last = from_end.base() - with.begin() - 1;
+        return pixel_rows_t{static_cast<std::size_t>(first) / 128, static_cast<std::size_t>(last) / 128};
+    }
+};
+} // namespace
+
+TEST_CASE("Timing readouts hang on the played side of the playhead",
+          "[ui][field][timing-readout][isolated-software-render]") {
+    const bool downscroll = GENERATE(false, true);
+    timing_readout_canvas_t canvas;
+    canvas.view.downscroll = downscroll;
+    const auto rows = canvas.changed_rows();
+    REQUIRE(rows);
+    CHECK(rows->first >= (downscroll ? 64 : 48));
+    CHECK(rows->last < (downscroll ? 80 : 64));
+}
+
+TEST_CASE("Events cover the timing readout and replace it on the playhead",
+          "[ui][field][timing-readout][isolated-software-render]") {
+    timing_readout_canvas_t canvas;
+    canvas.put_event_at(46);
+    const auto passed = canvas.changed_rows();
+    REQUIRE(passed);
+    CHECK(passed->first >= 54);
+    canvas.put_event_at(64);
+    CHECK_FALSE(canvas.changed_rows());
 }

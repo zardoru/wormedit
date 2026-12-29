@@ -49,10 +49,8 @@ void open_options_category(options_runtime_t&, const program_preferences_t&, Wor
 // Returns true only when all changed categories have been accepted into program preferences.
 [[nodiscard]] auto apply_options_action(options_runtime_t&, program_preferences_runtime_t&,
     const wormedit::ui::options_action_t&) -> bool;
-// Flips the click-audition preference through the same save path as the Options page and
+// Flips one on/off editor preference through the same save path as the Options page and
 // mirrors the accepted value into `enabled`. Returns the save error, or empty on success.
-[[nodiscard]] auto toggle_audition_on_click(program_preferences_runtime_t&, bool& enabled)
-    -> std::string;
-[[nodiscard]] auto toggle_audition_on_playback(program_preferences_runtime_t&, bool& enabled)
-    -> std::string;
+[[nodiscard]] auto toggle_editor_preference(program_preferences_runtime_t&,
+    bool editor_preferences_t::* setting, bool& enabled) -> std::string;
 } // namespace wormedit::sys

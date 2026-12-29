@@ -2799,11 +2799,11 @@ TEST_CASE("Click audition command flips the preference through the program save 
     program.path = dir / "preferences.json";
     bool enabled = program.preferences.editor.audition_on_click;
     REQUIRE(enabled);
-    CHECK(toggle_audition_on_click(program, enabled).empty());
+    CHECK(toggle_editor_preference(program, &wormedit::editor_preferences_t::audition_on_click, enabled).empty());
     CHECK(!enabled);
     CHECK(!program.preferences.editor.audition_on_click);
     CHECK(fs::exists(program.path));
-    CHECK(toggle_audition_on_click(program, enabled).empty());
+    CHECK(toggle_editor_preference(program, &wormedit::editor_preferences_t::audition_on_click, enabled).empty());
     CHECK(enabled);
     CHECK(program.preferences.editor.audition_on_click);
     fs::remove_all(dir);
@@ -2821,13 +2821,13 @@ TEST_CASE("Playback hitsound monitoring persists independently from click auditi
     program.path = dir / "preferences.json";
     bool enabled = program.preferences.editor.audition_on_playback;
     REQUIRE(enabled);
-    check_playback_preference(toggle_audition_on_playback(program, enabled).empty());
+    check_playback_preference(toggle_editor_preference(program, &wormedit::editor_preferences_t::audition_on_playback, enabled).empty());
     check_playback_preference(!enabled);
     check_playback_preference(program.preferences.editor.audition_on_click);
     const auto stored = wormedit::load_program_preferences(program.path);
     check_playback_preference(!stored.contents.preferences.editor.audition_on_playback);
     check_playback_preference(stored.contents.preferences.editor.audition_on_click);
-    check_playback_preference(toggle_audition_on_playback(program, enabled).empty());
+    check_playback_preference(toggle_editor_preference(program, &wormedit::editor_preferences_t::audition_on_playback, enabled).empty());
     check_playback_preference(enabled);
     fs::remove_all(dir);
 }

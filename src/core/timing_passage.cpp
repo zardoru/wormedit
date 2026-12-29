@@ -68,13 +68,8 @@ struct chart_clock_t {
         return to_long_double(*found.absolute_row);
     }
 
-    [[nodiscard]] auto bpm_at(std::uint64_t row) const -> signed_rational_t {
-        return std::prev(std::ranges::upper_bound(timing.rows, row, {}, &timing_row_state_t::absolute_row))
-            ->effective_bpm;
-    }
-
     [[nodiscard]] auto seconds_per_row(std::uint64_t row) const -> long double {
-        return 240.0L / to_long_double(bpm_at(row)) / static_cast<long double>(timing.divisions_per_standard_measure);
+        return 240.0L / to_long_double(timing.bpm_at(row)) / static_cast<long double>(timing.divisions_per_standard_measure);
     }
 
     // The row of a passage's edge: a bar line when one is there, else the nearest row.
@@ -217,7 +212,7 @@ class passage_rewrite_t {
             const auto first = clock_.edge_row(begin_seconds(source));
             const auto last = clock_.edge_row(begin_seconds(source) + length_seconds(source));
             if (!first || !last || *last <= *first) return failure("A timing passage is too short for the chart's grid.");
-            written_passage_t written{.old_first = *first, .old_last = *last, .bpm_after = clock_.bpm_at(*last)};
+            written_passage_t written{.old_first = *first, .old_last = *last, .bpm_after = clock_.timing.bpm_at(*last)};
             if (!passages_.empty() && *first < passages_.back().old_last) return failure("Timing passages overlap.");
             if (has_time_shape_inside(chart_, clock_.measures, written))
                 return failure("Timing lines cannot replace stops, delays or warps. Remove those first.");

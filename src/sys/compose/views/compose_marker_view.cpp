@@ -3,6 +3,7 @@
 #include <wormedit/core/rational.h>
 #include <wormedit/core/snap.h>
 #include <wormedit/core/song_preview_timing.h>
+#include "sys/compose/views/compose_timing_readout.h"
 #include "sys/compose/views/compose_view_internal.h"
 #include "ui/frontend/compose_recipe_form_view.h"
 namespace wormedit::sys::compose_projection_detail {
@@ -205,12 +206,12 @@ bool populate_compose_bookmark_and_section_storage(frontend_workspace_view_t& fl
 }
 
 auto compose_timing_short_number(wormedit::signed_rational_t value) -> std::string {
-    if (value.denominator == 0)
-        return "?";
+    return value.denominator == 0 ? "?" : compose_timing_short_number(wormedit::to_double(value));
+}
+
+auto compose_timing_short_number(double value) -> std::string {
     std::array<char, 96> buffer{};
-    const auto number =
-        wormedit::to_double(value);
-    const auto formatted = std::to_chars(buffer.data(), buffer.data() + buffer.size(), number,
+    const auto formatted = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value,
                                          std::chars_format::general, 5);
     if (formatted.ec != std::errc{})
         return "?";
@@ -705,6 +706,28 @@ void populate_compose_speed_spans(frontend_workspace_view_t& flattened,
                                     .clipped = span.clipped,
                                     .selected = compose_timing_marker_selected(
                                         interaction_view, wormedit::timing_lane_kind_t::speed, span.object.value)});
+    }
+}
+
+void populate_compose_timing_readouts(const compose_scene_cache_t& cache,
+                                      const wormedit::editor_interaction_state_t& state,
+                                      std::optional<double> playhead_row, wormedit::ui::compose_view_t& view) {
+    view.timing_readouts.clear();
+    if (!view.timing_readout_visible || !cache.timing.marker_timing_index) return;
+    auto row = view.playhead_visible ? playhead_row : std::nullopt;
+    if (!row) {
+        const auto cursor = state.cursor_canvas_row(cache.scene.index.value()->measures);
+        if (!cursor) return;
+        row = static_cast<double>(*cursor) + state.cursor_subrow;
+    }
+    const auto& timing = cache.timing;
+    const timing_readout_source_t source{.timing = *timing.marker_timing_index,
+        .scrolls = timing.sv_steps ? &*timing.sv_steps : nullptr,
+        .speeds = timing.speed_spans ? &*timing.speed_spans : nullptr,
+        .recipes = timing.shown_recipe_areas()};
+    for (const auto lane : timing_readout_lanes) {
+        const auto value = source.value_at(lane, *row);
+        view.timing_readouts.push_back({.lane = lane, .text = value ? compose_timing_short_number(*value) : "?"});
     }
 }
 

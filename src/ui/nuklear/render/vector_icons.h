@@ -179,6 +179,18 @@ inline void measure_lane(struct nk_command_buffer* canvas, struct nk_rect bounds
         nk_stroke_line(canvas, frame.px(6.0f), frame.py(y), frame.px(20.0f), frame.py(y), thickness, tint);
 }
 
+// Timing values at the playhead: a number standing on the playhead line.
+inline void playhead_value(struct nk_command_buffer* canvas, struct nk_rect bounds, struct nk_color tint) {
+    const auto frame = Frame::fit(bounds);
+    const auto thickness = frame.stroke();
+    nk_stroke_line(canvas, frame.px(1.0f), frame.py(20.0f), frame.px(23.0f), frame.py(20.0f), thickness, tint);
+    const float one[] = {frame.px(4.0f), frame.py(6.0f), frame.px(7.0f), frame.py(3.0f), frame.px(7.0f), frame.py(15.0f)};
+    nk_stroke_polyline(canvas, const_cast<float*>(one), 3, thickness, tint);
+    const float two[] = {frame.px(13.0f), frame.py(3.0f), frame.px(20.0f), frame.py(3.0f), frame.px(20.0f), frame.py(9.0f),
+                         frame.px(13.0f), frame.py(9.0f), frame.px(13.0f), frame.py(15.0f), frame.px(20.0f), frame.py(15.0f)};
+    nk_stroke_polyline(canvas, const_cast<float*>(two), 6, thickness, tint);
+}
+
 // Bar-line time propagation: a bar line pushing the content below it along.
 inline void bar_line_time(struct nk_command_buffer* canvas, struct nk_rect bounds, struct nk_color tint) {
     const auto frame = Frame::fit(bounds);

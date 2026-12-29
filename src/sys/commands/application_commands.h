@@ -102,6 +102,7 @@ enum class application_command_kind_t {
     audio_paint_hitsound,
     audio_toggle_click_audition,
     audio_toggle_playback_audition,
+    view_toggle_timing_readout,
     workspace_command_menu,
     hitsound_edit,
     hitsound_toggle_palette,

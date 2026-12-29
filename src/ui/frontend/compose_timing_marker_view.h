@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace wormedit::ui {
@@ -23,5 +24,12 @@ struct compose_timing_marker_view_t {
     bool selected{};
     auto operator==(const compose_timing_marker_view_t&) const -> bool = default;
     std::optional<osu_sample_set_t> sample_set;
+};
+
+// The value a timing lane has at the playhead, shown there as plain text: not an event, so it has
+// no identity and takes no input.
+struct compose_timing_readout_view_t {
+    wormedit::timing_lane_kind_t lane{};
+    std::string text;
 };
 } // namespace wormedit::ui

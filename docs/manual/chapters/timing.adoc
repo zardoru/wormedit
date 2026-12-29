@@ -62,6 +62,11 @@ kbd:[Ctrl+Shift+P], type `timing settings`, open *Timing Settings*, and click *V
 *SET: Off* under *Timing lanes*; each button turns to *On* and its lane appears beside the
 others. Timing focus respects these two choices. Hiding a lane only hides it: its events keep working in playback and export.
 
+The BPM, SV and SPD lanes show the value in force at the playhead, or at the edit cursor while
+stopped, as faint text on the line. SV and SPD include your recipes, and SPD follows a transition as
+it runs. The text is not an event: you cannot click it, and real events are drawn over it. The *12*
+button in the toolbar hides or shows it; Wormedit remembers the choice.
+
 [#normalize-bpm-speed]
 *Normalize BPM speed* in *Timing Settings* keeps notes moving at the first BPM's speed through every
 BPM change, to the end of the chart. It is one setting per difficulty, saved with the project, and

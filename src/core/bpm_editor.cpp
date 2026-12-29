@@ -274,12 +274,8 @@ struct bpm_range_warp_plan_t {
     }
 
     auto add_boundaries(const timing_index_t& timing) -> bool {
-        const auto at = [&](std::uint64_t row) {
-            return std::prev(std::ranges::upper_bound(timing.rows, row, {},
-                &timing_row_state_t::absolute_row))->effective_bpm;
-        };
-        return (has_first_event || add(range.begin, at(first))) &&
-               (has_last_event || add(range.end, at(last)));
+        return (has_first_event || add(range.begin, timing.bpm_at(first))) &&
+               (has_last_event || add(range.end, timing.bpm_at(last)));
     }
 };
 

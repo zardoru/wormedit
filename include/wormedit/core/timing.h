@@ -175,6 +175,8 @@ struct timing_index_t {
     // Playback time only moves forward, so a time names the first row that reaches it.
     std::vector<signed_rational_t> latest_departures;
     [[nodiscard]] auto latest_seconds() const -> signed_rational_t;
+    // The tempo in force at `row`; past the end of the chart its last tempo goes on.
+    [[nodiscard]] auto bpm_at(std::uint64_t row) const -> signed_rational_t;
     [[nodiscard]] auto seconds_at(std::uint64_t row,
         timing_boundary_side_t side = timing_boundary_side_t::event) const -> timing_query_result_t;
     [[nodiscard]] auto seconds_at(exact_chart_row_t row,

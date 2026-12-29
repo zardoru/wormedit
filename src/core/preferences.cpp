@@ -107,7 +107,7 @@ void read_editor(preference_reader_t& reader, const json_t& root) {
     const auto& section = reader.section(root, "editor");
     auto& value = reader.result.preferences.editor;
     reader.check_keys(section, {"default_snap", "scroll_directions", "playhead_anchor_percent",
-        "note_kind_palette_visible", "lane_key_legend_visible", "area_band_alpha", "audition_on_click", "audition_on_playback", "move_collision_policy", "invert_scroll_wheel", "scrub_audio_on_scroll"});
+        "note_kind_palette_visible", "lane_key_legend_visible", "timing_readout_visible", "area_band_alpha", "audition_on_click", "audition_on_playback", "move_collision_policy", "invert_scroll_wheel", "scrub_audio_on_scroll"});
     std::string policy{"reject"};
     reader.string(section, "move_collision_policy", policy);
     if (policy == "displace_to_bgm") value.move_collision_policy = move_collision_policy_t::displace_to_bgm;
@@ -117,6 +117,7 @@ void read_editor(preference_reader_t& reader, const json_t& root) {
     reader.integer(section, "area_band_alpha", value.area_band_alpha, 0, 255);
     reader.boolean(section, "note_kind_palette_visible", value.note_kind_palette_visible);
     reader.boolean(section, "lane_key_legend_visible", value.lane_key_legend_visible);
+    reader.boolean(section, "timing_readout_visible", value.timing_readout_visible);
     reader.boolean(section, "audition_on_click", value.audition_on_click);
     reader.boolean(section, "audition_on_playback", value.audition_on_playback);
     reader.boolean(section, "invert_scroll_wheel", value.invert_scroll_wheel);
@@ -139,7 +140,8 @@ auto editor_json(const editor_preferences_t& value) -> json_t {
         {"default_snap", value.default_snap}, {"scroll_directions", std::move(scroll)},
         {"playhead_anchor_percent", value.playhead_anchor_percent},
         {"note_kind_palette_visible", value.note_kind_palette_visible},
-        {"lane_key_legend_visible", value.lane_key_legend_visible}, {"area_band_alpha", value.area_band_alpha},
+        {"lane_key_legend_visible", value.lane_key_legend_visible},
+        {"timing_readout_visible", value.timing_readout_visible}, {"area_band_alpha", value.area_band_alpha},
         {"audition_on_click", value.audition_on_click}, {"audition_on_playback", value.audition_on_playback},
         {"invert_scroll_wheel", value.invert_scroll_wheel},
         {"scrub_audio_on_scroll", value.scrub_audio_on_scroll}};

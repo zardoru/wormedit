@@ -70,6 +70,9 @@ player.
 
 |`click`
 |*Play Sound on Click*.
+
+|`values`
+|*Show Timing Values at Playhead*: the BPM, SV and SPD in force, shown on the timing lanes.
 |===
 
 The <<keyboard-reference,keyboard reference>> lists every command; those marked _unbound_ are the

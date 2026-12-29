@@ -83,6 +83,8 @@ struct editor_preferences_t {
     std::uint32_t playhead_anchor_percent{20};
     bool note_kind_palette_visible{true};
     bool lane_key_legend_visible{true};
+    // The timing lanes' values at the playhead.
+    bool timing_readout_visible{true};
     // Editor placement audition is distinct from Sounds-panel preview-on-click.
     bool audition_on_click{true};
     // Live playback monitoring only; offline audio export retains the authored mix.

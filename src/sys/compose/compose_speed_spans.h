@@ -32,6 +32,8 @@ struct speed_span_t {
     // Effective endpoint from the core evaluator when the authored target was not reached.
     std::optional<double> clipped_multiplier;
 
+    // The multiplier the span ends on, which stays in force until the next span.
+    [[nodiscard]] auto end_multiplier() const -> double { return clipped_multiplier.value_or(multiplier); }
     auto operator==(const speed_span_t&) const -> bool = default;
 };
 
@@ -45,6 +47,7 @@ struct speed_spans_view_t {
     // whose SPEEDS cannot be evaluated yields no spans.
     [[nodiscard]] static auto from(const chart_document_t& chart, const timing_index_t& timing,
                                    std::size_t limit) -> speed_spans_view_t;
+    [[nodiscard]] auto value_at(double row) const -> double;
 };
 
 namespace speed_graph_detail {
@@ -85,7 +88,7 @@ auto build_speed_graph(const speed_spans_view_t& spans, double first_row, double
     for (const auto& span : spans.spans) {
         if (span.begin_row > 0 || span.end_row > span.begin_row)
             curve.emplace_back(span.begin_row, span.initial_multiplier);
-        curve.emplace_back(span.end_row, span.clipped_multiplier.value_or(span.multiplier));
+        curve.emplace_back(span.end_row, span.end_multiplier());
     }
     graph.set_value_range(curve.empty() || curve.front().row > 0 ? 1.0 : curve.front().value,
         curve, [](const auto& vertex) { return vertex.value; });

@@ -1482,6 +1482,7 @@ void wormedit::ui::compose_view_t::reset() {
         timing_preview_rects,
         timing_preview_markers,
         timing_markers,
+        timing_readouts,
         dead_spans,
         kiai_spans,
         speed_spans,
@@ -1566,6 +1567,7 @@ void wormedit::ui::compose_view_t::reset() {
     timing_preview_rects.clear();
     timing_preview_markers.clear();
     timing_markers.clear();
+    timing_readouts.clear();
     dead_spans.clear();
     kiai_spans.clear();
     speed_spans.clear();

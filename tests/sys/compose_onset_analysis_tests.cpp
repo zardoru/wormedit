@@ -4,6 +4,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <numbers>
@@ -15,8 +17,8 @@ using wormedit::audio::output_sample_rate;
 using wormedit::sys::compose_onset_analysis_t;
 
 constexpr double rate = output_sample_rate;
-// Detected onsets must land within 5 ms of the attack.
-constexpr std::uint64_t tolerance = output_sample_rate / 200;
+// Detected onsets must land within 3 ms of the attack.
+constexpr std::uint64_t tolerance = 3 * output_sample_rate / 1000;
 // Sustained tones start here.
 constexpr double begin_seconds = 0.2;
 constexpr auto begin_frame = static_cast<std::uint64_t>(begin_seconds * rate);
@@ -106,6 +108,38 @@ TEST_CASE("Spectral onsets find quiet hi-hats over a loud sustained chord", "[sy
     CHECK(distance(found.front(), begin_frame) <= tolerance);
     found.erase(found.begin());
     check_matches(found, attacks);
+}
+
+TEST_CASE("Spectral onsets find every note of a fast chip arpeggio", "[sys][compose-onsets]") {
+    // A square wave whose level never changes: only the pitch marks its 16ths at 250 BPM.
+    signal_t signal(4.0);
+    const auto attacks = attacks_every(0.06, 60, begin_seconds);
+    constexpr std::array<int, 8> semitones{0, 3, 7, 12, 10, 7, 3, 2};
+    double phase{};
+    for (std::size_t note = 0; note + 1 < attacks.size(); ++note) {
+        const auto hz = 440.0 * std::exp2(semitones[note % semitones.size()] / 12.0);
+        for (auto frame = attacks[note]; frame < attacks[note + 1]; ++frame) {
+            phase += 2 * std::numbers::pi * hz / rate;
+            double value{};
+            for (int harmonic = 1; harmonic <= 13; harmonic += 2) value += std::sin(harmonic * phase) / harmonic;
+            signal.add(frame, 0.3f * static_cast<float>(value));
+        }
+    }
+    const auto found = analyze(signal);
+    CAPTURE(found);
+    for (std::size_t note = 0; note + 1 < attacks.size(); ++note) {
+        CAPTURE(note, attacks[note]);
+        CHECK(std::ranges::any_of(found, [&](auto frame) { return distance(frame, attacks[note]) <= tolerance; }));
+    }
+}
+
+TEST_CASE("Spectral onsets find the quiet hits between the loud ones of a stream", "[sys][compose-onsets]") {
+    signal_t signal(4.0);
+    std::mt19937 random(13);
+    const auto attacks = attacks_every(0.085, 40, 0.25);
+    for (std::size_t hit = 0; hit < attacks.size(); ++hit)
+        add_burst(signal, attacks[hit], hit % 2 == 0 ? 0.6f : 0.15f, hit % 2 != 0, random);
+    check_matches(analyze(signal), attacks);
 }
 
 TEST_CASE("Spectral onsets ignore slow swells and vibrato", "[sys][compose-onsets]") {

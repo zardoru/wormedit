@@ -159,8 +159,9 @@ waveform. Playback, export and onset snapping use the original audio.
 
 Turn on *Show onsets* to mark where notes and hits start, with amber ticks at the edges of the
 song lane. These are the same points kbd:[Ctrl+Alt] snaps a beat fit to. Wormedit finds them from
-the song's spectrum, band by band, so a quiet hi-hat over a loud chord still counts while a slow
-swell or a singer's vibrato does not. The song is scanned once in the background when it opens in
+the song's spectrum, band by band, so a quiet hi-hat over a loud chord and a fast run that only
+changes pitch still count while a slow swell or a singer's vibrato does not. A hit much quieter than
+the one just before it can still go unmarked. The song is scanned once in the background when it opens in
 Compose; until that finishes, the marks and the snap fall back to jumps in the overall level. Each screen row shows at most one mark, so zoom in to tell close onsets apart. While export cuts are folded out of the timeline, marks show only for the kept audio, and only once the background scan has finished.
 
 === Beat fitting

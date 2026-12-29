@@ -20,10 +20,10 @@ class decoded_source_registry_t;
 namespace wormedit::sys {
 
 // The onsets of one song binding, found from its short-time spectrum: a spectral flux (the rise
-// of each log-spaced band's compressed level over the level a few milliseconds earlier, measured
-// against that earlier spectrum's neighbouring bands so vibrato does not count) whose peaks stand
-// out of the flux around them. A quiet hi-hat over a loud pad rises in its own bands, where a
-// full-band level would not move.
+// of each log-spaced band's compressed level over its highest level 10 to 30 ms earlier, measured
+// against the neighbouring bands too so vibrato does not count) whose peaks stand out of the flux
+// between hits. A quiet hi-hat over a loud pad rises in its own bands, where a full-band level would
+// not move. A second pass with a shorter window places each onset.
 struct compose_onset_analysis_t {
     // The whole song; empty when it cannot be decoded or the pass is stopped.
     [[nodiscard]] static auto from(audio::decoded_source_registry_t& sources,

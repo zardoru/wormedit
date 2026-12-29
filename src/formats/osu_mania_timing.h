@@ -143,14 +143,18 @@ auto effective_timing_anchors(const std::vector<timing_point_t>& points, fail_t&
 inline auto event_time_bounds(const std::vector<timing_point_t>& points,
                        const std::vector<hit_object_t>& objects,
                        const std::vector<pending_visual_t>& visuals,
+                       const std::vector<pending_resource_t>& resources,
                        const timing_point_t& first) -> std::pair<long double, long double> {
     std::vector<long double> times;
-    times.reserve(objects.size() * 2 + visuals.size() + points.size());
+    times.reserve(objects.size() * 2 + visuals.size() + resources.size() + points.size());
     for (const auto& object : objects) {
         times.push_back(object.time);
         if (object.end_time) times.push_back(*object.end_time);
     }
     for (const auto& visual : visuals) times.push_back(visual.time);
+    // A keysounded map may start before its first note and end after its last one.
+    for (const auto& resource : resources)
+        if (resource.time) times.push_back(*resource.time);
     for (const auto& point : points) times.push_back(point.time);
     if (times.empty()) times.push_back(first.time);
     const auto [minimum, maximum] = std::minmax_element(times.begin(), times.end());
@@ -234,11 +238,12 @@ template <typename fail_t>
 auto derive_timing_geometry(const std::vector<timing_point_t>& points,
                             const std::vector<hit_object_t>& objects,
                             const std::vector<pending_visual_t>& visuals,
+                            const std::vector<pending_resource_t>& resources,
                             const osu_mania_parse_options_t& options, fail_t&& fail)
     -> timing_geometry_plan_t {
     timing_geometry_plan_t result;
     result.anchors = effective_timing_anchors(points, fail);
-    const auto [minimum, maximum] = event_time_bounds(points, objects, visuals,
+    const auto [minimum, maximum] = event_time_bounds(points, objects, visuals, resources,
                                                        result.anchors.front());
     append_prefix_lines(result.anchors, minimum, options.max_measures, result.timeline, fail);
     for (std::size_t index = 0; index < result.anchors.size(); ++index) {

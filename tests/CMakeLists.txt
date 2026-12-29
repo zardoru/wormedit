@@ -323,6 +323,7 @@ add_executable(wormedit_core_tests
     formats/osu_mania_tests.cpp
     formats/osu_row_volumes_tests.cpp
     formats/osu_difficulty_tests.cpp
+    formats/osu_keysounded_export_tests.cpp
     formats/editor_marker_export_tests.cpp
     formats/osu_mania_version_tests.cpp
     formats/osu_mania_sv_reset_tests.cpp

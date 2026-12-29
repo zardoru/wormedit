@@ -50,31 +50,33 @@ void service_chart_preview(sdl_preview_output_t& output,
 
 auto audition_failure_message(const sdl_audition_service_result_t& result) -> const char* {
     if (result.status.has_failure(failure_code_t::device_failed))
-        return "Audio preview stopped after an output-device failure.";
+        return "Audio preview stopped: the audio device failed.";
     else if (result.status.has_failure(failure_code_t::render_failed))
-        return "Audio preview stopped after a realtime cache underrun.";
+        return "Audio preview stopped: the sound did not load in time.";
     else if (result.pump) {
         const auto& pumped = *result.pump;
         if (pumped.status == failure_code_t::unavailable)
-            return "Audio preview stopped because its decoded source is unavailable.";
+            return "Audio preview stopped: the sound's file could not be opened.";
     }
-    return "Audio preview stopped after a bounded lookahead failure.";
+    return "Audio preview stopped: the sound could not be read.";
 }
 
 auto preview_failure_message(const sdl_preview_service_result_t& result) -> const char* {
     if (result.status.has_failure(failure_code_t::device_failed))
-        return "Chart preview stopped after an output-device failure.";
+        return "Chart preview stopped: the audio device failed.";
     else if (result.status.has_failure(failure_code_t::render_failed))
-        return "Chart preview stopped after a realtime mix failure.";
+        return "Chart preview stopped: the sounds could not be mixed.";
     else if (result.pump) {
         const auto& pumped = *result.pump;
         if (pumped.decode) {
             const auto& decoded = *pumped.decode;
+            if (decoded.status == failure_code_t::capacity_exceeded)
+                return "Chart preview stopped: too many sounds play at once here.";
             if (decoded.status == failure_code_t::unavailable)
-                return "Chart preview stopped because a decoded source is unavailable.";
+                return "Chart preview stopped: the file of a sound could not be opened.";
         }
     }
-    return "Chart preview stopped after a bounded refill failure.";
+    return "Chart preview stopped: a sound could not be read.";
 }
 
 auto preview_playhead_row(const runtime::chart_preview_t& state,
@@ -99,13 +101,12 @@ void post_preview_service_notifications(const sdl_preview_service_result_t& resu
     const auto& effect = result;
     if (effect.telemetry.rate_unavailable)
         notifications.post(notification_severity_t::warning, notification_source_t::audio,
-            "Playback mode change is unavailable; preview keeps its previous mode.");
+            "The new playback speed or pitch setting could not be used; the preview keeps the old one.");
     if (effect.telemetry.silenced_voices > 0) {
         notifications.post(notification_severity_t::warning, notification_source_t::audio,
-            "Silenced " + std::to_string(effect.telemetry.silenced_voices) +
-                (effect.telemetry.silenced_music_voices > 0
-                    ? " preview voice(s), including music, that were not decoded in time."
-                    : " preview voice(s) that were not decoded in time."));
+            "Sounds skipped because they did not load in time: " +
+                std::to_string(effect.telemetry.silenced_voices) +
+                (effect.telemetry.silenced_music_voices > 0 ? ", including the music." : "."));
     }
     if (result.status.has_failure())
         notifications.post(notification_severity_t::error, notification_source_t::audio,

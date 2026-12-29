@@ -419,3 +419,34 @@ auto decoded_non_finite_wav() -> std::vector<float> {
 TEST_CASE("decoded samples are never NaN or infinite", "[unit][audio][decoder]") {
     CHECK(decoded_non_finite_wav() == std::vector<float>{0.5F, 0.0F, 0.0F, -0.25F, 0.0F, 0.75F});
 }
+
+namespace {
+// A broken keysound cut down to what still passes for an MP3: it states more than one read block of audio,
+// but only 768 frames decode.
+auto write_false_mp3(const std::filesystem::path& path) -> void {
+    struct run_t {
+        std::string_view bytes;
+        int count;
+    };
+    constexpr std::string_view zeros{"\0\0\0\0", 4};
+    constexpr std::string_view ones{"\0\0\xff\xff", 4};
+    constexpr std::array runs{run_t{zeros, 1}, run_t{ones, 8}, run_t{zeros, 9}, run_t{ones, 2}, run_t{zeros, 4},
+                              run_t{ones, 5}, run_t{zeros, 3}, run_t{ones, 29}, run_t{zeros, 6}, run_t{ones, 5},
+                              run_t{zeros, 5}, run_t{ones, 44}, run_t{{"\0\0\xff\0", 4}, 1},
+                              run_t{{"\xff\xff\0\0", 4}, 59}, run_t{{"\xff\xff", 2}, 1}};
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    for (const auto& run : runs)
+        for (int index = 0; index < run.count; ++index) out << run.bytes;
+}
+} // namespace
+
+TEST_CASE("a file that only looks like an MP3 does not open", "[unit][audio][decoder]") {
+    const auto path = std::filesystem::temp_directory_path() / "wormedit-not-audio.ogg";
+    write_false_mp3(path);
+    wormedit::audio::decoder_t decoder;
+    std::string message;
+    CHECK_FALSE(decoder.open(path, &message));
+    CHECK(message == "the file is damaged or is not audio");
+    std::error_code error;
+    std::filesystem::remove(path, error);
+}

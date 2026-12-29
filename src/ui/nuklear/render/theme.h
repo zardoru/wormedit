@@ -121,7 +121,7 @@ struct field_lane_t {
     std::uint64_t lane_id{};
     auto operator==(const field_lane_t&) const -> bool = default;
 };
-// Semantic colors use each object's class. Only compatible numbered exceptions bind by authored ID.
+// Semantic colors use each object's class. Numbered and key-count palettes bind by authored ID.
 void bind_field_layout(std::span<const field_lane_t> lanes);
 auto compose_bgm_color() -> key_color_t;
 auto compose_timing_color(std::size_t kind) -> key_color_t;

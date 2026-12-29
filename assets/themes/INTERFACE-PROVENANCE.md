@@ -37,4 +37,12 @@ GreyViolet to hover/separators, GreyVioletLight to borders, Pink3 to selection,
 Pink0/1 to focus/accent, Purple1/Blue1 to waveform fills and Yellow to its playhead.
 Its active surface, text, status and conflict tones are local adaptations.
 
-No field skins, logos, fonts or code are imported from these projects.
+The osu!mania · Argon field scheme adapts the seven column colors and their order per
+key count from [ppy/osu, fbbb469a0f91864804a1bd2b1f39a03b020a8add,
+osu.Game.Rulesets.Mania/Skinning/Argon/ManiaArgonSkinTransformer.cs](https://github.com/ppy/osu/blob/fbbb469a0f91864804a1bd2b1f39a03b020a8add/osu.Game.Rulesets.Mania/Skinning/Argon/ManiaArgonSkinTransformer.cs)
+under the same [ppy Pty Ltd, MIT](licenses/OSU-LICENSE.txt) notice. Borders, hold bodies, lane
+tints and turntable colors are local adaptations. The osu!mania · Legacy field scheme is an
+original adaptation of the gray, pink and yellow look of the stable client's default skin;
+it contains no skin images.
+
+No logos, fonts, images or code are imported from these projects.

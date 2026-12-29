@@ -1,0 +1,91 @@
+{
+  "version": 2,
+  "name": "osu!mania · Legacy",
+  "description": "Inspired by osu!stable's default skin: light gray and pink notes alternate from each edge, with a yellow center and turntable on black lanes.",
+  "lane_classes": {
+    "white": {
+      "note": "#c8c8c8",
+      "note_border": "#ffffff",
+      "hold_body": "#acacacd9",
+      "lane": "#000000cc",
+      "lane_alternate": "#000000cc",
+      "lane_label": "#f0f4fa"
+    },
+    "blue": {
+      "note": "#e292b8",
+      "note_border": "#f6c8e6",
+      "hold_body": "#c0789ad9",
+      "lane": "#000000cc",
+      "lane_alternate": "#000000cc",
+      "lane_label": "#f0f4fa"
+    },
+    "green": {
+      "note": "#d2ca14",
+      "note_border": "#ffba14",
+      "hold_body": "#aca510d9",
+      "lane": "#000000cc",
+      "lane_alternate": "#000000cc",
+      "lane_label": "#f0f4fa"
+    },
+    "yellow": {
+      "note": "#d2ca14",
+      "note_border": "#ffba14",
+      "hold_body": "#aca510d9",
+      "lane": "#000000cc",
+      "lane_alternate": "#000000cc",
+      "lane_label": "#f0f4fa"
+    },
+    "red": {
+      "note": "#d2ca14",
+      "note_border": "#ffba14",
+      "hold_body": "#aca510d9",
+      "lane": "#000000cc",
+      "lane_alternate": "#000000cc",
+      "lane_label": "#f0f4fa"
+    }
+  },
+  "key_counts": {
+    "colors": {
+      "outer": {
+        "note": "#c8c8c8",
+        "note_border": "#ffffff",
+        "hold_body": "#acacacd9",
+        "lane": "#000000cc",
+        "lane_alternate": "#000000cc",
+        "lane_label": "#f0f4fa"
+      },
+      "inner": {
+        "note": "#e292b8",
+        "note_border": "#f6c8e6",
+        "hold_body": "#c0789ad9",
+        "lane": "#000000cc",
+        "lane_alternate": "#000000cc",
+        "lane_label": "#f0f4fa"
+      },
+      "center": {
+        "note": "#d2ca14",
+        "note_border": "#ffba14",
+        "hold_body": "#aca510d9",
+        "lane": "#000000cc",
+        "lane_alternate": "#000000cc",
+        "lane_label": "#f0f4fa"
+      }
+    },
+    "layouts": {
+      "1": ["center"],
+      "2": ["outer", "outer"],
+      "3": ["outer", "center", "outer"],
+      "4": ["outer", "inner", "inner", "outer"],
+      "5": ["outer", "inner", "center", "inner", "outer"],
+      "6": ["outer", "inner", "outer", "outer", "inner", "outer"],
+      "7": ["outer", "inner", "outer", "center", "outer", "inner", "outer"],
+      "8": ["outer", "inner", "outer", "inner", "inner", "outer", "inner", "outer"],
+      "9": ["outer", "inner", "outer", "inner", "center", "inner", "outer", "inner", "outer"],
+      "10": ["outer", "inner", "outer", "inner", "outer", "outer", "inner", "outer", "inner", "outer"],
+      "12": ["outer", "inner", "outer", "outer", "inner", "outer", "outer", "inner", "outer", "outer", "inner", "outer"],
+      "14": ["outer", "inner", "outer", "center", "outer", "inner", "outer", "outer", "inner", "outer", "center", "outer", "inner", "outer"],
+      "16": ["outer", "inner", "outer", "inner", "inner", "outer", "inner", "outer", "outer", "inner", "outer", "inner", "inner", "outer", "inner", "outer"],
+      "18": ["outer", "inner", "outer", "inner", "center", "inner", "outer", "inner", "outer", "outer", "inner", "outer", "inner", "center", "inner", "outer", "inner", "outer"]
+    }
+  }
+}

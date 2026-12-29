@@ -275,6 +275,21 @@ TEST_CASE("osu mania skin colors semantic green and yellow lanes yellow at any c
     expect_theme(!field_uses_positions());
 }
 
+TEST_CASE("osu mania skins keep every lane distinct from the empty field", "[theme][semantic-skins]") {
+    theme_fixture_t restore;
+    load(source_themes());
+    for (const auto* scheme : {"osu-mania", "osu-mania-argon", "osu-mania-legacy"}) {
+        REQUIRE(select_field_scheme(scheme));
+        const auto field = compose(ComposeColor::viewport);
+        for (const std::uint8_t key : {1, 2, 3, 7, 8}) {
+            CAPTURE(scheme, int{key});
+            const auto lane = compose_key_color(key).lane;
+            const auto shift = [&](int fill, int below) { return std::abs(fill - below) * lane.a / 255; };
+            CHECK(std::max({shift(lane.r, field.r), shift(lane.g, field.g), shift(lane.b, field.b)}) >= 12);
+        }
+    }
+}
+
 TEST_CASE("Waveform opacity scales alpha without changing colors and invalidates retained fields", "[theme][feedback]") {
     set_field_waveform_opacity(75);
     const auto initial = field_generation();

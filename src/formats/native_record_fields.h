@@ -129,6 +129,7 @@ concept native_record = requires(Value& value) {
 };
 
 template<class Value> auto is_empty_field(const std::optional<Value>& value) -> bool { return !value; }
+template<class Value> auto is_empty_field(const shared_optional_t<Value>& value) -> bool { return !value; }
 template<class Value> auto is_empty_field(const std::vector<Value>& value) -> bool { return value.empty(); }
 template<class Value> auto is_empty_field(const Value&) -> bool { return false; }
 

@@ -213,6 +213,7 @@ add_library(wormedit_core
     src/core/pause_warp_editor.cpp
     src/core/player_preview.cpp
     src/core/quantize.cpp
+    src/core/shared_value.cpp
     src/core/snap.cpp
     src/core/row_step.cpp
     src/core/dead_span_rules.cpp

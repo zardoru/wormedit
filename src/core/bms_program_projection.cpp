@@ -741,13 +741,13 @@ void projection_builder_t::emit(contribution_t entry, const bms_note_content_t& 
         diagnose(failure_code_t::invalid_data, "Holds require paired authored endpoints.", entry.owner.chart, entry.item->id);
         return;
     }
-    const auto binding = value.wav ? sound(*value.wav, entry) : std::nullopt;
+    const auto binding = value.wav ? sound(value.wav->read(), entry) : std::nullopt;
     chart().measures[measures.at(at->measure.value)].notes.push_back({.id = entry.item->id,
         .position = *at, .lane = value.lane, .kind = value.kind, .sound = binding,
         .semantic_layers = value.attributes.semantic_layers, .label = value.attributes.label,
         .provenance = entry.provenance(), .osu_hitsample = value.attributes.osu_hitsample});
     add_owners(entry.item->id.value, entry);
-    if (value.wav) add_resource_owner(entry.item->id.value, bms_resource_namespace_t::wav, *value.wav);
+    if (value.wav) add_resource_owner(entry.item->id.value, bms_resource_namespace_t::wav, value.wav->read());
 }
 void projection_builder_t::emit(contribution_t entry, const bms_hold_endpoint_t& value) {
     if (is_lane(value.lane, entry)) endpoints[value.lane.value].push_back(entry);
@@ -825,11 +825,11 @@ void projection_builder_t::emit_bgm() {
         const auto at = position(value->position);
         if (!at) continue;
         chart().measures[measures.at(at->measure.value)].bgm_events.push_back({.id = entry.item->id,
-            .position = *at, .source_lane = prepared.bgm_columns[rank].id, .sound = sound(*value->wav, entry),
+            .position = *at, .source_lane = prepared.bgm_columns[rank].id, .sound = sound(value->wav->read(), entry),
             .structural_slot = value->structural_slot, .provenance = entry.provenance(),
             .semantic_layers = value->semantic_layers});
         add_owners(entry.item->id.value, entry);
-        add_resource_owner(entry.item->id.value, bms_resource_namespace_t::wav, *value->wav);
+        add_resource_owner(entry.item->id.value, bms_resource_namespace_t::wav, value->wav->read());
         add_owners(prepared.bgm_columns[rank].id.value, entry);
     }
     std::ranges::sort(chart().bgm_source_lanes, [](const auto& left, const auto& right) {
@@ -847,11 +847,11 @@ void projection_builder_t::emit_hold(contribution_t head, contribution_t tail) {
     }
     chart().measures[measures.at(begin.measure.value)].notes.push_back({.id = head.item->id,
         .position = begin, .lane = start.lane, .kind = note_kind_t::hold, .end = finish,
-        .sound = sound(start.wav, head), .semantic_layers = start.attributes.semantic_layers,
+        .sound = sound(start.wav.read(), head), .semantic_layers = start.attributes.semantic_layers,
         .label = start.attributes.label, .provenance = head.provenance(), .osu_hitsample = start.attributes.osu_hitsample});
     add_owners(head.item->id.value, head);
     add_owners(head.item->id.value, tail);
-    add_resource_owner(head.item->id.value, bms_resource_namespace_t::wav, start.wav);
+    add_resource_owner(head.item->id.value, bms_resource_namespace_t::wav, start.wav.read());
 }
 auto projection_builder_t::emit_lone_endpoint(contribution_t entry) -> bool {
     const auto& endpoint = std::get<bms_hold_endpoint_t>(entry.item->value);
@@ -859,11 +859,11 @@ auto projection_builder_t::emit_lone_endpoint(contribution_t entry) -> bool {
     if (!at) return false;
     chart().measures[measures.at(at->measure.value)].notes.push_back({.id = entry.item->id,
         .position = *at, .lane = endpoint.lane, .kind = note_kind_t::tap,
-        .sound = sound(endpoint.wav, entry), .semantic_layers = endpoint.attributes.semantic_layers,
+        .sound = sound(endpoint.wav.read(), entry), .semantic_layers = endpoint.attributes.semantic_layers,
         .label = endpoint.attributes.label,
         .provenance = entry.provenance(), .osu_hitsample = endpoint.attributes.osu_hitsample});
     add_owners(entry.item->id.value, entry);
-    add_resource_owner(entry.item->id.value, bms_resource_namespace_t::wav, endpoint.wav);
+    add_resource_owner(entry.item->id.value, bms_resource_namespace_t::wav, endpoint.wav.read());
     return true;
 }
 void projection_builder_t::emit_authoring_endpoint(contribution_t entry) {

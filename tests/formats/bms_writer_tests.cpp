@@ -783,7 +783,7 @@ TEST_CASE("BMS writer preserves nested control trees and edits root content outs
     }));
     CHECK(std::ranges::any_of(reparsed_notes, [](const auto& note) {
         return note.position.row == 0 && note.sound.has_value() &&
-               note.provenance.source_field.starts_with("11 slot 0 object 03");
+               note.provenance.source_field.read().starts_with("11 slot 0 object 03");
     }));
 
     options.branch_policy = wormedit::bms_branch_policy_t::flatten_active;
@@ -1501,10 +1501,10 @@ TEST_CASE("BMS writer patches active branch channel events and uniquely bound ti
     chart.bga_events.front().resource = replacement_bmp->id;
 
     const auto direct_bpm = std::ranges::find_if(chart.bpms, [](const auto& bpm) {
-        return bpm.provenance.source_field.starts_with("03 slot ");
+        return bpm.provenance.source_field.read().starts_with("03 slot ");
     });
     const auto extended_bpm = std::ranges::find_if(chart.bpms, [](const auto& bpm) {
-        return bpm.provenance.source_field.starts_with("08 slot ");
+        return bpm.provenance.source_field.read().starts_with("08 slot ");
     });
     REQUIRE(direct_bpm != chart.bpms.end());
     REQUIRE(extended_bpm != chart.bpms.end());
@@ -1624,7 +1624,7 @@ TEST_CASE("BMS writer rejects branch event edits without unique source attributi
     auto ambiguous_bpm = *imported.value.song;
     auto& bpms = ambiguous_bpm.charts.front().bpms;
     const auto first_extended = std::ranges::find_if(
-        bpms, [](const auto& bpm) { return bpm.provenance.source_field.starts_with("08 slot "); });
+        bpms, [](const auto& bpm) { return bpm.provenance.source_field.read().starts_with("08 slot "); });
     REQUIRE(first_extended != bpms.end());
     first_extended->beats_per_minute = {155, 1};
     const auto shared_bpm = wormedit::write_bms_legacy_witness(ambiguous_bpm, options);
@@ -1639,8 +1639,8 @@ TEST_CASE("BMS writer rejects branch event edits without unique source attributi
     CHECK(has_error(shared_stop, wormedit::bms_write_diagnostic_code_t::branch_provenance));
 
     auto forged_provenance = *imported.value.song;
-    forged_provenance.charts.front().measures.front().notes.front().provenance.source_spelling +=
-        " forged";
+    auto& forged_spelling = forged_provenance.charts.front().measures.front().notes.front().provenance.source_spelling;
+    forged_spelling = forged_spelling.read() + " forged";
     const auto forged = wormedit::write_bms_legacy_witness(forged_provenance, options);
     CHECK_FALSE(forged.value.has_value());
     CHECK(has_error(forged, wormedit::bms_write_diagnostic_code_t::branch_provenance));
@@ -1658,7 +1658,7 @@ TEST_CASE("BMS writer protects root timing declarations shared with sibling bran
     REQUIRE(imported.value.song.has_value());
     auto edited = *imported.value.song;
     const auto extended = std::ranges::find_if(edited.charts.front().bpms, [](const auto& bpm) {
-        return bpm.provenance.source_field.starts_with("08 slot ");
+        return bpm.provenance.source_field.read().starts_with("08 slot ");
     });
     REQUIRE(extended != edited.charts.front().bpms.end());
     extended->beats_per_minute = {155, 1};

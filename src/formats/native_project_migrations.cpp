@@ -631,7 +631,7 @@ constexpr std::string_view legacy_lane_prefix = "BGM source #";
 
 auto is_bms_zero_slot(const bgm_event_t& event) -> bool {
     constexpr std::string_view suffix = " object 00";
-    const auto& field = event.provenance.source_field;
+    const auto& field = event.provenance.source_field.read();
     return !event.sound && !event.end && event.provenance.family == format_family_t::bms &&
            field.starts_with("01 slot ") && field.ends_with(suffix);
 }

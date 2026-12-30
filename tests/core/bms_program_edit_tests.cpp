@@ -1117,7 +1117,7 @@ TEST_CASE("Annotating imported scoped holds retains both endpoint identities and
     CHECK(items.size() == endpoint_count);
     std::vector<std::string> values;
     for (const auto& item : items)
-        if (const auto* endpoint = std::get_if<bms_hold_endpoint_t>(&item.value)) values.push_back(endpoint->wav);
+        if (const auto* endpoint = std::get_if<bms_hold_endpoint_t>(&item.value)) values.push_back(endpoint->wav.read());
     CHECK(values == std::vector<std::string>{"01", "02"});
     CHECK(history.document.read_chart(difficulty)->find_note(id)->osu_hitsample->clap);
 }

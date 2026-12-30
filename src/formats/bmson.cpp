@@ -812,7 +812,7 @@ class bmson_resource_catalog_t {
                         options.asset_base_directory.has_value()
                             ? "resource file was not found under the configured asset directory"
                             : "resource path retained but unresolved until an asset directory is selected",
-                        song.resources.back().provenance.source_field);
+                        song.resources.back().provenance.source_field.read());
         }
         return id;
     }

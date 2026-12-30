@@ -8,6 +8,7 @@
 #include <wormedit/core/result.h>
 #include <wormedit/core/measure.h>
 #include <wormedit/core/shared_records.h>
+#include <wormedit/core/shared_value.h>
 #include <wormedit/core/storyboard_types.h>
 #include <wormedit/core/vocabulary.h>
 #include <wormedit/core/osu_hitsample.h>
@@ -56,9 +57,9 @@ struct color_rgba_t {
 
 struct source_provenance_t {
     format_family_t family{format_family_t::native_project};
-    std::string profile;
-    std::string source_field;
-    std::string source_spelling;
+    shared_text_t profile;
+    shared_text_t source_field;
+    shared_text_t source_spelling;
     std::size_t source_order{};
     auto operator==(const source_provenance_t&) const -> bool = default;
 };
@@ -218,6 +219,8 @@ struct semantic_layer_t {
 // Find these in chart.measures[i].notes. Editing rules live in src/edits/notes.cpp.
 // Each note occupies one lane. Spanning columns needs a design for storage,
 // collision checks and drawing before changing this field.
+// A project can hold millions of notes. Fields that most of them leave empty or repeat are one
+// pointer each (shared_value.h): read them as usual, and assign a whole new value to change one.
 struct note_t {
     object_id_t id;
     local_position_t position;
@@ -229,10 +232,10 @@ struct note_t {
     // this semantic note. Ordinary BMS/native notes may leave it empty.
     std::optional<object_id_t> sound_channel_event;
     std::vector<layer_id_t> semantic_layers;
-    std::optional<std::string> label;
+    shared_optional_t<std::string> label;
     std::optional<branch_id_t> branch;
     source_provenance_t provenance;
-    std::optional<osu_hitsample_t> osu_hitsample;
+    shared_optional_t<osu_hitsample_t> osu_hitsample;
     auto operator==(const note_t&) const -> bool = default;
 };
 

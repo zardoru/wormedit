@@ -429,8 +429,8 @@ TEST_CASE("BMSON continuation collisions normalize to restart while preserving s
     CHECK_FALSE(channel.events[0].continuation);
     CHECK_FALSE(channel.events[1].continuation);
     CHECK(channel.events[2].continuation);
-    CHECK(channel.events[0].provenance.source_spelling.find("\"c\": true") != std::string::npos);
-    CHECK(channel.events[1].provenance.source_spelling.find("\"c\": false") != std::string::npos);
+    CHECK(channel.events[0].provenance.source_spelling.read().find("\"c\": true") != std::string::npos);
+    CHECK(channel.events[1].provenance.source_spelling.read().find("\"c\": false") != std::string::npos);
 }
 
 TEST_CASE("BMSON resolution zero null and omission all select 240 and retain spelling",

@@ -557,7 +557,7 @@ TEST_CASE("every built-in BMS lane profile imports its fixture-backed visible ch
             CHECK(note->kind == wormedit::note_kind_t::tap);
             CHECK(note->sound.has_value());
             CHECK(note->provenance.profile == test.profile_id);
-            CHECK(note->provenance.source_field.starts_with(*expected_lane.bms_channels.visible));
+            CHECK(note->provenance.source_field.read().starts_with(*expected_lane.bms_channels.visible));
 
             const auto imported_lane = std::ranges::find(imported_layout.lanes, expected_lane.id,
                                                          &wormedit::lane_definition_t::id);
@@ -762,9 +762,9 @@ TEST_CASE("BMS long-note channel endpoints pair across lines and measures",
     CHECK(within_measure.end->measure == chart.measures[0].id);
     CHECK(within_measure.end->row == 480);
     CHECK(within_measure.sound == song.resources[0].id);
-    CHECK(within_measure.provenance.source_field.find("paired with") != std::string::npos);
-    CHECK(within_measure.provenance.source_spelling.find("#00051:0100") != std::string::npos);
-    CHECK(within_measure.provenance.source_spelling.find("#00051:0002") != std::string::npos);
+    CHECK(within_measure.provenance.source_field.read().find("paired with") != std::string::npos);
+    CHECK(within_measure.provenance.source_spelling.read().find("#00051:0100") != std::string::npos);
+    CHECK(within_measure.provenance.source_spelling.read().find("#00051:0002") != std::string::npos);
 
     const auto& across_measures = chart.measures[1].notes.front();
     CHECK(across_measures.kind == wormedit::note_kind_t::hold);
@@ -1021,8 +1021,8 @@ TEST_CASE("BMS BGA channels materialize with typed events and relinkable missing
     CHECK(chart.bga_events[2].resource == song.resources[2].id);
     CHECK(chart.bga_events[3].resource == song.resources[3].id);
     CHECK(chart.bga_events[4].resource == chart.bga_events[5].resource);
-    CHECK(chart.bga_events[0].provenance.source_field.starts_with("04 slot 0"));
-    CHECK(chart.bga_events[3].provenance.source_field.starts_with("0A slot 0"));
+    CHECK(chart.bga_events[0].provenance.source_field.read().starts_with("04 slot 0"));
+    CHECK(chart.bga_events[3].provenance.source_field.read().starts_with("0A slot 0"));
     CHECK(chart.bga_events[4].position.measure == chart.measures[1].id);
     CHECK(chart.bga_events[5].position.measure == chart.measures[2].id);
 

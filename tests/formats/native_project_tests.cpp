@@ -328,7 +328,7 @@ auto writing_schema3_keeps_layer2_provenance(nlohmann::json legacy) -> bool {
     auto song = *parsed.value;
     song.schema_version = 3;
     for (auto& event : song.charts.front().bga_events) {
-        if (event.provenance.source_field.starts_with("0A slot "))
+        if (event.provenance.source_field.read().starts_with("0A slot "))
             event.kind = wormedit::visual_event_kind_t::layer;
     }
     const auto written = wormedit::write_native_project(song);

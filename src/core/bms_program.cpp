@@ -13,9 +13,9 @@ auto bms_content_item_t::resource_identifier() const -> std::optional<bms_native
         else if constexpr (std::same_as<value_type, bms_bga_content_t>)
             return bms_native_resource_reference_t{.name_space = bms_resource_namespace_t::bmp, .identifier = value.bmp};
         else if constexpr (std::same_as<value_type, bms_hold_endpoint_t>)
-            return bms_native_resource_reference_t{.identifier = value.wav};
+            return bms_native_resource_reference_t{.identifier = value.wav.read()};
         else if constexpr (requires { value.wav; }) {
-            if (value.wav) return bms_native_resource_reference_t{.identifier = *value.wav};
+            if (value.wav) return bms_native_resource_reference_t{.identifier = value.wav->read()};
             return std::nullopt;
         } else return std::nullopt;
     }, value);

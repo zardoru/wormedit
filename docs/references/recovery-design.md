@@ -238,22 +238,25 @@ decoded note arrays on eight threads, and "Direct" is the current codec.
 
 | Step | DOM | Indexed | Direct |
 |---|---:|---:|---:|
-| Publish native file | 126 s | 36.0 s | 5.0 s |
-| Read and reopen native file | 97 s | 12.2 s | 2.3 s |
-| Publish recovery file | 164 s | 48.3 s | 7.5 s |
-| Scan recovery file | | 20.0 s | 4.4 s |
-| Restore the scanned snapshot | | 1.5 s | 1.6 s |
-| Append journal seed | | 33.2 s | 4.9 s |
-| Append one-note journal delta | | 34 ms | 25 ms |
-| Replay journal | | 71.0 s | 4.5 s |
+| Publish native file | 126 s | 36.0 s | 3.9 s |
+| Read and reopen native file | 97 s | 12.2 s | 1.6 s |
+| Publish recovery file | 164 s | 48.3 s | 6.3 s |
+| Scan recovery file | | 20.0 s | 3.6 s |
+| Restore the scanned snapshot | | 1.5 s | 1.5 s |
+| Append journal seed | | 33.2 s | 4.5 s |
+| Append one-note journal delta | | 34 ms | 27 ms |
+| Replay journal | | 71.0 s | 3.8 s |
 
 The DOM version took 241 s to scan and restore together. Publication includes
 semantic preflight and reopening the durable temporary file. A scan still
 decodes the entire project before it can recommend a candidate.
 
-Peak process RSS is 5.1 GiB for the native case and 6.4 GiB for recovery and for
-the journal. Each includes the 1.8 GiB source song. Most of the rest is another
-decoded copy of the notes, at 360 bytes each, and whole-file byte buffers.
+Peak process RSS is 3.7 GiB for the native case, 4.8 GiB for recovery and 5.0 GiB
+for the journal. Each includes the 1.0 GiB source song. Most of the rest is another
+decoded copy of the notes, at 192 bytes each, and whole-file byte buffers. A note
+keeps its label, osu! hitsample and source text behind one pointer each
+(`shared_optional_t`, `shared_text_t`), so a note without them pays 8 bytes per
+field and copies of a note share them.
 
 Scoped BMS difficulties were measured with generated files whose objects all name
 a sound, 60% of them background music. "Before" is the commit this work started
@@ -262,8 +265,8 @@ from. It could save eight such difficulties and refused twelve.
 | Step | 1 × 40,000 objects, before | now | 8 × 8,000 objects, before | now |
 |---|---:|---:|---:|---:|
 | Save | 440 ms | 70 ms | 1,060 ms | 238 ms |
-| Load | 1,251 ms | 121 ms | 2,499 ms | 220 ms |
-| Move one note | 287 ms | 70 ms | 225 ms | 25 ms |
+| Load | 1,251 ms | 115 ms | 2,499 ms | 215 ms |
+| Move one note | 287 ms | 67 ms | 225 ms | 23 ms |
 | Delete 1,000 notes | 1,391 ms | 71 ms | | |
 | Replay a journal of two edits | 3,107 ms | 363 ms | | |
 

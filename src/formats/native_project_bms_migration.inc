@@ -175,7 +175,7 @@ struct migration_annotations_t {
         native.sound = projected->sound;
         native.source_lane = scoped.column;
         native.semantic_layers = scoped.semantic_layers;
-        const auto reference = scoped.wav ? std::optional{bms_native_resource_reference_t{.identifier = *scoped.wav}} : std::nullopt;
+        const auto reference = scoped.wav ? std::optional{bms_native_resource_reference_t{.identifier = scoped.wav->read()}} : std::nullopt;
         const auto content = bms_native_content_t::from(native, original, reference);
         if (!content) throw std::invalid_argument("Native BGM span has no exact geometry.");
         auto positions = std::vector<bms_program_position_t>(content->positions().begin(), content->positions().end());

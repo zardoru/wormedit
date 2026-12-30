@@ -54,6 +54,21 @@ template <typename value_t> struct adl_serializer<std::optional<value_t>> {
     }
 };
 
+template <typename value_t> struct adl_serializer<wormedit::shared_optional_t<value_t>> {
+    static void to_json(json& output, const wormedit::shared_optional_t<value_t>& value) {
+        output = value ? json(*value) : json(nullptr);
+    }
+
+    static void from_json(const json& input, wormedit::shared_optional_t<value_t>& value) {
+        value = input.get<std::optional<value_t>>();
+    }
+};
+
+template <> struct adl_serializer<wormedit::shared_text_t> {
+    static void to_json(json& output, const wormedit::shared_text_t& value) { output = value.read(); }
+    static void from_json(const json& input, wormedit::shared_text_t& value) { value = input.get_ref<const std::string&>(); }
+};
+
 template <typename enum_t> struct adl_serializer<enum_t, std::enable_if_t<std::is_enum_v<enum_t>>> {
     static void to_json(json& output, enum_t value) {
         using underlying_t = std::underlying_type_t<enum_t>;

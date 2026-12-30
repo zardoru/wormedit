@@ -1205,6 +1205,40 @@ TEST_CASE("an edit to a long list leaves its copies alone and shares what it did
     check_owner_query(differing_size(original, edited) < 2000);
 }
 
+TEST_CASE("a shared optional reads like an ordinary one, and assigning to one copy leaves the others", "[unit][core][document]") {
+    note_t note{.id = object_id_t{1}, .label = "first"};
+    const auto copy = note;
+    check_owner_query(&*copy.label == &*note.label);
+    note.label = "second";
+    check_owner_query(copy.label == "first");
+    check_owner_query(note != copy);
+
+    const std::optional<std::string> none;
+    check_owner_query(note.label != none);
+    note.label = none;
+    check_owner_query(!note.label);
+    check_owner_query(note.label == none);
+    check_owner_query(note.label != std::optional<std::string>{""});
+    check_owner_query(note.label.value_or("none") == "none");
+}
+
+TEST_CASE("equal provenance text is stored once", "[unit][core][document]") {
+    const shared_text_t field = "$.sound_channels[12]";
+    const shared_text_t again = std::string{"$.sound_channels["} + "12]";
+    check_owner_query(&field.read() == &again.read());
+    check_owner_query(field == "$.sound_channels[12]");
+    check_owner_query(field != shared_text_t{"$.sound_channels[13]"});
+    check_owner_query(shared_text_t{""} == shared_text_t{});
+    check_owner_query(shared_text_t{""}.read().empty());
+    const std::string line(10'000, 'x');
+    check_owner_query(shared_text_t{line} == line);
+}
+
+TEST_CASE("a note stays small enough for a project to hold millions", "[unit][core][document]") {
+    // 192 bytes, or a little more where a debug library adds to std::vector.
+    check_owner_query(sizeof(note_t) <= 208);
+}
+
 TEST_CASE("two snapshots detach simultaneously without writing the shared buffer", "[unit][core][document]") {
     measure_notes_t local{{.id = object_id_t{1}, .lane = lane_id_t{1}}};
     auto worker_copy = local;

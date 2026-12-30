@@ -18,8 +18,8 @@ namespace wormedit {
 // fraction preserves inactive source slots before a projection chooses its row grid.
 struct bms_note_attributes_t {
     std::vector<layer_id_t> semantic_layers;
-    std::optional<std::string> label;
-    std::optional<osu_hitsample_t> osu_hitsample;
+    shared_optional_t<std::string> label;
+    shared_optional_t<osu_hitsample_t> osu_hitsample;
     [[nodiscard]] static auto from(const note_t& note) -> bms_note_attributes_t {
         return {.semantic_layers = note.semantic_layers, .label = note.label, .osu_hitsample = note.osu_hitsample};
     }
@@ -32,7 +32,7 @@ struct bms_note_content_t {
     bms_program_position_t position;
     lane_id_t lane;
     note_kind_t kind{note_kind_t::tap};
-    std::optional<std::string> wav;
+    std::optional<shared_text_t> wav;
     std::optional<unsigned int> mine_value;
     bms_note_attributes_t attributes{};
     auto operator==(const bms_note_content_t&) const -> bool = default;
@@ -42,14 +42,14 @@ struct bms_note_content_t {
 struct bms_hold_endpoint_t {
     bms_program_position_t position;
     lane_id_t lane;
-    std::string wav;
+    shared_text_t wav;
     bms_note_attributes_t attributes{};
     auto operator==(const bms_hold_endpoint_t&) const -> bool = default;
 };
 struct bms_bgm_content_t {
     bms_program_position_t position;
     object_id_t column;
-    std::optional<std::string> wav;
+    std::optional<shared_text_t> wav;
     std::size_t structural_slot{};
     std::vector<layer_id_t> semantic_layers{};
     auto operator==(const bms_bgm_content_t&) const -> bool = default;

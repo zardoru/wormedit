@@ -53,10 +53,9 @@ class record_writer_t {
         put(value);
         put('"');
     }
-    template<class Value> void write(const std::optional<Value>& value) {
-        if (value) write(*value);
-        else literal("null");
-    }
+    void write(const shared_text_t& value) { write(value.read()); }
+    template<class Value> void write(const std::optional<Value>& value) { write_optional(value); }
+    template<class Value> void write(const shared_optional_t<Value>& value) { write_optional(value); }
     template<class Value> void write(const std::vector<Value>& values) {
         open('[');
         for (std::size_t i = 0; i < values.size(); ++i) {
@@ -94,6 +93,10 @@ class record_writer_t {
     }
 
   private:
+    template<class Optional> void write_optional(const Optional& value) {
+        if (value) write(*value);
+        else literal("null");
+    }
     // The kinds of BMS content a chart holds few of.
     void write(const json& value) {
         const auto extent = native_extent_t::from(value);
@@ -193,12 +196,9 @@ class record_reader_t {
     }
     template<class Tag> auto read(stable_id_t<Tag>& value) -> bool { return read(value.value); }
     auto read(std::string& value) -> bool {
-        ++extent_.json_nodes;
         const auto* start = next_;
-        if (!take('"')) return false;
-        next_ = std::find_if_not(next_, end_, is_plain);
-        if (take('"')) {
-            value.assign(start + 1, next_ - 1);
+        if (const auto text = take_plain_string()) {
+            value = *text;
             return true;
         }
         return read_escaped(start, value);
@@ -206,6 +206,23 @@ class record_reader_t {
     template<class Value> auto read(std::optional<Value>& value) -> bool {
         if (!take_text("null")) return read(value.emplace());
         ++extent_.json_nodes;
+        return true;
+    }
+    auto read(shared_text_t& value) -> bool {
+        const auto* start = next_;
+        if (const auto text = take_plain_string()) {
+            value = *text;
+            return true;
+        }
+        std::string text;
+        if (!read_escaped(start, text)) return false;
+        value = text;
+        return true;
+    }
+    template<class Value> auto read(shared_optional_t<Value>& value) -> bool {
+        std::optional<Value> read_value;
+        if (!read(read_value)) return false;
+        value = read_value;
         return true;
     }
     template<class Value> auto read(std::vector<Value>& values) -> bool {
@@ -323,9 +340,19 @@ class record_reader_t {
         next_ = start + Size + 2;
         return true;
     }
+    // Empty when the next value is not a string, or needs decoding.
+    auto take_plain_string() -> std::optional<std::string_view> {
+        ++extent_.json_nodes;
+        const auto* start = next_;
+        if (!take('"')) return std::nullopt;
+        next_ = std::find_if_not(next_, end_, is_plain);
+        if (!take('"')) return std::nullopt;
+        return std::string_view{start + 1, next_ - 1};
+    }
     // Escapes and other languages are rare enough here to use the JSON library.
     auto read_escaped(const char* start, std::string& value) -> bool {
         next_ = start;
+        if (next_ == end_ || *next_ != '"') return false;
         skip_string();
         if (!take('"')) return false;
         const auto text = json::parse(start, next_, nullptr, false);

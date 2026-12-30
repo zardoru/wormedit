@@ -154,8 +154,8 @@ template<class Value> void program_emission_t::reserve_identifiers(const Value& 
     if constexpr (std::same_as<Value, bms_resource_declaration_t>)
         resource_slots[static_cast<std::size_t>(value.name_space)].insert(value.identifier);
     else if constexpr (requires { value.wav; }) {
-        if constexpr (std::same_as<decltype(value.wav), std::string>) resource_slots[0].insert(value.wav);
-        else if (value.wav) resource_slots[0].insert(*value.wav);
+        if constexpr (std::same_as<decltype(value.wav), shared_text_t>) resource_slots[0].insert(value.wav.read());
+        else if (value.wav) resource_slots[0].insert(value.wav->read());
     } else if constexpr (std::same_as<Value, bms_bga_content_t>) resource_slots[1].insert(value.bmp);
     else if constexpr (std::same_as<Value, bms_timing_definition_t>) {
         if (value.identifier) timing_slots[static_cast<std::size_t>(value.kind)].insert(*value.identifier);

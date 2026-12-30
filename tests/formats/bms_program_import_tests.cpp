@@ -320,7 +320,7 @@ TEST_CASE("Scoped BMS slot provenance retains one source backing without copying
     std::size_t spelling_bytes{};
     for (const auto& node : program.nodes()) {
         if (const auto* chart = std::get_if<bms_chart_content_t>(&node.value))
-            for (const auto& item : chart->items) spelling_bytes += item.provenance.source_spelling.size();
+            for (const auto& item : chart->items) spelling_bytes += item.provenance.source_spelling.read().size();
     }
     CHECK(values<bms_note_content_t>(program).size() == 128);
     CHECK(spelling_bytes <= source.size());

@@ -7,7 +7,7 @@ tests/core/sv_recipe_tests.cpp 1696
 tests/core/timing_tests.cpp 1943
 tests/formats/bms_writer_tests.cpp 2297
 tests/formats/native_project_tests.cpp 1950
-tests/formats/osu_mania_tests.cpp 2462
+tests/formats/osu_mania_tests.cpp 2460
 tests/formats/stepmania_tests.cpp 1515
 tests/sys/application_commands_tests.cpp 3745
 tests/sys/compose_action_notification_tests.cpp 3383

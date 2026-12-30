@@ -291,7 +291,7 @@ auto read_journal_position(const json& root) -> std::optional<native_project_jou
     return position;
 }
 
-auto recovery_envelope(const song_document_t& song, std::string_view payload,
+auto recovery_envelope(const song_document_t& song, std::string&& payload,
                        const native_project_recovery_metadata_t& metadata, std::size_t maximum_payload_bytes,
                        std::vector<native_project_storage_diagnostic_t>& diagnostics)
     -> std::optional<std::string> {
@@ -322,8 +322,8 @@ auto recovery_envelope(const song_document_t& song, std::string_view payload,
                   {"intended_project_path", intended_path},
                   {"utc_write_time_unix_ms", timestamp},
                   {"payload_length", payload.size()},
-                  {"payload_sha256", sha256(payload)},
-                  {"payload", payload}};
+                  {"payload_sha256", sha256(payload)}};
+        root["payload"] = std::move(payload);
         write_journal_position(root, metadata.journal_position);
         auto bytes = root.dump(2);
         bytes.push_back('\n');
@@ -347,30 +347,9 @@ auto recovery_envelope(const song_document_t& song, std::string_view payload,
     }
 }
 
-class validated_native_payload_t {
-  public:
-    [[nodiscard]] static auto from(std::string_view bytes, expected_document_t expected,
-        native_project_limits_t limits, std::vector<native_project_storage_diagnostic_t>& diagnostics,
-        const std::filesystem::path& path) -> std::optional<validated_native_payload_t>;
-
-    [[nodiscard]] auto take_document_if_matching(std::string_view bytes) &&
-        -> std::optional<song_document_t> {
-        if (bytes != bytes_) return std::nullopt;
-        return std::move(song_);
-    }
-
-  private:
-    // Publication borrows its serialized bytes only within the preflight.
-    validated_native_payload_t(std::string_view bytes, song_document_t&& song)
-        : bytes_(bytes), song_(std::move(song)) {}
-
-    std::string_view bytes_;
-    song_document_t song_;
-};
-
-auto validated_native_payload_t::from(std::string_view bytes, expected_document_t expected,
+auto read_validated_native_payload(std::string_view bytes, expected_document_t expected,
     native_project_limits_t limits, std::vector<native_project_storage_diagnostic_t>& diagnostics,
-    const std::filesystem::path& path) -> std::optional<validated_native_payload_t> {
+    const std::filesystem::path& path) -> std::optional<song_document_t> {
     auto parsed = parse_native_project(bytes, limits);
     if (!parsed.value.has_value() || !parsed.ok()) {
         copy_codec_diagnostics(diagnostics, parsed.diagnostics, path);
@@ -392,7 +371,7 @@ auto validated_native_payload_t::from(std::string_view bytes, expected_document_
                 path));
         return std::nullopt;
     }
-    return validated_native_payload_t(bytes, std::move(*parsed.value));
+    return std::move(parsed.value);
 }
 
 struct parsed_recovery_t {
@@ -449,26 +428,26 @@ class recovery_envelope_sax_t final : public nlohmann::json_sax<json> {
         : maximum_payload_bytes_(maximum_payload_bytes) {}
 
     auto null() -> bool override {
-        return count_node();
+        return store_scalar(nullptr);
     }
-    auto boolean(bool) -> bool override {
-        return count_node();
+    auto boolean(bool value) -> bool override {
+        return store_scalar(value);
     }
-    auto number_integer(number_integer_t) -> bool override {
-        return count_node();
+    auto number_integer(number_integer_t value) -> bool override {
+        return store_scalar(value);
     }
-    auto number_unsigned(number_unsigned_t) -> bool override {
-        return count_node();
+    auto number_unsigned(number_unsigned_t value) -> bool override {
+        return store_scalar(value);
     }
-    auto number_float(number_float_t, const string_t&) -> bool override {
-        return count_node();
+    auto number_float(number_float_t value, const string_t&) -> bool override {
+        return store_scalar(value);
     }
     auto string(string_t& value) -> bool override {
         if (value.size() > maximum_payload_bytes_) {
             limit_exceeded_ = true;
             return false;
         }
-        return count_node();
+        return store_scalar(std::move(value));
     }
     auto binary(binary_t&) -> bool override {
         return count_node();
@@ -492,11 +471,11 @@ class recovery_envelope_sax_t final : public nlohmann::json_sax<json> {
                                                         "payload", "journal_path", "journal_sequence", "journal_position_sha256"};
         const auto key_view = std::string_view{value};
         if (value.size() > 64 || std::ranges::find(keys, key_view) == keys.end() ||
-            std::ranges::find(seen_keys_, value) != seen_keys_.end()) {
+            root_.contains(value)) {
             malformed_ = true;
             return false;
         }
-        seen_keys_.push_back(value);
+        key_ = value;
         return true;
     }
     auto end_object() -> bool override {
@@ -524,7 +503,17 @@ class recovery_envelope_sax_t final : public nlohmann::json_sax<json> {
         return limit_exceeded_;
     }
 
+    [[nodiscard]] auto root() const noexcept -> const json& { return root_; }
+
   private:
+    // Only a flat object can be a recovery envelope. Move the decoded payload
+    // directly from the JSON lexer into that object.
+    auto store_scalar(json value) -> bool {
+        if (!count_node()) return false;
+        if (!key_.empty()) root_.emplace(std::exchange(key_, {}), std::move(value));
+        return true;
+    }
+
     auto count_node() -> bool {
         if (nodes_ == 32) {
             limit_exceeded_ = true;
@@ -545,7 +534,8 @@ class recovery_envelope_sax_t final : public nlohmann::json_sax<json> {
     std::size_t maximum_payload_bytes_{};
     std::size_t nodes_{};
     std::size_t depth_{};
-    std::vector<std::string> seen_keys_;
+    json root_ = json::object();
+    std::string key_;
     bool limit_exceeded_{};
     bool malformed_{};
 };
@@ -559,24 +549,9 @@ auto maximum_recovery_envelope_bytes(std::size_t maximum_payload_bytes) -> std::
     return maximum_payload_bytes * multiplier + recovery_envelope_overhead_limit;
 }
 
-auto read_recovery_payload(std::string_view payload, native_project_limits_t limits,
-    std::vector<native_project_storage_diagnostic_t>& diagnostics, const std::filesystem::path& path,
-    validated_native_payload_t* prevalidated) -> std::optional<song_document_t> {
-    if (prevalidated) {
-        if (auto song = std::move(*prevalidated).take_document_if_matching(payload)) return song;
-    }
-    auto parsed = parse_native_project(payload, limits);
-    if (!parsed.value || !parsed.ok()) {
-        copy_codec_diagnostics(diagnostics, parsed.diagnostics, path);
-        return std::nullopt;
-    }
-    return std::move(parsed.value);
-}
-
 auto parse_recovery_impl(std::string_view bytes, native_project_limits_t limits,
                          std::vector<native_project_storage_diagnostic_t>& diagnostics,
-                         const std::filesystem::path& path = {},
-                         validated_native_payload_t* prevalidated = nullptr)
+                         const std::filesystem::path& path = {})
     -> std::optional<parsed_recovery_t> {
     if (command_journal_read_t::has_header(bytes)) return parse_journal_recovery(bytes, limits, diagnostics, path);
     const auto maximum_bytes = maximum_recovery_envelope_bytes(limits.maximum_source_bytes);
@@ -601,7 +576,7 @@ auto parse_recovery_impl(std::string_view bytes, native_project_limits_t limits,
         return std::nullopt;
     }
     try {
-        const auto root = json::parse(bytes);
+        const auto& root = sax.root();
         if (!is_supported_recovery_envelope(root)) {
             push_diagnostic(diagnostics,
                             make_storage_diagnostic(
@@ -633,18 +608,9 @@ auto parse_recovery_impl(std::string_view bytes, native_project_limits_t limits,
                                         "recovery payload checksum does not match", path));
             return std::nullopt;
         }
-        auto parsed_song = read_recovery_payload(payload, limits, diagnostics, path, prevalidated);
-        if (!parsed_song) return std::nullopt;
         const expected_document_t expected{.id = song_id_t{project_id}, .revision = revision};
-        if (!is_document_current(*parsed_song, expected)) {
-            push_diagnostic(
-                diagnostics,
-                make_storage_diagnostic(
-                    native_project_storage_diagnostic_code_t::identity_mismatch,
-                    "recovery envelope ID or revision differs from its native-project payload",
-                    path));
-            return std::nullopt;
-        }
+        auto parsed_song = read_validated_native_payload(payload, expected, limits, diagnostics, path);
+        if (!parsed_song) return std::nullopt;
         return parsed_recovery_t{
             .snapshot = {.song = std::move(*parsed_song), .metadata = read_recovery_metadata(root, revision)}};
     } catch (const std::exception& exception) {
@@ -1946,7 +1912,7 @@ auto publish_native_project_create_only(const std::filesystem::path& destination
         return result;
     }
     const expected_document_t expected{.id = song.id, .revision = song.revision};
-    if (!validated_native_payload_t::from(*serialized.value, expected, limits, result.diagnostics,
+    if (!read_validated_native_payload(*serialized.value, expected, limits, result.diagnostics,
                                  destination)) {
         return result;
     }
@@ -1954,7 +1920,7 @@ auto publish_native_project_create_only(const std::filesystem::path& destination
     return publish_prevalidated_bytes(
         destination, *serialized.value, options,
         [expected, limits](std::string_view reopened, std::vector<native_project_storage_diagnostic_t>& diagnostics, const std::filesystem::path& path) {
-            return validated_native_payload_t::from(reopened, expected, limits, diagnostics, path).has_value();
+            return read_validated_native_payload(reopened, expected, limits, diagnostics, path).has_value();
         },
         false);
 }
@@ -2416,7 +2382,7 @@ auto create_native_project_file(const std::filesystem::path& destination,
                             destination));
         return result;
     }
-    if (!validated_native_payload_t::from(*serialized.value, {.id = song.id, .revision = song.revision},
+    if (!read_validated_native_payload(*serialized.value, {.id = song.id, .revision = song.revision},
                                  options.codec_limits, result.diagnostics, destination)) {
         return result;
     }
@@ -2425,7 +2391,7 @@ auto create_native_project_file(const std::filesystem::path& destination,
         destination, *serialized.value, options,
         [expected, limits = options.codec_limits](std::string_view reopened, std::vector<native_project_storage_diagnostic_t>& diagnostics,
                                                   const std::filesystem::path& path) {
-            return validated_native_payload_t::from(reopened, expected, limits, diagnostics, path).has_value();
+            return read_validated_native_payload(reopened, expected, limits, diagnostics, path).has_value();
         });
 }
 
@@ -2504,19 +2470,12 @@ auto create_native_project_recovery_file(const std::filesystem::path& destinatio
         return result;
     }
     const expected_document_t expected{.id = song.id, .revision = song.revision};
-    auto payload = validated_native_payload_t::from(*serialized.value, expected, options.codec_limits,
-                                                     result.diagnostics, destination);
-    if (!payload) return result;
-    auto envelope =
-        recovery_envelope(song, *serialized.value, metadata, options.codec_limits.maximum_source_bytes,
-                          result.diagnostics);
-    if (!envelope.has_value()) {
+    auto envelope = recovery_envelope(song, std::move(*serialized.value), metadata,
+                                      options.codec_limits.maximum_source_bytes, result.diagnostics);
+    if (!envelope) return result;
+    // Validate the embedded project after releasing the writer's payload buffer.
+    if (!parse_recovery_impl(*envelope, options.codec_limits, result.diagnostics, destination))
         return result;
-    }
-    if (!parse_recovery_impl(*envelope, options.codec_limits, result.diagnostics, destination, &*payload))
-        return result;
-    payload.reset();
-    serialized.value.reset();
     return publish_prevalidated_bytes(
         destination, *envelope, options,
         [limits = options.codec_limits, expected](std::string_view reopened, std::vector<native_project_storage_diagnostic_t>& diagnostics,

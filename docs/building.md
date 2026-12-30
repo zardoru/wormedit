@@ -80,8 +80,8 @@ The first check builds the field, player and audio schedule for one difficulty.
 The second measures validation, a lane edit, Undo and Redo on 32 difficulties and checks
 that an explicitly reduced two-million-node save budget rejects the project. The third fills
 the default Undo history and traverses it both ways. The fourth runs native save and reopen,
-recovery, and journal replay with default limits. Select `[.large-journal]` to run only the
-journal case. See [recovery design](references/recovery-design.md#large-authored-projects)
+recovery, and journal replay with default limits. Use `[.large-recovery]` to isolate recovery
+publication, scan and restore, or `[.large-journal]` for journal replay. See [recovery design](references/recovery-design.md#large-authored-projects)
 for measurements and the limits of the current format.
 
 ## Compiler requirements

@@ -216,10 +216,11 @@ void check_roundtrip_file(const std::filesystem::path& path, const song_document
     }
     const auto scan = scan_native_project_recovery_candidates({.caller_supplied_entries = {path}});
     REQUIRE(scan.value.candidates.size() == 1);
+    timer.report("scan recovery");
     const auto action = perform_native_project_recovery_action(scan.value.candidates, 0,
         native_project_recovery_action_t::recover_into_session, {.expected_session = {.is_set = true}});
     if (!action.value.document) FAIL(action.diagnostics.front().message);
-    timer.report("reopen recovery");
+    timer.report("recover into session");
     check_roundtrip_charts(*action.value.document, song);
 }
 } // namespace
@@ -230,6 +231,13 @@ TEST_CASE("32 difficulties publish and reopen with default persistence limits", 
     const auto song = build_project();
     phase_timer_t timer;
     check_roundtrip_file(directory->path() / "large.wormedit", song, timer, false);
+}
+
+TEST_CASE("32 difficulties recover into a session with default limits", "[.large-roundtrip][.large-recovery]") {
+    const auto directory = test::temporary_directory_t::from();
+    REQUIRE(directory);
+    const auto song = build_project();
+    phase_timer_t timer;
     check_roundtrip_file(directory->path() / "large.wormedit.bak", song, timer, true);
 }
 

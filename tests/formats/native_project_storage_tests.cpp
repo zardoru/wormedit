@@ -190,6 +190,20 @@ TEST_CASE("temporary native-project files are unique and share the destination d
     CHECK_FALSE(std::filesystem::exists(temporaries[1]));
 }
 
+TEST_CASE("recovery envelopes reject duplicate fields and trailing JSON",
+          "[unit][format][native-project][recovery][negative]") {
+    temporary_directory_t directory;
+    const auto backup = directory.path / "duplicate.bak";
+    REQUIRE(wormedit::create_native_project_recovery_file(
+                backup, valid_song(11), {.session_sequence = 4}).value);
+    const auto bytes = read_text(backup);
+    // Even duplicate keys with the same value must fail before decoding the document.
+    auto duplicate = bytes;
+    duplicate.insert(1, R"("session_sequence":4,)");
+    CHECK_FALSE(wormedit::parse_native_project_recovery_snapshot(duplicate).value);
+    CHECK_FALSE(wormedit::parse_native_project_recovery_snapshot(bytes + "{}").value);
+}
+
 TEST_CASE("recovery snapshots carry a validated SHA-256 envelope and exact document identity",
           "[unit][format][native-project][recovery]") {
     temporary_directory_t directory;

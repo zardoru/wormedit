@@ -182,8 +182,17 @@ The opt-in Release cases in `wormedit_performance_tests` exercise 32 difficultie
 with 168,000 keysounded taps each. Run `[.large-project]` for history priming,
 full validation and single-note transaction timings. Run `[.large-roundtrip]`
 for native publication and reopen, recovery scan and action, and journal seed and
-delta replay. The `[.large-journal]` subset runs only the journal case. These
-cases are outside CTest discovery.
+delta replay. Use `[.large-recovery]` or `[.large-journal]` to measure either
+case in a fresh process. These cases are outside CTest discovery.
+
+Recovery publication moves the native bytes into the envelope writer, then
+validates the embedded project after the writer releases its buffers. The reader
+checks the flat envelope and collects its fields in one JSON pass. The payload
+still needs a separate native decode. The scan and the action each perform that
+decode. The recovery controller drops scanned documents before presenting the
+choices, and the action checks the file against the scan digest before loading it.
+The storage benchmark keeps both the source song and scan result alive through
+the action, so its peak includes more live documents than the controller retains.
 
 In a local Release run, full document validation took 323 ms and priming history
 took 341 ms. The first note edit took 6 ms to create and mutate its transaction
@@ -192,11 +201,19 @@ The cache still validates every changed chart in full, so edit cost depends on
 the size and number of changed charts and on any changes to the catalog.
 
 The same fixture produced a 1,267,733,597-byte native file and a
-1,484,130,021-byte recovery envelope. In the Release round trip, native
+1,484,130,021-byte recovery envelope. In the original Release round trip, native
 publication and standalone reopen took 126 s and 97 s. Recovery publication
 took 164 s, and recovery scan plus action took 241 s. Peak process RSS across
 those checks was about 9.2 GiB. Publication includes semantic preflight and
 reopening the durable temporary file.
+
+With single-pass envelope reading, the isolated recovery case took 139 s to
+publish, 110 s to scan and 108 s to restore. Process RSS peaked at 8.6 GiB
+during restore. The original 9.2 GiB measurement also included the native
+round trip, so the two peaks are not directly comparable. In matched runs
+of recovery alone with two full-length difficulties, peak RSS fell from
+705 MiB to 634 MiB. These are single local runs, not timing thresholds.
+
 The journal run wrote a 1,484,130,751-byte seed-and-delta file. The seed
 append took 43 s and the note delta took 31 ms. Replay checked the updated
 note and all authored measure data against the expected project.

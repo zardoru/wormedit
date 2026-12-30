@@ -39,14 +39,14 @@ struct projection_builder_t {
     song_document_t song;
     owner_map_t owners;
     std::map<std::uint64_t, std::size_t> measures;
-    std::map<std::pair<bms_resource_namespace_t, std::string>, contribution_t> resources;
+    std::array<std::unordered_map<std::string, contribution_t>, 2> resources; // By namespace.
     std::map<std::pair<bms_timing_definition_kind_t, std::string>, contribution_t> definitions;
     std::map<std::string, std::pair<asset_id_t, resource_id_t>> missing_bmp_ids;
     std::map<std::string, resource_id_t> missing_bmps;
     std::map<std::uint64_t, const resource_entry_t*> catalog;
     std::map<std::uint64_t, std::vector<contribution_t>> endpoints;
     std::uint64_t next_id{};
-    std::set<std::uint64_t> identities;
+    std::vector<std::uint64_t> identities;
     std::map<std::uint64_t, bms_resource_namespace_t> assets;
     std::set<lane_id_t> lanes;
     std::map<object_id_t, object_id_t> authoring_pairs;
@@ -66,7 +66,8 @@ struct projection_builder_t {
     auto index_pools(std::size_t& count) -> bool;
     auto index_layer_defaults(std::size_t& count) -> bool;
     auto index_native(const bms_content_item_t& item, std::size_t& count) -> bool;
-    auto observe_id(std::uint64_t id) -> bool;
+    void observe_id(std::uint64_t id) { identities.push_back(id); }
+    auto has_unique_identities() -> bool;
     void evaluate(const bms_program_node_t& node, std::optional<std::int64_t> random,
         bool* stopped, const bms_case_scope_t* owning_case, std::size_t depth);
     void evaluate_children(const bms_program_node_t& node, std::optional<std::int64_t> random,
@@ -97,6 +98,7 @@ struct projection_builder_t {
     auto visual(const std::string& identifier, contribution_t entry) -> resource_id_t;
     void add_owners(std::uint64_t id, contribution_t entry);
     void add_resource_owner(std::uint64_t id, bms_resource_namespace_t ns, const std::string& identifier);
+    [[nodiscard]] auto find_resource(bms_resource_namespace_t ns, const std::string& identifier) const -> const contribution_t*;
     auto include_native_resource(contribution_t entry, const bms_native_content_t& value) -> bool;
     void emit(contribution_t entry, const bms_native_content_t& value);
     void emit(contribution_t entry, const bms_note_content_t& value);
@@ -139,9 +141,10 @@ void projection_builder_t::report_unlisted_warnings() {
         std::to_string(unlisted_warnings + 1) + " more warnings are not listed.", {}, {}};
 }
 
-auto projection_builder_t::observe_id(std::uint64_t id) -> bool {
-    next_id = std::max(next_id, id);
-    if (id && identities.insert(id).second) return true;
+auto projection_builder_t::has_unique_identities() -> bool {
+    std::ranges::sort(identities);
+    next_id = identities.back(); // A program has at least its Root.
+    if (identities.front() && std::ranges::adjacent_find(identities) == identities.end()) return true;
     diagnose(failure_code_t::invalid_data, "Prepared identities must be nonzero and unambiguous.");
     return false;
 }
@@ -152,13 +155,13 @@ auto projection_builder_t::index_native(const bms_content_item_t& item, std::siz
     const auto ids = native->declared_ids();
     if (!checked_math::account_size(count, ids.size(), limits.maximum_input_items) ||
         !checked_math::account_size(count, native->positions().size(), limits.maximum_input_items)) return false;
-    for (const auto id : ids) if (!observe_id(id.value)) return false;
+    for (const auto id : ids) observe_id(id.value);
     return true;
 }
 
 auto projection_builder_t::index_program(std::size_t& count) -> bool {
     for (const auto& node : prepared.program.nodes()) {
-        if (!observe_id(node.id.value)) return false;
+        observe_id(node.id.value);
         if (const auto* arm = std::get_if<bms_case_scope_t>(&node.value)) {
             if (!checked_math::account_size(count, arm->skips.size(), limits.maximum_input_items)) return false;
             for (const auto& skip : arm->skips) skip_points.emplace(skip.scope, skip.after_child);
@@ -167,7 +170,8 @@ auto projection_builder_t::index_program(std::size_t& count) -> bool {
         if (!content) continue;
         if (!checked_math::account_size(count, content->items.size(), limits.maximum_input_items)) return false;
         for (const auto& item : content->items) {
-            if (!observe_id(item.id.value) || !index_native(item, count)) return false;
+            observe_id(item.id.value);
+            if (!index_native(item, count)) return false;
             if (const auto* bga = std::get_if<bms_bga_content_t>(&item.value)) missing_bmp_ids.try_emplace(bga->bmp);
         }
     }
@@ -206,20 +210,20 @@ auto projection_builder_t::index_pools(std::size_t& count) -> bool {
     const std::array sizes{prepared.measures.size(), prepared.resources.size(), prepared.audio_assets.size(),
         prepared.visual_assets.size(), prepared.bgm_columns.size(), prepared.semantic_layers.size(), prepared.sound_layer_defaults.size()};
     for (const auto size : sizes) if (!checked_math::account_size(count, size, limits.maximum_input_items)) return false;
-    for (const auto id : prepared.measures) if (!observe_id(id.value)) return false;
-    if (prepared.settings.layout_segment && !observe_id(prepared.settings.layout_segment->value)) return false;
-    for (const auto& lane : prepared.bgm_columns) if (!observe_id(lane.id.value)) return false;
-    for (const auto& layer : prepared.semantic_layers) if (!observe_id(layer.id.value)) return false;
+    for (const auto id : prepared.measures) observe_id(id.value);
+    if (prepared.settings.layout_segment) observe_id(prepared.settings.layout_segment->value);
+    for (const auto& lane : prepared.bgm_columns) observe_id(lane.id.value);
+    for (const auto& layer : prepared.semantic_layers) observe_id(layer.id.value);
     for (const auto& resource : prepared.resources) {
-        if (!observe_id(resource.id.value)) return false;
+        observe_id(resource.id.value);
         catalog.emplace(resource.id.value, &resource);
     }
     for (const auto& asset : prepared.audio_assets) {
-        if (!observe_id(asset.id.value)) return false;
+        observe_id(asset.id.value);
         assets.emplace(asset.id.value, bms_resource_namespace_t::wav);
     }
     for (const auto& asset : prepared.visual_assets) {
-        if (!observe_id(asset.id.value)) return false;
+        observe_id(asset.id.value);
         assets.emplace(asset.id.value, bms_resource_namespace_t::bmp);
     }
     return index_layer_defaults(count);
@@ -227,7 +231,7 @@ auto projection_builder_t::index_pools(std::size_t& count) -> bool {
 
 auto projection_builder_t::index_inputs() -> bool {
     std::size_t count{};
-    if (!index_program(count) || !index_pools(count)) return false;
+    if (!index_program(count) || !index_pools(count) || !has_unique_identities()) return false;
     if (prepared.lane_profile) {
         const auto& profile = *prepared.lane_profile;
         if (!checked_math::account_size(count, profile.layout.lanes.size(), limits.maximum_input_items) ||
@@ -392,7 +396,7 @@ void projection_builder_t::declaration(contribution_t entry, const bms_resource_
         diagnose(failure_code_t::not_found, "Resource declaration references a missing catalog entry.", entry.owner.chart, entry.item->id);
         return;
     }
-    if (!resources.emplace(std::pair{value.name_space, value.identifier}, entry).second) {
+    if (!resources[static_cast<std::size_t>(value.name_space)].emplace(value.identifier, entry).second) {
         diagnose(failure_code_t::conflict, "Duplicate resource declaration; the first active value wins.",
             entry.owner.chart, entry.item->id, diagnostic_severity_t::warning);
         return;
@@ -645,20 +649,27 @@ auto projection_builder_t::is_lane(lane_id_t lane, contribution_t entry) -> bool
     return false;
 }
 
+auto projection_builder_t::find_resource(bms_resource_namespace_t ns, const std::string& identifier) const
+    -> const contribution_t* {
+    const auto& declared = resources[static_cast<std::size_t>(ns)];
+    const auto found = declared.find(identifier);
+    return found == declared.end() ? nullptr : &found->second;
+}
+
 void projection_builder_t::add_resource_owner(std::uint64_t id, bms_resource_namespace_t ns, const std::string& identifier) {
-    if (const auto found = resources.find({ns, identifier}); found != resources.end()) add_owners(id, found->second);
+    if (const auto* found = find_resource(ns, identifier)) add_owners(id, *found);
 }
 
 auto projection_builder_t::sound(const std::string& identifier, contribution_t entry) -> std::optional<resource_id_t> {
-    if (const auto found = resources.find({bms_resource_namespace_t::wav, identifier}); found != resources.end())
-        return std::get<bms_resource_declaration_t>(found->second.item->value).resource;
+    if (const auto* found = find_resource(bms_resource_namespace_t::wav, identifier))
+        return std::get<bms_resource_declaration_t>(found->item->value).resource;
     diagnose(failure_code_t::not_found, "Undeclared WAV reference remains unbound.", entry.owner.chart, entry.item->id, diagnostic_severity_t::warning);
     return std::nullopt;
 }
 
 auto projection_builder_t::visual(const std::string& identifier, contribution_t entry) -> resource_id_t {
-    if (const auto found = resources.find({bms_resource_namespace_t::bmp, identifier}); found != resources.end())
-        return std::get<bms_resource_declaration_t>(found->second.item->value).resource;
+    if (const auto* found = find_resource(bms_resource_namespace_t::bmp, identifier))
+        return std::get<bms_resource_declaration_t>(found->item->value).resource;
     if (const auto found = missing_bmps.find(identifier); found != missing_bmps.end()) {
         add_owners(found->second.value, entry);
         return found->second;
@@ -960,15 +971,21 @@ void projection_builder_t::evaluate_authoring(branch_id_t target) {
 auto bms_program_projection_t::from(const bms_prepared_program_t& prepared,
     const bms_program_evaluation_t& evaluation, bms_program_projection_limits_t limits)
     -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t> {
-    return build(prepared, evaluation, std::nullopt, limits);
+    return build(prepared, evaluation, {}, limits);
 }
 auto bms_program_projection_t::for_authoring(const bms_prepared_program_t& prepared,
-    branch_id_t chart, const bms_program_evaluation_t& witness, bms_program_projection_limits_t limits)
+    branch_id_t chart, const bms_program_evaluation_t& evaluation, bms_program_projection_limits_t limits)
     -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t> {
-    return build(prepared, witness, chart, limits);
+    return for_authoring(prepared, chart, from(prepared, evaluation, limits), limits);
+}
+auto bms_program_projection_t::for_authoring(const bms_prepared_program_t& prepared,
+    branch_id_t chart, const attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>& witness,
+    bms_program_projection_limits_t limits)
+    -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t> {
+    return build(prepared, {}, authoring_view_t{.chart = chart, .witness = witness.value ? &*witness.value : nullptr}, limits);
 }
 auto bms_program_projection_t::build(const bms_prepared_program_t& prepared,
-    const bms_program_evaluation_t& evaluation, std::optional<branch_id_t> authoring_chart,
+    const bms_program_evaluation_t& evaluation, std::optional<authoring_view_t> authoring,
     bms_program_projection_limits_t limits)
     -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t> {
     if (prepared.settings.maximum_projection_resolution)
@@ -976,16 +993,15 @@ auto bms_program_projection_t::build(const bms_prepared_program_t& prepared,
             *prepared.settings.maximum_projection_resolution);
     projection_builder_t builder{.prepared = prepared, .limits = limits};
     if (!builder.prepare()) return {std::nullopt, std::move(builder.diagnostics)};
-    if (authoring_chart) {
-        const auto witness = from(prepared, evaluation, limits);
-        if (witness.value)
-            for (const auto& measure : witness.value->song().charts.front().measures)
+    if (authoring) {
+        if (const auto* witness = authoring->witness)
+            for (const auto& measure : witness->song().charts.front().measures)
                 for (const auto& note : measure.notes) {
                     if (!note.end) continue;
-                    const auto endpoints = prepared.program.hold_endpoints(witness.value->owners(note.id.value));
+                    const auto endpoints = prepared.program.hold_endpoints(witness->owners(note.id.value));
                     if (endpoints.size() == 2) builder.authoring_pairs.emplace(endpoints.front().item, endpoints.back().item);
                 }
-        builder.evaluate_authoring(*authoring_chart);
+        builder.evaluate_authoring(authoring->chart);
     } else builder.evaluate_playback(evaluation);
     if (!builder.failed) builder.collect_declarations();
     if (!builder.failed && builder.build_geometry()) {
@@ -993,7 +1009,7 @@ auto bms_program_projection_t::build(const bms_prepared_program_t& prepared,
         builder.emit_bgm();
         builder.pair_holds();
         builder.report_snaps();
-        if (authoring_chart) builder.mark_authoring_context(*authoring_chart);
+        if (authoring) builder.mark_authoring_context(authoring->chart);
     }
     if (builder.failed) return {std::nullopt, std::move(builder.diagnostics)};
     builder.report_unlisted_warnings();

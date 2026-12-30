@@ -76,8 +76,7 @@ auto pack_channel(chart_document_t& chart, const sound_channel_t& channel, const
                                      .sound = event.sound,
                                      .branch = event.branch});
         }
-        std::erase_if(measure.bgm_events,
-                      [&](const auto& event) { return is_channel_event(event, ids); });
+        measure.bgm_events.erase_if([&](const auto& event) { return is_channel_event(event, ids); });
     }
     if (selected.empty())
         return {};

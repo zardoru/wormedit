@@ -98,14 +98,16 @@ struct timing_program_builder_t {
         for (auto& node : nodes) {
             auto* chart = std::get_if<bms_chart_content_t>(&node.value);
             if (!chart) continue;
-            std::erase_if(chart->items, [&](const auto& item) {
+            chart->items.erase_if([&](const auto& item) {
                 const auto category = content_timing_category(item.value);
                 if (!category || !changed[static_cast<std::size_t>(*category)]) return false;
                 owners.emplace(item.id, node.id);
                 return true;
             });
-            if (changed[static_cast<std::size_t>(timing_category_t::measures)])
-                for (auto& item : chart->items) remap_content(item.value);
+            if (!changed[static_cast<std::size_t>(timing_category_t::measures)]) continue;
+            auto items = chart->items.to_vector();
+            for (auto& item : items) remap_content(item.value);
+            chart->items = std::move(items);
         }
     }
     void append(bms_content_item_t item) {

@@ -29,6 +29,7 @@ struct program_validation_t {
     std::unordered_map<std::uint64_t, std::size_t> indices;
     std::unordered_map<std::uint64_t, branch_id_t> parents;
     std::optional<std::size_t> root;
+    bms_program_identities_t identities;
 
     auto index_nodes() -> std::optional<failure_t> {
         if (nodes.empty()) return failure_t{failure_code_t::invalid_data, "BMS program requires one Root."};
@@ -38,6 +39,7 @@ struct program_validation_t {
             const auto& node = nodes[i];
             if (!node.id || !indices.emplace(node.id.value, i).second)
                 return failure_t{failure_code_t::invalid_data, "BMS program node IDs must be nonzero and unique."};
+            identities.include(node.id.value);
             if (!std::holds_alternative<bms_root_scope_t>(node.value)) continue;
             if (root) return failure_t{failure_code_t::invalid_data, "BMS program has more than one Root."};
             root = i;
@@ -159,11 +161,10 @@ struct program_validation_t {
         bytes += text.bytes.size();
         return std::nullopt;
     }
-    auto validate_content_ids(const bms_chart_content_t& chart,
-        std::unordered_set<std::uint64_t>& identities, std::size_t& count, std::size_t& text_bytes) const -> std::optional<failure_t> {
+    auto collect_content_ids(const bms_chart_content_t& chart,
+        std::vector<std::uint64_t>& ids, std::size_t& count, std::size_t& text_bytes) const -> std::optional<failure_t> {
         for (const auto& item : chart.items) {
-            if (!item.id || !identities.insert(item.id.value).second)
-                return failure_t{failure_code_t::invalid_data, "BMS content IDs must be nonzero and unique across all Charts."};
+            ids.push_back(item.id.value);
             if (const auto* text = std::get_if<bms_text_t>(&item.value))
                 if (auto failure = account_text(*text, text_bytes)) return failure;
             const auto* native = std::get_if<bms_native_content_t>(&item.value);
@@ -172,14 +173,12 @@ struct program_validation_t {
             if (children.size() > limits.maximum_content_items - count)
                 return failure_t{failure_code_t::capacity_exceeded, "Native scoped content exceeds its child limit."};
             count += children.size();
-            for (const auto id : children)
-                if (!id || !identities.insert(id.value).second)
-                    return failure_t{failure_code_t::invalid_data, "Native child IDs must be nonzero and unique."};
+            for (const auto id : children) ids.push_back(id.value);
         }
         return std::nullopt;
     }
-    auto validate_content() const -> std::optional<failure_t> {
-        std::unordered_set<std::uint64_t> identities;
+    auto validate_content() -> std::optional<failure_t> {
+        std::vector<std::uint64_t> ids;
         std::size_t text_bytes{}, item_count{};
         for (const auto& node : nodes) {
             if (const auto* text = std::get_if<bms_text_t>(&node.value)) {
@@ -195,8 +194,14 @@ struct program_validation_t {
             if (chart->items.size() > limits.maximum_content_items - item_count)
                 return failure_t{failure_code_t::capacity_exceeded, "BMS program exceeds its content item limit."};
             item_count += chart->items.size();
-            if (auto failure = validate_content_ids(*chart, identities, item_count, text_bytes)) return failure;
+            if (auto failure = collect_content_ids(*chart, ids, item_count, text_bytes)) return failure;
         }
+        // Items keep their import order and new ones go last, so the IDs usually rise already.
+        if (!std::ranges::is_sorted(ids)) std::ranges::sort(ids);
+        if (std::ranges::adjacent_find(ids) != ids.end() || (!ids.empty() && !ids.front()))
+            return failure_t{failure_code_t::invalid_data,
+                "BMS content and native child IDs must be nonzero and unique across all Charts."};
+        for (const auto id : ids) identities.include(id);
         return std::nullopt;
     }
 };
@@ -215,12 +220,9 @@ auto bms_program_t::from(std::vector<bms_program_node_t> nodes, bms_program_limi
     if (auto failure = validation.index_children()) return std::unexpected(std::move(*failure));
     if (auto failure = validation.validate_tree()) return std::unexpected(std::move(*failure));
     if (auto failure = validation.validate_content()) return std::unexpected(std::move(*failure));
-    bms_program_t result;
-    result.root_index_ = *validation.root;
-    result.nodes_ = std::move(nodes);
-    result.indices_ = std::move(validation.indices);
-    result.parents_ = std::move(validation.parents);
-    return result;
+    return bms_program_t{graph_t{.nodes = std::move(nodes), .indices = std::move(validation.indices),
+        .parents = std::move(validation.parents), .root_index = *validation.root,
+        .identities = validation.identities}};
 }
 auto bms_program_t::from_root(branch_id_t root, branch_id_t chart, bms_program_limits_t limits)
     -> result_t<bms_program_t, error_t<failure_code_t>> {
@@ -228,12 +230,12 @@ auto bms_program_t::from_root(branch_id_t root, branch_id_t chart, bms_program_l
                  {.id = chart, .value = bms_chart_content_t{}}}, limits);
 }
 auto bms_program_t::find(branch_id_t id) const -> const bms_program_node_t* {
-    const auto found = indices_.find(id.value);
-    return found == indices_.end() ? nullptr : &nodes_[found->second];
+    const auto found = graph_->indices.find(id.value);
+    return found == graph_->indices.end() ? nullptr : &graph_->nodes[found->second];
 }
 auto bms_program_t::parent(branch_id_t id) const -> std::optional<branch_id_t> {
-    const auto found = parents_.find(id.value);
-    return found == parents_.end() ? std::nullopt : std::optional{found->second};
+    const auto found = graph_->parents.find(id.value);
+    return found == graph_->parents.end() ? std::nullopt : std::optional{found->second};
 }
 auto bms_program_t::target_chart(branch_id_t id) const -> std::optional<branch_id_t> {
     const auto* node = find(id);
@@ -260,10 +262,10 @@ auto bms_program_t::with_node(branch_id_t parent_id, std::optional<branch_id_t> 
         offset = static_cast<std::size_t>(anchor - containing->children.begin()) + 1;
     }
     const auto added = first_chart ? 2U : 1U;
-    if (added > limits.maximum_nodes || nodes_.size() > limits.maximum_nodes - added)
+    if (added > limits.maximum_nodes || graph_->nodes.size() > limits.maximum_nodes - added)
         return std::unexpected(error_t{failure_code_t::capacity_exceeded, "Inserted nodes exceed the program node limit."});
-    auto nodes = nodes_;
-    auto& children = nodes[indices_.at(parent_id.value)].children;
+    auto nodes = graph_->nodes;
+    auto& children = nodes[graph_->indices.at(parent_id.value)].children;
     children.insert(children.begin() + static_cast<std::ptrdiff_t>(offset), node.id);
     if (first_chart) node.children.push_back(*first_chart);
     nodes.push_back(std::move(node));
@@ -275,12 +277,12 @@ auto bms_program_t::with_text(branch_id_t id, bms_text_t text, bms_program_limit
     const auto* node = find(id);
     if (!node || !std::holds_alternative<bms_text_t>(node->value))
         return std::unexpected(error_t{failure_code_t::not_found, "Text edit requires an existing Text node."});
-    auto nodes = nodes_;
-    nodes[indices_.at(id.value)].value = std::move(text);
+    auto nodes = graph_->nodes;
+    nodes[graph_->indices.at(id.value)].value = std::move(text);
     return from(std::move(nodes), limits);
 }
 auto bms_program_t::has_control_flow() const -> bool {
-    return std::ranges::any_of(nodes_, [](const auto& node) {
+    return std::ranges::any_of(graph_->nodes, [](const auto& node) {
         return !std::holds_alternative<bms_root_scope_t>(node.value) &&
             !std::holds_alternative<bms_bare_scope_t>(node.value) &&
             (node.is_scope() || std::holds_alternative<bms_set_random_t>(node.value) ||
@@ -305,7 +307,7 @@ auto bms_program_t::hold_endpoints(std::span<const bms_program_owner_t> contribu
         if (!node) continue;
         const auto* content = std::get_if<bms_chart_content_t>(&node->value);
         if (!content) continue;
-        const auto item = std::ranges::find(content->items, contributor.item, &bms_content_item_t::id);
+        const auto item = content->items.find(contributor.item);
         if (item != content->items.end() && std::holds_alternative<bms_hold_endpoint_t>(item->value)) result.push_back(contributor);
     }
     return result;
@@ -314,8 +316,8 @@ auto bms_program_t::with_parameter(branch_id_t id, std::optional<std::int64_t> v
     -> result_t<bms_program_t, error_t<failure_code_t>> {
     const auto* node = find(id);
     if (!node) return std::unexpected(error_t{failure_code_t::not_found, "Parameter node no longer exists."});
-    auto nodes = nodes_;
-    auto& parameter = nodes[indices_.at(id.value)].value;
+    auto nodes = graph_->nodes;
+    auto& parameter = nodes[graph_->indices.at(id.value)].value;
     const auto changed = std::visit([&](auto& setting) -> bool {
         using value_t = std::decay_t<decltype(setting)>;
         if constexpr (std::is_same_v<value_t, bms_case_scope_t>) { setting.value = value; return true; }
@@ -336,8 +338,8 @@ auto bms_program_t::with_random_range(branch_id_t id, std::int64_t range, bms_pr
     const auto* node = find(id);
     if (!node || !std::holds_alternative<bms_random_scope_t>(node->value))
         return std::unexpected(error_t{failure_code_t::not_found, "Range edits require an existing RANDOM node."});
-    auto nodes = nodes_;
-    std::get<bms_random_scope_t>(nodes[indices_.at(id.value)].value).range = range;
+    auto nodes = graph_->nodes;
+    std::get<bms_random_scope_t>(nodes[graph_->indices.at(id.value)].value).range = range;
     return from(std::move(nodes), limits);
 }
 auto bms_program_t::is_unreachable_random_arm(branch_id_t id) const -> bool {
@@ -357,7 +359,7 @@ auto bms_program_t::unreachable_random_arms(branch_id_t selector) const -> std::
     const auto* random = node ? std::get_if<bms_random_scope_t>(&node->value) : nullptr;
     if (!random) return {};
     std::vector<branch_id_t> result;
-    for (const auto& arm : nodes_)
+    for (const auto& arm : graph_->nodes)
         if (is_unreachable_random_arm(arm.id) && conditional_selector(arm.id) == selector) result.push_back(arm.id);
     return result;
 }
@@ -418,9 +420,9 @@ auto bms_program_t::with_move(const bms_program_move_t& move, bms_program_limits
             return std::unexpected(error_t{failure_code_t::invalid_request, "Move cannot place a subtree inside itself."});
     if (move.after == move.node || (move.after && std::ranges::find(destination->children, *move.after) == destination->children.end()))
         return std::unexpected(error_t{failure_code_t::invalid_request, "Move anchor must be another direct child of the destination."});
-    auto nodes = nodes_;
-    std::erase(nodes[indices_.at(old_parent->value)].children, move.node);
-    auto& children = nodes[indices_.at(move.parent.value)].children;
+    auto nodes = graph_->nodes;
+    std::erase(nodes[graph_->indices.at(old_parent->value)].children, move.node);
+    auto& children = nodes[graph_->indices.at(move.parent.value)].children;
     const auto position = move.after ? std::ranges::find(children, *move.after) + 1 : children.begin();
     children.insert(position, move.node);
     auto proposed = from(std::move(nodes), limits);
@@ -464,7 +466,7 @@ auto bms_program_t::unwrap_conversions(branch_id_t id) const -> std::vector<bran
     std::vector<branch_id_t> result;
     const auto* wrapper = find(id);
     if (!wrapper) return result;
-    for (const auto& node : nodes_)
+    for (const auto& node : graph_->nodes)
         if (conditional_selector(node.id) == id) result.push_back(node.id);
     // Removing an arm also removes the predicate prefix of its following arms.
     if (!wrapper->is_if_arm()) return result;
@@ -519,15 +521,15 @@ auto bms_program_t::with_unwrap(branch_id_t id, bms_program_limits_t limits) con
     if (std::holds_alternative<bms_case_scope_t>(wrapper->value))
         return std::unexpected(error_t{failure_code_t::unsupported,
             "Unwrap the containing SWITCH to make CASE/DEF bodies unconditional; direct promotion would retain switch entry/fallthrough gating."});
-    const auto has_fixed = std::ranges::any_of(nodes_, [](const auto& node) {
+    const auto has_fixed = std::ranges::any_of(graph_->nodes, [](const auto& node) {
         return std::holds_alternative<bms_set_random_t>(node.value) || std::holds_alternative<bms_set_switch_t>(node.value);
     });
     if (has_fixed)
         return std::unexpected(error_t{failure_code_t::unsupported,
             "Unwrap cannot prove unchanged fixed-selector bindings in this program."});
-    auto nodes = nodes_;
+    auto nodes = graph_->nodes;
     for (const auto branch : unwrap_conversions(id))
-        nodes[indices_.at(branch.value)].value = bms_bare_scope_t{};
+        nodes[graph_->indices.at(branch.value)].value = bms_bare_scope_t{};
     promote_unwrapped_children(nodes, *wrapper, *containing);
     std::erase_if(nodes, [&](const auto& node) { return node.id == id; });
     auto proposed = from(std::move(nodes), limits);
@@ -544,8 +546,8 @@ auto bms_program_t::without_subtree(branch_id_t id, bms_program_limits_t limits)
         return std::unexpected(error_t{failure_code_t::invalid_request, "Root cannot be removed as a subtree."});
     std::unordered_set<std::uint64_t> removed;
     for (const auto node : subtree->nodes) removed.insert(node.value);
-    auto nodes = nodes_;
-    std::erase(nodes[indices_.at(subtree->parent->value)].children, id);
+    auto nodes = graph_->nodes;
+    std::erase(nodes[graph_->indices.at(subtree->parent->value)].children, id);
     std::erase_if(nodes, [&](const auto& node) { return removed.contains(node.id.value); });
     return from(std::move(nodes), limits);
 }

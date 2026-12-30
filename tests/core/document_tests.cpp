@@ -1,6 +1,7 @@
 #include <wormedit/core/document_index.h>
 #include <wormedit/core/catalogs.h>
 #include <wormedit/core/document.h>
+#include <wormedit/core/shared_blocks.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -1155,6 +1156,53 @@ TEST_CASE("a writable note reference cannot mutate a later snapshot", "[unit][co
     check_owner_query(snapshot.size() == 1);
     check_owner_query(copy.erase_if([](const note_t& note) { return note.id == object_id_t{1}; }) == 1);
     check_owner_query(snapshot.front().id == object_id_t{1});
+}
+
+namespace {
+auto long_event_list() -> shared_blocks_t<bgm_event_t> {
+    shared_blocks_t<bgm_event_t> events;
+    for (std::uint64_t id = 1; id <= 2000; ++id) events.push_back({.id = object_id_t{id}});
+    return events;
+}
+auto differing_size(const shared_blocks_t<bgm_event_t>& left, const shared_blocks_t<bgm_event_t>& right) -> std::ptrdiff_t {
+    const auto [before, after] = shared_blocks_t<bgm_event_t>::differing(left, right);
+    return std::ranges::distance(before) + std::ranges::distance(after);
+}
+}
+
+TEST_CASE("an edit to a long list leaves its copies alone and shares what it did not touch", "[unit][core][document]") {
+    const auto original = long_event_list();
+    auto edited = original;
+    auto expected = original.to_vector();
+    check_owner_query(differing_size(original, edited) == 0);
+    SECTION("update") {
+        edited.update(edited.find(object_id_t{1000}), [](auto& event) { event.structural_slot = 7; });
+        expected[999].structural_slot = 7;
+    }
+    SECTION("update an ID") {
+        edited.update(edited.find(object_id_t{1000}), [](auto& event) { event.id = object_id_t{5000}; });
+        expected[999].id = object_id_t{5000};
+        check_owner_query(edited.find(object_id_t{5000}) != edited.end());
+    }
+    SECTION("append") {
+        edited.push_back({.id = object_id_t{3000}});
+        expected.push_back({.id = object_id_t{3000}});
+    }
+    SECTION("erase one") {
+        edited.erase(object_id_t{1000});
+        expected.erase(expected.begin() + 999);
+        check_owner_query(edited.find(object_id_t{1000}) == edited.end());
+    }
+    SECTION("erase a run longer than a block") {
+        const auto is_in_run = [](const auto& event) { return event.id.value > 600 && event.id.value <= 1200; };
+        check_owner_query(edited.erase_if(is_in_run) == 600);
+        std::erase_if(expected, is_in_run);
+    }
+    check_owner_query(edited.to_vector() == expected);
+    check_owner_query(edited.size() == expected.size());
+    check_owner_query(edited != original);
+    check_owner_query(original == long_event_list());
+    check_owner_query(differing_size(original, edited) < 2000);
 }
 
 TEST_CASE("two snapshots detach simultaneously without writing the shared buffer", "[unit][core][document]") {

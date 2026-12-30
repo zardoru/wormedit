@@ -314,7 +314,7 @@ add_executable(wormedit_core_tests
     formats/slice_spans_tests.cpp
     formats/conversion_publication_tests.cpp
     formats/conversion_loss_matrix_tests.cpp
-    formats/native_note_text_tests.cpp
+    formats/native_record_text_tests.cpp
     formats/native_project_tests.cpp
     formats/native_project_delta_tests.cpp
     formats/native_project_impulse_tests.cpp

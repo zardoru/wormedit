@@ -429,7 +429,7 @@ void apply_slice_bindings(chart_document_t& chart, const slice_span_plan_outcome
         for (auto& note : measure.notes) bind_slice_event(note, notes);
         for (auto& event : measure.bgm_events) bind_slice_event(event, bgm);
         // An EOF-silent autoplay mapping emits no sample; gameplay notes remain.
-        std::erase_if(measure.bgm_events, [](const auto& event) { return !event.sound; });
+        measure.bgm_events.erase_if([](const auto& event) { return !event.sound; });
     }
     chart.sound_channels.clear();
     for (auto& lane : chart.bgm_source_lanes) lane.stem_channel.reset();

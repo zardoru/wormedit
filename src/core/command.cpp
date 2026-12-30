@@ -12,6 +12,8 @@
 #include <limits>
 #include <memory>
 #include <ranges>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace wormedit {
@@ -154,6 +156,32 @@ void trim_undo_history(document_history_t& history) {
     std::erase_if(history.selections.undo, [retired_sequence](const auto& record) {
         return record.sequence <= retired_sequence;
     });
+}
+
+// A program's projections take far more memory than the program, and older steps can
+// rebuild theirs. The newest step on each side keeps its own, both to return to it at
+// once and because the caller of the edit may still hold a view of it.
+void release_older_projections(document_history_t& history) {
+    using owner_t = std::shared_ptr<const bms_program_document_t>;
+    std::unordered_set<const bms_program_document_t*> kept;
+    const auto keep = [&](const song_document_t& document) {
+        for (const auto& owner : document.prepared_bms_programs) kept.insert(owner.get());
+    };
+    keep(history.document);
+    for (const auto* records : {&history.undo, &history.redo})
+        if (!records->empty()) keep(records->back().snapshot);
+    // Steps that shared an owner go on sharing its replacement.
+    std::unordered_map<const bms_program_document_t*, owner_t> released;
+    for (auto* records : {&history.undo, &history.redo})
+        for (auto& record : *records)
+            for (auto& owner : record.snapshot.prepared_bms_programs) {
+                if (!owner || kept.contains(owner.get())) continue;
+                auto [entry, is_new] = released.try_emplace(owner.get());
+                if (is_new) entry->second = owner->without_projections();
+                if (!entry->second) continue;
+                owner = entry->second;
+                record.snapshot.chart_read_slot = {}; // It holds the owners it was built from.
+            }
 }
 
 auto mark_retained_sources_changed(song_document_t& document) -> diagnostic_list_t {
@@ -361,6 +389,7 @@ static auto commit_validated_document(document_history_t& history, song_document
     trim_undo_history(history);
     history.redo.clear();
     history.selections.redo.clear();
+    release_older_projections(history);
     ++history.next_revision;
     result.applied = true;
     result.revision = history.document.revision;
@@ -615,6 +644,7 @@ auto restore_snapshot(document_history_t& history, std::vector<document_command_
     reconcile_bms_edit_target(history, record.snapshot);
     history.publications.notify(history.document, record.snapshot.revision, label);
     destination.push_back(std::move(record));
+    release_older_projections(history);
     return true;
 }
 } // namespace

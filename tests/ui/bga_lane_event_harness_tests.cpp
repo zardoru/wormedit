@@ -1274,7 +1274,7 @@ auto remap_bmson_stem_song(std::uint64_t lane_id, std::uint64_t resource_id,
                         return event.id == *note.sound_channel_event;
                     });
             });
-            std::erase_if(measure.bgm_events, [&](const auto& bgm) {
+            measure.bgm_events.erase_if([&](const auto& bgm) {
                 return bgm.sound_channel_event.has_value() &&
                     std::ranges::any_of(chart.sound_channels.front().events, [&](const auto& event) {
                         return event.id == *bgm.sound_channel_event;

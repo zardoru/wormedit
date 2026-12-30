@@ -34,7 +34,7 @@ auto chart_for(const document_history_t& history, int arm) -> branch_id_t {
     REQUIRE(node != program.nodes().end());
     return *program.target_chart(node->id);
 }
-auto content(const document_history_t& history, branch_id_t chart) -> const std::vector<bms_content_item_t>& {
+auto content(const document_history_t& history, branch_id_t chart) -> const shared_blocks_t<bms_content_item_t>& {
     return std::get<bms_chart_content_t>(owner(history).prepared().program.find(chart)->value).items;
 }
 auto note_id(const document_history_t& history, branch_id_t chart) -> object_id_t {
@@ -116,13 +116,13 @@ auto add_native_hold(document_history_t& history, branch_id_t chart) -> object_i
     require_applied(transaction.commit("Author test hold"));
     return staged.value->front();
 }
-void check_copy(const std::vector<bms_content_item_t>& source, const std::vector<bms_content_item_t>& copied,
+void check_copy(const shared_blocks_t<bms_content_item_t>& source, const shared_blocks_t<bms_content_item_t>& copied,
     std::uint64_t reserved) {
     REQUIRE(copied.size() == source.size());
-    for (std::size_t index = 0; index < source.size(); ++index) {
-        CHECK(copied[index].id.value > reserved);
-        CHECK(copied[index].id != source[index].id);
-        CHECK(copied[index].value == source[index].value);
+    for (const auto& [item, copy] : std::views::zip(source, copied)) {
+        CHECK(copy.id.value > reserved);
+        CHECK(copy.id != item.id);
+        CHECK(copy.value == item.value);
     }
 }
 }
@@ -138,7 +138,7 @@ TEST_CASE("Scoped note move preserves neighboring channel entries and targets an
     const auto moved = *std::ranges::find(source, request.notes.front(), &bms_content_item_t::id);
     require_applied(apply_bms_note_transfer_command(history, request));
     auto expected_source = source;
-    std::erase_if(expected_source, [&](const auto& item) { return item.id == moved.id; });
+    expected_source.erase(moved.id);
     CHECK(content(history, request.source_chart) == expected_source);
     auto expected_destination = destination;
     expected_destination.push_back(moved);
@@ -285,7 +285,6 @@ TEST_CASE("Scoped hold transfers retain unrelated destination holds at other tim
     require_applied(apply_bms_note_transfer_command(history, request));
     const auto& updated = content(history, request.destination_chart);
     REQUIRE(updated.size() == 4);
-    CHECK(updated[0] == existing[0]);
-    CHECK(updated[1] == existing[1]);
+    CHECK(std::ranges::equal(updated | std::views::take(2), existing));
     check_native_reload(history);
 }

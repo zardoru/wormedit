@@ -116,9 +116,9 @@ auto audio_offset_drag_t::revise(const proposal_read_scope_t<chart_stamp_t>& sco
 namespace {
 auto winning_scoped_offset(const bms_program_document_t& program) -> std::optional<object_id_t> {
     std::optional<object_id_t> result;
-    const auto projection = program.build_projection();
-    if (!projection.value) return result;
-    for (const auto chart : projection.value->active_charts())
+    const auto projection = program.read_current_projection();
+    if (!projection->value) return result;
+    for (const auto chart : projection->value->active_charts())
         for (const auto& item : std::get<bms_chart_content_t>(program.prepared().program.find(chart)->value).items)
             if (const auto* metadata = std::get_if<bms_metadata_declaration_t>(&item.value);
                 metadata && metadata->field == bms_metadata_field_t::offset) result = item.id;

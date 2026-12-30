@@ -1,6 +1,7 @@
 #pragma once
 
 #include <wormedit/core/document.h>
+#include <wormedit/core/indirect.h>
 #include <span>
 #include <type_traits>
 #include <variant>
@@ -45,7 +46,7 @@ class bms_native_content_t {
     [[nodiscard]] auto position() const -> std::optional<bms_program_position_t>;
     [[nodiscard]] auto end_position() const -> std::optional<bms_program_position_t>;
     [[nodiscard]] auto positions() const -> std::span<const bms_program_position_t> { return positions_; }
-    [[nodiscard]] auto payload() const -> const bms_native_event_t& { return event_; }
+    [[nodiscard]] auto payload() const -> const bms_native_event_t& { return *event_; }
     // Restore the canonical native payload and its sole exact position authority.
     [[nodiscard]] static auto from(bms_native_event_t payload,
         std::vector<bms_program_position_t> positions,
@@ -59,14 +60,15 @@ class bms_native_content_t {
     [[nodiscard]] auto resource_reference() const -> const std::optional<bms_native_resource_reference_t>& { return reference_; }
     [[nodiscard]] auto declared_ids() const -> std::vector<object_id_t>;
     [[nodiscard]] auto allows_chart_end(std::size_t index) const -> bool {
-        return std::holds_alternative<sv_recipe_t>(event_) && index + 1 == positions_.size();
+        return std::holds_alternative<sv_recipe_t>(*event_) && index + 1 == positions_.size();
     }
     auto operator==(const bms_native_content_t&) const -> bool = default;
   private:
     bms_native_content_t(bms_native_event_t event, std::vector<bms_program_position_t> positions,
         std::optional<bms_native_resource_reference_t> reference)
         : event_(std::move(event)), positions_(std::move(positions)), reference_(std::move(reference)) {}
-    bms_native_event_t event_;
+    // Boxed because every scoped item reserves room for this class, and few items use it.
+    indirect_t<bms_native_event_t> event_;
     std::vector<bms_program_position_t> positions_;
     std::optional<bms_native_resource_reference_t> reference_;
 };

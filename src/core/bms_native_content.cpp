@@ -64,7 +64,7 @@ auto bms_native_content_t::position() const -> std::optional<bms_program_positio
             return positions_.front();
         }
         return {};
-    }, event_);
+    }, *event_);
 }
 auto bms_native_content_t::end_position() const -> std::optional<bms_program_position_t> {
     if (positions_.empty()) return {};
@@ -72,12 +72,12 @@ auto bms_native_content_t::end_position() const -> std::optional<bms_program_pos
         if constexpr (requires { value.position; value.end; })
             if (value.end) return positions_.front();
         return {};
-    }, event_);
+    }, *event_);
 }
 
 auto bms_native_content_t::declared_ids() const -> std::vector<object_id_t> {
     std::vector<object_id_t> result;
-    if (const auto* channel = std::get_if<sound_channel_t>(&event_)) {
+    if (const auto* channel = std::get_if<sound_channel_t>(&*event_)) {
         result.push_back(object_id_t{channel->source_clip.id.value});
         for (const auto& event : channel->events) result.push_back(event.id);
     }
@@ -109,7 +109,7 @@ auto bms_native_content_t::from(bms_native_event_t event, const chart_document_t
 
 auto bms_native_content_t::build_event(object_id_t id, const chart_document_t& geometry) const
     -> std::optional<bms_native_event_t> {
-    auto event = event_;
+    auto event = *event_;
     std::size_t index{};
     bool valid = true;
     std::visit([&](auto& value) {

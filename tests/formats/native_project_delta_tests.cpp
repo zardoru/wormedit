@@ -84,8 +84,10 @@ void edit_inactive_note(song_document_t& after) {
     auto& items = std::get<bms_chart_content_t>(found->value).items;
     auto note = std::ranges::find_if(items, [](const auto& item) { return std::holds_alternative<bms_note_content_t>(item.value); });
     REQUIRE(note != items.end());
-    std::get<bms_note_content_t>(note->value).attributes.label = "Inactive accepted value";
-    note->provenance.source_spelling = "retained exact bytes";
+    items.update(note, [](auto& item) {
+        std::get<bms_note_content_t>(item.value).attributes.label = "Inactive accepted value";
+        item.provenance.source_spelling = "retained exact bytes";
+    });
     auto program = bms_program_t::from(std::move(nodes));
     REQUIRE(program);
     prepared.program = std::move(*program);
@@ -369,8 +371,12 @@ TEST_CASE("Native scoped deltas preserve content insertion removal and explicit 
         SECTION("insert opaque content") {
             body->items.push_back({.id = object_id_t{1'000'000}, .value = bms_text_t{.bytes = "new opaque line\r\n"}});
         }
-        SECTION("remove first contribution") { body->items.erase(body->items.begin()); }
-        SECTION("reverse ordered contributions") { std::ranges::reverse(body->items); }
+        SECTION("remove first contribution") { body->items.erase(body->items.front().id); }
+        SECTION("reverse ordered contributions") {
+            auto items = body->items.to_vector();
+            std::ranges::reverse(items);
+            body->items = std::move(items);
+        }
         changed = true;
     }
     REQUIRE(changed);

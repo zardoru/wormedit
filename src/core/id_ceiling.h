@@ -70,11 +70,16 @@ template<> struct id_declarations_t<object_id_t> {
         }
         return true;
     }
+    // Import and migration number fresh IDs in the order this visits them.
     template<class Visitor>
     static auto visit(const bms_prepared_program_t& prepared, Visitor& visitor) -> bool {
         bms_identity_visitor_t<Visitor> identities{visitor};
         if (prepared.settings.layout_segment && !identities(*prepared.settings.layout_segment)) return false;
-        if (!visit_declared_id_values(prepared.program.nodes(), identities) ||
+        // An allocator scans every Undo step, so it takes the totals each program already has.
+        bool is_counted{};
+        if constexpr (requires { visitor.has_included(prepared.program.identities()); })
+            is_counted = visitor.has_included(prepared.program.identities());
+        if ((!is_counted && !visit_declared_id_values(prepared.program.nodes(), identities)) ||
             !visit_declared_id_values(prepared.bgm_columns, identities) ||
             !visit_declared_id_values(prepared.resources, identities) ||
             !visit_declared_id_values(prepared.audio_assets, identities) ||
@@ -82,7 +87,11 @@ template<> struct id_declarations_t<object_id_t> {
             !visit_declared_id_values(prepared.semantic_layers, identities)) return false;
         for (const auto id : prepared.measures)
             if (!identities(id)) return false;
-        for (const auto& node : prepared.program.nodes()) {
+        return is_counted || visit_content(prepared.program, identities);
+    }
+    template<class Visitor>
+    static auto visit_content(const bms_program_t& program, bms_identity_visitor_t<Visitor>& identities) -> bool {
+        for (const auto& node : program.nodes()) {
             const auto* chart = std::get_if<bms_chart_content_t>(&node.value);
             if (!chart) continue;
             if (!visit_declared_id_values(chart->items, identities)) return false;
@@ -278,6 +287,14 @@ template<class Id> struct id_ceiling_t {
         if (count >= limit) return false;
         ++count;
         reserve(id);
+        return true;
+    }
+
+    // False, and unchanged, when the limit falls among them.
+    auto has_included(const bms_program_identities_t& identities) -> bool {
+        if (identities.count >= limit - std::min(count, limit)) return false;
+        count += identities.count;
+        maximum = std::max(maximum, identities.maximum);
         return true;
     }
 

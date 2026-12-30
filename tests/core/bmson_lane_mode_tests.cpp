@@ -115,10 +115,10 @@ TEST_CASE("BMSON lane_mode empty and playable-only channels round trip", "[core]
                 [&](const auto& source) { return source.id == *event.sound_channel_event; });
         };
         for (auto& measure : chart.measures) {
-            std::erase_if(measure.bgm_events, owned);
+            measure.bgm_events.erase_if(owned);
             if (empty) measure.notes.erase_if(owned);
         }
-        std::erase_if(chart.sound_channels.front().events,
+        chart.sound_channels.front().events.erase_if(
             [empty](const auto& event) { return empty || !event.playable; });
         auto history = document_history_t::from(std::move(song));
         const auto before = history.document;

@@ -1304,11 +1304,11 @@ auto apply_sound_layer_defaults(document_history_t& history,
     document_command_result_t result{.revision = history.document.revision};
     auto transaction = document_command_transaction_t(history);
     if (transaction.has_bms_program(action.chart)) {
-        const auto projection = history.document.find_bms_program(action.chart)->build_projection();
-        if (!projection.value) return transaction.reject(diagnostic_code_t::invalid_id, "Scoped sound layers have no source catalog.");
+        const auto projection = history.document.find_bms_program(action.chart)->read_current_projection();
+        if (!projection->value) return transaction.reject(diagnostic_code_t::invalid_id, "Scoped sound layers have no source catalog.");
         return transaction.finish_execution(transaction.stage_bms_layer_settings(action.chart,
             [&](chart_document_t& chart) -> attempt_t<document_edit_effect_t> {
-                if (!validate_sound_layer_defaults_request(projection.value->song(), history.document, chart, action, result))
+                if (!validate_sound_layer_defaults_request(projection->value->song(), history.document, chart, action, result))
                     return {.diagnostics = result.diagnostics};
                 const auto changed = write_sound_layer_defaults(chart, action);
                 return {.value = document_edit_effect_t{.changed = changed,

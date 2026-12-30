@@ -800,7 +800,7 @@ auto relocate_selected_bgm(song_document_t& proposed, chart_id_t chart_id,
     }
     auto* chart = scratch.document.find_chart(chart_id);
     for (auto& measure : chart->measures)
-        std::erase_if(measure.bgm_events, [&](const auto& event) {
+        measure.bgm_events.erase_if([&](const auto& event) {
             return std::ranges::any_of(ordinary,
                                        [&](const auto& moved) { return moved.id == event.id; });
         });

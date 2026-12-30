@@ -298,21 +298,40 @@ auto make_plan(const song_document_t& target, const song_document_t& source,
     return plan;
 }
 
-// Source chart IDs the plan refers to, mapped onto the project after resources are merged.
-struct merge_maps_t {
-    std::unordered_map<std::uint64_t, resource_id_t> resources;
-    std::unordered_map<std::uint64_t, asset_id_t> assets;
+// Fresh catalog IDs for one import. Finding the highest ID in use reads every object of the
+// project, so that happens once and not for each sound.
+struct catalog_ids_t {
+    explicit catalog_ids_t(const song_document_t& target)
+        : resources(id_ceiling_t<resource_id_t>::from(target)), assets(id_ceiling_t<asset_id_t>::from(target)),
+          are_shared(!target.prepared_bms_programs.empty()) {}
+    auto next_resource() -> std::optional<resource_id_t> { return reserve(resources.next()); }
+    auto next_asset() -> std::optional<asset_id_t> { return reserve(assets.next()); }
+
+  private:
+    template<class Id> auto reserve(std::optional<Id> id) -> std::optional<Id> {
+        if (!id) return id;
+        // A project with scoped BMS programs numbers everything from one sequence.
+        if (are_shared || std::same_as<Id, resource_id_t>) resources.reserve(resource_id_t{id->value});
+        if (are_shared || std::same_as<Id, asset_id_t>) assets.reserve(asset_id_t{id->value});
+        return id;
+    }
+    id_ceiling_t<resource_id_t> resources;
+    id_ceiling_t<asset_id_t> assets;
+    bool are_shared{};
 };
 
-auto next_resource_id(const song_document_t& document) -> std::optional<resource_id_t> {
-    if (document.resources.size() >= maximum_catalog_entries) return std::nullopt;
-    return id_ceiling_t<resource_id_t>::from(document).next();
-}
+// Source chart IDs the plan refers to, mapped onto the project after resources are merged.
+struct merge_maps_t {
+    catalog_ids_t fresh;
+    std::unordered_map<std::uint64_t, resource_id_t> resources{};
+    std::unordered_map<std::uint64_t, asset_id_t> assets{};
+};
 
 // Copies a source asset into the target under a fresh ID and an absolute path.
 auto add_asset(song_document_t& target, const located_asset_t& asset, const song_document_t& source,
-               const std::filesystem::path& absolute) -> std::optional<asset_id_t> {
-    const auto id = next_resource_asset_id(target);
+               const std::filesystem::path& absolute, catalog_ids_t& fresh) -> std::optional<asset_id_t> {
+    if (!has_resource_asset_capacity(target)) return std::nullopt;
+    const auto id = fresh.next_asset();
     if (!id) return std::nullopt;
     if (asset.visual) {
         auto copy = *std::ranges::find(source.visual_assets, asset.id, &visual_asset_t::id);
@@ -338,7 +357,7 @@ auto merge_asset(song_document_t& target, const song_document_t& source, const i
     const auto reused = plan.reused_assets.find(source_id.value);
     const auto id = reused != plan.reused_assets.end()
         ? std::optional{reused->second}
-        : add_asset(target, *asset, source, resolve_path(paths.source_base, asset->path));
+        : add_asset(target, *asset, source, resolve_path(paths.source_base, asset->path), maps.fresh);
     if (id) maps.assets[source_id.value] = *id;
     return id;
 }
@@ -352,8 +371,9 @@ auto merge_resources(song_document_t& target, const song_document_t& source, con
         }
         const auto entry = std::ranges::find(source.resources, item.source, &resource_entry_t::id);
         const auto asset = merge_asset(target, source, plan, paths, entry->asset, maps);
-        const auto id = next_resource_id(target);
-        if (!asset || !id) return false;
+        if (!asset || target.resources.size() >= maximum_catalog_entries) return false;
+        const auto id = maps.fresh.next_resource();
+        if (!id) return false;
         auto copy = *entry;
         copy.id = *id;
         copy.asset = *asset;
@@ -463,7 +483,7 @@ auto apply_chart_import(document_history_t& history,
     }
     auto& proposed = transaction.document();
     if (!proposed.prepared_bms_programs.empty() || !source.prepared_bms_programs.empty()) proposed.ensure_chart_order();
-    merge_maps_t maps;
+    merge_maps_t maps{.fresh = catalog_ids_t{proposed}};
     if (!merge_resources(proposed, source, plan, paths, maps)) {
         result.command = transaction.reject(diagnostic_code_t::invalid_id, "the resource catalog is full");
         return result;

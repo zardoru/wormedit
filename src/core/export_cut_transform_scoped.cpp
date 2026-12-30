@@ -201,8 +201,7 @@ struct scoped_cut_t {
         return true;
     }
     auto append_root(bms_chart_content_t& root) -> bool {
-        auto retained = std::move(root.items);
-        root.items.clear();
+        const auto retained = std::exchange(root.items, {});
         for (const auto& [measure, definition] : *measures) {
             const auto id = context.next_object();
             if (!id) return reject("Scoped export-cut geometry exceeds the object capacity.");
@@ -214,7 +213,7 @@ struct scoped_cut_t {
             if (!id) return reject("Scoped export-cut carry events exceed the object capacity.");
             root.items.push_back({.id = *id, .value = value});
         }
-        root.items.insert(root.items.end(), std::make_move_iterator(retained.begin()), std::make_move_iterator(retained.end()));
+        for (const auto& item : retained) root.items.push_back(item);
         return true;
     }
     auto verify_evaluation(const bms_prepared_program_t& merged, const bms_program_evaluation_t& evaluation,

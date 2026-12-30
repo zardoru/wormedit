@@ -639,7 +639,7 @@ auto is_bms_zero_slot(const bgm_event_t& event) -> bool {
 auto drop_zero_slot_events(chart_document_t& chart) -> bool {
     bool changed = false;
     for (auto& measure : chart.measures) {
-        changed |= std::erase_if(measure.bgm_events, is_bms_zero_slot) > 0;
+        changed |= measure.bgm_events.erase_if(is_bms_zero_slot) > 0;
     }
     return changed;
 }

@@ -36,7 +36,9 @@ class native_project_replay_t {
     auto operator=(native_project_replay_t&&) noexcept -> native_project_replay_t&;
     ~native_project_replay_t();
     [[nodiscard]] auto apply(const native_project_delta_t&) -> result_t<void, error_t<failure_code_t>>;
-    [[nodiscard]] auto finish() const -> native_project_parse_outcome_t;
+    [[nodiscard]] auto finish() const& -> native_project_parse_outcome_t;
+    // Moves the records out instead of copying them, and leaves nothing to replay.
+    [[nodiscard]] auto finish() && -> native_project_parse_outcome_t;
     [[nodiscard]] auto can_apply_delta() const -> bool;
     [[nodiscard]] auto project() const -> song_id_t;
     [[nodiscard]] auto revision() const -> std::uint64_t;

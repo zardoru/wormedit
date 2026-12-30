@@ -107,6 +107,9 @@ struct import_resource_asset_action_t {
     std::optional<std::pair<std::uint32_t, std::uint32_t>> image_geometry;
 };
 
+// Whether the catalog limit leaves room for one more asset.
+[[nodiscard]] auto has_resource_asset_capacity(const song_document_t& document) -> bool;
+
 // Returns the ID the next imported asset will receive, subject to the catalog
 // limit. A background copy can use it as a reservation; the import command
 // checks it again before committing; delayed callers also validate their captured stamp.

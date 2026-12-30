@@ -79,7 +79,7 @@ auto without_resources(const bms_program_document_t& source, const std::set<reso
     };
     std::vector<bms_program_node_t> nodes(prepared.program.nodes().begin(), prepared.program.nodes().end());
     for (auto& node : nodes)
-        if (auto* chart = std::get_if<bms_chart_content_t>(&node.value)) std::erase_if(chart->items, is_dropped);
+        if (auto* chart = std::get_if<bms_chart_content_t>(&node.value)) chart->items.erase_if(is_dropped);
     auto program = bms_program_t::from(std::move(nodes));
     if (!program) return std::unexpected(program.error().message);
     prepared.program = std::move(*program);

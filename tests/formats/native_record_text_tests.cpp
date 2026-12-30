@@ -1,12 +1,17 @@
 #include "../../src/formats/embedded_payload.h"
-#include "../../src/formats/native_note_text.h"
+#include "../../src/formats/native_project_tree.h"
+#include "../../src/formats/native_record_text.h"
+#include "../support/bms_program_fixture.h"
 
+#include <wormedit/core/bms_program_edit.h>
 #include <wormedit/formats/native_project.h>
+#include <wormedit/formats/native_project_delta.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <string>
 #include <string_view>
 
@@ -30,20 +35,55 @@ auto full_note() -> note_t {
                                              .volume = 70, .filename = "soft hit.wav"}};
 }
 
-auto count_nodes(const json& value) -> std::size_t {
-    std::size_t count = 1;
-    if (value.is_structured())
-        for (const auto& item : value) count += count_nodes(item);
-    return count;
+auto full_bgm() -> bgm_event_t {
+    return {.id = object_id_t{21}, .position = {measure_id_t{3}, 5}, .source_lane = object_id_t{30}, .sound = resource_id_t{6},
+            .sound_channel_event = object_id_t{7}, .structural_slot = 4, .semantic_layers = {layer_id_t{1}},
+            .end = local_position_t{measure_id_t{4}, 5}};
 }
 
-auto array_text(const std::vector<note_t>& notes) -> std::string {
+// Every kind of scoped content that has its own text form, and three that go through the library.
+auto bms_items() -> std::vector<bms_content_item_t> {
+    const bms_program_position_t position{.measure = measure_id_t{3}, .fraction = {1, 16}};
+    const std::vector<bms_content_value_t> values{
+        bms_note_content_t{.position = position, .lane = lane_id_t{1}},
+        bms_note_content_t{.position = position, .lane = lane_id_t{2}, .kind = note_kind_t::mine, .wav = "0Z", .mine_value = 8,
+            .attributes = bms_note_attributes_t::from(full_note())},
+        bms_hold_endpoint_t{.position = position, .lane = lane_id_t{1}, .wav = "キー"},
+        bms_bgm_content_t{.position = position, .column = object_id_t{30}, .structural_slot = 3},
+        bms_direct_bpm_t{.position = position, .value = {-180, 1}},
+        bms_text_t{.bytes = "#COMMENT \"} ] items\":["},
+        bms_native_content_t::from(bgm_event_t{}, {position}, std::nullopt).value()};
+    std::vector<bms_content_item_t> items;
+    for (const auto& value : values)
+        items.push_back({.id = object_id_t{100 + items.size()}, .value = value, .provenance = full_note().provenance});
+    return items;
+}
+
+template<class Record> auto array_text(const std::vector<Record>& records) -> std::string {
     std::string text = "[";
-    for (const auto& note : notes) {
+    for (const auto& record : records) {
         if (text.size() > 1) text += ',';
-        append_native_note(text, note);
+        append_native_record(text, record);
     }
     return text + ']';
+}
+
+template<class Record> auto read_array(std::string_view text) -> std::optional<native_record_array_t<Record>> {
+    native_node_budget_t budget{1'000'000};
+    return native_record_array_t<Record>::from(text, budget);
+}
+
+template<class Record> void require_library_text(const std::vector<Record>& records) {
+    const auto text = array_text(records);
+    auto expected = json::array();
+    for (const auto& record : records) expected.push_back(encode_native_value(record));
+    CHECK(text == expected.dump());
+    const auto read = read_array<Record>(text + ",\"after\"");
+    REQUIRE(read);
+    CHECK(read->records == records);
+    CHECK(read->bytes == text.size());
+    CHECK(read->extent.json_nodes == native_extent_t::from(expected).json_nodes);
+    CHECK(read->extent.levels == native_extent_t::from(expected).levels);
 }
 
 auto song_with_notes() -> song_document_t {
@@ -102,32 +142,37 @@ auto song_with_long_measures() -> song_document_t {
 
 TEST_CASE("the saved text of a note is pinned", "[format][native-project]") {
     std::string text;
-    append_native_note(text, plain_note());
+    append_native_record(text, plain_note());
     CHECK(text == R"({"branch":null,"end":null,"id":11,"kind":0,"label":null,"lane":1,)"
                   R"("position":{"measure":3,"row":12},"provenance":{"family":0,"profile":"","source_field":"",)"
                   R"("source_order":0,"source_spelling":""},"semantic_layers":[],"sound":null})");
 }
 
-TEST_CASE("direct note text is the JSON library's text and reads back unchanged", "[format][native-project]") {
-    const std::vector notes{plain_note(), full_note(), plain_note()};
-    const auto text = array_text(notes);
-    CHECK(json::parse(text).dump() == text);
-    const auto read = native_note_array_t::from(text + ",\"after\"");
-    REQUIRE(read);
-    CHECK(read->notes.read() == notes);
-    CHECK(read->bytes == text.size());
-    CHECK(read->json_nodes == count_nodes(json::parse(text)));
+TEST_CASE("direct record text is the JSON library's text and reads back unchanged", "[format][native-project]") {
+    require_library_text(std::vector{plain_note(), full_note(), plain_note()});
+    require_library_text(std::vector{full_bgm(), bgm_event_t{.id = object_id_t{22}}});
+    require_library_text(bms_items());
+}
+
+TEST_CASE("direct record reads stop at the shared JSON budget", "[format][native-project]") {
+    const auto text = array_text(bms_items());
+    const auto nodes = read_array<bms_content_item_t>(text)->extent.json_nodes;
+    native_node_budget_t enough{2 * nodes};
+    REQUIRE(native_record_array_t<bms_content_item_t>::from(text, enough));
+    REQUIRE_FALSE(native_record_array_t<bms_content_item_t>::from(text.substr(0, text.size() - 1), enough));
+    REQUIRE(native_record_array_t<bms_content_item_t>::from(text, enough));
+    CHECK_FALSE(native_record_array_t<bms_content_item_t>::from(text, enough));
 }
 
 TEST_CASE("direct note reads accept no other spelling", "[format][native-project]") {
-    const auto text = array_text({full_note()});
-    for (std::size_t size = 0; size < text.size(); ++size) CHECK_FALSE(native_note_array_t::from(text.substr(0, size)));
+    const auto text = array_text(std::vector{full_note()});
+    for (std::size_t size = 0; size < text.size(); ++size) CHECK_FALSE(read_array<note_t>(text.substr(0, size)));
     const auto rejects = [](std::string changed, std::string_view from, std::string_view to) {
         const auto found = changed.find(from);
         REQUIRE(found != std::string::npos);
         changed.replace(found, from.size(), to);
         INFO(changed);
-        CHECK_FALSE(native_note_array_t::from(changed));
+        CHECK_FALSE(read_array<note_t>(changed));
     };
     rejects(text, R"("lane":8)", R"("lane": 8)");
     rejects(text, R"("lane":8)", R"("lane":08)");
@@ -172,12 +217,49 @@ TEST_CASE("direct and JSON native reads reject the same projects", "[format][nat
         bytes.replace(offset, 8, R"("lane":-0)");
     }
     SECTION("notes outside a measure") {
-        bytes.insert(bytes.find(R"("format")"), R"("notes":)" + array_text({plain_note()}) + ',');
+        bytes.insert(bytes.find(R"("format")"), R"("notes":)" + array_text(std::vector{plain_note()}) + ',');
     }
     SECTION("text cut off after the notes") {
         bytes.resize(bytes.rfind("}]") + 2);
     }
     require_same_rejection(bytes);
+}
+
+namespace {
+auto song_with_every_large_array() -> song_document_t {
+    auto song = song_with_notes();
+    auto& chart = song.charts.front();
+    chart.bgm_source_lanes = {{.id = object_id_t{30}}};
+    chart.measures.front().bgm_events = {{.id = object_id_t{21}, .position = {measure_id_t{3}, 5}, .source_lane = object_id_t{30}}};
+    const auto owner = bms_program_document_t::from(chart_id_t{9000}, test::bms_program::prepared(test::bms_program::scoped_source));
+    REQUIRE(owner.value);
+    song.prepared_bms_programs = {*owner.value};
+    return song;
+}
+// How many arrays the tree holds as records: of notes, of BGM events and of BMS content.
+auto record_array_counts(const std::string& bytes) -> std::array<std::size_t, 3> {
+    const auto tree = native_tree_t::from(bytes, {});
+    REQUIRE(tree);
+    std::array<std::size_t, 3> counts{};
+    for (const auto& array : tree->arrays) ++counts.at(array.records.index());
+    const auto size = tree->measure(tree->root);
+    CHECK(size.json_nodes == native_extent_t::from(json::parse(bytes)).json_nodes);
+    CHECK(size.bytes + 1 == bytes.size()); // The file ends with a newline.
+    CHECK(size.retained_nodes < size.json_nodes);
+    return counts;
+}
+}
+
+TEST_CASE("notes, background music and scoped BMS content all stay out of the JSON tree", "[format][native-project]") {
+    const auto song = song_with_every_large_array();
+    const auto written = write_native_project(song);
+    REQUIRE(written.value);
+    CHECK(record_array_counts(*written.value) == std::array<std::size_t, 3>{2, 1, 5});
+
+    const auto read = parse_native_project(*written.value);
+    REQUIRE(read.value);
+    CHECK(read.value->charts.front().measures == song.charts.front().measures);
+    CHECK(read.value->prepared_bms_programs.front()->prepared().program == song.prepared_bms_programs.front()->prepared().program);
 }
 
 TEST_CASE("note arrays are found wherever a reading section ends", "[format][native-project]") {

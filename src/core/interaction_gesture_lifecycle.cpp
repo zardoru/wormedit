@@ -490,8 +490,8 @@ auto is_paint_sample_resource(const editor_edit_context_t& context, resource_id_
     const auto* program = context.history.document.find_bms_program(context.state.chart);
     if (is_paint_sample_resource(context.history.document, id)) return true;
     if (!program) return false;
-    const auto projection = program->build_projection(context.scope.chart.bms_authoring_chart);
-    return projection.value && is_paint_sample_resource(projection.value->song(), id);
+    const auto projection = program->read_current_projection(context.scope.chart.bms_authoring_chart);
+    return projection->value && is_paint_sample_resource(projection->value->song(), id);
 }
 
 auto pending_note_paint_gesture_t::begin(editor_edit_context_t& context,
@@ -749,9 +749,9 @@ auto validate_scoped_hold_sound(const editor_edit_context_t& context, const hold
     -> diagnostic_list_t {
     const auto* program = context.history.document.find_bms_program(context.state.chart);
     if (!program) return start.validate_sound(context.history.document);
-    const auto projection = program->build_projection();
-    if (!projection.value) return {error(diagnostic_code_t::invalid_id, "Scoped hold cannot evaluate its sample catalog.")};
-    return start.sound ? start.validate_sound(catalog_of_sound(*start.sound, projection.value->song(), context.history.document))
+    const auto projection = program->read_current_projection();
+    if (!projection->value) return {error(diagnostic_code_t::invalid_id, "Scoped hold cannot evaluate its sample catalog.")};
+    return start.sound ? start.validate_sound(catalog_of_sound(*start.sound, projection->value->song(), context.history.document))
         : diagnostic_list_t{};
 }
 

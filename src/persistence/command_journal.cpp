@@ -78,7 +78,8 @@ struct journal_replay_t {
 void finish_journal_replay(command_journal_read_t& read, journal_replay_t& replay,
     std::vector<journal_diagnostic_t>& diagnostics, native_project_limits_t limits) {
     if (!replay.tree) return;
-    auto parsed = replay.tree->finish();
+    auto parsed = std::move(*replay.tree).finish();
+    replay.tree.reset();
     if (parsed.value && parsed.ok() && parsed.value->revision) {
         read.snapshot->song = std::move(*parsed.value);
         return;

@@ -752,7 +752,7 @@ TEST_CASE("Selector unwrap requires explicit unconditional conversion and preser
     check_unwrapped_nodes(before, program(history), proposed.payload.report());
     CHECK(catalog_snapshot(history) == catalogs);
     CHECK(owner(history).evaluation().selections.empty());
-    CHECK(note_keys(owner(history).build_projection().value->song()).size() == 2);
+    CHECK(note_keys(owner(history).read_current_projection()->value->song()).size() == 2);
     const auto after = program(history);
     check_history_round_trip(history, before, after);
     check_program_reload(history);
@@ -848,7 +848,7 @@ TEST_CASE("SWITCH unwrap makes every CASE and DEF bare and reports removed SKIP 
     CHECK(proposed.payload.report().unconditional_branches.size() == 2);
     REQUIRE(apply_proposal(history, proposed, bms_program_unwrap_decision_t::confirm_unconditional_conversion).applied);
     check_unwrapped_nodes(before, program(history), proposed.payload.report());
-    CHECK(note_keys(owner(history).build_projection().value->song()).size() == 2);
+    CHECK(note_keys(owner(history).read_current_projection()->value->song()).size() == 2);
     CHECK(write(history).find("#SKIP") == std::string::npos);
     check_program_reload(history);
     const auto after = program(history);
@@ -862,7 +862,7 @@ TEST_CASE("Bare scopes can subsequently be unwrapped without merging Chart owner
     const auto before = program(history);
     REQUIRE(apply_proposal(history, bare, bms_program_unwrap_decision_t::confirm_promotion).applied);
     check_unwrapped_nodes(before, program(history), bare.payload.report());
-    CHECK(note_keys(owner(history).build_projection().value->song()).size() == 2);
+    CHECK(note_keys(owner(history).read_current_projection()->value->song()).size() == 2);
     check_program_reload(history);
 }
 TEST_CASE("Unwrap refuses Root leaves missing targets fixed selectors and insufficient limits", "[bms-program-authoring]") {

@@ -1972,7 +1972,7 @@ TEST_CASE("BGA strokes reject invalid video and over-cap batches atomically",
 
 namespace {
 auto bgm_stroke_events(const document_history_t& history) -> const std::vector<bgm_event_t>& {
-    return history.document.charts.front().measures.front().bgm_events;
+    return history.document.charts.front().measures.front().bgm_events.read();
 }
 }
 

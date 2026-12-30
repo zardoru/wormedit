@@ -35,7 +35,7 @@ struct note_transfer_selection_t {
     auto include(object_id_t id) -> result_t<void, error_t<failure_code_t>> {
         const auto& chart = projection.song().charts.front();
         const auto* note = chart.find_note(id);
-        const auto item = std::ranges::find(source.items, id, &bms_content_item_t::id);
+        const auto item = source.items.find(id);
         if (!note || item == source.items.end() || chart.is_bms_authoring_read_only(id))
             return std::unexpected(error_t{failure_code_t::conflict, "Select notes with one complete, editable source Chart."});
         if (note->sound_channel_event)
@@ -61,10 +61,10 @@ auto selected_transfer_items(const bms_program_document_t& owner, const bms_note
         return std::unexpected(error_t{failure_code_t::conflict, "Note transfer needs a bounded, nonempty selection."});
     if (request.kind != bms_note_transfer_kind_t::move && request.kind != bms_note_transfer_kind_t::copy)
         return std::unexpected(error_t{failure_code_t::conflict, "Unknown note transfer operation."});
-    const auto projection = owner.build_projection(request.source_chart);
-    if (!projection.value || !projection.ok()) return std::unexpected(error_t{failure_code_t::conflict, "The source Chart cannot be projected."});
+    const auto projection = owner.read_current_projection(request.source_chart);
+    if (!projection->value || !projection->ok()) return std::unexpected(error_t{failure_code_t::conflict, "The source Chart cannot be projected."});
     note_transfer_selection_t selection{.program = program, .request = request,
-        .projection = *projection.value, .source = std::get<bms_chart_content_t>(source->value)};
+        .projection = *projection->value, .source = std::get<bms_chart_content_t>(source->value)};
     std::set<object_id_t> unique;
     for (const auto id : request.notes) {
         if (!unique.insert(id).second) return std::unexpected(error_t{failure_code_t::conflict, "Select each note only once."});
@@ -89,7 +89,7 @@ auto transfer_items(const bms_program_t& program, const bms_note_transfer_comman
         destination.items.push_back(std::move(added));
     }
     if (request.kind == bms_note_transfer_kind_t::move)
-        std::erase_if(source.items, [&](const auto& item) { return selected.contains(item.id); });
+        source.items.erase_if([&](const auto& item) { return selected.contains(item.id); });
     return bms_program_t::from(std::move(nodes));
 }
 template<class Edit>
@@ -280,9 +280,9 @@ auto bms_program_move_report_t::from(const bms_program_document_t& owner, branch
                 std::holds_alternative<bms_measure_length_t>(item.value))
                 report.potentially_affected_definitions.push_back(item.id);
     }
-    const auto projection = owner.build_projection();
-    if (!projection.value) return std::nullopt;
-    const auto charts = projection.value->active_charts();
+    const auto projection = owner.read_current_projection();
+    if (!projection->value) return std::nullopt;
+    const auto charts = projection->value->active_charts();
     report.before_active_charts.assign(charts.begin(), charts.end());
     return report;
 }
@@ -298,8 +298,8 @@ auto bms_program_move_edit_t::propose(const song_document_t& song, chart_id_t di
     return prepare_validated_program_proposal(song, std::move(proposal),
         [&](bms_program_move_edit_t& payload, const song_document_t& after) {
             payload.report = *bms_program_move_report_t::from(*song.find_bms_program(difficulty), move.node);
-            const auto projection = after.find_bms_program(difficulty)->build_projection();
-            const auto charts = projection.value->active_charts();
+            const auto projection = after.find_bms_program(difficulty)->read_current_projection();
+            const auto charts = projection->value->active_charts();
             payload.report.after_active_charts.assign(charts.begin(), charts.end());
         });
 }
@@ -372,8 +372,8 @@ auto bms_program_unwrap_edit_t::propose(const song_document_t& song, chart_id_t 
         bms_program_unwrap_edit_t(stamp, std::move(*report), limits));
     return prepare_validated_program_proposal(song, std::move(proposal),
         [&](bms_program_unwrap_edit_t& payload, const song_document_t& after) {
-            const auto projection = after.find_bms_program(difficulty)->build_projection();
-            const auto charts = projection.value->active_charts();
+            const auto projection = after.find_bms_program(difficulty)->read_current_projection();
+            const auto charts = projection->value->active_charts();
             payload.report_.effects.after_active_charts.assign(charts.begin(), charts.end());
         }, bms_program_unwrap_decision_t::confirm_unconditional_conversion);
 }

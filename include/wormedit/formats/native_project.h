@@ -24,7 +24,9 @@ using native_project_diagnostic_t =
 
 struct native_project_limits_t {
     static constexpr std::size_t default_source_bytes = 1536U * 1024U * 1024U;
-    static constexpr std::size_t maximum_materialized_json_nodes = 2'000'000;
+    // Everything but the large arrays is held as JSON while a project is read or replayed, at
+    // about 100 bytes a value: a million SV changes, or half a million generated notes.
+    static constexpr std::size_t maximum_materialized_json_nodes = 16'000'000;
 
     std::size_t maximum_source_bytes{default_source_bytes};
     std::size_t maximum_json_nodes{110'000'000};

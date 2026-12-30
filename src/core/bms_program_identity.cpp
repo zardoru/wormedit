@@ -63,10 +63,12 @@ struct program_identity_map_t {
             }
         }
         if constexpr (std::same_as<Value, bms_chart_content_t>) {
-            for (auto& item : value.items) {
+            auto items = value.items.to_vector();
+            for (auto& item : items) {
                 remap(item.id);
                 std::visit([&](auto& payload) { content(payload); }, item.value);
             }
+            value.items = std::move(items);
         }
     }
     void pools(bms_prepared_program_t& prepared) {

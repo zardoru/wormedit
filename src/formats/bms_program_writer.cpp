@@ -11,7 +11,8 @@
 #include "../core/bms_native_content_internal.h"
 #include <wormedit/core/rational.h>
 
-#include <format>
+#include <array>
+#include <charconv>
 #include <map>
 #include <numeric>
 #include <set>
@@ -693,7 +694,11 @@ auto printed_fraction(rational_t value) -> std::optional<std::string> {
     while (endless % 2 == 0) endless /= 2;
     while (endless % 5 == 0) endless /= 5;
     if (endless == 1) return std::nullopt;
-    const auto text = std::format("{:.15f}", to_long_double(value));
+    // Clang 23 loses std::format's own functions here when the precompiled header has <format>.
+    std::array<char, 64> digits;
+    const auto end = std::to_chars(digits.data(), digits.data() + digits.size(), to_long_double(value),
+        std::chars_format::fixed, 15).ptr;
+    const std::string text(digits.data(), end);
     const auto read = bms_source_statement_t{.value = text}.measure_length();
     return read && *read == value ? std::optional{text} : std::nullopt;
 }

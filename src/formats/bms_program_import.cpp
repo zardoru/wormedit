@@ -87,8 +87,9 @@ struct program_import_t {
     auto append_chart_text(bms_chart_content_t& chart, import_scope_t parent,
         const bms_control_node_t& source, std::string bytes) -> bool {
         if (!chart.items.empty()) {
-            if (auto* text = std::get_if<bms_text_t>(&chart.items.back().value)) {
-                text->bytes += bytes;
+            const auto last = chart.items.find(chart.items.back().id);
+            if (std::holds_alternative<bms_text_t>(last->value)) {
+                chart.items.update(last, [&](auto& item) { std::get<bms_text_t>(item.value).bytes += bytes; });
                 return true;
             }
         }
@@ -415,7 +416,7 @@ auto program_import_t::import_children(import_scope_t parent, const bms_control_
 void program_import_t::release_lone_endpoints() {
     struct endpoint_t {
         std::size_t node;
-        std::size_t item;
+        object_id_t item;
         std::pair<std::size_t, rational_t> at;
     };
     std::map<measure_id_t, std::size_t> measures;
@@ -424,9 +425,9 @@ void program_import_t::release_lone_endpoints() {
     for (std::size_t node = 0; node < nodes.size(); ++node) {
         const auto* chart = std::get_if<bms_chart_content_t>(&nodes[node].value);
         if (!chart) continue;
-        for (std::size_t item = 0; item < chart->items.size(); ++item)
-            if (const auto* endpoint = std::get_if<bms_hold_endpoint_t>(&chart->items[item].value))
-                lanes[endpoint->lane].push_back({node, item,
+        for (const auto& item : chart->items)
+            if (const auto* endpoint = std::get_if<bms_hold_endpoint_t>(&item.value))
+                lanes[endpoint->lane].push_back({node, item.id,
                     {measures.at(endpoint->position.measure), endpoint->position.fraction}});
     }
     std::size_t released{};
@@ -438,9 +439,11 @@ void program_import_t::release_lone_endpoints() {
             return left.at.first != right.at.first ? left.at.first < right.at.first
                 : to_long_double(left.at.second) < to_long_double(right.at.second);
         });
-        auto& value = std::get<bms_chart_content_t>(nodes[last.node].value).items[last.item].value;
-        const auto endpoint = std::get<bms_hold_endpoint_t>(value);
-        value = bms_note_content_t{.position = endpoint.position, .lane = lane, .wav = endpoint.wav};
+        auto& items = std::get<bms_chart_content_t>(nodes[last.node].value).items;
+        items.update(items.find(last.item), [&](bms_content_item_t& item) {
+            const auto endpoint = std::get<bms_hold_endpoint_t>(item.value);
+            item.value = bms_note_content_t{.position = endpoint.position, .lane = lane, .wav = endpoint.wav};
+        });
         ++released;
     }
     if (released) result.diagnostics.push_back({.severity = diagnostic_severity_t::warning,

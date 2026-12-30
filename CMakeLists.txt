@@ -282,10 +282,11 @@ add_library(wormedit_core
     src/formats/slice_spans.cpp
     src/formats/conversion_publication.cpp
     src/formats/conversion_publication_storage.cpp
-    src/formats/native_note_text.cpp
+    src/formats/native_record_text.cpp
     src/formats/native_project.cpp
     src/formats/native_project_delta.cpp
     src/formats/native_project_migrations.cpp
+    src/formats/native_project_tree.cpp
     src/formats/osu_mania_reader.cpp
     src/formats/osu_mania_writer.cpp
     src/formats/osu_row_volumes.cpp

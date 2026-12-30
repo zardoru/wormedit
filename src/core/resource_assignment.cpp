@@ -56,10 +56,10 @@ auto admit_stroke_chart(const song_document_t& source, chart_id_t chart_id, std:
     return chart;
 }
 
-// The projection a scoped BMS program resolves its stroke resources through; empty for a plain chart.
-auto build_stroke_projection(const bms_program_document_t* owner)
-    -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t> {
-    return owner ? owner->build_projection() : attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>{};
+// The projection a scoped BMS program resolves its resources through; empty for a plain chart.
+auto read_owner_projection(const bms_program_document_t* owner, std::optional<branch_id_t> authoring_chart = {})
+    -> std::shared_ptr<const bms_program_projection_attempt_t> {
+    return owner ? owner->read_current_projection(authoring_chart) : std::make_shared<const bms_program_projection_attempt_t>();
 }
 
 // The first of `count` consecutive object IDs a stroke adds to `chart`, or a rejection when the chart
@@ -916,19 +916,19 @@ auto prepare_scoped_bgm_column(document_command_transaction_t& transaction,
 auto stage_scoped_resource_placement(document_command_transaction_t& transaction,
     const place_resource_action_t& request) -> attempt_t<document_edit_effect_t> {
     const auto* owner = transaction.current_document().find_bms_program(request.chart);
-    auto projection = owner->build_projection();
-    if (!projection.value) return {.diagnostics = {error(diagnostic_code_t::invalid_id,
+    auto projection = owner->read_current_projection();
+    if (!projection->value) return {.diagnostics = {error(diagnostic_code_t::invalid_id,
         "Scoped resource placement cannot evaluate its source.")}};
     auto action = request;
-    const auto& catalog = action.kind == resource_placement_kind_t::bga_background ? projection.value->song()
-        : catalog_of_sound(action.resource, projection.value->song(), transaction.current_document());
+    const auto& catalog = action.kind == resource_placement_kind_t::bga_background ? projection->value->song()
+        : catalog_of_sound(action.resource, projection->value->song(), transaction.current_document());
     if (!validate_placement_resource(catalog, action, transaction.outcome())) return {};
     if (action.kind == resource_placement_kind_t::bga_background) {
         action.bga_kind = resolve_bga_resource_kind(catalog, action.resource,
             action.bga_kind.value_or(visual_event_kind_t::background), transaction.outcome());
         if (!action.bga_kind) return {};
     }
-    const auto& source = projection.value->song().charts.front();
+    const auto& source = projection->value->song().charts.front();
     const auto index = measure_index_t::from(source);
     const auto position = index ? snap_position_or_exact(source, *index, action.position, action.snap) : std::nullopt;
     if (!position) return {.diagnostics = {error(diagnostic_code_t::invalid_measure,
@@ -1029,8 +1029,8 @@ auto run_apply_bga_stroke(document_command_transaction_t& transaction,
     const auto* source_chart = admit_stroke_chart(source, chart_id, targets.size(), "BGA", result);
     if (!source_chart) return result;
     const auto* scoped_owner = source.find_bms_program(chart_id);
-    const auto projection = build_stroke_projection(scoped_owner);
-    const auto& catalog = projection.value ? projection.value->song() : source;
+    const auto projection = read_owner_projection(scoped_owner);
+    const auto& catalog = projection->value ? projection->value->song() : source;
     const auto asset_kind = erase ? std::optional<asset_kind_t>{}
                                   : resolve_bga_stroke_resource(catalog, resource, result);
     if (!erase && !asset_kind) return result;
@@ -1162,7 +1162,7 @@ auto commit_bgm_stroke_erase(document_command_transaction_t& transaction, std::s
     auto& proposed = transaction.document();
     std::size_t removed{};
     for (auto& measure : proposed.charts[chart_offset].measures)
-        removed += std::erase_if(measure.bgm_events, [&](const auto& event) {
+        removed += measure.bgm_events.erase_if([&](const auto& event) {
             const auto row = event.source_lane == lane && !event.sound_channel_event
                                  ? index.row_of(event.position) : std::nullopt;
             return row && rows.contains(*row);
@@ -1244,8 +1244,8 @@ auto run_apply_bgm_stroke(document_command_transaction_t& transaction,
     const auto* source_chart = admit_stroke_chart(source, chart_id, targets.size(), "BGM", result);
     if (!source_chart) return result;
     const auto* scoped_owner = source.find_bms_program(chart_id);
-    const auto projection = build_stroke_projection(scoped_owner);
-    const auto& catalog = projection.value && resource ? catalog_of_sound(*resource, projection.value->song(), source) : source;
+    const auto projection = read_owner_projection(scoped_owner);
+    const auto& catalog = projection->value && resource ? catalog_of_sound(*resource, projection->value->song(), source) : source;
     if (source_chart->source_family == format_family_t::bmson)
         return apply_bmson_packed_stroke(transaction, chart_id, source_lane,
                                          resource, targets, erase);
@@ -1370,7 +1370,7 @@ auto apply_bgm_move(chart_document_t& chart, bgm_event_t value) -> attempt_t<doc
     const auto* previous = chart.find_bgm_event(value.id);
     if (!previous) return {.diagnostics = {error(diagnostic_code_t::invalid_id, "BGM move event no longer exists")}};
     if (*previous == value) return {.value = document_edit_effect_t{}};
-    for (auto& measure : chart.measures) std::erase_if(measure.bgm_events, [&](const auto& event) { return event.id == value.id; });
+    for (auto& measure : chart.measures) measure.bgm_events.erase_if([&](const auto& event) { return event.id == value.id; });
     chart.find_measure(value.position.measure)->bgm_events.push_back(std::move(value));
     return {.value = document_edit_effect_t{.changed = true, .command_label = "Move BGM event"}};
 }
@@ -1440,9 +1440,8 @@ auto stage_bga_event_move(document_command_transaction_t& transaction, const mov
     const auto* source = transaction.read_chart(action.chart);
     if (!source || !action.event) return {.diagnostics = {error(diagnostic_code_t::invalid_id, "BGA move chart or event is missing")}};
     const auto* owner = transaction.current_document().find_bms_program(action.chart);
-    const auto projection = owner ? owner->build_projection(source->bms_authoring_chart)
-        : attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>{};
-    const auto& catalog = projection.value ? projection.value->song() : transaction.current_document();
+    const auto projection = read_owner_projection(owner, source->bms_authoring_chart);
+    const auto& catalog = projection->value ? projection->value->song() : transaction.current_document();
     auto plan = plan_bga_event_move(catalog, *source, action);
     if (!plan.value || !plan.ok()) return {.diagnostics = plan.diagnostics};
     auto apply = [&](chart_document_t& chart) -> attempt_t<document_edit_effect_t> {
@@ -1649,11 +1648,12 @@ auto apply_resource_creation(document_history_t& history,
     return transaction.finish_execution(stage_catalog_resource(transaction, action, history.bms_edit_target));
 }
 
+auto has_resource_asset_capacity(const song_document_t& document) -> bool {
+    return document.audio_assets.size() + document.visual_assets.size() + document.midi_assets.size() < 100'000;
+}
+
 auto next_resource_asset_id(const song_document_t& document) -> std::optional<asset_id_t> {
-    const auto asset_count =
-        document.audio_assets.size() + document.visual_assets.size() + document.midi_assets.size();
-    if (asset_count >= 100'000)
-        return std::nullopt;
+    if (!has_resource_asset_capacity(document)) return std::nullopt;
     return id_ceiling_t<asset_id_t>::from(document).next();
 }
 
@@ -2061,16 +2061,16 @@ auto stage_scoped_wav_import(document_command_transaction_t& transaction,
     const auto target = transaction.bms_target(selection->difficulty);
     if (!target) return {.diagnostics = {error(diagnostic_code_t::invalid_id, target.error().message)}};
     const auto* owner = transaction.current_document().find_bms_program(selection->difficulty);
-    const auto projection = owner->build_projection(target->chart);
-    if (!projection.value) return {.diagnostics = {error(diagnostic_code_t::invalid_id, "Scoped resource view is unavailable.")}};
+    const auto projection = owner->read_current_projection(target->chart);
+    if (!projection->value) return {.diagnostics = {error(diagnostic_code_t::invalid_id, "Scoped resource view is unavailable.")}};
     identifier = text_util::ascii_upper(std::move(identifier));
     const auto ns = bms_resource_namespace_t::wav;
-    const auto existing = scoped_wav_resource(projection.value->song(), identifier);
+    const auto existing = scoped_wav_resource(projection->value->song(), identifier);
     if (existing && !confirmed) return {.diagnostics = {error(diagnostic_code_t::invalid_id,
         "Replacing an occupied WAV slot requires confirmation.")}};
     std::optional<bms_program_owner_t> existing_owner;
     if (existing) {
-        const auto origins = projection.value->owners(existing->value);
+        const auto origins = projection->value->owners(existing->value);
         if (origins.empty() || origins.front().chart != target->chart)
             return {.diagnostics = {error(diagnostic_code_t::unsupported_feature,
                 "Select the Chart owning the inherited WAV declaration before replacing it.")}};
@@ -2571,15 +2571,15 @@ auto stage_resource_assignment(document_command_transaction_t& transaction,
         std::vector<object_id_t> ids;
         for (const auto& object : action.objects) ids.push_back(object.id);
         const auto* owner = transaction.current_document().find_bms_program(action.chart);
-        const auto projection = owner->build_projection();
-        if (!projection.value) {
+        const auto projection = owner->read_current_projection();
+        if (!projection->value) {
             (void)transaction.reject(diagnostic_code_t::invalid_id, "Scoped resource assignment cannot evaluate its source.");
             return {.diagnostics = transaction.outcome().diagnostics};
         }
         const bool has_visual = std::ranges::contains(action.objects, editor_selection_object_kind_t::bga_event,
                                                       &editor_selection_object_t::kind);
-        const auto& catalog = has_visual ? projection.value->song()
-            : catalog_of_sound(action.resource, projection.value->song(), transaction.current_document());
+        const auto& catalog = has_visual ? projection->value->song()
+            : catalog_of_sound(action.resource, projection->value->song(), transaction.current_document());
         return transaction.stage_bms_native_objects(action.chart, ids, bms_existing_edit_kind_t::update,
             [&](chart_document_t& chart) -> attempt_t<document_edit_effect_t> {
                 document_command_result_t result;

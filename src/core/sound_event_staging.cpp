@@ -163,7 +163,7 @@ auto stage_removals(document_command_transaction_t& transaction, const sound_eve
     return transaction.stage(request.chart, "The chart for the sounds is unknown.",
         [&](chart_document_t& chart, song_document_t&) {
             for (auto& measure : chart.measures)
-                std::erase_if(measure.bgm_events, [&](const auto& event) {
+                measure.bgm_events.erase_if([&](const auto& event) {
                     return std::ranges::contains(request.replaced_events, event.id);
                 });
             return effect;

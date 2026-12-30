@@ -448,7 +448,7 @@ auto apply_mapping(const chart_document_t& source,
         });
     }
     for (auto& channel : result.sound_channels) {
-        std::erase_if(channel.events, [&](auto& event) {
+        std::erase_if(channel.events.edit(), [&](auto& event) {
             if (!event.playable) return false;
             if (dropped_events.contains(event.id.value)) return true;
             const auto lane = mapping.find(event.lane.value);

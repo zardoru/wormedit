@@ -105,8 +105,10 @@ TEST_CASE("New Chart program order controls declarations without concatenating m
     auto input = prepared("#TITLE First\n#00011:01\n#TITLE Last\n#00012:01\n");
     auto nodes = std::vector(input.program.nodes().begin(), input.program.nodes().end());
     auto& items = std::get<bms_chart_content_t>(nodes[1].value).items;
-    bms_chart_content_t last{.items = {items[2], items[3]}};
-    items.resize(2);
+    auto first = items.to_vector();
+    bms_chart_content_t last{.items = {first[2], first[3]}};
+    first.resize(2);
+    items = std::move(first);
     nodes.push_back({.id = branch_id_t{9000}, .value = std::move(last)});
     nodes.front().children.push_back(branch_id_t{9000});
     std::ranges::reverse(nodes.front().children);
@@ -121,7 +123,8 @@ TEST_CASE("Projection is detached from original bytes and resolves typed edits",
     auto input = prepared("#BPM 120\n#00003:78\n");
     auto nodes = std::vector(input.program.nodes().begin(), input.program.nodes().end());
     auto& content = std::get<bms_chart_content_t>(nodes.back().value);
-    std::get<bms_direct_bpm_t>(content.items.back().value).value = {200, 1};
+    content.items.update(content.items.find(content.items.back().id),
+        [](auto& item) { std::get<bms_direct_bpm_t>(item.value).value = {200, 1}; });
     input.program = *bms_program_t::from(std::move(nodes));
     const auto result = projected(input);
     CHECK(result.song().charts.front().bpms.back().beats_per_minute == signed_rational_t{200, 1});
@@ -193,8 +196,9 @@ TEST_CASE("Projection bounds its warnings without refusing the chart", "[bms-pro
 TEST_CASE("An error is reported even when warnings filled the list", "[bms-program-projection]") {
     auto input = prepared("#00011:010203\n#00051:0101\n");
     auto nodes = std::vector(input.program.nodes().begin(), input.program.nodes().end());
-    auto& endpoint = std::get<bms_hold_endpoint_t>(std::get<bms_chart_content_t>(nodes.back().value).items.back().value);
-    endpoint.position.fraction = {1, 0};
+    auto& items = std::get<bms_chart_content_t>(nodes.back().value).items;
+    items.update(items.find(items.back().id),
+        [](auto& item) { std::get<bms_hold_endpoint_t>(item.value).position.fraction = {1, 0}; });
     input.program = *bms_program_t::from(std::move(nodes));
     const auto result = bms_program_projection_t::from(input, {}, {.maximum_diagnostics = 1});
     CHECK_FALSE(result.value);
@@ -219,8 +223,11 @@ TEST_CASE("Invalid exact positions refuse the projection", "[bms-program-project
     auto input = prepared("#00051:0101\n");
     auto nodes = std::vector(input.program.nodes().begin(), input.program.nodes().end());
     auto& items = std::get<bms_chart_content_t>(nodes.back().value).items;
-    if (invalid == 1) std::get<bms_hold_endpoint_t>(items.front().value).position.measure = measure_id_t{999999};
-    if (invalid == 2) std::get<bms_hold_endpoint_t>(items.front().value).position.fraction = {1, 0};
+    items.update(items.begin(), [&](auto& item) {
+        auto& position = std::get<bms_hold_endpoint_t>(item.value).position;
+        if (invalid == 1) position.measure = measure_id_t{999999};
+        if (invalid == 2) position.fraction = {1, 0};
+    });
     input.program = *bms_program_t::from(std::move(nodes));
     const auto result = bms_program_projection_t::from(input);
     CHECK_FALSE(result.value);

@@ -84,7 +84,7 @@ inline auto rehome_measure_objects(chart_document_t& chart, std::span<measure_ch
     }
 
     std::vector<measure_notes_t> notes(chart.measures.size());
-    std::vector<std::vector<bgm_event_t>> bgm_events(chart.measures.size());
+    std::vector<shared_records_t<bgm_event_t>> bgm_events(chart.measures.size());
     bool valid = true;
     for (auto& measure : sources) {
         for (auto& note : measure.notes) {

@@ -45,11 +45,11 @@ auto unchanged(const document_history_t& history) -> document_command_result_t {
 void append_rows(ui::bms_program_view_t& view, const bms_program_document_t& owner) {
     const auto& program = owner.prepared().program;
     std::set<branch_id_t> active, unreachable;
-    const auto playback = owner.build_projection();
-    if (playback.value) {
-        const auto choice = std::ranges::find(playback.value->selections(), view.selected, &branch_selection_t::branch);
-        if (choice != playback.value->selections().end()) view.playback_choice = choice->selected_value;
-        for (auto chart : playback.value->active_charts()) {
+    const auto playback = owner.read_current_projection();
+    if (playback->value) {
+        const auto choice = std::ranges::find(playback->value->selections(), view.selected, &branch_selection_t::branch);
+        if (choice != playback->value->selections().end()) view.playback_choice = choice->selected_value;
+        for (auto chart : playback->value->active_charts()) {
             active.insert(chart);
             for (auto parent = program.parent(chart); parent; parent = program.parent(*parent)) active.insert(*parent);
         }
@@ -159,8 +159,8 @@ void bms_program_runtime_t::build_tree_cache(const bms_program_document_t& owner
     const auto choice = std::ranges::find(owner.evaluation().selections, selected_, &branch_selection_t::branch);
     if (choice != owner.evaluation().selections.end()) tree_view_.playback_choice = choice->selected_value;
     if (content_chart_) {
-        const auto projection = owner.build_projection(content_chart_);
-        for (const auto& diagnostic : projection.diagnostics) tree_view_.messages.push_back({.text = diagnostic.message,
+        const auto projection = owner.read_current_projection(content_chart_);
+        for (const auto& diagnostic : projection->diagnostics) tree_view_.messages.push_back({.text = diagnostic.message,
             .warning = diagnostic.severity == diagnostic_severity_t::warning, .error = diagnostic.severity == diagnostic_severity_t::error});
     }
     tree_key_ = key;

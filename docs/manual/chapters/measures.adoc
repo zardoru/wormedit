@@ -98,7 +98,16 @@ Open the *Measures* dock and select rows with Ctrl-click or Shift-click; *Select
 whole list. The *Length* row takes an exact numerator and denominator: `3 / 2` means one and a
 half standard measures. Press *Set* to apply that ratio to the selection as one Undo step.
 A matching meter is retained (for example 2/4 for a half-length measure); an incompatible
-meter is cleared. Notes and timing objects keep their absolute song rows.
+meter is cleared.
+
+Notes and timing objects keep their absolute song rows, so after a resize later notes may no longer
+sit on the grid. Turn on *Carry later content* in the dock to move everything after the resized
+measure along with its bar line instead. This is the same setting as the measure lane's _Carry_
+button; it also applies to the *Meter* row and to resizing a measure by dragging its bar line with
+kbd:[Alt]. kbd:[Ctrl+Shift+Alt]-drag a bar line to carry later content for that one resize, whatever
+the setting is; kbd:[Shift+Alt]-drag moves only the bar line. Notes inside the resized measure stay where they are, and a resize that would make notes
+overlap is refused.
+
 Selecting virtual BMS measures materializes them through the same edit. Invalid or
 unrepresentable ratios reject the whole selection.
 

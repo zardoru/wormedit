@@ -86,6 +86,13 @@ auto parse_meter_part(std::string_view text) -> std::optional<std::uint32_t> {
     return static_cast<std::uint32_t>(value);
 }
 
+auto meter_updated_message(std::size_t measures, bar_line_time_t bar_line_time) -> std::string {
+    auto message = measures == 1 ? std::string{"Meter updated."}
+                                 : "Meter updated on " + std::to_string(measures) + " measures.";
+    if (bar_line_time == bar_line_time_t::propagate) message += " Later content moved with the bar lines.";
+    return message;
+}
+
 } // namespace
 
 auto apply_cursor_measure_split(document_history_t& history, editor_interaction_state_t& state,
@@ -136,10 +143,11 @@ auto apply_cursor_measure_meter(document_history_t& history, editor_interaction_
         resize_measure_keep_rows_action_t{
             .chart = found->id,
             .measure_indices = {static_cast<std::size_t>(measure - found->measures.data())},
-            .definition = {.length = {*top, *bottom}, .meter = meter_t{*top, *bottom}}});
+            .definition = {.length = {*top, *bottom}, .meter = meter_t{*top, *bottom}},
+            .bar_line_time = state.bar_line_time});
     if (result) {
         set_feedback_severity(severity, notification_severity_t::success);
-        return "Meter updated.";
+        return meter_updated_message(1, state.bar_line_time);
     }
     set_feedback_severity(severity,
                           result.diagnostics.empty()
@@ -150,23 +158,25 @@ auto apply_cursor_measure_meter(document_history_t& history, editor_interaction_
 
 auto apply_measures_meter(document_history_t& history, editor_interaction_state_t& state,
                           std::span<const std::uint64_t> measure_ids, std::string_view numerator,
-                          std::string_view denominator, notification_severity_t* severity)
+                          std::string_view denominator, notification_severity_t* severity,
+                          bool carry_later_content)
     -> std::string {
     set_feedback_severity(severity, notification_severity_t::warning);
     const auto top = parse_meter_part(numerator);
     const auto bottom = parse_meter_part(denominator);
     if (!top || !bottom) return "A meter needs a non-zero numerator and denominator.";
     if (measure_ids.empty()) return "Select at least one measure first.";
-    // The IDs are chart positions; objects keep their rows from the start of the song.
+    const auto bar_line_time = carry_later_content ? bar_line_time_t::propagate : state.bar_line_time;
+    // The IDs are chart positions.
     resize_measure_keep_rows_action_t action{
         .chart = state.chart,
-        .definition = {.length = {*top, *bottom}, .meter = meter_t{*top, *bottom}}};
+        .definition = {.length = {*top, *bottom}, .meter = meter_t{*top, *bottom}},
+        .bar_line_time = bar_line_time};
     for (const auto index : measure_ids) action.measure_indices.push_back(static_cast<std::size_t>(index));
     const auto result = apply_measure_edit(history, action);
     if (result) {
         set_feedback_severity(severity, notification_severity_t::success);
-        return measure_ids.size() == 1 ? "Meter updated."
-                                       : "Meter updated on " + std::to_string(measure_ids.size()) + " measures.";
+        return meter_updated_message(measure_ids.size(), bar_line_time);
     }
     set_feedback_severity(severity,
                           result.diagnostics.empty()
@@ -177,7 +187,7 @@ auto apply_measures_meter(document_history_t& history, editor_interaction_state_
 
 auto apply_measures_length(document_history_t& history, chart_id_t chart,
                            std::span<const std::uint64_t> measure_indices, std::string_view numerator,
-                           std::string_view denominator) -> document_command_result_t {
+                           std::string_view denominator, bar_line_time_t bar_line_time) -> document_command_result_t {
     std::uint64_t top{}, bottom{};
     if (!parse_integer(numerator, top) || !parse_integer(denominator, bottom) || !top || !bottom)
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_measure,
@@ -186,7 +196,8 @@ auto apply_measures_length(document_history_t& history, chart_id_t chart,
         return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_measure,
             "Select at least one measure first.");
     resize_measure_keep_rows_action_t action{
-        .chart = chart, .definition = {.length = reduce_fraction({top, bottom})}, .preserve_meter = true};
+        .chart = chart, .definition = {.length = reduce_fraction({top, bottom})}, .preserve_meter = true,
+        .bar_line_time = bar_line_time};
     for (const auto index : measure_indices) {
         if (index > std::numeric_limits<std::size_t>::max())
             return document_command_transaction_t::rejection(history.document.revision, diagnostic_code_t::invalid_measure,

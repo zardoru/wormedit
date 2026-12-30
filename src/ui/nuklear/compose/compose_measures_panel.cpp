@@ -140,6 +140,13 @@ void worm_ui_nuklear_render_compose_measures(nk_context* context, const wormedit
     length_controls(context, *view, *compose, *stamp, *state);
     nk_layout_row_dynamic(context, 34, 1);
     nk_label_wrap(context, "Length clears incompatible meters.");
+    nk_layout_row_dynamic(context, 27, 1);
+    const wormedit::ui::chrome::Checkbox carries{.label = "Carry later content",
+        .state = view->measure_lane.bar_line_time == wormedit::bar_line_time_t::propagate
+            ? wormedit::ui::chrome::CheckState::on : wormedit::ui::chrome::CheckState::off,
+        .tooltip = "Notes, BGM and timing after a resized measure or a moved bar line move with it. "
+                   "Off, they keep their place in the song."};
+    if (carries.render(context)) (void)raise(*compose, *stamp, *view, WORM_UI_COMPOSE_ACTION_TOGGLE_BAR_LINE_TIME);
     worm_ui_keysound_prune(state->measures_dock.measure_selection, ids_of(*view));
     nk_layout_row_dynamic(context, wormedit::ui::metrics::row_text, 1);
     struct nk_rect header{};

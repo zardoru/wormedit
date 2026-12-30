@@ -774,6 +774,25 @@ TEST_CASE("osu SpecialStyle 12K and 16K use outside scratch colors with playable
     CHECK(make_osu_mania_profile(10, true)->layout.profile_id == "osu-mania-10k");
 }
 
+TEST_CASE("osu SpecialStyle 6K and 8K put one playable turntable left of alternating keys",
+          "[unit][core][lane-profile][key-color]") {
+    for (const auto keys : {6U, 8U}) {
+        CAPTURE(keys);
+        const auto special = make_osu_mania_profile(keys, true);
+        REQUIRE(special);
+        const auto& layout = special->layout;
+        CHECK(layout.profile_id == "osu-mania-" + std::to_string(keys) + "k-specialstyle");
+        CHECK_FALSE(layout.split_stage);
+        CHECK(special->input.bindings.size() == keys);
+        REQUIRE(layout.lanes.size() == keys);
+        for (std::uint32_t column = 0; column < keys; ++column) {
+            CHECK(layout.lanes[column].role == lane_role_t::playable);
+            CHECK(layout.lanes[column].key_color == (column == 0 ? lane_key_color_t::scratch
+                : column % 2 == 1 ? lane_key_color_t::white : lane_key_color_t::black));
+        }
+    }
+}
+
 namespace {
 void check_field_skin(bool value) { CHECK(value); }
 auto skin_class_pattern(const lane_layout_t& layout) -> std::string {

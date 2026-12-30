@@ -184,13 +184,13 @@ TEST_CASE("BGM-only projection offers every initial profile with distinct Specia
     fixture.project();
     const auto& view = fixture.flattened.view.compose;
     expect_compose_test(view.has_bgm_events);
-    expect_compose_test(view.lane_profile_names.size() == 41);
+    expect_compose_test(view.lane_profile_names.size() == 43);
     expect_compose_test(view.lane_profile_names.size() < 64);
     expect_compose_test(view.lane_profile_current == -1);
     std::vector<std::string_view> names;
     for (std::size_t index = 0; index < view.lane_profile_names.size(); ++index)
         names.emplace_back(view.lane_profile_names[index]);
-    for (const auto label : {"osu!mania 12K", "osu!mania 16K",
+    for (const auto label : {"osu!mania 12K", "osu!mania 16K", "osu!mania 8K (SpecialStyle)",
                              "osu!mania 12K (SpecialStyle)", "osu!mania 16K (SpecialStyle)"})
         expect_compose_test(std::ranges::find(names, label) != names.end());
 }

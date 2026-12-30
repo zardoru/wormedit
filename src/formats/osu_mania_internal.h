@@ -164,6 +164,9 @@ struct retained_source_entry_t {
 inline constexpr long double barline_alignment_tolerance_ms = 1.0L;
 
 inline constexpr std::uint32_t lazer_osu_version = 128;
+
+// What AudioFilename says when a map has no music, only its hit and event sounds. It is not a file.
+inline constexpr std::string_view osu_virtual_audio = "virtual";
 // Stable versions whose mania fields read alike. Before v5, osu! shifts every time by 24 ms.
 inline constexpr auto is_stable_osu_version(std::uint32_t version) -> bool {
     return version >= 5 && version <= 14;

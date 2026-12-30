@@ -547,6 +547,16 @@ auto external_player_command(command_context_t& context) -> command_result_t {
     return command_result_t{.delivery = compose_feedback_delivery_t::none};
 }
 
+auto open_in_osu_command(command_context_t& context) -> command_result_t {
+    const auto& open = context.environment.editor.commands.services.open_in_osu;
+    if (!open)
+        return compose_action_outcome_t::from(
+            "Open in osu! is unavailable.", notification_severity_t::warning,
+            notification_source_t::export_, diagnostic_code_t::unsupported_feature);
+    open();
+    return command_result_t{.delivery = compose_feedback_delivery_t::none};
+}
+
 auto metronome_command(command_context_t& context) -> command_result_t {
     if (!toggle_transport_metronome(context.environment.editor.commands))
         return compose_action_outcome_t::from(
@@ -1570,6 +1580,8 @@ auto application_command_route_t::from(command_kind_t kind) -> application_comma
     case command_kind_t::transport_external_play_here:
     case command_kind_t::transport_external_stop:
         return {.operation = external_player_command};
+    case command_kind_t::transport_open_in_osu:
+        return {.operation = open_in_osu_command};
     case command_kind_t::edit_move_to_bgm:
     case command_kind_t::edit_move_next_to_bgm:
         return {.operation = note_to_bgm_command};

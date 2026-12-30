@@ -75,7 +75,7 @@ void append_osu_layout(chart_document_t& chart, std::int64_t keys, bool special_
                                 .role = lane_role_t::playable,
                                 .display_order = static_cast<std::uint32_t>(column)});
     assign_lane_key_colors(layout);
-    if (special_style && (keys == 12 || keys == 16)) {
+    if (special_style && has_osu_special_style(static_cast<std::size_t>(keys))) {
         auto profile = make_osu_mania_profile(static_cast<std::uint32_t>(keys), true);
         layout = std::move(profile->layout);
         chart.input_profile = std::move(profile->input);
@@ -974,7 +974,7 @@ auto read_osu_mania(std::span<const std::byte> bytes, osu_mania_parse_options_t 
         auto embedded_storyboard = parse_embedded_storyboard(
             storyboard_lines, options, fail, account_events);
 
-        auto geometry = derive_timing_geometry(timing_points, hit_objects, visuals, options, fail);
+        auto geometry = derive_timing_geometry(timing_points, hit_objects, visuals, event_resources, options, fail);
         const auto& anchors = geometry.anchors;
         const auto& timeline = geometry.timeline;
         const auto& suppressed_lines = geometry.suppressed_lines;
@@ -1017,7 +1017,8 @@ auto read_osu_mania(std::span<const std::byte> bytes, osu_mania_parse_options_t 
                           take_object_id);
 
         osu_resource_catalog_t resource_catalog{song, options, fail};
-        if (const auto audio = find_osu_value(fields, "General", "AudioFilename"); audio && !audio->empty()) {
+        if (const auto audio = find_osu_value(fields, "General", "AudioFilename");
+            audio && !audio->empty() && *audio != osu_virtual_audio) {
             resource_catalog.add_audio(*audio, resource_role_t::music, "General.AudioFilename", 0);
         }
         auto hit_samples = resolve_hit_samples(hit_objects, resource_catalog);

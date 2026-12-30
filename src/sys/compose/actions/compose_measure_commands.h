@@ -43,7 +43,9 @@ enum class cursor_measure_command_t { insert_before, insert_after, remove_empty,
                                               notification_severity_t* severity = nullptr) -> std::string;
 
 // Sets one time signature on every listed measure (chart positions, virtual tail measures included)
-// of the selected chart in a single undo step; objects keep their rows from the start of the song.
+// of the selected chart in a single undo step. The state's `bar_line_time` decides whether objects
+// keep their rows from the start of the song or later content moves with the bar lines;
+// `carry_later_content` moves it whatever the state says.
 // Same text rules and messages as apply_cursor_measure_meter; an empty list, an unknown measure
 // or a stale revision changes nothing.
 [[nodiscard]] auto apply_measures_meter(document_history_t& history,
@@ -51,14 +53,17 @@ enum class cursor_measure_command_t { insert_before, insert_after, remove_empty,
                                         std::span<const std::uint64_t> measure_ids,
                                         std::string_view numerator,
                                         std::string_view denominator,
-                                        notification_severity_t* severity = nullptr) -> std::string;
+                                        notification_severity_t* severity = nullptr,
+                                        bool carry_later_content = false) -> std::string;
 
 // Exact positive whole-note length ratio; matching meters remain, incompatible
-// meters clear, and objects keep absolute song rows. Virtual measures use the shared materialization path.
+// meters clear. `bar_line_time` works as in apply_measures_meter. Virtual measures use the shared materialization path.
 [[nodiscard]] auto apply_measures_length(document_history_t& history, chart_id_t chart,
                                         std::span<const std::uint64_t> measure_indices,
                                         std::string_view numerator,
-                                        std::string_view denominator) -> document_command_result_t;
+                                        std::string_view denominator,
+                                        bar_line_time_t bar_line_time = bar_line_time_t::keep_song_time)
+    -> document_command_result_t;
 
 // Moves the bar line that ends the measure at `measure_index` (a chart position, virtual tail
 // included): that measure takes the first meter and the next measure the second, and no other bar

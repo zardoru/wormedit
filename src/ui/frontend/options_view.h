@@ -70,6 +70,7 @@ struct options_view_t {
     std::string_view theme, shortcut_profile_path;
     std::vector<external_player_definition_view_t> players;
     std::size_t selected_player{};
+    std::string_view osu_path;
     std::vector<options_diagnostic_view_t> diagnostics;
     std::string_view status;
     std::vector<shortcut_row_view_t> shortcut_rows;

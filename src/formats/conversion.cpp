@@ -530,9 +530,14 @@ void report_slice_timestamp_loss(conversion_context_t& context, const chart_docu
 void prepare_osu_slice_layout(chart_document_t& chart) {
     // Scratch columns become sampled osu! columns in the same display order.
     // Their typed lane IDs and note bindings remain intact in the detached document.
-    for (auto& segment : chart.lane_layouts)
+    for (auto& segment : chart.lane_layouts) {
         for (auto& lane : segment.layout.lanes)
             if (lane.role == lane_role_t::scratch) lane.role = lane_role_t::playable;
+        // Both sides of a double chart count their lanes from 0; osu! has one row of columns.
+        std::uint32_t column{};
+        for (const auto& lane : segment.layout.lanes_in_stage_order())
+            segment.layout.find(lane.id)->display_order = column++;
+    }
 }
 
 void prepare_bms_osu_layouts(song_document_t& song, const conversion_request_t& request,

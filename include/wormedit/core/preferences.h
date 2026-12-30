@@ -139,6 +139,8 @@ struct external_player_preferences_t {
 
     std::vector<external_player_definition_t> players;
     std::size_t selected{};
+    // What Open in osu! starts. Empty: the installed osu!.
+    std::string osu_path;
     auto operator==(const external_player_preferences_t&) const -> bool = default;
 };
 struct minimap_preferences_t {

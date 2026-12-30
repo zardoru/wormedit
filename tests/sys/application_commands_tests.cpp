@@ -1048,17 +1048,16 @@ TEST_CASE("semantic command success remains current after a navigation hint",
     check_success_current_line(*fixture.center.current_line());
 }
 
-TEST_CASE("external player command dispatches once and leaves feedback to the producer",
+TEST_CASE("external player commands dispatch once and leave feedback to the producer",
           "[unit][sys][application_commands][notifications]") {
     TimingInsertFixture fixture;
     int dispatched{};
-    fixture.application_state.services.external_player = [&](external_player_action_t action) {
-        CHECK(action == external_player_action_t::play_start);
-        ++dispatched;
-    };
-    const auto result = fixture.invoke(application_command_kind_t::transport_external_play_start);
-    REQUIRE(result.value);
-    CHECK(dispatched == 1);
+    auto& services = fixture.application_state.services;
+    services.external_player = [&](auto action) { dispatched += action == external_player_action_t::play_start; };
+    services.open_in_osu = [&] { dispatched += 10; };
+    REQUIRE(fixture.invoke(application_command_kind_t::transport_external_play_start).value);
+    REQUIRE(fixture.invoke(application_command_kind_t::transport_open_in_osu).value);
+    CHECK(dispatched == 11);
     fixture.center.drain_inbox(wormedit::notification_time_t{0});
     CHECK(fixture.center.size() == 0);
 }
@@ -1305,6 +1304,7 @@ TEST_CASE("Application route groups retain their own missing-context rejection",
         std::pair{kind_t::transport_loop_selection, "Select a committed area to loop playback."},
         std::pair{kind_t::transport_play_pause, "Chart preview is unavailable."},
         std::pair{kind_t::transport_external_play_start, "External player is unavailable."},
+        std::pair{kind_t::transport_open_in_osu, "Open in osu! is unavailable."},
         std::pair{kind_t::edit_move_to_bgm, "Move to BGM requires selected notes on an editable BMS/BMSON chart."},
         std::pair{kind_t::edit_copy, "Clipboard requires the active Compose chart."},
         std::pair{kind_t::edit_delete, "Delete requires the active Compose chart."},

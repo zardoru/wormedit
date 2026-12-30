@@ -49,9 +49,15 @@ auto bar_line_at(const ComposeBeatFitInput& input, bool move_line) -> std::optio
     return best;
 }
 
+auto carries_later_content(std::uint16_t modifiers) -> bool {
+    return (modifiers & SDL_KMOD_CTRL) != 0 && (modifiers & SDL_KMOD_SHIFT) != 0;
+}
+
 auto start_allowed(const ComposeBeatFitInput& input) -> bool {
     const auto& view = *input.view;
-    constexpr std::uint16_t other_modifiers = SDL_KMOD_CTRL | SDL_KMOD_GUI;
+    // Ctrl only means something here together with Shift (see carries_later_content).
+    const std::uint16_t other_modifiers = carries_later_content(input.pointer_modifiers)
+        ? SDL_KMOD_GUI : SDL_KMOD_CTRL | SDL_KMOD_GUI;
     return view.scene_available && view.measure_rows.size() != 0 && view.pixels_per_standard_measure > 0.0 &&
            input.window_focused && input.pointer_started_in_view && input.left_down &&
            input.shortcut_event_count == 0 && (input.pointer_modifiers & SDL_KMOD_ALT) != 0 &&
@@ -61,6 +67,7 @@ auto start_allowed(const ComposeBeatFitInput& input) -> bool {
 void begin(const ComposeBeatFitInput& input, const line_hit_t& hit, bool move_line) {
     const auto& view = *input.view;
     state.measure_resize.measure_resize_move_line = move_line;
+    state.measure_resize.measure_resize_carries = carries_later_content(input.pointer_modifiers);
     if (move_line) {
         state.measure_resize.measure_resize_next_numerator = view.measure_rows[hit.row + 1].length_numerator;
         state.measure_resize.measure_resize_next_denominator = view.measure_rows[hit.row + 1].length_denominator;
@@ -122,6 +129,9 @@ void preview(const ComposeBeatFitInput& input) {
         state.measure_resize.measure_resize_denominator = result.denominator;
         new_length = result.length_whole_notes;
         label = result.label;
+        if (result.valid && (resize.measure_resize_carries ||
+                             view.measure_lane.bar_line_time == wormedit::bar_line_time_t::propagate))
+            label += " · carries later content";
     }
     state.measure_resize.measure_resize_ghost_y_pixels =
         state.measure_resize.measure_resize_line_y_pixels +
@@ -146,6 +156,7 @@ void commit(const ComposeBeatFitInput& input) {
     action.stamp.chart_id.value = view.chart_id.value;
     action.stamp.document_revision = view.document_revision;
     action.compose.measure.ids = {state.measure_resize.measure_resize_measure_id};
+    action.compose.measure.carry_later_content = state.measure_resize.measure_resize_carries;
     action.compose.measure.meter_numerator_text = std::to_string(state.measure_resize.measure_resize_numerator);
     action.compose.measure.meter_denominator_text = std::to_string(state.measure_resize.measure_resize_denominator);
 }
@@ -181,7 +192,8 @@ bool process_compose_measure_resize_pointer(const ComposeBeatFitInput& input) {
         return true;
     }
     if (!start_allowed(input)) return false;
-    const auto move_line = (input.pointer_modifiers & SDL_KMOD_SHIFT) != 0;
+    const auto move_line = (input.pointer_modifiers & SDL_KMOD_SHIFT) != 0 &&
+                           !carries_later_content(input.pointer_modifiers);
     const auto hit = bar_line_at(input, move_line);
     if (!hit) return false;
     begin(input, *hit, move_line);

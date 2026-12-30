@@ -1,6 +1,7 @@
 #pragma once
 
 #include <wormedit/core/command.h>
+#include <wormedit/core/vocabulary.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -40,12 +41,18 @@ struct update_measures_definition_action_t {
 // re-bucketed into whichever measures now contain their rows. `measure_index` may name a virtual
 // tail measure of a chart that has one; the measures up to it are created first. Measures are
 // appended at the end when a shortened chart would otherwise cut objects off.
+//
+// With `propagate`, everything from the end of each resized measure on (bar lines, notes, BGM, BGA,
+// timing and markers) moves by the change in length instead, so later content keeps its place in its
+// own measure. Objects inside the resized measure keep their rows either way. The edit is rejected
+// when shortening would overlap notes, or for charts a time shift cannot move.
 struct resize_measure_keep_rows_action_t {
     chart_id_t chart;
     std::vector<std::size_t> measure_indices;
     measure_definition_t definition;
     // Ratio-only edits retain matching meter notation; incompatible meters clear.
     bool preserve_meter{};
+    bar_line_time_t bar_line_time{bar_line_time_t::keep_song_time};
     [[nodiscard]] auto definition_for(const measure_definition_t& current) const -> measure_definition_t;
 };
 

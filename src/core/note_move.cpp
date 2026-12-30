@@ -265,6 +265,20 @@ auto move_lane_column(const chart_document_t& chart, const measure_index_t& inde
     return lane.display_order;
 }
 
+// Whether a drag that snapped to the grid row nearest the note leaves the note on its exact row.
+// Going to another lane (a sideways drag) always does. In its own lane, the exact row is one more
+// place to land beside the grid, so an off-grid note can still reach its nearest grid row.
+auto keeps_exact_row(const measure_index_t& index, const note_t& reference, local_position_t requested,
+                     local_position_t snapped, lane_id_t requested_lane) -> bool {
+    if (requested_lane != reference.lane) return true;
+    const auto pointer = index.row_of(requested);
+    const auto exact_row = index.row_of(reference.position);
+    const auto grid_row = index.row_of(snapped);
+    if (!pointer || !exact_row || !grid_row) return true;
+    const auto distance = [&](std::uint64_t row) { return row > *pointer ? row - *pointer : *pointer - row; };
+    return distance(*exact_row) <= distance(*grid_row);
+}
+
 auto resolve_note_move_parameters(const chart_document_t& chart, const measure_index_t& index,
                                   std::vector<object_id_t>& targets, object_id_t reference_id,
                                   local_position_t reference_position, lane_id_t requested_lane,
@@ -280,12 +294,12 @@ auto resolve_note_move_parameters(const chart_document_t& chart, const measure_i
         exact ? (index.row_of(reference_position) ? std::optional{reference_position}
                                                          : std::nullopt)
               : snap_position(chart, index, reference_position, snap);
-    // A pointer move that stays in the reference note's own grid cell (a
-    // horizontal drag) keeps its exact row instead of resnapping it; Y-lock keeps
-    // the row whatever the pointer does.
+    // A pointer move that stays in the reference note's own grid cell may keep its
+    // exact row; Y-lock keeps the row whatever the pointer does.
     if (!exact && snapped) {
         const auto home = snap_position(chart, index, reference->position, snap);
-        if (keep_rows || (home && *home == *snapped))
+        if (keep_rows || (home && *home == *snapped &&
+                          keeps_exact_row(index, *reference, reference_position, *snapped, requested_lane)))
             snapped = reference->position;
     }
     const auto begin = index.row_of(reference->position);

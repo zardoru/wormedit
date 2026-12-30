@@ -673,6 +673,16 @@ artifacts and immediately before exchange. Automatic music, keysound and image c
 until copied into private staging, so rejection/cancellation cannot leave a new output
 folder or audio file. Completed exchange remains published even if cancellation races
 with completion. Individual writers and filesystem calls are not preemptible.
+
+*Open in osu!* is the same export with a target of its own: `osu_test_archive_t::from`
+(`sys/project/osu_test_archive.cpp`) runs it for one chart with `output_base` set to a private
+temporary folder, so nothing is written beside the project. `mark_osu_test_chart` drops the online
+IDs, since osu! deletes the beatmap set that shares them, and the result becomes one `.osz`.
+osu! deletes archives it imports and may import them late, so an archive is never the user's own
+file and is removed only by a later run, after a day. `runtime::osu_test_play_t` owns the
+background job and opens the archive on the polling thread. `osu_program_t` starts osu!; on Linux it
+looks for packages and the Flatpak, since `xdg-open` may give a ZIP file to an archive manager.
+
 Song-wide export cuts are source-song millisecond metadata, edited by the marker transaction.
 `export_cut_timeline_t` owns union normalization and exact source/collapsed time queries;
 `export_cut_axis_t` adapts this to source rows, while `export_cut_frame_timeline_t` quantizes

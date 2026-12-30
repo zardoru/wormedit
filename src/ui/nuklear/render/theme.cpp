@@ -224,6 +224,7 @@ struct field_palette_t {
     decltype(key_colors) keys = key_colors;
     decltype(note_accents) accents = note_accents;
     nlohmann::json numbered_layout;
+    nlohmann::json key_counts;
     bool rotate_dp5{};
     std::array<std::optional<bool>, 2> scratch_sides{};
     nlohmann::json document;
@@ -434,6 +435,22 @@ void validate_numbered_layout(const nlohmann::json& numbered) {
     }
 }
 
+// Each layout lists one named color per key, so its key must equal the length of its list.
+void validate_key_counts(const nlohmann::json& key_counts) {
+    if (!key_counts.is_object() || !key_counts.contains("colors") || !key_counts["colors"].is_object() ||
+        !key_counts.contains("layouts") || !key_counts["layouts"].is_object())
+        throw std::runtime_error("key_counts requires colors and layouts objects");
+    const auto& colors = key_counts["colors"];
+    validate_entries(colors);
+    for (const auto& [count, names] : key_counts["layouts"].items()) {
+        if (!names.is_array() || names.empty() || count != std::to_string(names.size()))
+            throw std::runtime_error("key_counts layout must list one color per key");
+        for (const auto& name : names)
+            if (!name.is_string() || !colors.contains(name.get<std::string>()))
+                throw std::runtime_error("key_counts layout names an unknown color");
+    }
+}
+
 using numbered_stages_t = std::vector<std::vector<const field_lane_t*>>;
 auto numbered_stages(std::span<const field_lane_t> lanes) -> numbered_stages_t {
     std::map<std::uint8_t, std::vector<const field_lane_t*>> groups;
@@ -448,6 +465,24 @@ auto numbered_stages(std::span<const field_lane_t> lanes) -> numbered_stages_t {
         result.push_back(std::move(group));
     }
     return result;
+}
+
+auto is_scratch_lane(const field_lane_t& lane) -> bool {
+    return lane.role == 1 ||
+           (lane.role == 0 && lane.key_color == static_cast<std::uint8_t>(wormedit::lane_key_color_t::scratch));
+}
+
+// Scratch lanes are not keys. With them, each stage is counted on its own (7+1 and 14+2 count 7);
+// without them, the whole field is, as osu! does.
+auto key_count_fields(const numbered_stages_t& stages) -> numbered_stages_t {
+    const auto has_scratch = std::ranges::any_of(stages, [](const auto& stage) {
+        return std::ranges::any_of(stage, [](const auto* lane) { return is_scratch_lane(*lane); });
+    });
+    numbered_stages_t fields(has_scratch ? stages.size() : 1);
+    for (std::size_t stage = 0; stage < stages.size(); ++stage)
+        for (const auto* lane : stages[stage])
+            if (!is_scratch_lane(*lane)) fields[has_scratch ? stage : 0].push_back(lane);
+    return fields;
 }
 
 auto numbered_matches(const nlohmann::json& numbered, const numbered_stages_t& groups) -> bool {
@@ -499,6 +534,12 @@ void validate_scheme(const nlohmann::json& document) {
         validate_numbered_layout(document["numbered_layout"]);
         validate_colors(document, document["numbered_layout"]["colors"]);
     }
+    if (document.contains("key_counts")) {
+        if (document.contains("numbered_layout"))
+            throw std::runtime_error("key_counts and numbered_layout cannot be combined");
+        validate_key_counts(document["key_counts"]);
+        validate_colors(document, document["key_counts"]["colors"]);
+    }
     if (document.contains("note_accents")) {
         if (!document["note_accents"].is_array() || document["note_accents"].size() != 8)
             throw std::runtime_error("expected eight note accents");
@@ -520,6 +561,7 @@ auto parse_palette(const nlohmann::json& document, field_palette_t base) -> fiel
     base.scratch_sides = parse_scratch_sides(document);
     base.rotate_dp5 = document.value("rotate_dp5", false);
     base.numbered_layout = document.value("numbered_layout", nlohmann::json{});
+    base.key_counts = document.value("key_counts", nlohmann::json{});
     read_key_entry(document, document.value("bgm", nlohmann::json{}), base.bgm);
     const auto timing = document.value("timing", nlohmann::json::object());
     for (std::size_t i = 0; i < timing_names.size(); ++i)
@@ -544,6 +586,31 @@ auto create_default_palette() -> field_palette_t {
                             {}};
     return result;
 }
+void bind_lane_color(const field_lane_t& lane, const nlohmann::json& entry) {
+    auto color = key_colors[lane.key_color < key_colors.size() ? lane.key_color : 0];
+    color.has_color = true;
+    read_key_entry(active.document, entry, color);
+    layout_colors.insert_or_assign(lane.lane_id, std::pair{lane.key_color, color});
+}
+
+void bind_numbered_colors(const numbered_stages_t& groups) {
+    if (!numbered_matches(active.numbered_layout, groups)) return;
+    for (std::size_t stage = 0; stage < groups.size(); ++stage)
+        for (std::size_t key = 0; key < groups[stage].size(); ++key)
+            bind_lane_color(*groups[stage][key], active.numbered_layout["colors"][stage][key]);
+}
+
+// A key count without a list keeps its lane class colors.
+void bind_key_count_colors(const numbered_stages_t& groups) {
+    const auto& layouts = active.key_counts["layouts"];
+    for (const auto& field : key_count_fields(groups)) {
+        const auto names = layouts.find(std::to_string(field.size()));
+        if (names == layouts.end()) continue;
+        for (std::size_t key = 0; key < field.size(); ++key)
+            bind_lane_color(*field[key], active.key_counts["colors"][(*names)[key].get<std::string>()]);
+    }
+}
+
 void load_field_schemes(const std::filesystem::path& directory) {
     palettes.clear();
     schemes.clear();
@@ -659,17 +726,10 @@ void bind_field_layout(std::span<const field_lane_t> lanes) {
         return;
     bound_layout.assign(lanes.begin(), lanes.end());
     layout_colors.clear();
-    if (active.numbered_layout.is_null()) return;
+    if (!field_uses_positions()) return;
     const auto groups = numbered_stages(lanes);
-    if (!numbered_matches(active.numbered_layout, groups)) return;
-    for (std::size_t stage = 0; stage < groups.size(); ++stage) {
-        for (std::size_t key = 0; key < groups[stage].size(); ++key) {
-            const auto& lane = *groups[stage][key];
-            auto color = key_colors[lane.key_color < key_colors.size() ? lane.key_color : 0];
-            read_key_entry(active.document, active.numbered_layout["colors"][stage][key], color);
-            layout_colors.insert_or_assign(lane.lane_id, std::pair{lane.key_color, color});
-        }
-    }
+    if (!active.numbered_layout.is_null()) bind_numbered_colors(groups);
+    else bind_key_count_colors(groups);
 }
 
 auto compose_bgm_color() -> key_color_t {
@@ -704,7 +764,7 @@ auto is_dp5(std::span<const field_lane_t> lanes) -> bool {
     if (groups.size() != 2) return false;
     for (const auto& group : groups) {
         if (group.size() != 6 || std::ranges::count_if(group, [](const auto* lane) {
-                return lane->role == 1 || (lane->role == 0 && lane->key_color == 3);
+                return is_scratch_lane(*lane);
             }) != 1) return false;
     }
     return true;
@@ -760,7 +820,7 @@ auto compose_grid_line_style(std::uint8_t kind, std::uint8_t emphasis, std::uint
 }
 
 auto field_uses_positions() -> bool {
-    return !active.numbered_layout.is_null();
+    return !active.numbered_layout.is_null() || !active.key_counts.is_null();
 }
 auto select_field_scheme(std::string_view id) -> bool {
     const auto requested = id.empty() ? std::string("wormedit") : std::string(id);

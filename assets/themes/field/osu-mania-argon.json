@@ -1,0 +1,134 @@
+{
+  "version": 2,
+  "name": "osu!mania · Argon",
+  "description": "Colors follow osu!lazer's Argon skin: one list per key count, dark tinted lanes. Turntables use Argon's outer purple.",
+  "source": {
+    "repository": "https://github.com/ppy/osu",
+    "revision": "fbbb469a0f91864804a1bd2b1f39a03b020a8add",
+    "path": "osu.Game.Rulesets.Mania/Skinning/Argon/ManiaArgonSkinTransformer.cs"
+  },
+  "lane_classes": {
+    "white": {
+      "note": "#d5235a",
+      "note_border": "#611029",
+      "hold_body": "#851638d9",
+      "lane": "#350916cc",
+      "lane_alternate": "#350916cc",
+      "lane_label": "#f0f4fa"
+    },
+    "blue": {
+      "note": "#fc6d01",
+      "note_border": "#733200",
+      "hold_body": "#9e4401d9",
+      "lane": "#3f1b00cc",
+      "lane_alternate": "#3f1b00cc",
+      "lane_label": "#f0f4fa",
+      "label": "#101824",
+      "long_label": "#f8fbff"
+    },
+    "green": {
+      "note": "#64c05c",
+      "note_border": "#2d572a",
+      "hold_body": "#3e783ad9",
+      "lane": "#193017cc",
+      "lane_alternate": "#193017cc",
+      "lane_label": "#f0f4fa",
+      "long_label": "#f8fbff"
+    },
+    "yellow": {
+      "note": "#a96aff",
+      "note_border": "#4d3074",
+      "hold_body": "#6a429fd9",
+      "lane": "#2a1a40cc",
+      "lane_alternate": "#2a1a40cc",
+      "lane_label": "#f0f4fa"
+    },
+    "red": {
+      "note": "#cb3cec",
+      "note_border": "#5c1b6b",
+      "hold_body": "#7f2694d9",
+      "lane": "#330f3bcc",
+      "lane_alternate": "#330f3bcc",
+      "lane_label": "#f0f4fa"
+    }
+  },
+  "key_counts": {
+    "colors": {
+      "yellow": {
+        "note": "#ffc528",
+        "note_border": "#745a12",
+        "hold_body": "#9f7b19d9",
+        "lane": "#40310acc",
+        "lane_alternate": "#40310acc",
+        "lane_label": "#f0f4fa"
+      },
+      "orange": {
+        "note": "#fc6d01",
+        "note_border": "#733200",
+        "hold_body": "#9e4401d9",
+        "lane": "#3f1b00cc",
+        "lane_alternate": "#3f1b00cc",
+        "lane_label": "#f0f4fa",
+        "label": "#101824",
+        "long_label": "#f8fbff"
+      },
+      "pink": {
+        "note": "#d5235a",
+        "note_border": "#611029",
+        "hold_body": "#851638d9",
+        "lane": "#350916cc",
+        "lane_alternate": "#350916cc",
+        "lane_label": "#f0f4fa"
+      },
+      "purple": {
+        "note": "#cb3cec",
+        "note_border": "#5c1b6b",
+        "hold_body": "#7f2694d9",
+        "lane": "#330f3bcc",
+        "lane_alternate": "#330f3bcc",
+        "lane_label": "#f0f4fa"
+      },
+      "cyan": {
+        "note": "#48c6ff",
+        "note_border": "#215a74",
+        "hold_body": "#2d7c9fd9",
+        "lane": "#123240cc",
+        "lane_alternate": "#123240cc",
+        "lane_label": "#f0f4fa"
+      },
+      "green": {
+        "note": "#64c05c",
+        "note_border": "#2d572a",
+        "hold_body": "#3e783ad9",
+        "lane": "#193017cc",
+        "lane_alternate": "#193017cc",
+        "lane_label": "#f0f4fa",
+        "long_label": "#f8fbff"
+      },
+      "special": {
+        "note": "#a96aff",
+        "note_border": "#4d3074",
+        "hold_body": "#6a429fd9",
+        "lane": "#2a1a40cc",
+        "lane_alternate": "#2a1a40cc",
+        "lane_label": "#f0f4fa"
+      }
+    },
+    "layouts": {
+      "1": ["yellow"],
+      "2": ["green", "cyan"],
+      "3": ["green", "special", "cyan"],
+      "4": ["yellow", "orange", "pink", "purple"],
+      "5": ["pink", "orange", "yellow", "green", "cyan"],
+      "6": ["pink", "orange", "green", "cyan", "orange", "pink"],
+      "7": ["pink", "orange", "pink", "special", "pink", "orange", "pink"],
+      "8": ["purple", "pink", "orange", "green", "cyan", "orange", "pink", "purple"],
+      "9": ["purple", "pink", "orange", "yellow", "special", "yellow", "orange", "pink", "purple"],
+      "10": ["purple", "pink", "orange", "yellow", "green", "cyan", "yellow", "orange", "pink", "purple"],
+      "12": ["pink", "orange", "green", "cyan", "orange", "pink", "pink", "orange", "green", "cyan", "orange", "pink"],
+      "14": ["pink", "orange", "pink", "special", "pink", "orange", "pink", "pink", "orange", "pink", "special", "pink", "orange", "pink"],
+      "16": ["purple", "pink", "orange", "green", "cyan", "orange", "pink", "purple", "purple", "pink", "orange", "green", "cyan", "orange", "pink", "purple"],
+      "18": ["purple", "pink", "orange", "yellow", "special", "yellow", "orange", "pink", "purple", "purple", "pink", "orange", "yellow", "special", "yellow", "orange", "pink", "purple"]
+    }
+  }
+}

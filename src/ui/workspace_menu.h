@@ -8,7 +8,7 @@ namespace wormedit::ui {
 enum class workspace_menu_action_t {
     none, new_project, open, open_project_folder, save, save_as, close, options, quit,
     copy, cut, paste, select_same_sound, move_to_bgm, reset_view, frame_timing, tap_timing, timing_settings,
-    notifications, preview, external_preferences, external_start, external_here, external_stop,
+    notifications, preview, external_preferences, external_start, external_here, external_stop, open_in_osu,
     undo, redo, delete_selection, select_all, select_all_objects, select_all_after_cursor,
     select_all_objects_after_cursor, invert_selection, clear_selection,
     new_chart, timing_lock, insert_bpm, insert_sv, play_stop, play_pause, play_start, stop, metronome,
@@ -54,7 +54,7 @@ inline constexpr std::array workspace_menu_command_ids{
     "timing.insert_sv", "transport.play_stop", "transport.play_pause", "transport.play_from_start",
     "transport.stop", "transport.toggle_metronome", "transport.external_play_start",
     "audio.toggle_playback_audition",
-    "transport.external_play_here", "transport.external_stop",
+    "transport.external_play_here", "transport.external_stop", "transport.open_in_osu",
     "navigation.go_to_sound", "semantic_layer.create", "transport.loop_selection",
     "markers.add_bookmark", "measures.split_at_cursor", "edit.tool_select", "edit.tool_draw",
     "edit.tool_layer"};

@@ -86,6 +86,7 @@ void append_playback(workspace_menu_t& menu, bool enabled) {
     menu.push_back({"Playback", "External play from start", Action::external_start, "transport.external_play_start", enabled});
     menu.push_back({"Playback", "External play from here", Action::external_here, "transport.external_play_here", enabled});
     menu.push_back({"Playback", "External stop", Action::external_stop, "transport.external_stop", enabled});
+    menu.push_back({"Playback", "Open in osu!", Action::open_in_osu, "transport.open_in_osu", enabled});
 }
 
 void apply_command_rows(workspace_menu_t& menu, const wormedit::ui::workspace_view_t& view) {

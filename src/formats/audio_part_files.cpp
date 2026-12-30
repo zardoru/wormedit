@@ -5,10 +5,9 @@
 #include <wormedit/core/atomic_file_storage.h>
 #include <wormedit/core/bms_program_edit.h>
 #include "../audio/slice_reading.h"
+#include "../core/private_folder.h"
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <map>
 #include <optional>
 #include <system_error>
@@ -17,22 +16,6 @@
 
 namespace wormedit {
 namespace {
-
-// A new folder nobody else uses, or the reason there is none.
-auto create_private_folder(const std::filesystem::path& parent) -> result_t<std::filesystem::path, std::string> {
-    static std::atomic<std::uint64_t> sequence{1};
-    std::error_code error;
-    for (int attempt = 0; attempt < 32; ++attempt) {
-        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-        auto folder = parent / (".wormedit-slices-" + std::to_string(stamp) + "-" + std::to_string(sequence.fetch_add(1)));
-        if (std::filesystem::create_directory(folder, error)) {
-            std::filesystem::permissions(folder, std::filesystem::perms::owner_all, error);
-            return folder;
-        }
-        if (error) break;
-    }
-    return std::unexpected("Could not create a folder for the slices in " + parent.string() + ".");
-}
 
 // Slices of one file, so each file is opened once.
 auto slices_by_file(song_document_t& song) -> std::map<std::filesystem::path, std::vector<audio_asset_t*>> {
@@ -92,9 +75,9 @@ auto song_with_part_files_t::from(song_document_t song, const audio_part_file_op
     song_with_part_files_t result{std::move(song)};
     if (std::ranges::none_of(result.song_.audio_assets, [](const auto& asset) { return asset.part.has_value(); }))
         return result;
-    auto folder = create_private_folder(options.parent);
+    auto folder = private_folder_t::from(options.parent, ".wormedit-slices-");
     if (!folder) return std::unexpected(std::move(folder.error()));
-    result.folder_ = std::move(*folder);
+    result.folder_ = folder->release();
     const auto before = result.song_;
     if (auto failure = write_slices(result.song_, result.folder_, options)) return std::unexpected(std::move(*failure));
     if (const auto diagnostics = reconcile_bms_program_catalogs(before, result.song_); !diagnostics.empty())

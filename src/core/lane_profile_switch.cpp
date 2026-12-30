@@ -60,7 +60,7 @@ auto built_in_profile(std::string_view profile_id) -> std::optional<lane_input_p
         auto profile = make_osu_mania_profile(keys);
         if (profile && profile->layout.profile_id == profile_id) return profile;
     }
-    for (const auto keys : {12u, 16u}) {
+    for (const auto keys : osu_special_style_keys) {
         auto profile = make_osu_mania_profile(keys, true);
         if (profile && profile->layout.profile_id == profile_id) return profile;
     }
@@ -163,7 +163,7 @@ auto lane_profile_choices(std::size_t lane_count) -> std::vector<lane_input_prof
     std::vector<lane_input_profile_t> choices;
     if (const auto osu = make_osu_mania_profile(static_cast<std::uint32_t>(lane_count)))
         choices.push_back(*osu);
-    if (lane_count == 12 || lane_count == 16)
+    if (has_osu_special_style(lane_count))
         choices.push_back(*make_osu_mania_profile(static_cast<std::uint32_t>(lane_count), true));
     for (const auto step_type : step_types) {
         auto profile = make_stepmania_profile_for(step_type);
@@ -185,7 +185,7 @@ auto lane_profile_choices() -> std::vector<lane_input_profile_t> {
         auto profile = make_osu_mania_profile(keys);
         if (profile) choices.push_back(std::move(*profile));
     }
-    for (const auto keys : {12u, 16u}) {
+    for (const auto keys : osu_special_style_keys) {
         auto profile = make_osu_mania_profile(keys, true);
         if (profile) choices.push_back(std::move(*profile));
     }
@@ -215,7 +215,7 @@ auto active_lane_layout_segment(const chart_document_t& chart, local_position_t 
 namespace {
 auto has_specialstyle_geometry(const lane_layout_t& current, const lane_layout_t& target) -> bool {
     const auto base = "osu-mania-" + std::to_string(target.lanes.size()) + "k";
-    return (target.lanes.size() == 12 || target.lanes.size() == 16) &&
+    return has_osu_special_style(target.lanes.size()) &&
         (target.profile_id == base + "-specialstyle" ||
          (current.profile_id == base + "-specialstyle" && target.profile_id == base));
 }

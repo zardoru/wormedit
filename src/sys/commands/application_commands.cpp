@@ -42,6 +42,7 @@ constexpr command_name_t command_names[]{
     {"transport.external_play_start", application_command_kind_t::transport_external_play_start},
     {"transport.external_play_here", application_command_kind_t::transport_external_play_here},
     {"transport.external_stop", application_command_kind_t::transport_external_stop},
+    {"transport.open_in_osu", application_command_kind_t::transport_open_in_osu},
     {"transport.rate_slower", application_command_kind_t::transport_rate_slower},
     {"transport.rate_faster", application_command_kind_t::transport_rate_faster},
     {"edit.delete", application_command_kind_t::edit_delete},

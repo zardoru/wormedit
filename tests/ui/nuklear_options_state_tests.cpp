@@ -351,6 +351,11 @@ TEST_CASE("Options bounded text and player actions reject malformed payloads wit
     edit.text = "Test player";
     (void)apply_options_action(r, program, edit);
     expect_options(r.draft.players.players[0].name == "Test player");
+    edit.field = WORM_UI_OPTIONS_FIELD_OSU_PATH;
+    edit.text = "/games/osu!";
+    edit.revision = r.revision;
+    (void)apply_options_action(r, program, edit);
+    expect_options(wormedit::ui::options_view_t::from(r).osu_path == "/games/osu!");
     expect_options(program.preferences.players == before);
 }
 

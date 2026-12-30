@@ -48,6 +48,7 @@ struct application_command_services_t {
     std::function<int()> compose_left_dock_pixels;
     std::function<double(std::uint64_t, std::uint64_t, std::uint64_t)> compose_bgm_lane_width;
     std::function<void(external_player_action_t)> external_player;
+    std::function<void()> open_in_osu;
     // Current system clipboard text, or empty when unavailable.
     std::function<std::string()> system_clipboard_text;
 };

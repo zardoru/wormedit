@@ -55,11 +55,11 @@ TEST_CASE("Audio service producer preserves fallbacks before the terminal device
     post_preview_service_notifications(result, sink);
     const auto rows = drained(center);
     verify_audio_notification(rows.size() == 3);
-    check_audio_error(rows[0], "Chart preview stopped after an output-device failure.");
+    check_audio_error(rows[0], "Chart preview stopped: the audio device failed.");
     verify_audio_notification(rows[1].severity == notification_severity_t::warning);
-    verify_audio_notification(rows[1].message == "Silenced 3 preview voice(s), including music, that were not decoded in time.");
+    verify_audio_notification(rows[1].message == "Sounds skipped because they did not load in time: 3, including the music.");
     verify_audio_notification(rows[2].severity == notification_severity_t::warning);
-    verify_audio_notification(rows[2].message == "Playback mode change is unavailable; preview keeps its previous mode.");
+    verify_audio_notification(rows[2].message == "The new playback speed or pitch setting could not be used; the preview keeps the old one.");
 }
 
 TEST_CASE("Audio underruns dedupe while ready service results stay quiet",
@@ -75,7 +75,7 @@ TEST_CASE("Audio underruns dedupe while ready service results stay quiet",
     const auto rows = drained(center);
     verify_audio_notification(rows.size() == 1);
     verify_audio_notification(rows.front().count == 2);
-    check_audio_error(rows.front(), "Audio preview stopped after a realtime cache underrun.");
+    check_audio_error(rows.front(), "Audio preview stopped: the sound did not load in time.");
 }
 
 TEST_CASE("Audio producer source and bounded failures preserve explicit error metadata",
@@ -87,7 +87,7 @@ TEST_CASE("Audio producer source and bounded failures preserve explicit error me
             .status = wormedit::failure_code_t::unavailable}};
     post_audition_service_notifications(audition, sink);
     auto rows = drained(center);
-    check_audio_error(rows[0], "Audio preview stopped because its decoded source is unavailable.");
+    check_audio_error(rows[0], "Audio preview stopped: the sound's file could not be opened.");
     sdl_preview_service_result_t preview{.status = wormedit::failure_code_t::pump_failed,
         .pump = audio::preview_session_pump_effect_t{
             .status = wormedit::failure_code_t::decode_failed,
@@ -95,15 +95,19 @@ TEST_CASE("Audio producer source and bounded failures preserve explicit error me
                 .status = wormedit::failure_code_t::unavailable}}};
     post_preview_service_notifications(preview, sink);
     rows = drained(center);
-    check_audio_error(rows[0], "Chart preview stopped because a decoded source is unavailable.");
+    check_audio_error(rows[0], "Chart preview stopped: the file of a sound could not be opened.");
+    preview.pump->decode->status = wormedit::failure_code_t::capacity_exceeded;
+    post_preview_service_notifications(preview, sink);
+    rows = drained(center);
+    check_audio_error(rows[0], "Chart preview stopped: too many sounds play at once here.");
     preview.pump.reset();
     post_preview_service_notifications(preview, sink);
     rows = drained(center);
-    check_audio_error(rows[0], "Chart preview stopped after a bounded refill failure.");
+    check_audio_error(rows[0], "Chart preview stopped: a sound could not be read.");
     preview.status = wormedit::failure_code_t::render_failed;
     post_preview_service_notifications(preview, sink);
     rows = drained(center);
-    check_audio_error(rows[0], "Chart preview stopped after a realtime mix failure.");
+    check_audio_error(rows[0], "Chart preview stopped: the sounds could not be mixed.");
 }
 
 TEST_CASE("Idle audio service and consumed selection interruption never repost",
@@ -198,7 +202,7 @@ auto deferred_seek_failure_preserves_position() -> bool {
     const auto rows = drained(center);
     return state.paused && state.resume_frame == 1'234 && !output.playing() &&
            rows.size() == 1 && rows.front().severity == notification_severity_t::error &&
-           rows.front().message == "Chart preview stopped because a decoded source is unavailable.";
+           rows.front().message == "Chart preview stopped: the file of a sound could not be opened.";
 }
 }
 

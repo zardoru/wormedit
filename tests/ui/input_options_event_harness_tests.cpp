@@ -83,6 +83,17 @@ TEST_CASE("Player fields retain cursor position through successive draft revisio
     expect_input_options(fixture.path == "/usr/bin/true");
 }
 
+TEST_CASE("The path to osu! is at the top of the players page", "[event-harness][external-player]") {
+    player_typing_t fixture;
+    const auto label = fixture.harness.drawn_text_center("osu! path (optional)");
+    const auto first_player = fixture.harness.drawn_text_center("uBMplay");
+    REQUIRE((label && first_player));
+    expect_input_options(label->second < first_player->second);
+    (void)wormedit::test::click_at(fixture.harness, label->first + 250, label->second);
+    fixture.type("/osu", WORM_UI_OPTIONS_FIELD_OSU_PATH);
+    expect_input_options(fixture.path == "/osu");
+}
+
 TEST_CASE("Shortcut settings filter command names and chords without changing bindings",
           "[event-harness][shortcuts]") {
     nuklear_event_harness_t harness{1280, 1000};

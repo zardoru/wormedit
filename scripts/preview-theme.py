@@ -193,6 +193,14 @@ def validate_field(document):
             if not names or len(names) != len(entries) or any(name not in classes for name in names):
                 raise ValueError("numbered_layout requires matching semantic classes")
         walk(colors)
+    if "key_counts" in document:
+        if "numbered_layout" in document:
+            raise ValueError("key_counts and numbered_layout cannot be combined")
+        colors, layouts = document["key_counts"]["colors"], document["key_counts"]["layouts"]
+        for count, names in layouts.items():
+            if not names or count != str(len(names)) or any(name not in colors for name in names):
+                raise ValueError("key_counts layout must list one known color per key")
+        walk(colors)
     if "note_accents" in document and len(document["note_accents"]) != 8:
         raise ValueError("expected eight note accents")
 
@@ -222,6 +230,8 @@ def field_entries(document, default):
         for position, (name, values) in enumerate(zip(names, colors)):
             entries[f"numbered-stage-{stage + 1}/{position + 1} ({name})"] = {
                 **entries["class/" + name], **resolved(document, values)}
+    for name, values in document.get("key_counts", {}).get("colors", {}).items():
+        entries["key-count/" + name] = {**generic, **resolved(document, values)}
     entries["BGM"] = {**generic, **resolved(default, default["bgm"]), **resolved(document, document.get("bgm", {}))}
     for kind, values in document.get("timing", {}).items():
         entries["timing/" + kind] = {**generic, **resolved(document, values)}

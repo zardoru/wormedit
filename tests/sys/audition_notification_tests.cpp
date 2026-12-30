@@ -215,7 +215,7 @@ TEST_CASE("Deferred audition source failure retains existing notification and is
     post_audition_service_notifications(*failed, fixture.sink);
     const auto entries = fixture.entries();
     expect_audition(entries.size() == 1);
-    expect_audition(entries[0].message == "Audio preview stopped because its decoded source is unavailable.");
+    expect_audition(entries[0].message == "Audio preview stopped: the sound's file could not be opened.");
     expect_audition(entries[0].source == notification_source_t::audio);
     expect_audition(!fixture.output.service());
     expect_audition(!fixture.audition_session.is_active());

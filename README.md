@@ -174,7 +174,7 @@ direction and accepts or rejects every change.
 ## License and credits
 
 Public domain under [The Unlicense](LICENSE). Bundled and fetched dependencies keep their own
-licenses, among them SDL3, Nuklear, miniaudio, stb, Catch2, nlohmann/json, Lua and, when
+licenses, among them SDL3, Nuklear, miniaudio, stb, miniz, Catch2, nlohmann/json, Lua and, when
 enabled, FFmpeg (LGPL).
 
 - The Nuklear SDL3 backend in `src/ui/nuklear/app/sdl_backend.cpp` is adapted from Nuklear's

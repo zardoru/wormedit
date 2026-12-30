@@ -1182,12 +1182,16 @@ auto collect_osu_tags(const song_document_t& song, const chart_document_t& chart
     return tags;
 }
 
+auto osu_audio_line(const std::vector<std::string>& music_files) -> std::string {
+    return "AudioFilename: " + (music_files.empty() ? std::string{osu_virtual_audio} : music_files.front());
+}
+
 template <typename account_t>
 void account_osu_metadata(const std::vector<std::string>& music_files,
                           const std::vector<std::int64_t>& bookmarks, const song_document_t& song,
                           const chart_document_t& chart, std::string_view tags, std::size_t keys,
                           const std::vector<passthrough_field_t>& fields, account_t&& account) {
-    if (!music_files.empty()) account("AudioFilename: " + music_files.front());
+    account(osu_audio_line(music_files));
     account("Mode: 3");
     if (!bookmarks.empty()) account(osu_bookmarks_text(bookmarks));
     account("Title:" + std::string{chart.metadata.overrides.resolve(inherited_metadata_field_t::title, song.metadata.title)});
@@ -1202,14 +1206,14 @@ void account_osu_metadata(const std::vector<std::string>& music_files,
             account(field.line);
 }
 
-// Layout selection owns SpecialStyle for the two supported split-key modes.
+// Layout selection owns SpecialStyle for the key counts that have one.
 // Other counts retain their original metadata, including unknown style values.
 void project_osu_specialstyle_field(const chart_document_t& chart,
                                     std::vector<passthrough_field_t>& fields) {
     if (chart.lane_layouts.empty()) return;
     const auto& layout = chart.lane_layouts.front().layout;
     const auto keys = layout.lanes.size();
-    if (keys != 12 && keys != 16) return;
+    if (!has_osu_special_style(keys)) return;
     const auto base = "osu-mania-" + std::to_string(keys) + "k";
     if (layout.profile_id != base && layout.profile_id != base + "-specialstyle") return;
     std::erase_if(fields, [](const auto& field) {
@@ -1255,7 +1259,7 @@ void append_osu_metadata_sections(const song_document_t& song, const chart_docum
                                  const std::vector<passthrough_field_t>& fields,
                                  append_line_t&& append_line) {
     append_osu_section(fields, "General", append_line);
-    if (!music_files.empty()) append_line("AudioFilename: " + music_files.front());
+    append_line(osu_audio_line(music_files));
     append_line("Mode: 3");
     append_osu_section(fields, "Editor", append_line);
     if (!bookmarks.empty()) append_line(osu_bookmarks_text(bookmarks));

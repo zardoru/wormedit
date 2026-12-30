@@ -272,7 +272,7 @@ void resolve_repro_bindings(repro_chart_t& chart) {
         chart.document, chart.asset_base, 1, registry));
     chart.metronome.register_into(registry, 1);
     const auto resolved = preview_bindings_resolution_t::from(
-        chart.document, chart.document.charts.front().id, chart.schedule, registry.bindings(),
+        chart.document, chart.document.read_charts().front()->id, chart.schedule, registry.bindings(),
         {.skip_unavailable_preview_sources = true});
     REQUIRE(resolved.diagnostics.empty());
     chart.bindings = resolved.value.bindings;
@@ -282,12 +282,12 @@ auto load_repro_chart(const std::filesystem::path& path) -> repro_chart_t {
     const auto opened = sys::open_project_file(path);
     REQUIRE(opened.is_success());
     REQUIRE(opened.document);
-    REQUIRE_FALSE(opened.document->charts.empty());
+    REQUIRE_FALSE(opened.document->read_charts().empty());
     auto result = repro_chart_t{};
     result.path = path;
     result.asset_base = opened.asset_base;
     result.document = *opened.document;
-    const auto& chart = result.document.charts.front();
+    const auto& chart = *result.document.read_charts().front();
     const auto measure_build = measure_index_t::from(chart);
     REQUIRE(measure_build.has_value());
     result.measures = measure_build.value();
@@ -317,7 +317,7 @@ TEST_CASE("reproduce chart preview cache underruns with simulated callback caden
     auto chart = load_repro_chart(configured_path);
     std::cout << "OPENED path=" << chart.path << " charts=" << chart.document.charts.size()
               << " assets=" << chart.document.audio_assets.size()
-              << " selected_chart=" << chart.document.charts.front().id.value
+              << " selected_chart=" << chart.document.read_charts().front()->id.value
               << " bindings=" << chart.bindings.size() << '\n';
     static_cast<void>(run_mode("fixed-16.7ms", false, chart.path, chart.asset_base,
                                chart.document, chart.schedule, chart.timing, chart.measures,

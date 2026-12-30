@@ -61,7 +61,8 @@ auto set_measures_meter_action_t::perform(compose_action_context_t& context) con
     const auto& ids = context.action.compose.measure.ids;
     auto status = apply_measures_meter(context.environment.document.history, context.state, ids,
                                        context.action.compose.measure.meter_numerator_text,
-                                       context.action.compose.measure.meter_denominator_text, &severity);
+                                       context.action.compose.measure.meter_denominator_text, &severity,
+                                       context.action.compose.measure.carry_later_content);
     const auto mutated = revision != context.environment.document.history.document.revision;
     auto outcome = compose_action_outcome_t::from(
         std::move(status), severity, notification_source_t::edit, mutated,
@@ -79,7 +80,7 @@ auto set_measures_length_action_t::validate(compose_action_context_t& context) c
 auto set_measures_length_action_t::perform(compose_action_context_t& context) const -> compose_action_outcome_t {
     return compose_action_outcome_t::from(apply_measures_length(context.environment.document.history, context.state.chart,
         context.action.compose.measure.ids, context.action.compose.measure.length_numerator_text,
-        context.action.compose.measure.length_denominator_text),
+        context.action.compose.measure.length_denominator_text, context.state.bar_line_time),
         compose_action_description_t{.rebind_failure = "Measure lengths edited, but workspace rebinding failed.",
             .source = notification_source_t::edit});
 }

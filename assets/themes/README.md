@@ -58,6 +58,22 @@ and `key_count` files reject with a diagnostic instead of recoloring wrong lanes
 Compatible layout overrides win, then the compatible configured default, then
 Wormedit. An unavailable override is retained in preferences for its layout.
 
+A palette that colors keys by their position for each key count declares `key_counts`:
+
+```json
+"key_counts": {
+  "colors": {"edge": {"note": "#cb3cec"}, "center": {"note": "#ffc528"}},
+  "layouts": {"3": ["edge", "center", "edge"]}
+}
+```
+
+Each layout lists one named color per key, in authored display order. Scratch lanes are
+not keys: a layout that has them counts each stage on its own, so 7K with a turntable and
+both sides of 14K use the `7` list. A layout without them counts the whole field, even
+when it has two stages. Other key counts, and scratch lanes, use `lane_classes`. These
+palettes support every layout. `key_counts` and `numbered_layout` cannot be combined.
+`osu-mania-argon.json` and `osu-mania-legacy.json` use this.
+
 Optional `scratch_placement` suggests explicit display-only sides (`1p`/`2p`,
 `left`/`right`). `rotate_dp5: true` instead suggests both scratches on the left
 only for two stages with five playable keys and one scratch each. BMSE uses this
@@ -80,3 +96,4 @@ and field swatch sheets under `/tmp/wormedit-theme-preview-fields`, and reports
 text contrast below 3:1. Warnings do not modify colors.
 See [iBMSC provenance](field/IBMSC-PROVENANCE.md) for the eight imported schemes
 and `python3 scripts/import-ibmsc-theme.py --check` for deterministic verification.
+The osu!mania schemes are covered by the [palette provenance](INTERFACE-PROVENANCE.md).

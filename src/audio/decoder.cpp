@@ -73,6 +73,25 @@ auto decoder_length_in_frames(ma_decoder& decoder, ma_uint64& frames) -> ma_resu
     return result;
 }
 
+// Other data can look like an MP3 header: FF FF bytes under an .ogg name opened as 27 seconds of audio
+// of which 768 frames decoded. Such a file has a length but nothing to read, which stops a playback
+// that relies on the length. `decoder` is at the start.
+auto is_start_decodable(ma_decoder& decoder, std::uint32_t channels, std::uint64_t frames) -> bool {
+    const auto expected = std::min<std::uint64_t>(frames, maximum_read_frames);
+    ma_format format{};
+    if (ma_decoder_get_data_format(&decoder, &format, nullptr, nullptr, nullptr, 0) != MA_SUCCESS) return false;
+    std::vector<std::byte> scratch(static_cast<std::size_t>(expected * ma_get_bytes_per_frame(format, channels)));
+    std::uint64_t decoded{};
+    while (decoded < expected) {
+        ma_uint64 frames_read{};
+        const auto result = ma_decoder_read_pcm_frames(&decoder, scratch.data(), expected - decoded, &frames_read);
+        decoded += frames_read;
+        if (result != MA_SUCCESS || frames_read == 0) break;
+    }
+    // Half: a sound may end a little before its stated length.
+    return decoded * 2 >= expected;
+}
+
 void set_error(std::string* destination, std::string message) {
     if (destination != nullptr) {
         *destination = std::move(message);
@@ -220,7 +239,13 @@ auto decoder_t::open(const std::filesystem::path& path, std::string* error_messa
         stream_info.source_frame_count = source_frames;
         stream_info.seekable = ma_decoder_seek_to_pcm_frame(&source_decoder, 0) == MA_SUCCESS;
     }
+    const bool is_audio = result != MA_SUCCESS || source_channels == 0 || !stream_info.seekable ||
+                          is_start_decodable(source_decoder, source_channels, source_frames);
     ma_decoder_uninit(&source_decoder);
+    if (!is_audio) {
+        set_error(error_message, "the file is damaged or is not audio");
+        return false;
+    }
     if (result != MA_SUCCESS || source_rate == 0 || source_channels == 0) {
         set_error(error_message, "could not inspect audio source (miniaudio result " +
                                      std::to_string(static_cast<int>(result)) + ")");

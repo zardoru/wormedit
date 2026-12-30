@@ -16,3 +16,4 @@
 - **Out of scope:** BMS detection and bounded timing compilation (T-382/T-383); converting osu columns into BMS scratch objects.
 
 - **Implementation evidence:** isolated relink against read-only main dependencies passes 58 lane-profile/osu cases (7,094 assertions), including 1,755 assertions in the two new SpecialStyle cases. Configured clang-tidy passes both changed production sources with no emitted diagnostics. Main application build and all 2,264 CTest cases pass (38.86 s); configured clang-tidy on main passes both changed production sources. Real-window visual validation remains unavailable in this sandbox; no user-desktop window was opened.
+- **Extension (2026-12-29):** 6K and 8K also have a SpecialStyle: one stage with a playable turntable column on the left. `has_osu_special_style()` owns the list of key counts for the reader, the writer and the layout pickers.

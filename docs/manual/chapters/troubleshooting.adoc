@@ -32,7 +32,8 @@ Changing the sound's name or WAV number does not repair its file path.
 |`Choose a player in Options → External players.`
 |Select a player, enter its executable/wrapper path and click Apply. See <<settings>>.
 |`External preview requires a selected BMS chart.`
-|Choose a BMS-family difficulty; use ordinary playback for osu!mania, StepMania or BMSON.
+|Choose a BMS-family difficulty; use ordinary playback or *Open in osu!* for osu!mania, StepMania
+or BMSON.
 |`Place the Compose cursor before playing externally from here.`
 |Click a chart position or move the cursor with the navigation keys, then retry Here.
 |`Player argument template has an unmatched quote.`
@@ -47,6 +48,12 @@ or remove a leftover only after verifying it is yours and no player uses it.
 |`External player launch failed:`
 |Check the path, executable permissions and wrapper/interpreter setup. Test the player directly
 with the same argument format; shell commands do not run inside the argument template.
+|`Could not open osu!. Set its path in Options → External players.`
+|osu! was not found, or its path is wrong. Enter the path of the program, for example your osu!
+AppImage, and click Apply. The notification's details name the cause.
+|`Open in osu!:`
+|The chart cannot be exported to osu!mania as it is. The rest of the message says why; relink
+missing sounds or images, or change the unsupported layout.
 |===
 
 == Export is refused or nothing appears

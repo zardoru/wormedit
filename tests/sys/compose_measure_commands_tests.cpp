@@ -300,3 +300,28 @@ TEST_CASE("batch length ratios retain compatible scoped BMS meters and materiali
     REQUIRE(undo_document_command(history));
     CHECK(history.read_chart(chart_id_t{2})->measures.size() == 2);
 }
+
+TEST_CASE("measure meter and length edits carry later content when bar lines do",
+          "[sys][measure-commands][measure-length]") {
+    auto song = measure_song();
+    song.charts.front().measures[1].notes = {{.id = object_id_t{41}, .position = {measure_id_t{4}, 240},
+                                              .lane = lane_id_t{1}}};
+    const std::array<std::uint64_t, 1> first{0};
+    const auto carried = [](const document_history_t& history) {
+        const auto* note = history.read_chart(chart_id_t{2})->find_note(object_id_t{41});
+        return note && note->position == local_position_t{measure_id_t{4}, 240};
+    };
+    fixture_t fixture({measure_id_t{3}, 0});
+    fixture.history = document_history_t::from(song);
+    fixture.state.bar_line_time = bar_line_time_t::propagate;
+    CHECK(apply_measures_meter(fixture.history, fixture.state, first, "3", "4") ==
+          "Meter updated. Later content moved with the bar lines.");
+    CHECK(carried(fixture.history));
+    fixture_t forced({measure_id_t{3}, 0});
+    forced.history = document_history_t::from(song);
+    (void)apply_measures_meter(forced.history, forced.state, first, "3", "4", nullptr, true);
+    CHECK(carried(forced.history));
+    auto by_length = document_history_t::from(song);
+    REQUIRE(apply_measures_length(by_length, chart_id_t{2}, first, "5", "4", bar_line_time_t::propagate).applied);
+    CHECK(carried(by_length));
+}

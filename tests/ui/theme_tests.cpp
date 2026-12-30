@@ -51,10 +51,10 @@ struct diagnostic_capture_t {
     }
 };
 } // namespace
-TEST_CASE("Field theme discovery loads all ten bundled schemes and preserves chrome", "[theme]") {
+TEST_CASE("Field theme discovery loads every bundled scheme and preserves chrome", "[theme]") {
     theme_fixture_t restore;
     load(source_themes());
-    REQUIRE(field_schemes().size() == 10);
+    REQUIRE(field_schemes().size() == 12);
     expect_theme(field_schemes().front().id == "wormedit");
     const auto chrome = ui(UiColor::background);
     const auto generation = field_generation();
@@ -275,6 +275,21 @@ TEST_CASE("osu mania skin colors semantic green and yellow lanes yellow at any c
     expect_theme(!field_uses_positions());
 }
 
+TEST_CASE("osu mania skins keep every lane distinct from the empty field", "[theme][semantic-skins]") {
+    theme_fixture_t restore;
+    load(source_themes());
+    for (const auto* scheme : {"osu-mania", "osu-mania-argon", "osu-mania-legacy"}) {
+        REQUIRE(select_field_scheme(scheme));
+        const auto field = compose(ComposeColor::viewport);
+        for (const std::uint8_t key : {1, 2, 3, 7, 8}) {
+            CAPTURE(scheme, int{key});
+            const auto lane = compose_key_color(key).lane;
+            const auto shift = [&](int fill, int below) { return std::abs(fill - below) * lane.a / 255; };
+            CHECK(std::max({shift(lane.r, field.r), shift(lane.g, field.g), shift(lane.b, field.b)}) >= 12);
+        }
+    }
+}
+
 TEST_CASE("Waveform opacity scales alpha without changing colors and invalidates retained fields", "[theme][feedback]") {
     set_field_waveform_opacity(75);
     const auto initial = field_generation();
@@ -452,6 +467,80 @@ TEST_CASE("Numbered palette compatibility requires exact classes and stage count
     expect_theme(field_scheme_id() == "wormedit");
     expect_theme(!select_field_scheme_for_layout("", "ibmsc-forme", four));
     expect_theme(field_scheme_id() == "ibmsc-forme");
+}
+
+namespace {
+auto profile_field_lanes(const wormedit::lane_input_profile_t& profile) -> std::vector<field_lane_t> {
+    std::vector<field_lane_t> result;
+    for (const auto& lane : profile.layout.lanes)
+        result.push_back({lane.display_order, static_cast<std::uint8_t>(lane.stage),
+            static_cast<std::uint8_t>(lane.key_color), static_cast<std::uint8_t>(lane.role), lane.id.value});
+    return result;
+}
+// Expected note colors in display order, stage after stage.
+void check_field_notes(std::string_view scheme, const wormedit::lane_input_profile_t& profile,
+                       const std::vector<nk_color>& expected) {
+    CAPTURE(scheme, profile.layout.profile_id);
+    const auto lanes = profile_field_lanes(profile);
+    REQUIRE(select_field_scheme_for_layout(scheme, "wormedit", lanes));
+    const auto ordered = profile.layout.lanes_in_stage_order();
+    REQUIRE(ordered.size() == expected.size());
+    for (std::size_t index = 0; index < ordered.size(); ++index) {
+        CAPTURE(index);
+        check_color(compose_key_color(ordered[index].key_color, ordered[index].id).note, expected[index]);
+    }
+}
+} // namespace
+
+TEST_CASE("Argon colors follow the key count and keep turntables apart", "[theme][semantic-skins]") {
+    theme_fixture_t restore;
+    load(source_themes());
+    const auto yellow = nk_rgb(255, 197, 40), orange = nk_rgb(252, 109, 1), pink = nk_rgb(213, 35, 90),
+               purple = nk_rgb(203, 60, 236), cyan = nk_rgb(72, 198, 255), green = nk_rgb(100, 192, 92),
+               special = nk_rgb(169, 106, 255);
+    const std::vector seven{pink, orange, pink, special, pink, orange, pink};
+    auto turntable = std::vector{purple};
+    turntable.insert(turntable.end(), seven.begin(), seven.end());
+    check_field_notes("osu-mania-argon", *wormedit::make_osu_mania_profile(4), {yellow, orange, pink, purple});
+    check_field_notes("osu-mania-argon", *wormedit::make_osu_mania_profile(7), seven);
+    check_field_notes("osu-mania-argon", *wormedit::make_osu_mania_profile(8),
+                      {purple, pink, orange, green, cyan, orange, pink, purple});
+    check_field_notes("osu-mania-argon", *wormedit::make_osu_mania_profile(8, true), turntable);
+    check_field_notes("osu-mania-argon", wormedit::make_bme_7k_profile(), turntable);
+    auto double_play = turntable;
+    double_play.insert(double_play.end(), seven.begin(), seven.end());
+    double_play.push_back(purple);
+    check_field_notes("osu-mania-argon", *wormedit::make_osu_mania_profile(16, true), double_play);
+    // Two dance pads have no turntable, so they count as one 8K field.
+    check_field_notes("osu-mania-argon", *wormedit::make_stepmania_profile_for("dance-double"),
+                      {purple, pink, orange, green, cyan, orange, pink, purple});
+    expect_theme(field_uses_positions());
+}
+
+TEST_CASE("Legacy osu colors alternate from the edges around a yellow center", "[theme][semantic-skins]") {
+    theme_fixture_t restore;
+    load(source_themes());
+    const auto gray = nk_rgb(200, 200, 200), pink = nk_rgb(226, 146, 184), yellow = nk_rgb(210, 202, 20);
+    check_field_notes("osu-mania-legacy", *wormedit::make_osu_mania_profile(4), {gray, pink, pink, gray});
+    check_field_notes("osu-mania-legacy", *wormedit::make_osu_mania_profile(7),
+                      {gray, pink, gray, yellow, gray, pink, gray});
+    check_field_notes("osu-mania-legacy", *wormedit::make_osu_mania_profile(8, true),
+                      {yellow, gray, pink, gray, yellow, gray, pink, gray});
+    // 13K has no list and falls back to its lane classes.
+    check_field_notes("osu-mania-legacy", *wormedit::make_osu_mania_profile(13),
+                      {gray, pink, gray, pink, gray, pink, yellow, pink, gray, pink, gray, pink, gray});
+}
+
+TEST_CASE("Malformed key-count palettes are rejected by name", "[theme][semantic-skins]") {
+    theme_fixture_t fixture;
+    fixture.write("short", R"({"version":2,"name":"Short","key_counts":{"colors":{"a":{"note":"#123456"}},"layouts":{"2":["a"]}}})");
+    fixture.write("unknown", R"({"version":2,"name":"Unknown","key_counts":{"colors":{},"layouts":{"1":["a"]}}})");
+    fixture.write("tint", R"({"version":2,"name":"Tint","key_counts":{"colors":{"a":{"note":"pink"}},"layouts":{"1":["a"]}}})");
+    diagnostic_capture_t capture;
+    load(fixture.directory);
+    expect_theme(field_schemes().size() == 1);
+    for (const auto* file : {"short.json", "unknown.json", "tint.json"})
+        expect_theme(capture.output.str().find(file) != std::string::npos);
 }
 
 TEST_CASE("Ungated positional files and malformed class descriptors reject atomically", "[theme][semantic-skins]") {

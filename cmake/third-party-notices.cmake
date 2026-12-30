@@ -26,6 +26,7 @@ else()
     set(wormedit_json_notice_source "${nlohmann_json_SOURCE_DIR}")
 endif()
 wormedit_install_notices(nlohmann-json "${wormedit_json_notice_source}/LICENSE.MIT")
+wormedit_install_notices(miniz "${wormedit_miniz_source_dir}/LICENSE")
 if(WORMEDIT_ENABLE_AUDIO_DECODER)
     wormedit_install_notices(miniaudio "${wormedit_miniaudio_source_dir}/LICENSE"
         "${wormedit_miniaudio_source_dir}/miniaudio.h"

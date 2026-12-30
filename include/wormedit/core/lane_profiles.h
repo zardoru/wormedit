@@ -2,6 +2,7 @@
 
 #include <wormedit/core/document.h>
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -164,7 +165,11 @@ struct stepmania_lane_spec_t {
     -> std::optional<lane_input_profile_t>;
 // osu!mania key layout: `osu-mania-Nk`, lanes "Key 1"..."Key N", 1 to 18 keys.
 [[nodiscard]] auto make_osu_mania_profile(std::uint32_t keys) -> std::optional<lane_input_profile_t>;
-// SpecialStyle 12K/16K use DP-like split stages with playable outside columns.
+// osu!mania's N+1 layouts: 6K and 8K are one stage with the turntable on the left, 12K and 16K are
+// two such stages with the turntables outside. The turntable columns stay playable lanes.
+inline constexpr std::array<std::uint32_t, 4> osu_special_style_keys{6, 8, 12, 16};
+[[nodiscard]] auto has_osu_special_style(std::size_t keys) -> bool;
+// Key counts without a SpecialStyle ignore the flag.
 [[nodiscard]] auto make_osu_mania_profile(std::uint32_t keys, bool special_style) -> std::optional<lane_input_profile_t>;
 
 // pump-single: down-left, up-left, center, up-right, down-right.

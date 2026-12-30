@@ -1,37 +1,37 @@
 {
   "version": 2,
   "name": "osu!mania · yellow centers",
-  "description": "Semantic white and blue lanes; both green and yellow classes use yellow. Missing classes inherit Wormedit.",
+  "description": "Semantic white and blue lanes on solid fills; both green and yellow classes use yellow. Missing classes inherit Wormedit.",
   "lane_classes": {
     "white": {
       "note": "#e2e8f0",
       "note_border": "#334155",
-      "lane": "#12131aa0",
-      "lane_alternate": "#12131aa0",
+      "lane": "#282a32",
+      "lane_alternate": "#282a32",
       "hold_body": "#e2e8f099",
       "lane_label": "#f0f4fa"
     },
     "blue": {
       "note": "#3b82f6",
       "note_border": "#1e40af",
-      "lane": "#172554a0",
-      "lane_alternate": "#172554a0",
+      "lane": "#172141",
+      "lane_alternate": "#172141",
       "hold_body": "#3b82f699",
       "lane_label": "#f0f4fa"
     },
     "green": {
       "note": "#facc15",
       "note_border": "#a16207",
-      "lane": "#422006a0",
-      "lane_alternate": "#422006a0",
+      "lane": "#321d10",
+      "lane_alternate": "#321d10",
       "hold_body": "#facc1599",
       "lane_label": "#f0f4fa"
     },
     "yellow": {
       "note": "#facc15",
       "note_border": "#a16207",
-      "lane": "#422006a0",
-      "lane_alternate": "#422006a0",
+      "lane": "#321d10",
+      "lane_alternate": "#321d10",
       "hold_body": "#facc1599",
       "lane_label": "#f0f4fa"
     }

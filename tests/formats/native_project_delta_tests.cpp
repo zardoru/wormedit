@@ -456,3 +456,29 @@ TEST_CASE("native loading and packed replay reject malformed authored notes",
     REQUIRE(replay);
     CHECK_FALSE(replay->finish().value);
 }
+
+namespace {
+void measure_wire_limits(const nlohmann::json& value, native_project_limits_t& limits,
+                         std::size_t depth = 1) {
+    ++limits.maximum_json_nodes;
+    if (!value.is_structured()) return;
+    limits.maximum_nesting_depth = std::max(depth, limits.maximum_nesting_depth);
+    for (const auto& child : value) measure_wire_limits(child, limits, depth + 1);
+}
+} // namespace
+
+TEST_CASE("native reader counts all wire nodes through measure packing", "[format][native-project]") {
+    auto song = delta_song();
+    song.charts.front().measures.push_back({.id = measure_id_t{4},
+        .notes = {{.id = object_id_t{13}, .position = {measure_id_t{4}, 0}, .lane = lane_id_t{1}}}});
+    const auto bytes = write_native_project(song).value.value();
+    native_project_limits_t limits{.maximum_json_nodes = 0, .maximum_nesting_depth = 0};
+    measure_wire_limits(nlohmann::json::parse(bytes), limits);
+    REQUIRE(parse_native_project(bytes, limits).value);
+    REQUIRE(native_project_replay_t::from(bytes, limits));
+    SECTION("one node short") { --limits.maximum_json_nodes; }
+    SECTION("one level short") { --limits.maximum_nesting_depth; }
+    const auto parsed = parse_native_project(bytes, limits);
+    CHECK(parsed.diagnostics.at(0).code == native_project_diagnostic_code_t::resource_limit);
+    CHECK_FALSE(native_project_replay_t::from(bytes, limits));
+}

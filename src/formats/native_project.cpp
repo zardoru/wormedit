@@ -1436,124 +1436,6 @@ auto is_valid_enum_domains(const song_document_t& song, std::size_t maximum_dept
     });
 }
 
-auto is_lexical_nesting_within(std::string_view source, std::size_t maximum_depth) -> bool {
-    std::size_t depth{};
-    bool in_string{};
-    bool escaped{};
-    for (const auto character : source) {
-        if (in_string) {
-            if (escaped) {
-                escaped = false;
-            } else if (character == '\\') {
-                escaped = true;
-            } else if (character == '"') {
-                in_string = false;
-            }
-            continue;
-        }
-        if (character == '"') {
-            in_string = true;
-        } else if (character == '{' || character == '[') {
-            if (depth == maximum_depth) {
-                return false;
-            }
-            ++depth;
-        } else if ((character == '}' || character == ']') && depth > 0) {
-            --depth;
-        }
-    }
-    return true;
-}
-
-class json_limit_sax_t final : public nlohmann::json_sax<json> {
-  public:
-    json_limit_sax_t(std::size_t maximum_nodes, std::size_t maximum_depth)
-        : maximum_nodes_(maximum_nodes), maximum_depth_(maximum_depth) {}
-
-    auto null() -> bool override {
-        return scalar();
-    }
-    auto boolean(bool) -> bool override {
-        return scalar();
-    }
-    auto number_integer(number_integer_t) -> bool override {
-        return scalar();
-    }
-    auto number_unsigned(number_unsigned_t) -> bool override {
-        return scalar();
-    }
-    auto number_float(number_float_t, const string_t&) -> bool override {
-        return scalar();
-    }
-    auto string(string_t&) -> bool override {
-        return scalar();
-    }
-    auto binary(binary_t&) -> bool override {
-        return scalar();
-    }
-    auto start_object(std::size_t) -> bool override {
-        return start_container();
-    }
-    auto key(string_t&) -> bool override {
-        return true;
-    }
-    auto end_object() -> bool override {
-        if (depth_ > 0) {
-            --depth_;
-        }
-        return true;
-    }
-    auto start_array(std::size_t) -> bool override {
-        return start_container();
-    }
-    auto end_array() -> bool override {
-        if (depth_ > 0) {
-            --depth_;
-        }
-        return true;
-    }
-    auto parse_error(std::size_t, const std::string&, const nlohmann::detail::exception&)
-        -> bool override {
-        malformed_ = !limit_exceeded_;
-        return false;
-    }
-
-    [[nodiscard]] auto is_limit_exceeded() const noexcept -> bool {
-        return limit_exceeded_;
-    }
-    [[nodiscard]] auto is_malformed() const noexcept -> bool {
-        return malformed_;
-    }
-
-  private:
-    auto scalar() -> bool {
-        return count_node();
-    }
-    auto start_container() -> bool {
-        if (!count_node() || depth_ == maximum_depth_) {
-            limit_exceeded_ = true;
-            return false;
-        }
-        ++depth_;
-        return true;
-    }
-    auto count_node() -> bool {
-        if (nodes_ == maximum_nodes_) {
-            limit_exceeded_ = true;
-            return false;
-        }
-        ++nodes_;
-        return true;
-    }
-
-    std::size_t maximum_nodes_{};
-    std::size_t maximum_depth_{};
-    std::size_t nodes_{};
-    std::size_t depth_{};
-    bool limit_exceeded_{};
-    bool malformed_{};
-};
-
 auto is_signed_numeric_field(std::string_view key, bool signed_array) -> bool {
     return key == "numerator" || key == "selected_value" || key == "value" ||
            key == "audio_milliseconds" || key == "start_time_ms" || key == "end_time_ms" ||
@@ -1709,8 +1591,18 @@ auto object_schema_shape_equal(const json& input, const json& canonical,
     if (!input.is_object() || !canonical.is_object()) {
         return false;
     }
-    const auto legacy_shape = is_allows_legacy_object_shape(input, canonical, context);
-    if (input.size() != canonical.size() && !legacy_shape) {
+    // Both JSON objects iterate in key order. Only legacy records with
+    // omitted fields need individual lookups.
+    if (input.size() == canonical.size()) {
+        auto expected = canonical.begin();
+        for (auto item = input.begin(); item != input.end(); ++item, ++expected) {
+            if (item.key() != expected.key() ||
+                !schema_shape_equal(*item, *expected, object_child_context(item.key())))
+                return false;
+        }
+        return true;
+    }
+    if (!is_allows_legacy_object_shape(input, canonical, context)) {
         return false;
     }
     for (const auto& [key, value] : input.items()) {
@@ -2046,30 +1938,6 @@ auto parse_native_project(std::string_view bytes, native_project_limits_t limits
 
 namespace native_project_internal {
 
-auto check_native_json(std::string_view bytes, native_project_limits_t limits)
-    -> result_t<void, error_t<failure_code_t>> {
-    if (bytes.size() > limits.maximum_source_bytes)
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded,
-            "native project exceeds the configured byte limit"});
-    if (!is_lexical_nesting_within(bytes, limits.maximum_nesting_depth))
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded,
-            "native project exceeds the configured nesting-depth limit"});
-    json_limit_sax_t sax{limits.maximum_json_nodes, limits.maximum_nesting_depth};
-    if (!json::sax_parse(bytes.begin(), bytes.end(), &sax))
-        return std::unexpected(error_t<failure_code_t>{
-            sax.is_limit_exceeded() ? failure_code_t::capacity_exceeded : failure_code_t::invalid_data,
-            sax.is_limit_exceeded() ? "native project exceeds the configured JSON node or nesting-depth limit"
-                : "native project JSON is malformed"});
-    return {};
-}
-
-auto parse_native_root(std::string_view bytes, native_project_limits_t limits)
-    -> result_t<json, error_t<failure_code_t>> {
-    if (const auto checked = check_native_json(bytes, limits); !checked)
-        return std::unexpected(checked.error());
-    return json::parse(bytes);
-}
-
 namespace {
 auto has_native_note_shape(const json& value, const note_t& note) -> bool {
     // These fields are the only variable containers in a native note.
@@ -2096,7 +1964,8 @@ auto decode_measure_notes(const json& wire) -> measure_notes_t {
 
 class native_measure_reader_t {
   public:
-    explicit native_measure_reader_t(std::vector<measure_notes_t>* decoded) : decoded_(decoded) {}
+    native_measure_reader_t(native_project_limits_t limits, bool pack, std::vector<measure_notes_t>* decoded)
+        : limits_(limits), pack_(pack), decoded_(decoded) {}
 
     auto parse(std::string_view bytes) -> json {
         bytes_ = bytes;
@@ -2108,15 +1977,24 @@ class native_measure_reader_t {
   private:
     using event_t = json::parse_event_t;
 
+    // Count every wire value once, including values later replaced by packed
+    // arrays. Only the retained DOM budget recovers space after each measure.
+    void count_node(int depth, bool container) {
+        if (container && static_cast<std::size_t>(depth) >= limits_.maximum_nesting_depth)
+            throw std::length_error("native project exceeds the configured nesting-depth limit");
+        if (++wire_nodes_ > limits_.maximum_json_nodes)
+            throw std::length_error("native project exceeds the configured JSON node limit");
+        if (++dom_nodes_ > native_project_limits_t::maximum_materialized_json_nodes)
+            throw std::length_error("native project exceeds the retained JSON node budget");
+    }
+
     auto visit(int depth, event_t event, json& value) -> bool {
-        if (event == event_t::key && depth <= 5)
-            keys_[static_cast<std::size_t>(depth)] = value.get<std::string>();
-        if (event == event_t::object_start || event == event_t::array_start || event == event_t::value) {
-            if (++dom_nodes_ > native_project_limits_t::maximum_materialized_json_nodes)
-                throw std::length_error("native project exceeds the retained JSON node budget");
-        }
-        if (depth <= 5 && (event == event_t::object_start || event == event_t::array_start))
-            containers_[static_cast<std::size_t>(depth)] = event;
+        const bool container = event == event_t::object_start || event == event_t::array_start;
+        if (container || event == event_t::value) count_node(depth, container);
+        if (!pack_ || depth > 5) return true;
+        const auto level = static_cast<std::size_t>(depth);
+        if (event == event_t::key) keys_[level] = value.get<std::string>();
+        if (container) containers_[level] = event;
         if (depth == 5 && event == event_t::object_end && is_authored_measure())
             pack_notes(value);
         return true;
@@ -2158,6 +2036,9 @@ class native_measure_reader_t {
         *notes = json::binary({bytes.begin(), bytes.end()}, nodes);
     }
 
+    native_project_limits_t limits_;
+    bool pack_;
+    std::size_t wire_nodes_{};
     std::vector<measure_notes_t>* decoded_;
     std::string_view bytes_;
     std::array<std::string, 6> keys_;
@@ -2217,23 +2098,30 @@ auto packed_native_wire_size(const json& value) -> std::size_t {
     return size;
 }
 
-static auto read_native_root(std::string_view bytes, native_project_limits_t limits,
+static auto read_native_root(std::string_view bytes, native_project_limits_t limits, bool pack,
                              std::vector<measure_notes_t>* decoded)
     -> result_t<json, error_t<failure_code_t>> {
-    if (const auto checked = check_native_json(bytes, limits); !checked)
-        return std::unexpected(checked.error());
+    if (bytes.size() > limits.maximum_source_bytes)
+        return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded,
+            "native project exceeds the configured byte limit"});
     try {
-        return native_measure_reader_t{decoded}.parse(bytes);
+        return native_measure_reader_t{limits, pack, decoded}.parse(bytes);
     } catch (const std::length_error& exception) {
         return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded, exception.what()});
-    } catch (const json::exception& exception) {
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_data, exception.what()});
+    } catch (const json::exception&) {
+        return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_data,
+            "native project JSON is malformed"});
     }
+}
+
+auto parse_native_root(std::string_view bytes, native_project_limits_t limits)
+    -> result_t<json, error_t<failure_code_t>> {
+    return read_native_root(bytes, limits, false, nullptr);
 }
 
 auto parse_packed_native_root(std::string_view bytes, native_project_limits_t limits)
     -> result_t<json, error_t<failure_code_t>> {
-    return read_native_root(bytes, limits, nullptr);
+    return read_native_root(bytes, limits, true, nullptr);
 }
 
 namespace {
@@ -2330,7 +2218,7 @@ auto build_native_project_parse(std::string_view bytes, native_project_limits_t 
     std::uint32_t target_version, std::span<const migration_t> table) -> native_project_parse_outcome_t {
     native_project_parse_outcome_t result;
     std::vector<measure_notes_t> decoded;
-    auto root = read_native_root(bytes, limits, &decoded);
+    auto root = read_native_root(bytes, limits, true, &decoded);
     if (!root) {
         result.diagnostics.push_back({diagnostic_severity_t::error,
             root.error().code == failure_code_t::capacity_exceeded ? native_project_diagnostic_code_t::resource_limit
@@ -2343,14 +2231,13 @@ auto build_native_project_parse(std::string_view bytes, native_project_limits_t 
         document->value("schema_version", json{}) == target_version)
         return build_native_project_from_root(std::move(*root), limits, target_version, table, true, &decoded);
     // Older schemas require their original JSON for the migration table.
-    if (const auto legacy = check_native_json(bytes, {.maximum_source_bytes = limits.maximum_source_bytes,
-           .maximum_json_nodes = std::min(limits.maximum_json_nodes, native_project_limits_t::maximum_materialized_json_nodes),
-           .maximum_nesting_depth = limits.maximum_nesting_depth}); !legacy) {
+    auto legacy = parse_native_root(bytes, limits);
+    if (!legacy) {
         result.diagnostics.push_back({diagnostic_severity_t::error, native_project_diagnostic_code_t::resource_limit,
                                       legacy.error().message, "$"});
         return result;
     }
-    return build_native_project_from_root(json::parse(bytes), limits, target_version, table);
+    return build_native_project_from_root(std::move(*legacy), limits, target_version, table);
 }
 
 auto decode_packed_native_root(const json& root, native_project_limits_t limits)

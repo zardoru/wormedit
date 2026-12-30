@@ -109,6 +109,12 @@ This preserves the project policy: omitted designated members use their defaults
 while omitted positional members remain errors. GCC's warning policy and the
 separately pinned complexity toolchain remain unchanged.
 
+## Recovery checksums
+
+Native Linux builds use OpenSSL 3 libcrypto for SHA-256 when CMake finds it.
+Other builds and systems without libcrypto use the built-in implementation.
+Both produce the same recovery and journal checksums.
+
 ## Update check (libcurl)
 
 The native editor's update check ([docs/update-check.md](update-check.md)) links libcurl. Install

@@ -165,9 +165,11 @@ Crash reports contain build ID, platform, exception/signal code, thread identifi
 ### Large authored projects
 
 Current-schema native saves emit the existing JSON envelope and field order.
-Authored note arrays are written incrementally. The reader checks the full
-input's byte, value-count and nesting limits, then decodes authored notes while
-each measure is in memory. Ordinary loads reuse the canonical shape of a plain
+Authored note arrays are written incrementally. The reader checks byte length
+before parsing and enforces value-count and nesting limits as it reads JSON.
+It decodes authored notes while each measure is in memory. Releasing a measure's
+note array frees space in the retained JSON budget. All its values still count
+toward the input limit. Ordinary loads reuse the canonical shape of a plain
 note. Notes with variable containers use their own serialized shape. Journal
 replay retains original JSON tokens and expands an array when a delta addresses
 its notes. The same native
@@ -224,6 +226,13 @@ recovery case took 100.5 s to publish, 67.1 s to scan and 6.35 s to recover
 into the session. Peak process RSS was 8.2 GiB. Reusing a snapshot trades
 memory while the prompt is open for a faster action. The scan still has to
 decode the entire project before it can recommend a candidate.
+
+With limits checked during JSON decoding and OpenSSL 3 available on Linux,
+the same isolated case took 77.5 s to publish, 45.9 s to scan and 1.59 s to
+recover. Peak process RSS was 8.2 GiB. A separate two-difficulty profile
+before this change attributed 2.81 s of a 3.90 s scan to native parsing,
+0.65 s to both checksums, 0.39 s to envelope parsing and 0.045 s to reading
+the file. Disk latency will vary with filesystem caching.
 
 The journal run wrote a 1,484,130,751-byte seed-and-delta file. The seed
 append took 43 s and the note delta took 31 ms. Replay checked the updated

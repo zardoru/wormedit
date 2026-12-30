@@ -376,6 +376,22 @@ if(NOT EMSCRIPTEN AND NOT WORMEDIT_UPDATE_CHECK STREQUAL "OFF")
     endif()
 endif()
 
+# Use the system SHA-256 implementation where available. Keep cross builds
+# independent of host libraries and preserve the AppImage static crypto link.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+    block()
+        if(WORMEDIT_BUNDLED_CURL)
+            set(OPENSSL_USE_STATIC_LIBS ON)
+        endif()
+        find_package(OpenSSL 3 QUIET COMPONENTS Crypto)
+        if(OpenSSL_FOUND)
+            target_link_libraries(wormedit_persistence PRIVATE OpenSSL::Crypto)
+            set_property(SOURCE src/formats/native_project_storage.cpp APPEND PROPERTY
+                COMPILE_DEFINITIONS WORMEDIT_HAS_OPENSSL=1)
+        endif()
+    endblock()
+endif()
+
 find_package(Iconv QUIET)
 if(Iconv_FOUND)
     target_link_libraries(wormedit_core PRIVATE Iconv::Iconv)

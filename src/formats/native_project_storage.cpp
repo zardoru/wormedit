@@ -5,6 +5,9 @@
 #include <wormedit/persistence/command_journal.h>
 
 #include <nlohmann/json.hpp>
+#ifdef WORMEDIT_HAS_OPENSSL
+#include <openssl/evp.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -166,9 +169,27 @@ auto is_document_current(const song_document_t& song, expected_document_t expect
     return song.id == expected.id && song.revision == expected.revision;
 }
 
-// SHA-256 keeps the recovery checksum self-contained and available in the
-// headless core on all three desktop platforms.
+template <typename Word, std::size_t N>
+auto sha256_hex(const std::array<Word, N>& hash) -> std::string {
+    static_assert(sizeof(Word) * N == 32);
+    constexpr char digits[] = "0123456789abcdef";
+    std::string result;
+    result.reserve(64);
+    for (const auto word : hash) {
+        for (int shift = std::numeric_limits<Word>::digits - 4; shift >= 0; shift -= 4) {
+            result.push_back(digits[(word >> shift) & 0x0fU]);
+        }
+    }
+    return result;
+}
+
 auto sha256(std::string_view input) -> std::string {
+#ifdef WORMEDIT_HAS_OPENSSL
+    std::array<unsigned char, 32> digest{};
+    if (EVP_Digest(input.data(), input.size(), digest.data(), nullptr, EVP_sha256(), nullptr) == 1)
+        return sha256_hex(digest);
+#endif
+    // Keep recovery available on platforms without a SHA-256 provider.
     constexpr std::array<std::uint32_t, 64> constants{
         0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U, 0x3956c25bU, 0x59f111f1U, 0x923f82a4U,
         0xab1c5ed5U, 0xd807aa98U, 0x12835b01U, 0x243185beU, 0x550c7dc3U, 0x72be5d74U, 0x80deb1feU,
@@ -252,15 +273,7 @@ auto sha256(std::string_view input) -> std::string {
         hash[7] += h;
     }
 
-    constexpr char digits[] = "0123456789abcdef";
-    std::string result;
-    result.reserve(64);
-    for (const auto word : hash) {
-        for (int shift = 28; shift >= 0; shift -= 4) {
-            result.push_back(digits[(word >> shift) & 0x0fU]);
-        }
-    }
-    return result;
+    return sha256_hex(hash);
 }
 
 auto strict_unsigned(const json& value) -> std::uint64_t {

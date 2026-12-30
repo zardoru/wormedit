@@ -233,6 +233,15 @@ TEST_CASE("recovery envelopes reject duplicate fields and trailing JSON",
     CHECK_FALSE(wormedit::parse_native_project_recovery_snapshot(bytes + "{}").value);
 }
 
+TEST_CASE("native recovery checksums match SHA-256 test vectors", "[format][native-project][recovery]") {
+    CHECK(wormedit::native_project_content_checksum("") ==
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    CHECK(wormedit::native_project_content_checksum("abc") ==
+          "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    CHECK(wormedit::native_project_content_checksum(std::string(1'000'000, 'a')) ==
+          "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
 TEST_CASE("recovery snapshots carry a validated SHA-256 envelope and exact document identity",
           "[unit][format][native-project][recovery]") {
     temporary_directory_t directory;

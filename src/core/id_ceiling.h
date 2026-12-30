@@ -200,10 +200,8 @@ template<> struct id_declarations_t<chart_id_t> {
 template<class Query>
 auto maximum_history_identity(const document_history_t& history, std::uint64_t maximum, Query query) -> std::uint64_t {
     const auto scan = [&](const auto& records) {
-        for (const auto& record : records) {
-            maximum = std::max(maximum, query(record.before));
-            maximum = std::max(maximum, query(record.after));
-        }
+        for (const auto& record : records)
+            maximum = std::max(maximum, query(record.snapshot));
     };
     scan(history.undo); scan(history.redo);
     return maximum;
@@ -265,6 +263,9 @@ template<class Id> struct id_ceiling_t {
     static auto from(const document_history_t& history, const song_document_t& working,
         std::size_t bound = std::numeric_limits<std::size_t>::max()) -> id_ceiling_t {
         auto result = from(working, bound);
+        // A staged deletion must still reserve the ID in the live version.
+        if (&working != &history.document)
+            result.maximum = std::max(result.maximum, from(history.document).maximum);
         result.maximum = maximum_history_identity(history, result.maximum,
             [](const song_document_t& song) { return from(song).maximum; });
         return result;

@@ -373,7 +373,10 @@ void to_json(json& value, const measure_chunk_t& measure) { value = encode_nativ
 void from_json(const json& value, measure_chunk_t& measure) {
     value.at("id").get_to(measure.id);
     value.at("definition").get_to(measure.definition);
-    value.at("notes").get_to(measure.notes);
+    const auto notes = value.at("notes").get<std::vector<note_t>>();
+    measure.notes.clear();
+    measure.notes.reserve(notes.size());
+    for (const auto& note : notes) measure.notes.push_back(note);
     value.at("bgm_events").get_to(measure.bgm_events);
 }
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(bms_measure_length_projection_t, measure_index, source_order,
@@ -1742,6 +1745,21 @@ auto schema_shape_equal(const json& input, const json& canonical,
     return true;
 }
 
+// Reject provably oversized authored charts before allocating a JSON tree for
+// every note. Count only the note and its always-present direct children. The
+// exact check below still covers nested fields and the rest of the document.
+auto can_fit_note_nodes(const song_document_t& song, std::size_t maximum_nodes) -> bool {
+    static const auto minimum_nodes = 1 + json(note_t{}).size();
+    auto remaining = maximum_nodes / minimum_nodes;
+    for (const auto& chart : song.charts) {
+        for (const auto& measure : chart.measures) {
+            if (measure.notes.size() > remaining) return false;
+            remaining -= measure.notes.size();
+        }
+    }
+    return true;
+}
+
 auto is_json_nodes_within(const json& root, std::size_t maximum_nodes, std::size_t maximum_depth)
     -> bool {
     std::vector<std::pair<const json*, std::size_t>> pending{{&root, 1}};
@@ -1845,7 +1863,14 @@ auto write_native_project(const song_document_t& song, native_project_limits_t l
     native_project_write_outcome_t result{};
     result.diagnostics = native_project_internal::validate_native_document(song, limits);
     if (!result.ok()) return result;
+    const auto node_limit_failure = []() -> native_project_write_outcome_t {
+        return {.diagnostics = {{diagnostic_severity_t::error, native_project_diagnostic_code_t::resource_limit,
+            "native project exceeds the configured JSON node or nesting-depth limit", "$"}}};
+    };
     try {
+        if (!can_fit_note_nodes(song, limits.maximum_json_nodes)) {
+            return node_limit_failure();
+        }
         json serialized_document = song;
         if (song.schema_version < native_project_schema_version) {
             const auto migrated = native_project_internal::migrate_document(
@@ -1862,10 +1887,7 @@ auto write_native_project(const song_document_t& song, native_project_limits_t l
         }
         const auto root = native_project_internal::encode_native_root(std::move(serialized_document));
         if (!is_json_nodes_within(root, limits.maximum_json_nodes, limits.maximum_nesting_depth)) {
-            result.diagnostics.push_back(
-                {diagnostic_severity_t::error, native_project_diagnostic_code_t::resource_limit,
-                 "native project exceeds the configured JSON node or nesting-depth limit", "$"});
-            return result;
+            return node_limit_failure();
         }
         auto bytes = root.dump();
         bytes.push_back('\n');

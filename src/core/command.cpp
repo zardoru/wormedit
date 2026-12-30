@@ -336,14 +336,13 @@ static auto commit_validated_document(document_history_t& history, song_document
     history.publications.prepare(history.document);
     document_command_record_t record{
         .label = std::move(label),
-        .before = history.document,
-        .after = std::move(proposed),
+        .snapshot = std::move(history.document),
         .sequence = history.next_history_sequence++,
     };
-    history.document = record.after;
-    reconcile_bms_edit_target(history, record.before);
+    history.document = std::move(proposed);
+    reconcile_bms_edit_target(history, record.snapshot);
     history.undo.push_back(std::move(record));
-    history.publications.notify(history.document, history.undo.back().before.revision, history.undo.back().label);
+    history.publications.notify(history.document, history.undo.back().snapshot.revision, history.undo.back().label);
     trim_undo_history(history);
     history.redo.clear();
     history.selections.redo.clear();
@@ -590,31 +589,27 @@ auto apply_redivision_command(document_history_t& history,
     return result;
 }
 
-auto undo_document_command(document_history_t& history) -> bool {
-    if (history.undo.empty()) {
-        return false;
-    }
+namespace {
+auto restore_snapshot(document_history_t& history, std::vector<document_command_record_t>& source,
+                      std::vector<document_command_record_t>& destination, std::string_view label) -> bool {
+    if (source.empty()) return false;
     history.publications.prepare(history.document);
-    auto record = std::move(history.undo.back());
-    history.undo.pop_back();
-    history.document = record.before;
-    reconcile_bms_edit_target(history, record.after);
-    history.publications.notify(history.document, record.after.revision, "Undo");
-    history.redo.push_back(std::move(record));
+    auto record = std::move(source.back());
+    source.pop_back();
+    std::swap(history.document, record.snapshot);
+    reconcile_bms_edit_target(history, record.snapshot);
+    history.publications.notify(history.document, record.snapshot.revision, label);
+    destination.push_back(std::move(record));
     return true;
+}
+} // namespace
+
+auto undo_document_command(document_history_t& history) -> bool {
+    return restore_snapshot(history, history.undo, history.redo, "Undo");
 }
 
 auto redo_document_command(document_history_t& history) -> bool {
-    if (history.redo.empty()) {
-        return false;
-    }
-    history.publications.prepare(history.document);
-    auto record = std::move(history.redo.back());
-    history.redo.pop_back();
-    history.document = record.after;
-    reconcile_bms_edit_target(history, record.before);
-    history.publications.notify(history.document, record.before.revision, "Redo");
-    history.undo.push_back(std::move(record));
+    if (!restore_snapshot(history, history.redo, history.undo, "Redo")) return false;
     trim_undo_history(history);
     return true;
 }

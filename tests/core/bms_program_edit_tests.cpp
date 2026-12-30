@@ -567,7 +567,7 @@ TEST_CASE("Actual scoped hold dispatch keeps its captured Chart after selection 
 
 namespace {
 void preview_scoped_consumption(document_history_t& history, editor_interaction_state_t& state,
-    const std::vector<note_t>& original, local_position_t tail, bool resizing) {
+    const measure_notes_t& original, local_position_t tail, bool resizing) {
     const auto before = history.document.prepared_bms_programs.front();
     state.active_lane = original.front().lane;
     REQUIRE(dispatch_editor_action(history, state, resizing

@@ -15,12 +15,14 @@
 #include <wormedit/core/export_audio.h>
 
 #include <algorithm>
+#include <atomic>
 #include <span>
 #include <array>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -250,10 +252,107 @@ struct bgm_event_t {
     auto operator==(const bgm_event_t&) const -> bool = default;
 };
 
+// Copies share a measure's notes until a writer needs them. A mutable reference
+// can outlive the call that returned it, including across a nested snapshot.
+// Once exposed, that buffer stays private and subsequent copies clone it.
+// Const iterators and views are valid only until the next mutable access.
+class measure_notes_t {
+    using storage_t = std::vector<note_t>;
+    // A fresh buffer can be shared OR lend a mutable reference, never both.
+    // Const snapshot copies may freeze the same buffer on multiple threads.
+    enum class access_t { fresh, shared, exposed };
+    struct buffer_t {
+        storage_t notes;
+        std::atomic<access_t> access{access_t::fresh};
+    };
+
+  public:
+    using value_type = note_t;
+    using iterator = storage_t::iterator;
+    using const_iterator = storage_t::const_iterator;
+
+    measure_notes_t() = default;
+    measure_notes_t(std::initializer_list<note_t> notes)
+        : buffer_(std::make_shared<buffer_t>(storage_t(notes))) {}
+    measure_notes_t(const measure_notes_t& other) : buffer_(other.snapshot()) {}
+    measure_notes_t(measure_notes_t&&) noexcept = default;
+    auto operator=(measure_notes_t&&) noexcept -> measure_notes_t& = default;
+    auto operator=(const measure_notes_t& other) -> measure_notes_t& {
+        if (this != &other) buffer_ = other.snapshot();
+        return *this;
+    }
+
+    [[nodiscard]] auto read() const noexcept -> const storage_t& {
+        static const storage_t empty;
+        return buffer_ ? buffer_->notes : empty;
+    }
+    [[nodiscard]] auto edit() -> storage_t& {
+        auto& values = writable();
+        buffer_->access.store(access_t::exposed, std::memory_order_relaxed);
+        return values;
+    }
+    [[nodiscard]] auto operator==(const measure_notes_t& other) const -> bool {
+        return buffer_ == other.buffer_ || read() == other.read();
+    }
+    [[nodiscard]] auto empty() const noexcept -> bool { return read().empty(); }
+    [[nodiscard]] auto size() const noexcept -> std::size_t { return read().size(); }
+    auto begin() const noexcept -> const_iterator { return read().begin(); }
+    auto end() const noexcept -> const_iterator { return read().end(); }
+    auto begin() -> iterator { return edit().begin(); }
+    auto end() -> iterator { return edit().end(); }
+    auto front() const -> const note_t& { return read().front(); }
+    auto front() -> note_t& { return edit().front(); }
+    auto back() const -> const note_t& { return read().back(); }
+    auto back() -> note_t& { return edit().back(); }
+    auto operator[](std::size_t i) const -> const note_t& { return read()[i]; }
+    auto operator[](std::size_t i) -> note_t& { return edit()[i]; }
+    auto at(std::size_t i) const -> const note_t& { return read().at(i); }
+    auto at(std::size_t i) -> note_t& { return edit().at(i); }
+    auto data() const noexcept -> const note_t* { return read().data(); }
+    auto data() -> note_t* { return edit().data(); }
+
+    void reserve(std::size_t count) { writable().reserve(count); }
+    void push_back(const note_t& note) { writable().push_back(note); }
+    void pop_back() { writable().pop_back(); }
+    void resize(std::size_t count) { writable().resize(count); }
+    void clear() noexcept {
+        if (is_shared()) buffer_.reset();
+        else if (buffer_) buffer_->notes.clear();
+    }
+    auto insert(iterator where, const note_t& note) -> iterator { return edit().insert(where, note); }
+    auto erase(iterator where) -> iterator { return edit().erase(where); }
+    auto erase(iterator first, iterator last) -> iterator { return edit().erase(first, last); }
+
+    // Cross-measure deletions usually miss most measures. Inspect them read-only.
+    template<class Predicate> auto erase_if(Predicate matches) -> std::size_t {
+        if (std::ranges::none_of(read(), matches)) return 0;
+        return std::erase_if(writable(), [&](const note_t& note) { return matches(note); });
+    }
+
+  private:
+    [[nodiscard]] auto snapshot() const -> std::shared_ptr<buffer_t> {
+        if (!buffer_) return {};
+        const auto access = buffer_->access.load(std::memory_order_relaxed);
+        if (access == access_t::exposed) return std::make_shared<buffer_t>(buffer_->notes);
+        if (access == access_t::fresh)
+            buffer_->access.store(access_t::shared, std::memory_order_relaxed);
+        return buffer_;
+    }
+    [[nodiscard]] auto is_shared() const noexcept -> bool {
+        return buffer_ && buffer_->access.load(std::memory_order_relaxed) == access_t::shared;
+    }
+    auto writable() -> storage_t& {
+        if (!buffer_) buffer_ = std::make_shared<buffer_t>();
+        else if (is_shared()) buffer_ = std::make_shared<buffer_t>(buffer_->notes);
+        return buffer_->notes;
+    }
+    std::shared_ptr<buffer_t> buffer_;
+};
+
 struct measure_chunk_t {
     measure_id_t id;
     measure_definition_t definition{{1, 1}, meter_t{4, 4}};
-    std::vector<note_t> notes;
+    measure_notes_t notes;
     std::vector<bgm_event_t> bgm_events;
     auto operator==(const measure_chunk_t&) const -> bool = default;
 };

@@ -100,7 +100,11 @@ template<class Chart, class Id, class Member>
 auto find_measure_object(Chart& chart, Id id, Member member)
     -> decltype(&(chart.measures.front().*member).front()) {
     for (auto& measure : chart.measures) {
-        if (auto* found = find_id(measure.*member, id)) return found;
+        const auto& values = measure.*member;
+        if (const auto* found = find_id(values, id)) {
+            const auto index = static_cast<std::size_t>(found - values.data());
+            return &(measure.*member)[index];
+        }
     }
     return nullptr;
 }
@@ -785,7 +789,7 @@ auto validate_bms_control_tree(const chart_document_t& chart, diagnostic_list_t&
     validate_active_bms_branch_selection(chart, nodes_by_id, diagnostics);
 }
 
-auto position_row_or_diagnostic(const measure_index_t& index, local_position_t position,
+auto position_row_or_diagnostic(const measure_lookup_t& index, local_position_t position,
                                 diagnostic_list_t& diagnostics,
                                 std::optional<object_id_t> object = std::nullopt)
     -> std::optional<std::uint64_t> {
@@ -809,9 +813,10 @@ auto position_row_or_diagnostic(const measure_index_t& index, local_position_t p
     return row;
 }
 
-auto is_lane_active(const chart_document_t& chart, const measure_index_t& index,
+auto is_lane_active(const chart_document_t& chart, const measure_lookup_t& index,
                     local_position_t position, lane_id_t lane) -> bool {
-    const auto* layout = effective_layout(chart, index, position);
+    const auto* layout = effective_layout_by_row(chart, position,
+        [&index](local_position_t point) { return index.row_of(point); });
     return layout != nullptr && layout->has_lane(lane);
 }
 
@@ -985,7 +990,7 @@ auto validate_semantic_sound_link(semantic_sound_links_t& links, object_id_t sem
 
 struct chart_object_validation_t {
     const chart_document_t& chart;
-    const measure_index_t& index;
+    const measure_lookup_t& index;
     const std::unordered_set<std::uint64_t>& resources;
     diagnostic_list_t& diagnostics;
     std::unordered_set<std::uint64_t>& object_ids;
@@ -1358,7 +1363,7 @@ auto validate_chart(const chart_document_t& chart,
         diagnostics.insert(diagnostics.end(), index_diagnostics.begin(), index_diagnostics.end());
         return;
     }
-    const auto& index = *built_index;
+    const auto index = measure_lookup_t::from(*built_index);
     validate_bms_measure_projections(chart, diagnostics);
     std::unordered_set<std::uint64_t> object_ids;
 

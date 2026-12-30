@@ -68,7 +68,7 @@ TEST_CASE("Only notes that play the same hitsound share its volume", "[unit][for
     chart.normalize_hitsound_volume = true;
     auto& notes = chart.measures.front().notes;
     const auto add = [&](std::uint64_t id, osu_hitsample_t sample) -> note_t& {
-        return notes.emplace_back(note_t{.id = object_id_t{id}, .position = {measure_id_t{2}, 0},
+        return notes.edit().emplace_back(note_t{.id = object_id_t{id}, .position = {measure_id_t{2}, 0},
             .lane = lane_id_t{id}, .osu_hitsample = std::move(sample)});
     };
     const auto shares = [&] { return osu_row_volumes_t::from(chart).shares; };

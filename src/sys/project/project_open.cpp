@@ -495,17 +495,18 @@ void normalize_empty_input_profiles(song_document_t& document) {
     }
 }
 
-template <typename Object>
+template <typename Collection>
 auto rehome_measure_objects(chart_document_t& chart,
-                            std::vector<Object> measure_chunk_t::* member,
+                            Collection measure_chunk_t::* member,
                             std::unordered_set<std::uint64_t>& repaired_ids) -> std::size_t {
     std::map<measure_id_t, std::size_t> destinations;
     for (std::size_t index = 0; index < chart.measures.size(); ++index)
         destinations.emplace(chart.measures[index].id, index);
+    using Object = typename Collection::value_type;
     std::vector<std::pair<std::size_t, Object>> moves;
     for (auto& measure : chart.measures) {
         auto& objects = measure.*member;
-        std::erase_if(objects, [&](Object& object) {
+        const auto misplaced = std::ranges::remove_if(objects, [&](Object& object) {
             const auto destination = destinations.find(object.position.measure);
             if (object.position.measure == measure.id || destination == destinations.end())
                 return false;
@@ -513,6 +514,7 @@ auto rehome_measure_objects(chart_document_t& chart,
             moves.emplace_back(destination->second, std::move(object));
             return true;
         });
+        objects.erase(misplaced.begin(), misplaced.end());
     }
     for (auto& [destination, object] : moves)
         (chart.measures[destination].*member).push_back(std::move(object));

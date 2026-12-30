@@ -181,7 +181,7 @@ void replace_layers(chart_document_t& chart, const generator_recipe_t& recipe, c
     }
 }
 void replace_notes(chart_document_t& chart, const generator_recipe_t& recipe, const generator_recipe_t& old) {
-    for (auto& measure : chart.measures) std::erase_if(measure.notes, [&](const auto& note) {
+    for (auto& measure : chart.measures) measure.notes.erase_if([&](const auto& note) {
         return std::ranges::any_of(old.generated_notes, [&](const auto& binding) { return binding.value.id == note.id; });
     });
     for (const auto& note : recipe.generated_notes) {

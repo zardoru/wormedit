@@ -697,3 +697,56 @@ TEST_CASE("Shared command preview uses ordinary validation without publishing or
     CHECK(live.document.charts.front().bpms.empty());
     CHECK(live.undo.empty());
 }
+
+TEST_CASE("history transfers note storage between live and adjacent revisions", "[core][command]") {
+    auto history = document_history_t::from(make_song());
+    const auto storage = [](const song_document_t& document) {
+        return document.charts.front().measures.front().notes.data();
+    };
+    const auto* initial = storage(history.document);
+    document_command_transaction_t transaction(history);
+    auto& working = transaction.document();
+    working.charts.front().measures.front().notes.front().position.row = 240;
+    const auto* edited = storage(working);
+    require_command_stage(initial != edited);
+    require_command_stage(transaction.commit("move"));
+    require_command_stage(history.undo.size() == 1);
+    check_command_stage(storage(history.undo.back().snapshot) == initial);
+    check_command_stage(storage(history.document) == edited);
+    require_command_stage(undo_document_command(history));
+    check_command_stage(storage(history.document) == initial);
+    check_command_stage(note_row(history) == 130);
+    require_command_stage(history.redo.size() == 1);
+    check_command_stage(storage(history.redo.back().snapshot) == edited);
+    require_command_stage(redo_document_command(history));
+    check_command_stage(storage(history.document) == edited);
+    check_command_stage(note_row(history) == 240);
+}
+
+TEST_CASE("editing a late note shares unaffected measures through undo and redo", "[core][command]") {
+    auto song = make_song();
+    song.charts.front().measures.push_back({.id = measure_id_t{2},
+        .notes = {{.id = object_id_t{3}, .position = {measure_id_t{2}, 40}, .lane = lane_id_t{1}}}});
+    auto history = document_history_t::from(std::move(song));
+    const auto storage = [](const song_document_t& document, std::size_t index) {
+        return document.charts.front().measures[index].notes.data();
+    };
+    const auto* first = storage(history.document, 0);
+    const auto* second = storage(history.document, 1);
+    document_command_transaction_t transaction(history);
+    auto& working = transaction.document();
+    check_command_stage(storage(working, 1) == second);
+    auto* target = working.charts.front().find_note(object_id_t{3});
+    require_command_stage(target);
+    target->position.row = 90;
+    check_command_stage(storage(working, 0) == first);
+    check_command_stage(storage(working, 1) != second);
+    check_command_stage(second->position.row == 40);
+    require_command_stage(transaction.commit("Move later note"));
+    check_command_stage(storage(history.document, 0) == first);
+    check_command_stage(storage(history.undo.back().snapshot, 0) == first);
+    require_command_stage(undo_document_command(history));
+    check_command_stage(storage(history.document, 1) == second);
+    require_command_stage(redo_document_command(history));
+    check_command_stage(storage(history.document, 1)->position.row == 90);
+}

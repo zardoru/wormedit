@@ -1268,7 +1268,7 @@ auto remap_bmson_stem_song(std::uint64_t lane_id, std::uint64_t resource_id,
             if (bgm.sound == old_resource) bgm.sound = resource->id;
         }
         if (empty_channel) {
-            std::erase_if(measure.notes, [&](const auto& note) {
+            measure.notes.erase_if([&](const auto& note) {
                 return note.sound_channel_event.has_value() &&
                     std::ranges::any_of(chart.sound_channels.front().events, [&](const auto& event) {
                         return event.id == *note.sound_channel_event;

@@ -437,7 +437,7 @@ auto apply_mapping(const chart_document_t& source,
     result.input_profile = target.input;
     std::unordered_set<std::uint64_t> dropped_events;
     for (auto& measure : result.measures) {
-        std::erase_if(measure.notes, [&](auto& note) {
+        std::erase_if(measure.notes.edit(), [&](auto& note) {
             const auto lane = mapping.find(note.lane.value);
             if (lane == mapping.end() || !lane->second) {
                 if (note.sound_channel_event) dropped_events.insert(note.sound_channel_event->value);

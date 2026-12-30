@@ -135,6 +135,13 @@ writable data before copying the document. If the caller passes a stamp to the c
 the transaction checks it and rejects stale work. The keysound brush passes only the
 document history because the gesture runner has already checked the captured context.
 
+The copy shares note storage by measure. Read through a const chart or
+`measure.notes.read()` when searching. Writable access to a shared buffer copies its notes.
+Once a buffer has handed out a writable reference or iterator, subsequent snapshots copy
+it so that writing through the reference cannot change a snapshot. Treat read views as
+invalid after mutable access. A shared buffer stays read-only even after other owners
+release it, so worker snapshots can detach independently.
+
 A **core edit** is
 the code that checks the chart rules, changes that copy and describes the effect.
 It can be a function or an operation with an `apply` method.
@@ -145,8 +152,12 @@ It can be a function or an operation with an `apply` method.
 - `stage<Operation>` also checks the operation's declared limits, event counts and resulting
   data. See `chart_edit_operation` in the same header for the required declarations.
 - Use `execute<Operation>` when the operation is the whole command. It stages the change
-  and finishes the transaction. Undo keeps snapshots of document state, so a new operation
-  needs no separate implementation of its inverse.
+  and finishes the transaction. The previous document moves into Undo and the validated
+  working document becomes live. Each history entry owns one destination snapshot. Undo
+  swaps that snapshot with the live document and moves the entry to Redo. Redo does the
+  same in reverse. A new operation needs no separate implementation of its inverse.
+  After publication, look up charts, resources and notes again by ID. References into the
+  previous version can now point into Undo or Redo.
 
 #### Showing the result to the user
 

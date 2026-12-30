@@ -59,6 +59,26 @@ Install `mold` or `lld` as well: relinking the core tests takes about 6 s with G
 0.2 s with mold, and most small edits are mainly relinking. With ccache, git worktrees share
 cached objects, except for tests that compile in their checkout's fixture path.
 
+## Large project checks
+
+With tests and the audio decoder enabled, build `wormedit_performance_tests` in Release.
+The three cases below run separately from CTest. The last two need several GiB of free
+memory. On Linux, prefix a command with `/usr/bin/time -v` to record peak resident memory.
+
+```sh
+cmake --build build --parallel 8 --target wormedit_performance_tests
+build/tests/wormedit_performance_tests '[large-chart]'
+build/tests/wormedit_performance_tests '[.large-project]'
+build/tests/wormedit_performance_tests '[.large-history]'
+```
+
+Each difficulty has 2,100 measures at 120 BPM and 80 keysounded taps per measure.
+The first check builds the field, player and audio schedule for one difficulty.
+The second measures validation, a lane edit, Undo and Redo on 32 difficulties and checks
+that a two-million-node native save budget rejects the project. The third fills the default
+Undo history and traverses it both ways. These measurements exclude UI, journal and autosave
+work. The full fixture exceeds the current native project storage limits.
+
 ## Compiler requirements
 
 Wormedit requires a C++23 compiler and standard library providing `std::expected`

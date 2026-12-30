@@ -48,7 +48,7 @@ void clear_channel_for_empty_stem_test(wormedit::chart_document_t& chart) {
         std::erase_if(measure.bgm_events, [&](const auto& event) {
             return linked(event.sound_channel_event);
         });
-        std::erase_if(measure.notes, [&](const auto& event) {
+        measure.notes.erase_if([&](const auto& event) {
             return linked(event.sound_channel_event);
         });
     }

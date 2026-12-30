@@ -937,13 +937,14 @@ auto relocate_moved_notes(chart_document_t& chart, const note_move_plan_t& plan,
     -> std::optional<diagnostic_t> {
     for (const auto& candidate : plan.moved) {
         measure_chunk_t* source{};
-        auto found = std::vector<note_t>::iterator{};
+        auto found = measure_notes_t::iterator{};
         for (auto measure = chart.measures.begin(); measure != chart.measures.end(); ++measure) {
-            const auto item = std::ranges::find(measure->notes, candidate.id, &note_t::id);
-            if (item == measure->notes.end())
-                continue;
+            const auto& notes = measure->notes.read();
+            const auto item = std::ranges::find(notes, candidate.id, &note_t::id);
+            if (item == notes.end()) continue;
+            const auto offset = item - notes.begin();
             source = &*measure;
-            found = item;
+            found = measure->notes.begin() + offset;
             break;
         }
         auto destination =

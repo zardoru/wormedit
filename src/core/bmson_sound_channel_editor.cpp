@@ -864,8 +864,7 @@ auto update_semantic_assignment(chart_document_t& chart, measure_chunk_t& measur
         .sound_channel_event = source_id, .structural_slot = 0,
         .provenance = refs.note->provenance, .semantic_layers = refs.note->semantic_layers,
         .end = refs.note->end});
-    std::erase_if(measure.notes,
-                  [semantic_id](const auto& item) { return item.id == semantic_id; });
+    measure.notes.erase_if([semantic_id](const auto& item) { return item.id == semantic_id; });
     return std::nullopt;
 }
 

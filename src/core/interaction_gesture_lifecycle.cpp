@@ -645,8 +645,7 @@ auto prepare_note_paint_document(document_history_t& history, chart_id_t chart_i
     for (const auto id : plan.removals)
         removed_ids.insert(id.value);
     for (auto& measure : chart->measures)
-        std::erase_if(measure.notes,
-                      [&](const auto& note) { return removed_ids.contains(note.id.value); });
+        measure.notes.erase_if([&](const auto& note) { return removed_ids.contains(note.id.value); });
     prepared_note_paint_t prepared{.document = std::move(proposed), .painted_notes = {}};
     auto* prepared_chart = prepared.document.find_chart(chart_id);
     std::unordered_map<std::uint64_t, measure_chunk_t*> prepared_measures;

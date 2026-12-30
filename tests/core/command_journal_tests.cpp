@@ -786,7 +786,7 @@ TEST_CASE("Journal recovery retains linked source updates local overrides Relink
     const auto replay = read.value.replay_on(baseline);
     REQUIRE(replay.ok());
     CHECK(write_native_project(replay.value).value == write_native_project(fixture.history.document).value);
-    check_torn_link_journal(candidate.path, fixture.history.redo.back().after, records - 1);
+    check_torn_link_journal(candidate.path, fixture.history.redo.back().snapshot, records - 1);
 }
 
 namespace {

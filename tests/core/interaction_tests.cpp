@@ -3619,7 +3619,7 @@ void check_consumed_keysound(const document_history_t& history, const note_t& or
         .end = original.end});
 }
 
-void check_hold_consumption_history(document_history_t& history, const std::vector<note_t>& original) {
+void check_hold_consumption_history(document_history_t& history, const measure_notes_t& original) {
     CHECK(history.undo.size() == 1);
     REQUIRE(undo_document_command(history));
     CHECK(history.document.charts.front().measures.front().notes == original);
@@ -3696,7 +3696,7 @@ void check_hold_body_result(const document_history_t& history,
 void check_hold_body_history(document_history_t& history, const note_t& original, int sound_mode) {
     REQUIRE(history.undo.size() == 1);
     REQUIRE(undo_document_command(history));
-    CHECK(history.document.charts.front().measures.front().notes == std::vector{original});
+    CHECK(history.document.charts.front().measures.front().notes == measure_notes_t{original});
     CHECK(history.document.charts.front().measures.front().bgm_events.empty());
     REQUIRE(redo_document_command(history));
     CHECK(note_count(history) == 0);

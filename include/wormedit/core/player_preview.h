@@ -27,7 +27,7 @@ enum class player_preview_scroll_direction_t : std::uint8_t {
 };
 
 struct player_preview_index_options_t {
-    std::size_t maximum_notes{100'000};
+    std::size_t maximum_notes{default_maximum_playable_notes};
     // The first implementation reuses the editor-field source compiler. Keep
     // its otherwise-unused BGM traversal bounded until the indexes diverge.
     std::size_t maximum_bgm_events{100'000};

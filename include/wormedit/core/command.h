@@ -165,8 +165,9 @@ template <typename Settings> struct positioned_edit_value_t {
 
 struct document_command_record_t {
     std::string label;
-    song_document_t before;
-    song_document_t after;
+    // The destination of the next traversal. Undo stores the previous version,
+    // Redo the following version. The live version belongs to the history.
+    song_document_t snapshot;
     std::uint64_t sequence{};
 };
 

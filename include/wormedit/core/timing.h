@@ -543,12 +543,12 @@ struct preview_layer_tick_t {
 struct preview_schedule_options_t {
     std::uint32_t sample_rate{44'100};
     sample_rounding_t rounding{sample_rounding_t::nearest_ties_to_even};
-    std::size_t maximum_playable_events{100'000};
+    std::size_t maximum_playable_events{default_maximum_playable_notes};
     std::size_t maximum_bgm_events{100'000};
     std::size_t maximum_bga_events{100'000};
     std::size_t maximum_metronome_events{100'000};
-    // Covers all four 100k presentation queues plus the 200k timing-event cap.
-    std::size_t maximum_discontinuity_events{600'000};
+    // Playable notes, three other 100k queues and the 200k timing-event cap.
+    std::size_t maximum_discontinuity_events{default_maximum_playable_notes + 500'000};
     bool include_metronome{true};
     // Number of first-measure metronome pulses to schedule before row zero.
     // They use the row-zero BPM and meter, and are included only when their

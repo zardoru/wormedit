@@ -1088,3 +1088,87 @@ TEST_CASE("Concurrent first chart reads share one borrowed index", "[core][docum
         CHECK(view.data() == views.front().data());
     }
 }
+
+TEST_CASE("validation resolves sparse measure IDs in chart order and reports both hold endpoints",
+          "[unit][core][document]") {
+    song_document_t song{.id = song_id_t{1}};
+    auto& chart = song.charts.emplace_back();
+    chart.id = chart_id_t{1};
+    chart.divisions_per_standard_measure = 800;
+    chart.measures = {{.id = measure_id_t{71}}, {.id = measure_id_t{4}}};
+    chart.lane_layouts = {
+        {.id = object_id_t{1}, .position = {measure_id_t{4}, 10},
+         .layout = {.lanes = {{.id = lane_id_t{2}}}}},
+        {.id = object_id_t{2}, .position = {measure_id_t{71}, 0},
+         .layout = {.lanes = {{.id = lane_id_t{1}}}}}};
+    auto& notes = chart.measures.front().notes;
+    notes.push_back({.id = object_id_t{3}, .position = {measure_id_t{71}, 30},
+                     .lane = lane_id_t{1}, .kind = note_kind_t::hold,
+                     .end = local_position_t{measure_id_t{4}, 9}});
+    require_owner_query(validate_document(song).empty());
+
+    notes.front().end->row = 10;
+    notes.push_back({.id = object_id_t{4}, .position = {measure_id_t{71}, 800}, .lane = lane_id_t{1}});
+    notes.push_back({.id = object_id_t{5}, .position = {measure_id_t{71}, 40},
+                     .lane = lane_id_t{1}, .kind = note_kind_t::hold,
+                     .end = local_position_t{measure_id_t{88}, 0}});
+    notes.push_back({.id = object_id_t{6}, .position = {measure_id_t{71}, 40},
+                     .lane = lane_id_t{1}, .kind = note_kind_t::hold,
+                     .end = local_position_t{measure_id_t{71}, 39}});
+    const auto diagnostics = validate_document(song);
+    require_owner_query(diagnostics.size() == 6);
+    const auto check = [&](std::size_t index, diagnostic_code_t code, object_id_t id) {
+        CAPTURE(index);
+        check_owner_query(diagnostics[index].code == code);
+        check_owner_query(diagnostics[index].object == id);
+    };
+    check(0, diagnostic_code_t::unknown_lane, object_id_t{3});
+    check(1, diagnostic_code_t::row_out_of_range, object_id_t{4});
+    check(2, diagnostic_code_t::unknown_lane, object_id_t{4});
+    check(3, diagnostic_code_t::unknown_measure, object_id_t{5});
+    check(4, diagnostic_code_t::unknown_lane, object_id_t{5});
+    check(5, diagnostic_code_t::invalid_hold, object_id_t{6});
+
+    chart.measures.back().id = chart.measures.front().id;
+    const auto duplicates = validate_document(song);
+    require_owner_query(duplicates.size() == 1);
+    check_owner_query(duplicates.front().code == diagnostic_code_t::duplicate_id);
+}
+
+TEST_CASE("a writable note reference cannot mutate a later snapshot", "[unit][core][document]") {
+    measure_notes_t notes{{.id = object_id_t{1}, .semantic_layers = {layer_id_t{4}}}};
+    auto& borrowed = notes.front();
+    const auto snapshot = notes;
+    measure_notes_t assigned;
+    assigned = notes;
+    borrowed.semantic_layers.front() = layer_id_t{8};
+    check_owner_query(snapshot.front().semantic_layers.front() == layer_id_t{4});
+    check_owner_query(assigned == snapshot);
+    check_owner_query(notes != snapshot);
+
+    auto copy = snapshot;
+    const auto* buffer = snapshot.data();
+    check_owner_query(copy.erase_if([](const note_t& note) { return note.id == object_id_t{2}; }) == 0);
+    check_owner_query(copy.read().data() == buffer);
+    copy.push_back({.id = object_id_t{2}});
+    check_owner_query(copy.size() == 2);
+    check_owner_query(snapshot.size() == 1);
+    check_owner_query(copy.erase_if([](const note_t& note) { return note.id == object_id_t{1}; }) == 1);
+    check_owner_query(snapshot.front().id == object_id_t{1});
+}
+
+TEST_CASE("two snapshots detach simultaneously without writing the shared buffer", "[unit][core][document]") {
+    measure_notes_t local{{.id = object_id_t{1}, .lane = lane_id_t{1}}};
+    auto worker_copy = local;
+    require_owner_query(worker_copy.read().data() == local.read().data());
+    std::barrier ready(2);
+    std::jthread worker([&] {
+        ready.arrive_and_wait();
+        worker_copy.front().lane = lane_id_t{2};
+    });
+    ready.arrive_and_wait();
+    local.front().lane = lane_id_t{3};
+    worker.join();
+    check_owner_query(worker_copy.front().lane == lane_id_t{2});
+    check_owner_query(local.front().lane == lane_id_t{3});
+}

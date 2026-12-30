@@ -3,11 +3,15 @@
 #include <wormedit/core/player_preview.h>
 #include <wormedit/core/note_label_editor.h>
 #include <wormedit/formats/native_project.h>
+#include <wormedit/formats/native_project_storage.h>
+#include <wormedit/persistence/command_journal.h>
+#include "../support/temporary_directory.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
 #include <cstdint>
+#include <fstream>
 #include <iostream>
 #include <string_view>
 #include <utility>
@@ -133,8 +137,10 @@ TEST_CASE("70 minute keysounded chart fits the default field and playback limits
 
 // Run separately from the ordinary performance suite. This needs several GiB.
 TEST_CASE("32 difficulties at 40 NPS support a transaction and history traversal", "[.large-project]") {
-    auto history = document_history_t::from(build_project());
+    auto song = build_project();
     phase_timer_t timer;
+    auto history = document_history_t::from(std::move(song));
+    timer.report("prime history validation");
     const auto diagnostics = validate_document(history.document);
     timer.report("validate");
     if (!diagnostics.empty()) FAIL(diagnostics.front().message);
@@ -142,7 +148,7 @@ TEST_CASE("32 difficulties at 40 NPS support a transaction and history traversal
     transaction.document().charts.front().measures.front().notes.front().lane = lane_id_t{2};
     timer.report("first write");
     const auto result = transaction.commit("Change lane");
-    timer.report("commit");
+    timer.report("first commit");
     REQUIRE(result);
     REQUIRE(undo_document_command(history));
     timer.report("undo");
@@ -152,6 +158,11 @@ TEST_CASE("32 difficulties at 40 NPS support a transaction and history traversal
     CHECK(history.document.charts.front().measures.front().notes.front().lane == lane_id_t{2});
 
     check_label_command(history, timer);
+    document_command_transaction_t warm(history);
+    warm.document().charts.front().measures.front().notes.front().lane = lane_id_t{3};
+    timer.report("warm first write");
+    REQUIRE(warm.commit("Change lane again"));
+    timer.report("warm commit");
     check_native_limit(history.document);
 }
 
@@ -170,4 +181,82 @@ TEST_CASE("full undo depth retains independent changes across 32 difficulties", 
         check_history_step(history, i, false);
     timer.report("all redo");
     CHECK(history.document.revision == depth + 1);
+}
+
+namespace {
+void check_roundtrip_charts(const song_document_t& reopened, const song_document_t& expected) {
+    CHECK(reopened.id == expected.id);
+    CHECK(reopened.revision == expected.revision);
+    REQUIRE(reopened.charts.size() == expected.charts.size());
+    for (std::size_t i = 0; i < expected.charts.size(); ++i) {
+        const auto& actual = reopened.charts[i];
+        const auto& source = expected.charts[i];
+        CHECK(actual.id == source.id);
+        CHECK(actual.measures == source.measures);
+    }
+}
+
+void check_roundtrip_file(const std::filesystem::path& path, const song_document_t& song,
+                          phase_timer_t& timer, bool recovery) {
+    const auto published = recovery
+        ? create_native_project_recovery_file(path, song, {.session_sequence = 1})
+        : create_native_project_file(path, song);
+    if (!published.ok()) FAIL(published.diagnostics.front().message);
+    REQUIRE(published.value);
+    timer.report(recovery ? "publish recovery" : "publish native");
+    if (!recovery) {
+        std::string bytes(std::filesystem::file_size(path), '\0');
+        std::ifstream file(path, std::ios::binary);
+        REQUIRE(file.read(bytes.data(), static_cast<std::streamsize>(bytes.size())));
+        const auto parsed = parse_native_project(bytes);
+        if (!parsed.value) FAIL(parsed.diagnostics.front().message);
+        timer.report("reopen native");
+        check_roundtrip_charts(*parsed.value, song);
+        return;
+    }
+    const auto scan = scan_native_project_recovery_candidates({.caller_supplied_entries = {path}});
+    REQUIRE(scan.value.candidates.size() == 1);
+    const auto action = perform_native_project_recovery_action(scan.value.candidates, 0,
+        native_project_recovery_action_t::recover_into_session, {.expected_session = {.is_set = true}});
+    if (!action.value.document) FAIL(action.diagnostics.front().message);
+    timer.report("reopen recovery");
+    check_roundtrip_charts(*action.value.document, song);
+}
+} // namespace
+
+TEST_CASE("32 difficulties publish and reopen with default persistence limits", "[.large-roundtrip]") {
+    const auto directory = test::temporary_directory_t::from();
+    REQUIRE(directory);
+    const auto song = build_project();
+    phase_timer_t timer;
+    check_roundtrip_file(directory->path() / "large.wormedit", song, timer, false);
+    check_roundtrip_file(directory->path() / "large.wormedit.bak", song, timer, true);
+}
+
+TEST_CASE("32 difficulties replay a journal seed and a note delta", "[.large-roundtrip][.large-journal]") {
+    const auto directory = test::temporary_directory_t::from();
+    REQUIRE(directory);
+    auto song = build_project();
+    ++song.revision;
+    phase_timer_t timer;
+    const auto journal_path = directory->path() / "large.journal";
+    command_journal_t journal{journal_path};
+    const auto seed = journal.append({.sequence = 1, .before_revision = 1, .command = "Seed",
+                                      .snapshot = {.song = song}});
+    if (!seed) FAIL(seed.error().message);
+    timer.report("append journal seed");
+    song.charts.back().measures.back().notes.back().label = "Last note";
+    ++song.revision;
+    const auto delta = journal.append({.sequence = 2, .before_revision = 2, .command = "Label",
+                                       .snapshot = {.song = song}});
+    if (!delta) FAIL(delta.error().message);
+    timer.report("append journal delta");
+
+    const auto replay = command_journal_t{journal_path}.read();
+    if (!replay.ok()) FAIL(replay.diagnostics.front().message);
+    REQUIRE(replay.value.snapshot);
+    REQUIRE(replay.value.positions.size() == 2);
+    CHECK_FALSE(replay.value.positions.back().is_seed);
+    timer.report("reopen journal");
+    check_roundtrip_charts(replay.value.snapshot->song, song);
 }

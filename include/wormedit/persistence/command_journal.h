@@ -12,8 +12,8 @@ inline constexpr std::string_view command_journal_v1_header =
     "{\"format\":\"wormedit-command-journal\",\"version\":1}\n";
 
 struct command_journal_limits_t {
-    static constexpr std::size_t maximum_supported_bytes = 128U * 1024U * 1024U;
-    static constexpr std::size_t maximum_supported_record_bytes = 64U * 1024U * 1024U;
+    static constexpr std::size_t maximum_supported_bytes = maximum_native_recovery_scan_bytes;
+    static constexpr std::size_t maximum_supported_record_bytes = 2 * native_project_limits_t::default_source_bytes + 64U * 1024U;
     static constexpr std::size_t maximum_supported_records = 1024;
     std::size_t maximum_bytes{maximum_supported_bytes};
     std::size_t maximum_record_bytes{maximum_supported_record_bytes};

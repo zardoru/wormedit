@@ -396,7 +396,7 @@ void parse_selected_file(std::string_view extension, const std::string& source,
                          std::optional<text_encoding_t> encoding_override,
                          project_open_result_t& result,
                          const std::optional<std::string>& lane_profile_id) {
-    if (extension == ".wormedit") {
+    if (is_native_project_extension(extension)) {
         auto parsed = parse_native_project(source);
         take_parsed_document(std::move(parsed.value), parsed.diagnostics, "Native project", result);
         result.native_project = result.document.has_value();
@@ -622,8 +622,8 @@ auto open_project_file(const std::filesystem::path& selected_path,
         return result;
     }
     const auto extension = lowercase_extension(selected_path);
-    const auto limit = supported_source_limit(extension);
-    if (limit == 0) {
+    const auto native = is_native_project_extension(extension);
+    if (!native && !is_importable_chart_extension(extension)) {
         result.error = "Unsupported project or chart file extension.";
         return result;
     }
@@ -634,6 +634,8 @@ auto open_project_file(const std::filesystem::path& selected_path,
         return result;
     }
     result.asset_base = result.source_path.parent_path();
+    constexpr std::size_t chart_source_limit = 16U * 1024U * 1024U;
+    const auto limit = native ? native_project_limits_t::default_source_bytes : chart_source_limit;
     auto source = read_bounded_file(result.source_path, limit, result.error, stop, progress);
     if (stop.stop_requested()) return result;
     if (progress) progress->phase.store(job_phase_t::preparing);

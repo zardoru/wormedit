@@ -423,3 +423,20 @@ TEST_CASE("Encoded native replay rolls back partial patches and codec budget fai
     }
     require_replay_rollback(*replay, patch, *good, before, after);
 }
+
+TEST_CASE("packed native measures retain exact integer tokens", "[format][native-project]") {
+    const auto written = wormedit::write_native_project(delta_song());
+    REQUIRE(written.value);
+    auto root = nlohmann::json::parse(*written.value);
+    auto& note = root.at("document").at("charts").at(0).at("measures").at(0).at("notes").at(0);
+    note.at("lane") = 987654321;
+    auto bytes = root.dump();
+    const std::string token = "\"lane\":987654321";
+    const auto offset = bytes.find(token);
+    REQUIRE(offset != std::string::npos);
+    bytes.replace(offset, token.size(), "\"lane\":-0");
+    const auto parsed = wormedit::parse_native_project(bytes);
+    REQUIRE_FALSE(parsed.value);
+    REQUIRE_FALSE(parsed.diagnostics.empty());
+    CHECK(parsed.diagnostics.front().code == native_project_diagnostic_code_t::malformed_json);
+}

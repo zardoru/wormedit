@@ -142,6 +142,16 @@ it so that writing through the reference cannot change a snapshot. Treat read vi
 invalid after mutable access. A shared buffer stays read-only even after other owners
 release it, so worker snapshots can detach independently.
 
+History reuses successful chart validation against saved chart content and the
+resource and audio-asset identities it was checked against. The cache owns
+snapshots, so a note reference handed out before validation can still change the
+live chart without changing the cached copy. Shared measure buffers make equal
+untouched notes cheap to identify. Changed charts get the same full chart checks,
+and the song-wide checks and metadata audio reference checks run at every commit.
+History initialization primes the cache for projects with multiple authored
+charts, at least 250,000 notes and an undo depth above one.
+
+
 A **core edit** is
 the code that checks the chart rules, changes that copy and describes the effect.
 It can be a function or an operation with an `apply` method.

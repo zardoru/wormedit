@@ -160,11 +160,13 @@ struct native_project_recovery_scan_request_t {
     bool discover_stale_temporaries{true};
 };
 
+inline constexpr std::size_t maximum_native_recovery_scan_bytes = 3584U * 1024U * 1024U;
+
 struct native_project_recovery_scan_options_t {
     native_project_limits_t codec_limits{};
     std::size_t maximum_candidates{32};
-    std::size_t maximum_candidate_file_bytes{224U * 1024U * 1024U};
-    std::size_t maximum_total_bytes{256U * 1024U * 1024U};
+    std::size_t maximum_candidate_file_bytes{maximum_native_recovery_scan_bytes};
+    std::size_t maximum_total_bytes{maximum_native_recovery_scan_bytes};
     std::size_t maximum_diagnostics{maximum_reported_diagnostics};
 };
 
@@ -246,7 +248,7 @@ struct native_project_recovery_session_expectation_t {
 
 struct native_project_recovery_action_options_t {
     native_project_limits_t codec_limits{};
-    std::size_t maximum_candidate_file_bytes{224U * 1024U * 1024U};
+    std::size_t maximum_candidate_file_bytes{maximum_native_recovery_scan_bytes};
     native_project_recovery_session_expectation_t expected_session;
     std::filesystem::path save_as_destination;
     // Narrow fault-injection seam. Returning false prevents the named stage.

@@ -2057,7 +2057,8 @@ static void validate_bookmark_orders(const song_document_t& song, diagnostic_lis
     }
 }
 
-auto validate_document(const song_document_t& song) -> diagnostic_list_t {
+auto document_validation_cache_t::validate_impl(const song_document_t& song,
+    document_validation_cache_t* cache) -> diagnostic_list_t {
     auto diagnostics = validate_prepared_bms_programs(song);
     validate_chart_order(song, diagnostics);
     validate_bookmark_orders(song, diagnostics);
@@ -2072,12 +2073,30 @@ auto validate_document(const song_document_t& song) -> diagnostic_list_t {
         add_diagnostic(diagnostics, diagnostic_code_t::invalid_id, "the cuts of a sound are not in rising order after its start");
     if (!song.settings.is_valid())
         diagnostics.push_back(error(diagnostic_code_t::invalid_id, "Project settings contain invalid values."));
+    decltype(charts_) previous_charts;
+    if (cache) {
+        if (cache->resource_ids_ == work.resource_ids && cache->resource_assets_ == work.resource_assets &&
+            cache->audio_asset_ids_ == work.audio_asset_ids)
+            previous_charts = std::move(cache->charts_);
+        cache->charts_.clear();
+        cache->resource_ids_ = work.resource_ids;
+        cache->resource_assets_ = work.resource_assets;
+        cache->audio_asset_ids_ = work.audio_asset_ids;
+    }
     for (const auto& chart : song.charts) {
         const auto first_diagnostic = diagnostics.size();
         const auto audio = metadata_audio_references_t::from(song, chart.metadata.overrides);
         diagnostics.insert(diagnostics.end(), audio.diagnostics.begin(), audio.diagnostics.end());
-        validate_chart(chart, work.resource_ids, work.resource_assets, work.audio_asset_ids,
-                       diagnostics);
+        const auto cached = previous_charts.find(chart.id.value);
+        if (cached != previous_charts.end() && cached->second == chart) {
+            cache->charts_.insert(previous_charts.extract(cached));
+        } else {
+            const auto before_chart = diagnostics.size();
+            validate_chart(chart, work.resource_ids, work.resource_assets, work.audio_asset_ids,
+                           diagnostics);
+            if (cache && before_chart == diagnostics.size())
+                cache->charts_.try_emplace(chart.id.value, chart);
+        }
         contextualize_chart_diagnostics(chart, diagnostics, first_diagnostic);
     }
     const auto definitions = validate_sv_recipe_definitions(song);
@@ -2087,6 +2106,14 @@ auto validate_document(const song_document_t& song) -> diagnostic_list_t {
     validate_song_recipes(work);
     validate_song_output_groups(work);
     return diagnostics;
+}
+
+auto document_validation_cache_t::validate(const song_document_t& song) -> diagnostic_list_t {
+    return validate_impl(song, this);
+}
+
+auto validate_document(const song_document_t& song) -> diagnostic_list_t {
+    return document_validation_cache_t::validate_impl(song, nullptr);
 }
 
 namespace {

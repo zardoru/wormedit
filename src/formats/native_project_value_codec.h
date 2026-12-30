@@ -11,6 +11,12 @@
 namespace wormedit::native_project_internal {
 [[nodiscard]] auto parse_native_root(std::string_view bytes, native_project_limits_t limits)
     -> result_t<nlohmann::json, error_t<failure_code_t>>;
+[[nodiscard]] auto parse_packed_native_root(std::string_view bytes, native_project_limits_t limits)
+    -> result_t<nlohmann::json, error_t<failure_code_t>>;
+[[nodiscard]] auto decode_packed_native_root(const nlohmann::json&, native_project_limits_t limits)
+    -> native_project_parse_outcome_t;
+void unpack_native_notes(nlohmann::json&);
+[[nodiscard]] auto packed_native_wire_size(const nlohmann::json&) -> std::size_t;
 // The root has already passed parse_native_root; retain its exact parsed numeric types.
 [[nodiscard]] auto decode_native_root(const nlohmann::json&, native_project_limits_t limits)
     -> native_project_parse_outcome_t;

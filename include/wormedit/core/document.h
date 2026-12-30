@@ -69,6 +69,7 @@ struct encoding_provenance_t {
     // multiplying the retained file-sized allocation. A null pointer means no source bytes.
     std::shared_ptr<const std::vector<std::byte>> original_bytes;
     bool unchanged_since_import{false};
+    auto operator==(const encoding_provenance_t&) const -> bool = default;
 };
 
 struct midi_destination_t {
@@ -365,6 +366,7 @@ struct bms_measure_length_projection_t {
     std::size_t measure_index{};
     std::size_t source_order{};
     rational_t imported_length{};
+    auto operator==(const bms_measure_length_projection_t&) const -> bool = default;
 };
 
 struct bgm_source_lane_t {
@@ -413,6 +415,7 @@ struct bms_bpm_projection_t {
     std::size_t source_order{};
     local_position_t imported_position;
     signed_rational_t imported_beats_per_minute;
+    auto operator==(const bms_bpm_projection_t&) const -> bool = default;
 };
 
 struct bms_pause_projection_t {
@@ -422,6 +425,7 @@ struct bms_pause_projection_t {
     pause_kind_t imported_kind{pause_kind_t::stop};
     signed_rational_t imported_duration;
     pause_unit_t imported_source_unit{pause_unit_t::seconds};
+    auto operator==(const bms_pause_projection_t&) const -> bool = default;
 };
 
 enum class warp_provenance_t {
@@ -898,6 +902,7 @@ struct bms_control_node_t {
     std::optional<std::size_t> close_source_order;
     std::optional<bms_line_ending_t> close_line_ending;
     std::vector<bms_control_node_t> children;
+    auto operator==(const bms_control_node_t&) const -> bool = default;
 };
 
 struct branch_selection_t {
@@ -913,6 +918,7 @@ struct format_metadata_t {
     // have no corresponding source order were authored after import.
     std::vector<std::size_t> ordered_field_source_orders;
     encoding_provenance_t encoding;
+    auto operator==(const format_metadata_t&) const -> bool = default;
 };
 
 struct chart_metadata_t {
@@ -926,6 +932,7 @@ struct chart_metadata_t {
 
     [[nodiscard]] auto format_group_for(format_family_t family) -> format_metadata_t&;
     [[nodiscard]] auto find_format_group(format_family_t family) const -> const format_metadata_t*;
+    auto operator==(const chart_metadata_t&) const -> bool = default;
 };
 
 // Layers a sound receives when it is painted onto this chart. Layer IDs are
@@ -941,6 +948,11 @@ struct chart_indices_t;
 struct document_history_t;
 
 class chart_indices_slot_t {
+  public:
+    // Derived indices do not affect chart equality.
+    auto operator==(const chart_indices_slot_t&) const noexcept -> bool { return true; }
+
+  private:
     friend struct document_history_t;
     // Only the main-loop history fills this slot. Workers copy snapshots and
     // share already-built immutable values; they never fill their copied slots.
@@ -1098,6 +1110,7 @@ struct chart_document_t {
     [[nodiscard]] auto find_bgm_event(object_id_t id) -> bgm_event_t*;
     [[nodiscard]] auto find_measure(measure_id_t id) const -> const measure_chunk_t*;
     [[nodiscard]] auto find_measure(measure_id_t id) -> measure_chunk_t*;
+    auto operator==(const chart_document_t&) const -> bool = default;
 };
 
 struct midi_event_t {
@@ -1446,6 +1459,20 @@ struct redivision_plan_t {
 
 [[nodiscard]] auto validate_input_profile(const lane_layout_t& layout,
                                           const input_profile_t& profile) -> diagnostic_list_t;
+// Owner-thread cache of successful chart checks against immutable note snapshots.
+class document_validation_cache_t {
+  public:
+    [[nodiscard]] auto validate(const song_document_t& song) -> diagnostic_list_t;
+
+  private:
+    friend auto validate_document(const song_document_t&) -> diagnostic_list_t;
+    static auto validate_impl(const song_document_t&, document_validation_cache_t*) -> diagnostic_list_t;
+    std::unordered_map<std::uint64_t, chart_document_t> charts_;
+    std::unordered_map<std::uint64_t, asset_id_t> resource_assets_;
+    std::unordered_set<std::uint64_t> resource_ids_;
+    std::unordered_set<std::uint64_t> audio_asset_ids_;
+};
+
 [[nodiscard]] auto validate_document(const song_document_t& song) -> diagnostic_list_t;
 
 } // namespace wormedit

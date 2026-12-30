@@ -171,8 +171,9 @@ auto encode_seed_payload(json& body, const command_journal_entry_t& entry, std::
     body["kind"] = "seed";
     body["payload_checksum"] = std::string(64, '0');
     const auto overhead = json{{"record", body}, {"sha256", std::string(64, '0')}}.dump().size() + 1;
-    const auto payload_budget = maximum_bytes > overhead ? (maximum_bytes - overhead) / 2 : 0;
-    const auto payload = write_native_project(entry.snapshot.song, {.maximum_source_bytes = payload_budget});
+    const auto payload_budget = maximum_bytes > overhead
+        ? std::min((maximum_bytes - overhead) / 2, native_project_limits_t::default_source_bytes) : 0;
+    auto payload = write_native_project(entry.snapshot.song, {.maximum_source_bytes = payload_budget});
     if (!payload.value || !payload.ok()) {
         const auto& diagnostic = payload.diagnostics.front();
         return std::unexpected(error_t<failure_code_t>{
@@ -180,9 +181,10 @@ auto encode_seed_payload(json& body, const command_journal_entry_t& entry, std::
                 ? failure_code_t::capacity_exceeded : failure_code_t::invalid_data,
             "Journal post-state serialization failed: " + diagnostic.message});
     }
-    body["payload"] = *payload.value;
+    const auto payload_size = payload.value->size();
     body["payload_checksum"] = native_project_content_checksum(*payload.value);
-    return payload.value->size();
+    body["payload"] = std::move(*payload.value);
+    return payload_size;
 }
 auto can_encode_delta(const command_journal_read_t& read, const command_journal_entry_t& entry, bool force_seed) -> bool {
     return !force_seed && read.snapshot && read.format_version == 2 &&
@@ -217,7 +219,10 @@ auto encode_entry(const command_journal_entry_t& entry, const command_journal_re
         result.minimum_seed_bytes = *size;
     }
     result.checksum = native_project_content_checksum(body->dump());
-    result.bytes = json{{"record", *body}, {"sha256", result.checksum}}.dump() + '\n';
+    json record{{"sha256", result.checksum}};
+    record["record"] = std::move(*body);
+    result.bytes = record.dump();
+    result.bytes.push_back('\n');
     return result;
 }
 auto validate_next_entry(const command_journal_read_t& read, const command_journal_entry_t& entry,
@@ -256,14 +261,14 @@ void accept_journal_entry(command_journal_read_t& read, command_journal_entry_t 
 auto read_journal_line(command_journal_read_t& read, std::string_view bytes, std::size_t end,
     std::vector<journal_diagnostic_t>& diagnostics, native_project_limits_t codec_limits, journal_replay_t& replay) -> bool {
     try {
-        const auto root = parse_record_json(bytes.substr(read.valid_bytes, end - read.valid_bytes));
+        auto root = parse_record_json(bytes.substr(read.valid_bytes, end - read.valid_bytes));
         if (!root.is_object() || root.size() != 2) throw std::invalid_argument("invalid journal record shape");
         const auto checksum = root.at("sha256").get<std::string>();
         if (native_project_content_checksum(root.at("record").dump()) != checksum) {
             diagnostics.push_back({.code = journal_code_t::checksum_mismatch, .message = "Journal record checksum mismatch."});
             return false;
         }
-        const auto& body = root.at("record");
+        auto& body = root.at("record");
         const bool is_seed = read.format_version == 1 || body.at("kind") == "seed";
         const auto sequence = read_unsigned(body.at("sequence"));
         if (read.snapshot && sequence == read.last_sequence && checksum == read.last_checksum) {
@@ -286,7 +291,7 @@ auto read_journal_line(command_journal_read_t& read, std::string_view bytes, std
         if (is_seed) {
             replay.seed = read;
             // Preserve bytes independently of the parsed wrapper's lifetime.
-            replay.seed_payload = body.at("payload").get<std::string>();
+            replay.seed_payload = std::move(body.at("payload").get_ref<std::string&>());
         }
         return true;
     } catch (const std::length_error& exception) {
@@ -397,12 +402,14 @@ auto command_journal_t::append(const command_journal_entry_t& entry) const -> re
     if (is_identical_retry(cached.read, entry)) { requires_seed_ = force_seed; return {}; }
     if (cached.read.format_version != 2) return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_data,
         "Legacy journal requires a checkpoint before appending."});
-    const auto encoded = encode_entry(entry, cached.read, limits_.maximum_record_bytes, force_seed);
+    auto encoded = encode_entry(entry, cached.read, limits_.maximum_record_bytes, force_seed);
     if (!encoded) return std::unexpected(encoded.error());
     try { validate_next_entry(cached.read, entry, encoded->is_seed); }
     catch (const std::exception& exception) { return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_data, exception.what()}); }
-    const auto output = cached.source_size ? encoded->bytes : std::string{command_journal_header} + encoded->bytes;
-    if (cached.read.positions.size() >= limits_.maximum_records || encoded->bytes.size() > limits_.maximum_record_bytes ||
+    const auto record_size = encoded->bytes.size();
+    auto output = std::move(encoded->bytes);
+    if (!cached.source_size) output.insert(0, command_journal_header);
+    if (cached.read.positions.size() >= limits_.maximum_records || record_size > limits_.maximum_record_bytes ||
         output.size() > limits_.maximum_bytes || cached.source_size > limits_.maximum_bytes - output.size())
         return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded,
             "Journal capacity exceeded; checkpoint required."});

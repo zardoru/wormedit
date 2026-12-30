@@ -372,6 +372,7 @@ void apply_collection_patch(json& value, const json& patch) {
 }
 void apply_patch_value(json& value, const json& patch) {
     if (!patch.is_object() || patch.empty()) throw std::invalid_argument("Invalid delta patch.");
+    if (!patch.contains("set")) unpack_native_notes(value);
     if (patch.contains("set")) {
         if (patch.size() != 1) throw std::invalid_argument("Invalid delta replacement.");
         value = patch.at("set");
@@ -384,11 +385,12 @@ void apply_patch_value(json& value, const json& patch) {
 class encoded_patch_t {
   public:
     encoded_patch_t(json& root, native_project_limits_t limits) : root_(root), limits_(limits) {
-        bytes_ = root.dump().size();
+        bytes_ = packed_native_wire_size(root);
         nodes_ = count_nodes(root);
+        dom_nodes_ = count_nodes(root, false);
     }
     void apply(const json& change) {
-        const auto old_bytes = bytes_, old_nodes = nodes_;
+        const auto old_bytes = bytes_, old_nodes = nodes_, old_dom_nodes = dom_nodes_;
         const auto project = document_number(root_.at("document").at("id"));
         try {
             if (!change.empty()) patch(root_.at("document"), change, "/document");
@@ -406,6 +408,7 @@ class encoded_patch_t {
             indices_.clear();
             bytes_ = old_bytes;
             nodes_ = old_nodes;
+            dom_nodes_ = old_dom_nodes;
             throw;
         }
     }
@@ -413,13 +416,14 @@ class encoded_patch_t {
     struct undo_t { std::string path; std::optional<json> previous; };
     json& root_;
     native_project_limits_t limits_;
-    std::size_t bytes_{}, nodes_{};
+    std::size_t bytes_{}, nodes_{}, dom_nodes_{};
     std::vector<undo_t> undo_;
     std::unordered_map<std::string, std::unordered_map<std::uint64_t, std::size_t>> indices_;
-    static auto count_nodes(const json& value) -> std::size_t {
+    static auto count_nodes(const json& value, bool include_packed = true) -> std::size_t {
+        if (value.is_binary()) return include_packed ? value.get_binary().subtype() : 1;
         std::size_t count{1};
         if (value.is_structured())
-            for (const auto& item : value) count += count_nodes(item);
+            for (const auto& item : value) count += count_nodes(item, include_packed);
         return count;
     }
     static auto child_path(const std::string& path, const std::string& key) -> std::string {
@@ -431,7 +435,8 @@ class encoded_patch_t {
         });
     }
     void check_budget() const {
-        if (bytes_ > limits_.maximum_source_bytes || nodes_ > limits_.maximum_json_nodes)
+        if (bytes_ > limits_.maximum_source_bytes || nodes_ > limits_.maximum_json_nodes ||
+            dom_nodes_ > native_project_limits_t::maximum_materialized_json_nodes)
             throw std::length_error("Reconstructed native tree exceeds its codec budget.");
     }
     void check_depth(const json& value, std::size_t depth) const {
@@ -441,8 +446,9 @@ class encoded_patch_t {
     }
     void replace(json& value, json next, const std::string& path) {
         check_depth(next, static_cast<std::size_t>(std::ranges::count(path, '/')) + 1);
-        bytes_ = bytes_ - value.dump().size() + next.dump().size();
+        bytes_ = bytes_ - packed_native_wire_size(value) + packed_native_wire_size(next);
         nodes_ = nodes_ - count_nodes(value) + count_nodes(next);
+        dom_nodes_ = dom_nodes_ - count_nodes(value, false) + count_nodes(next, false);
         check_budget();
         undo_.push_back({.path = path, .previous = std::move(value)});
         value = std::move(next);
@@ -450,8 +456,9 @@ class encoded_patch_t {
     }
     void erase(json& value, const std::string& key, const std::string& path) {
         if (!value.contains(key)) throw std::invalid_argument("Missing removed delta field.");
-        bytes_ -= value.at(key).dump().size() + json(key).dump().size() + 1 + (value.size() > 1 ? 1 : 0);
+        bytes_ -= packed_native_wire_size(value.at(key)) + json(key).dump().size() + 1 + (value.size() > 1 ? 1 : 0);
         nodes_ -= count_nodes(value.at(key));
+        dom_nodes_ -= count_nodes(value.at(key), false);
         const auto child = child_path(path, key);
         undo_.push_back({.path = child, .previous = std::move(value.at(key))});
         value.erase(key);
@@ -480,6 +487,7 @@ class encoded_patch_t {
                 check_depth(change.at("set"), static_cast<std::size_t>(std::ranges::count(child, '/')) + 1);
                 bytes_ += json(key).dump().size() + 1 + (value.empty() ? 0 : 1) + change.at("set").dump().size();
                 nodes_ += count_nodes(change.at("set"));
+                dom_nodes_ += count_nodes(change.at("set"), false);
                 check_budget();
                 undo_.push_back({.path = child});
                 value[key] = change.at("set");
@@ -522,6 +530,11 @@ class encoded_patch_t {
     }
     void patch(json& value, const json& change, const std::string& path) {
         if (!change.is_object() || change.empty()) throw std::invalid_argument("Invalid delta patch.");
+        if (value.is_binary() && !change.contains("set")) {
+            auto expanded = value;
+            unpack_native_notes(expanded);
+            replace(value, std::move(expanded), path);
+        }
         if (change.contains("set")) {
             if (change.size() != 1) throw std::invalid_argument("Invalid delta replacement.");
             replace(value, change.at("set"), path);
@@ -542,7 +555,7 @@ auto parse_delta_json(std::string_view bytes, native_project_limits_t limits) ->
     std::size_t nodes{};
     std::vector<std::set<std::string>> keys(limits.maximum_nesting_depth + 1);
     return json::parse(bytes, [&](int depth, json::parse_event_t event, json& value) {
-        if (depth < 0 || static_cast<std::size_t>(depth) >= limits.maximum_nesting_depth || ++nodes > limits.maximum_json_nodes)
+        if (depth < 0 || static_cast<std::size_t>(depth) >= limits.maximum_nesting_depth || ++nodes > std::min(limits.maximum_json_nodes, native_project_limits_t::maximum_materialized_json_nodes))
             throw std::length_error("Delta exceeds its structural budget.");
         auto& seen = keys[static_cast<std::size_t>(depth)];
         if (event == json::parse_event_t::object_start) keys[static_cast<std::size_t>(depth) + 1].clear();
@@ -627,7 +640,7 @@ native_project_replay_t::~native_project_replay_t() = default;
 auto native_project_replay_t::from(std::string_view seed, native_project_limits_t limits)
     -> result_t<native_project_replay_t, error_t<failure_code_t>> {
     try {
-        auto parsed = parse_native_root(seed, limits);
+        auto parsed = parse_packed_native_root(seed, limits);
         if (!parsed) return std::unexpected(parsed.error());
         auto root = std::move(*parsed);
         if (!root.is_object() || root.size() != 3 || !root.at("document").is_object())
@@ -636,6 +649,13 @@ auto native_project_replay_t::from(std::string_view seed, native_project_limits_
         (void)document_number(document.at("id"));
         (void)document_number(document.at("revision"));
         (void)document_number(document.at("schema_version"));
+        if (document.at("schema_version") != current_document_schema_version) {
+            auto legacy = parse_native_root(seed, {.maximum_source_bytes = limits.maximum_source_bytes,
+                .maximum_json_nodes = std::min(limits.maximum_json_nodes, native_project_limits_t::maximum_materialized_json_nodes),
+                .maximum_nesting_depth = limits.maximum_nesting_depth});
+            if (!legacy) return std::unexpected(legacy.error());
+            root = std::move(*legacy);
+        }
         return native_project_replay_t{std::make_unique<storage_t>(std::move(root), limits)};
     } catch (const std::length_error& exception) {
         return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded, exception.what()});
@@ -657,7 +677,8 @@ auto native_project_replay_t::apply(const native_project_delta_t& delta) -> resu
     }
 }
 auto native_project_replay_t::finish() const -> native_project_parse_outcome_t {
-    return decode_native_root(storage_->root, storage_->limits);
+    return can_apply_delta() ? decode_packed_native_root(storage_->root, storage_->limits)
+                             : decode_native_root(storage_->root, storage_->limits);
 }
 auto native_project_replay_t::can_apply_delta() const -> bool {
     const auto& schema = storage_->root.at("document").at("schema_version");

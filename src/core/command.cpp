@@ -215,6 +215,18 @@ auto document_command_transaction_t::preview(const document_history_t& source,
     });
 }
 
+static auto has_large_authored_note_catalog(const song_document_t& document) -> bool {
+    if (document.charts.size() < 2) return false;
+    std::size_t remaining = 250'000;
+    for (const auto& chart : document.charts) {
+        for (const auto& measure : chart.measures) {
+            if (measure.notes.size() >= remaining) return true;
+            remaining -= measure.notes.size();
+        }
+    }
+    return false;
+}
+
 auto document_history_t::from(song_document_t document, std::size_t maximum_undo_entries,
                               bool initially_saved) -> document_history_t {
     if (document.revision == 0) {
@@ -226,13 +238,16 @@ auto document_history_t::from(song_document_t document, std::size_t maximum_undo
     const auto next_revision = current_revision == std::numeric_limits<std::uint64_t>::max()
                                    ? current_revision
                                    : current_revision + 1;
-    return {
+    auto history = document_history_t{
         .document = std::move(document),
         .next_revision = next_revision,
         .saved_revision =
             initially_saved ? std::optional<std::uint64_t>{current_revision} : std::nullopt,
         .maximum_undo_entries = maximum_undo_entries,
     };
+    if (maximum_undo_entries > 1 && has_large_authored_note_catalog(history.document))
+        (void)history.validation.validate(history.document);
+    return history;
 }
 
 namespace {
@@ -328,7 +343,7 @@ static auto commit_validated_document(document_history_t& history, song_document
         if (!result.diagnostics.empty()) return result;
     }
     sync_virtual_tails(proposed);
-    result.diagnostics = validate_document(proposed);
+    result.diagnostics = history.validation.validate(proposed);
     if (diagnostic_queries::has_errors(result.diagnostics)) {
         return result;
     }

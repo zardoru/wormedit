@@ -170,27 +170,28 @@ auto sha256(std::string_view input) -> std::string {
     std::array<std::uint32_t, 8> hash{0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U, 0xa54ff53aU,
                                       0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U};
 
-    std::vector<std::uint8_t> data;
-    data.reserve(input.size() + 72);
-    for (const auto byte : input) {
-        data.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(byte)));
-    }
-    const auto bit_length = static_cast<std::uint64_t>(data.size()) * 8U;
-    data.push_back(0x80U);
-    while ((data.size() % 64U) != 56U) {
-        data.push_back(0U);
-    }
-    for (int shift = 56; shift >= 0; shift -= 8) {
-        data.push_back(static_cast<std::uint8_t>((bit_length >> shift) & 0xffU));
+    constexpr std::size_t block_size = 64;
+    const auto full_bytes = input.size() - input.size() % block_size;
+    const auto tail = input.substr(full_bytes);
+    std::array<unsigned char, 2 * block_size> padding{};
+    std::ranges::copy(tail, padding.begin());
+    padding[tail.size()] = 0x80U;
+    const auto padded_size = tail.size() < 56 ? block_size : 2 * block_size;
+    const auto bit_length = static_cast<std::uint64_t>(input.size()) * 8U;
+    for (unsigned byte = 0; byte < 8; ++byte) {
+        padding[padded_size - 1 - byte] = static_cast<unsigned char>(bit_length >> (byte * 8));
     }
 
     const auto rotate_right = [](std::uint32_t value, unsigned amount) {
         return (value >> amount) | (value << (32U - amount));
     };
-    for (std::size_t block = 0; block < data.size(); block += 64) {
+    for (std::size_t block = 0; block < full_bytes + padded_size; block += block_size) {
+        const auto* data = block < full_bytes
+            ? reinterpret_cast<const unsigned char*>(input.data() + block)
+            : padding.data() + (block - full_bytes);
         std::array<std::uint32_t, 64> words{};
         for (std::size_t index = 0; index < 16; ++index) {
-            const auto offset = block + index * 4;
+            const auto offset = index * 4;
             words[index] = (static_cast<std::uint32_t>(data[offset]) << 24U) |
                            (static_cast<std::uint32_t>(data[offset + 1]) << 16U) |
                            (static_cast<std::uint32_t>(data[offset + 2]) << 8U) |
@@ -658,8 +659,6 @@ auto parse_recovery_impl(std::string_view bytes, native_project_limits_t limits,
 
 constexpr std::size_t absolute_maximum_scan_candidates = 64;
 constexpr std::size_t absolute_maximum_scan_directory_entries = 1024;
-constexpr std::size_t absolute_maximum_scan_file_bytes = 256U * 1024U * 1024U;
-constexpr std::size_t absolute_maximum_scan_total_bytes = 512U * 1024U * 1024U;
 constexpr std::size_t absolute_maximum_scan_diagnostics = 64;
 
 auto is_recovery_kind(native_project_recovery_candidate_kind_t kind) -> bool {
@@ -1889,9 +1888,9 @@ auto scan_native_project_recovery_candidates(const native_project_recovery_scan_
     const auto maximum_candidates =
         std::min(options.maximum_candidates, absolute_maximum_scan_candidates);
     const auto maximum_file_bytes =
-        std::min(options.maximum_candidate_file_bytes, absolute_maximum_scan_file_bytes);
+        std::min(options.maximum_candidate_file_bytes, maximum_native_recovery_scan_bytes);
     const auto maximum_total_bytes =
-        std::min(options.maximum_total_bytes, absolute_maximum_scan_total_bytes);
+        std::min(options.maximum_total_bytes, maximum_native_recovery_scan_bytes);
     const auto maximum_diagnostics =
         std::min(options.maximum_diagnostics, absolute_maximum_scan_diagnostics);
 
@@ -1985,7 +1984,7 @@ auto read_scanned_artifact(const native_project_recovery_candidate_t& candidate,
         return std::nullopt;
     }
     if (*candidate.scanned_size_bytes > maximum_file_bytes ||
-        *candidate.scanned_size_bytes > absolute_maximum_scan_file_bytes) {
+        *candidate.scanned_size_bytes > maximum_native_recovery_scan_bytes) {
         push_diagnostic(result.diagnostics,
                         make_storage_diagnostic(
                             native_project_storage_diagnostic_code_t::resource_limit,
@@ -2514,11 +2513,10 @@ auto create_native_project_recovery_file(const std::filesystem::path& destinatio
     if (!envelope.has_value()) {
         return result;
     }
-    const auto preflight =
-        parse_recovery_impl(*envelope, options.codec_limits, result.diagnostics, destination, &*payload);
-    if (!preflight.has_value()) {
+    if (!parse_recovery_impl(*envelope, options.codec_limits, result.diagnostics, destination, &*payload))
         return result;
-    }
+    payload.reset();
+    serialized.value.reset();
     return publish_prevalidated_bytes(
         destination, *envelope, options,
         [limits = options.codec_limits, expected](std::string_view reopened, std::vector<native_project_storage_diagnostic_t>& diagnostics,

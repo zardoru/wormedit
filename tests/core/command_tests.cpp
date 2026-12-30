@@ -750,3 +750,37 @@ TEST_CASE("editing a late note shares unaffected measures through undo and redo"
     require_command_stage(redo_document_command(history));
     check_command_stage(storage(history.document, 1)->position.row == 90);
 }
+
+TEST_CASE("cached chart checks follow a retained writable note reference", "[core][command]") {
+    auto history = document_history_t::from(make_song());
+    auto& note = history.document.charts.front().measures.front().notes.front();
+    REQUIRE(history.validation.validate(history.document).empty());
+
+    // The saved revision is unchanged and the writable reference predates validation.
+    note.lane = lane_id_t{999};
+    document_command_transaction_t invalid(history);
+    invalid.document().metadata.title = "New title";
+    const auto rejected = invalid.commit("Rename");
+    CHECK_FALSE(rejected.applied);
+    CHECK(std::ranges::any_of(rejected.diagnostics, [](const auto& item) {
+        return item.code == diagnostic_code_t::unknown_lane;
+    }));
+    CHECK(history.undo.empty());
+}
+
+TEST_CASE("cached chart checks follow changes to the sound catalog", "[core][command]") {
+    auto history = document_history_t::from(make_song());
+    auto& note = history.document.charts.front().measures.front().notes.front();
+    history.document.audio_assets.push_back({.id = asset_id_t{1}, .source_path = "sound.ogg"});
+    history.document.resources.push_back({.id = resource_id_t{1}, .name = "Sound",
+        .asset = asset_id_t{1}, .roles = {resource_role_t::sample}});
+    note.sound = resource_id_t{1};
+    REQUIRE(history.validation.validate(history.document).empty());
+    document_command_transaction_t remove(history);
+    remove.document().resources.clear();
+    const auto missing = remove.commit("Remove sound");
+    CHECK_FALSE(missing.applied);
+    CHECK(std::ranges::any_of(missing.diagnostics, [](const auto& item) {
+        return item.code == diagnostic_code_t::dangling_resource;
+    }));
+}

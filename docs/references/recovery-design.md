@@ -103,8 +103,9 @@ Structural, checksum and chain failures stop at the preceding record, whose resu
 state must pass that same validation. Compaction and reopened writers use this replay. A native validation failure falls
 back to the latest seed with a diagnostic. The scanner and recovery actions consume
 one validated snapshot.
-The default bounds are four queued snapshots, 128 MiB per file, 64 MiB per record and
-1,024 records. Reaching a bound or encountering a write failure requests an early full
+The default bounds are four queued snapshots, 3.5 GiB per file, 3 GiB plus 64 KiB per
+record, and 1,024 records. Native payloads have a separate 1.5 GiB byte budget and a
+110 million JSON-value budget. Recovery scans cap each file and total reads at 3.5 GiB. Reaching a bound or encountering a write failure requests an early full
 checkpoint using the existing autosave coordinator and retry policy. Explicit durability
 boundaries flush the journal and any required checkpoint before reporting success.
 Prior artifacts remain available when storage fails, with a recovery warning.
@@ -160,3 +161,42 @@ Crash reports contain build ID, platform, exception/signal code, thread identifi
 - isolated subprocess crash tests for supported signals/exceptions, including crashes while the document lock, allocator, serializer, audio callback, and autosave worker are active;
 - verification that the low-level handler performs only its allowed fixed-size operations, does not deadlock, and leaves the last validated backup readable;
 - Windows, macOS, and Linux startup/recovery integration tests, plus optional Windows minidump and POSIX core/crash-report checks where CI permits them.
+
+### Large authored projects
+
+Current-schema native saves emit the existing JSON envelope and field order.
+Authored note arrays are written incrementally. The reader checks the full
+input's byte, value-count and nesting limits, then retains each authored measure's
+note array as its original JSON bytes until it decodes the notes for validation.
+Journal replay expands an array when a delta addresses its notes. The same native
+shape, numeric and graph checks apply to the final snapshot.
+
+The retained JSON tree and a materialized note array share a two-million-value
+budget. Older schema migrations, generated content, scoped BMS programs and
+non-note collections still use the materialized JSON tree. The APIs and recovery
+wrappers still retain complete byte buffers, so large saves and recovery consume
+several GiB of memory even without a project-sized note DOM. Journal appends and
+recovery scans continue to enforce their own byte and record budgets.
+
+The opt-in Release cases in `wormedit_performance_tests` exercise 32 difficulties
+with 168,000 keysounded taps each. Run `[.large-project]` for history priming,
+full validation and single-note transaction timings. Run `[.large-roundtrip]`
+for native publication and reopen, recovery scan and action, and journal seed and
+delta replay. The `[.large-journal]` subset runs only the journal case. These
+cases are outside CTest discovery.
+
+In a local Release run, full document validation took 323 ms and priming history
+took 341 ms. The first note edit took 6 ms to create and mutate its transaction
+snapshot and 17 ms to commit. The last-note label command took 25 ms end to end.
+The cache still validates every changed chart in full, so edit cost depends on
+the size and number of changed charts and on any changes to the catalog.
+
+The same fixture produced a 1,267,733,597-byte native file and a
+1,484,130,021-byte recovery envelope. In the Release round trip, native
+publication and standalone reopen took 126 s and 97 s. Recovery publication
+took 164 s, and recovery scan plus action took 241 s. Peak process RSS across
+those checks was about 9.2 GiB. Publication includes semantic preflight and
+reopening the durable temporary file.
+The journal run wrote a 1,484,130,751-byte seed-and-delta file. The seed
+append took 43 s and the note delta took 31 ms. Replay checked the updated
+note and all authored measure data against the expected project.

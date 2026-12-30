@@ -1127,3 +1127,43 @@ TEST_CASE("Reopened migrated journal seeds reseed before accepting another publi
     append_entry(reopened, delta_entry(2));
     check_latest_seed(reopened, path, 2);
 }
+
+TEST_CASE("journal replays an updated note inside a reordered authored chart collection", "[core][journal]") {
+    const auto directory = test::temporary_directory_t::from();
+    REQUIRE(directory);
+    const auto path = directory->path() / "packed-notes.journal";
+    auto seed = delta_entry(1);
+    auto& charts = seed.snapshot.song.charts;
+    charts.front().lane_layouts.push_back({.id = object_id_t{1}, .position = {measure_id_t{703}, 0},
+        .layout = {.lanes = {{.id = lane_id_t{1}}}}});
+    charts.front().measures.front().notes.push_back({.id = object_id_t{2},
+        .position = {measure_id_t{703}, 0}, .lane = lane_id_t{1}});
+    charts.push_back({.id = chart_id_t{704}, .measures = {{.id = measure_id_t{1}}}});
+    auto changed = seed;
+    changed.sequence = 2;
+    changed.before_revision = 2;
+    changed.snapshot.song.revision = 3;
+    auto& changed_charts = changed.snapshot.song.charts;
+    std::swap(changed_charts.front(), changed_charts.back());
+    changed_charts.back().measures.front().notes.front().label = "Reordered";
+
+    const command_journal_t journal{path};
+    append_entry(journal, seed);
+    append_entry(journal, changed);
+    const auto read = command_journal_t{path}.read();
+    check_valid_recovery(read, 3, 2);
+    REQUIRE_FALSE(read.value.positions.back().is_seed);
+    const auto& reopened = read.value.snapshot->song.charts;
+    REQUIRE(reopened.size() == 2);
+    CHECK(reopened.front().id == chart_id_t{704});
+    CHECK(reopened.back().measures.front().notes.front().label == "Reordered");
+}
+
+TEST_CASE("recovery checksum preserves SHA-256 padding across block boundaries", "[core][journal]") {
+    CHECK(native_project_content_checksum(std::string(55, 'a')) ==
+          "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318");
+    CHECK(native_project_content_checksum(std::string(56, 'a')) ==
+          "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a");
+    CHECK(native_project_content_checksum(std::string(64, 'a')) ==
+          "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb");
+}

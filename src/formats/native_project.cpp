@@ -9,11 +9,14 @@
 #include <wormedit/core/timing_links.h>
 #include "../core/bms_native_content_internal.h"
 
+#include "native_note_text.h"
 #include "native_project_migrations.h"
 #include "native_project_value_codec.h"
+#include "native_record_fields.h"
 #include <wormedit/formats/bms.h>
 #include "bms_program_import_internal.h"
 #include "bms_writer_internal.h"
+#include "../core/fork_join.h"
 #include "../core/id_ceiling.h"
 
 #include <nlohmann/json.hpp>
@@ -24,14 +27,11 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
-#include <future>
-#include <istream>
 #include <limits>
 #include <ranges>
 #include <set>
 #include <stdexcept>
 #include <string_view>
-#include <thread>
 #include <type_traits>
 #include <utility>
 
@@ -166,9 +166,21 @@ void from_json(const json& value, signed_rational_t& rational) {
 }
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(color_rgba_t, red, green, blue, alpha)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(source_provenance_t, family, profile, source_field,
-                                   source_spelling, source_order)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(local_position_t, measure, row)
+
+template<native_project_internal::native_record Record> void to_json(json& value, const Record& record) {
+    value = json::object();
+    native_project_internal::visit_native_fields(record, [&](const auto& key, const auto& member, bool is_optional) {
+        if (!is_optional || !native_project_internal::is_empty_field(member)) value[key] = member;
+    });
+}
+template<native_project_internal::native_record Record> void from_json(const json& value, Record& record) {
+    native_project_internal::visit_native_fields(record, [&](const auto& key, auto& member, bool is_optional) {
+        const auto field = value.find(key);
+        if (is_optional && field == value.end()) member = {};
+        else value.at(key).get_to(member);
+    });
+}
+
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(position_span_t, begin, end)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(midi_destination_t, channel, note)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(bms_channel_map_t, visible, invisible, long_note, mine)
@@ -297,43 +309,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(lane_binding_t, key, lane, focused_stage)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(input_profile_t, profile_id, bindings, stage_count,
                                    requires_focused_stage)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(semantic_layer_t, id, name, color, visible, locked)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(osu_hitsample_t, whistle, finish, clap, normal_set,
-                                  addition_set, custom_index, volume, filename)
-void to_json(json& value, const note_t& note) {
-    value = json{{"id", note.id},
-                 {"position", note.position},
-                 {"lane", note.lane},
-                 {"kind", note.kind},
-                 {"end", note.end},
-                 {"sound", note.sound},
-                 {"semantic_layers", note.semantic_layers},
-                 {"label", note.label},
-                 {"branch", note.branch},
-                 {"provenance", note.provenance}};
-    if (note.sound_channel_event.has_value()) {
-        value["sound_channel_event"] = *note.sound_channel_event;
-    }
-    if (note.osu_hitsample) value["osu_hitsample"] = *note.osu_hitsample;
-}
-
-void from_json(const json& value, note_t& note) {
-    value.at("id").get_to(note.id);
-    value.at("position").get_to(note.position);
-    value.at("lane").get_to(note.lane);
-    value.at("kind").get_to(note.kind);
-    value.at("end").get_to(note.end);
-    value.at("sound").get_to(note.sound);
-    value.at("semantic_layers").get_to(note.semantic_layers);
-    value.at("label").get_to(note.label);
-    value.at("branch").get_to(note.branch);
-    value.at("provenance").get_to(note.provenance);
-    note.osu_hitsample = value.value("osu_hitsample", std::optional<osu_hitsample_t>{});
-    note.sound_channel_event.reset();
-    if (const auto linked = value.find("sound_channel_event"); linked != value.end()) {
-        linked->get_to(note.sound_channel_event);
-    }
-}
-
 void to_json(json& value, const bgm_event_t& event) {
     value = json{{"id", event.id},
                  {"position", event.position},
@@ -1720,8 +1695,7 @@ class native_project_writer_t {
     }
 
     void count_wire(const json& value, std::size_t depth) {
-        if (!consume_json_nodes(value, remaining_nodes_, limits_.maximum_nesting_depth, depth))
-            throw std::length_error("native project exceeds the configured JSON node or nesting-depth limit");
+        if (!consume_json_nodes(value, remaining_nodes_, limits_.maximum_nesting_depth, depth)) throw_node_limit();
     }
 
     static void count_materialized(const json& value, std::size_t& remaining) {
@@ -1732,21 +1706,34 @@ class native_project_writer_t {
     void write_measure(const measure_chunk_t& measure) {
         const auto fields = encode_native_owner(measure, "notes");
         count(fields, 6);
-        auto reader_scratch_nodes = remaining_dom_nodes_;
+        // Readers may hold one measure's notes as JSON beside the rest of the project.
+        constexpr std::size_t notes_depth = 7;
+        if (!measure.notes.empty() &&
+            notes_depth + native_project_internal::native_note_levels > limits_.maximum_nesting_depth) throw_node_limit();
+        const auto available = std::min(remaining_nodes_, remaining_dom_nodes_);
+        std::size_t nodes{};
         write_object(fields, "notes", [&] {
             write_array(measure.notes, [&](const note_t& note) {
-                const json value = note;
-                count_wire(value, 8);
-                count_materialized(value, reader_scratch_nodes);
-                append(value.dump());
+                nodes += native_project_internal::append_native_note(bytes_, note);
+                if (nodes > available) throw_node_limit();
+                require_bytes(0);
             });
         });
+        remaining_nodes_ -= nodes;
+    }
+
+    [[noreturn]] static void throw_node_limit() {
+        throw std::length_error("native project exceeds the configured JSON node or nesting-depth limit");
     }
 
     void append(std::string_view bytes) {
-        if (bytes.size() > limits_.maximum_source_bytes - bytes_.size())
-            throw std::length_error("serialized native project exceeds the configured byte limit");
+        require_bytes(bytes.size());
         bytes_.append(bytes);
+    }
+
+    void require_bytes(std::size_t more) const {
+        if (bytes_.size() > limits_.maximum_source_bytes || more > limits_.maximum_source_bytes - bytes_.size())
+            throw std::length_error("serialized native project exceeds the configured byte limit");
     }
 
     template<class Write>
@@ -1976,12 +1963,13 @@ struct native_read_state_t {
 
     // Count every wire value once, including values later replaced by packed
     // arrays. Only the retained DOM budget recovers space after each measure.
-    void count_node(std::size_t depth, bool container) {
-        if (container && depth >= limits.maximum_nesting_depth)
+    void count_node(std::size_t depth, bool container) { count_nodes(1, depth, container); }
+    void count_nodes(std::size_t count, std::size_t deepest, bool container) {
+        if (container && deepest >= limits.maximum_nesting_depth)
             throw std::length_error("native project exceeds the configured nesting-depth limit");
-        if (++wire_nodes > limits.maximum_json_nodes)
+        if ((wire_nodes += count) > limits.maximum_json_nodes)
             throw std::length_error("native project exceeds the configured JSON node limit");
-        if (++dom_nodes > native_project_limits_t::maximum_materialized_json_nodes)
+        if ((dom_nodes += count) > native_project_limits_t::maximum_materialized_json_nodes)
             throw std::length_error("native project exceeds the retained JSON node budget");
     }
 
@@ -1993,179 +1981,72 @@ struct native_read_state_t {
     }
 };
 
-// SAX callbacks report array boundaries after consuming the opening/closing
-// delimiter. Expose the read cursor without copying the project into a stream.
-class native_input_t final : public std::streambuf {
-  public:
-    explicit native_input_t(std::string_view bytes) {
-        // setg takes mutable pointers even for a read-only get area.
-        auto* begin = const_cast<char*>(bytes.data());
-        setg(begin, begin, begin + bytes.size());
-    }
-    auto offset() const -> std::size_t { return static_cast<std::size_t>(gptr() - eback()); }
-};
+// Native text with the note arrays taken out. Parsing the remaining text gives the project's
+// structure and limits, and says where each array belongs.
+struct lifted_notes_t {
+    struct array_t {
+        std::string_view text;    // In the original.
+        std::size_t position{};   // Of the empty array that replaces it.
+        native_note_array_t notes;
+    };
+    std::string text;
+    std::vector<array_t> arrays;
 
-class native_note_index_t final : public nlohmann::json_sax<json> {
-  public:
-    native_note_index_t(std::string_view bytes, native_project_limits_t limits)
-        : bytes_(bytes), input_(bytes), state_{limits} {}
-
-    auto read(std::vector<measure_notes_t>& decoded, std::size_t workers) -> std::optional<json> {
-        std::istream stream(&input_);
-        if (!json::sax_parse(stream, this) || arrays_.empty()) return {};
-        // One compact project plus one temporary array per worker must fit
-        // the same JSON budget as the sequential reader.
-        const auto available = native_project_limits_t::maximum_materialized_json_nodes - state_.dom_nodes;
-        workers = std::min({workers, arrays_.size(), available / largest_array_});
-        if (workers < 2) return {};
-        // Avoid copying a large non-note payload to optimize a few measures.
-        constexpr std::size_t maximum_compact_bytes = 64 * 1024 * 1024;
-        if (bytes_.size() - skipped_ > maximum_compact_bytes) return {};
-        auto root = parse_without_notes();
-        if (!mark_arrays(root)) return {};
-        decoded = decode_arrays(workers);
-        return root;
-    }
-
-    auto null() -> bool override { return scalar(); }
-    auto boolean(bool) -> bool override { return scalar(); }
-    auto number_integer(number_integer_t) -> bool override { return scalar(); }
-    auto number_unsigned(number_unsigned_t) -> bool override { return scalar(); }
-    auto number_float(number_float_t, const string_t&) -> bool override { return scalar(); }
-    auto string(string_t&) -> bool override { return scalar(); }
-    auto binary(binary_t&) -> bool override { return false; }
-    auto parse_error(std::size_t, const std::string&, const nlohmann::detail::exception&)
-        -> bool override { return false; }
-    auto key(string_t& name) -> bool override {
-        if (depth_ < state_.keys.size()) state_.keys[depth_] = name;
-        return true;
-    }
-    auto start_object(std::size_t) -> bool override { return start(event_t::object_start); }
-    auto start_array(std::size_t) -> bool override {
-        if (depth_ == 6 && state_.keys[6] == "notes" && state_.is_authored_measure()) {
-            if (measure_scratch_ || input_.offset() == 0) return false;
-            start_ = input_.offset() - 1;
-            if (bytes_[start_] != '[') return false;
-            before_ = state_.dom_nodes;
-        }
-        return start(event_t::array_start);
-    }
-    auto end_object() -> bool override {
-        if (--depth_ == 5) state_.dom_nodes -= std::exchange(measure_scratch_, 0);
-        return true;
-    }
-    auto end_array() -> bool override {
-        if (--depth_ != 6 || !start_) return true;
-        const auto end = input_.offset();
-        if (end < start_ + 2 || bytes_[end - 1] != ']') return false;
-        skipped_ += end - start_ - 2;
-        arrays_.push_back(bytes_.substr(start_, end - start_));
-        start_ = 0;
-        const auto nodes = state_.dom_nodes - before_;
-        largest_array_ = std::max(largest_array_, nodes);
-        measure_scratch_ = nodes - 1;
-        return true;
-    }
-
-  private:
-    using event_t = json::parse_event_t;
-    auto scalar() -> bool {
-        state_.count_node(depth_, false);
-        return true;
-    }
-    auto start(event_t event) -> bool {
-        state_.count_node(depth_, true);
-        if (depth_ < state_.containers.size()) state_.containers[depth_] = event;
-        ++depth_;
-        return true;
-    }
-
-    auto parse_without_notes() const -> json {
-        std::string compact;
-        compact.reserve(bytes_.size() - skipped_);
-        auto remaining = bytes_;
-        for (const auto array : arrays_) {
-            const auto prefix = static_cast<std::size_t>(array.data() - remaining.data());
-            compact.append(remaining.substr(0, prefix));
-            compact.append("[]");
-            remaining.remove_prefix(prefix + array.size());
-        }
-        compact.append(remaining);
-        return json::parse(compact);
-    }
-
-    // Require exactly one indexed array per retained measure. Duplicate JSON
-    // keys can otherwise collapse entries and shift every following array.
-    auto mark_arrays(json& root) const -> bool {
-        std::size_t index{};
-        auto& document = root.at("document");
-        if (document.at("schema_version") != native_project_schema_version) return false;
-        if (!document.at("charts").is_array()) return false;
-        for (auto& chart : document.at("charts")) {
-            if (!chart.at("measures").is_array()) return false;
-            for (auto& measure : chart.at("measures")) {
-                auto& notes = measure.at("notes");
-                if (!notes.is_array() || !notes.empty() || index >= arrays_.size()) return false;
-                notes = json::binary({}, index++);
-            }
-        }
-        return index == arrays_.size();
-    }
-
-    auto decode_arrays(std::size_t workers) const -> std::vector<measure_notes_t> {
-        std::vector<measure_notes_t> result(arrays_.size());
-        std::atomic_size_t next{};
-        const auto work = [&] {
-            while (true) {
-                const auto i = next.fetch_add(1, std::memory_order_relaxed);
-                if (i >= arrays_.size()) return;
-                result[i] = decode_measure_notes(json::parse(arrays_[i]));
-            }
-        };
-        std::vector<std::future<void>> others;
-        for (std::size_t i = 1; i < workers; ++i)
-            others.push_back(std::async(std::launch::async, work));
-        work();
-        for (auto& other : others) other.get();
+    // Stops lifting near the node limit. The arrays left in the text then exceed it.
+    static auto from(std::string_view original, std::size_t maximum_nodes) -> lifted_notes_t {
+        constexpr std::size_t section_bytes = 1024 * 1024;
+        std::vector<std::vector<array_t>> sections(original.size() / section_bytes + 1);
+        std::atomic_size_t nodes{};
+        fork_join(sections.size(), [&](std::size_t i) {
+            sections[i] = read_section(original, i * section_bytes, (i + 1) * section_bytes, [&](std::size_t more) {
+                return (nodes += more) <= maximum_nodes;
+            });
+        }, maximum_codec_workers);
+        lifted_notes_t result;
+        for (auto& section : sections) std::ranges::move(section, std::back_inserter(result.arrays));
+        if (!result.arrays.empty()) result.remove_arrays(original);
         return result;
     }
 
-    std::string_view bytes_;
-    native_input_t input_;
-    native_read_state_t state_;
-    std::size_t depth_{};
-    std::size_t before_{};
-    std::size_t start_{};
-    std::size_t skipped_{};
-    std::size_t measure_scratch_{};
-    std::size_t largest_array_{};
-    std::vector<std::string_view> arrays_;
-};
-
-auto read_indexed_project(std::string_view bytes, native_project_limits_t limits,
-                          std::vector<measure_notes_t>& decoded) -> std::optional<json> {
-    constexpr std::size_t minimum_bytes = 8 * 1024 * 1024;
-    if (bytes.size() < minimum_bytes) return {};
-#ifdef __EMSCRIPTEN__
-    // A synchronous codec call cannot wait for browser worker startup.
-    return {};
-#endif
-    // This is a synchronous codec operation. Join every worker before any
-    // borrowed view or caller-owned input can be released.
-    const auto workers = std::min(8U, std::thread::hardware_concurrency());
-    if (workers < 2) return {};
-    try {
-        return native_note_index_t{bytes, limits}.read(decoded, workers);
-    } catch (const std::length_error&) {
-        throw; // Never retry after a resource limit.
-    } catch (const json::exception&) {
-        return {};
-    } catch (const std::logic_error&) {
-        return {};
-    } catch (const std::system_error&) {
-        return {};
+  private:
+    // Reads the arrays that start in this section, including one that runs past its end.
+    static auto read_section(std::string_view original, std::size_t begin, std::size_t end, const auto& can_hold)
+        -> std::vector<array_t> {
+        // Unless its first quote is escaped, valid JSON has these characters only where an
+        // object holds a notes array. Inside a string that quote would end the string, which
+        // makes the text invalid whether or not the array is taken out.
+        constexpr std::string_view key = R"("notes":[)";
+        std::vector<array_t> arrays;
+        while (can_hold(0)) {
+            const auto found = original.substr(0, std::min(original.size(), end + key.size() - 1)).find(key, begin);
+            if (found == std::string_view::npos) return arrays;
+            begin = found + key.size();
+            if (found == 0 || original[found - 1] == '\\') continue;
+            const auto text = original.substr(begin - 1);
+            auto notes = native_note_array_t::from(text);
+            if (!notes || notes->notes.empty()) continue;
+            // An accepted array cannot contain another one, so sections never overlap.
+            begin += notes->bytes - 1;
+            if (!can_hold(notes->json_nodes)) break;
+            arrays.push_back({.text = text.substr(0, notes->bytes), .notes = std::move(*notes)});
+        }
+        return arrays;
     }
-}
+
+    void remove_arrays(std::string_view original) {
+        std::size_t removed{};
+        for (const auto& array : arrays) removed += array.text.size() - 2;
+        text.reserve(original.size() - removed);
+        const auto* next = original.data();
+        for (auto& array : arrays) {
+            text.append(next, array.text.data());
+            array.position = text.size();
+            text += "[]";
+            next = array.text.data() + array.text.size();
+        }
+        text.append(next, original.data() + original.size());
+    }
+};
 
 class native_measure_reader_t {
   public:
@@ -2173,8 +2054,9 @@ class native_measure_reader_t {
         : state_{limits}, pack_(pack), decoded_(decoded) {}
 
     auto parse(std::string_view bytes) -> json {
-        bytes_ = bytes;
-        return json::parse(bytes, [this](int depth, json::parse_event_t event, json& value) {
+        if (pack_) lifted_ = lifted_notes_t::from(bytes, state_.limits.maximum_json_nodes);
+        bytes_ = lifted_.arrays.empty() ? bytes : std::string_view{lifted_.text};
+        return json::parse(bytes_, [this](int depth, json::parse_event_t event, json& value) {
             return visit(depth, event, value);
         });
     }
@@ -2185,13 +2067,38 @@ class native_measure_reader_t {
     auto visit(int depth, event_t event, json& value) -> bool {
         const bool container = event == event_t::object_start || event == event_t::array_start;
         if (container || event == event_t::value) state_.count_node(static_cast<std::size_t>(depth), container);
-        if (!pack_ || depth > 5) return true;
+        if (!pack_) return true;
         const auto level = static_cast<std::size_t>(depth);
+        if (event == event_t::array_end && next_lifted_ < lifted_.arrays.size() &&
+            value.start_pos() == lifted_.arrays[next_lifted_].position)
+            restore_lifted(level, value);
+        if (depth > 6) return true;
         if (event == event_t::key) state_.keys[level] = value.get<std::string>();
-        if (container) state_.containers[level] = event;
+        if (container && level < state_.containers.size()) state_.containers[level] = event;
         if (depth == 5 && event == event_t::object_end && state_.is_authored_measure())
             pack_notes(value);
         return true;
+    }
+
+    // Counts a lifted array where the original text had it, then leaves a marker for pack_notes.
+    // Other objects can also hold notes; theirs go back to being ordinary JSON.
+    void restore_lifted(std::size_t depth, json& value) {
+        const auto index = next_lifted_++;
+        const auto& array = lifted_.arrays[index];
+        state_.count_nodes(array.notes.json_nodes - 1, depth + native_note_levels, true);
+        if (depth == 6 && state_.keys[6] == "notes" && state_.is_authored_measure()) value = json::binary({}, index);
+        else value = json::parse(array.text);
+    }
+
+    void pack_lifted(json& notes) {
+        auto& array = lifted_.arrays[notes.get_binary().subtype()];
+        state_.dom_nodes -= array.notes.json_nodes - 1;
+        if (decoded_) {
+            decoded_->push_back(std::move(array.notes.notes));
+            notes = json::binary({}, decoded_->size() - 1);
+        } else {
+            notes = json::binary({array.text.begin(), array.text.end()}, array.notes.json_nodes);
+        }
     }
 
     // Ordinary loads can use the live measure DOM immediately. Journal replay
@@ -2212,6 +2119,7 @@ class native_measure_reader_t {
 
     void pack_notes(json& measure) {
         const auto notes = measure.find("notes");
+        if (notes != measure.end() && notes->is_binary()) return pack_lifted(*notes);
         if (notes == measure.end() || !notes->is_array() || notes->empty()) return;
         auto nodes = std::numeric_limits<std::size_t>::max();
         (void)consume_json_nodes(*notes, nodes, std::numeric_limits<std::size_t>::max(), 1);
@@ -2228,6 +2136,8 @@ class native_measure_reader_t {
     bool pack_;
     std::vector<measure_notes_t>* decoded_;
     std::string_view bytes_;
+    lifted_notes_t lifted_;
+    std::size_t next_lifted_{};
 };
 
 auto take_native_notes(json& document, std::vector<measure_notes_t>* decoded) -> std::vector<measure_notes_t> {
@@ -2289,9 +2199,6 @@ static auto read_native_root(std::string_view bytes, native_project_limits_t lim
         return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded,
             "native project exceeds the configured byte limit"});
     try {
-        if (decoded) {
-            if (auto root = read_indexed_project(bytes, limits, *decoded)) return std::move(*root);
-        }
         return native_measure_reader_t{limits, pack, decoded}.parse(bytes);
     } catch (const std::length_error& exception) {
         return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded, exception.what()});
@@ -2312,6 +2219,29 @@ auto parse_packed_native_root(std::string_view bytes, native_project_limits_t li
 }
 
 namespace {
+void collect_packed_notes(const json& value, std::vector<const json::binary_t*>& packed) {
+    if (value.is_binary()) packed.push_back(&value.get_binary());
+    else if (value.is_structured())
+        for (const auto& item : value) collect_packed_notes(item, packed);
+}
+
+// Copies a replay tree without the notes in `decoded`, which it lists in tree order.
+auto copy_without_notes(const json& value, std::size_t& next, std::span<const std::optional<native_note_array_t>> decoded)
+    -> json {
+    if (value.is_binary()) {
+        const auto index = next++;
+        return decoded[index] ? json::binary({}, index) : value;
+    }
+    if (!value.is_structured()) return value;
+    json copy = value.type();
+    for (const auto& [key, item] : value.items()) {
+        auto child = copy_without_notes(item, next, decoded);
+        if (value.is_array()) copy.push_back(std::move(child));
+        else copy[key] = std::move(child);
+    }
+    return copy;
+}
+
 auto build_native_project_from_root(json root, native_project_limits_t limits,
     std::uint32_t target_version, std::span<const migration_t> table, bool packed = false,
     std::vector<measure_notes_t>* decoded = nullptr) -> native_project_parse_outcome_t {
@@ -2429,8 +2359,19 @@ auto build_native_project_parse(std::string_view bytes, native_project_limits_t 
 
 auto decode_packed_native_root(const json& root, native_project_limits_t limits)
     -> native_project_parse_outcome_t {
-    return finish_native_project_parse(build_native_project_from_root(root, limits,
-        native_project_schema_version, default_migrations(), true), limits);
+    std::vector<const json::binary_t*> packed;
+    collect_packed_notes(root, packed);
+    std::vector<std::optional<native_note_array_t>> decoded(packed.size());
+    fork_join(packed.size(), [&](std::size_t i) {
+        const auto& bytes = *packed[i];
+        decoded[i] = native_note_array_t::from({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+    }, maximum_codec_workers);
+    std::size_t next{};
+    auto document = copy_without_notes(root, next, decoded);
+    std::vector<measure_notes_t> notes;
+    for (auto& array : decoded) notes.push_back(array ? std::move(array->notes) : measure_notes_t{});
+    return finish_native_project_parse(build_native_project_from_root(std::move(document), limits,
+        native_project_schema_version, default_migrations(), true, &notes), limits);
 }
 
 auto decode_native_root(const json& root, native_project_limits_t limits) -> native_project_parse_outcome_t {

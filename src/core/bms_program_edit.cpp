@@ -4,6 +4,7 @@
 #include <wormedit/core/lane_migration.h>
 #include <wormedit/core/document_index.h>
 #include "bms_program_evaluations.h"
+#include "fork_join.h"
 #include "lane_occupancy.h"
 #include "id_ceiling.h"
 #include "bms_native_content_internal.h"
@@ -13,12 +14,10 @@
 
 #include <algorithm>
 #include <atomic>
-#include <future>
 #include <iterator>
 #include <limits>
 #include <map>
 #include <set>
-#include <thread>
 
 namespace wormedit {
 namespace {
@@ -871,26 +870,12 @@ auto validate_evaluations(const bms_program_document_t* previous, const bms_prog
     std::span<const bms_program_evaluation_t> evaluations) -> diagnostic_list_t {
     const hold_pairing_guard_t pairing(previous, owner);
     std::vector<diagnostic_list_t> found(evaluations.size());
-    std::atomic_size_t next{};
     std::atomic_bool has_error{};
-    const auto work = [&] {
-        while (!has_error) {
-            const auto index = next++;
-            if (index >= evaluations.size()) return;
-            found[index] = validate_evaluation(previous, owner, evaluations[index], pairing);
-            if (diagnostic_queries::has_errors(found[index])) has_error = true;
-        }
-    };
-    constexpr std::size_t maximum_workers = 8;
-    const auto workers = std::min({evaluations.size(), maximum_workers,
-        std::max<std::size_t>(1, std::thread::hardware_concurrency())});
-    {
-        std::vector<std::future<void>> others;
-        for (std::size_t worker = 1; worker < workers; ++worker)
-            others.push_back(std::async(std::launch::async, work));
-        work();
-        for (auto& other : others) other.get();
-    }
+    fork_join(evaluations.size(), [&](std::size_t index) {
+        if (has_error) return;
+        found[index] = validate_evaluation(previous, owner, evaluations[index], pairing);
+        if (diagnostic_queries::has_errors(found[index])) has_error = true;
+    });
     diagnostic_list_t diagnostics;
     for (auto& validation : found) {
         std::ranges::move(validation, std::back_inserter(diagnostics));

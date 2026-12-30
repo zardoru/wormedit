@@ -1,5 +1,6 @@
 #include "../core/text_util.h"
 #include "../core/browser_file_publication.h"
+#include "embedded_payload.h"
 #include <wormedit/formats/native_project_filename.h>
 #include <wormedit/formats/native_project_storage.h>
 #include <wormedit/persistence/command_journal.h>
@@ -317,7 +318,7 @@ auto read_journal_position(const json& root) -> std::optional<native_project_jou
     return position;
 }
 
-auto recovery_envelope(const song_document_t& song, std::string&& payload,
+auto recovery_envelope(const song_document_t& song, std::string_view payload,
                        const native_project_recovery_metadata_t& metadata, std::size_t maximum_payload_bytes,
                        std::vector<native_project_storage_diagnostic_t>& diagnostics)
     -> std::optional<std::string> {
@@ -347,12 +348,11 @@ auto recovery_envelope(const song_document_t& song, std::string&& payload,
                   {"source_path", original_path},
                   {"intended_project_path", intended_path},
                   {"utc_write_time_unix_ms", timestamp},
+                  {"payload", ""},
                   {"payload_length", payload.size()},
                   {"payload_sha256", sha256(payload)}};
-        root["payload"] = std::move(payload);
         write_journal_position(root, metadata.journal_position);
-        auto bytes = root.dump(2);
-        bytes.push_back('\n');
+        auto bytes = embed_payload(root.dump(2) + '\n', payload);
         const auto maximum_bytes =
             maximum_recovery_envelope_bytes(maximum_payload_bytes);
         if (bytes.size() > maximum_bytes) {
@@ -588,8 +588,9 @@ auto parse_recovery_impl(std::string_view bytes, native_project_limits_t limits,
                                     "recovery envelope exceeds its configured byte limit", path));
         return std::nullopt;
     }
+    const auto embedded = embedded_payload_t::from(bytes, limits.maximum_source_bytes);
     recovery_envelope_sax_t sax{limits.maximum_source_bytes};
-    if (!json::sax_parse(bytes.begin(), bytes.end(), &sax)) {
+    if (!json::sax_parse(embedded ? std::string_view{embedded->object} : bytes, &sax)) {
         push_diagnostic(diagnostics,
                         make_storage_diagnostic(
                             sax.is_limit_exceeded()
@@ -613,7 +614,8 @@ auto parse_recovery_impl(std::string_view bytes, native_project_limits_t limits,
         const auto project_id = strict_unsigned(root.at("project_id"));
         const auto revision = strict_unsigned(root.at("revision"));
         const auto payload_length = strict_unsigned(root.at("payload_length"));
-        const auto& payload = root.at("payload").get_ref<const std::string&>();
+        // The envelope is one flat object with unique keys, so this is the payload just read.
+        const auto& payload = embedded ? embedded->payload : root.at("payload").get_ref<const std::string&>();
         const auto& checksum = root.at("payload_sha256").get_ref<const std::string&>();
         const auto& source_path = root.at("source_path").get_ref<const std::string&>();
         const auto& intended_path = root.at("intended_project_path").get_ref<const std::string&>();
@@ -2506,10 +2508,11 @@ auto create_native_project_recovery_file(const std::filesystem::path& destinatio
         return result;
     }
     const expected_document_t expected{.id = song.id, .revision = song.revision};
-    auto envelope = recovery_envelope(song, std::move(*serialized.value), metadata,
+    auto envelope = recovery_envelope(song, *serialized.value, metadata,
                                       options.codec_limits.maximum_source_bytes, result.diagnostics);
     if (!envelope) return result;
     // Validate the embedded project after releasing the writer's payload buffer.
+    serialized.value.reset();
     if (!parse_recovery_impl(*envelope, options.codec_limits, result.diagnostics, destination))
         return result;
     return publish_prevalidated_bytes(

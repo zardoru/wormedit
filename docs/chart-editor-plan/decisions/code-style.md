@@ -280,6 +280,10 @@ Brief for a program-wide pass: [domain-narrowing-pass.md](../../audits/domain-na
   - `midi_phrase.cpp` reads and writes Standard MIDI Files by hand: it needs only the notes and the
     first tempo, a tenth of a library. craigsapp/midifile, the candidate (2026-12-25), reserves
     memory by the sizes a file claims, misreads some lengths and reports errors on stderr.
+  - `native_note_text.cpp` and `embedded_payload.cpp` match text against the one spelling our own
+    writer produces and leave everything else to nlohmann::json. A project can hold millions of
+    notes in a gigabyte of JSON, and a tree or lexer pass over them took most of every save and
+    load. They must never accept text that the library would reject or read differently.
 - **Every persisted change bumps the native schema (owner, 2026-10-26).** Adding, removing,
   renaming or reinterpreting a field written by `native_project.cpp` raises
   `current_document_schema_version` and adds a migration step, even when the field is optional.

@@ -1,6 +1,7 @@
 #include <wormedit/persistence/command_journal.h>
 #include <wormedit/formats/native_project_delta.h>
 #include "../core/text_util.h"
+#include "../formats/embedded_payload.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
@@ -40,6 +41,34 @@ auto read_unsigned(const json& value) -> std::uint64_t {
     if (!value.is_number_unsigned()) throw std::invalid_argument("journal integer must be unsigned");
     return value.get<std::uint64_t>();
 }
+// The writer's spelling of a record line: {"record":<body>,"sha256":"<checksum of body>"}
+constexpr std::string_view record_start = R"({"record":)";
+constexpr std::size_t checksum_digits = 64;
+constexpr std::size_t record_end_bytes = std::string_view{R"(,"sha256":""})"}.size() + checksum_digits;
+auto record_body_text(std::string_view line) -> std::string_view {
+    return line.substr(record_start.size(), line.size() - record_start.size() - record_end_bytes);
+}
+
+struct journal_record_t {
+    static auto from(std::string_view line) -> journal_record_t {
+        if (auto embedded = embedded_payload_t::from(line, native_project_limits_t::default_source_bytes)) {
+            auto root = parse_record_json(embedded->object);
+            const auto payload = json::json_pointer{"/record/payload"};
+            // Hash the line in place when it is spelled exactly as the writer spells it.
+            if (root.contains(payload) && root[payload].start_pos() == embedded->position && root.dump() == embedded->object &&
+                line.starts_with(record_start) && line.size() > record_start.size() + record_end_bytes) {
+                root[payload] = std::move(embedded->payload);
+                return {.root = std::move(root), .body_checksum = native_project_content_checksum(record_body_text(line))};
+            }
+        }
+        auto root = parse_record_json(line);
+        if (!root.is_object() || root.size() != 2) throw std::invalid_argument("invalid journal record shape");
+        auto body_checksum = native_project_content_checksum(root.at("record").dump());
+        return {.root = std::move(root), .body_checksum = std::move(body_checksum)};
+    }
+    json root;
+    std::string body_checksum;
+};
 struct journal_replay_t {
     std::optional<native_project_replay_t> tree;
     std::string seed_payload;
@@ -147,6 +176,16 @@ struct encoded_entry_t {
     bool is_seed{true};
     std::size_t minimum_seed_bytes{};
 };
+// Writes the payload once, then hashes the body where it lies in the finished line.
+void write_record(encoded_entry_t& result, json body, std::string_view payload) {
+    body["payload"] = "";
+    const json record{{"record", std::move(body)}, {"sha256", std::string(checksum_digits, '0')}};
+    result.bytes = embed_payload(record.dump(), payload);
+    result.checksum = native_project_content_checksum(record_body_text(result.bytes));
+    constexpr std::string_view after_checksum = R"("})";
+    result.bytes.replace(result.bytes.size() - after_checksum.size() - checksum_digits, checksum_digits, result.checksum);
+    result.bytes.push_back('\n');
+}
 auto make_record_body(const command_journal_entry_t& entry) -> result_t<json, error_t<failure_code_t>> {
     if (!entry.sequence || !entry.before_revision || !entry.snapshot.song.revision ||
         !text_util::is_valid_bounded_text(entry.command, maximum_command_bytes))
@@ -167,10 +206,10 @@ auto make_record_body(const command_journal_entry_t& entry) -> result_t<json, er
         {"journal_path", metadata.journal_position ? json(journal) : json(nullptr)}};
 }
 auto encode_seed_payload(json& body, const command_journal_entry_t& entry, std::size_t maximum_bytes)
-    -> result_t<std::size_t, error_t<failure_code_t>> {
+    -> result_t<std::string, error_t<failure_code_t>> {
     body["kind"] = "seed";
-    body["payload_checksum"] = std::string(64, '0');
-    const auto overhead = json{{"record", body}, {"sha256", std::string(64, '0')}}.dump().size() + 1;
+    body["payload_checksum"] = std::string(checksum_digits, '0');
+    const auto overhead = json{{"record", body}, {"sha256", std::string(checksum_digits, '0')}}.dump().size() + 1;
     const auto payload_budget = maximum_bytes > overhead
         ? std::min((maximum_bytes - overhead) / 2, native_project_limits_t::default_source_bytes) : 0;
     auto payload = write_native_project(entry.snapshot.song, {.maximum_source_bytes = payload_budget});
@@ -181,10 +220,8 @@ auto encode_seed_payload(json& body, const command_journal_entry_t& entry, std::
                 ? failure_code_t::capacity_exceeded : failure_code_t::invalid_data,
             "Journal post-state serialization failed: " + diagnostic.message});
     }
-    const auto payload_size = payload.value->size();
     body["payload_checksum"] = native_project_content_checksum(*payload.value);
-    body["payload"] = std::move(*payload.value);
-    return payload_size;
+    return std::move(*payload.value);
 }
 auto can_encode_delta(const command_journal_read_t& read, const command_journal_entry_t& entry, bool force_seed) -> bool {
     return !force_seed && read.snapshot && read.format_version == 2 &&
@@ -197,6 +234,7 @@ auto encode_entry(const command_journal_entry_t& entry, const command_journal_re
     auto body = make_record_body(entry);
     if (!body) return std::unexpected(body.error());
     encoded_entry_t result;
+    std::string payload;
     if (can_encode_delta(read, entry, force_seed)) {
         const auto delta = native_project_delta_t::from(read.snapshot->song, entry.snapshot.song);
         if (delta) {
@@ -205,24 +243,22 @@ auto encode_entry(const command_journal_entry_t& entry, const command_journal_re
             candidate["payload"] = delta->bytes();
             candidate["base_sequence"] = read.last_sequence;
             candidate["base_checksum"] = read.last_checksum;
-            const auto size = json{{"record", candidate}, {"sha256", std::string(64, '0')}}.dump().size() + 1;
+            const auto size = json{{"record", candidate}, {"sha256", std::string(checksum_digits, '0')}}.dump().size() + 1;
             if (size <= delta->minimum_result_bytes(read.minimum_seed_bytes) / 2) {
                 *body = std::move(candidate);
+                payload = delta->bytes();
                 result.is_seed = false;
                 result.minimum_seed_bytes = delta->minimum_result_bytes(read.minimum_seed_bytes);
             }
         }
     }
     if (result.is_seed) {
-        const auto size = encode_seed_payload(*body, entry, maximum_bytes);
-        if (!size) return std::unexpected(size.error());
-        result.minimum_seed_bytes = *size;
+        auto seed = encode_seed_payload(*body, entry, maximum_bytes);
+        if (!seed) return std::unexpected(seed.error());
+        payload = std::move(*seed);
+        result.minimum_seed_bytes = payload.size();
     }
-    result.checksum = native_project_content_checksum(body->dump());
-    json record{{"sha256", result.checksum}};
-    record["record"] = std::move(*body);
-    result.bytes = record.dump();
-    result.bytes.push_back('\n');
+    write_record(result, std::move(*body), payload);
     return result;
 }
 auto validate_next_entry(const command_journal_read_t& read, const command_journal_entry_t& entry,
@@ -261,10 +297,10 @@ void accept_journal_entry(command_journal_read_t& read, command_journal_entry_t 
 auto read_journal_line(command_journal_read_t& read, std::string_view bytes, std::size_t end,
     std::vector<journal_diagnostic_t>& diagnostics, native_project_limits_t codec_limits, journal_replay_t& replay) -> bool {
     try {
-        auto root = parse_record_json(bytes.substr(read.valid_bytes, end - read.valid_bytes));
+        auto [root, body_checksum] = journal_record_t::from(bytes.substr(read.valid_bytes, end - read.valid_bytes));
         if (!root.is_object() || root.size() != 2) throw std::invalid_argument("invalid journal record shape");
         const auto checksum = root.at("sha256").get<std::string>();
-        if (native_project_content_checksum(root.at("record").dump()) != checksum) {
+        if (body_checksum != checksum) {
             diagnostics.push_back({.code = journal_code_t::checksum_mismatch, .message = "Journal record checksum mismatch."});
             return false;
         }

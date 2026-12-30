@@ -165,29 +165,32 @@ Crash reports contain build ID, platform, exception/signal code, thread identifi
 ### Large authored projects
 
 Current-schema native saves emit the existing JSON envelope and field order.
-Authored note arrays are written incrementally. The reader checks byte length
-before parsing and enforces value-count and nesting limits as it reads JSON.
-It normally decodes authored notes while each measure is in memory. Releasing
-a measure's note array frees space in the retained JSON budget. All its values
-still count toward the input limit. Ordinary loads reuse the canonical shape
-of a plain note. Notes with variable containers use their own serialized shape. Journal
-replay retains original JSON tokens and expands an array when a delta addresses
-its notes. The same native shape, numeric and graph checks apply to the final
-snapshot.
+`native_note_text.cpp` writes each authored note directly as text and reads that
+exact text back, without a JSON tree. The field names come from
+`native_record_fields.h`, which the JSON conversions also use. The reader
+accepts only what the writer can produce, so accepted notes already have the
+saved shape. Whitespace, reordered or missing fields, other number spellings
+and older schemas all go to the JSON library, which decides whether they are
+valid.
 
-For native loads of at least 8 MiB, the desktop reader can index the original
-byte ranges of authored note arrays during a SAX pass. It parses the remaining
-project with empty arrays, then decodes each range into its original measure
-slot. The calling thread participates alongside up to seven workers. The
-reader reduces concurrency so the retained tree and one array per worker fit
-the materialized value budget, even if every worker gets an array as large as
-the largest one. Workers finish before the source buffer is released. Whole
-project validation still runs before a recovery candidate is offered.
+Loading looks for note arrays in 1 MiB sections of the file on up to eight
+threads and decodes them where they lie. The rest of the project, with empty
+arrays in their place, goes through the JSON parser. An array's position in
+that text says which measure owns it. An array found outside an authored
+measure becomes ordinary JSON again. Byte, value-count and nesting limits count
+the original text, including the notes that never become JSON. Browser builds
+do the same work on one thread. Whole-project validation still runs before a
+project is accepted.
 
-The sequential reader handles older schemas, ambiguous array mappings, browser
-builds, inputs with more than 64 MiB outside the note arrays, and loads without
-room for two workers. These thresholds select an implementation and do not
-change the file format or acceptance limits.
+Journal replay keeps each measure's original note text and expands an array
+when a delta addresses its notes. The same native shape, numeric and graph
+checks apply to the final snapshot.
+
+Recovery files and journal records hold the project as one JSON string.
+`embedded_payload.cpp` escapes and unescapes that string directly, in parallel.
+It writes the JSON library's bytes and reads the escapes that library writes.
+Text with other escapes goes through the library's parser. The checksums, the
+envelope checks and the native decode of the payload are unchanged.
 
 The retained JSON tree and a materialized note array share a two-million-value
 budget. Older schema migrations, generated content, scoped BMS programs and
@@ -203,10 +206,8 @@ for native publication and reopen, recovery scan and action, and journal seed an
 delta replay. Use `[.large-recovery]` or `[.large-journal]` to measure either
 case in a fresh process. These cases are outside CTest discovery.
 
-Recovery publication moves the native bytes into the envelope writer, then
-validates the embedded project after the writer releases its buffers. The reader
-checks the flat envelope and collects its fields in one JSON pass. The payload
-still needs a separate native decode. The scanner keeps one immutable snapshot
+Recovery publication releases the native bytes once the envelope holds them,
+then validates the embedded project. The scanner keeps one immutable snapshot
 for the preferred candidate. Its notes share storage with the scan result until
 edited. The controller drops the public documents before presenting choices.
 Actions still reread the file and verify its size and digest. Only a matching
@@ -221,40 +222,32 @@ snapshot and 17 ms to commit. The last-note label command took 25 ms end to end.
 The cache still validates every changed chart in full, so edit cost depends on
 the size and number of changed charts and on any changes to the catalog.
 
-The same fixture produced a 1,267,733,597-byte native file and a
-1,484,130,021-byte recovery envelope. In the original Release round trip, native
-publication and standalone reopen took 126 s and 97 s. Recovery publication
-took 164 s, and recovery scan plus action took 241 s. Peak process RSS across
-those checks was about 9.2 GiB. Publication includes semantic preflight and
-reopening the durable temporary file.
+The same fixture produces a 1,267,733,597-byte native file and a
+1,484,130,021-byte recovery envelope. These are single local runs on an 8-core
+Linux machine with OpenSSL 3 and temporary files in memory, not timing
+thresholds. Disk latency comes on top. "DOM" built JSON for every note, "Indexed"
+decoded note arrays on eight threads, and "Direct" is the current codec.
 
-With single-pass envelope reading, the isolated recovery case took 139 s to
-publish, 110 s to scan and 108 s to restore. Process RSS peaked at 8.6 GiB
-during restore. The original 9.2 GiB measurement also included the native
-round trip, so the two peaks are not directly comparable. In matched runs
-of recovery alone with two full-length difficulties, peak RSS fell from
-705 MiB to 634 MiB. These are single local runs, not timing thresholds.
+| Step | DOM | Indexed | Direct |
+|---|---:|---:|---:|
+| Publish native file | 126 s | 36.0 s | 5.3 s |
+| Read and reopen native file | 97 s | 12.2 s | 2.7 s |
+| Publish recovery file | 164 s | 48.3 s | 7.7 s |
+| Scan recovery file | | 20.0 s | 4.7 s |
+| Restore the scanned snapshot | | 1.5 s | 1.5 s |
+| Append journal seed | | 33.2 s | 4.6 s |
+| Append one-note journal delta | | 34 ms | 33 ms |
+| Replay journal | | 71.0 s | 7.2 s |
 
-After direct measure decoding and preferred snapshot reuse, the isolated
-recovery case took 100.5 s to publish, 67.1 s to scan and 6.35 s to recover
-into the session. Peak process RSS was 8.2 GiB. Reusing a snapshot trades
-memory while the prompt is open for a faster action. The scan still has to
-decode the entire project before it can recommend a candidate.
+The DOM version took 241 s to scan and restore together. Publication includes
+semantic preflight and reopening the durable temporary file. A scan still
+decodes the entire project before it can recommend a candidate.
 
-With limits checked during JSON decoding and OpenSSL 3 available on Linux,
-the same isolated case took 77.5 s to publish, 45.9 s to scan and 1.59 s to
-recover. Peak process RSS was 8.2 GiB. A separate two-difficulty profile
-before this change attributed 2.81 s of a 3.90 s scan to native parsing,
-0.65 s to both checksums, 0.39 s to envelope parsing and 0.045 s to reading
-the file. Disk latency will vary with filesystem caching.
+Peak process RSS is 5.0 GiB for the native case, 6.4 GiB for recovery and
+7.7 GiB for the journal. Each includes the 1.8 GiB source song. Most of the rest
+is another decoded copy of the notes, at 360 bytes each, and whole-file byte
+buffers.
 
-With the indexed reader and eight decoding threads available on the same
-Linux machine, isolated recovery took 48.7 s to publish, 21.1 s to scan and
-1.55 s to restore. Peak process RSS was 6.6 GiB. A separate full-size native
-round trip took 36.8 s to publish and 13.4 s to reopen, peaking at 5.0 GiB.
-These are elapsed times. The reader uses more CPU cores during decoding and
-the startup scan still waits for all candidates to be validated.
-
-The journal run wrote a 1,484,130,751-byte seed-and-delta file. The seed
-append took 43 s and the note delta took 31 ms. Replay checked the updated
-note and all authored measure data against the expected project.
+Only authored notes avoid the retained JSON budget. BGM events do not: a
+project with 32 difficulties of 100 measures saves with 96,000 of them and
+reports a resource limit at 128,000.

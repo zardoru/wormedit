@@ -282,6 +282,7 @@ add_library(wormedit_core
     src/formats/slice_spans.cpp
     src/formats/conversion_publication.cpp
     src/formats/conversion_publication_storage.cpp
+    src/formats/native_note_text.cpp
     src/formats/native_project.cpp
     src/formats/native_project_delta.cpp
     src/formats/native_project_migrations.cpp
@@ -305,6 +306,7 @@ add_library(wormedit_persistence
     src/persistence/command_journal_runtime.cpp
     src/persistence/recovery_controller.cpp
     src/persistence/startup_session.cpp
+    src/formats/embedded_payload.cpp
     src/formats/native_project_storage.cpp
 )
 add_library(wormedit::persistence ALIAS wormedit_persistence)

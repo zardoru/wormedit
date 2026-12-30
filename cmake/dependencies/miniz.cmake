@@ -27,3 +27,5 @@ add_library(wormedit::miniz ALIAS wormedit_miniz)
 target_include_directories(wormedit_miniz SYSTEM PUBLIC "${wormedit_miniz_source_dir}")
 # FFmpeg and curl may bring the real zlib.
 target_compile_definitions(wormedit_miniz PUBLIC MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
+# miniz's large-file path calls ftello/fseeko, which glibc hides under strict -std=c17.
+set_target_properties(wormedit_miniz PROPERTIES C_EXTENSIONS ON)

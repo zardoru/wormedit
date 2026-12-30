@@ -267,11 +267,11 @@ from. It could save eight such difficulties and refused twelve.
 | Save | 440 ms | 70 ms | 1,060 ms | 238 ms |
 | Load | 1,251 ms | 115 ms | 2,499 ms | 215 ms |
 | Move one note | 287 ms | 67 ms | 225 ms | 23 ms |
-| Delete 1,000 notes | 1,391 ms | 71 ms | | |
-| Replay a journal of two edits | 3,107 ms | 363 ms | | |
+| Delete 1,000 notes | 1,391 ms | 67 ms | | |
+| Replay a journal of two edits | 3,107 ms | 352 ms | | |
 
-Four difficulties of 168,000 objects save in 0.6 s and load in 0.8 s, and moving
-one note takes 0.35 s. Each edit still projects the whole edited difficulty twice,
+Four difficulties of 168,000 objects save in 0.5 s and load in 0.6 s, and moving
+one note takes 0.3 s. Each edit still projects the whole edited difficulty twice,
 once as it plays and once as its author sees it.
 
 The remaining limits are the totals: 1.5 GiB of text and 110 million JSON values.

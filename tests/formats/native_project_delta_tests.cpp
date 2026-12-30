@@ -440,3 +440,19 @@ TEST_CASE("packed native measures retain exact integer tokens", "[format][native
     REQUIRE_FALSE(parsed.diagnostics.empty());
     CHECK(parsed.diagnostics.front().code == native_project_diagnostic_code_t::malformed_json);
 }
+
+TEST_CASE("native loading and packed replay reject malformed authored notes",
+          "[unit][format][native-project][delta]") {
+    const auto seed = write_native_project(delta_song());
+    REQUIRE(seed.value);
+    auto root = nlohmann::json::parse(*seed.value);
+    auto& note = root["document"]["charts"][0]["measures"][0]["notes"][0];
+    SECTION("enum overflow") { note["kind"] = 4294967296ULL; }
+    SECTION("unknown field") { note["extra"] = 1; }
+    SECTION("unexpected null link") { note["sound_channel_event"] = nullptr; }
+    const auto bytes = root.dump();
+    CHECK_FALSE(parse_native_project(bytes).value);
+    auto replay = native_project_replay_t::from(bytes);
+    REQUIRE(replay);
+    CHECK_FALSE(replay->finish().value);
+}

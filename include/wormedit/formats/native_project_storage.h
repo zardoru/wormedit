@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -128,6 +129,8 @@ enum class native_project_recovery_quarantine_t {
     recommend_quarantine_superseded_temporary,
 };
 
+struct validated_recovery_snapshot_t;
+
 struct native_project_recovery_candidate_t {
     [[nodiscard]] auto journal_precedes(const native_project_recovery_candidate_t&) const -> std::optional<bool>;
     std::filesystem::path path;
@@ -147,6 +150,8 @@ struct native_project_recovery_candidate_t {
     std::string scanned_sha256;
     std::vector<native_project_recovery_action_t> available_actions;
     native_project_recovery_quarantine_t quarantine{native_project_recovery_quarantine_t::retain};
+    // Only the preferred candidate retains a trusted copy after the UI drops document.
+    std::shared_ptr<const validated_recovery_snapshot_t> validated_snapshot;
 };
 
 struct native_project_recovery_scan_request_t {

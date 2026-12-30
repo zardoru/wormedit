@@ -34,6 +34,19 @@
 #endif
 
 namespace wormedit {
+
+struct validated_recovery_snapshot_t {
+    native_project_recovery_candidate_kind_t kind;
+    std::string digest;
+    native_project_limits_t limits;
+    song_document_t song;
+
+    [[nodiscard]] auto matches(const native_project_recovery_candidate_t& candidate,
+                               native_project_limits_t requested) const -> bool {
+        return kind == candidate.kind && digest == candidate.scanned_sha256 && limits == requested;
+    }
+};
+
 namespace {
 
 using json = nlohmann::json;
@@ -1883,6 +1896,11 @@ auto scan_native_project_recovery_candidates(const native_project_recovery_scan_
     }
 
     finalize_recovery_candidates(result);
+    if (const auto preferred = result.value.preferred_recovery_candidate) {
+        auto& candidate = result.value.candidates[*preferred];
+        candidate.validated_snapshot = std::make_shared<const validated_recovery_snapshot_t>(
+            candidate.kind, candidate.scanned_sha256, options.codec_limits, *candidate.document);
+    }
     return result;
 }
 
@@ -2079,7 +2097,12 @@ auto validated_scanned_document(const native_project_recovery_candidate_t& candi
     if (candidate.status != native_project_recovery_candidate_status_t::valid) {
         return std::nullopt;
     }
-    auto document = parse_scanned_artifact(candidate, bytes, limits, result);
+    // read_scanned_artifact has just verified the on-disk digest. The public
+    // candidate document may have been changed or discarded since the scan.
+    const auto& snapshot = candidate.validated_snapshot;
+    auto document = snapshot && snapshot->matches(candidate, limits)
+        ? std::optional<song_document_t>{snapshot->song}
+        : parse_scanned_artifact(candidate, bytes, limits, result);
     if (!document) {
         return std::nullopt;
     }

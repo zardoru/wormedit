@@ -166,9 +166,11 @@ Crash reports contain build ID, platform, exception/signal code, thread identifi
 
 Current-schema native saves emit the existing JSON envelope and field order.
 Authored note arrays are written incrementally. The reader checks the full
-input's byte, value-count and nesting limits, then retains each authored measure's
-note array as its original JSON bytes until it decodes the notes for validation.
-Journal replay expands an array when a delta addresses its notes. The same native
+input's byte, value-count and nesting limits, then decodes authored notes while
+each measure is in memory. Ordinary loads reuse the canonical shape of a plain
+note. Notes with variable containers use their own serialized shape. Journal
+replay retains original JSON tokens and expands an array when a delta addresses
+its notes. The same native
 shape, numeric and graph checks apply to the final snapshot.
 
 The retained JSON tree and a materialized note array share a two-million-value
@@ -188,11 +190,14 @@ case in a fresh process. These cases are outside CTest discovery.
 Recovery publication moves the native bytes into the envelope writer, then
 validates the embedded project after the writer releases its buffers. The reader
 checks the flat envelope and collects its fields in one JSON pass. The payload
-still needs a separate native decode. The scan and the action each perform that
-decode. The recovery controller drops scanned documents before presenting the
-choices, and the action checks the file against the scan digest before loading it.
-The storage benchmark keeps both the source song and scan result alive through
-the action, so its peak includes more live documents than the controller retains.
+still needs a separate native decode. The scanner keeps one immutable snapshot
+for the preferred candidate. Its notes share storage with the scan result until
+edited. The controller drops the public documents before presenting choices.
+Actions still reread the file and verify its size and digest. Only a matching
+digest, candidate kind and codec limits allow snapshot reuse. Other candidates
+and changed limits require a fresh decode. The storage benchmark keeps the
+source song alive throughout the action and does not include a separate primary
+file. A session with a primary must also recheck that primary.
 
 In a local Release run, full document validation took 323 ms and priming history
 took 341 ms. The first note edit took 6 ms to create and mutate its transaction
@@ -213,6 +218,12 @@ during restore. The original 9.2 GiB measurement also included the native
 round trip, so the two peaks are not directly comparable. In matched runs
 of recovery alone with two full-length difficulties, peak RSS fell from
 705 MiB to 634 MiB. These are single local runs, not timing thresholds.
+
+After direct measure decoding and preferred snapshot reuse, the isolated
+recovery case took 100.5 s to publish, 67.1 s to scan and 6.35 s to recover
+into the session. Peak process RSS was 8.2 GiB. Reusing a snapshot trades
+memory while the prompt is open for a faster action. The scan still has to
+decode the entire project before it can recommend a candidate.
 
 The journal run wrote a 1,484,130,751-byte seed-and-delta file. The seed
 append took 43 s and the note delta took 31 ms. Replay checked the updated

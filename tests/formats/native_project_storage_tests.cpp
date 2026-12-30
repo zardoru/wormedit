@@ -190,6 +190,35 @@ TEST_CASE("temporary native-project files are unique and share the destination d
     CHECK_FALSE(std::filesystem::exists(temporaries[1]));
 }
 
+auto scan_two_backups(const temporary_directory_t& directory)
+    -> wormedit::native_project_recovery_scan_outcome_t {
+    using namespace wormedit;
+    const auto first = directory.path / "one.bak";
+    const auto second = directory.path / "two.bak";
+    REQUIRE(create_native_project_recovery_file(first, valid_song(1), {}).value);
+    REQUIRE(create_native_project_recovery_file(second, valid_song(2), {}).value);
+    return scan_native_project_recovery_candidates({.caller_supplied_entries = {first, second}});
+}
+
+TEST_CASE("preferred recovery retains one trusted snapshot and respects action limits",
+          "[unit][format][native-project][recovery]") {
+    using namespace wormedit;
+    temporary_directory_t directory;
+    auto scan = scan_two_backups(directory);
+    REQUIRE(scan.value.preferred_recovery_candidate);
+    auto& candidates = scan.value.candidates;
+    const auto index = *scan.value.preferred_recovery_candidate;
+    REQUIRE(candidates.at(index).validated_snapshot);
+    CHECK_FALSE(candidates.at(1 - index).validated_snapshot);
+    candidates[index].document = valid_song(99);
+    constexpr auto inspect = native_project_recovery_action_t::inspect_read_only;
+    const auto action = perform_native_project_recovery_action(candidates, index, inspect);
+    CHECK(action.value.document.value().revision == candidates[index].version->revision);
+    const auto limited = perform_native_project_recovery_action(
+        candidates, index, inspect, {.codec_limits = {.maximum_json_nodes = 1}});
+    CHECK_FALSE(limited.value.applied);
+}
+
 TEST_CASE("recovery envelopes reject duplicate fields and trailing JSON",
           "[unit][format][native-project][recovery][negative]") {
     temporary_directory_t directory;

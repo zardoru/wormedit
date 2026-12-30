@@ -2071,8 +2071,33 @@ auto parse_native_root(std::string_view bytes, native_project_limits_t limits)
 }
 
 namespace {
+auto has_native_note_shape(const json& value, const note_t& note) -> bool {
+    // These fields are the only variable containers in a native note.
+    if (note.end || note.sound_channel_event || note.osu_hitsample || !note.semantic_layers.empty())
+        return schema_shape_equal(value, json(note));
+    static const json plain_note = note_t{};
+    return schema_shape_equal(value, plain_note);
+}
+
+auto decode_measure_notes(const json& wire) -> measure_notes_t {
+    if (!wire.is_array()) throw std::invalid_argument("Invalid native measure notes.");
+    measure_notes_t notes;
+    notes.reserve(wire.size());
+    for (const auto& value : wire) {
+        if (!strict_numeric_shape(value))
+            throw std::invalid_argument("Invalid exact numeric field in native note.");
+        const auto note = value.get<note_t>();
+        if (!has_native_note_shape(value, note))
+            throw std::invalid_argument("Invalid native note field shape.");
+        notes.push_back(note);
+    }
+    return notes;
+}
+
 class native_measure_reader_t {
   public:
+    explicit native_measure_reader_t(std::vector<measure_notes_t>* decoded) : decoded_(decoded) {}
+
     auto parse(std::string_view bytes) -> json {
         bytes_ = bytes;
         return json::parse(bytes, [this](int depth, json::parse_event_t event, json& value) {
@@ -2103,46 +2128,57 @@ class native_measure_reader_t {
                containers_[3] == event_t::object_start && containers_[4] == event_t::array_start;
     }
 
+    // Ordinary loads can use the live measure DOM immediately. Journal replay
+    // needs the original tokens, as do notes that need schema migration.
+    auto try_decode(json& notes) -> bool {
+        if (!decoded_) return false;
+        try {
+            decoded_->push_back(decode_measure_notes(notes));
+        } catch (const json::exception&) {
+            return false;
+        } catch (const std::logic_error&) {
+            return false;
+        }
+        // Empty binary markers cannot come from JSON or a packed array.
+        notes = json::binary({}, decoded_->size() - 1);
+        return true;
+    }
+
     void pack_notes(json& measure) {
         const auto notes = measure.find("notes");
         if (notes == measure.end() || !notes->is_array() || notes->empty()) return;
         auto nodes = std::numeric_limits<std::size_t>::max();
         (void)consume_json_nodes(*notes, nodes, std::numeric_limits<std::size_t>::max(), 1);
         nodes = std::numeric_limits<std::size_t>::max() - nodes;
+        dom_nodes_ -= nodes - 1;
+        if (try_decode(*notes)) return;
         const auto bytes = bytes_.substr(notes->start_pos(), notes->end_pos() - notes->start_pos());
         // The raw token range preserves distinctions such as signed zero.
         // Binary values and their node-count subtype stay inside the replay tree.
         *notes = json::binary({bytes.begin(), bytes.end()}, nodes);
-        dom_nodes_ -= nodes - 1;
     }
 
+    std::vector<measure_notes_t>* decoded_;
     std::string_view bytes_;
     std::array<std::string, 6> keys_;
     std::array<event_t, 6> containers_{};
     std::size_t dom_nodes_{};
 };
 
-auto take_native_notes(json& document) -> std::vector<measure_notes_t> {
+auto take_native_notes(json& document, std::vector<measure_notes_t>* decoded) -> std::vector<measure_notes_t> {
     std::vector<measure_notes_t> result;
     if (!document.contains("charts") || !document.at("charts").is_array()) return result;
     for (auto& chart : document.at("charts")) {
         if (!chart.contains("measures") || !chart.at("measures").is_array()) continue;
         for (auto& measure : chart.at("measures")) {
             auto& wire = measure.at("notes");
-            unpack_native_notes(wire);
-            if (!wire.is_array()) throw std::invalid_argument("Invalid native measure notes.");
-            measure_notes_t notes;
-            notes.reserve(wire.size());
-            for (const auto& value : wire) {
-                if (!strict_numeric_shape(value))
-                    throw std::invalid_argument("Invalid exact numeric field in native note.");
-                const auto note = value.get<note_t>();
-                if (!schema_shape_equal(value, json(note)))
-                    throw std::invalid_argument("Invalid native note field shape.");
-                notes.push_back(note);
+            if (decoded && wire.is_binary() && wire.get_binary().empty()) {
+                result.push_back(std::move(decoded->at(wire.get_binary().subtype())));
+            } else {
+                unpack_native_notes(wire);
+                result.push_back(decode_measure_notes(wire));
             }
             wire = json::array();
-            result.push_back(std::move(notes));
         }
     }
     return result;
@@ -2181,12 +2217,13 @@ auto packed_native_wire_size(const json& value) -> std::size_t {
     return size;
 }
 
-auto parse_packed_native_root(std::string_view bytes, native_project_limits_t limits)
+static auto read_native_root(std::string_view bytes, native_project_limits_t limits,
+                             std::vector<measure_notes_t>* decoded)
     -> result_t<json, error_t<failure_code_t>> {
     if (const auto checked = check_native_json(bytes, limits); !checked)
         return std::unexpected(checked.error());
     try {
-        return native_measure_reader_t{}.parse(bytes);
+        return native_measure_reader_t{decoded}.parse(bytes);
     } catch (const std::length_error& exception) {
         return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded, exception.what()});
     } catch (const json::exception& exception) {
@@ -2194,9 +2231,15 @@ auto parse_packed_native_root(std::string_view bytes, native_project_limits_t li
     }
 }
 
+auto parse_packed_native_root(std::string_view bytes, native_project_limits_t limits)
+    -> result_t<json, error_t<failure_code_t>> {
+    return read_native_root(bytes, limits, nullptr);
+}
+
 namespace {
 auto build_native_project_from_root(json root, native_project_limits_t limits,
-    std::uint32_t target_version, std::span<const migration_t> table, bool packed = false) -> native_project_parse_outcome_t {
+    std::uint32_t target_version, std::span<const migration_t> table, bool packed = false,
+    std::vector<measure_notes_t>* decoded = nullptr) -> native_project_parse_outcome_t {
     native_project_parse_outcome_t result;
     try {
         if (!root.is_object() || root.value("format", std::string{}) != native_project_format) {
@@ -2227,7 +2270,7 @@ auto build_native_project_from_root(json root, native_project_limits_t limits,
                  outcome.error().message, "$.document.schema_version"});
             return result;
         }
-        auto notes = packed ? take_native_notes(document) : std::vector<measure_notes_t>{};
+        auto notes = packed ? take_native_notes(document, decoded) : std::vector<measure_notes_t>{};
         if (!strict_numeric_shape(document)) {
             result.diagnostics.push_back(
                 {diagnostic_severity_t::error, native_project_diagnostic_code_t::malformed_json,
@@ -2286,7 +2329,8 @@ auto build_native_project_from_root(json root, native_project_limits_t limits,
 auto build_native_project_parse(std::string_view bytes, native_project_limits_t limits,
     std::uint32_t target_version, std::span<const migration_t> table) -> native_project_parse_outcome_t {
     native_project_parse_outcome_t result;
-    auto root = parse_packed_native_root(bytes, limits);
+    std::vector<measure_notes_t> decoded;
+    auto root = read_native_root(bytes, limits, &decoded);
     if (!root) {
         result.diagnostics.push_back({diagnostic_severity_t::error,
             root.error().code == failure_code_t::capacity_exceeded ? native_project_diagnostic_code_t::resource_limit
@@ -2297,7 +2341,7 @@ auto build_native_project_parse(std::string_view bytes, native_project_limits_t 
     const auto document = root->find("document");
     if (document == root->end() || !document->is_object() ||
         document->value("schema_version", json{}) == target_version)
-        return build_native_project_from_root(std::move(*root), limits, target_version, table, true);
+        return build_native_project_from_root(std::move(*root), limits, target_version, table, true, &decoded);
     // Older schemas require their original JSON for the migration table.
     if (const auto legacy = check_native_json(bytes, {.maximum_source_bytes = limits.maximum_source_bytes,
            .maximum_json_nodes = std::min(limits.maximum_json_nodes, native_project_limits_t::maximum_materialized_json_nodes),

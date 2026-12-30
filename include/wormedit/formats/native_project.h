@@ -29,6 +29,7 @@ struct native_project_limits_t {
     std::size_t maximum_source_bytes{default_source_bytes};
     std::size_t maximum_json_nodes{110'000'000};
     std::size_t maximum_nesting_depth{128};
+    auto operator==(const native_project_limits_t&) const -> bool = default;
 };
 
 using native_project_write_outcome_t = attempt_t<std::string, std::vector<native_project_diagnostic_t>>;

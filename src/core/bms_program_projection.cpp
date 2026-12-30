@@ -39,7 +39,8 @@ struct projection_builder_t {
     song_document_t song;
     owner_map_t owners;
     std::map<std::uint64_t, std::size_t> measures;
-    std::array<std::unordered_map<std::string, contribution_t>, 2> resources; // By namespace.
+    // A damaged project can name a namespace that does not exist, so never index by one.
+    std::map<bms_resource_namespace_t, std::unordered_map<std::string, contribution_t>> resources;
     std::map<std::pair<bms_timing_definition_kind_t, std::string>, contribution_t> definitions;
     std::map<std::string, std::pair<asset_id_t, resource_id_t>> missing_bmp_ids;
     std::map<std::string, resource_id_t> missing_bmps;
@@ -396,7 +397,7 @@ void projection_builder_t::declaration(contribution_t entry, const bms_resource_
         diagnose(failure_code_t::not_found, "Resource declaration references a missing catalog entry.", entry.owner.chart, entry.item->id);
         return;
     }
-    if (!resources[static_cast<std::size_t>(value.name_space)].emplace(value.identifier, entry).second) {
+    if (!resources[value.name_space].emplace(value.identifier, entry).second) {
         diagnose(failure_code_t::conflict, "Duplicate resource declaration; the first active value wins.",
             entry.owner.chart, entry.item->id, diagnostic_severity_t::warning);
         return;
@@ -651,9 +652,10 @@ auto projection_builder_t::is_lane(lane_id_t lane, contribution_t entry) -> bool
 
 auto projection_builder_t::find_resource(bms_resource_namespace_t ns, const std::string& identifier) const
     -> const contribution_t* {
-    const auto& declared = resources[static_cast<std::size_t>(ns)];
-    const auto found = declared.find(identifier);
-    return found == declared.end() ? nullptr : &found->second;
+    const auto declared = resources.find(ns);
+    if (declared == resources.end()) return nullptr;
+    const auto found = declared->second.find(identifier);
+    return found == declared->second.end() ? nullptr : &found->second;
 }
 
 void projection_builder_t::add_resource_owner(std::uint64_t id, bms_resource_namespace_t ns, const std::string& identifier) {

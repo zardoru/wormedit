@@ -119,6 +119,20 @@ TEST_CASE("New Chart program order controls declarations without concatenating m
     CHECK(result.song().charts.front().measures.front().notes.size() == 2);
     CHECK(result.song().charts.front().measures.front().notes.front().position.row == 0);
 }
+TEST_CASE("A declaration in a namespace that does not exist is refused", "[bms-program-projection]") {
+    auto input = prepared("#WAV01 a.wav\n#00011:01\n");
+    auto nodes = std::vector(input.program.nodes().begin(), input.program.nodes().end());
+    auto& items = std::get<bms_chart_content_t>(nodes.back().value).items;
+    const auto declaration = std::ranges::find_if(items, [](const auto& item) {
+        return std::holds_alternative<bms_resource_declaration_t>(item.value);
+    });
+    REQUIRE(declaration != items.end());
+    items.update(declaration, [](auto& item) {
+        std::get<bms_resource_declaration_t>(item.value).name_space = static_cast<bms_resource_namespace_t>(200);
+    });
+    input.program = *bms_program_t::from(std::move(nodes));
+    CHECK_FALSE(bms_program_projection_t::from(input, {}).ok());
+}
 TEST_CASE("Projection is detached from original bytes and resolves typed edits", "[bms-program-projection]") {
     auto input = prepared("#BPM 120\n#00003:78\n");
     auto nodes = std::vector(input.program.nodes().begin(), input.program.nodes().end());

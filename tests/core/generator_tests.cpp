@@ -76,7 +76,7 @@ TEST_CASE("generator rejects collisions and stale proposals without changing unr
     auto preview = preview_notes(history, generator_descriptor(), {generated_note("a", 240)});
     ++history.document.revision;
     check_generator(!apply_generator(history, preview).applied);
-    check_generator(history.document.charts.front().measures.front().notes == std::vector{existing});
+    check_generator(history.document.charts.front().measures.front().notes == measure_notes_t{existing});
     check_generator(history.undo.empty());
 }
 TEST_CASE("generator identity reservations survive deleted live output and Undo records", "[generator]") {
@@ -166,7 +166,7 @@ TEST_CASE("generator unchanged keys can regenerate at an exhausted identity ceil
     auto historical = history.document;
     auto note = generated_note("history", 720).value; note.id = object_id_t{UINT64_MAX};
     historical.charts.front().measures.front().notes.push_back(note);
-    history.redo.push_back({.before = historical, .after = historical});
+    history.redo.push_back({.snapshot = historical});
     const auto recipe = history.document.generator_recipes.front();
     const auto unchanged = generator_preview_t::propose(history, recipe, {.notes = {generated_note("a", 120)}});
     check_generator(unchanged.value.has_value());

@@ -1,18 +1,12 @@
 // Included inside namespace wormedit after the shared native value codecs.
-// Tags are stable schema vocabulary, independent of variant ordering.
-template<class Value> struct bms_codec_tag_t;
+// The tags and fields of the kinds a chart holds by the thousand are in native_record_fields.h.
 #define BMS_CODEC_TAG(Type, Tag) \
-    template<> struct bms_codec_tag_t<Type> { static constexpr std::string_view name = Tag; };
+    template<> struct native_project_internal::bms_codec_tag_t<Type> { static constexpr std::string_view name = Tag; };
 #define BMS_CODEC_VALUE(Type, Tag, ...) \
     BMS_CODEC_TAG(Type, Tag) \
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Type, __VA_ARGS__)
 
-BMS_CODEC_VALUE(bms_program_position_t, "position", measure, fraction)
 BMS_CODEC_VALUE(bms_native_resource_reference_t, "resource_reference", name_space, identifier)
-BMS_CODEC_VALUE(bms_note_attributes_t, "attributes", semantic_layers, label, osu_hitsample)
-BMS_CODEC_VALUE(bms_note_content_t, "note", position, lane, kind, wav, mine_value, attributes)
-BMS_CODEC_VALUE(bms_hold_endpoint_t, "hold_endpoint", position, lane, wav, attributes)
-BMS_CODEC_VALUE(bms_bgm_content_t, "bgm", position, column, wav, structural_slot, semantic_layers)
 BMS_CODEC_VALUE(bms_bga_content_t, "bga", position, kind, bmp)
 BMS_CODEC_VALUE(bms_timing_definition_t, "timing_definition", kind, identifier, value)
 BMS_CODEC_VALUE(bms_timing_reference_t, "timing_reference", position, kind, identifier)
@@ -90,7 +84,7 @@ auto read_bms_native_content(const json& value) -> bms_native_content_t;
 template<class... Values> void to_json(json& value, const std::variant<Values...>& data) {
     std::visit([&](const auto& payload) {
         using type = std::remove_cvref_t<decltype(payload)>;
-        value = {{"type", bms_codec_tag_t<type>::name}, {"data", payload}};
+        value = {{"type", native_project_internal::bms_codec_tag_t<type>::name}, {"data", payload}};
     }, data);
 }
 template<class Variant, std::size_t Index = 0>
@@ -99,7 +93,7 @@ auto read_bms_variant(const json& value) -> Variant {
         throw std::invalid_argument("Unknown scoped BMS payload tag.");
     } else {
         using type = std::variant_alternative_t<Index, Variant>;
-        if (value.at("type") == std::string{bms_codec_tag_t<type>::name}) {
+        if (value.at("type") == std::string{native_project_internal::bms_codec_tag_t<type>::name}) {
             if constexpr (std::same_as<type, bms_native_content_t>)
                 return read_bms_native_content(value.at("data"));
             else return value.at("data").get<type>();
@@ -123,9 +117,10 @@ auto read_bms_native_content(const json& value) -> bms_native_content_t {
     if (!content) throw std::invalid_argument("Invalid canonical scoped native content.");
     return std::move(*content);
 }
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(bms_content_item_t, id, value, provenance)
-void to_json(json& value, const bms_chart_content_t& content) { value = {{"items", content.items}}; }
-void from_json(const json& value, bms_chart_content_t& content) { value.at("items").get_to(content.items); }
+void to_json(json& value, const bms_chart_content_t& content) { value = {{"items", content.items.to_vector()}}; }
+void from_json(const json& value, bms_chart_content_t& content) {
+    content.items = value.at("items").get<std::vector<bms_content_item_t>>();
+}
 auto native_project_internal::encode_native_fields(const bms_program_node_t& node) -> json {
     // Chart content is encoded separately by both the ordinary codec and typed differ.
     const auto payload = std::holds_alternative<bms_chart_content_t>(node.value)
@@ -137,7 +132,7 @@ void to_json(json& value, const bms_program_node_t& node) {
     if (const auto* chart = std::get_if<bms_chart_content_t>(&node.value)) {
         auto* items = &value;
         for (const auto key : native_project_internal::native_bms_content_fields) items = &(*items)[key];
-        *items = chart->items;
+        *items = chart->items.to_vector();
     }
 }
 void from_json(const json& value, bms_program_node_t& node) {
@@ -173,8 +168,9 @@ auto read_bms_difficulty_settings(const json& value) -> bms_difficulty_settings_
     settings.osu_fields = value.value("osu_fields", decltype(settings.osu_fields){});
     return settings;
 }
-auto read_bms_program_document(const json& value) -> std::shared_ptr<const bms_program_document_t> {
-    auto program = bms_program_t::from(value.at("nodes").get<std::vector<bms_program_node_t>>());
+auto read_bms_program_document(const json& value, std::vector<bms_program_node_t> nodes)
+    -> std::shared_ptr<const bms_program_document_t> {
+    auto program = bms_program_t::from(std::move(nodes));
     if (!program) throw std::invalid_argument(program.error().message);
     auto owner = bms_program_document_t::from(value.at("difficulty").get<chart_id_t>(),
         {.program = std::move(*program),

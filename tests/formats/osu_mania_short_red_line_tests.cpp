@@ -161,7 +161,7 @@ TEST_CASE("osu!mania loads red lines with a negative beat length and writes them
     // A BPM of the charter's own is an ordinary one.
     auto& bpms = parsed.value->charts.front().bpms;
     const auto reversed = std::ranges::find_if(bpms, [](const auto& bpm) {
-        return bpm.provenance.source_spelling.starts_with("1714,");
+        return bpm.provenance.source_spelling.read().starts_with("1714,");
     });
     REQUIRE(reversed != bpms.end());
     reversed->beats_per_minute = {700, 1};

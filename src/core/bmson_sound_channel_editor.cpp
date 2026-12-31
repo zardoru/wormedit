@@ -299,7 +299,7 @@ auto move_bmson_bgm_marker(document_history_t& history,
     changed_chart.sound_channels[channel_offset].events[source_offset].position = target;
     changed_chart.sound_channels[channel_offset].events[source_offset].end = translated_end;
     for (auto& measure : changed_chart.measures) {
-        std::erase_if(measure.bgm_events, [bgm_event](const auto& event) {
+        measure.bgm_events.erase_if([bgm_event](const auto& event) {
             return event.id == bgm_event;
         });
     }
@@ -648,13 +648,11 @@ auto stage_delete_bmson_bgm_marker(document_command_transaction_t& transaction, 
             }
             const auto channel_offset =
                 static_cast<std::size_t>(&linked->channel - changed_chart.sound_channels.data());
-            std::erase_if(changed_chart.sound_channels[channel_offset].events,
-                          [id = *semantic->sound_channel_event](const auto& event) {
+            changed_chart.sound_channels[channel_offset].events.erase_if([id = *semantic->sound_channel_event](const auto& event) {
                               return event.id == id;
                           });
             for (auto& measure : changed_chart.measures) {
-                std::erase_if(measure.bgm_events,
-                              [bgm_event](const auto& event) { return event.id == bgm_event; });
+                measure.bgm_events.erase_if([bgm_event](const auto& event) { return event.id == bgm_event; });
             }
             const auto asset = proposed.find_audio_asset(
                 changed_chart.sound_channels[channel_offset].source_clip.source);
@@ -851,8 +849,7 @@ auto update_semantic_assignment(chart_document_t& chart, measure_chunk_t& measur
             .end = refs.bgm->end, .sound = refs.bgm->sound,
             .sound_channel_event = source_id, .semantic_layers = refs.bgm->semantic_layers,
             .provenance = refs.bgm->provenance});
-        std::erase_if(measure.bgm_events,
-                      [semantic_id](const auto& item) { return item.id == semantic_id; });
+        measure.bgm_events.erase_if([semantic_id](const auto& item) { return item.id == semantic_id; });
         return std::nullopt;
     }
     auto lane_result = ensure_bgm_source_lane(chart, chart.sound_channels[channel_order].id,
@@ -864,8 +861,7 @@ auto update_semantic_assignment(chart_document_t& chart, measure_chunk_t& measur
         .sound_channel_event = source_id, .structural_slot = 0,
         .provenance = refs.note->provenance, .semantic_layers = refs.note->semantic_layers,
         .end = refs.note->end});
-    std::erase_if(measure.notes,
-                  [semantic_id](const auto& item) { return item.id == semantic_id; });
+    measure.notes.erase_if([semantic_id](const auto& item) { return item.id == semantic_id; });
     return std::nullopt;
 }
 
@@ -1721,7 +1717,7 @@ auto commit_packed_stroke_erase(document_command_transaction_t& transaction, con
     auto& changed = proposed.charts[context.chart_offset];
     std::unordered_set<std::uint64_t> removed_events;
     for (auto& measure : changed.measures)
-        std::erase_if(measure.bgm_events, [&](const auto& event) {
+        measure.bgm_events.erase_if([&](const auto& event) {
             const auto row = event.source_lane == lane_id && event.sound_channel_event
                 ? context.index.row_of(event.position) : std::nullopt;
             if (!row || !rows.contains(*row)) return false;
@@ -1731,7 +1727,7 @@ auto commit_packed_stroke_erase(document_command_transaction_t& transaction, con
     if (removed_events.empty()) return packed_stroke_unchanged(source);
     std::vector<const sound_channel_t*> touched;
     for (auto& channel : changed.sound_channels)
-        if (std::erase_if(channel.events, [&](const auto& event) {
+        if (channel.events.erase_if([&](const auto& event) {
                 return removed_events.contains(event.id.value);
             })) touched.push_back(&channel);
     for (const auto* channel : touched)

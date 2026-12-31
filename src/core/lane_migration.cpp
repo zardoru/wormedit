@@ -374,7 +374,7 @@ enum class bms_channel_slot_t { visible, invisible, long_note, mine };
 
 auto source_channel_slot(const lane_definition_t& lane, const note_t& note,
                          std::string_view channel) -> std::optional<bms_channel_slot_t> {
-    const bool long_note_endpoint = note.provenance.source_field.starts_with("long-note start ");
+    const bool long_note_endpoint = note.provenance.source_field.read().starts_with("long-note start ");
     const auto matches = [channel](const std::optional<std::string>& value) {
         return value && *value == channel;
     };
@@ -437,7 +437,7 @@ auto apply_mapping(const chart_document_t& source,
     result.input_profile = target.input;
     std::unordered_set<std::uint64_t> dropped_events;
     for (auto& measure : result.measures) {
-        std::erase_if(measure.notes, [&](auto& note) {
+        std::erase_if(measure.notes.edit(), [&](auto& note) {
             const auto lane = mapping.find(note.lane.value);
             if (lane == mapping.end() || !lane->second) {
                 if (note.sound_channel_event) dropped_events.insert(note.sound_channel_event->value);
@@ -448,7 +448,7 @@ auto apply_mapping(const chart_document_t& source,
         });
     }
     for (auto& channel : result.sound_channels) {
-        std::erase_if(channel.events, [&](auto& event) {
+        std::erase_if(channel.events.edit(), [&](auto& event) {
             if (!event.playable) return false;
             if (dropped_events.contains(event.id.value)) return true;
             const auto lane = mapping.find(event.lane.value);

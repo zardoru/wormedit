@@ -50,13 +50,11 @@ struct requested_note_scan_t {
 
     auto scan_measures(chart_document_t& chart) -> bool {
         for (auto& measure : chart.measures) {
-            for (auto& note : measure.notes) {
-                if (!record(note.id)) {
-                    return false;
-                }
-                if (requested.contains(note.id.value)) {
-                    index.notes.try_emplace(note.id.value, &note);
-                }
+            for (std::size_t i = 0; i < measure.notes.size(); ++i) {
+                const auto id = measure.notes.read()[i].id;
+                if (!record(id)) return false;
+                if (requested.contains(id.value))
+                    index.notes.try_emplace(id.value, &measure.notes[i]);
             }
             if (!scan_values(measure.bgm_events)) {
                 return false;

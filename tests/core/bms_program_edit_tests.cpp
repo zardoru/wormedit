@@ -56,7 +56,7 @@ auto target(const document_history_t& history, std::optional<branch_id_t> select
     return *value;
 }
 auto content(const document_history_t& history, branch_id_t chart)
-    -> const std::vector<bms_content_item_t>& {
+    -> const shared_blocks_t<bms_content_item_t>& {
     return std::get<bms_chart_content_t>(owner(history).prepared().program.find(chart)->value).items;
 }
 auto note_value(const document_history_t& history) -> bms_content_value_t {
@@ -235,9 +235,9 @@ TEST_CASE("A scoped hold publishes both authored endpoints as one command", "[bm
                 .lane = note.lane, .wav = "01"}}}}, .label = "Scoped hold"});
     REQUIRE(transaction.finish_execution(staged));
     CHECK(history.undo.size() == 1);
-    const auto projection = owner(history).build_projection();
-    REQUIRE(projection.value);
-    CHECK(projection.value->song().charts.front().find_note(*id)->end.has_value());
+    const auto projection = owner(history).read_current_projection();
+    REQUIRE(projection->value);
+    CHECK(projection->value->song().charts.front().find_note(*id)->end.has_value());
 }
 
 TEST_CASE("Updating typed content retains its recorded owner", "[bms-program-edit]") {
@@ -402,9 +402,9 @@ TEST_CASE("Appended scoped timing follows program order without rewriting author
     REQUIRE(insert(history, destination, bms_direct_bpm_t{
         .position = {.measure = owner(history).prepared().measures.front(), .fraction = {0, 1}},
         .value = {180, 1}}));
-    const auto projection = owner(history).build_projection();
-    REQUIRE(projection.value);
-    const auto& chart = projection.value->song().charts.front();
+    const auto projection = owner(history).read_current_projection();
+    REQUIRE(projection->value);
+    const auto& chart = projection->value->song().charts.front();
     const auto timing = timing_index_t::from(chart);
     REQUIRE(timing.value);
     const auto one_beat = timing.value->seconds_at(chart.divisions_per_standard_measure / 4);
@@ -505,9 +505,9 @@ TEST_CASE("Captured scoped timing insertion retains its Chart when the session s
 
 TEST_CASE("Native scoped events preserve exact fractions through projection grid changes", "[bms-program-edit]") {
     auto history = history_from();
-    auto projection = owner(history).build_projection();
-    REQUIRE(projection.value);
-    auto geometry = projection.value->song().charts.front();
+    auto projection = owner(history).read_current_projection();
+    REQUIRE(projection->value);
+    auto geometry = projection->value->song().charts.front();
     geometry.divisions_per_standard_measure = 192;
     const auto measure = geometry.measures.front().id;
     const auto native = bms_native_content_t::from(warp_event_t{.id = object_id_t{99999},
@@ -567,7 +567,7 @@ TEST_CASE("Actual scoped hold dispatch keeps its captured Chart after selection 
 
 namespace {
 void preview_scoped_consumption(document_history_t& history, editor_interaction_state_t& state,
-    const std::vector<note_t>& original, local_position_t tail, bool resizing) {
+    const measure_notes_t& original, local_position_t tail, bool resizing) {
     const auto before = history.document.prepared_bms_programs.front();
     state.active_lane = original.front().lane;
     REQUIRE(dispatch_editor_action(history, state, resizing
@@ -731,10 +731,10 @@ TEST_CASE("Native scoped recipes retain an exact exclusive chart boundary", "[bm
         .range = {{chart->measures.front().id, 0}, {last, chart->divisions_per_standard_measure}}}, *chart);
     REQUIRE(native);
     REQUIRE(insert(history, target(history), *native).applied);
-    const auto projection = owner(history).build_projection();
-    REQUIRE(projection.value);
-    CHECK(projection.value->song().charts.front().sv_recipes.size() == 1);
-    CHECK(projection.value->song().charts.front().sv_recipes.front().range.end.measure == last);
+    const auto projection = owner(history).read_current_projection();
+    REQUIRE(projection->value);
+    CHECK(projection->value->song().charts.front().sv_recipes.size() == 1);
+    CHECK(projection->value->song().charts.front().sv_recipes.front().range.end.measure == last);
 }
 
 TEST_CASE("Native scoped sound channels retain child identities and exact event positions", "[bms-program-edit]") {
@@ -774,7 +774,7 @@ TEST_CASE("Scoped metadata appends a typed declaration to the selected Chart", "
     for (const auto& diagnostic : result.diagnostics) UNSCOPED_INFO(diagnostic.message);
     REQUIRE(result.applied);
     CHECK(std::get<bms_metadata_declaration_t>(content(history, selected.chart).back().value).field == bms_metadata_field_t::title);
-    CHECK(owner(history).build_projection().value->song().metadata.title == "Selected title");
+    CHECK(owner(history).read_current_projection()->value->song().metadata.title == "Selected title");
     CHECK(history.undo.size() == 1);
 }
 
@@ -817,7 +817,7 @@ TEST_CASE("Scoped Kiai areas create both boundaries in the selected Chart", "[bm
         .edit = {.rows = std::pair<std::uint64_t, std::uint64_t>{1, 2}}});
     for (const auto& diagnostic : result.diagnostics) UNSCOPED_INFO(diagnostic.message);
     REQUIRE(result.applied);
-    CHECK(owner(history).build_projection().value->song().charts.front().kiai.size() == 2);
+    CHECK(owner(history).read_current_projection()->value->song().charts.front().kiai.size() == 2);
     CHECK(history.undo.size() == 1);
 }
 
@@ -1117,7 +1117,7 @@ TEST_CASE("Annotating imported scoped holds retains both endpoint identities and
     CHECK(items.size() == endpoint_count);
     std::vector<std::string> values;
     for (const auto& item : items)
-        if (const auto* endpoint = std::get_if<bms_hold_endpoint_t>(&item.value)) values.push_back(endpoint->wav);
+        if (const auto* endpoint = std::get_if<bms_hold_endpoint_t>(&item.value)) values.push_back(endpoint->wav.read());
     CHECK(values == std::vector<std::string>{"01", "02"});
     CHECK(history.document.read_chart(difficulty)->find_note(id)->osu_hitsample->clap);
 }
@@ -1369,10 +1369,10 @@ TEST_CASE("Imported BMS lane keys move taps and both hold endpoints in one histo
     }
     const auto& items = content(history, selected.chart);
     require_bms_lane_assignment(items.size() == original_items.size());
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        check_bms_lane_assignment(items[i].id == original_items[i].id);
-        check_bms_lane_assignment(items[i].resource_identifier() == original_items[i].resource_identifier());
-        if (const auto* endpoint = std::get_if<bms_hold_endpoint_t>(&items[i].value))
+    for (const auto& [item, original] : std::views::zip(items, original_items)) {
+        check_bms_lane_assignment(item.id == original.id);
+        check_bms_lane_assignment(item.resource_identifier() == original.resource_identifier());
+        if (const auto* endpoint = std::get_if<bms_hold_endpoint_t>(&item.value))
             check_bms_lane_assignment(endpoint->lane == (successive ? notes.back().lane : lane));
     }
     const auto after = history.document.prepared_bms_programs.front();

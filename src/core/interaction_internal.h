@@ -145,9 +145,7 @@ auto existing_ids(const chart_document_t& chart, editor_selection_object_kind_t 
 
 auto has_span_measures(const chart_document_t& chart, const position_span_t& span) -> bool;
 
-inline auto find_active_lane(const chart_document_t& chart, const measure_index_t& index,
-                      local_position_t position, lane_id_t id) -> const lane_definition_t* {
-    const auto* layout = effective_layout(chart, index, position);
+inline auto find_active_lane(const lane_layout_t* layout, lane_id_t id) -> const lane_definition_t* {
     if (layout == nullptr) {
         return nullptr;
     }
@@ -155,6 +153,11 @@ inline auto find_active_lane(const chart_document_t& chart, const measure_index_
         if (lane.id == id && lane.is_editable()) return &lane;
     }
     return nullptr;
+}
+
+inline auto find_active_lane(const chart_document_t& chart, const measure_index_t& index,
+                      local_position_t position, lane_id_t id) -> const lane_definition_t* {
+    return find_active_lane(effective_layout(chart, index, position), id);
 }
 
 inline auto normalized_position_span(const measure_index_t& index, local_position_t first,
@@ -617,43 +620,41 @@ inline auto is_lane_available_across(const chart_document_t& chart, const measur
 struct note_move_context_t {
     const chart_document_t& chart;
     const measure_index_t& index;
+    const measure_lookup_t& measures;
     const note_move_parameters_t& parameters;
     const std::unordered_map<std::uint64_t, const note_t*>& targets;
     std::vector<lane_occupant_t>& collisions;
 
-    auto display_columns(local_position_t position, local_position_t source) const -> std::size_t {
+    static auto display_columns(const lane_layout_t* target, const lane_layout_t* source) -> std::size_t {
         const auto count = [](const lane_layout_t* layout) -> std::size_t {
             return layout ? std::ranges::count_if(layout->lanes, &lane_definition_t::is_editable) : 0;
         };
-        const auto current = count(effective_layout(chart, index, position));
-        return current ? current
-                       : std::max<std::size_t>(1, count(effective_layout(chart, index, source)));
+        const auto current = count(target);
+        return current ? current : std::max<std::size_t>(1, count(source));
     }
 
     auto is_lane_available_across(std::uint64_t begin, std::uint64_t end, lane_id_t lane) const -> bool {
         return wormedit::interaction_detail::is_lane_available_across(chart, index, begin, end, lane);
     }
 
-    auto destination_lane(const note_t& note, local_position_t position)
+    auto destination_lane(const note_t& note, std::uint64_t begin, std::uint64_t moved_begin) const
         -> std::variant<move_destination_t, diagnostic_t> {
-        const auto* source = find_active_lane(chart, index, note.position, note.lane);
+        const auto* original = layout_at(chart, index, begin);
+        const auto* source = find_active_lane(original, note.lane);
         if (!source)
             return error(diagnostic_code_t::unknown_lane,
                          "selected note move source lane is unavailable", note.id);
-        const auto columns = display_columns(position, note.position);
+        const auto* layout = layout_at(chart, index, moved_begin);
+        const auto columns = display_columns(layout, original);
         if (parameters.preserve_lanes) {
-            const auto* active = find_active_lane(chart, index, position, note.lane);
+            const auto* active = find_active_lane(layout, note.lane);
             return move_destination_t{
                 note.lane,
-                editor_presented_column(
-                    *effective_layout(chart, index, active ? position : note.position), note.lane,
-                    parameters.scratch_on_right),
+                editor_presented_column(active ? *layout : *original, note.lane, parameters.scratch_on_right),
                 active != nullptr, columns};
         }
-        const auto column = editor_presented_column(*effective_layout(chart, index, note.position),
-                                                    source->id, parameters.scratch_on_right) +
+        const auto column = editor_presented_column(*original, source->id, parameters.scratch_on_right) +
                             parameters.lane_delta;
-        const auto* layout = effective_layout(chart, index, position);
         if (!layout)
             return move_destination_t{{}, column, false, columns};
         const auto* found =

@@ -190,6 +190,58 @@ TEST_CASE("temporary native-project files are unique and share the destination d
     CHECK_FALSE(std::filesystem::exists(temporaries[1]));
 }
 
+auto scan_two_backups(const temporary_directory_t& directory)
+    -> wormedit::native_project_recovery_scan_outcome_t {
+    using namespace wormedit;
+    const auto first = directory.path / "one.bak";
+    const auto second = directory.path / "two.bak";
+    REQUIRE(create_native_project_recovery_file(first, valid_song(1), {}).value);
+    REQUIRE(create_native_project_recovery_file(second, valid_song(2), {}).value);
+    return scan_native_project_recovery_candidates({.caller_supplied_entries = {first, second}});
+}
+
+TEST_CASE("preferred recovery retains one trusted snapshot and respects action limits",
+          "[unit][format][native-project][recovery]") {
+    using namespace wormedit;
+    temporary_directory_t directory;
+    auto scan = scan_two_backups(directory);
+    REQUIRE(scan.value.preferred_recovery_candidate);
+    auto& candidates = scan.value.candidates;
+    const auto index = *scan.value.preferred_recovery_candidate;
+    REQUIRE(candidates.at(index).validated_snapshot);
+    CHECK_FALSE(candidates.at(1 - index).validated_snapshot);
+    candidates[index].document = valid_song(99);
+    constexpr auto inspect = native_project_recovery_action_t::inspect_read_only;
+    const auto action = perform_native_project_recovery_action(candidates, index, inspect);
+    CHECK(action.value.document.value().revision == candidates[index].version->revision);
+    const auto limited = perform_native_project_recovery_action(
+        candidates, index, inspect, {.codec_limits = {.maximum_json_nodes = 1}});
+    CHECK_FALSE(limited.value.applied);
+}
+
+TEST_CASE("recovery envelopes reject duplicate fields and trailing JSON",
+          "[unit][format][native-project][recovery][negative]") {
+    temporary_directory_t directory;
+    const auto backup = directory.path / "duplicate.bak";
+    REQUIRE(wormedit::create_native_project_recovery_file(
+                backup, valid_song(11), {.session_sequence = 4}).value);
+    const auto bytes = read_text(backup);
+    // Even duplicate keys with the same value must fail before decoding the document.
+    auto duplicate = bytes;
+    duplicate.insert(1, R"("session_sequence":4,)");
+    CHECK_FALSE(wormedit::parse_native_project_recovery_snapshot(duplicate).value);
+    CHECK_FALSE(wormedit::parse_native_project_recovery_snapshot(bytes + "{}").value);
+}
+
+TEST_CASE("native recovery checksums match SHA-256 test vectors", "[format][native-project][recovery]") {
+    CHECK(wormedit::native_project_content_checksum("") ==
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    CHECK(wormedit::native_project_content_checksum("abc") ==
+          "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    CHECK(wormedit::native_project_content_checksum(std::string(1'000'000, 'a')) ==
+          "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
 TEST_CASE("recovery snapshots carry a validated SHA-256 envelope and exact document identity",
           "[unit][format][native-project][recovery]") {
     temporary_directory_t directory;

@@ -195,8 +195,12 @@ auto move_scoped_benchmark_note(std::vector<bms_program_node_t>& nodes) -> bool 
     for (auto& node : nodes) {
         auto* chart = std::get_if<bms_chart_content_t>(&node.value);
         if (!chart) continue;
-        for (auto& item : chart->items)
-            if (move_native_benchmark_note(item)) return true;
+        for (const auto& item : chart->items) {
+            auto moved = item;
+            if (!move_native_benchmark_note(moved)) continue;
+            chart->items.update(chart->items.find(item.id), [&](auto& value) { value = moved; });
+            return true;
+        }
     }
     return false;
 }

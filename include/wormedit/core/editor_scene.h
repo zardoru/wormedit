@@ -20,7 +20,7 @@ namespace wormedit {
 inline constexpr std::size_t bga_lane_overlap_stack_threshold{2};
 
 struct editor_field_scene_index_options_t {
-    std::size_t maximum_notes{100'000};
+    std::size_t maximum_notes{default_maximum_playable_notes};
     std::size_t maximum_bgm_events{100'000};
     std::size_t maximum_bga_events{100'000};
     std::size_t maximum_layout_segments{4'096};

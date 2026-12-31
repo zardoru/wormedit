@@ -798,15 +798,15 @@ TEST_CASE("The volume normalization command turns the chart's setting on and off
 
 TEST_CASE("The BPM speed command turns the chart's setting on and off unless timing is locked", "[unit][sys][bpm-speed]") {
     TimingInsertFixture fixture;
-    const auto& chart = fixture.fixture.history.document.charts.front();
+    const auto& document = fixture.fixture.history.document;
     fixture.invoke(application_command_kind_t::timing_normalize_bpm_speed);
-    CHECK(chart.normalize_bpm_speed);
+    CHECK(document.charts.front().normalize_bpm_speed);
     fixture.application_state.project.timing_recipe.timing_locked = true;
     fixture.invoke(application_command_kind_t::timing_normalize_bpm_speed);
-    CHECK(chart.normalize_bpm_speed);
+    CHECK(document.charts.front().normalize_bpm_speed);
     fixture.application_state.project.timing_recipe.timing_locked = false;
     fixture.invoke(application_command_kind_t::timing_normalize_bpm_speed);
-    CHECK_FALSE(chart.normalize_bpm_speed);
+    CHECK_FALSE(document.charts.front().normalize_bpm_speed);
 }
 
 void check_paint_cell(bool downscroll, bool snap) {
@@ -2906,21 +2906,21 @@ TEST_CASE("Measure line command toggles the bar line at the cursor", "[sys][appl
     TimingInsertFixture fixture;
     const auto result = fixture.invoke(application_command_kind_t::measures_split_at_cursor);
     require_bookmark_callback(result.value);
-    const auto& chart = fixture.fixture.history.document.charts.front();
-    check_bookmark_callback(chart.measures.size() == 3);
-    check_bookmark_callback(chart.measures.back().id == wormedit::measure_id_t{2});
+    const auto& document = fixture.fixture.history.document;
+    check_bookmark_callback(document.charts.front().measures.size() == 3);
+    check_bookmark_callback(document.charts.front().measures.back().id == wormedit::measure_id_t{2});
     check_bookmark_callback(fixture.compose_state->cursor.row == 0);
-    check_bookmark_callback(fixture.compose_state->cursor.measure == chart.measures[1].id);
+    check_bookmark_callback(fixture.compose_state->cursor.measure == document.charts.front().measures[1].id);
     check_bookmark_callback(fixture.fixture.history.undo.size() == 1);
     // Pressing again on the new bar line removes it, and the cursor keeps its row.
     require_bookmark_callback(fixture.invoke(application_command_kind_t::measures_split_at_cursor).value);
-    check_bookmark_callback(chart.measures.size() == 2);
+    check_bookmark_callback(document.charts.front().measures.size() == 2);
     check_bookmark_callback(fixture.compose_state->cursor.row != 0);
     check_bookmark_callback(fixture.fixture.history.undo.size() == 2);
     // The chart's first bar line cannot be removed.
-    fixture.compose_state->cursor = {chart.measures.front().id, 0};
+    fixture.compose_state->cursor = {document.charts.front().measures.front().id, 0};
     static_cast<void>(fixture.invoke(application_command_kind_t::measures_split_at_cursor));
-    check_bookmark_callback(chart.measures.size() == 2);
+    check_bookmark_callback(document.charts.front().measures.size() == 2);
     check_bookmark_callback(fixture.fixture.history.undo.size() == 2);
 }
 #endif
@@ -3215,7 +3215,7 @@ TEST_CASE("Registered Cut rejects a late stem deletion without publishing timing
     selection_require(static_cast<bool>(commit_document_command(history, std::move(metadata_edit), "Metadata edit")));
     selection_require(undo_document_command(history));
     selection_require(history.redo.size() == 1);
-    const auto redo_bytes = write_native_project(history.redo.front().after).value;
+    const auto redo_bytes = write_native_project(history.redo.front().snapshot).value;
     const auto original = write_native_project(history.document).value;
     const auto selected = f.compose_state->selected_object_ids();
     const auto next_revision = history.next_revision;
@@ -3224,7 +3224,7 @@ TEST_CASE("Registered Cut rejects a late stem deletion without publishing timing
     selection_check(history.undo.empty());
     selection_check(history.next_revision == next_revision);
     selection_require(history.redo.size() == 1);
-    selection_check(write_native_project(history.redo.front().after).value == redo_bytes);
+    selection_check(write_native_project(history.redo.front().snapshot).value == redo_bytes);
     selection_check(f.compose_state->selected_object_ids() == selected);
     selection_check(f.application_state.project.timing_recipe.kiai_selected_head == 200);
     selection_require(f.application_state.project.clipboard.chart_clipboard.has_value());

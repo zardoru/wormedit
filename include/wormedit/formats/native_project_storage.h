@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -128,6 +129,8 @@ enum class native_project_recovery_quarantine_t {
     recommend_quarantine_superseded_temporary,
 };
 
+struct validated_recovery_snapshot_t;
+
 struct native_project_recovery_candidate_t {
     [[nodiscard]] auto journal_precedes(const native_project_recovery_candidate_t&) const -> std::optional<bool>;
     std::filesystem::path path;
@@ -147,6 +150,8 @@ struct native_project_recovery_candidate_t {
     std::string scanned_sha256;
     std::vector<native_project_recovery_action_t> available_actions;
     native_project_recovery_quarantine_t quarantine{native_project_recovery_quarantine_t::retain};
+    // Only the preferred candidate retains a trusted copy after the UI drops document.
+    std::shared_ptr<const validated_recovery_snapshot_t> validated_snapshot;
 };
 
 struct native_project_recovery_scan_request_t {
@@ -160,11 +165,13 @@ struct native_project_recovery_scan_request_t {
     bool discover_stale_temporaries{true};
 };
 
+inline constexpr std::size_t maximum_native_recovery_scan_bytes = 3584U * 1024U * 1024U;
+
 struct native_project_recovery_scan_options_t {
     native_project_limits_t codec_limits{};
     std::size_t maximum_candidates{32};
-    std::size_t maximum_candidate_file_bytes{224U * 1024U * 1024U};
-    std::size_t maximum_total_bytes{256U * 1024U * 1024U};
+    std::size_t maximum_candidate_file_bytes{maximum_native_recovery_scan_bytes};
+    std::size_t maximum_total_bytes{maximum_native_recovery_scan_bytes};
     std::size_t maximum_diagnostics{maximum_reported_diagnostics};
 };
 
@@ -246,7 +253,7 @@ struct native_project_recovery_session_expectation_t {
 
 struct native_project_recovery_action_options_t {
     native_project_limits_t codec_limits{};
-    std::size_t maximum_candidate_file_bytes{224U * 1024U * 1024U};
+    std::size_t maximum_candidate_file_bytes{maximum_native_recovery_scan_bytes};
     native_project_recovery_session_expectation_t expected_session;
     std::filesystem::path save_as_destination;
     // Narrow fault-injection seam. Returning false prevents the named stage.

@@ -71,11 +71,9 @@ TEST_CASE("BMSON lane_mode continuation refusal is atomic and conversion is undo
     check_mode(std::ranges::none_of(history.document.charts.front().sound_channels.back().events,
         [](const auto& event) { return event.continuation; }));
     check_mode(validate_document(history.document).empty());
-    check_mode(write_bmson(history.document).value != write_bmson(history.undo.front().before).value);
+    check_mode(write_bmson(history.document).value != write_bmson(history.undo.front().snapshot).value);
     require_mode(undo_document_command(history));
-    auto restored = history.document;
-    restored.revision = history.undo.empty() ? history.redo.back().before.revision : restored.revision;
-    check_mode(write_native_project(restored).value == before);
+    check_mode(snapshot(history) == before);
 }
 
 TEST_CASE("BMSON lane_mode format unknown and capacity failures change nothing", "[core][bmson][lane_mode]") {
@@ -117,10 +115,10 @@ TEST_CASE("BMSON lane_mode empty and playable-only channels round trip", "[core]
                 [&](const auto& source) { return source.id == *event.sound_channel_event; });
         };
         for (auto& measure : chart.measures) {
-            std::erase_if(measure.bgm_events, owned);
-            if (empty) std::erase_if(measure.notes, owned);
+            measure.bgm_events.erase_if(owned);
+            if (empty) measure.notes.erase_if(owned);
         }
-        std::erase_if(chart.sound_channels.front().events,
+        chart.sound_channels.front().events.erase_if(
             [empty](const auto& event) { return empty || !event.playable; });
         auto history = document_history_t::from(std::move(song));
         const auto before = history.document;

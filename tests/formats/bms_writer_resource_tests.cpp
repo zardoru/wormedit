@@ -40,7 +40,7 @@ auto shared_song() -> std::optional<wormedit::song_document_t> {
     auto& notes = second.measures.at(1).notes;
     if (notes.size() != 2 || !notes.back().sound) return std::nullopt;
     const auto snare = notes.back().sound;
-    std::erase_if(notes, [&](const auto& note) { return note.sound == snare; });
+    notes.erase_if([&](const auto& note) { return note.sound == snare; });
     song.charts.push_back(std::move(second));
     return song;
 }

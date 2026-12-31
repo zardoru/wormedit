@@ -4,6 +4,7 @@
 #include <wormedit/core/lane_migration.h>
 #include <wormedit/core/document_index.h>
 #include "bms_program_evaluations.h"
+#include "fork_join.h"
 #include "lane_occupancy.h"
 #include "id_ceiling.h"
 #include "bms_native_content_internal.h"
@@ -13,12 +14,11 @@
 
 #include <algorithm>
 #include <atomic>
-#include <future>
 #include <iterator>
 #include <limits>
 #include <map>
 #include <set>
-#include <thread>
+#include <unordered_map>
 
 namespace wormedit {
 namespace {
@@ -68,12 +68,12 @@ auto resolve_native_target(const song_document_t& document, chart_id_t difficult
 auto cross_owner_endpoints(const bms_program_document_t& owner, std::optional<branch_id_t> authoring_chart = {})
     -> std::set<object_id_t> {
     std::set<object_id_t> result;
-    const auto projection = owner.build_projection(authoring_chart);
-    if (!projection.value) return result;
-    for (const auto& measure : projection.value->song().charts.front().measures) {
+    const auto projection = owner.read_current_projection(authoring_chart);
+    if (!projection->value || projection->value->active_charts().size() < 2) return result;
+    for (const auto& measure : projection->value->song().charts.front().measures) {
         for (const auto& note : measure.notes) {
             if (!note.end) continue;
-            const auto endpoints = owner.prepared().program.hold_endpoints(projection.value->owners(note.id.value));
+            const auto endpoints = owner.prepared().program.hold_endpoints(projection->value->owners(note.id.value));
             if (endpoints.size() == 2 && endpoints.front().chart != endpoints.back().chart)
                 for (const auto endpoint : endpoints) result.insert(endpoint.item);
         }
@@ -104,8 +104,8 @@ auto find_item_pair(const bms_program_document_t* before, const bms_program_docu
     const auto* old_content = std::get_if<bms_chart_content_t>(&source->value);
     const auto* new_content = std::get_if<bms_chart_content_t>(&destination->value);
     if (!old_content || !new_content) return {};
-    const auto old_item = std::ranges::find(old_content->items, item, &bms_content_item_t::id);
-    const auto new_item = std::ranges::find(new_content->items, item, &bms_content_item_t::id);
+    const auto old_item = old_content->items.find(item);
+    const auto new_item = new_content->items.find(item);
     if (old_item == old_content->items.end() || new_item == new_content->items.end()) return {};
     return {&*old_item, &*new_item};
 }
@@ -166,20 +166,33 @@ auto has_unchanged_note_geometry(const note_t& note, const chart_document_t& cha
 }
 
 auto new_note_collision(const bms_program_projection_t& projection,
-    const bms_program_projection_t* before) -> std::optional<object_id_t> {
+    const bms_program_projection_t* before, bool only_point_moves) -> std::optional<object_id_t> {
     const auto& chart = projection.song().charts.front();
     const auto index = measure_index_t::from(chart);
     if (!index) return std::nullopt; // The shared document validator reports geometry failures.
     const auto* previous_chart = before ? &before->song().charts.front() : nullptr;
+    const auto unchanged = [&](std::size_t i) {
+        return only_point_moves && previous_chart &&
+            chart.measures[i].notes.shares_buffer(previous_chart->measures[i].notes);
+    };
     document_id_index_t<note_t> old_notes;
-    if (previous_chart)
-        for (const auto& measure : previous_chart->measures)
-            for (const auto& note : measure.notes) old_notes.add(note);
+    if (previous_chart) {
+        for (std::size_t i = 0; i < previous_chart->measures.size(); ++i) {
+            if (unchanged(i)) continue;
+            for (const auto& note : previous_chart->measures[i].notes) old_notes.add(note);
+        }
+    }
+    const auto measures = measure_lookup_t::from(*index);
     std::vector<lane_occupant_t> intervals;
-    for (const auto& measure : chart.measures) {
-        for (const auto& note : measure.notes) {
-            if (auto interval = lane_occupant_t::from(note, *index)) {
-                interval->proposed = !has_unchanged_note_geometry(note, chart, old_notes.find(note.id), previous_chart);
+    for (std::size_t i = 0; i < chart.measures.size(); ++i) {
+        // A moved point can only hit other points in its destination measure,
+        // but a hold that starts in an untouched measure can still reach it.
+        const bool shared = unchanged(i);
+        for (const auto& note : chart.measures[i].notes) {
+            if (shared && !note.end) continue;
+            const auto begin = measures.row_of(note.position);
+            if (auto interval = lane_occupant_t::from(note, begin, note.end ? measures.row_of(*note.end) : begin)) {
+                interval->proposed = !shared && !has_unchanged_note_geometry(note, chart, old_notes.find(note.id), previous_chart);
                 intervals.push_back(*interval);
             }
         }
@@ -221,9 +234,9 @@ struct existing_event_normalizer_t {
     auto identifier(resource_id_t resource, bms_resource_namespace_t name_space) const -> std::optional<std::string> {
         if (new_wav_ids && name_space == bms_resource_namespace_t::wav)
             if (const auto found = new_wav_ids->find(resource); found != new_wav_ids->end()) return found->second;
-        const auto projection = program.build_projection(original.bms_authoring_chart);
-        if (!projection.value) return std::nullopt;
-        const auto& resources = projection.value->song().resources;
+        const auto projection = program.read_current_projection(original.bms_authoring_chart);
+        if (!projection->value) return std::nullopt;
+        const auto& resources = projection->value->song().resources;
         const auto entry = std::ranges::find(resources, resource, &resource_entry_t::id);
         if (entry == resources.end()) return std::nullopt;
         const auto name = name_space == bms_resource_namespace_t::wav ? "WAV" : "BMP";
@@ -444,10 +457,10 @@ auto complete_endpoint_ids(const bms_program_document_t& program, std::span<cons
     std::optional<branch_id_t> authoring_chart = {})
     -> std::set<object_id_t> {
     std::set<object_id_t> result(ids.begin(), ids.end());
-    const auto projection = program.build_projection(authoring_chart);
-    if (!projection.value) return result;
+    const auto projection = program.read_current_projection(authoring_chart);
+    if (!projection->value) return result;
     for (const auto id : ids) {
-        const auto endpoints = program.prepared().program.hold_endpoints(projection.value->owners(id.value));
+        const auto endpoints = program.prepared().program.hold_endpoints(projection->value->owners(id.value));
         for (const auto endpoint : endpoints) result.insert(endpoint.item);
     }
     return result;
@@ -528,14 +541,14 @@ struct native_batch_builder_t {
         batch.edits.push_back(bms_program_content_delete_t{.owner = owner(id)});
     }
     auto paired_tail(object_id_t id) const -> const bms_content_item_t* {
-        const auto projection = program.build_projection(batch.target.authoring ? std::optional{batch.target.chart} : std::nullopt);
-        if (!projection.value) return nullptr;
-        const auto endpoints = program.prepared().program.hold_endpoints(projection.value->owners(id.value));
+        const auto projection = program.read_current_projection(batch.target.authoring ? std::optional{batch.target.chart} : std::nullopt);
+        if (!projection->value) return nullptr;
+        const auto endpoints = program.prepared().program.hold_endpoints(projection->value->owners(id.value));
         if (endpoints.size() != 2) return nullptr;
         const auto tail = endpoints.front().item == id ? endpoints.back() : endpoints.front();
         if (tail.chart != batch.target.chart) return nullptr;
         const auto& items = std::get<bms_chart_content_t>(program.prepared().program.find(tail.chart)->value).items;
-        const auto found = std::ranges::find(items, tail.item, &bms_content_item_t::id);
+        const auto found = items.find(tail.item);
         return found == items.end() ? nullptr : &*found;
     }
     auto update_endpoint(const bms_content_item_t& item, const note_t& note) -> bool {
@@ -584,7 +597,7 @@ struct native_batch_builder_t {
         const auto previous = find_native_event(original, id);
         if (previous && *previous == event && has_same_native_positions(original, edited, event)) return;
         const auto& items = std::get<bms_chart_content_t>(program.prepared().program.find(batch.target.chart)->value).items;
-        const auto found = std::ranges::find(items, id, &bms_content_item_t::id);
+        const auto found = items.find(id);
         if (found != items.end())
             if (const auto* note = std::get_if<note_t>(&event); note && update_endpoint(*found, *note)) return;
         const auto value = found == items.end() ? std::nullopt
@@ -641,23 +654,22 @@ struct native_batch_builder_t {
 
 struct content_editor_t {
     const bms_program_edit_target_t& target;
-    std::vector<bms_content_item_t>& items;
+    shared_blocks_t<bms_content_item_t>& items;
     const std::set<object_id_t>& cross_owner;
     std::uint64_t reserved_through;
     diagnostic_list_t diagnostics;
     bool changed{};
 
-    auto find(bms_program_owner_t owner) -> bms_content_item_t* {
+    auto find(bms_program_owner_t owner) -> shared_blocks_t<bms_content_item_t>::const_iterator {
         if (owner.scope != target.scope || owner.chart != target.chart || cross_owner.contains(owner.item)) {
             diagnostics.push_back(error(diagnostic_code_t::invalid_id,
                 "Edit does not target the object's complete semantic owner.", owner.item));
-            return nullptr;
+            return items.end();
         }
-        const auto found = std::ranges::find(items, owner.item, &bms_content_item_t::id);
-        if (found != items.end()) return &*found;
-        diagnostics.push_back(error(diagnostic_code_t::invalid_id,
+        const auto found = items.find(owner.item);
+        if (found == items.end()) diagnostics.push_back(error(diagnostic_code_t::invalid_id,
             "Scoped object no longer exists.", owner.item));
-        return nullptr;
+        return found;
     }
     auto has_available_child_ids(const bms_content_value_t& value,
         const bms_content_value_t* previous = nullptr) -> bool {
@@ -676,7 +688,7 @@ struct content_editor_t {
     }
     void operator()(const bms_program_content_insert_t& edit) {
         if (edit.item.id.value <= reserved_through ||
-            std::ranges::find(items, edit.item.id, &bms_content_item_t::id) != items.end()) {
+            items.find(edit.item.id) != items.end()) {
             diagnostics.push_back(error(diagnostic_code_t::duplicate_id,
                 "New scoped content requires an unused history-safe identity.", edit.item.id));
             return;
@@ -686,24 +698,23 @@ struct content_editor_t {
         changed = true;
     }
     void operator()(const bms_program_content_update_t& edit) {
-        auto* item = find(edit.owner);
-        if (!item || item->value == edit.value) return;
+        const auto item = find(edit.owner);
+        if (item == items.end() || item->value == edit.value) return;
         if (!has_available_child_ids(edit.value, &item->value)) return;
-        item->value = edit.value;
+        items.update(item, [&](bms_content_item_t& changed_item) { changed_item.value = edit.value; });
         changed = true;
     }
     void operator()(const bms_program_content_delete_t& edit) {
-        if (!find(edit.owner)) return;
-        std::erase_if(items, [&](const auto& item) { return item.id == edit.owner.item; });
+        if (find(edit.owner) == items.end()) return;
+        items.erase(edit.owner.item);
         changed = true;
     }
 };
 
-using projection_attempt_t = attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>;
 
 // Reuse the evaluator's reachability checks instead of reimplementing IF/SWITCH
 // interpretation for content and structural authoring edits.
-auto reachable_evaluation(const projection_attempt_t& projection, bms_program_evaluation_t evaluation)
+auto reachable_evaluation(const bms_program_projection_attempt_t& projection, bms_program_evaluation_t evaluation)
     -> bms_program_evaluation_t {
     for (const auto& diagnostic : projection.diagnostics) {
         if (diagnostic.code != failure_code_t::unavailable) continue;
@@ -716,6 +727,7 @@ auto reachable_evaluation(const projection_attempt_t& projection, bms_program_ev
 auto has_changed_cross_owner_hold(const bms_program_document_t& before,
     const bms_program_document_t& proposed, const bms_program_projection_t& projection,
     const bms_program_document_t& observed) -> bool {
+    if (projection.active_charts().size() < 2) return false;
     for (const auto& measure : projection.song().charts.front().measures) {
         for (const auto& note : measure.notes) {
             if (!note.end) continue;
@@ -740,6 +752,8 @@ class hold_pairing_guard_t {
     hold_pairing_guard_t(const bms_program_document_t* previous, const bms_program_document_t& proposed)
         : previous_(previous ? &previous->prepared().program : nullptr), proposed_(proposed.prepared().program) {
         if (!previous_) return;
+        only_point_moves_ = proposed.shares_note_move_base(*previous);
+        if (only_point_moves_) return;
         const auto before = endpoints(*previous_);
         const auto after = endpoints(proposed_);
         for (const auto* index : {&before, &after})
@@ -754,6 +768,7 @@ class hold_pairing_guard_t {
             }
         }
     }
+    [[nodiscard]] auto only_point_moves() const -> bool { return only_point_moves_; }
     [[nodiscard]] auto has_changed(const bms_program_projection_t& before,
         const bms_program_projection_t& after) const -> bool {
         if (!previous_ || unchanged_.empty()) return false;
@@ -810,6 +825,7 @@ class hold_pairing_guard_t {
     }
     const bms_program_t* previous_;
     const bms_program_t& proposed_;
+    bool only_point_moves_{};
     std::set<object_id_t> unchanged_;
     std::set<object_id_t> endpoints_;
 };
@@ -817,9 +833,9 @@ class hold_pairing_guard_t {
 // Only the evaluation on screen comes from the owner's one cached projection, so that
 // others can be checked side by side without replacing it.
 auto projection_for(const bms_program_document_t& owner, const bms_program_evaluation_t& evaluation)
-    -> std::shared_ptr<const projection_attempt_t> {
+    -> std::shared_ptr<const bms_program_projection_attempt_t> {
     if (evaluation == owner.evaluation()) return owner.read_projection(evaluation);
-    return std::make_shared<const projection_attempt_t>(bms_program_projection_t::from(owner.prepared(), evaluation));
+    return std::make_shared<const bms_program_projection_attempt_t>(bms_program_projection_t::from(owner.prepared(), evaluation));
 }
 
 auto validate_evaluation(const bms_program_document_t* previous,
@@ -839,7 +855,7 @@ auto validate_evaluation(const bms_program_document_t* previous,
         return diagnostics;
     }
     const auto original = previous ? projection_for(*previous, evaluation)
-        : std::make_shared<const projection_attempt_t>();
+        : std::make_shared<const bms_program_projection_attempt_t>();
     const auto& old = *original;
     const auto* before = old.value ? &*old.value : nullptr;
     if (before && pairing.has_changed(*before, *projection.value))
@@ -852,7 +868,7 @@ auto validate_evaluation(const bms_program_document_t* previous,
     if (const auto lone = before ? pairing.lone_endpoint_made(*before, *projection.value) : std::nullopt)
         diagnostics.push_back(error(diagnostic_code_t::unsupported_feature,
             "Scoped edit would leave a long note without an end in an affected evaluation.", *lone));
-    if (const auto collision = new_note_collision(*projection.value, before))
+    if (const auto collision = new_note_collision(*projection.value, before, pairing.only_point_moves()))
         diagnostics.push_back(error(diagnostic_code_t::collision,
             "Scoped edit would overlap playable notes in an affected evaluation.", *collision));
     const missing_reference_history_t references(previous, owner, old.diagnostics, projection.diagnostics);
@@ -861,7 +877,8 @@ auto validate_evaluation(const bms_program_document_t* previous,
         diagnostics.push_back(error(diagnostic_code_t::dangling_resource,
             "Scoped edit would introduce an unresolved resource or timing reference.", diagnostic.item));
     }
-    auto validation = validate_scoped_projection(projection.value->song());
+    const auto validation = evaluation == owner.evaluation() ? owner.read_song_diagnostics()
+        : validate_scoped_projection(projection.value->song());
     diagnostics.insert(diagnostics.end(), validation.begin(), validation.end());
     return diagnostics;
 }
@@ -871,26 +888,12 @@ auto validate_evaluations(const bms_program_document_t* previous, const bms_prog
     std::span<const bms_program_evaluation_t> evaluations) -> diagnostic_list_t {
     const hold_pairing_guard_t pairing(previous, owner);
     std::vector<diagnostic_list_t> found(evaluations.size());
-    std::atomic_size_t next{};
     std::atomic_bool has_error{};
-    const auto work = [&] {
-        while (!has_error) {
-            const auto index = next++;
-            if (index >= evaluations.size()) return;
-            found[index] = validate_evaluation(previous, owner, evaluations[index], pairing);
-            if (diagnostic_queries::has_errors(found[index])) has_error = true;
-        }
-    };
-    constexpr std::size_t maximum_workers = 8;
-    const auto workers = std::min({evaluations.size(), maximum_workers,
-        std::max<std::size_t>(1, std::thread::hardware_concurrency())});
-    {
-        std::vector<std::future<void>> others;
-        for (std::size_t worker = 1; worker < workers; ++worker)
-            others.push_back(std::async(std::launch::async, work));
-        work();
-        for (auto& other : others) other.get();
-    }
+    fork_join(evaluations.size(), [&](std::size_t index) {
+        if (has_error) return;
+        found[index] = validate_evaluation(previous, owner, evaluations[index], pairing);
+        if (diagnostic_queries::has_errors(found[index])) has_error = true;
+    });
     diagnostic_list_t diagnostics;
     for (auto& validation : found) {
         std::ranges::move(validation, std::back_inserter(diagnostics));
@@ -949,23 +952,68 @@ auto bms_program_document_t::read_bound_resource(resource_id_t id,
     return authoring_chart ? authoring_resources_.find(id) : playback_resources_.find(id);
 }
 
-auto bms_program_document_t::build_projection(std::optional<branch_id_t> authoring_chart) const
-    -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t> {
-    return *read_projection(evaluation_, authoring_chart);
+auto bms_program_document_t::project_authoring(branch_id_t chart,
+    const bms_program_projection_attempt_t& witness) const -> bms_program_projection_attempt_t {
+    if (witness.value && witness.value->can_share_authoring(chart))
+        return {.value = witness.value->as_authoring(chart), .diagnostics = witness.diagnostics};
+    return bms_program_projection_t::for_authoring(prepared_, chart, witness);
 }
 
 auto bms_program_document_t::read_projection(const bms_program_evaluation_t& evaluation,
     std::optional<branch_id_t> authoring_chart) const
-    -> std::shared_ptr<const attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>> {
+    -> std::shared_ptr<const bms_program_projection_attempt_t> {
+    // An authoring view starts from the projection of its evaluation. Another evaluation's is not
+    // kept, because it would take the view's own slot.
+    const auto witness = authoring_chart && evaluation == evaluation_ ? read_projection(evaluation) : nullptr;
     std::lock_guard lock(projection_mutex_);
-    if (!projection_cache_ || projection_cache_->evaluation != evaluation ||
-        projection_cache_->authoring_chart != authoring_chart) {
-        projection_cache_ = projection_cache_t{.evaluation = evaluation, .authoring_chart = authoring_chart,
-            .projection = std::make_shared<const attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>>(
-                authoring_chart ? bms_program_projection_t::for_authoring(prepared_, *authoring_chart, evaluation)
-                    : bms_program_projection_t::from(prepared_, evaluation))};
+    auto& cache = !authoring_chart && evaluation == evaluation_ ? current_projection_ : other_projection_;
+    if (!cache || cache->evaluation != evaluation || cache->authoring_chart != authoring_chart) {
+        cache = projection_cache_t{.evaluation = evaluation, .authoring_chart = authoring_chart,
+            .projection = std::make_shared<const bms_program_projection_attempt_t>(
+                !authoring_chart ? bms_program_projection_t::from(prepared_, evaluation)
+                    : witness ? project_authoring(*authoring_chart, *witness)
+                    : bms_program_projection_t::for_authoring(prepared_, *authoring_chart, evaluation))};
     }
-    return projection_cache_->projection;
+    return cache->projection;
+}
+
+auto bms_program_document_t::read_song_diagnostics() const -> const diagnostic_list_t& {
+    std::call_once(song_diagnostics_once_, [this] {
+        const auto projection = read_current_projection();
+        if (projection->value) song_diagnostics_ = validate_scoped_projection(projection->value->song());
+    });
+    return song_diagnostics_;
+}
+
+auto bms_program_document_t::shares_note_move_base(const bms_program_document_t& other) const -> bool {
+    // Only reuse_note_projection and a change to the source retention flag
+    // carry playback ownership across snapshots. A rebuild always replaces it.
+    if (prepared_.program.has_control_flow() || other.prepared_.program.has_control_flow()) return false;
+    const auto current = read_current_projection();
+    const auto original = other.read_current_projection();
+    return current->value && original->value && current->value->ownership_ == original->value->ownership_;
+}
+
+auto bms_program_document_t::with_changed_source() const -> std::shared_ptr<const bms_program_document_t> {
+    auto projection = read_current_projection();
+    if (!projection->value || !projection->ok()) return {};
+    auto prepared = prepared_;
+    prepared.source.unchanged_since_import = false;
+    auto result = std::shared_ptr<bms_program_document_t>(
+        new bms_program_document_t(difficulty_, std::move(prepared), evaluation_));
+    result->current_projection_ = projection_cache_t{.evaluation = evaluation_, .projection = std::move(projection)};
+    // The retention flag is not part of the projected song.
+    std::call_once(result->song_diagnostics_once_, [&] { result->song_diagnostics_ = read_song_diagnostics(); });
+    return result;
+}
+
+auto bms_program_document_t::without_projections() const -> std::shared_ptr<const bms_program_document_t> {
+    {
+        std::lock_guard lock(projection_mutex_);
+        if (!current_projection_ && !other_projection_) return {};
+    }
+    return std::shared_ptr<const bms_program_document_t>(
+        new bms_program_document_t(difficulty_, prepared_, evaluation_));
 }
 
 auto bms_program_document_t::from(chart_id_t difficulty, bms_prepared_program_t prepared,
@@ -1155,7 +1203,7 @@ auto bms_program_edit_target_t::from(const song_document_t& document,
     for (const auto& node : owner->prepared().program.nodes()) {
         const auto* content = std::get_if<bms_chart_content_t>(&node.value);
         if (!content) continue;
-        if (std::ranges::find(content->items, existing_item, &bms_content_item_t::id) != content->items.end())
+        if (content->items.find(existing_item) != content->items.end())
             return resolve_target(document, difficulty, node.id);
     }
     return std::unexpected(error_t<failure_code_t>{failure_code_t::not_found,
@@ -1169,7 +1217,7 @@ auto bms_program_edit_target_t::for_authoring(const song_document_t& document,
     if (!target || !existing) return target;
     const auto* owner = document.find_bms_program(difficulty);
     const auto& items = std::get<bms_chart_content_t>(owner->prepared().program.find(target->chart)->value).items;
-    if (std::ranges::find(items, *existing, &bms_content_item_t::id) == items.end())
+    if (items.find(*existing) == items.end())
         return std::unexpected(error_t<failure_code_t>{failure_code_t::unavailable,
             "This object belongs to another BMS branch. Select that branch in the BMS branches panel to edit it."});
     const auto* view = owner->read_authoring_chart(target->chart);
@@ -1216,6 +1264,136 @@ auto document_command_transaction_t::next_bms_program_item_id(std::size_t count)
     return id_ceiling_t<object_id_t>::from(history_, current_document()).next(count);
 }
 
+namespace {
+// Point moves preserve program order. Gather the final destinations first so
+// swaps and repeated edits to one ID never read a partially moved measure.
+struct projected_note_moves_t {
+    struct destination_t {
+        local_position_t position;
+        lane_id_t lane;
+    };
+    struct changed_measure_t {
+        std::vector<note_t> notes;
+        bool incoming{};
+    };
+    const chart_document_t& chart;
+    document_id_index_t<measure_chunk_t> measures;
+    std::unordered_map<std::uint64_t, destination_t> destinations;
+    std::unordered_map<std::uint64_t, changed_measure_t> changed;
+
+    auto add(const bms_content_item_t& original, const bms_content_item_t& updated) -> bool {
+        const auto* before = std::get_if<bms_note_content_t>(&original.value);
+        const auto* after = std::get_if<bms_note_content_t>(&updated.value);
+        if (!before || !after || !chart.lane_layouts.front().layout.has_lane(after->lane)) return false;
+        auto moved = *before;
+        moved.position = after->position;
+        moved.lane = after->lane;
+        if (moved != *after) return false;
+        const auto* target = measures.find(after->position.measure);
+        if (!target) return false;
+        const auto capacity = measure_capacity_t::from(chart.divisions_per_standard_measure, target->definition);
+        const auto fit = capacity ? capacity->nearest_row(after->position.fraction, false) : std::nullopt;
+        if (!fit || !fit->is_exact) return false;
+        destinations.emplace(original.id.value, destination_t{{target->id, fit->row}, after->lane});
+        changed.try_emplace(before->position.measure.value);
+        if (target->id != before->position.measure) changed[target->id.value].incoming = true;
+        return true;
+    }
+
+    auto collect(const bms_chart_content_t& before, const bms_chart_content_t& after) -> bool {
+        // Updates keep the same blocks and item order. Skip the shared prefix
+        // and suffix and compare each touched item once, including repeated IDs.
+        const auto [old, current] = shared_blocks_t<bms_content_item_t>::differing(before.items, after.items);
+        auto original = old.begin();
+        for (const auto& item : current) {
+            if (original == old.end() || original->id != item.id) return false;
+            if (&*original != &item && original->value != item.value && !add(*original, item)) return false;
+            ++original;
+        }
+        return original == old.end();
+    }
+
+    auto distribute() -> bool {
+        std::size_t moved{};
+        for (auto& [id, output] : changed) {
+            const auto* source = measures.find(measure_id_t{id});
+            if (!source) return false;
+            for (const auto& note : source->notes) {
+                const auto found = destinations.find(note.id.value);
+                if (found == destinations.end()) {
+                    output.notes.push_back(note);
+                    continue;
+                }
+                const auto& to = found->second;
+                auto& copy = changed.at(to.position.measure.value).notes.emplace_back(note);
+                copy.position = to.position;
+                copy.lane = to.lane;
+                ++moved;
+            }
+        }
+        return moved == destinations.size();
+    }
+
+    // The evaluator emits ordinary items (including native holds) in program
+    // order, then appends paired endpoints in their existing pairing order.
+    static void restore_emission_order(std::vector<note_t>& notes, const bms_chart_content_t& content) {
+        const auto paired = std::ranges::stable_partition(notes, [&](const note_t& note) {
+            if (!note.end) return true;
+            const auto item = content.items.find(note.id);
+            return item == content.items.end() || !std::holds_alternative<bms_hold_endpoint_t>(item->value);
+        });
+        std::ranges::sort(notes.begin(), paired.begin(), {}, [](const note_t& note) {
+            return note.provenance.source_order;
+        });
+    }
+
+    auto apply(chart_document_t& result, const bms_chart_content_t& content) -> bool {
+        if (!distribute()) return false;
+        for (auto& measure : result.measures) {
+            const auto found = changed.find(measure.id.value);
+            if (found == changed.end()) continue;
+            auto& output = found->second;
+            if (output.incoming) restore_emission_order(output.notes, content);
+            measure.notes = measure_notes_t{std::move(output.notes)};
+        }
+        return true;
+    }
+};
+} // namespace
+
+void bms_program_document_t::reuse_note_projection(const bms_program_document_t& previous,
+    const bms_program_content_edit_batch_t& edit) {
+    if (!std::ranges::all_of(edit.edits, [](const auto& operation) {
+        return std::holds_alternative<bms_program_content_update_t>(operation);
+    })) return;
+    const auto& source = previous.prepared();
+    if (source.resources != prepared_.resources || source.audio_assets != prepared_.audio_assets ||
+        source.visual_assets != prepared_.visual_assets) return;
+    const auto original = previous.read_current_projection();
+    if (!original->value || !original->diagnostics.empty() ||
+        !original->value->can_share_authoring(edit.target.chart)) return;
+    // A promoted grid could shrink when its last off-grid note moves.
+    const auto& chart = original->value->song().charts.front();
+    if (chart.divisions_per_standard_measure != prepared_.settings.divisions_per_standard_measure ||
+        chart.lane_layouts.size() != 1) return;
+    projected_note_moves_t moves{.chart = chart, .measures = document_id_index_t<measure_chunk_t>::from(chart.measures)};
+    const auto content = [&](const bms_program_t& program) -> const bms_chart_content_t& {
+        return std::get<bms_chart_content_t>(program.find(edit.target.chart)->value);
+    };
+    const auto& updated = content(prepared_.program);
+    if (!moves.collect(content(source.program), updated)) return;
+    auto result = std::make_shared<bms_program_projection_attempt_t>(*original);
+    auto& song = result->value->song_;
+    song.reset_chart_indices();
+    if (!moves.apply(song.charts.front(), updated)) return;
+    current_projection_ = projection_cache_t{.evaluation = evaluation_, .projection = std::move(result)};
+    // Only point-note rows and lanes changed. Each move checked an exact row
+    // inside its measure and a lane in the single layout covering the chart.
+    // A clean song stays valid. Recompute any earlier diagnostics because
+    // their object locations can change. Publication still checks collisions.
+    if (previous.read_song_diagnostics().empty()) std::call_once(song_diagnostics_once_, [] {});
+}
+
 auto document_command_transaction_t::stage(const bms_program_content_edit_batch_t& edit)
     -> attempt_t<document_edit_effect_t> {
     const auto key = bms_program_target_key_t{.difficulty = edit.target.difficulty, .chart = edit.target.chart};
@@ -1252,8 +1430,9 @@ auto document_command_transaction_t::stage(const bms_program_content_edit_batch_
         auto prepared = source;
         prepared.program = std::move(*program);
         prepared = prepared.with_catalog(document);
-        auto proposed = std::shared_ptr<const bms_program_document_t>(new bms_program_document_t(
+        auto proposed = std::shared_ptr<bms_program_document_t>(new bms_program_document_t(
             (*owner)->difficulty(), std::move(prepared), (*owner)->evaluation()));
+        proposed->reuse_note_projection(**owner, edit);
         return replace_bms_program_owner(document, *owner, std::move(proposed), {.value = document_edit_effect_t{.changed = true, .command_label = edit.label}});
     });
 }
@@ -1268,19 +1447,15 @@ auto validate_prepared_bms_programs(const song_document_t& document) -> diagnost
                 "Prepared difficulty must have one semantic owner and no writable chart mirror."));
             continue;
         }
-        const auto cached = owner->read_projection(owner->evaluation());
-        const auto& projection = *cached;
-        for (const auto& diagnostic : projection.diagnostics)
+        const auto projection = owner->read_current_projection();
+        for (const auto& diagnostic : projection->diagnostics)
             diagnostics.push_back({.severity = diagnostic.severity,
                 .code = diagnostic_code_t::invalid_binding, .message = diagnostic.message,
                 .object = diagnostic.item ? std::optional{diagnostic.item} : std::nullopt});
-        if (!projection.value) {
-            if (projection.diagnostics.empty()) diagnostics.push_back(error(
-                diagnostic_code_t::invalid_binding, "Prepared scoped projection failed."));
-            continue;
-        }
-        auto validation = validate_scoped_projection(projection.value->song());
-        diagnostics.insert(diagnostics.end(), validation.begin(), validation.end());
+        if (!projection->value && projection->diagnostics.empty()) diagnostics.push_back(error(
+            diagnostic_code_t::invalid_binding, "Prepared scoped projection failed."));
+        const auto& found = owner->read_song_diagnostics();
+        diagnostics.insert(diagnostics.end(), found.begin(), found.end());
     }
     return diagnostics;
 }
@@ -1427,7 +1602,7 @@ struct structure_program_builder_t {
         content_editor_t editor{.target = builder.batch.target, .items = chart.items, .cross_owner = cross_owner, .reserved_through = next - 1};
         for (const auto& edit : builder.batch.edits) std::visit(editor, edit);
         diagnostics.insert(diagnostics.end(), editor.diagnostics.begin(), editor.diagnostics.end());
-        std::erase_if(chart.items, [](const auto& item) { return std::holds_alternative<bms_measure_length_t>(item.value); });
+        chart.items.erase_if([](const auto& item) { return std::holds_alternative<bms_measure_length_t>(item.value); });
     }
     void append_geometry(bms_chart_content_t& chart) {
         for (const auto& measure : after.measures)
@@ -1534,8 +1709,11 @@ auto document_command_transaction_t::stage_bms_lane_profile(chart_id_t difficult
         for (const auto& entry : mapping) mapper.mapping.emplace(entry.source_lane.value, entry.target_lane.value_or(lane_id_t{}));
         auto nodes = std::vector<bms_program_node_t>(prepared.program.nodes().begin(), prepared.program.nodes().end());
         for (auto& node : nodes)
-            if (auto* chart = std::get_if<bms_chart_content_t>(&node.value))
-                for (auto& item : chart->items) item.value = mapper.content(std::move(item.value));
+            if (auto* chart = std::get_if<bms_chart_content_t>(&node.value)) {
+                auto items = chart->items.to_vector();
+                for (auto& item : items) item.value = mapper.content(std::move(item.value));
+                chart->items = std::move(items);
+            }
         if (!mapper.valid) return {.diagnostics = {error(diagnostic_code_t::unsupported_feature,
             "Scoped lane migration requires a complete mapping for every active and inactive authored lane; dropping inactive content is unavailable.")}};
         auto program = bms_program_t::from(std::move(nodes));

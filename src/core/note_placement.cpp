@@ -122,8 +122,7 @@ void erase_notes(chart_document_t& chart, std::span<const object_id_t> ids) {
         wanted.insert(id.value);
     }
     for (auto& measure : chart.measures) {
-        std::erase_if(measure.notes,
-                      [&](const auto& note) { return wanted.contains(note.id.value); });
+        measure.notes.erase_if([&](const auto& note) { return wanted.contains(note.id.value); });
     }
 }
 

@@ -9,11 +9,17 @@
 #include <array>
 
 namespace wormedit::native_project_internal {
-[[nodiscard]] auto parse_native_root(std::string_view bytes, native_project_limits_t limits)
-    -> result_t<nlohmann::json, error_t<failure_code_t>>;
-// The root has already passed parse_native_root; retain its exact parsed numeric types.
-[[nodiscard]] auto decode_native_root(const nlohmann::json&, native_project_limits_t limits)
-    -> native_project_parse_outcome_t;
+// How much JSON something is: its values, counting itself, and its containers nested in each other.
+struct native_extent_t {
+    [[nodiscard]] static auto from(const nlohmann::json& value) -> native_extent_t;
+    // Checks and measures text without building a tree. Fails on invalid JSON or past a limit.
+    [[nodiscard]] static auto from(std::string_view text, native_project_limits_t limits)
+        -> result_t<native_extent_t, error_t<failure_code_t>>;
+
+    std::size_t json_nodes{};
+    std::size_t levels{};
+};
+
 [[nodiscard]] auto encode_native_root(nlohmann::json document) -> nlohmann::json;
 [[nodiscard]] auto encode_native_value(const audio_asset_t&) -> nlohmann::json;
 [[nodiscard]] auto encode_native_value(const visual_asset_t&) -> nlohmann::json;
@@ -55,6 +61,10 @@ namespace wormedit::native_project_internal {
 [[nodiscard]] auto encode_native_fields(const bms_program_node_t&) -> nlohmann::json;
 [[nodiscard]] auto encode_native_value(const bms_program_node_t&) -> nlohmann::json;
 [[nodiscard]] auto encode_native_value(const bms_content_item_t&) -> nlohmann::json;
+[[nodiscard]] auto encode_native_value(const bms_content_value_t&) -> nlohmann::json;
+// Decodes one value that has the saved shape, and throws for any other. Exists for note_t,
+// bgm_event_t, bms_content_item_t and bms_content_value_t.
+template<class Value> [[nodiscard]] auto decode_native_value(const nlohmann::json& value) -> Value;
 // Codec-owned location of a Chart node's content collection, shared by the differ.
 inline constexpr std::array<std::string_view, 3> native_bms_content_fields{"value", "data", "items"};
 

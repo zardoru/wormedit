@@ -172,9 +172,9 @@ TEST_CASE("Flat BMS inline Text retains native identities bytes and editable own
     const auto& before = song.prepared_bms_programs.front()->prepared().program;
     const auto& after = read.prepared_bms_programs.front()->prepared().program;
     CHECK(after == before);
-    const auto view = read.prepared_bms_programs.front()->build_projection(after.target_chart(after.root()));
-    REQUIRE(view.value);
-    const auto& chart = view.value->song().charts.front();
+    const auto view = read.prepared_bms_programs.front()->read_current_projection(after.target_chart(after.root()));
+    REQUIRE(view->value);
+    const auto& chart = view->value->song().charts.front();
     CHECK(std::ranges::all_of(chart.measures, [&](const auto& measure) {
         return std::ranges::none_of(measure.notes, [&](const auto& note) {
             return chart.is_bms_authoring_read_only(note.id);
@@ -413,13 +413,9 @@ void check_remapped_native(const bms_prepared_program_t& before, const bms_prepa
         if (!content) continue;
         const auto* mapped = after.program.find(branch_id_t{node.id.value + 20000});
         REQUIRE(mapped);
-        const auto& items = std::get<bms_chart_content_t>(mapped->value).items;
-        for (std::size_t index = 0; index < content->items.size(); ++index) {
-            const auto* native = std::get_if<bms_native_content_t>(&content->items[index].value);
-            if (!native) continue;
-            const auto& updated = std::get<bms_native_content_t>(items[index].value);
-            check_native_identity_fields(*native, updated);
-        }
+        for (const auto& [item, updated] : std::views::zip(content->items, std::get<bms_chart_content_t>(mapped->value).items))
+            if (const auto* native = std::get_if<bms_native_content_t>(&item.value))
+                check_native_identity_fields(*native, std::get<bms_native_content_t>(updated.value));
     }
 }
 void check_remapped_projection(const bms_prepared_program_t& before, const bms_prepared_program_t& after) {

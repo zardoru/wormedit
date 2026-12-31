@@ -104,7 +104,7 @@ TEST_CASE("BMS program retains typed inactive declarations and endpoint contribu
     REQUIRE(program);
     const auto& stored = std::get<bms_chart_content_t>(program->find(branch_id_t{6})->value).items;
     CHECK(stored == content.items);
-    CHECK(std::get<bms_hold_endpoint_t>(stored[1].value).position.fraction == rational_t{1, 7});
+    CHECK(std::get<bms_hold_endpoint_t>(stored.find(object_id_t{201})->value).position.fraction == rational_t{1, 7});
     CHECK(std::get<bms_chart_content_t>(program->find(branch_id_t{2})->value).items.empty());
     CHECK(std::get<bms_chart_content_t>(program->find(branch_id_t{4})->value).items.empty());
 }

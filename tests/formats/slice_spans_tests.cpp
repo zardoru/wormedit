@@ -37,7 +37,7 @@ auto slice_fixture() -> slice_fixture_t {
                           .beats_per_minute = {120, 1}});
     chart.bgm_source_lanes.push_back({.id = object_id_t{12}, .name = "BGM"});
     const auto events = [](std::uint64_t first) {
-        return std::vector<sound_channel_event_t>{
+        return shared_records_t<sound_channel_event_t>{
             {.id = object_id_t{first}, .position = {measure_id_t{10}, 0},
              .lane = lane_id_t{1}, .continuation = false},
             {.id = object_id_t{first + 1}, .position = {measure_id_t{10}, 240},

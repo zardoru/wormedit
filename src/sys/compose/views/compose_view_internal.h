@@ -723,7 +723,7 @@ void populate_compose_selected_objects_and_drafts(
 
 template <typename Event>
 auto is_selected_source_location_current(const wormedit::chart_document_t& chart,
-    wormedit::object_id_t id, std::vector<Event> wormedit::measure_chunk_t::* container,
+    wormedit::object_id_t id, Event wormedit::measure_chunk_t::* container,
     const std::optional<std::pair<std::size_t, std::size_t>>& location) -> bool {
     if (!location) return true;
     const auto [group, item] = *location;
@@ -734,7 +734,7 @@ auto is_selected_source_location_current(const wormedit::chart_document_t& chart
 
 template <typename Event>
 auto find_selected_source_location(const wormedit::chart_document_t& chart,
-    wormedit::object_id_t id, std::vector<Event> wormedit::measure_chunk_t::* container,
+    wormedit::object_id_t id, Event wormedit::measure_chunk_t::* container,
     compose_scene_cache_t& cache) -> std::optional<std::pair<std::size_t, std::size_t>> {
     for (std::size_t group = 0; group < chart.measures.size(); ++group) {
         const auto& events = chart.measures[group].*container;
@@ -749,8 +749,8 @@ auto find_selected_source_location(const wormedit::chart_document_t& chart,
 template <typename Event>
 auto cached_selected_source(const wormedit::chart_document_t& chart, wormedit::object_id_t id,
                             compose_scene_cache_t::selected_source_location_t& slot,
-                            std::vector<Event> wormedit::measure_chunk_t::* container,
-                            compose_scene_cache_t& cache) -> const Event* {
+                            Event wormedit::measure_chunk_t::* container,
+                            compose_scene_cache_t& cache) -> const typename Event::value_type* {
     const auto builds = slot.build_count();
     const auto& location = slot.get_or_build(id,
         std::bind_front(find_selected_source_location<Event>, std::cref(chart), id, container, std::ref(cache)),

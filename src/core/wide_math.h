@@ -62,6 +62,11 @@ struct divmod_t {
 // Shift-and-subtract long division; divisor must be non-zero.
 [[nodiscard]] constexpr auto divide(const u128_t& dividend, const u128_t& divisor) -> divmod_t {
     divmod_t result;
+    if (dividend.high == 0 && divisor.high == 0) {
+        result.quotient.low = dividend.low / divisor.low;
+        result.remainder.low = dividend.low % divisor.low;
+        return result;
+    }
     for (int bit = 127; bit >= 0; --bit) {
         const auto source = bit >= 64 ? (dividend.high >> (bit - 64)) & 1U
                                       : (dividend.low >> bit) & 1U;

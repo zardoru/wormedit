@@ -17,12 +17,12 @@ auto pending_resource_paint_gesture_t::begin(editor_edit_context_t& context,
     document_command_result_t eligibility;
     if (request.resource) {
         const auto* program = context.history.document.find_bms_program(context.state.chart);
-        const auto projection = program ? program->build_projection()
-            : attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>{};
-        if (program && !projection.value) return {.diagnostics = {error(diagnostic_code_t::invalid_id,
+        const auto projection = program ? program->read_current_projection()
+            : std::make_shared<const bms_program_projection_attempt_t>();
+        if (program && !projection->value) return {.diagnostics = {error(diagnostic_code_t::invalid_id,
             "Scoped keysound paint cannot evaluate its sample catalog.")}};
-        const auto& catalog = projection.value
-            ? catalog_of_sound(*request.resource, projection.value->song(), context.history.document) : context.history.document;
+        const auto& catalog = projection->value
+            ? catalog_of_sound(*request.resource, projection->value->song(), context.history.document) : context.history.document;
         if (!validate_resource_role(catalog, *request.resource, resource_role_t::sample, eligibility))
             return {.diagnostics = std::move(eligibility.diagnostics)};
     }

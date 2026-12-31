@@ -233,7 +233,7 @@ auto shuffle(document_history_t& history, std::vector<object_id_t> notes, lane_s
 
 auto song_with(std::vector<note_t> notes) -> song_document_t {
     auto song = seven_key_song();
-    song.charts.front().measures.front().notes = std::move(notes);
+    song.charts.front().measures.front().notes.edit() = std::move(notes);
     REQUIRE(validate_document(song).empty());
     return song;
 }

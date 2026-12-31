@@ -51,15 +51,15 @@ TEST_CASE("Cuts are refused on an unknown sound or in excess", "[unit][core][sou
 
 TEST_CASE("Moving where a sound's slices start drops the cuts in front of it", "[unit][core][sound-cuts]") {
     auto history = document_history_t::from(stem_song());
-    const auto& sound = history.document.resources.front();
+    const auto& resources = history.document.resources;
     const auto edit = [&](cuts_t cuts, std::optional<std::uint64_t> start) {
         return apply_sound_cuts(history, {.sound = resource_id_t{1}, .cut_frames = std::move(cuts), .start_frame = start}).applied;
     };
     check(edit({300, 900}, 300));
-    check(sound.start_frame == 300 && sound.cut_frames == cuts_t{900});
+    check(resources.front().start_frame == 300 && resources.front().cut_frames == cuts_t{900});
     // Cuts alone leave the start in place.
     check(edit({}, std::nullopt));
-    check(sound.start_frame == 300);
+    check(resources.front().start_frame == 300);
     check(!edit({}, 300));
 
     const auto written = write_native_project(history.document);
@@ -67,7 +67,7 @@ TEST_CASE("Moving where a sound's slices start drops the cuts in front of it", "
     const auto parsed = parse_native_project(*written.value);
     REQUIRE(parsed.value);
     check(parsed.value->resources == history.document.resources);
-    check(undo_document_command(history) && undo_document_command(history) && sound.start_frame == 0);
+    check(undo_document_command(history) && undo_document_command(history) && resources.front().start_frame == 0);
 
     auto song = stem_song();
     song.resources.front().start_frame = 300;

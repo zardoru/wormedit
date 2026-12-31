@@ -2,63 +2,68 @@
 #include <wormedit/core/metadata_inheritance.h>
 #include "bms_native_content_internal.h"
 #include <algorithm>
-#include <set>
+#include <unordered_set>
 
 namespace wormedit {
 namespace {
+// The project's entries that one program keeps a copy of.
 template<class Value>
-void refresh_catalog(std::vector<Value>& cached, const std::vector<Value>& canonical) {
-    for (auto& value : cached) {
-        const auto found = std::ranges::find(canonical, value.id, &Value::id);
-        if (found != canonical.end()) value = *found;
+class program_catalog_t {
+  public:
+    program_catalog_t(std::vector<Value>& cached, const std::vector<Value>& canonical)
+        : cached_(cached), canonical_(document_id_index_t<Value>::from(canonical)) {
+        for (auto& value : cached_) {
+            known_.insert(value.id.value);
+            if (const auto* found = canonical_.find(value.id)) value = *found;
+        }
     }
-}
+    void include(decltype(Value::id) id) {
+        if (!id || !known_.insert(id.value).second) return;
+        if (const auto* found = canonical_.find(id)) cached_.push_back(*found);
+    }
+  private:
+    std::vector<Value>& cached_;
+    document_id_index_t<Value> canonical_;
+    std::unordered_set<std::uint64_t> known_;
+};
 template<class Value>
 void remove_retired_catalog(std::vector<Value>& cached, const std::vector<Value>& before,
     const std::vector<Value>& canonical) {
-    std::erase_if(cached, [&](const auto& value) {
-        return std::ranges::find(before, value.id, &Value::id) != before.end() &&
-            std::ranges::find(canonical, value.id, &Value::id) == canonical.end();
-    });
+    if (before == canonical) return;
+    const auto old = document_id_index_t<Value>::from(before);
+    const auto current = document_id_index_t<Value>::from(canonical);
+    std::erase_if(cached, [&](const auto& value) { return old.has_entry(value.id) && !current.has_entry(value.id); });
 }
-template<class Value, class Id>
-void include_catalog(std::vector<Value>& cached, const std::vector<Value>& canonical, Id id) {
-    if (!id || std::ranges::find(cached, id, &Value::id) != cached.end()) return;
-    const auto found = std::ranges::find(canonical, id, &Value::id);
-    if (found != canonical.end()) cached.push_back(*found);
-}
-void include_resource(bms_prepared_program_t& prepared, const song_document_t& song, resource_id_t id) {
-    include_catalog(prepared.resources, song.resources, id);
-}
-void include_native(bms_prepared_program_t& prepared, const song_document_t& song,
-    const bms_native_content_t& content) {
-    if (const auto id = event_resource(content.payload())) include_resource(prepared, song, *id);
-    if (const auto* channel = std::get_if<sound_channel_t>(&content.payload()))
-        include_catalog(prepared.audio_assets, song.audio_assets, channel->source_clip.source);
+auto has_same_catalogs(const song_document_t& left, const song_document_t& right) -> bool {
+    return left.resources == right.resources && left.audio_assets == right.audio_assets &&
+        left.visual_assets == right.visual_assets;
 }
 }
 
 auto bms_prepared_program_t::with_catalog(const song_document_t& song) const -> bms_prepared_program_t {
     auto result = *this;
-    refresh_catalog(result.resources, song.resources);
-    refresh_catalog(result.audio_assets, song.audio_assets);
-    refresh_catalog(result.visual_assets, song.visual_assets);
+    program_catalog_t resources(result.resources, song.resources);
+    program_catalog_t audio(result.audio_assets, song.audio_assets);
+    program_catalog_t visuals(result.visual_assets, song.visual_assets);
     for (const auto& node : program.nodes()) {
         const auto* chart = std::get_if<bms_chart_content_t>(&node.value);
         if (!chart) continue;
         for (const auto& item : chart->items) {
             if (const auto* declaration = std::get_if<bms_resource_declaration_t>(&item.value))
-                include_resource(result, song, declaration->resource);
-            if (const auto* native = std::get_if<bms_native_content_t>(&item.value))
-                include_native(result, song, *native);
+                resources.include(declaration->resource);
+            const auto* native = std::get_if<bms_native_content_t>(&item.value);
+            if (!native) continue;
+            if (const auto id = event_resource(native->payload())) resources.include(*id);
+            if (const auto* channel = std::get_if<sound_channel_t>(&native->payload()))
+                audio.include(channel->source_clip.source);
         }
     }
     const auto references = metadata_audio_references_t::from(song, settings.overrides);
-    for (const auto id : references.value.assets) include_catalog(result.audio_assets, song.audio_assets, id);
-    for (const auto& defaults : sound_layer_defaults) include_resource(result, song, defaults.resource);
+    for (const auto id : references.value.assets) audio.include(id);
+    for (const auto& defaults : sound_layer_defaults) resources.include(defaults.resource);
     for (const auto& resource : result.resources) {
-        include_catalog(result.audio_assets, song.audio_assets, resource.asset);
-        include_catalog(result.visual_assets, song.visual_assets, resource.asset);
+        audio.include(resource.asset);
+        visuals.include(resource.asset);
     }
     return result;
 }
@@ -83,8 +88,11 @@ auto bms_prepared_program_t::with_resolved_catalog(const song_document_t& song) 
 }
 
 auto reconcile_bms_program_catalogs(const song_document_t& before_document, song_document_t& document) -> diagnostic_list_t {
+    const auto is_catalog_unchanged = has_same_catalogs(before_document, document);
     for (auto& owner : document.prepared_bms_programs) {
         if (!owner) continue;
+        // Every commit ends here, so an owner it left alone already agrees with these catalogs.
+        if (is_catalog_unchanged && before_document.find_bms_program(owner->difficulty()) == owner.get()) continue;
         auto prepared = owner->prepared().with_catalog(document);
         remove_retired_catalog(prepared.resources, before_document.resources, document.resources);
         remove_retired_catalog(prepared.audio_assets, before_document.audio_assets, document.audio_assets);

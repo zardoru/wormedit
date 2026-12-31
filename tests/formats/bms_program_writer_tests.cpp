@@ -41,6 +41,10 @@ auto first_content(std::vector<bms_program_node_t>& nodes) -> bms_chart_content_
     REQUIRE(found != nodes.end());
     return std::get<bms_chart_content_t>(found->value);
 }
+template<class Change> void update_first(std::vector<bms_program_node_t>& nodes, Change change) {
+    auto& items = first_content(nodes).items;
+    items.update(items.begin(), change);
+}
 void replace_program(bms_prepared_program_t& input, std::vector<bms_program_node_t> nodes) {
     auto program = bms_program_t::from(std::move(nodes));
     REQUIRE(program);
@@ -74,7 +78,7 @@ TEST_CASE("Scoped BMS round trips definitions timing geometry and cross-scope en
 TEST_CASE("Ordinary scoped timing exports after typed edits without a flattening policy", "[bms-program-writer]") {
     auto input = prepared("#BPM 120\n#BPM01 180\n#STOP01 192\n#SCROLL01 -0.5\n#00003:78\n#00008:01\n#00009:01\n#000SC:01\n");
     auto nodes = nodes_of(input);
-    std::get<bms_timing_definition_t>(first_content(nodes).items.front().value).value = {150, 1};
+    update_first(nodes, [](auto& item) { std::get<bms_timing_definition_t>(item.value).value = {150, 1}; });
     replace_program(input, std::move(nodes));
     const auto output = written(input);
     CHECK(output.find("#BPM 150\n") != std::string::npos);
@@ -118,7 +122,7 @@ TEST_CASE("Flat BMS output retains inline whitespace and opaque statements after
         return std::holds_alternative<bms_note_content_t>(item.value);
     });
     REQUIRE(note != items.end());
-    std::get<bms_note_content_t>(note->value).position.fraction = {1, 2};
+    items.update(note, [](auto& item) { std::get<bms_note_content_t>(item.value).position.fraction = {1, 2}; });
     replace_program(input, std::move(nodes));
     const auto output = written(input);
     CHECK(output.find("#00011:0001\n\r\n; between notes\r\n#UNKNOWN keep\r\n#00112:01\n") != std::string::npos);
@@ -161,8 +165,10 @@ TEST_CASE("A stale unchanged flag cannot hide typed edits or asset relinking", "
     auto& input = *imported.value.prepared;
     if (edit == 0) {
         auto nodes = nodes_of(input);
-        std::get<bms_metadata_declaration_t>(first_content(nodes).items.front().value).value = "New";
-        first_content(nodes).items.front().provenance.source_spelling = "#TITLE Old";
+        update_first(nodes, [](auto& item) {
+            std::get<bms_metadata_declaration_t>(item.value).value = "New";
+            item.provenance.source_spelling = "#TITLE Old";
+        });
         replace_program(input, std::move(nodes));
     } else input.audio_assets.front().source_path = "new.wav";
     const auto output = written(input, {.source = imported.value.encoding});
@@ -215,11 +221,12 @@ TEST_CASE("Unrepresentable scoped values refuse without partial output", "[bms-p
     const auto mode = GENERATE(0, 1, 2, 3);
     auto input = prepared("#BPM 120\n#00003:78\n");
     auto nodes = nodes_of(input);
-    auto& items = first_content(nodes).items;
+    auto items = first_content(nodes).items.to_vector();
     if (mode == 0) std::get<bms_timing_definition_t>(items.front().value).value = {1, 3};
     if (mode == 1) std::get<bms_direct_bpm_t>(items.back().value).value = {256, 1};
     if (mode == 2) std::get<bms_direct_bpm_t>(items.back().value).position.fraction = {1, 0};
     if (mode == 3) items.front().value = bms_measure_length_t{.measure = input.measures.front(), .length = {1, 1'000'000'007}};
+    first_content(nodes).items = std::move(items);
     replace_program(input, std::move(nodes));
     const auto snapshot = input.program;
     const auto result = write_bms_program(input);
@@ -298,7 +305,7 @@ TEST_CASE("Unrepresentable output codecs refuse complete scoped bytes", "[bms-pr
 TEST_CASE("Edited values cannot inject semantic statements through metadata", "[bms-program-writer]") {
     auto input = prepared("#TITLE Original\n");
     auto nodes = nodes_of(input);
-    std::get<bms_metadata_declaration_t>(first_content(nodes).items.front().value).value = "Edited\n#BPM 999";
+    update_first(nodes, [](auto& item) { std::get<bms_metadata_declaration_t>(item.value).value = "Edited\n#BPM 999"; });
     replace_program(input, std::move(nodes));
     const auto result = write_bms_program(input);
     CHECK_FALSE(result.value);
@@ -343,10 +350,11 @@ TEST_CASE("Ambiguous BGM lines and inconsistent structural slots refuse serializ
     const auto mode = GENERATE(0, 1, 2);
     auto input = prepared("#00001:01\n#00001:01\n");
     auto nodes = nodes_of(input);
-    auto& content = first_content(nodes);
+    auto items = first_content(nodes).items.to_vector();
     if (mode == 0) input.bgm_columns.clear();
-    if (mode == 1) std::get<bms_bgm_content_t>(content.items.back().value).column = std::get<bms_bgm_content_t>(content.items.front().value).column;
-    if (mode == 2) std::get<bms_bgm_content_t>(content.items.front().value).structural_slot = 1;
+    if (mode == 1) std::get<bms_bgm_content_t>(items.back().value).column = std::get<bms_bgm_content_t>(items.front().value).column;
+    if (mode == 2) std::get<bms_bgm_content_t>(items.front().value).structural_slot = 1;
+    first_content(nodes).items = std::move(items);
     replace_program(input, std::move(nodes));
     const auto result = write_bms_program(input);
     CHECK_FALSE(result.value);

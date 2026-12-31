@@ -45,10 +45,10 @@ void clear_channel_for_empty_stem_test(wormedit::chart_document_t& chart) {
         });
     };
     for (auto& measure : chart.measures) {
-        std::erase_if(measure.bgm_events, [&](const auto& event) {
+        measure.bgm_events.erase_if([&](const auto& event) {
             return linked(event.sound_channel_event);
         });
-        std::erase_if(measure.notes, [&](const auto& event) {
+        measure.notes.erase_if([&](const auto& event) {
             return linked(event.sound_channel_event);
         });
     }
@@ -991,7 +991,7 @@ TEST_CASE("BMSON tap assignment creates a source BGM lane when needed",
     const auto removed_source = *bgm->bgm_events.front().sound_channel_event;
     bgm->bgm_events.clear();
     chart.bgm_source_lanes.clear();
-    std::erase_if(chart.sound_channels.front().events,
+    chart.sound_channels.front().events.erase_if(
                   [&](const auto& event) { return event.id == removed_source; });
     const auto note = chart.measures.front().notes.front();
     REQUIRE(note.sound_channel_event);

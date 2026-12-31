@@ -135,6 +135,23 @@ writable data before copying the document. If the caller passes a stamp to the c
 the transaction checks it and rejects stale work. The keysound brush passes only the
 document history because the gesture runner has already checked the captured context.
 
+The copy shares note storage by measure. Read through a const chart or
+`measure.notes.read()` when searching. Writable access to a shared buffer copies its notes.
+Once a buffer has handed out a writable reference or iterator, subsequent snapshots copy
+it so that writing through the reference cannot change a snapshot. Treat read views as
+invalid after mutable access. A shared buffer stays read-only even after other owners
+release it, so worker snapshots can detach independently.
+
+History reuses successful chart validation against saved chart content and the
+resource and audio-asset identities it was checked against. The cache owns
+snapshots, so a note reference handed out before validation can still change the
+live chart without changing the cached copy. Shared measure buffers make equal
+untouched notes cheap to identify. Changed charts get the same full chart checks,
+and the song-wide checks and metadata audio reference checks run at every commit.
+History initialization primes the cache for projects with multiple authored
+charts, at least 250,000 notes and an undo depth above one.
+
+
 A **core edit** is
 the code that checks the chart rules, changes that copy and describes the effect.
 It can be a function or an operation with an `apply` method.
@@ -145,8 +162,12 @@ It can be a function or an operation with an `apply` method.
 - `stage<Operation>` also checks the operation's declared limits, event counts and resulting
   data. See `chart_edit_operation` in the same header for the required declarations.
 - Use `execute<Operation>` when the operation is the whole command. It stages the change
-  and finishes the transaction. Undo keeps snapshots of document state, so a new operation
-  needs no separate implementation of its inverse.
+  and finishes the transaction. The previous document moves into Undo and the validated
+  working document becomes live. Each history entry owns one destination snapshot. Undo
+  swaps that snapshot with the live document and moves the entry to Redo. Redo does the
+  same in reverse. A new operation needs no separate implementation of its inverse.
+  After publication, look up charts, resources and notes again by ID. References into the
+  previous version can now point into Undo or Redo.
 
 #### Showing the result to the user
 
@@ -253,14 +274,37 @@ testing every combination. If even that smaller set exceeds the limit, the edit 
 
 #### Reusing a projection
 
-Building a projection can be expensive. Each immutable program keeps one result and its
-diagnostics. The playback choices and, when applicable, the exact authoring Chart must
-match before a reader can reuse it. Reachability checks, validation and publication can
-all use that result. Each alternative still goes through the full publication checks.
+Each immutable program keeps the current playback result and one other result, each
+with its diagnostics. Readers can keep using a result while another thread replaces the
+cache. A lookup matches the playback choices and the exact authoring Chart.
 
-Readers can keep using an immutable result while another thread replaces the cache.
-Builders get independent copies. Changing content, settings, the catalog or retained source
-creates a new program with an empty cache, so earlier results cannot leak into a new edit.
+On a flat difficulty with one Chart and no unpaired hold endpoints, authoring shows
+the same objects as playback. The two views share the ownership index and object
+buffers. The authoring view also marks which IDs are read-only.
+
+For a drag of ordinary taps, the transaction can write the planned positions and
+lanes directly to the program. Mixed selections and hold edits go through the
+native chart adapter. Both paths stage one batch for the selected owner.
+
+The new program compares the original and final items in the changed blocks.
+When only point-note positions and lanes changed, it rebuilds each affected
+measure once, regardless of the number of notes selected. Notes that cross a
+bar line keep their program order in the destination, ahead of paired holds.
+This requires a clean projection on the original grid, exact destination rows
+and unchanged bindings. Otherwise the editor rebuilds the projection.
+
+For these moves, the editor checks each destination against its measure and the
+chart's single lane layout. If the projected song passed validation, those checks
+keep it valid. Otherwise the editor runs validation again so any errors describe
+the new locations. Clearing the flag that marks the imported source as untouched
+affects only export, so it preserves playback and validation results.
+
+Publication still checks the whole project's links and looks for new collisions.
+When the projections share an ownership index, moving a point note cannot change
+hold pairings. The collision check includes all notes in changed measures and
+all holds, since a hold can reach into a changed measure from an untouched one.
+For note-only drags, strictly ordered BGM cells within each measure prove that
+no two events share a column and row. Other cases use the full BGM collision check.
 
 #### Writing changes back to the program
 

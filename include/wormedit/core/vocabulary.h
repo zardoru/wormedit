@@ -80,6 +80,8 @@ struct bookmark_reorder_t {
 enum class project_setting_field_t { default_snap, audio_directory, visual_directory };
 inline constexpr std::uint32_t maximum_default_lane_count = 10;
 
+// A playable note can appear in the field, the player and the audio schedule.
+inline constexpr std::size_t default_maximum_playable_notes = 200'000;
 inline constexpr std::size_t maximum_batch_chart_metadata_charts = 256;
 inline constexpr std::size_t maximum_quantization_presets = 256;
 inline constexpr std::size_t maximum_external_players = 64;

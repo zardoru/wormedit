@@ -328,9 +328,9 @@ auto apply_plan(chart_document_t& chart, const note_to_bgm_allocation_t& plan) -
     std::vector<note_t> converted;
     converted.reserve(plan.assignments.size());
     for (auto& measure : chart.measures) {
-        for (const auto& note : measure.notes)
+        for (const auto& note : measure.notes.read())
             if (destinations.contains(note.id.value)) converted.push_back(note);
-        std::erase_if(measure.notes, [&](const auto& note) { return destinations.contains(note.id.value); });
+        measure.notes.erase_if([&](const auto& note) { return destinations.contains(note.id.value); });
     }
     if (converted.size() != plan.assignments.size()) return false;
     std::unordered_map<std::uint64_t, note_t> notes;

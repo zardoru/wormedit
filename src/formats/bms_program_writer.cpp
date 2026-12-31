@@ -11,7 +11,8 @@
 #include "../core/bms_native_content_internal.h"
 #include <wormedit/core/rational.h>
 
-#include <format>
+#include <array>
+#include <charconv>
 #include <map>
 #include <numeric>
 #include <set>
@@ -153,8 +154,8 @@ template<class Value> void program_emission_t::reserve_identifiers(const Value& 
     if constexpr (std::same_as<Value, bms_resource_declaration_t>)
         resource_slots[static_cast<std::size_t>(value.name_space)].insert(value.identifier);
     else if constexpr (requires { value.wav; }) {
-        if constexpr (std::same_as<decltype(value.wav), std::string>) resource_slots[0].insert(value.wav);
-        else if (value.wav) resource_slots[0].insert(*value.wav);
+        if constexpr (std::same_as<decltype(value.wav), shared_text_t>) resource_slots[0].insert(value.wav.read());
+        else if (value.wav) resource_slots[0].insert(value.wav->read());
     } else if constexpr (std::same_as<Value, bms_bga_content_t>) resource_slots[1].insert(value.bmp);
     else if constexpr (std::same_as<Value, bms_timing_definition_t>) {
         if (value.identifier) timing_slots[static_cast<std::size_t>(value.kind)].insert(*value.identifier);
@@ -693,7 +694,11 @@ auto printed_fraction(rational_t value) -> std::optional<std::string> {
     while (endless % 2 == 0) endless /= 2;
     while (endless % 5 == 0) endless /= 5;
     if (endless == 1) return std::nullopt;
-    const auto text = std::format("{:.15f}", to_long_double(value));
+    // Clang 23 loses std::format's own functions here when the precompiled header has <format>.
+    std::array<char, 64> digits;
+    const auto end = std::to_chars(digits.data(), digits.data() + digits.size(), to_long_double(value),
+        std::chars_format::fixed, 15).ptr;
+    const std::string text(digits.data(), end);
     const auto read = bms_source_statement_t{.value = text}.measure_length();
     return read && *read == value ? std::optional{text} : std::nullopt;
 }

@@ -4,7 +4,9 @@
 #include <wormedit/core/bms_native_content.h>
 #include <wormedit/core/result.h>
 #include <wormedit/core/lane_profiles.h>
+#include <wormedit/core/shared_blocks.h>
 #include <array>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <unordered_map>
@@ -16,8 +18,8 @@ namespace wormedit {
 // fraction preserves inactive source slots before a projection chooses its row grid.
 struct bms_note_attributes_t {
     std::vector<layer_id_t> semantic_layers;
-    std::optional<std::string> label;
-    std::optional<osu_hitsample_t> osu_hitsample;
+    shared_optional_t<std::string> label;
+    shared_optional_t<osu_hitsample_t> osu_hitsample;
     [[nodiscard]] static auto from(const note_t& note) -> bms_note_attributes_t {
         return {.semantic_layers = note.semantic_layers, .label = note.label, .osu_hitsample = note.osu_hitsample};
     }
@@ -30,7 +32,7 @@ struct bms_note_content_t {
     bms_program_position_t position;
     lane_id_t lane;
     note_kind_t kind{note_kind_t::tap};
-    std::optional<std::string> wav;
+    std::optional<shared_text_t> wav;
     std::optional<unsigned int> mine_value;
     bms_note_attributes_t attributes{};
     auto operator==(const bms_note_content_t&) const -> bool = default;
@@ -40,14 +42,14 @@ struct bms_note_content_t {
 struct bms_hold_endpoint_t {
     bms_program_position_t position;
     lane_id_t lane;
-    std::string wav;
+    shared_text_t wav;
     bms_note_attributes_t attributes{};
     auto operator==(const bms_hold_endpoint_t&) const -> bool = default;
 };
 struct bms_bgm_content_t {
     bms_program_position_t position;
     object_id_t column;
-    std::optional<std::string> wav;
+    std::optional<shared_text_t> wav;
     std::size_t structural_slot{};
     std::vector<layer_id_t> semantic_layers{};
     auto operator==(const bms_bgm_content_t&) const -> bool = default;
@@ -149,7 +151,7 @@ struct bms_content_item_t {
     auto operator==(const bms_content_item_t&) const -> bool = default;
 };
 struct bms_chart_content_t {
-    std::vector<bms_content_item_t> items;
+    shared_blocks_t<bms_content_item_t> items;
     auto operator==(const bms_chart_content_t&) const -> bool = default;
 };
 struct bms_bare_scope_t { auto operator==(const bms_bare_scope_t&) const -> bool = default; };
@@ -239,9 +241,16 @@ struct bms_program_subtree_t {
     auto operator==(const bms_program_subtree_t&) const -> bool = default;
 };
 
+struct bms_program_identities_t {
+    std::size_t count{};
+    std::uint64_t maximum{};
+    void include(std::uint64_t id) { ++count; maximum = std::max(maximum, id); }
+};
+
 // The immutable program owns authored semantics for a BMS difficulty.
 // Musical/resource validation belongs to the projection/edit adapters, not this
 // graph constructor. No live document contains a separately writable mirror.
+// Copies share one graph, so passing a program or its owner around costs nothing.
 struct bms_program_owner_t;
 class bms_program_t {
   public:
@@ -275,8 +284,10 @@ class bms_program_t {
     [[nodiscard]] auto unwrap_conversions(branch_id_t node) const -> std::vector<branch_id_t>;
     [[nodiscard]] auto without_subtree(branch_id_t node, bms_program_limits_t limits = {}) const
         -> result_t<bms_program_t, error_t<failure_code_t>>;
-    [[nodiscard]] auto root() const -> branch_id_t { return nodes_[root_index_].id; }
-    [[nodiscard]] auto nodes() const -> std::span<const bms_program_node_t> { return nodes_; }
+    [[nodiscard]] auto root() const -> branch_id_t { return graph_->nodes[graph_->root_index].id; }
+    [[nodiscard]] auto nodes() const -> std::span<const bms_program_node_t> { return graph_->nodes; }
+    // Counts the IDs of nodes, items and their children.
+    [[nodiscard]] auto identities() const -> const bms_program_identities_t& { return graph_->identities; }
     [[nodiscard]] auto find(branch_id_t id) const -> const bms_program_node_t*;
     [[nodiscard]] auto parent(branch_id_t id) const -> std::optional<branch_id_t>;
     [[nodiscard]] auto has_control_flow() const -> bool;
@@ -284,16 +295,22 @@ class bms_program_t {
     [[nodiscard]] auto hold_endpoints(std::span<const bms_program_owner_t> contributors) const
         -> std::vector<bms_program_owner_t>;
     [[nodiscard]] auto target_chart(branch_id_t id) const -> std::optional<branch_id_t>;
-    auto operator==(const bms_program_t&) const -> bool = default;
+    auto operator==(const bms_program_t& other) const -> bool {
+        return graph_ == other.graph_ || graph_->nodes == other.graph_->nodes;
+    }
   private:
-    bms_program_t() = default;
     [[nodiscard]] auto with_scope(branch_id_t parent, bms_program_node_t scope,
         branch_id_t chart, bms_program_limits_t limits) const
         -> result_t<bms_program_t, error_t<failure_code_t>>;
-    std::vector<bms_program_node_t> nodes_;
-    std::unordered_map<std::uint64_t, std::size_t> indices_;
-    std::unordered_map<std::uint64_t, branch_id_t> parents_;
-    std::size_t root_index_{};
+    struct graph_t {
+        std::vector<bms_program_node_t> nodes;
+        std::unordered_map<std::uint64_t, std::size_t> indices;
+        std::unordered_map<std::uint64_t, branch_id_t> parents;
+        std::size_t root_index{};
+        bms_program_identities_t identities;
+    };
+    explicit bms_program_t(graph_t graph) : graph_(std::make_shared<const graph_t>(std::move(graph))) {}
+    std::shared_ptr<const graph_t> graph_;
 };
 // Shared difficulty geometry and catalog read caches accompany the scoped
 // semantic statements. The project catalog owns shared resource and asset values.
@@ -387,7 +404,12 @@ class bms_program_projection_t {
         const bms_program_evaluation_t& evaluation = {}, bms_program_projection_limits_t limits = {})
         -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>;
     [[nodiscard]] static auto for_authoring(const bms_prepared_program_t& prepared, branch_id_t chart,
-        const bms_program_evaluation_t& witness = {},
+        const bms_program_evaluation_t& evaluation = {},
+        bms_program_projection_limits_t limits = {})
+        -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>;
+    // `witness` is the program's projection under an evaluation: it says which hold ends belong together.
+    [[nodiscard]] static auto for_authoring(const bms_prepared_program_t& prepared, branch_id_t chart,
+        const attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>& witness,
         bms_program_projection_limits_t limits = {})
         -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>;
     [[nodiscard]] auto song() const -> const song_document_t& { return song_; }
@@ -400,14 +422,20 @@ class bms_program_projection_t {
     [[nodiscard]] auto resolve_owner(std::uint64_t id, bms_program_owner_t expected) const
         -> result_t<bms_program_owner_t, error_t<failure_code_t>>;
   private:
+    friend class bms_program_document_t;
+    struct ownership_t;
+    struct authoring_view_t { branch_id_t chart; const bms_program_projection_t* witness{}; };
     bms_program_projection_t() = default;
     [[nodiscard]] static auto build(const bms_prepared_program_t& prepared,
-        const bms_program_evaluation_t& evaluation, std::optional<branch_id_t> authoring_chart,
+        const bms_program_evaluation_t& evaluation, std::optional<authoring_view_t> authoring,
         bms_program_projection_limits_t limits)
         -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>;
     song_document_t song_;
     std::vector<branch_id_t> active_charts_;
     std::vector<branch_selection_t> selections_;
-    std::unordered_map<std::uint64_t, std::vector<bms_program_owner_t>> owners_;
+    std::shared_ptr<const ownership_t> ownership_;
+    [[nodiscard]] auto can_share_authoring(branch_id_t chart) const -> bool;
+    [[nodiscard]] auto as_authoring(branch_id_t chart) const -> bms_program_projection_t;
 };
+using bms_program_projection_attempt_t = attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>;
 } // namespace wormedit

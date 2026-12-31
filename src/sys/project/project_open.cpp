@@ -396,7 +396,7 @@ void parse_selected_file(std::string_view extension, const std::string& source,
                          std::optional<text_encoding_t> encoding_override,
                          project_open_result_t& result,
                          const std::optional<std::string>& lane_profile_id) {
-    if (extension == ".wormedit") {
+    if (is_native_project_extension(extension)) {
         auto parsed = parse_native_project(source);
         take_parsed_document(std::move(parsed.value), parsed.diagnostics, "Native project", result);
         result.native_project = result.document.has_value();
@@ -495,17 +495,18 @@ void normalize_empty_input_profiles(song_document_t& document) {
     }
 }
 
-template <typename Object>
+template <typename Collection>
 auto rehome_measure_objects(chart_document_t& chart,
-                            std::vector<Object> measure_chunk_t::* member,
+                            Collection measure_chunk_t::* member,
                             std::unordered_set<std::uint64_t>& repaired_ids) -> std::size_t {
     std::map<measure_id_t, std::size_t> destinations;
     for (std::size_t index = 0; index < chart.measures.size(); ++index)
         destinations.emplace(chart.measures[index].id, index);
+    using Object = typename Collection::value_type;
     std::vector<std::pair<std::size_t, Object>> moves;
     for (auto& measure : chart.measures) {
         auto& objects = measure.*member;
-        std::erase_if(objects, [&](Object& object) {
+        const auto misplaced = std::ranges::remove_if(objects, [&](Object& object) {
             const auto destination = destinations.find(object.position.measure);
             if (object.position.measure == measure.id || destination == destinations.end())
                 return false;
@@ -513,6 +514,7 @@ auto rehome_measure_objects(chart_document_t& chart,
             moves.emplace_back(destination->second, std::move(object));
             return true;
         });
+        objects.erase(misplaced.begin(), misplaced.end());
     }
     for (auto& [destination, object] : moves)
         (chart.measures[destination].*member).push_back(std::move(object));
@@ -620,8 +622,8 @@ auto open_project_file(const std::filesystem::path& selected_path,
         return result;
     }
     const auto extension = lowercase_extension(selected_path);
-    const auto limit = supported_source_limit(extension);
-    if (limit == 0) {
+    const auto native = is_native_project_extension(extension);
+    if (!native && !is_importable_chart_extension(extension)) {
         result.error = "Unsupported project or chart file extension.";
         return result;
     }
@@ -632,6 +634,8 @@ auto open_project_file(const std::filesystem::path& selected_path,
         return result;
     }
     result.asset_base = result.source_path.parent_path();
+    constexpr std::size_t chart_source_limit = 16U * 1024U * 1024U;
+    const auto limit = native ? native_project_limits_t::default_source_bytes : chart_source_limit;
     auto source = read_bounded_file(result.source_path, limit, result.error, stop, progress);
     if (stop.stop_requested()) return result;
     if (progress) progress->phase.store(job_phase_t::preparing);

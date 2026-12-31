@@ -59,6 +59,31 @@ Install `mold` or `lld` as well: relinking the core tests takes about 6 s with G
 0.2 s with mold, and most small edits are mainly relinking. With ccache, git worktrees share
 cached objects, except for tests that compile in their checkout's fixture path.
 
+## Large project checks
+
+With tests and the audio decoder enabled, build `wormedit_performance_tests` in Release.
+These cases run only when selected explicitly, outside CTest. The 32-difficulty checks
+need several GiB of free memory. The persistence checks can take over ten minutes,
+use several GiB of temporary disk space and reached about 9.2 GiB peak RSS locally.
+On Linux, prefix a command with `/usr/bin/time -v` to record peak resident memory.
+
+```sh
+cmake --build build --parallel 8 --target wormedit_performance_tests
+build/tests/wormedit_performance_tests '[large-chart]'
+build/tests/wormedit_performance_tests '[.large-project]'
+build/tests/wormedit_performance_tests '[.large-history]'
+build/tests/wormedit_performance_tests '[.large-roundtrip]'
+```
+
+Each difficulty has 2,100 measures at 120 BPM and 80 keysounded taps per measure.
+The first check builds the field, player and audio schedule for one difficulty.
+The second measures validation, a lane edit, Undo and Redo on 32 difficulties and checks
+that an explicitly reduced two-million-node save budget rejects the project. The third fills
+the default Undo history and traverses it both ways. The fourth runs native save and reopen,
+recovery, and journal replay with default limits. Use `[.large-recovery]` to isolate recovery
+publication, scan and restore, or `[.large-journal]` for journal replay. See [recovery design](references/recovery-design.md#large-authored-projects)
+for measurements and the limits of the current format.
+
 ## Compiler requirements
 
 Wormedit requires a C++23 compiler and standard library providing `std::expected`
@@ -83,6 +108,12 @@ in [Clang 19](https://releases.llvm.org/19.1.0/tools/clang/docs/ReleaseNotes.htm
 This preserves the project policy: omitted designated members use their defaults,
 while omitted positional members remain errors. GCC's warning policy and the
 separately pinned complexity toolchain remain unchanged.
+
+## Recovery checksums
+
+Native Linux builds use OpenSSL 3 libcrypto for SHA-256 when CMake finds it.
+Other builds and systems without libcrypto use the built-in implementation.
+Both produce the same recovery and journal checksums.
 
 ## Update check (libcurl)
 

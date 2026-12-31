@@ -10,10 +10,14 @@
 #include "../core/bms_native_content_internal.h"
 
 #include "native_project_migrations.h"
+#include "native_project_tree.h"
 #include "native_project_value_codec.h"
+#include "native_record_fields.h"
+#include "native_record_text.h"
 #include <wormedit/formats/bms.h>
 #include "bms_program_import_internal.h"
 #include "bms_writer_internal.h"
+#include "../core/fork_join.h"
 #include "../core/id_ceiling.h"
 
 #include <nlohmann/json.hpp>
@@ -23,9 +27,12 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <initializer_list>
 #include <limits>
 #include <ranges>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
@@ -45,6 +52,21 @@ template <typename value_t> struct adl_serializer<std::optional<value_t>> {
             value = input.get<value_t>();
         }
     }
+};
+
+template <typename value_t> struct adl_serializer<wormedit::shared_optional_t<value_t>> {
+    static void to_json(json& output, const wormedit::shared_optional_t<value_t>& value) {
+        output = value ? json(*value) : json(nullptr);
+    }
+
+    static void from_json(const json& input, wormedit::shared_optional_t<value_t>& value) {
+        value = input.get<std::optional<value_t>>();
+    }
+};
+
+template <> struct adl_serializer<wormedit::shared_text_t> {
+    static void to_json(json& output, const wormedit::shared_text_t& value) { output = value.read(); }
+    static void from_json(const json& input, wormedit::shared_text_t& value) { value = input.get_ref<const std::string&>(); }
 };
 
 template <typename enum_t> struct adl_serializer<enum_t, std::enable_if_t<std::is_enum_v<enum_t>>> {
@@ -132,8 +154,21 @@ template <typename tag_t> void from_json(const json& value, stable_id_t<tag_t>& 
     id.value = strict_unsigned<std::uint64_t>(value);
 }
 
-void to_json(json& value, const rational_t& rational) {
-    value = json{{"numerator", rational.numerator}, {"denominator", rational.denominator}};
+template<native_project_internal::native_record Record> void to_json(json& value, const Record& record) {
+    value = json::object();
+    native_project_internal::visit_native_fields(record, [&](const auto& key, const auto& member, bool is_optional) {
+        if (!is_optional || !native_project_internal::is_empty_field(member)) value[key] = member;
+    });
+}
+template<native_project_internal::native_record Record> void read_native_record(const json& value, Record& record) {
+    native_project_internal::visit_native_fields(record, [&](const auto& key, auto& member, bool is_optional) {
+        const auto field = value.find(key);
+        if (is_optional && field == value.end()) member = {};
+        else value.at(key).get_to(member);
+    });
+}
+template<native_project_internal::native_record Record> void from_json(const json& value, Record& record) {
+    read_native_record(value, record);
 }
 
 void from_json(const json& value, rational_t& rational) {
@@ -162,9 +197,7 @@ void from_json(const json& value, signed_rational_t& rational) {
 }
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(color_rgba_t, red, green, blue, alpha)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(source_provenance_t, family, profile, source_field,
-                                   source_spelling, source_order)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(local_position_t, measure, row)
+
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(position_span_t, begin, end)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(midi_destination_t, channel, note)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(bms_channel_map_t, visible, invisible, long_note, mine)
@@ -293,79 +326,21 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(lane_binding_t, key, lane, focused_stage)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(input_profile_t, profile_id, bindings, stage_count,
                                    requires_focused_stage)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(semantic_layer_t, id, name, color, visible, locked)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(osu_hitsample_t, whistle, finish, clap, normal_set,
-                                  addition_set, custom_index, volume, filename)
-void to_json(json& value, const note_t& note) {
-    value = json{{"id", note.id},
-                 {"position", note.position},
-                 {"lane", note.lane},
-                 {"kind", note.kind},
-                 {"end", note.end},
-                 {"sound", note.sound},
-                 {"semantic_layers", note.semantic_layers},
-                 {"label", note.label},
-                 {"branch", note.branch},
-                 {"provenance", note.provenance}};
-    if (note.sound_channel_event.has_value()) {
-        value["sound_channel_event"] = *note.sound_channel_event;
-    }
-    if (note.osu_hitsample) value["osu_hitsample"] = *note.osu_hitsample;
-}
-
-void from_json(const json& value, note_t& note) {
-    value.at("id").get_to(note.id);
-    value.at("position").get_to(note.position);
-    value.at("lane").get_to(note.lane);
-    value.at("kind").get_to(note.kind);
-    value.at("end").get_to(note.end);
-    value.at("sound").get_to(note.sound);
-    value.at("semantic_layers").get_to(note.semantic_layers);
-    value.at("label").get_to(note.label);
-    value.at("branch").get_to(note.branch);
-    value.at("provenance").get_to(note.provenance);
-    note.osu_hitsample = value.value("osu_hitsample", std::optional<osu_hitsample_t>{});
-    note.sound_channel_event.reset();
-    if (const auto linked = value.find("sound_channel_event"); linked != value.end()) {
-        linked->get_to(note.sound_channel_event);
-    }
-}
-
-void to_json(json& value, const bgm_event_t& event) {
-    value = json{{"id", event.id},
-                 {"position", event.position},
-                 {"source_lane", event.source_lane},
-                 {"sound", event.sound},
-                 {"structural_slot", event.structural_slot},
-                 {"branch", event.branch},
-                 {"provenance", event.provenance}};
-    value["end"] = event.end;
-    if (event.sound_channel_event.has_value()) {
-        value["sound_channel_event"] = *event.sound_channel_event;
-    }
-    if (!event.semantic_layers.empty()) value["semantic_layers"] = event.semantic_layers;
-}
-
+// BGM events saved before they could have an end have no such field.
 void from_json(const json& value, bgm_event_t& event) {
-    value.at("id").get_to(event.id);
-    value.at("position").get_to(event.position);
-    value.at("source_lane").get_to(event.source_lane);
-    value.at("sound").get_to(event.sound);
-    event.semantic_layers = value.value("semantic_layers", std::vector<layer_id_t>{});
-    value.at("structural_slot").get_to(event.structural_slot);
-    value.at("branch").get_to(event.branch);
-    value.at("provenance").get_to(event.provenance);
-    event.end.reset();
-    if (const auto end = value.find("end"); end != value.end()) end->get_to(event.end);
-    event.sound_channel_event.reset();
-    if (const auto linked = value.find("sound_channel_event"); linked != value.end()) {
-        linked->get_to(event.sound_channel_event);
-    }
+    if (value.contains("end")) return read_native_record(value, event);
+    auto complete = value;
+    complete["end"] = nullptr;
+    read_native_record(complete, event);
 }
-template<class Owner> auto encode_native_owner(const Owner& owner) -> json {
+// Leaves each deferred collection empty for a caller that writes or compares it separately.
+template<class Owner> auto encode_native_owner(const Owner& owner,
+    std::initializer_list<std::string_view> deferred = {}) -> json {
     auto value = native_project_internal::encode_native_fields(owner);
     native_project_internal::visit_native_collections(owner, [&](std::string_view key, auto member, bool optional) {
         const auto& entries = owner.*member;
-        if (!optional || !entries.empty()) value[key] = entries;
+        if (std::ranges::contains(deferred, key)) value[key] = json::array();
+        else if (!optional || !entries.empty()) value[key] = entries;
     });
     return value;
 }
@@ -373,7 +348,7 @@ void to_json(json& value, const measure_chunk_t& measure) { value = encode_nativ
 void from_json(const json& value, measure_chunk_t& measure) {
     value.at("id").get_to(measure.id);
     value.at("definition").get_to(measure.definition);
-    value.at("notes").get_to(measure.notes);
+    measure.notes = measure_notes_t{value.at("notes").get<std::vector<note_t>>()};
     value.at("bgm_events").get_to(measure.bgm_events);
 }
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(bms_measure_length_projection_t, measure_index, source_order,
@@ -993,8 +968,7 @@ void from_json(const json& value, chart_document_t& chart) {
     value.at("bms_pause_projections").get_to(chart.bms_pause_projections);
     value.at("bms_control_tree").get_to(chart.bms_control_tree);
     value.at("active_branch_selection").get_to(chart.active_branch_selection);
-    if (!value.contains("volumes") && !value.contains("sample_sets") && !materialize_osu_sample_controls(chart))
-        throw std::invalid_argument("Cannot migrate osu! sample-control identities.");
+
 }
 
 void to_json(json& value, const project_settings_t& settings) {
@@ -1053,15 +1027,15 @@ auto native_project_internal::encode_native_program_fields(const bms_program_doc
 }
 void to_json(json& value, const song_document_t& song) {
     value = encode_native_owner(song);
-    if (!song.prepared_bms_programs.empty()) {
-        value["prepared_bms_programs"] = json::array();
-        for (const auto& owner : song.prepared_bms_programs) {
-            if (!owner) throw std::invalid_argument("Null scoped BMS owner.");
-            value["prepared_bms_programs"].push_back(native_project_internal::encode_native_program(*owner, song));
-        }
+    if (song.prepared_bms_programs.empty()) return;
+    value["prepared_bms_programs"] = json::array();
+    for (const auto& owner : song.prepared_bms_programs) {
+        if (!owner) throw std::invalid_argument("Null scoped BMS owner.");
+        value["prepared_bms_programs"].push_back(native_project_internal::encode_native_program(*owner, song));
     }
 }
 
+// Scoped BMS programs need the catalogs read here, so read_bms_programs adds them afterwards.
 void from_json(const json& value, song_document_t& song) {
     value.at("schema_version").get_to(song.schema_version);
     value.at("id").get_to(song.id);
@@ -1089,17 +1063,6 @@ void from_json(const json& value, song_document_t& song) {
     song.sound_groups = value.value("sound_groups", std::vector<sound_group_t>{});
     song.bookmark_orders = value.value("bookmark_orders", std::vector<bookmark_list_order_t>{});
     song.chart_order = value.value("chart_order", std::vector<chart_id_t>{});
-    song.prepared_bms_programs.clear();
-    if (value.contains("prepared_bms_programs")) {
-        const auto& owners = value.at("prepared_bms_programs");
-        if (!owners.is_array()) throw std::invalid_argument("Scoped BMS owners must be an array.");
-        for (auto owner : owners) {
-            read_bms_pool_references(owner, "audio_assets", song.audio_assets);
-            read_bms_pool_references(owner, "visual_assets", song.visual_assets);
-            read_bms_pool_references(owner, "resources", song.resources);
-            song.prepared_bms_programs.push_back(read_bms_program_document(owner));
-        }
-    }
 }
 
 namespace native_project_internal {
@@ -1108,6 +1071,7 @@ auto encode_native_root(json document) -> json {
         {"document", std::move(document)}};
 }
 auto encode_native_value(const bms_content_item_t& value) -> json { return value; }
+auto encode_native_value(const bms_content_value_t& value) -> json { return value; }
 auto encode_native_value(const bms_program_node_t& value) -> json { return value; }
 auto encode_native_value(const audio_asset_t& value) -> json { return value; }
 auto encode_native_value(const visual_asset_t& value) -> json { return value; }
@@ -1430,124 +1394,6 @@ auto is_valid_enum_domains(const song_document_t& song, std::size_t maximum_dept
     });
 }
 
-auto is_lexical_nesting_within(std::string_view source, std::size_t maximum_depth) -> bool {
-    std::size_t depth{};
-    bool in_string{};
-    bool escaped{};
-    for (const auto character : source) {
-        if (in_string) {
-            if (escaped) {
-                escaped = false;
-            } else if (character == '\\') {
-                escaped = true;
-            } else if (character == '"') {
-                in_string = false;
-            }
-            continue;
-        }
-        if (character == '"') {
-            in_string = true;
-        } else if (character == '{' || character == '[') {
-            if (depth == maximum_depth) {
-                return false;
-            }
-            ++depth;
-        } else if ((character == '}' || character == ']') && depth > 0) {
-            --depth;
-        }
-    }
-    return true;
-}
-
-class json_limit_sax_t final : public nlohmann::json_sax<json> {
-  public:
-    json_limit_sax_t(std::size_t maximum_nodes, std::size_t maximum_depth)
-        : maximum_nodes_(maximum_nodes), maximum_depth_(maximum_depth) {}
-
-    auto null() -> bool override {
-        return scalar();
-    }
-    auto boolean(bool) -> bool override {
-        return scalar();
-    }
-    auto number_integer(number_integer_t) -> bool override {
-        return scalar();
-    }
-    auto number_unsigned(number_unsigned_t) -> bool override {
-        return scalar();
-    }
-    auto number_float(number_float_t, const string_t&) -> bool override {
-        return scalar();
-    }
-    auto string(string_t&) -> bool override {
-        return scalar();
-    }
-    auto binary(binary_t&) -> bool override {
-        return scalar();
-    }
-    auto start_object(std::size_t) -> bool override {
-        return start_container();
-    }
-    auto key(string_t&) -> bool override {
-        return true;
-    }
-    auto end_object() -> bool override {
-        if (depth_ > 0) {
-            --depth_;
-        }
-        return true;
-    }
-    auto start_array(std::size_t) -> bool override {
-        return start_container();
-    }
-    auto end_array() -> bool override {
-        if (depth_ > 0) {
-            --depth_;
-        }
-        return true;
-    }
-    auto parse_error(std::size_t, const std::string&, const nlohmann::detail::exception&)
-        -> bool override {
-        malformed_ = !limit_exceeded_;
-        return false;
-    }
-
-    [[nodiscard]] auto is_limit_exceeded() const noexcept -> bool {
-        return limit_exceeded_;
-    }
-    [[nodiscard]] auto is_malformed() const noexcept -> bool {
-        return malformed_;
-    }
-
-  private:
-    auto scalar() -> bool {
-        return count_node();
-    }
-    auto start_container() -> bool {
-        if (!count_node() || depth_ == maximum_depth_) {
-            limit_exceeded_ = true;
-            return false;
-        }
-        ++depth_;
-        return true;
-    }
-    auto count_node() -> bool {
-        if (nodes_ == maximum_nodes_) {
-            limit_exceeded_ = true;
-            return false;
-        }
-        ++nodes_;
-        return true;
-    }
-
-    std::size_t maximum_nodes_{};
-    std::size_t maximum_depth_{};
-    std::size_t nodes_{};
-    std::size_t depth_{};
-    bool limit_exceeded_{};
-    bool malformed_{};
-};
-
 auto is_signed_numeric_field(std::string_view key, bool signed_array) -> bool {
     return key == "numerator" || key == "selected_value" || key == "value" ||
            key == "audio_milliseconds" || key == "start_time_ms" || key == "end_time_ms" ||
@@ -1703,8 +1549,18 @@ auto object_schema_shape_equal(const json& input, const json& canonical,
     if (!input.is_object() || !canonical.is_object()) {
         return false;
     }
-    const auto legacy_shape = is_allows_legacy_object_shape(input, canonical, context);
-    if (input.size() != canonical.size() && !legacy_shape) {
+    // Both JSON objects iterate in key order. Only legacy records with
+    // omitted fields need individual lookups.
+    if (input.size() == canonical.size()) {
+        auto expected = canonical.begin();
+        for (auto item = input.begin(); item != input.end(); ++item, ++expected) {
+            if (item.key() != expected.key() ||
+                !schema_shape_equal(*item, *expected, object_child_context(item.key())))
+                return false;
+        }
+        return true;
+    }
+    if (!is_allows_legacy_object_shape(input, canonical, context)) {
         return false;
     }
     for (const auto& [key, value] : input.items()) {
@@ -1742,18 +1598,31 @@ auto schema_shape_equal(const json& input, const json& canonical,
     return true;
 }
 
-auto is_json_nodes_within(const json& root, std::size_t maximum_nodes, std::size_t maximum_depth)
+// Counts only a note and its always-present direct children, before any JSON is built.
+auto can_fit_note_nodes(const song_document_t& song, std::size_t maximum_nodes) -> bool {
+    static const auto minimum_nodes = 1 + json(note_t{}).size();
+    auto remaining = maximum_nodes / minimum_nodes;
+    for (const auto& chart : song.charts) {
+        for (const auto& measure : chart.measures) {
+            if (measure.notes.size() > remaining) return false;
+            remaining -= measure.notes.size();
+        }
+    }
+    return true;
+}
+
+auto consume_json_nodes(const json& root, std::size_t& remaining, std::size_t maximum_depth,
+                        std::size_t first_depth)
     -> bool {
-    std::vector<std::pair<const json*, std::size_t>> pending{{&root, 1}};
-    std::size_t nodes{};
+    std::vector<std::pair<const json*, std::size_t>> pending{{&root, first_depth}};
     while (!pending.empty()) {
         const auto [value, depth] = pending.back();
         pending.pop_back();
-        if (nodes == maximum_nodes ||
+        if (remaining == 0 ||
             ((value->is_array() || value->is_object()) && depth > maximum_depth)) {
             return false;
         }
-        ++nodes;
+        --remaining;
         if (value->is_array()) {
             for (const auto& item : *value) {
                 pending.emplace_back(&item, depth + 1);
@@ -1767,26 +1636,157 @@ auto is_json_nodes_within(const json& root, std::size_t maximum_nodes, std::size
     }
     return true;
 }
+auto is_json_nodes_within(const json& root, std::size_t maximum_nodes, std::size_t maximum_depth) -> bool {
+    return consume_json_nodes(root, maximum_nodes, maximum_depth, 1);
+}
 
+class native_project_writer_t {
+  public:
+    explicit native_project_writer_t(native_project_limits_t limits)
+        : limits_(limits), remaining_nodes_(limits.maximum_json_nodes) {}
 
-
-auto native_graph_diagnostics(const song_document_t& song) -> diagnostic_list_t {
-    auto diagnostics = validate_document(song);
-    if (song.prepared_bms_programs.empty() || diagnostic_queries::has_errors(diagnostics)) return diagnostics;
-    auto probe = song;
-    for (auto& owner : probe.prepared_bms_programs) {
-        auto copy = bms_program_document_t::from(owner->difficulty(), owner->prepared().with_catalog(song), owner->evaluation());
-        if (!copy.value || !copy.ok()) {
-            diagnostics.push_back(error(diagnostic_code_t::invalid_binding, "Scoped native validation cannot rebuild its owner."));
-            return diagnostics;
-        }
-        owner = std::move(*copy.value);
+    auto write(const song_document_t& song) -> std::string {
+        auto document = encode_native_owner(song, {"charts"});
+        if (!song.prepared_bms_programs.empty()) document["prepared_bms_programs"] = json::array();
+        const auto root = native_project_internal::encode_native_root(std::move(document));
+        count(root, 1);
+        write_object(root, {{"document", [&] {
+            write_object(root.at("document"), {
+                {"charts", [&] { write_array(song.charts, [&](const auto& chart) { write_chart(chart); }); }},
+                {"prepared_bms_programs", [&] {
+                    write_array(song.prepared_bms_programs, [&](const auto& owner) { write_program(*owner, song); });
+                }}});
+        }}});
+        append("\n");
+        return std::move(bytes_);
     }
+
+  private:
+    // The fields of an object that are written separately, and how.
+    using deferred_t = std::initializer_list<std::pair<std::string_view, std::function<void()>>>;
+
+    void count(const json& value, std::size_t depth) {
+        if (!consume_json_nodes(value, remaining_nodes_, limits_.maximum_nesting_depth, depth)) throw_node_limit();
+        if (!consume_json_nodes(value, remaining_retained_nodes_, std::numeric_limits<std::size_t>::max(), 1))
+            throw std::length_error("native project exceeds the retained JSON node budget");
+    }
+
+    void write_chart(const chart_document_t& chart) {
+        const auto fields = encode_native_owner(chart, {"measures"});
+        count(fields, 4);
+        write_object(fields, {{"measures", [&] {
+            write_array(chart.measures, [&](const auto& measure) { write_measure(measure); });
+        }}});
+    }
+
+    void write_measure(const measure_chunk_t& measure) {
+        const auto fields = encode_native_owner(measure, {"notes", "bgm_events"});
+        count(fields, 6);
+        write_object(fields, {{"notes", [&] { write_records(measure.notes); }},
+                              {"bgm_events", [&] { write_records(measure.bgm_events); }}});
+    }
+
+    void write_program(const bms_program_document_t& owner, const song_document_t& song) {
+        auto fields = native_project_internal::encode_native_program_fields(owner, song);
+        fields["nodes"] = json::array();
+        count(fields, 4);
+        write_object(fields, {{"nodes", [&] {
+            write_array(owner.prepared().program.nodes(), [&](const auto& node) { write_program_node(node); });
+        }}});
+    }
+
+    void write_program_node(const bms_program_node_t& node) {
+        const auto fields = native_project_internal::encode_native_fields(node);
+        count(fields, 6);
+        const auto* content = std::get_if<bms_chart_content_t>(&node.value);
+        if (content) write_at(fields, native_project_internal::native_bms_content_fields, [&] { write_records(content->items); });
+        else append(fields.dump());
+    }
+
+    // Writes `value` with `write` in place of the field at the end of `path`.
+    void write_at(const json& value, std::span<const std::string_view> path, const std::function<void()>& write) {
+        if (path.empty()) return write();
+        const auto key = path.front();
+        write_object(value, {{key, [&] { write_at(value.at(key), path.subspan(1), write); }}});
+    }
+
+    template<class Records> void write_records(const Records& records) {
+        using Record = typename Records::value_type;
+        constexpr auto depth = native_project_internal::native_array_place<Record>.depth;
+        write_array(records, [&](const Record& record) {
+            const auto extent = native_project_internal::append_native_record(bytes_, record);
+            if (extent.json_nodes > remaining_nodes_ || depth + extent.levels > limits_.maximum_nesting_depth)
+                throw_node_limit();
+            remaining_nodes_ -= extent.json_nodes;
+            require_bytes(0);
+        });
+    }
+
+    [[noreturn]] static void throw_node_limit() {
+        throw std::length_error("native project exceeds the configured JSON node or nesting-depth limit");
+    }
+
+    void append(std::string_view bytes) {
+        require_bytes(bytes.size());
+        bytes_.append(bytes);
+    }
+
+    void require_bytes(std::size_t more) const {
+        if (bytes_.size() > limits_.maximum_source_bytes || more > limits_.maximum_source_bytes - bytes_.size())
+            throw std::length_error("serialized native project exceeds the configured byte limit");
+    }
+
+    void write_object(const json& fields, deferred_t deferred) {
+        append("{");
+        bool first = true;
+        for (const auto& [key, value] : fields.items()) {
+            if (!std::exchange(first, false)) append(",");
+            append(json(key).dump());
+            append(":");
+            const auto field = std::ranges::find(deferred, key, [](const auto& entry) { return entry.first; });
+            if (field != deferred.end()) field->second();
+            else append(value.dump());
+        }
+        append("}");
+    }
+
+    template<class Range, class Write>
+    void write_array(const Range& values, Write write) {
+        append("[");
+        bool first = true;
+        for (const auto& value : values) {
+            if (!std::exchange(first, false)) append(",");
+            write(value);
+        }
+        append("]");
+    }
+
+    native_project_limits_t limits_;
+    std::size_t remaining_nodes_;
+    std::size_t remaining_retained_nodes_{native_project_limits_t::maximum_materialized_json_nodes};
+    std::string bytes_;
+};
+
+auto validate_native_program(const song_document_t& song, const bms_program_document_t& owner) -> diagnostic_list_t {
+    auto copy = bms_program_document_t::from(owner.difficulty(), owner.prepared().with_catalog(song), owner.evaluation());
+    if (!copy.value || !copy.ok())
+        return {error(diagnostic_code_t::invalid_binding, "Scoped native validation cannot rebuild its owner.")};
     // Reuse the bounded publication validator with equal semantic before/after
     // values: pre-existing missing bindings/collisions stay intact, while every
     // reachable alternative still receives graph and exact-geometry validation.
-    auto alternatives = validate_bms_program_publication(song, probe);
-    diagnostics.insert(diagnostics.end(), alternatives.begin(), alternatives.end());
+    return validate_bms_program_publication(song, {.prepared_bms_programs = {std::move(*copy.value)}});
+}
+
+auto native_graph_diagnostics(const song_document_t& song) -> diagnostic_list_t {
+    auto diagnostics = validate_document(song);
+    if (diagnostic_queries::has_errors(diagnostics)) return diagnostics;
+    const auto& owners = song.prepared_bms_programs;
+    std::vector<diagnostic_list_t> found(owners.size());
+    fork_join(owners.size(), [&](std::size_t i) { found[i] = validate_native_program(song, *owners[i]); });
+    for (auto& list : found) {
+        std::ranges::move(list, std::back_inserter(diagnostics));
+        if (diagnostic_queries::has_errors(diagnostics)) break;
+    }
     return diagnostics;
 }
 
@@ -1845,7 +1845,18 @@ auto write_native_project(const song_document_t& song, native_project_limits_t l
     native_project_write_outcome_t result{};
     result.diagnostics = native_project_internal::validate_native_document(song, limits);
     if (!result.ok()) return result;
+    const auto node_limit_failure = []() -> native_project_write_outcome_t {
+        return {.diagnostics = {{diagnostic_severity_t::error, native_project_diagnostic_code_t::resource_limit,
+            "native project exceeds the configured JSON node or nesting-depth limit", "$"}}};
+    };
     try {
+        if (song.schema_version == native_project_schema_version) {
+            result.value = native_project_writer_t{limits}.write(song);
+            return result;
+        }
+        const auto legacy_nodes = std::min(limits.maximum_json_nodes,
+                                           native_project_limits_t::maximum_materialized_json_nodes);
+        if (!can_fit_note_nodes(song, legacy_nodes)) return node_limit_failure();
         json serialized_document = song;
         if (song.schema_version < native_project_schema_version) {
             const auto migrated = native_project_internal::migrate_document(
@@ -1861,11 +1872,8 @@ auto write_native_project(const song_document_t& song, native_project_limits_t l
             }
         }
         const auto root = native_project_internal::encode_native_root(std::move(serialized_document));
-        if (!is_json_nodes_within(root, limits.maximum_json_nodes, limits.maximum_nesting_depth)) {
-            result.diagnostics.push_back(
-                {diagnostic_severity_t::error, native_project_diagnostic_code_t::resource_limit,
-                 "native project exceeds the configured JSON node or nesting-depth limit", "$"});
-            return result;
+        if (!is_json_nodes_within(root, legacy_nodes, limits.maximum_nesting_depth)) {
+            return node_limit_failure();
         }
         auto bytes = root.dump();
         bytes.push_back('\n');
@@ -1876,6 +1884,9 @@ auto write_native_project(const song_document_t& song, native_project_limits_t l
             return result;
         }
         result.value = std::move(bytes);
+    } catch (const std::length_error& exception) {
+        result.diagnostics.push_back({diagnostic_severity_t::error, native_project_diagnostic_code_t::resource_limit,
+                                      exception.what(), "$"});
     } catch (const std::exception& exception) {
         result.diagnostics.push_back(
             {diagnostic_severity_t::error, native_project_diagnostic_code_t::serialization_failure,
@@ -1915,26 +1926,92 @@ auto parse_native_project(std::string_view bytes, native_project_limits_t limits
 
 namespace native_project_internal {
 
-auto parse_native_root(std::string_view bytes, native_project_limits_t limits)
-    -> result_t<json, error_t<failure_code_t>> {
-    if (bytes.size() > limits.maximum_source_bytes)
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded,
-            "native project exceeds the configured byte limit"});
-    if (!is_lexical_nesting_within(bytes, limits.maximum_nesting_depth))
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded,
-            "native project exceeds the configured nesting-depth limit"});
-    json_limit_sax_t sax{limits.maximum_json_nodes, limits.maximum_nesting_depth};
-    if (!json::sax_parse(bytes.begin(), bytes.end(), &sax))
-        return std::unexpected(error_t<failure_code_t>{
-            sax.is_limit_exceeded() ? failure_code_t::capacity_exceeded : failure_code_t::invalid_data,
-            sax.is_limit_exceeded() ? "native project exceeds the configured JSON node or nesting-depth limit"
-                : "native project JSON is malformed"});
-    return json::parse(bytes);
+template<class Value> auto decode_native_value(const json& value) -> Value {
+    if (!strict_numeric_shape(value)) throw std::invalid_argument("Invalid exact numeric field in a native record.");
+    auto result = value.get<Value>();
+    constexpr auto context = std::same_as<Value, bgm_event_t> ? schema_shape_context_t::bgm_event_entry
+                                                              : schema_shape_context_t::ordinary;
+    if (!schema_shape_equal(value, json(result), context))
+        throw std::invalid_argument("Invalid field shape in a native record.");
+    return result;
 }
+template auto decode_native_value(const json&) -> note_t;
+template auto decode_native_value(const json&) -> bgm_event_t;
+template auto decode_native_value(const json&) -> bms_content_item_t;
+template auto decode_native_value(const json&) -> bms_content_value_t;
 
 namespace {
-auto build_native_project_from_root(const json& root, native_project_limits_t limits,
+// Takes the records out of a tree, in the order visit_native_arrays finds their places, and hands
+// them back in the same order.
+class record_places_t {
+  public:
+    explicit record_places_t(native_tree_t& tree) {
+        visit_native_arrays(tree.root.at("document"), [&](auto, json& value) {
+            auto* array = tree.find(value);
+            places_.push_back(array ? std::move(array->records) : decltype(native_array_t::records){});
+            if (array) value = json::array();
+        });
+    }
+    template<class Record> auto next() -> std::vector<Record> {
+        auto* records = std::get_if<std::vector<Record>>(&places_.at(next_++));
+        return records ? std::move(*records) : std::vector<Record>{};
+    }
+
+  private:
+    std::vector<decltype(native_array_t::records)> places_;
+    std::size_t next_{};
+};
+
+void restore_chart_records(record_places_t& places, song_document_t& song) {
+    for (auto& chart : song.charts)
+        for (auto& measure : chart.measures) {
+            measure.notes = measure_notes_t{places.next<note_t>()};
+            measure.bgm_events = shared_records_t<bgm_event_t>{places.next<bgm_event_t>()};
+        }
+}
+
+void restore_osu_sample_controls(const json& document, song_document_t& song) {
+    for (std::size_t i = 0; i < song.charts.size(); ++i) {
+        const auto& encoded = document.at("charts").at(i);
+        if (!encoded.contains("volumes") && !encoded.contains("sample_sets") &&
+            !materialize_osu_sample_controls(song.charts[i]))
+            throw std::invalid_argument("Cannot migrate osu! sample-control identities.");
+    }
+}
+
+// Its nodes arrive separately, because their content is not in `value`.
+auto read_bms_program(json value, std::vector<bms_program_node_t> nodes, const song_document_t& song)
+    -> std::shared_ptr<const bms_program_document_t> {
+    if (!strict_numeric_shape(value)) throw std::invalid_argument("Invalid exact numeric field in a scoped BMS program.");
+    const auto saved = value;
+    read_bms_pool_references(value, "audio_assets", song.audio_assets);
+    read_bms_pool_references(value, "visual_assets", song.visual_assets);
+    read_bms_pool_references(value, "resources", song.resources);
+    auto owner = read_bms_program_document(value, std::move(nodes));
+    auto canonical = encode_native_program_fields(*owner, song);
+    canonical["nodes"] = json::array();
+    for (const auto& node : owner->prepared().program.nodes()) canonical["nodes"].push_back(encode_native_fields(node));
+    if (!schema_shape_equal(saved, canonical)) throw std::invalid_argument("Scoped BMS fields do not match the schema.");
+    return owner;
+}
+
+void read_bms_programs(json owners, record_places_t& places, song_document_t& song) {
+    if (!owners.is_array()) throw std::invalid_argument("Scoped BMS owners must be an array.");
+    std::vector<std::vector<bms_program_node_t>> nodes;
+    for (const auto& owner : owners) {
+        nodes.push_back(owner.at("nodes").get<std::vector<bms_program_node_t>>());
+        for (auto& node : nodes.back())
+            if (auto* content = std::get_if<bms_chart_content_t>(&node.value)) content->items = places.next<bms_content_item_t>();
+    }
+    song.prepared_bms_programs.resize(owners.size());
+    fork_join(owners.size(), [&](std::size_t i) {
+        song.prepared_bms_programs[i] = read_bms_program(std::move(owners[i]), std::move(nodes[i]), song);
+    }, maximum_codec_workers);
+}
+
+auto build_native_project_from_tree(native_tree_t tree, native_project_limits_t limits,
     std::uint32_t target_version, std::span<const migration_t> table) -> native_project_parse_outcome_t {
+    auto& root = tree.root;
     native_project_parse_outcome_t result;
     try {
         if (!root.is_object() || root.value("format", std::string{}) != native_project_format) {
@@ -1957,7 +2034,7 @@ auto build_native_project_from_root(const json& root, native_project_limits_t li
                                           "$.format_version"});
             return result;
         }
-        auto document = root.at("document");
+        auto& document = root.at("document");
         if (const auto outcome = migrate_document(document, target_version, table);
             !outcome) {
             result.diagnostics.push_back(
@@ -1965,6 +2042,11 @@ auto build_native_project_from_root(const json& root, native_project_limits_t li
                  outcome.error().message, "$.document.schema_version"});
             return result;
         }
+        tree.adopt_arrays();
+        record_places_t places(tree);
+        // An empty list is not how a project without scoped programs is saved, so it stays to be rejected.
+        auto programs = document.value("prepared_bms_programs", json{});
+        if (!programs.empty()) document.erase("prepared_bms_programs");
         if (!strict_numeric_shape(document)) {
             result.diagnostics.push_back(
                 {diagnostic_severity_t::error, native_project_diagnostic_code_t::malformed_json,
@@ -1980,6 +2062,9 @@ auto build_native_project_from_root(const json& root, native_project_limits_t li
                  "native project fields do not match the selected schema version", "$.document"});
             return result;
         }
+        restore_chart_records(places, song);
+        if (!programs.empty()) read_bms_programs(std::move(programs), places, song);
+        restore_osu_sample_controls(document, song);
         if (song.schema_version != target_version) {
             result.diagnostics.push_back({diagnostic_severity_t::error,
                                           native_project_diagnostic_code_t::unsupported_version,
@@ -2021,24 +2106,17 @@ auto build_native_project_from_root(const json& root, native_project_limits_t li
 
 auto build_native_project_parse(std::string_view bytes, native_project_limits_t limits,
     std::uint32_t target_version, std::span<const migration_t> table) -> native_project_parse_outcome_t {
-    native_project_parse_outcome_t result;
-    auto parsed = parse_native_root(bytes, limits);
-    if (!parsed) {
-        result.diagnostics.push_back({diagnostic_severity_t::error,
-            parsed.error().code == failure_code_t::capacity_exceeded ? native_project_diagnostic_code_t::resource_limit
-                : native_project_diagnostic_code_t::malformed_json,
-            parsed.error().message, "$"});
-        return result;
-    }
-    return build_native_project_from_root(*parsed, limits, target_version, table);
+    auto tree = native_tree_t::from(bytes, limits);
+    if (tree && !tree->has_schema(target_version)) tree = native_tree_t::from_json_only(bytes, limits);
+    if (tree) return build_native_project_from_tree(std::move(*tree), limits, target_version, table);
+    return {.diagnostics = {{diagnostic_severity_t::error,
+        tree.error().code == failure_code_t::capacity_exceeded ? native_project_diagnostic_code_t::resource_limit
+            : native_project_diagnostic_code_t::malformed_json,
+        tree.error().message, "$"}}};
 }
 
-auto decode_native_root(const json& root, native_project_limits_t limits) -> native_project_parse_outcome_t {
-    if (!is_json_nodes_within(root, limits.maximum_json_nodes, limits.maximum_nesting_depth) ||
-        root.dump().size() > limits.maximum_source_bytes)
-        return {.diagnostics = {{diagnostic_severity_t::error, native_project_diagnostic_code_t::resource_limit,
-            "Reconstructed native project exceeds its codec budget.", "$"}}};
-    return finish_native_project_parse(build_native_project_from_root(root, limits,
+auto decode_native_tree(native_tree_t tree, native_project_limits_t limits) -> native_project_parse_outcome_t {
+    return finish_native_project_parse(build_native_project_from_tree(std::move(tree), limits,
         native_project_schema_version, default_migrations()), limits);
 }
 

@@ -30,13 +30,23 @@ class bms_program_document_t {
     [[nodiscard]] auto difficulty() const -> chart_id_t { return difficulty_; }
     [[nodiscard]] auto prepared() const -> const bms_prepared_program_t& { return prepared_; }
     [[nodiscard]] auto evaluation() const -> const bms_program_evaluation_t& { return evaluation_; }
-    [[nodiscard]] auto build_projection(std::optional<branch_id_t> authoring_chart = {}) const
-        -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>;
-    // One cached result per immutable owner, keyed by exact evaluation and authoring target.
+    // Under this owner's own evaluation.
+    [[nodiscard]] auto read_current_projection(std::optional<branch_id_t> authoring_chart = {}) const
+        -> std::shared_ptr<const bms_program_projection_attempt_t> { return read_projection(evaluation_, authoring_chart); }
+    // Each owner keeps its own evaluation's projection, and the last other one asked for.
     // Readers retain immutable results across cache replacement.
     [[nodiscard]] auto read_projection(const bms_program_evaluation_t& evaluation,
         std::optional<branch_id_t> authoring_chart = {}) const
-        -> std::shared_ptr<const attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>>;
+        -> std::shared_ptr<const bms_program_projection_attempt_t>;
+    // What document validation finds in the song its own evaluation projects; empty without one.
+    [[nodiscard]] auto read_song_diagnostics() const -> const diagnostic_list_t&;
+    // The two playback projections share one grid, object ownership and hold
+    // pairing. Only the positions and lanes of point notes can differ.
+    [[nodiscard]] auto shares_note_move_base(const bms_program_document_t& other) const -> bool;
+    // Source retention is independent of the evaluated content.
+    [[nodiscard]] auto with_changed_source() const -> std::shared_ptr<const bms_program_document_t>;
+    // The same owner without anything it derived, or null when it holds nothing.
+    [[nodiscard]] auto without_projections() const -> std::shared_ptr<const bms_program_document_t>;
     [[nodiscard]] auto build_rebased_program(const chart_document_t& before,
         const chart_document_t& after, object_id_t first_id) const
         -> result_t<bms_prepared_program_t, diagnostic_list_t>;
@@ -45,6 +55,9 @@ class bms_program_document_t {
         -> result_t<std::vector<bms_program_evaluation_t>, error_t<failure_code_t>>;
   private:
     friend class document_command_transaction_t;
+    void reuse_note_projection(const bms_program_document_t& previous, const bms_program_content_edit_batch_t& edit);
+    [[nodiscard]] auto project_authoring(branch_id_t chart, const bms_program_projection_attempt_t& witness) const
+        -> bms_program_projection_attempt_t;
     bms_program_document_t(chart_id_t difficulty, bms_prepared_program_t prepared,
         bms_program_evaluation_t evaluation)
         : difficulty_(difficulty), prepared_(std::move(prepared)), evaluation_(std::move(evaluation)) {}
@@ -54,10 +67,13 @@ class bms_program_document_t {
     struct projection_cache_t {
         bms_program_evaluation_t evaluation;
         std::optional<branch_id_t> authoring_chart;
-        std::shared_ptr<const attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>> projection;
+        std::shared_ptr<const bms_program_projection_attempt_t> projection;
     };
     mutable std::mutex projection_mutex_;
-    mutable std::optional<projection_cache_t> projection_cache_;
+    mutable std::optional<projection_cache_t> current_projection_;
+    mutable std::optional<projection_cache_t> other_projection_;
+    mutable std::once_flag song_diagnostics_once_;
+    mutable diagnostic_list_t song_diagnostics_;
     mutable std::once_flag playback_once_;
     mutable std::optional<song_document_t> view_;
     mutable document_id_index_t<resource_entry_t> playback_resources_;

@@ -65,7 +65,7 @@ auto sounds_of_notes(const chart_document_t& chart) -> sounds_t {
 void remove_sounds(chart_document_t& chart, const song_document_t& song, const sounds_t& sounds) {
     const auto is_removed = [&](resource_id_t sound) { return sounds.contains(sound); };
     for (auto& measure : chart.measures)
-        std::erase_if(measure.bgm_events, [&](const auto& event) { return event.sound && is_removed(*event.sound); });
+        measure.bgm_events.erase_if([&](const auto& event) { return event.sound && is_removed(*event.sound); });
     std::erase_if(chart.sound_layer_defaults, [&](const auto& entry) { return is_removed(entry.resource); });
     std::set<asset_id_t> assets;
     for (const auto& resource : song.resources)

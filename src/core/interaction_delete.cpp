@@ -207,10 +207,10 @@ auto erase_editor_selection_objects(chart_document_t& chart,
         return ids.bga_events.contains(event.id.value);
     });
     for (auto& measure : chart.measures) {
-        removed += std::erase_if(measure.notes, [&](const auto& note) {
+        removed += measure.notes.erase_if([&](const auto& note) {
             return ids.notes.contains(note.id.value);
         });
-        removed += std::erase_if(measure.bgm_events, [&](const auto& event) {
+        removed += measure.bgm_events.erase_if([&](const auto& event) {
             return ids.bgm_events.contains(event.id.value);
         });
     }

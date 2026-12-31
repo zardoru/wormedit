@@ -213,6 +213,7 @@ add_library(wormedit_core
     src/core/pause_warp_editor.cpp
     src/core/player_preview.cpp
     src/core/quantize.cpp
+    src/core/shared_value.cpp
     src/core/snap.cpp
     src/core/row_step.cpp
     src/core/dead_span_rules.cpp
@@ -282,9 +283,11 @@ add_library(wormedit_core
     src/formats/slice_spans.cpp
     src/formats/conversion_publication.cpp
     src/formats/conversion_publication_storage.cpp
+    src/formats/native_record_text.cpp
     src/formats/native_project.cpp
     src/formats/native_project_delta.cpp
     src/formats/native_project_migrations.cpp
+    src/formats/native_project_tree.cpp
     src/formats/osu_mania_reader.cpp
     src/formats/osu_mania_writer.cpp
     src/formats/osu_row_volumes.cpp
@@ -305,6 +308,7 @@ add_library(wormedit_persistence
     src/persistence/command_journal_runtime.cpp
     src/persistence/recovery_controller.cpp
     src/persistence/startup_session.cpp
+    src/formats/embedded_payload.cpp
     src/formats/native_project_storage.cpp
 )
 add_library(wormedit::persistence ALIAS wormedit_persistence)
@@ -374,6 +378,22 @@ if(NOT EMSCRIPTEN AND NOT WORMEDIT_UPDATE_CHECK STREQUAL "OFF")
             target_compile_definitions(wormedit_updates PRIVATE WORMEDIT_BUNDLED_CURL=1)
         endif()
     endif()
+endif()
+
+# Use the system SHA-256 implementation where available. Keep cross builds
+# independent of host libraries and preserve the AppImage static crypto link.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+    block()
+        if(WORMEDIT_BUNDLED_CURL)
+            set(OPENSSL_USE_STATIC_LIBS ON)
+        endif()
+        find_package(OpenSSL 3 QUIET COMPONENTS Crypto)
+        if(OpenSSL_FOUND)
+            target_link_libraries(wormedit_persistence PRIVATE OpenSSL::Crypto)
+            set_property(SOURCE src/formats/native_project_storage.cpp APPEND PROPERTY
+                COMPILE_DEFINITIONS WORMEDIT_HAS_OPENSSL=1)
+        endif()
+    endblock()
 endif()
 
 find_package(Iconv QUIET)

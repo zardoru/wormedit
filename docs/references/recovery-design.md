@@ -103,8 +103,9 @@ Structural, checksum and chain failures stop at the preceding record, whose resu
 state must pass that same validation. Compaction and reopened writers use this replay. A native validation failure falls
 back to the latest seed with a diagnostic. The scanner and recovery actions consume
 one validated snapshot.
-The default bounds are four queued snapshots, 128 MiB per file, 64 MiB per record and
-1,024 records. Reaching a bound or encountering a write failure requests an early full
+The default bounds are four queued snapshots, 3.5 GiB per file, 3 GiB plus 64 KiB per
+record, and 1,024 records. Native payloads have a separate 1.5 GiB byte budget and a
+110 million JSON-value budget. Recovery scans cap each file and total reads at 3.5 GiB. Reaching a bound or encountering a write failure requests an early full
 checkpoint using the existing autosave coordinator and retry policy. Explicit durability
 boundaries flush the journal and any required checkpoint before reporting success.
 Prior artifacts remain available when storage fails, with a recovery warning.
@@ -160,3 +161,145 @@ Crash reports contain build ID, platform, exception/signal code, thread identifi
 - isolated subprocess crash tests for supported signals/exceptions, including crashes while the document lock, allocator, serializer, audio callback, and autosave worker are active;
 - verification that the low-level handler performs only its allowed fixed-size operations, does not deadlock, and leaves the last validated backup readable;
 - Windows, macOS, and Linux startup/recovery integration tests, plus optional Windows minidump and POSIX core/crash-report checks where CI permits them.
+
+### Large authored projects
+
+Current-schema native saves emit the existing JSON envelope and field order.
+Three kinds of array make a project large: a measure's notes, its BGM events,
+and the content items of a scoped BMS chart. `native_record_text.cpp` writes
+each of their records directly as text and reads that exact text back, without a
+JSON tree. The field names come from `native_record_fields.h`, which the JSON
+conversions also use. The reader accepts only what the writer can produce, so
+accepted records already have the saved shape. Whitespace, reordered or missing
+fields and other number spellings all go to the JSON library, which decides
+whether they are valid.
+
+`native_project_tree.cpp` holds a project as JSON with those arrays taken out.
+It looks for them in 1 MiB sections of the file on up to eight threads and
+decodes them where they lie. The rest of the project, with empty arrays in their
+place, goes through the JSON parser. An array's position in that text says where
+its records belong. If one turns up anywhere else, or the project has an older
+schema, everything is read as JSON. Byte, value-count and nesting limits count
+the original text, including the records that never become JSON. Browser builds
+do the same work on one thread. Whole-project validation still runs before a
+project is accepted.
+
+Journal replay works on the same tree, and a delta changes the records in place.
+The same native shape, numeric and graph checks apply to the final snapshot.
+
+Recovery files and journal records hold the project as one JSON string.
+`embedded_payload.cpp` escapes and unescapes that string directly, in parallel.
+It writes the JSON library's bytes and reads the escapes that library writes.
+Text with other escapes goes through the library's parser. The checksums, the
+envelope checks and the native decode of the payload are unchanged.
+
+Everything else shares a budget of 16 million JSON values, about 100 bytes each:
+older schemas, generated content, sound channels, timing and SV. The APIs and
+recovery wrappers still retain complete byte buffers, so large saves and recovery
+consume several GiB of memory. Journal appends and recovery scans continue to
+enforce their own byte and record budgets.
+
+Undo history holds whole documents that share what an edit left alone. A
+measure's notes, its BGM events and a sound channel's events are each one shared
+buffer (`shared_records_t`). A BMS chart's items are shared in blocks of 256
+(`shared_blocks_t`), so moving a note copies one block. A scoped BMS difficulty
+also caches the chart it projects, which is far larger than its items. Undo and
+Redo steps drop theirs, except for the nearest step each way, and build it again
+when an undo reaches them.
+
+The opt-in Release cases in `wormedit_performance_tests` exercise 32 difficulties
+with 168,000 keysounded taps each. Run `[.large-project]` for history priming,
+full validation and single-note transaction timings. Run `[.large-roundtrip]`
+for native publication and reopen, recovery scan and action, and journal seed and
+delta replay. Use `[.large-recovery]` or `[.large-journal]` to measure either
+case in a fresh process. These cases are outside CTest discovery.
+
+Recovery publication releases the native bytes once the envelope holds them,
+then validates the embedded project. The scanner keeps one immutable snapshot
+for the preferred candidate. Its notes share storage with the scan result until
+edited. The controller drops the public documents before presenting choices.
+Actions still reread the file and verify its size and digest. Only a matching
+digest, candidate kind and codec limits allow snapshot reuse. Other candidates
+and changed limits require a fresh decode. The storage benchmark keeps the
+source song alive throughout the action and does not include a separate primary
+file. A session with a primary must also recheck that primary.
+
+In a local Release run, full document validation took 314 ms and priming history
+took 325 ms. The first note edit took 3 ms to create and mutate its transaction
+snapshot and 16 ms to commit. The last-note label command took 21 ms end to end.
+The cache still validates every changed chart in full, so edit cost depends on
+the size and number of changed charts and on any changes to the catalog.
+
+The same fixture produces a 1,267,733,597-byte native file and a
+1,484,130,021-byte recovery envelope. These are single local runs on an 8-core
+Linux machine with OpenSSL 3 and temporary files in memory, not timing
+thresholds. Disk latency comes on top. "DOM" built JSON for every note, "Indexed"
+decoded note arrays on eight threads, and "Direct" is the current codec.
+
+| Step | DOM | Indexed | Direct |
+|---|---:|---:|---:|
+| Publish native file | 126 s | 36.0 s | 3.9 s |
+| Read and reopen native file | 97 s | 12.2 s | 1.6 s |
+| Publish recovery file | 164 s | 48.3 s | 6.3 s |
+| Scan recovery file | | 20.0 s | 3.6 s |
+| Restore the scanned snapshot | | 1.5 s | 1.5 s |
+| Append journal seed | | 33.2 s | 4.5 s |
+| Append one-note journal delta | | 34 ms | 27 ms |
+| Replay journal | | 71.0 s | 3.8 s |
+
+The DOM version took 241 s to scan and restore together. Publication includes
+semantic preflight and reopening the durable temporary file. A scan still
+decodes the entire project before it can recommend a candidate.
+
+Peak process RSS is 3.7 GiB for the native case, 4.8 GiB for recovery and 5.0 GiB
+for the journal. Each includes the 1.0 GiB source song. Most of the rest is another
+decoded copy of the notes, at 192 bytes each, and whole-file byte buffers. A note
+keeps its label, osu! hitsample and source text behind one pointer each
+(`shared_optional_t`, `shared_text_t`), so a note without them pays 8 bytes per
+field and copies of a note share them.
+
+Scoped BMS difficulties were measured with generated files whose objects all name
+a sound, 60% of them background music. "Before" is the commit this work started
+from. It could save eight such difficulties and refused twelve.
+
+| Step | 1 × 40,000 objects, before | now | 8 × 8,000 objects, before | now |
+|---|---:|---:|---:|---:|
+| Save | 440 ms | 70 ms | 1,060 ms | 238 ms |
+| Load | 1,251 ms | 115 ms | 2,499 ms | 215 ms |
+| Move one note | 287 ms | 3.9 ms | 225 ms | 7.3 ms |
+| Delete 1,000 notes | 1,391 ms | 28 ms | | |
+| Replay a journal of two edits | 3,107 ms | 339 ms | | |
+
+Four difficulties of 168,000 objects save in 0.5 s and load in 0.6 s. Applying
+a one-note drag took 298 ms before projection reuse, 32.6 ms with projection
+reuse alone and 10.5 ms with validation reuse. Those fixtures have no holds.
+On one difficulty of 168,000 objects with 995 additional holds, validation
+reuse reduced the same tap move from 60.8 ms to 10.1 ms.
+
+The one-note timings are medians of nine drags to the next 1/32 step on
+different measures, excluding gesture start and preview. The charts have
+one unconditional Chart node and an exact grid. Branches, grid changes and
+edits to hold endpoints still require a fresh playback projection.
+See [Reusing a projection](../architecture.md#reusing-a-projection).
+
+The same four-difficulty project was used to measure larger selections.
+Previously, more than 64 updates forced a fresh projection. These are median
+apply times over seven drags of consecutive taps by one 1/32 step, with Undo
+between drags. Each run checked every moved note's ID and destination.
+
+| Taps moved | Before batching | After batching |
+|---:|---:|---:|
+| 64 | 13.5 ms | 12.9 ms |
+| 65 | 147.9 ms | 12.8 ms |
+| 1,000 | 174.4 ms | 15.3 ms |
+| 4,096 | 276.7 ms | 22.6 ms |
+| 10,000 | 732.8 ms | 32.6 ms |
+
+These runs started near measure 20. Starting near measure 815, moving 10,000
+taps took 45.4 ms to apply. Preview took 7.1 ms and 7.2 ms respectively.
+These measurements exclude rendering and do not cover mixed selections.
+
+The remaining limits are the totals: 1.5 GiB of text and 110 million JSON values.
+The fixture above uses 1.27 GB, and saves as well with BGM events in place of its
+notes. A scoped BMS item takes about 330 bytes, so the limits allow for about 4.4
+million of them.

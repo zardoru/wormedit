@@ -96,10 +96,10 @@ TEST_CASE("Flat BMS import keeps ordered Text within one editable Chart", "[bms-
     const auto* root = program.find(program.root());
     REQUIRE(root->children.size() == 2);
     CHECK(std::get<bms_text_t>(program.find(root->children[0])->value).bytes == "; first\r\n#UNKNOWN keep this\r\n");
-    const auto& content = std::get<bms_chart_content_t>(program.find(root->children[1])->value);
-    REQUIRE(content.items.size() == 3);
-    CHECK(std::get<bms_text_t>(content.items[1].value).bytes == "; middle\r\n");
-    CHECK(std::get<std::string>(std::get<bms_metadata_declaration_t>(content.items[2].value).value) == "B");
+    const auto items = std::get<bms_chart_content_t>(program.find(root->children[1])->value).items.to_vector();
+    REQUIRE(items.size() == 3);
+    CHECK(std::get<bms_text_t>(items[1].value).bytes == "; middle\r\n");
+    CHECK(std::get<std::string>(std::get<bms_metadata_declaration_t>(items[2].value).value) == "B");
     CHECK(program.target_chart(program.root()) == root->children[1]);
 }
 TEST_CASE("Scoped BMS declarations keep duplicate slots while sharing asset storage", "[bms-program-import]") {
@@ -320,7 +320,7 @@ TEST_CASE("Scoped BMS slot provenance retains one source backing without copying
     std::size_t spelling_bytes{};
     for (const auto& node : program.nodes()) {
         if (const auto* chart = std::get_if<bms_chart_content_t>(&node.value))
-            for (const auto& item : chart->items) spelling_bytes += item.provenance.source_spelling.size();
+            for (const auto& item : chart->items) spelling_bytes += item.provenance.source_spelling.read().size();
     }
     CHECK(values<bms_note_content_t>(program).size() == 128);
     CHECK(spelling_bytes <= source.size());

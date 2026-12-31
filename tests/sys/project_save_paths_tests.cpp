@@ -327,17 +327,17 @@ TEST_CASE("project save relinks history without reverting newer edits or unrelat
     const auto saved = fixture.save();
     require_save(saved.storage.value);
     auto history = document_history_t::from(fixture.document);
-    history.undo.push_back({.label = "Title", .before = fixture.document, .after = fixture.document});
+    history.undo.push_back({.label = "Title", .snapshot = fixture.document});
     auto different = fixture.document;
     different.audio_assets.front().source_path = fixture.root / "other.ogg";
-    history.redo.push_back({.label = "Relink", .before = fixture.document, .after = different});
+    history.redo.push_back({.label = "Relink", .snapshot = different});
     history.document.metadata.title = "Newer title";
     ++history.document.revision;
     saved.publish_paths(history, fixture.root);
     check_save(history.document.metadata.title == "Newer title");
     check_save(history.document.revision == fixture.document.revision + 1);
-    check_save(history.undo.front().before.audio_assets.front().source_path == "assets/music.ogg");
-    check_save(history.redo.front().after.audio_assets.front().source_path == fixture.root / "other.ogg");
+    check_save(history.undo.front().snapshot.audio_assets.front().source_path == "assets/music.ogg");
+    check_save(history.redo.front().snapshot.audio_assets.front().source_path == fixture.root / "other.ogg");
     check_save(history.document.audio_assets.front().source_path == "assets/music.ogg");
 }
 

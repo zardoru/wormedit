@@ -371,9 +371,9 @@ auto apply_metadata_operation(metadata_edit_context_t& context, const Edit& edit
 
 auto scoped_metadata_owners(const bms_program_document_t& program) -> std::vector<bms_program_owner_t> {
     std::vector<bms_program_owner_t> result;
-    const auto projection = program.build_projection();
-    if (!projection.value) return result;
-    for (const auto chart : projection.value->active_charts()) {
+    const auto projection = program.read_current_projection();
+    if (!projection->value) return result;
+    for (const auto chart : projection->value->active_charts()) {
         const auto& content = std::get<bms_chart_content_t>(program.prepared().program.find(chart)->value);
         for (const auto& item : content.items) {
             const auto* metadata = std::get_if<bms_metadata_declaration_t>(&item.value);

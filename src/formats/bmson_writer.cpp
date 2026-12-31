@@ -167,7 +167,7 @@ auto exact_nonnegative_scaled(signed_rational_t value, std::uint64_t scale,
 auto source_object(const source_provenance_t& provenance) -> json_t {
     if (provenance.source_spelling.empty()) return json_t::object();
     try {
-        auto value = json_t::parse(provenance.source_spelling);
+        auto value = json_t::parse(provenance.source_spelling.read());
         if (value.is_object()) return value;
     } catch (const nlohmann::json::exception&) {
     }
@@ -452,7 +452,7 @@ auto sound_channel_source_index(const sound_channel_t& channel)
     constexpr std::string_view prefix = "$.sound_channels[";
     std::optional<std::size_t> result;
     for (const auto& event : channel.events) {
-        const auto& field = event.provenance.source_field;
+        const auto& field = event.provenance.source_field.read();
         if (!field.starts_with(prefix)) continue;
         const auto close = field.find(']', prefix.size());
         if (close == std::string::npos) continue;

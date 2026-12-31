@@ -59,7 +59,7 @@ auto source_note(const wormedit::chart_document_t& chart, std::string_view prefi
     -> const wormedit::note_t* {
     for (const auto& measure : chart.measures)
         for (const auto& note : measure.notes)
-            if (note.provenance.source_spelling.starts_with(prefix)) return &note;
+            if (note.provenance.source_spelling.read().starts_with(prefix)) return &note;
     return nullptr;
 }
 
@@ -212,52 +212,35 @@ auto has_code(const wormedit::osu_mania_parse_outcome_t& result,
 
 auto position_for_source(const wormedit::chart_document_t& chart, std::string_view prefix)
     -> std::optional<wormedit::local_position_t> {
-    for (const auto& measure : chart.measures) {
-        const auto found = std::ranges::find_if(measure.notes, [prefix](const auto& note) {
-            return note.provenance.source_spelling.starts_with(prefix);
-        });
-        if (found != measure.notes.end())
-            return found->position;
-    }
-    return std::nullopt;
+    const auto* note = source_note(chart, prefix);
+    return note ? std::optional{note->position} : std::nullopt;
+}
+
+auto note_at_source_time(const wormedit::chart_document_t& chart, std::int64_t time)
+    -> const wormedit::note_t* {
+    const auto marker = ",192," + std::to_string(time) + ",";
+    for (const auto& measure : chart.measures)
+        for (const auto& note : measure.notes)
+            if (note.provenance.source_spelling.read().contains(marker)) return &note;
+    return nullptr;
 }
 
 auto position_for_source_time(const wormedit::chart_document_t& chart, std::int64_t time)
     -> std::optional<wormedit::local_position_t> {
-    const auto marker = ",192," + std::to_string(time) + ",";
-    for (const auto& measure : chart.measures) {
-        const auto found = std::ranges::find_if(measure.notes, [&](const auto& note) {
-            return note.provenance.source_spelling.find(marker) != std::string::npos;
-        });
-        if (found != measure.notes.end())
-            return found->position;
-    }
-    return std::nullopt;
+    const auto* note = note_at_source_time(chart, time);
+    return note ? std::optional{note->position} : std::nullopt;
 }
 
 auto lane_for_source(const wormedit::chart_document_t& chart, std::string_view prefix)
     -> std::optional<wormedit::lane_id_t> {
-    for (const auto& measure : chart.measures) {
-        const auto found = std::ranges::find_if(measure.notes, [prefix](const auto& note) {
-            return note.provenance.source_spelling.starts_with(prefix);
-        });
-        if (found != measure.notes.end())
-            return found->lane;
-    }
-    return std::nullopt;
+    const auto* note = source_note(chart, prefix);
+    return note ? std::optional{note->lane} : std::nullopt;
 }
 
 auto lane_for_source_time(const wormedit::chart_document_t& chart, std::int64_t time)
     -> std::optional<wormedit::lane_id_t> {
-    const auto marker = ",192," + std::to_string(time) + ",";
-    for (const auto& measure : chart.measures) {
-        const auto found = std::ranges::find_if(measure.notes, [&](const auto& note) {
-            return note.provenance.source_spelling.find(marker) != std::string::npos;
-        });
-        if (found != measure.notes.end())
-            return found->lane;
-    }
-    return std::nullopt;
+    const auto* note = note_at_source_time(chart, time);
+    return note ? std::optional{note->lane} : std::nullopt;
 }
 
 auto lane_near_source_time(const wormedit::chart_document_t& chart, std::int64_t x,
@@ -266,7 +249,7 @@ auto lane_near_source_time(const wormedit::chart_document_t& chart, std::int64_t
     const auto prefix = std::to_string(x) + ",192,";
     for (const auto& measure : chart.measures) {
         for (const auto& note : measure.notes) {
-            const auto& source = note.provenance.source_spelling;
+            const auto& source = note.provenance.source_spelling.read();
             if (!source.starts_with(prefix)) continue;
             const auto begin = prefix.size();
             const auto end = source.find(',', begin);
@@ -286,7 +269,7 @@ auto note_source_times(const wormedit::chart_document_t& chart) -> std::vector<s
     std::vector<std::int64_t> result;
     for (const auto& measure : chart.measures) {
         for (const auto& note : measure.notes) {
-            const auto& source = note.provenance.source_spelling;
+            const auto& source = note.provenance.source_spelling.read();
             const auto first = source.find(',');
             const auto second = first == std::string::npos ? first : source.find(',', first + 1);
             const auto begin = second == std::string::npos ? second : second + 1;
@@ -363,7 +346,7 @@ TEST_CASE("osu!mania import rewires measures at effective timing points only",
     const auto& hold_measure =
         chart.measures[static_cast<std::size_t>(spanning_hold->measure.value - 1)];
     const auto hold = std::ranges::find_if(hold_measure.notes, [](const auto& note) {
-        return note.provenance.source_spelling.starts_with("192,192,1400,");
+        return note.provenance.source_spelling.read().starts_with("192,192,1400,");
     });
     REQUIRE(hold != hold_measure.notes.end());
     REQUIRE(hold->end.has_value());
@@ -738,9 +721,11 @@ TEST_CASE("osu!mania typed hitsamples survive native storage and drive edited ex
         .addition_set = wormedit::osu_sample_set_t::soft,
         .custom_index = 3, .volume = 40, .filename = "custom.wav"};
     CHECK(*note->osu_hitsample == expected);
-    note->osu_hitsample->whistle = false;
-    note->osu_hitsample->normal_set = wormedit::osu_sample_set_t::drum;
-    note->osu_hitsample->volume = 70;
+    auto edited = expected;
+    edited.whistle = false;
+    edited.normal_set = wormedit::osu_sample_set_t::drum;
+    edited.volume = 70;
+    note->osu_hitsample = edited;
     check_edited_hitsample_export(reopened, *note);
 }
 
@@ -1070,7 +1055,7 @@ CircleSize:4
     CHECK(at_next_barline->row == 0);
     const auto omitted_boundary_note =
         std::ranges::find_if(chart.measures.front().notes, [](const auto& note) {
-            return note.provenance.source_spelling.starts_with("512,192,0,");
+            return note.provenance.source_spelling.read().starts_with("512,192,0,");
         });
     REQUIRE(omitted_boundary_note != chart.measures.front().notes.end());
     CHECK(omitted_boundary_note->lane == chart.lane_layouts.front().layout.lanes.back().id);
@@ -2236,43 +2221,60 @@ void check_ordinary_osu_class(wormedit::lane_key_color_t actual, std::uint32_t k
 }
 } // namespace
 
+namespace {
+void require_specialstyle(bool value) { REQUIRE(value); }
+void check_specialstyle(bool value) { CHECK(value); }
+
+auto specialstyle_x(std::uint32_t keys, std::uint32_t column) -> std::string {
+    return std::to_string((2 * column + 1) * 512 / (2 * keys)) + ",192,";
+}
+
+auto specialstyle_source(std::uint32_t keys, std::string_view style) -> std::string {
+    auto source = "osu file format v14\n[General]\nMode:3\n" + std::string{style} +
+        "[Difficulty]\nCircleSize:" + std::to_string(keys) +
+        "\n[TimingPoints]\n0,500,4,0,0,100,1,0\n[HitObjects]\n";
+    for (std::uint32_t column = 0; column < keys; ++column)
+        source += specialstyle_x(keys, column) + std::to_string(column * 100) + ",1,0,0:0:0:0:\n";
+    return source;
+}
+
+void check_specialstyle_lanes(const wormedit::chart_document_t& chart, std::uint32_t keys, bool special) {
+    const auto& layout = chart.lane_layouts.front().layout;
+    check_specialstyle(layout.split_stage == (special && keys > 10));
+    require_specialstyle(layout.lanes.size() == keys);
+    for (std::uint32_t column = 0; column < keys; ++column) {
+        CAPTURE(column);
+        const auto& lane = layout.lanes[column];
+        check_specialstyle(lane_for_source(chart, specialstyle_x(keys, column)) == lane.id);
+        check_specialstyle(lane.role == wormedit::lane_role_t::playable);
+        if (!special) check_ordinary_osu_class(lane.key_color, keys, column);
+        else if (column == 0) check_specialstyle(lane.key_color == wormedit::lane_key_color_t::scratch);
+    }
+}
+}
+
 TEST_CASE("osu SpecialStyle layouts survive native and osu roundtrips",
           "[unit][format][osu-mania][lanes]") {
     using namespace wormedit;
     for (const auto keys : osu_special_style_keys) {
         for (const auto style : {"", "SpecialStyle:0\n", "SpecialStyle:1\n", "SpecialStyle:2\n"}) {
             CAPTURE(keys, style);
-            std::string source = "osu file format v14\n[General]\nMode:3\n";
-            source += style;
-            source += "[Difficulty]\nCircleSize:" + std::to_string(keys) +
-                "\n[TimingPoints]\n0,500,4,0,0,100,1,0\n[HitObjects]\n";
-            for (std::uint32_t column = 0; column < keys; ++column)
-                source += std::to_string((2 * column + 1) * 512 / (2 * keys)) +
-                    ",192," + std::to_string(column * 100) + ",1,0,0:0:0:0:\n";
-            auto imported = parse_inline(source);
-            REQUIRE(imported.value);
+            const auto imported = parse_inline(specialstyle_source(keys, style));
+            require_specialstyle(imported.value.has_value());
             const auto& chart = imported.value->charts.front();
+            check_specialstyle_lanes(chart, keys, std::string_view(style) == "SpecialStyle:1\n");
             const auto& layout = chart.lane_layouts.front().layout;
-            const bool special = std::string_view(style) == "SpecialStyle:1\n";
-            CHECK(layout.split_stage == (special && keys > 10));
-            REQUIRE(layout.lanes.size() == keys);
-            for (std::uint32_t column = 0; column < keys; ++column) {
-                const auto spelling = std::to_string((2 * column + 1) * 512 / (2 * keys)) + ",192,";
-                CHECK(lane_for_source(chart, spelling) == layout.lanes[column].id);
-                CHECK(layout.lanes[column].role == lane_role_t::playable);
-                if (special && column == 0) CHECK(layout.lanes[column].key_color == lane_key_color_t::scratch);
-                if (!special) check_ordinary_osu_class(layout.lanes[column].key_color, keys, column);
-            }
-            auto reopened = native_reopen(*imported.value);
+            const auto reopened = native_reopen(*imported.value);
+            const auto& profile = reopened.charts.front().input_profile;
             check_osu_split_layout(reopened.charts.front().lane_layouts.front().layout, layout);
-            CHECK(reopened.charts.front().input_profile.profile_id == chart.input_profile.profile_id);
-            CHECK(reopened.charts.front().input_profile.bindings.size() == chart.input_profile.bindings.size());
-            auto exported = write_inline(reopened);
-            REQUIRE(exported.value);
-            auto reimported = parse_inline(*exported.value);
-            REQUIRE(reimported.value);
+            check_specialstyle(profile.profile_id == chart.input_profile.profile_id);
+            check_specialstyle(profile.bindings.size() == chart.input_profile.bindings.size());
+            const auto exported = write_inline(reopened);
+            require_specialstyle(exported.value.has_value());
+            const auto reimported = parse_inline(*exported.value);
+            require_specialstyle(reimported.value.has_value());
             check_osu_split_layout(reimported.value->charts.front().lane_layouts.front().layout, layout);
-            CHECK(validate_document(*reimported.value).empty());
+            check_specialstyle(validate_document(*reimported.value).empty());
         }
     }
 }
@@ -2293,10 +2295,6 @@ TEST_CASE("osu Sample export reports the omitted BGM hold tail and retains the h
     }));
 }
 
-namespace {
-void require_specialstyle(bool value) { REQUIRE(value); }
-void check_specialstyle(bool value) { CHECK(value); }
-}
 TEST_CASE("Selected SpecialStyle layout replaces retained osu style on export",
           "[format][osu-mania][scratchpad-specialstyle]") {
     using namespace wormedit;

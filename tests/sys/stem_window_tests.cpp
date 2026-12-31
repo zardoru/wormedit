@@ -148,7 +148,7 @@ auto make_indexed_stem_fixture() -> std::pair<song_document_t, std::vector<audio
                    .beats_per_minute = {120, 1}}};
     for (std::uint64_t m = 1; m <= 32; ++m) chart.measures.push_back({.id = measure_id_t{m}});
     for (std::uint64_t i = 0; i < 181; ++i) {
-        auto events = std::vector<sound_channel_event_t>{{.id = object_id_t{2000 + i},
+        auto events = shared_records_t<sound_channel_event_t>{{.id = object_id_t{2000 + i},
             .position = {measure_id_t{1 + (i % 32)}, 0}}};
         if (i == 180) events.push_back({.id = object_id_t{3000},
             .position = {measure_id_t{1}, 0}}); // Out of order stays conservatively visible.

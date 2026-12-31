@@ -136,28 +136,35 @@ struct migration_annotations_t {
             else return false;
         }, item.value);
     }
+    struct item_place_t {
+        shared_blocks_t<bms_content_item_t>* items{};
+        shared_blocks_t<bms_content_item_t>::const_iterator item;
+    };
     auto item_for(local_position_t position, lane_id_t lane, bool is_bgm,
-        std::vector<bms_program_node_t>& nodes) const -> bms_content_item_t& {
+        std::vector<bms_program_node_t>& nodes) const -> item_place_t {
         const auto exact = mapped_position(position);
-        bms_content_item_t* result{};
+        item_place_t result;
         for (auto& node : nodes) {
             const auto active = std::ranges::find(projection.active_charts(), node.id);
             if (active == projection.active_charts().end()) continue;
             auto* chart = std::get_if<bms_chart_content_t>(&node.value);
             if (!chart) continue;
-            for (auto& item : chart->items) {
-                const bool matches = matches_item(item, exact, lane, is_bgm);
+            for (auto item = chart->items.begin(); item != chart->items.end(); ++item) {
+                const bool matches = matches_item(*item, exact, lane, is_bgm);
                 if (!matches) continue;
-                if (result) throw std::invalid_argument("Annotation owner is ambiguous.");
-                result = &item;
+                if (result.items) throw std::invalid_argument("Annotation owner is ambiguous.");
+                result = {&chart->items, item};
             }
         }
-        if (!result) throw std::invalid_argument("Annotation has no scoped semantic owner.");
-        return *result;
+        if (!result.items) throw std::invalid_argument("Annotation has no scoped semantic owner.");
+        return result;
     }
     void copy_bgm(const bgm_event_t& event, std::vector<bms_program_node_t>& nodes) const {
         if (event.semantic_layers.empty() && !event.end && !event.sound_channel_event) return;
-        auto& item = item_for(event.position, {}, true, nodes);
+        const auto place = item_for(event.position, {}, true, nodes);
+        place.items->update(place.item, [&](bms_content_item_t& item) { annotate_bgm(event, item); });
+    }
+    void annotate_bgm(const bgm_event_t& event, bms_content_item_t& item) const {
         auto& scoped = std::get<bms_bgm_content_t>(item.value);
         scoped.semantic_layers = remap_layers(event.semantic_layers);
         if (!event.end && !event.sound_channel_event) return;
@@ -168,7 +175,7 @@ struct migration_annotations_t {
         native.sound = projected->sound;
         native.source_lane = scoped.column;
         native.semantic_layers = scoped.semantic_layers;
-        const auto reference = scoped.wav ? std::optional{bms_native_resource_reference_t{.identifier = *scoped.wav}} : std::nullopt;
+        const auto reference = scoped.wav ? std::optional{bms_native_resource_reference_t{.identifier = scoped.wav->read()}} : std::nullopt;
         const auto content = bms_native_content_t::from(native, original, reference);
         if (!content) throw std::invalid_argument("Native BGM span has no exact geometry.");
         auto positions = std::vector<bms_program_position_t>(content->positions().begin(), content->positions().end());
@@ -184,9 +191,12 @@ struct migration_annotations_t {
                 if (!note.label && !note.osu_hitsample && note.semantic_layers.empty()) continue;
                 auto attributes = bms_note_attributes_t::from(note);
                 attributes.semantic_layers = remap_layers(attributes.semantic_layers);
-                std::visit([&](auto& value) {
-                    if constexpr (requires { value.attributes; }) value.attributes = attributes;
-                }, item_for(note.position, note.lane, false, nodes).value);
+                const auto place = item_for(note.position, note.lane, false, nodes);
+                place.items->update(place.item, [&](bms_content_item_t& item) {
+                    std::visit([&](auto& value) {
+                        if constexpr (requires { value.attributes; }) value.attributes = attributes;
+                    }, item.value);
+                });
             }
             for (const auto& event : measure.bgm_events) copy_bgm(event, nodes);
         }

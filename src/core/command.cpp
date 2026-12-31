@@ -12,6 +12,8 @@
 #include <limits>
 #include <memory>
 #include <ranges>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace wormedit {
@@ -156,6 +158,32 @@ void trim_undo_history(document_history_t& history) {
     });
 }
 
+// A program's projections take far more memory than the program, and older steps can
+// rebuild theirs. The newest step on each side keeps its own, both to return to it at
+// once and because the caller of the edit may still hold a view of it.
+void release_older_projections(document_history_t& history) {
+    using owner_t = std::shared_ptr<const bms_program_document_t>;
+    std::unordered_set<const bms_program_document_t*> kept;
+    const auto keep = [&](const song_document_t& document) {
+        for (const auto& owner : document.prepared_bms_programs) kept.insert(owner.get());
+    };
+    keep(history.document);
+    for (const auto* records : {&history.undo, &history.redo})
+        if (!records->empty()) keep(records->back().snapshot);
+    // Steps that shared an owner go on sharing its replacement.
+    std::unordered_map<const bms_program_document_t*, owner_t> released;
+    for (auto* records : {&history.undo, &history.redo})
+        for (auto& record : *records)
+            for (auto& owner : record.snapshot.prepared_bms_programs) {
+                if (!owner || kept.contains(owner.get())) continue;
+                auto [entry, is_new] = released.try_emplace(owner.get());
+                if (is_new) entry->second = owner->without_projections();
+                if (!entry->second) continue;
+                owner = entry->second;
+                record.snapshot.chart_read_slot = {}; // It holds the owners it was built from.
+            }
+}
+
 auto mark_retained_sources_changed(song_document_t& document) -> diagnostic_list_t {
     for (auto& group : document.metadata.format_groups) {
         group.encoding.unchanged_since_import = false;
@@ -167,12 +195,10 @@ auto mark_retained_sources_changed(song_document_t& document) -> diagnostic_list
     }
     for (auto& owner : document.prepared_bms_programs) {
         if (!owner->prepared().source.unchanged_since_import) continue;
-        auto prepared = owner->prepared();
-        prepared.source.unchanged_since_import = false;
-        auto replacement = bms_program_document_t::from(owner->difficulty(), std::move(prepared), owner->evaluation());
-        if (!replacement.value || !replacement.ok()) return {error(diagnostic_code_t::invalid_binding,
+        auto replacement = owner->with_changed_source();
+        if (!replacement) return {error(diagnostic_code_t::invalid_binding,
             "Scoped source flags cannot be updated on an invalid owner.")};
-        owner = std::move(*replacement.value);
+        owner = std::move(replacement);
     }
     return {};
 }
@@ -215,6 +241,18 @@ auto document_command_transaction_t::preview(const document_history_t& source,
     });
 }
 
+static auto has_large_authored_note_catalog(const song_document_t& document) -> bool {
+    if (document.charts.size() < 2) return false;
+    std::size_t remaining = 250'000;
+    for (const auto& chart : document.charts) {
+        for (const auto& measure : chart.measures) {
+            if (measure.notes.size() >= remaining) return true;
+            remaining -= measure.notes.size();
+        }
+    }
+    return false;
+}
+
 auto document_history_t::from(song_document_t document, std::size_t maximum_undo_entries,
                               bool initially_saved) -> document_history_t {
     if (document.revision == 0) {
@@ -226,13 +264,16 @@ auto document_history_t::from(song_document_t document, std::size_t maximum_undo
     const auto next_revision = current_revision == std::numeric_limits<std::uint64_t>::max()
                                    ? current_revision
                                    : current_revision + 1;
-    return {
+    auto history = document_history_t{
         .document = std::move(document),
         .next_revision = next_revision,
         .saved_revision =
             initially_saved ? std::optional<std::uint64_t>{current_revision} : std::nullopt,
         .maximum_undo_entries = maximum_undo_entries,
     };
+    if (maximum_undo_entries > 1 && has_large_authored_note_catalog(history.document))
+        (void)history.validation.validate(history.document);
+    return history;
 }
 
 namespace {
@@ -328,7 +369,7 @@ static auto commit_validated_document(document_history_t& history, song_document
         if (!result.diagnostics.empty()) return result;
     }
     sync_virtual_tails(proposed);
-    result.diagnostics = validate_document(proposed);
+    result.diagnostics = history.validation.validate(proposed);
     if (diagnostic_queries::has_errors(result.diagnostics)) {
         return result;
     }
@@ -336,17 +377,17 @@ static auto commit_validated_document(document_history_t& history, song_document
     history.publications.prepare(history.document);
     document_command_record_t record{
         .label = std::move(label),
-        .before = history.document,
-        .after = std::move(proposed),
+        .snapshot = std::move(history.document),
         .sequence = history.next_history_sequence++,
     };
-    history.document = record.after;
-    reconcile_bms_edit_target(history, record.before);
+    history.document = std::move(proposed);
+    reconcile_bms_edit_target(history, record.snapshot);
     history.undo.push_back(std::move(record));
-    history.publications.notify(history.document, history.undo.back().before.revision, history.undo.back().label);
+    history.publications.notify(history.document, history.undo.back().snapshot.revision, history.undo.back().label);
     trim_undo_history(history);
     history.redo.clear();
     history.selections.redo.clear();
+    release_older_projections(history);
     ++history.next_revision;
     result.applied = true;
     result.revision = history.document.revision;
@@ -590,31 +631,28 @@ auto apply_redivision_command(document_history_t& history,
     return result;
 }
 
-auto undo_document_command(document_history_t& history) -> bool {
-    if (history.undo.empty()) {
-        return false;
-    }
+namespace {
+auto restore_snapshot(document_history_t& history, std::vector<document_command_record_t>& source,
+                      std::vector<document_command_record_t>& destination, std::string_view label) -> bool {
+    if (source.empty()) return false;
     history.publications.prepare(history.document);
-    auto record = std::move(history.undo.back());
-    history.undo.pop_back();
-    history.document = record.before;
-    reconcile_bms_edit_target(history, record.after);
-    history.publications.notify(history.document, record.after.revision, "Undo");
-    history.redo.push_back(std::move(record));
+    auto record = std::move(source.back());
+    source.pop_back();
+    std::swap(history.document, record.snapshot);
+    reconcile_bms_edit_target(history, record.snapshot);
+    history.publications.notify(history.document, record.snapshot.revision, label);
+    destination.push_back(std::move(record));
+    release_older_projections(history);
     return true;
+}
+} // namespace
+
+auto undo_document_command(document_history_t& history) -> bool {
+    return restore_snapshot(history, history.undo, history.redo, "Undo");
 }
 
 auto redo_document_command(document_history_t& history) -> bool {
-    if (history.redo.empty()) {
-        return false;
-    }
-    history.publications.prepare(history.document);
-    auto record = std::move(history.redo.back());
-    history.redo.pop_back();
-    history.document = record.after;
-    reconcile_bms_edit_target(history, record.before);
-    history.publications.notify(history.document, record.before.revision, "Redo");
-    history.undo.push_back(std::move(record));
+    if (!restore_snapshot(history, history.redo, history.undo, "Redo")) return false;
     trim_undo_history(history);
     return true;
 }

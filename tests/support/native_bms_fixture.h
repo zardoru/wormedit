@@ -26,7 +26,9 @@ inline void retain_fixture_bindings(bms_prepared_program_t& prepared, bms_chart_
     const auto first = id_ceiling_t<object_id_t>::from(prepared).next(content.items.size() + 1);
     REQUIRE(first);
     auto next = first->value + 1;
-    for (auto& item : content.items) item.id = object_id_t{next++};
+    auto items = content.items.to_vector();
+    for (auto& item : items) item.id = object_id_t{next++};
+    content.items = std::move(items);
     const auto root = prepared.program.root();
     auto updated = prepared.program.with_node(root, prepared.program.find(root)->children.back(),
         {.id = branch_id_t{first->value}, .value = std::move(content)});

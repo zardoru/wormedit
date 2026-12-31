@@ -84,8 +84,10 @@ void edit_inactive_note(song_document_t& after) {
     auto& items = std::get<bms_chart_content_t>(found->value).items;
     auto note = std::ranges::find_if(items, [](const auto& item) { return std::holds_alternative<bms_note_content_t>(item.value); });
     REQUIRE(note != items.end());
-    std::get<bms_note_content_t>(note->value).attributes.label = "Inactive accepted value";
-    note->provenance.source_spelling = "retained exact bytes";
+    items.update(note, [](auto& item) {
+        std::get<bms_note_content_t>(item.value).attributes.label = "Inactive accepted value";
+        item.provenance.source_spelling = "retained exact bytes";
+    });
     auto program = bms_program_t::from(std::move(nodes));
     REQUIRE(program);
     prepared.program = std::move(*program);
@@ -369,8 +371,12 @@ TEST_CASE("Native scoped deltas preserve content insertion removal and explicit 
         SECTION("insert opaque content") {
             body->items.push_back({.id = object_id_t{1'000'000}, .value = bms_text_t{.bytes = "new opaque line\r\n"}});
         }
-        SECTION("remove first contribution") { body->items.erase(body->items.begin()); }
-        SECTION("reverse ordered contributions") { std::ranges::reverse(body->items); }
+        SECTION("remove first contribution") { body->items.erase(body->items.front().id); }
+        SECTION("reverse ordered contributions") {
+            auto items = body->items.to_vector();
+            std::ranges::reverse(items);
+            body->items = std::move(items);
+        }
         changed = true;
     }
     REQUIRE(changed);
@@ -422,4 +428,63 @@ TEST_CASE("Encoded native replay rolls back partial patches and codec budget fai
         patch["document"]["fields"]["metadata"]["fields"]["title"]["set"] = std::string(1000, 'z');
     }
     require_replay_rollback(*replay, patch, *good, before, after);
+}
+
+TEST_CASE("packed native measures retain exact integer tokens", "[format][native-project]") {
+    const auto written = wormedit::write_native_project(delta_song());
+    REQUIRE(written.value);
+    auto root = nlohmann::json::parse(*written.value);
+    auto& note = root.at("document").at("charts").at(0).at("measures").at(0).at("notes").at(0);
+    note.at("lane") = 987654321;
+    auto bytes = root.dump();
+    const std::string token = "\"lane\":987654321";
+    const auto offset = bytes.find(token);
+    REQUIRE(offset != std::string::npos);
+    bytes.replace(offset, token.size(), "\"lane\":-0");
+    const auto parsed = wormedit::parse_native_project(bytes);
+    REQUIRE_FALSE(parsed.value);
+    REQUIRE_FALSE(parsed.diagnostics.empty());
+    CHECK(parsed.diagnostics.front().code == native_project_diagnostic_code_t::malformed_json);
+}
+
+TEST_CASE("native loading and packed replay reject malformed authored notes",
+          "[unit][format][native-project][delta]") {
+    const auto seed = write_native_project(delta_song());
+    REQUIRE(seed.value);
+    auto root = nlohmann::json::parse(*seed.value);
+    auto& note = root["document"]["charts"][0]["measures"][0]["notes"][0];
+    SECTION("enum overflow") { note["kind"] = 4294967296ULL; }
+    SECTION("unknown field") { note["extra"] = 1; }
+    SECTION("unexpected null link") { note["sound_channel_event"] = nullptr; }
+    const auto bytes = root.dump();
+    CHECK_FALSE(parse_native_project(bytes).value);
+    auto replay = native_project_replay_t::from(bytes);
+    REQUIRE(replay);
+    CHECK_FALSE(replay->finish().value);
+}
+
+namespace {
+void measure_wire_limits(const nlohmann::json& value, native_project_limits_t& limits,
+                         std::size_t depth = 1) {
+    ++limits.maximum_json_nodes;
+    if (!value.is_structured()) return;
+    limits.maximum_nesting_depth = std::max(depth, limits.maximum_nesting_depth);
+    for (const auto& child : value) measure_wire_limits(child, limits, depth + 1);
+}
+} // namespace
+
+TEST_CASE("native reader counts all wire nodes through measure packing", "[format][native-project]") {
+    auto song = delta_song();
+    song.charts.front().measures.push_back({.id = measure_id_t{4},
+        .notes = {{.id = object_id_t{13}, .position = {measure_id_t{4}, 0}, .lane = lane_id_t{1}}}});
+    const auto bytes = write_native_project(song).value.value();
+    native_project_limits_t limits{.maximum_json_nodes = 0, .maximum_nesting_depth = 0};
+    measure_wire_limits(nlohmann::json::parse(bytes), limits);
+    REQUIRE(parse_native_project(bytes, limits).value);
+    REQUIRE(native_project_replay_t::from(bytes, limits));
+    SECTION("one node short") { --limits.maximum_json_nodes; }
+    SECTION("one level short") { --limits.maximum_nesting_depth; }
+    const auto parsed = parse_native_project(bytes, limits);
+    CHECK(parsed.diagnostics.at(0).code == native_project_diagnostic_code_t::resource_limit);
+    CHECK_FALSE(native_project_replay_t::from(bytes, limits));
 }

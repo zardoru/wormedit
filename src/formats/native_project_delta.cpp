@@ -1,10 +1,13 @@
 #include <wormedit/formats/native_project_delta.h>
 #include <wormedit/core/bms_program_edit.h>
+#include "native_project_tree.h"
 #include "native_project_value_codec.h"
+#include "native_record_text.h"
 #include "../core/bms_native_content_internal.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -298,130 +301,56 @@ auto build_program_delta(const song_document_t& before, const song_document_t& a
 
 // Only codec output enters the differ. The reader accepts the same native JSON
 // values, validates patch structure, then lets the full native reader validate the graph.
-void apply_patch_value(json& value, const json& patch);
-void apply_object_patch(json& value, const json& patch) {
-    if (!value.is_object() || patch.empty() || patch.size() > 2 ||
-        (!patch.contains("fields") && !patch.contains("erase"))) throw std::invalid_argument("Invalid delta object patch.");
-    for (const auto& [key, ignored] : patch.items()) {
-        (void)ignored;
-        if (key != "fields" && key != "erase") throw std::invalid_argument("Unknown delta object operation.");
-    }
-    if (patch.contains("erase")) {
-        if (!patch.at("erase").is_array()) throw std::invalid_argument("Invalid delta field removals.");
-        for (const auto& key : patch.at("erase"))
-            if (value.erase(key.get<std::string>()) != 1) throw std::invalid_argument("Missing removed delta field.");
-    }
-    if (!patch.contains("fields")) return;
-    if (!patch.at("fields").is_object()) throw std::invalid_argument("Invalid delta fields.");
-    for (const auto& [key, change] : patch.at("fields").items()) {
-        if (!value.contains(key) && !change.contains("set")) throw std::invalid_argument("Missing updated delta field.");
-        apply_patch_value(value[key], change);
-    }
+
+auto entry_identity(const json& entry, std::string_view key) -> std::uint64_t {
+    return identity(collection_identity(entry, key));
 }
-void apply_collection_entry(encoded_collection_t& values, std::string_view operation,
-    const json& entry, std::string_view key) {
-    const auto id = identity(operation == "remove" ? entry : entry.at("id"));
-    if (operation == "remove") {
-        if (!values.values.erase(id)) throw std::invalid_argument("Missing removed delta identity.");
-    } else if (operation == "upsert") {
-        if (entry.size() != 2 || identity(collection_identity(entry.at("value"), key)) != id || values.values.contains(id))
-            throw std::invalid_argument("Invalid delta insertion.");
-        values.values.emplace(id, entry.at("value"));
-    } else {
-        if (entry.size() != 2 || !values.values.contains(id)) throw std::invalid_argument("Missing updated delta identity.");
-        apply_patch_value(values.values.at(id), entry.at("patch"));
-        if (identity(collection_identity(values.values.at(id), key)) != id) throw std::invalid_argument("Delta changed collection identity.");
-    }
+template<class Record> auto entry_identity(const Record& entry, std::string_view key) -> std::uint64_t {
+    if (key != "id") throw std::invalid_argument("Unknown delta collection key.");
+    return entry.id.value;
 }
-void apply_collection_changes(encoded_collection_t& values, const json& patch, std::string_view key) {
-    std::set<std::uint64_t> touched;
-    for (const auto* operation : {"remove", "upsert", "update"}) {
-        if (!patch.contains(operation)) continue;
-        if (!patch.at(operation).is_array()) throw std::invalid_argument("Invalid delta collection operations.");
-        for (const auto& entry : patch.at(operation)) {
-            const auto id = identity(operation == std::string_view{"remove"} ? entry : entry.at("id"));
-            if (!touched.insert(id).second) throw std::invalid_argument("Repeated delta operation identity.");
-            apply_collection_entry(values, operation, entry, key);
-        }
-    }
+template<class Entry> auto decode_entry(const json& value) -> Entry {
+    if constexpr (std::same_as<Entry, json>) return value;
+    else return decode_native_value<Entry>(value);
 }
 
-void apply_collection_patch(json& value, const json& patch) {
-    const auto key = patch.at("key").get<std::string>();
-    if (std::ranges::find(collection_keys, key) == collection_keys.end()) throw std::invalid_argument("Unknown delta collection key.");
-    for (const auto& [operation, ignored] : patch.items()) {
-        (void)ignored;
-        if (operation != "key" && operation != "upsert" && operation != "update" && operation != "remove" && operation != "order")
-            throw std::invalid_argument("Unknown delta collection operation.");
-    }
-    auto collection = encoded_collection_t::from(value, key);
-    apply_collection_changes(collection, patch, key);
-    if (patch.contains("order")) {
-        if (!patch.at("order").is_array()) throw std::invalid_argument("Invalid delta collection order.");
-        collection.order.clear();
-        for (const auto& id : patch.at("order")) collection.order.push_back(identity(id));
-    }
-    std::set<std::uint64_t> seen;
-    json result = json::array();
-    for (const auto id : collection.order) {
-        if (!seen.insert(id).second || !collection.values.contains(id)) throw std::invalid_argument("Invalid delta collection order.");
-        result.push_back(std::move(collection.values.at(id)));
-    }
-    if (seen.size() != collection.values.size()) throw std::invalid_argument("Incomplete delta collection order.");
-    value = std::move(result);
-}
-void apply_patch_value(json& value, const json& patch) {
-    if (!patch.is_object() || patch.empty()) throw std::invalid_argument("Invalid delta patch.");
-    if (patch.contains("set")) {
-        if (patch.size() != 1) throw std::invalid_argument("Invalid delta replacement.");
-        value = patch.at("set");
-    } else if (patch.contains("key")) apply_collection_patch(value, patch);
-    else apply_object_patch(value, patch);
-}
-
-// Cache collection positions by JSON path, not element address: array edits can
-// move elements. Replacements invalidate only their subtree's derived indices.
-class encoded_patch_t {
+// Applies each delta completely or not at all. Collection positions are cached by path, not
+// address, because array edits can move elements; a replacement forgets those below it.
+class native_patch_t {
   public:
-    encoded_patch_t(json& root, native_project_limits_t limits) : root_(root), limits_(limits) {
-        bytes_ = root.dump().size();
-        nodes_ = count_nodes(root);
-    }
+    native_patch_t(native_tree_t& tree, native_project_limits_t limits)
+        : tree_(tree), limits_(limits), size_(tree.measure(tree.root)) {}
     void apply(const json& change) {
-        const auto old_bytes = bytes_, old_nodes = nodes_;
-        const auto project = document_number(root_.at("document").at("id"));
+        const auto old_size = size_;
+        const auto project = document_number(tree_.root.at("document").at("id"));
         try {
-            if (!change.empty()) patch(root_.at("document"), change, "/document");
-            if (document_number(root_.at("document").at("id")) != project)
+            if (!change.empty()) patch(tree_.root.at("document"), change, "/document");
+            if (document_number(tree_.root.at("document").at("id")) != project)
                 throw std::invalid_argument("Delta changed project identity.");
-            (void)document_number(root_.at("document").at("revision"));
-            undo_.clear();
+            (void)document_number(tree_.root.at("document").at("revision"));
         } catch (...) {
-            for (auto item = undo_.rbegin(); item != undo_.rend(); ++item) {
-                const json::json_pointer path{item->path};
-                if (item->previous) root_[path] = std::move(*item->previous);
-                else root_.at(path.parent_pointer()).erase(path.back());
-            }
+            for (auto step = undo_.rbegin(); step != undo_.rend(); ++step) (*step)();
             undo_.clear();
             indices_.clear();
-            bytes_ = old_bytes;
-            nodes_ = old_nodes;
+            has_new_json_ = false;
+            size_ = old_size;
             throw;
         }
+        undo_.clear();
+        // Keep inserted charts and measures as records too, so a long journal stays within the
+        // JSON budget that its final state fits.
+        if (std::exchange(has_new_json_, false)) size_.retained_nodes -= tree_.adopt_arrays();
     }
+
   private:
-    struct undo_t { std::string path; std::optional<json> previous; };
-    json& root_;
+    using positions_t = std::unordered_map<std::uint64_t, std::size_t>;
+    native_tree_t& tree_;
     native_project_limits_t limits_;
-    std::size_t bytes_{}, nodes_{};
-    std::vector<undo_t> undo_;
-    std::unordered_map<std::string, std::unordered_map<std::uint64_t, std::size_t>> indices_;
-    static auto count_nodes(const json& value) -> std::size_t {
-        std::size_t count{1};
-        if (value.is_structured())
-            for (const auto& item : value) count += count_nodes(item);
-        return count;
-    }
+    native_tree_size_t size_;
+    std::vector<std::function<void()>> undo_;
+    std::unordered_map<std::string, positions_t> indices_;
+    bool has_new_json_{};
+
     static auto child_path(const std::string& path, const std::string& key) -> std::string {
         return (json::json_pointer{path} / key).to_string();
     }
@@ -430,30 +359,46 @@ class encoded_patch_t {
             return entry.first == path || entry.first.starts_with(path + "/");
         });
     }
-    void check_budget() const {
-        if (bytes_ > limits_.maximum_source_bytes || nodes_ > limits_.maximum_json_nodes)
+    void resize(native_tree_size_t before, native_tree_size_t after) {
+        size_.bytes += after.bytes - before.bytes;
+        size_.json_nodes += after.json_nodes - before.json_nodes;
+        size_.retained_nodes += after.retained_nodes - before.retained_nodes;
+        if (size_.bytes > limits_.maximum_source_bytes || size_.json_nodes > limits_.maximum_json_nodes ||
+            size_.retained_nodes > native_project_limits_t::maximum_materialized_json_nodes)
             throw std::length_error("Reconstructed native tree exceeds its codec budget.");
     }
-    void check_depth(const json& value, std::size_t depth) const {
-        if (!value.is_structured()) return;
-        if (depth > limits_.maximum_nesting_depth) throw std::length_error("Native tree nesting budget exceeded.");
-        for (const auto& item : value) check_depth(item, depth + 1);
+    void check_depth(const json& value, const std::string& path) const {
+        const auto depth = static_cast<std::size_t>(std::ranges::count(path, '/'));
+        if (depth + native_extent_t::from(value).levels > limits_.maximum_nesting_depth)
+            throw std::length_error("Native tree nesting budget exceeded.");
     }
     void replace(json& value, json next, const std::string& path) {
-        check_depth(next, static_cast<std::size_t>(std::ranges::count(path, '/')) + 1);
-        bytes_ = bytes_ - value.dump().size() + next.dump().size();
-        nodes_ = nodes_ - count_nodes(value) + count_nodes(next);
-        check_budget();
-        undo_.push_back({.path = path, .previous = std::move(value)});
+        check_depth(next, path);
+        resize(tree_.measure(value), tree_.measure(next));
+        undo_.push_back([this, path, previous = std::move(value)] { tree_.root[json::json_pointer{path}] = previous; });
         value = std::move(next);
+        has_new_json_ |= value.is_structured();
         invalidate(path);
+    }
+    void insert(json& value, const std::string& key, const json& next, const std::string& path) {
+        check_depth(next, path);
+        auto size = tree_.measure(next);
+        size.bytes += json(key).dump().size() + 1 + (value.empty() ? 0 : 1);
+        resize({}, size);
+        undo_.push_back([this, path] {
+            const json::json_pointer pointer{path};
+            tree_.root.at(pointer.parent_pointer()).erase(pointer.back());
+        });
+        value[key] = next;
+        has_new_json_ |= next.is_structured();
     }
     void erase(json& value, const std::string& key, const std::string& path) {
         if (!value.contains(key)) throw std::invalid_argument("Missing removed delta field.");
-        bytes_ -= value.at(key).dump().size() + json(key).dump().size() + 1 + (value.size() > 1 ? 1 : 0);
-        nodes_ -= count_nodes(value.at(key));
+        auto size = tree_.measure(value.at(key));
+        size.bytes += json(key).dump().size() + 1 + (value.size() > 1 ? 1 : 0);
+        resize(size, {});
         const auto child = child_path(path, key);
-        undo_.push_back({.path = child, .previous = std::move(value.at(key))});
+        undo_.push_back([this, child, previous = std::move(value.at(key))] { tree_.root[json::json_pointer{child}] = previous; });
         value.erase(key);
         invalidate(child);
     }
@@ -474,51 +419,163 @@ class encoded_patch_t {
         if (!fields.is_object()) throw std::invalid_argument("Invalid delta fields.");
         for (const auto& [key, change] : fields.items()) {
             const auto child = child_path(path, key);
-            if (!value.contains(key)) {
-                if (!change.is_object() || change.size() != 1 || !change.contains("set"))
-                    throw std::invalid_argument("Missing updated delta field.");
-                check_depth(change.at("set"), static_cast<std::size_t>(std::ranges::count(child, '/')) + 1);
-                bytes_ += json(key).dump().size() + 1 + (value.empty() ? 0 : 1) + change.at("set").dump().size();
-                nodes_ += count_nodes(change.at("set"));
-                check_budget();
-                undo_.push_back({.path = child});
-                value[key] = change.at("set");
-            } else patch(value.at(key), change, child);
+            if (value.contains(key)) {
+                patch(value.at(key), change, child);
+                continue;
+            }
+            if (!change.is_object() || change.size() != 1 || !change.contains("set"))
+                throw std::invalid_argument("Missing updated delta field.");
+            insert(value, key, change.at("set"), child);
         }
     }
-    auto index(const json& value, const std::string& path, std::string_view key)
-        -> const std::unordered_map<std::uint64_t, std::size_t>& {
+
+    // Collections are arrays of JSON or of records. Entries of either kind change the same way.
+    template<class Entry>
+    auto index(const std::vector<Entry>& entries, const std::string& path, std::string_view key) -> const positions_t& {
         const auto found = indices_.find(path);
         if (found != indices_.end()) return found->second;
-        if (!value.is_array()) throw std::invalid_argument("Delta collection must be an array.");
-        std::unordered_map<std::uint64_t, std::size_t> positions;
-        for (std::size_t i = 0; i < value.size(); ++i)
-            if (!positions.emplace(identity(collection_identity(value[i], key)), i).second)
+        positions_t positions;
+        for (std::size_t i = 0; i < entries.size(); ++i)
+            if (!positions.emplace(entry_identity(entries[i], key), i).second)
                 throw std::invalid_argument("Duplicate delta collection identity.");
         return indices_.emplace(path, std::move(positions)).first->second;
     }
-    void patch_updates(json& value, const json& change, const std::string& path) {
-        const auto key = change.at("key").get<std::string>();
-        if (std::ranges::find(collection_keys, key) == collection_keys.end())
-            throw std::invalid_argument("Unknown delta collection key.");
-        if (change.size() != 2 || !change.at("update").is_array())
-            throw std::invalid_argument("Invalid delta collection operations.");
+    void patch_entry(std::vector<json>& entries, std::size_t position, const json& change, const std::string& path) {
+        patch(entries[position], change, child_path(path, std::to_string(position)));
+    }
+    template<class Record>
+    void patch_entry(std::vector<Record>& entries, std::size_t position, const json& change, const std::string& path) {
+        // Patch what the saved text parses to. Encoding a record gives some numbers another JSON type.
+        std::string text;
+        const auto before = append_record(text, entries[position]);
+        native_tree_t saved{.root = {{"document", json::parse(text)}}};
+        native_patch_t(saved, limits_).patch(saved.root["document"], change, "/document");
+        auto next = decode_native_value<Record>(saved.root["document"]);
+        const auto array = array_index(path);
+        text.clear();
+        resize_array(array, before, append_record(text, next));
+        undo_.push_back([this, array, position, previous = std::move(entries[position])] {
+            std::get<std::vector<Record>>(tree_.arrays[array].records)[position] = previous;
+        });
+        entries[position] = std::move(next);
+    }
+    template<class Entry>
+    auto patch_updates(std::vector<Entry>& entries, const json& updates, std::string_view key, const std::string& path)
+        -> std::set<std::uint64_t> {
         std::set<std::uint64_t> seen;
         // A nested replacement may invalidate cached descendant indices. Copy the
         // small set of touched positions before mutating the tree/cache.
-        std::vector<std::pair<std::size_t, const json*>> updates;
-        const auto& positions = index(value, path + "/" + key, key);
-        for (const auto& entry : change.at("update")) {
+        std::vector<std::pair<std::size_t, const json*>> touched;
+        const auto& positions = index(entries, path + "/" + std::string{key}, key);
+        for (const auto& entry : updates) {
             const auto id = identity(entry.at("id"));
             if (entry.size() != 2 || !seen.insert(id).second || !positions.contains(id))
                 throw std::invalid_argument("Invalid updated delta identity.");
-            updates.emplace_back(positions.at(id), &entry);
+            touched.emplace_back(positions.at(id), &entry);
         }
-        for (const auto& [position, entry] : updates) {
-            patch(value[position], entry->at("patch"), child_path(path, std::to_string(position)));
-            if (identity(collection_identity(value[position], key)) != identity(entry->at("id")))
+        for (const auto& [position, entry] : touched) {
+            patch_entry(entries, position, entry->at("patch"), path);
+            if (entry_identity(entries[position], key) != identity(entry->at("id")))
                 throw std::invalid_argument("Delta changed collection identity.");
         }
+        return seen;
+    }
+    // Inserts, removes and reorders entries. The updates have already been made, to `touched`.
+    template<class Entry>
+    static auto rearrange(const std::vector<Entry>& entries, const json& change, std::string_view key,
+        std::set<std::uint64_t> touched) -> std::vector<Entry> {
+        std::unordered_map<std::uint64_t, const Entry*> known;
+        std::vector<std::uint64_t> order;
+        for (const auto& entry : entries) {
+            order.push_back(entry_identity(entry, key));
+            known.emplace(order.back(), &entry);
+        }
+        const auto touch = [&](const json& id) {
+            if (!touched.insert(identity(id)).second) throw std::invalid_argument("Repeated delta operation identity.");
+            return identity(id);
+        };
+        for (const auto& id : change.value("remove", json::array()))
+            if (!known.erase(touch(id))) throw std::invalid_argument("Missing removed delta identity.");
+        std::vector<Entry> inserted;
+        const auto upserts = change.value("upsert", json::array());
+        inserted.reserve(upserts.size());
+        for (const auto& entry : upserts) {
+            const auto id = touch(entry.at("id"));
+            inserted.push_back(decode_entry<Entry>(entry.at("value")));
+            if (entry.size() != 2 || entry_identity(inserted.back(), key) != id || !known.emplace(id, &inserted.back()).second)
+                throw std::invalid_argument("Invalid delta insertion.");
+        }
+        if (change.contains("order")) {
+            order.clear();
+            for (const auto& id : change.at("order")) order.push_back(identity(id));
+        }
+        std::vector<Entry> result;
+        result.reserve(order.size());
+        // Taking each entry once also rejects an order that repeats or invents one.
+        for (const auto id : order) {
+            const auto found = known.extract(id);
+            if (found.empty()) throw std::invalid_argument("Invalid delta collection order.");
+            result.push_back(*found.mapped());
+        }
+        if (!known.empty()) throw std::invalid_argument("Incomplete delta collection order.");
+        return result;
+    }
+    static void check_collection_patch(const json& change) {
+        if (std::ranges::find(collection_keys, change.at("key").get<std::string>()) == collection_keys.end())
+            throw std::invalid_argument("Unknown delta collection key.");
+        for (const auto& [operation, value] : change.items()) {
+            if (operation == "key") continue;
+            if (operation != "upsert" && operation != "update" && operation != "remove" && operation != "order")
+                throw std::invalid_argument("Unknown delta collection operation.");
+            if (!value.is_array()) throw std::invalid_argument("Invalid delta collection operations.");
+        }
+    }
+    // Returns the new contents when entries were inserted, removed or reordered.
+    template<class Entry>
+    auto patch_collection(std::vector<Entry>& entries, const json& change, const std::string& path)
+        -> std::optional<std::vector<Entry>> {
+        check_collection_patch(change);
+        const auto key = change.at("key").get<std::string>();
+        const bool has_updates = change.contains("update");
+        auto touched = has_updates ? patch_updates(entries, change.at("update"), key, path) : std::set<std::uint64_t>{};
+        if (change.size() == (has_updates ? 2U : 1U)) return {};
+        return rearrange(entries, change, key, std::move(touched));
+    }
+
+    auto array_index(const std::string& path) const -> std::size_t {
+        return tree_.root.at(json::json_pointer{path}).get_binary().subtype();
+    }
+    template<class Record> static auto append_record(std::string& text, const Record& record) -> native_tree_size_t {
+        const auto start = text.size();
+        const auto extent = append_native_record(text, record);
+        return {.bytes = text.size() - start, .json_nodes = extent.json_nodes};
+    }
+    void resize_array(std::size_t index, native_tree_size_t before, native_tree_size_t after) {
+        resize(before, after);
+        auto& array = tree_.arrays[index];
+        undo_.push_back([this, index, bytes = array.bytes, extent = array.extent] {
+            tree_.arrays[index].bytes = bytes;
+            tree_.arrays[index].extent = extent;
+        });
+        array.bytes += after.bytes - before.bytes;
+        array.extent.json_nodes += after.json_nodes - before.json_nodes;
+    }
+    template<class Record> void replace_records(std::size_t index, std::vector<Record> next, const std::string& path) {
+        native_tree_size_t size{.bytes = 2 + (next.empty() ? 0 : next.size() - 1), .json_nodes = 1};
+        std::string text;
+        for (const auto& record : next) {
+            text.clear();
+            const auto more = append_record(text, record);
+            size.bytes += more.bytes;
+            size.json_nodes += more.json_nodes;
+        }
+        const auto& array = tree_.arrays[index];
+        resize_array(index, {.bytes = array.bytes, .json_nodes = array.extent.json_nodes}, size);
+        undo_.push_back([this, index, previous = std::move(std::get<std::vector<Record>>(tree_.arrays[index].records))] {
+            tree_.arrays[index].records = previous;
+        });
+        tree_.arrays[index].records = std::move(next);
+        invalidate(path);
     }
     void patch(json& value, const json& change, const std::string& path) {
         if (!change.is_object() || change.empty()) throw std::invalid_argument("Invalid delta patch.");
@@ -526,30 +583,30 @@ class encoded_patch_t {
             if (change.size() != 1) throw std::invalid_argument("Invalid delta replacement.");
             replace(value, change.at("set"), path);
         } else if (!change.contains("key")) patch_object(value, change, path);
-        else if (change.contains("update") && change.size() == 2) patch_updates(value, change, path);
-        else {
-            // Inserts/removals/reorders are uncommon and can invalidate descendants.
-            // The shared collection algebra validates them on detached storage.
-            auto next = value;
-            apply_collection_patch(next, change);
-            replace(value, std::move(next), path);
+        else if (auto* array = tree_.find(value)) {
+            const auto index = value.get_binary().subtype();
+            std::visit([&](auto& records) {
+                if (auto next = patch_collection(records, change, path)) replace_records(index, std::move(*next), path);
+            }, array->records);
+        } else {
+            if (!value.is_array()) throw std::invalid_argument("Delta collection must be an array.");
+            auto& entries = value.get_ref<json::array_t&>();
+            if (auto next = patch_collection(entries, change, path)) replace(value, std::move(*next), path);
         }
     }
 };
 
 auto parse_delta_json(std::string_view bytes, native_project_limits_t limits) -> json {
     if (bytes.size() > limits.maximum_source_bytes) throw std::length_error("Delta exceeds its byte budget.");
-    std::size_t nodes{};
-    std::vector<std::set<std::string>> keys(limits.maximum_nesting_depth + 1);
-    return json::parse(bytes, [&](int depth, json::parse_event_t event, json& value) {
-        if (depth < 0 || static_cast<std::size_t>(depth) >= limits.maximum_nesting_depth || ++nodes > limits.maximum_json_nodes)
-            throw std::length_error("Delta exceeds its structural budget.");
-        auto& seen = keys[static_cast<std::size_t>(depth)];
-        if (event == json::parse_event_t::object_start) keys[static_cast<std::size_t>(depth) + 1].clear();
-        if (event == json::parse_event_t::key && !seen.insert(value.get<std::string>()).second)
-            throw std::invalid_argument("Duplicate delta key.");
-        return true;
-    });
+    limits.maximum_json_nodes = std::min(limits.maximum_json_nodes, native_project_limits_t::maximum_materialized_json_nodes);
+    const auto extent = native_extent_t::from(bytes, limits);
+    if (!extent && extent.error().code == failure_code_t::capacity_exceeded)
+        throw std::length_error("Delta exceeds its structural budget.");
+    if (!extent) throw std::invalid_argument(extent.error().message);
+    auto result = json::parse(bytes);
+    // The tree keeps one value for a repeated key, so it then holds fewer than the text does.
+    if (native_extent_t::from(result).json_nodes != extent->json_nodes) throw std::invalid_argument("Duplicate delta key.");
+    return result;
 }
 } // namespace
 
@@ -602,23 +659,22 @@ auto native_project_delta_t::parse(std::string_view bytes, native_project_limits
     }
 }
 auto native_project_delta_t::apply_on(const song_document_t& document, native_project_limits_t limits) const -> native_project_parse_outcome_t {
-    try {
-        auto encoded = encode_native_root(encode_native_value(document));
-        const auto patch = parse_delta_json(bytes_, limits);
-        encoded_patch_t replay{encoded, limits};
-        replay.apply(patch.at("document"));
-        return parse_native_project(encoded.dump(), limits);
-    } catch (const std::exception& exception) {
-        return {.diagnostics = {{diagnostic_severity_t::error, native_project_diagnostic_code_t::malformed_json,
-            exception.what(), "$"}}};
-    }
+    const auto failure = [](std::string message) -> native_project_parse_outcome_t {
+        return {.diagnostics = {{diagnostic_severity_t::error, native_project_diagnostic_code_t::malformed_json, std::move(message), "$"}}};
+    };
+    const auto seed = write_native_project(document, limits);
+    if (!seed.value) return {.diagnostics = seed.diagnostics};
+    auto replay = native_project_replay_t::from(*seed.value, limits);
+    if (!replay) return failure(replay.error().message);
+    if (const auto applied = replay->apply(*this); !applied) return failure(applied.error().message);
+    return std::move(*replay).finish();
 }
 struct native_project_replay_t::storage_t {
-    json root;
+    native_tree_t tree;
     native_project_limits_t limits;
-    encoded_patch_t patch;
-    storage_t(json value, native_project_limits_t budgets)
-        : root(std::move(value)), limits(budgets), patch(root, limits) {}
+    native_patch_t patch;
+    storage_t(native_tree_t value, native_project_limits_t budgets)
+        : tree(std::move(value)), limits(budgets), patch(tree, limits) {}
 };
 native_project_replay_t::native_project_replay_t(std::unique_ptr<storage_t> storage) : storage_(std::move(storage)) {}
 native_project_replay_t::native_project_replay_t(native_project_replay_t&&) noexcept = default;
@@ -627,18 +683,14 @@ native_project_replay_t::~native_project_replay_t() = default;
 auto native_project_replay_t::from(std::string_view seed, native_project_limits_t limits)
     -> result_t<native_project_replay_t, error_t<failure_code_t>> {
     try {
-        auto parsed = parse_native_root(seed, limits);
-        if (!parsed) return std::unexpected(parsed.error());
-        auto root = std::move(*parsed);
+        auto tree = native_tree_t::from(seed, limits);
+        if (tree && !tree->has_schema(current_document_schema_version)) tree = native_tree_t::from_json_only(seed, limits);
+        if (!tree) return std::unexpected(tree.error());
+        const auto& root = tree->root;
         if (!root.is_object() || root.size() != 3 || !root.at("document").is_object())
             throw std::invalid_argument("Invalid native seed envelope.");
-        const auto& document = root.at("document");
-        (void)document_number(document.at("id"));
-        (void)document_number(document.at("revision"));
-        (void)document_number(document.at("schema_version"));
-        return native_project_replay_t{std::make_unique<storage_t>(std::move(root), limits)};
-    } catch (const std::length_error& exception) {
-        return std::unexpected(error_t<failure_code_t>{failure_code_t::capacity_exceeded, exception.what()});
+        for (const auto* number : {"id", "revision", "schema_version"}) (void)document_number(root.at("document").at(number));
+        return native_project_replay_t{std::make_unique<storage_t>(std::move(*tree), limits)};
     } catch (const std::exception& exception) {
         return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_data, exception.what()});
     }
@@ -656,18 +708,20 @@ auto native_project_replay_t::apply(const native_project_delta_t& delta) -> resu
         return std::unexpected(error_t<failure_code_t>{failure_code_t::invalid_data, exception.what()});
     }
 }
-auto native_project_replay_t::finish() const -> native_project_parse_outcome_t {
-    return decode_native_root(storage_->root, storage_->limits);
+auto native_project_replay_t::finish() const& -> native_project_parse_outcome_t {
+    return decode_native_tree(storage_->tree, storage_->limits);
+}
+auto native_project_replay_t::finish() && -> native_project_parse_outcome_t {
+    return decode_native_tree(std::move(storage_->tree), storage_->limits);
 }
 auto native_project_replay_t::can_apply_delta() const -> bool {
-    const auto& schema = storage_->root.at("document").at("schema_version");
-    return schema.is_number_unsigned() && schema == current_document_schema_version;
+    return storage_->tree.has_schema(current_document_schema_version);
 }
 auto native_project_replay_t::project() const -> song_id_t {
-    return song_id_t{document_number(storage_->root.at("document").at("id"))};
+    return song_id_t{document_number(storage_->tree.root.at("document").at("id"))};
 }
 auto native_project_replay_t::revision() const -> std::uint64_t {
-    return document_number(storage_->root.at("document").at("revision"));
+    return document_number(storage_->tree.root.at("document").at("revision"));
 }
 
 auto native_project_delta_t::minimum_result_bytes(std::size_t base_bytes) const -> std::size_t {

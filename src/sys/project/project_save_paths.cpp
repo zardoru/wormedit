@@ -231,12 +231,10 @@ void project_save_report_t::publish_paths(document_history_t& history,
     if (!storage.value) return;
     publish_saved_paths(history.document, old_base, *this);
     for (auto& entry : history.undo) {
-        publish_saved_paths(entry.before, old_base, *this);
-        publish_saved_paths(entry.after, old_base, *this);
+        publish_saved_paths(entry.snapshot, old_base, *this);
     }
     for (auto& entry : history.redo) {
-        publish_saved_paths(entry.before, old_base, *this);
-        publish_saved_paths(entry.after, old_base, *this);
+        publish_saved_paths(entry.snapshot, old_base, *this);
     }
 }
 

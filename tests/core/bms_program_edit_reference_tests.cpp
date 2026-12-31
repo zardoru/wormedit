@@ -15,7 +15,7 @@ auto history_from() -> document_history_t {
     return document_history_t::from(song_document_t{.id = song_id_t{9101},
         .prepared_bms_programs = {std::move(*owner.value)}});
 }
-auto items(const document_history_t& history, branch_id_t chart) -> const std::vector<bms_content_item_t>& {
+auto items(const document_history_t& history, branch_id_t chart) -> const shared_blocks_t<bms_content_item_t>& {
     const auto& program = history.document.prepared_bms_programs.front()->prepared().program;
     return std::get<bms_chart_content_t>(program.find(chart)->value).items;
 }

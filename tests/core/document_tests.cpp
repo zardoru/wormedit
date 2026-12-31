@@ -1,6 +1,7 @@
 #include <wormedit/core/document_index.h>
 #include <wormedit/core/catalogs.h>
 #include <wormedit/core/document.h>
+#include <wormedit/core/shared_blocks.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -1087,4 +1088,169 @@ TEST_CASE("Concurrent first chart reads share one borrowed index", "[core][docum
         CHECK(view.front() == &song.charts.front());
         CHECK(view.data() == views.front().data());
     }
+}
+
+TEST_CASE("validation resolves sparse measure IDs in chart order and reports both hold endpoints",
+          "[unit][core][document]") {
+    song_document_t song{.id = song_id_t{1}};
+    auto& chart = song.charts.emplace_back();
+    chart.id = chart_id_t{1};
+    chart.divisions_per_standard_measure = 800;
+    chart.measures = {{.id = measure_id_t{71}}, {.id = measure_id_t{4}}};
+    chart.lane_layouts = {
+        {.id = object_id_t{1}, .position = {measure_id_t{4}, 10},
+         .layout = {.lanes = {{.id = lane_id_t{2}}}}},
+        {.id = object_id_t{2}, .position = {measure_id_t{71}, 0},
+         .layout = {.lanes = {{.id = lane_id_t{1}}}}}};
+    auto& notes = chart.measures.front().notes;
+    notes.push_back({.id = object_id_t{3}, .position = {measure_id_t{71}, 30},
+                     .lane = lane_id_t{1}, .kind = note_kind_t::hold,
+                     .end = local_position_t{measure_id_t{4}, 9}});
+    require_owner_query(validate_document(song).empty());
+
+    notes.front().end->row = 10;
+    notes.push_back({.id = object_id_t{4}, .position = {measure_id_t{71}, 800}, .lane = lane_id_t{1}});
+    notes.push_back({.id = object_id_t{5}, .position = {measure_id_t{71}, 40},
+                     .lane = lane_id_t{1}, .kind = note_kind_t::hold,
+                     .end = local_position_t{measure_id_t{88}, 0}});
+    notes.push_back({.id = object_id_t{6}, .position = {measure_id_t{71}, 40},
+                     .lane = lane_id_t{1}, .kind = note_kind_t::hold,
+                     .end = local_position_t{measure_id_t{71}, 39}});
+    const auto diagnostics = validate_document(song);
+    require_owner_query(diagnostics.size() == 6);
+    const auto check = [&](std::size_t index, diagnostic_code_t code, object_id_t id) {
+        CAPTURE(index);
+        check_owner_query(diagnostics[index].code == code);
+        check_owner_query(diagnostics[index].object == id);
+    };
+    check(0, diagnostic_code_t::unknown_lane, object_id_t{3});
+    check(1, diagnostic_code_t::row_out_of_range, object_id_t{4});
+    check(2, diagnostic_code_t::unknown_lane, object_id_t{4});
+    check(3, diagnostic_code_t::unknown_measure, object_id_t{5});
+    check(4, diagnostic_code_t::unknown_lane, object_id_t{5});
+    check(5, diagnostic_code_t::invalid_hold, object_id_t{6});
+
+    chart.measures.back().id = chart.measures.front().id;
+    const auto duplicates = validate_document(song);
+    require_owner_query(duplicates.size() == 1);
+    check_owner_query(duplicates.front().code == diagnostic_code_t::duplicate_id);
+}
+
+TEST_CASE("a writable note reference cannot mutate a later snapshot", "[unit][core][document]") {
+    measure_notes_t notes{{.id = object_id_t{1}, .semantic_layers = {layer_id_t{4}}}};
+    auto& borrowed = notes.front();
+    const auto snapshot = notes;
+    measure_notes_t assigned;
+    assigned = notes;
+    borrowed.semantic_layers.front() = layer_id_t{8};
+    check_owner_query(snapshot.front().semantic_layers.front() == layer_id_t{4});
+    check_owner_query(assigned == snapshot);
+    check_owner_query(notes != snapshot);
+
+    auto copy = snapshot;
+    const auto* buffer = snapshot.data();
+    check_owner_query(copy.erase_if([](const note_t& note) { return note.id == object_id_t{2}; }) == 0);
+    check_owner_query(copy.read().data() == buffer);
+    copy.push_back({.id = object_id_t{2}});
+    check_owner_query(copy.size() == 2);
+    check_owner_query(snapshot.size() == 1);
+    check_owner_query(copy.erase_if([](const note_t& note) { return note.id == object_id_t{1}; }) == 1);
+    check_owner_query(snapshot.front().id == object_id_t{1});
+}
+
+namespace {
+auto long_event_list() -> shared_blocks_t<bgm_event_t> {
+    shared_blocks_t<bgm_event_t> events;
+    for (std::uint64_t id = 1; id <= 2000; ++id) events.push_back({.id = object_id_t{id}});
+    return events;
+}
+auto differing_size(const shared_blocks_t<bgm_event_t>& left, const shared_blocks_t<bgm_event_t>& right) -> std::ptrdiff_t {
+    const auto [before, after] = shared_blocks_t<bgm_event_t>::differing(left, right);
+    return std::ranges::distance(before) + std::ranges::distance(after);
+}
+}
+
+TEST_CASE("an edit to a long list leaves its copies alone and shares what it did not touch", "[unit][core][document]") {
+    const auto original = long_event_list();
+    auto edited = original;
+    auto expected = original.to_vector();
+    check_owner_query(differing_size(original, edited) == 0);
+    SECTION("update") {
+        edited.update(edited.find(object_id_t{1000}), [](auto& event) { event.structural_slot = 7; });
+        expected[999].structural_slot = 7;
+    }
+    SECTION("update an ID") {
+        edited.update(edited.find(object_id_t{1000}), [](auto& event) { event.id = object_id_t{5000}; });
+        expected[999].id = object_id_t{5000};
+        check_owner_query(edited.find(object_id_t{5000}) != edited.end());
+    }
+    SECTION("append") {
+        edited.push_back({.id = object_id_t{3000}});
+        expected.push_back({.id = object_id_t{3000}});
+    }
+    SECTION("erase one") {
+        edited.erase(object_id_t{1000});
+        expected.erase(expected.begin() + 999);
+        check_owner_query(edited.find(object_id_t{1000}) == edited.end());
+    }
+    SECTION("erase a run longer than a block") {
+        const auto is_in_run = [](const auto& event) { return event.id.value > 600 && event.id.value <= 1200; };
+        check_owner_query(edited.erase_if(is_in_run) == 600);
+        std::erase_if(expected, is_in_run);
+    }
+    check_owner_query(edited.to_vector() == expected);
+    check_owner_query(edited.size() == expected.size());
+    check_owner_query(edited != original);
+    check_owner_query(original == long_event_list());
+    check_owner_query(differing_size(original, edited) < 2000);
+}
+
+TEST_CASE("a shared optional reads like an ordinary one, and assigning to one copy leaves the others", "[unit][core][document]") {
+    note_t note{.id = object_id_t{1}, .label = "first"};
+    const auto copy = note;
+    check_owner_query(&*copy.label == &*note.label);
+    note.label = "second";
+    check_owner_query(copy.label == "first");
+    check_owner_query(note != copy);
+
+    const std::optional<std::string> none;
+    check_owner_query(note.label != none);
+    note.label = none;
+    check_owner_query(!note.label);
+    check_owner_query(note.label == none);
+    check_owner_query(note.label != std::optional<std::string>{""});
+    check_owner_query(note.label.value_or("none") == "none");
+}
+
+TEST_CASE("equal provenance text is stored once", "[unit][core][document]") {
+    const shared_text_t field = "$.sound_channels[12]";
+    const shared_text_t again = std::string{"$.sound_channels["} + "12]";
+    check_owner_query(&field.read() == &again.read());
+    check_owner_query(field == "$.sound_channels[12]");
+    check_owner_query(field != shared_text_t{"$.sound_channels[13]"});
+    check_owner_query(shared_text_t{""} == shared_text_t{});
+    check_owner_query(shared_text_t{""}.read().empty());
+    const std::string line(10'000, 'x');
+    check_owner_query(shared_text_t{line} == line);
+}
+
+TEST_CASE("a note stays small enough for a project to hold millions", "[unit][core][document]") {
+    // 192 bytes, or a little more where a debug library adds to std::vector.
+    check_owner_query(sizeof(note_t) <= 208);
+}
+
+TEST_CASE("two snapshots detach simultaneously without writing the shared buffer", "[unit][core][document]") {
+    measure_notes_t local{{.id = object_id_t{1}, .lane = lane_id_t{1}}};
+    auto worker_copy = local;
+    require_owner_query(worker_copy.read().data() == local.read().data());
+    std::barrier ready(2);
+    std::jthread worker([&] {
+        ready.arrive_and_wait();
+        worker_copy.front().lane = lane_id_t{2};
+    });
+    ready.arrive_and_wait();
+    local.front().lane = lane_id_t{3};
+    worker.join();
+    check_owner_query(worker_copy.front().lane == lane_id_t{2});
+    check_owner_query(local.front().lane == lane_id_t{3});
 }

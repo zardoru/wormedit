@@ -112,8 +112,8 @@ auto check_gameplay_unchanged(const note_t& actual, const note_t& expected) -> v
                    expected.sound, expected.label));
 }
 
-auto check_cleared_gameplay(const std::vector<note_t>& cleared_notes,
-                            const std::vector<note_t>& original_notes) -> void {
+auto check_cleared_gameplay(const measure_notes_t& cleared_notes,
+                            const measure_notes_t& original_notes) -> void {
     REQUIRE(cleared_notes.size() == original_notes.size());
     for (std::size_t index = 0; index < cleared_notes.size(); ++index) {
         CHECK(cleared_notes[index].semantic_layers.empty());

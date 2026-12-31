@@ -165,8 +165,9 @@ template <typename Settings> struct positioned_edit_value_t {
 
 struct document_command_record_t {
     std::string label;
-    song_document_t before;
-    song_document_t after;
+    // The destination of the next traversal. Undo stores the previous version,
+    // Redo the following version. The live version belongs to the history.
+    song_document_t snapshot;
     std::uint64_t sequence{};
 };
 
@@ -230,6 +231,7 @@ struct document_history_t {
     std::optional<bms_program_target_key_t> bms_edit_target;
     std::uint64_t next_history_sequence{1};
     document_publication_observer_t publications;
+    document_validation_cache_t validation;
 
     [[nodiscard]] auto can_undo() const -> bool { return !undo.empty() || !selections.undo.empty(); }
     [[nodiscard]] auto can_redo() const -> bool { return !redo.empty() || !selections.redo.empty(); }

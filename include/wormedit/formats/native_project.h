@@ -23,9 +23,15 @@ using native_project_diagnostic_t =
     format_diagnostic_t<native_project_diagnostic_code_t, std::string>;
 
 struct native_project_limits_t {
-    std::size_t maximum_source_bytes{64U * 1024U * 1024U};
-    std::size_t maximum_json_nodes{2'000'000};
+    static constexpr std::size_t default_source_bytes = 1536U * 1024U * 1024U;
+    // Everything but the large arrays is held as JSON while a project is read or replayed, at
+    // about 100 bytes a value: a million SV changes, or half a million generated notes.
+    static constexpr std::size_t maximum_materialized_json_nodes = 16'000'000;
+
+    std::size_t maximum_source_bytes{default_source_bytes};
+    std::size_t maximum_json_nodes{110'000'000};
     std::size_t maximum_nesting_depth{128};
+    auto operator==(const native_project_limits_t&) const -> bool = default;
 };
 
 using native_project_write_outcome_t = attempt_t<std::string, std::vector<native_project_diagnostic_t>>;

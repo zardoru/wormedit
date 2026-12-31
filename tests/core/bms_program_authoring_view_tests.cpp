@@ -42,11 +42,11 @@ auto notes(const chart_document_t& chart) -> std::vector<note_t> {
     return result;
 }
 auto authoring(const document_history_t& history, branch_id_t chart) -> bms_program_projection_t {
-    auto view = owner(history).build_projection(chart);
-    for (const auto& diagnostic : view.diagnostics) UNSCOPED_INFO(diagnostic.message);
-    REQUIRE(view.ok());
-    REQUIRE(view.value);
-    return std::move(*view.value);
+    auto view = owner(history).read_current_projection(chart);
+    for (const auto& diagnostic : view->diagnostics) UNSCOPED_INFO(diagnostic.message);
+    REQUIRE(view->ok());
+    REQUIRE(view->value);
+    return *view->value;
 }
 void check_label_history(document_history_t& history, branch_id_t selected) {
     REQUIRE(undo_document_command(history));
@@ -64,16 +64,16 @@ void check_endpoint_warning(const bms_program_projection_diagnostics_t& diagnost
 
 TEST_CASE("Authoring an unreachable arm includes common content without changing playback", "[bms-program-authoring-view]") {
     const auto history = history_from();
-    const auto before = owner(history).build_projection();
-    REQUIRE(before.value);
+    const auto before = owner(history).read_current_projection();
+    REQUIRE(before->value);
     const auto selected = chart_for(history, node_id<bms_else_if_scope_t>(history));
     const auto view = authoring(history, selected);
-    CHECK(note_keys(view.song()) != note_keys(before.value->song()));
+    CHECK(note_keys(view.song()) != note_keys(before->value->song()));
     CHECK(notes(view.song().charts.front()).size() == 2);
     CHECK(view.song().charts.front().bms_authoring_chart == selected);
-    const auto after = owner(history).build_projection();
-    REQUIRE(after.value);
-    CHECK(note_keys(after.value->song()) == note_keys(before.value->song()));
+    const auto after = owner(history).read_current_projection();
+    REQUIRE(after->value);
+    CHECK(note_keys(after->value->song()) == note_keys(before->value->song()));
 }
 TEST_CASE("Authoring marks inherited notes read-only until their Chart is selected", "[bms-program-authoring-view]") {
     const auto history = history_from();
@@ -151,14 +151,14 @@ TEST_CASE("Read-only inherited edits reject atomically", "[bms-program-authoring
 TEST_CASE("Partial cross-scope holds remain read-only endpoints with a warning", "[bms-program-authoring-view]") {
     const auto history = history_from("#BPM 120\n#WAV01 a.wav\n#00051:01\n#RANDOM 2\n#IF 1\n#00151:01\n#ELSE\n#00251:01\n#ENDIF\n#ENDRANDOM\n");
     const auto root = chart_for(history, owner(history).prepared().program.root());
-    const auto view = owner(history).build_projection(root);
-    REQUIRE(view.value);
-    CHECK(view.ok());
-    const auto visible = notes(view.value->song().charts.front());
+    const auto view = owner(history).read_current_projection(root);
+    REQUIRE(view->value);
+    CHECK(view->ok());
+    const auto visible = notes(view->value->song().charts.front());
     REQUIRE(visible.size() == 1);
     CHECK_FALSE(visible.front().end);
-    CHECK(view.value->song().charts.front().is_bms_authoring_read_only(visible.front().id));
-    check_endpoint_warning(view.diagnostics);
+    CHECK(view->value->song().charts.front().is_bms_authoring_read_only(visible.front().id));
+    check_endpoint_warning(view->diagnostics);
 }
 TEST_CASE("Authoring never invents hold pairs for an inactive branch", "[bms-program-authoring-view]") {
     const auto history = history_from("#BPM 120\n#WAV01 a.wav\n#RANDOM 2\n#IF 1\n#00051:01\n#00151:01\n#ELSE\n#00251:01\n#00351:01\n#ENDIF\n#ENDRANDOM\n");
@@ -251,4 +251,44 @@ TEST_CASE("Captured transactions read their original authoring context after ses
     REQUIRE(transaction.read_chart(difficulty));
     CHECK(transaction.read_chart(difficulty)->bms_authoring_chart == selected);
     CHECK(history.read_chart(difficulty)->bms_authoring_chart != selected);
+}
+
+namespace {
+constexpr std::array step_labels{"first", "second", "third"};
+auto first_label(const document_history_t& history) -> std::optional<std::string> {
+    return notes(*history.read_chart(difficulty)).front().label;
+}
+void label_first_note(document_history_t& history, const char* label) {
+    const auto id = notes(*history.read_chart(difficulty)).front().id;
+    const auto result = apply_note_label_edit(history, {.chart = difficulty, .notes = {id}, .label = label});
+    for (const auto& diagnostic : result.diagnostics) UNSCOPED_INFO(diagnostic.message);
+    REQUIRE(result.applied);
+    CHECK(first_label(history) == label);
+}
+auto history_with_untouched_difficulty() -> document_history_t {
+    auto history = history_from();
+    auto other = bms_program_document_t::from(chart_id_t{9002}, prepared("#WAV01 common.wav\n#BPM 120\n#00011:01\n"));
+    REQUIRE(other.value);
+    history.document.prepared_bms_programs.push_back(*other.value);
+    return history;
+}
+auto untouched_owner(const song_document_t& document) { return document.prepared_bms_programs.back(); }
+void check_label_steps(document_history_t& history) {
+    for (std::size_t step = 0; step < step_labels.size(); ++step) REQUIRE(undo_document_command(history));
+    CHECK_FALSE(first_label(history));
+    for (const auto* label : step_labels) {
+        REQUIRE(redo_document_command(history));
+        CHECK(first_label(history) == label);
+    }
+}
+}
+
+TEST_CASE("Older Undo steps drop their projections and go on sharing untouched difficulties", "[bms-program-authoring-view]") {
+    auto history = history_with_untouched_difficulty();
+    const std::weak_ptr original = owner(history).read_current_projection();
+    for (const auto* label : step_labels) label_first_note(history, label);
+    CHECK(original.expired());
+    CHECK(untouched_owner(history.document) == untouched_owner(history.undo.at(2).snapshot));
+    CHECK(untouched_owner(history.undo.at(0).snapshot) == untouched_owner(history.undo.at(1).snapshot));
+    check_label_steps(history);
 }

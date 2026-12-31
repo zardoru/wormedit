@@ -2100,17 +2100,18 @@ void clear_converted_branch_slot(const source_provenance_t& provenance,
 void export_converted_branch_bgm(const bgm_event_t& event, bgm_export_context_t& context,
                                   std::string_view path) {
     if (const auto hold = parse_long_note_source_field(event.provenance.source_field)) {
-        const auto separator = event.provenance.source_spelling.find('\n');
+        const auto& spelling = event.provenance.source_spelling.read();
+        const auto separator = spelling.find('\n');
         if (!event.end || separator == std::string::npos)
             fail(bms_write_diagnostic_code_t::branch_provenance,
                  "converted branch hold must retain both source endpoints", std::string(path));
         auto start = event.provenance;
-        start.source_spelling = event.provenance.source_spelling.substr(0, separator);
+        start.source_spelling = spelling.substr(0, separator);
         clear_converted_branch_slot(start,
             hold->start, context, path);
         auto end = event.provenance;
         end.source_order = hold->end_source_order;
-        end.source_spelling = event.provenance.source_spelling.substr(separator + 1);
+        end.source_spelling = spelling.substr(separator + 1);
         clear_converted_branch_slot(end,
             hold->end, context,
             std::string(path) + ".end");

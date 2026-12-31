@@ -40,6 +40,9 @@ class bms_program_document_t {
         -> std::shared_ptr<const bms_program_projection_attempt_t>;
     // What document validation finds in the song its own evaluation projects; empty without one.
     [[nodiscard]] auto read_song_diagnostics() const -> const diagnostic_list_t&;
+    // The two playback projections share one grid, object ownership and hold
+    // pairing. Only the positions and lanes of point notes can differ.
+    [[nodiscard]] auto shares_note_move_base(const bms_program_document_t& other) const -> bool;
     // Source retention is independent of the evaluated content.
     [[nodiscard]] auto with_changed_source() const -> std::shared_ptr<const bms_program_document_t>;
     // The same owner without anything it derived, or null when it holds nothing.

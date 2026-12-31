@@ -454,16 +454,21 @@ TEST_CASE("A BMS whose subdivisions exceed one exact grid opens and saves untouc
 }
 
 namespace {
+auto first_note_item(const shared_blocks_t<bms_content_item_t>& items) {
+    const auto item = std::ranges::find_if(items, [](const auto& value) {
+        return std::holds_alternative<bms_note_content_t>(value.value);
+    });
+    REQUIRE(item != items.end());
+    return item;
+}
+
 auto move_first_note(document_history_t& history, std::size_t measure, rational_t fraction)
     -> document_command_result_t {
     const auto& owner = *history.document.prepared_bms_programs.front();
     const auto target = bms_program_edit_target_t::from(history.document, owner.difficulty());
     REQUIRE(target);
     const auto& items = std::get<bms_chart_content_t>(owner.prepared().program.find(target->chart)->value).items;
-    const auto item = std::ranges::find_if(items, [](const auto& value) {
-        return std::holds_alternative<bms_note_content_t>(value.value);
-    });
-    REQUIRE(item != items.end());
+    const auto item = first_note_item(items);
     auto moved = std::get<bms_note_content_t>(item->value);
     moved.position = {.measure = owner.prepared().measures.at(measure), .fraction = fraction};
     document_command_transaction_t transaction(history);
@@ -495,9 +500,10 @@ auto move_history(std::string_view text) -> document_history_t {
     return document_history_t::from(song_document_t{.id = song_id_t{9001},
         .prepared_bms_programs = {cache_owner(std::move(input))}});
 }
-void check_move_buffers(const chart_document_t& original, const chart_document_t& updated) {
-    const auto& before = original.measures;
-    const auto& after = updated.measures;
+void check_move_buffers(const bms_program_document_t& original, const bms_program_document_t& updated) {
+    CHECK(updated.shares_note_move_base(original));
+    const auto& before = original.read_chart()->measures;
+    const auto& after = updated.read_chart()->measures;
     CHECK(before[0].notes.front().position.row == 0);
     CHECK_FALSE(before[0].notes.shares_buffer(after[0].notes));
     CHECK(before[2].notes.shares_buffer(after[2].notes));
@@ -518,6 +524,17 @@ auto hold_input(bool paired) -> bms_prepared_program_t {
 }
 
 constexpr auto move_source = "#BPM 120\n#WAV01 a.wav\n#00011:01\n#00111:01\n#00212:01\n#00201:01\n";
+
+auto owner_with_unknown_note_layer() -> std::shared_ptr<const bms_program_document_t> {
+    auto input = prepared(move_source);
+    auto nodes = std::vector(input.program.nodes().begin(), input.program.nodes().end());
+    auto& items = std::get<bms_chart_content_t>(nodes.back().value).items;
+    items.update(first_note_item(items), [](auto& item) {
+        std::get<bms_note_content_t>(item.value).attributes.semantic_layers.push_back(layer_id_t{42});
+    });
+    input.program = *bms_program_t::from(std::move(nodes));
+    return cache_owner(std::move(input));
+}
 }
 
 TEST_CASE("A flat BMS move shares untouched measures and keeps program order through Undo",
@@ -528,7 +545,7 @@ TEST_CASE("A flat BMS move shares untouched measures and keeps program order thr
     REQUIRE(move_first_note(history, destination, {1, 2}).applied);
     const auto updated = history.document.prepared_bms_programs.front();
     check_playback_and_authoring(*updated);
-    check_move_buffers(*original->read_chart(), *updated->read_chart());
+    check_move_buffers(*original, *updated);
     CHECK_FALSE(updated->prepared().source.unchanged_since_import);
     REQUIRE(undo_document_command(history));
     CHECK(history.document.prepared_bms_programs.front() == original);
@@ -542,12 +559,27 @@ TEST_CASE("Flat BMS moves rebuild a grid that grows and shrinks", "[bms-program-
     const auto base = owner->read_chart()->divisions_per_standard_measure;
     REQUIRE(move_first_note(history, 0, {1, 7}).applied);
     const auto promoted = history.document.prepared_bms_programs.front();
+    CHECK_FALSE(promoted->shares_note_move_base(*owner));
     CHECK(promoted->read_chart()->divisions_per_standard_measure > base);
     check_playback_and_authoring(*promoted);
     REQUIRE(move_first_note(history, 0, {1, 2}).applied);
     const auto restored = history.document.prepared_bms_programs.front();
     CHECK(restored->read_chart()->divisions_per_standard_measure == base);
     check_playback_and_authoring(*restored);
+}
+
+TEST_CASE("A flat BMS move recomputes existing errors at the moved note's new location",
+          "[bms-program-projection][cache]") {
+    const auto owner = owner_with_unknown_note_layer();
+    auto history = document_history_t::from(song_document_t{.id = song_id_t{9001}, .prepared_bms_programs = {owner}});
+    const auto& previous = owner->read_song_diagnostics();
+    REQUIRE(previous.size() == 1);
+    const auto rejected = move_first_note(history, 1, {1, 2});
+    CHECK_FALSE(rejected.applied);
+    REQUIRE_FALSE(rejected.diagnostics.empty());
+    CHECK(rejected.diagnostics.front().code == diagnostic_code_t::invalid_id);
+    CHECK(rejected.diagnostics.front().object == previous.front().object);
+    CHECK(rejected.diagnostics.front().message != previous.front().message);
 }
 
 TEST_CASE("Flat BMS moves cannot collide with a tap or a hold from an untouched measure",

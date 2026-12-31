@@ -68,7 +68,7 @@ auto cross_owner_endpoints(const bms_program_document_t& owner, std::optional<br
     -> std::set<object_id_t> {
     std::set<object_id_t> result;
     const auto projection = owner.read_current_projection(authoring_chart);
-    if (!projection->value) return result;
+    if (!projection->value || projection->value->active_charts().size() < 2) return result;
     for (const auto& measure : projection->value->song().charts.front().measures) {
         for (const auto& note : measure.notes) {
             if (!note.end) continue;
@@ -164,26 +164,15 @@ auto has_unchanged_note_geometry(const note_t& note, const chart_document_t& cha
         rows_to_fraction(note.end->row, chart.divisions_per_standard_measure));
 }
 
-// With only point notes, a collision cannot reach into another measure.
-// Shared note buffers in the same grid then need neither indexing nor sorting.
-auto can_check_measures_separately(const chart_document_t& chart, const chart_document_t* previous) -> bool {
-    if (!previous || previous->divisions_per_standard_measure != chart.divisions_per_standard_measure ||
-        previous->measures.size() != chart.measures.size()) return false;
-    for (const auto& measure : chart.measures)
-        for (const auto& note : measure.notes)
-            if (note.end) return false;
-    return true;
-}
-
 auto new_note_collision(const bms_program_projection_t& projection,
-    const bms_program_projection_t* before) -> std::optional<object_id_t> {
+    const bms_program_projection_t* before, bool only_point_moves) -> std::optional<object_id_t> {
     const auto& chart = projection.song().charts.front();
     const auto index = measure_index_t::from(chart);
     if (!index) return std::nullopt; // The shared document validator reports geometry failures.
     const auto* previous_chart = before ? &before->song().charts.front() : nullptr;
-    const auto independent = can_check_measures_separately(chart, previous_chart);
     const auto unchanged = [&](std::size_t i) {
-        return independent && chart.measures[i].notes.shares_buffer(previous_chart->measures[i].notes);
+        return only_point_moves && previous_chart &&
+            chart.measures[i].notes.shares_buffer(previous_chart->measures[i].notes);
     };
     document_id_index_t<note_t> old_notes;
     if (previous_chart) {
@@ -194,10 +183,13 @@ auto new_note_collision(const bms_program_projection_t& projection,
     }
     std::vector<lane_occupant_t> intervals;
     for (std::size_t i = 0; i < chart.measures.size(); ++i) {
-        if (unchanged(i)) continue;
+        // A moved point can only hit other points in its destination measure,
+        // but a hold that starts in an untouched measure can still reach it.
+        const bool shared = unchanged(i);
         for (const auto& note : chart.measures[i].notes) {
+            if (shared && !note.end) continue;
             if (auto interval = lane_occupant_t::from(note, *index)) {
-                interval->proposed = !has_unchanged_note_geometry(note, chart, old_notes.find(note.id), previous_chart);
+                interval->proposed = !shared && !has_unchanged_note_geometry(note, chart, old_notes.find(note.id), previous_chart);
                 intervals.push_back(*interval);
             }
         }
@@ -732,6 +724,7 @@ auto reachable_evaluation(const bms_program_projection_attempt_t& projection, bm
 auto has_changed_cross_owner_hold(const bms_program_document_t& before,
     const bms_program_document_t& proposed, const bms_program_projection_t& projection,
     const bms_program_document_t& observed) -> bool {
+    if (projection.active_charts().size() < 2) return false;
     for (const auto& measure : projection.song().charts.front().measures) {
         for (const auto& note : measure.notes) {
             if (!note.end) continue;
@@ -756,6 +749,8 @@ class hold_pairing_guard_t {
     hold_pairing_guard_t(const bms_program_document_t* previous, const bms_program_document_t& proposed)
         : previous_(previous ? &previous->prepared().program : nullptr), proposed_(proposed.prepared().program) {
         if (!previous_) return;
+        only_point_moves_ = proposed.shares_note_move_base(*previous);
+        if (only_point_moves_) return;
         const auto before = endpoints(*previous_);
         const auto after = endpoints(proposed_);
         for (const auto* index : {&before, &after})
@@ -770,6 +765,7 @@ class hold_pairing_guard_t {
             }
         }
     }
+    [[nodiscard]] auto only_point_moves() const -> bool { return only_point_moves_; }
     [[nodiscard]] auto has_changed(const bms_program_projection_t& before,
         const bms_program_projection_t& after) const -> bool {
         if (!previous_ || unchanged_.empty()) return false;
@@ -826,6 +822,7 @@ class hold_pairing_guard_t {
     }
     const bms_program_t* previous_;
     const bms_program_t& proposed_;
+    bool only_point_moves_{};
     std::set<object_id_t> unchanged_;
     std::set<object_id_t> endpoints_;
 };
@@ -868,7 +865,7 @@ auto validate_evaluation(const bms_program_document_t* previous,
     if (const auto lone = before ? pairing.lone_endpoint_made(*before, *projection.value) : std::nullopt)
         diagnostics.push_back(error(diagnostic_code_t::unsupported_feature,
             "Scoped edit would leave a long note without an end in an affected evaluation.", *lone));
-    if (const auto collision = new_note_collision(*projection.value, before))
+    if (const auto collision = new_note_collision(*projection.value, before, pairing.only_point_moves()))
         diagnostics.push_back(error(diagnostic_code_t::collision,
             "Scoped edit would overlap playable notes in an affected evaluation.", *collision));
     const missing_reference_history_t references(previous, owner, old.diagnostics, projection.diagnostics);
@@ -985,6 +982,15 @@ auto bms_program_document_t::read_song_diagnostics() const -> const diagnostic_l
     return song_diagnostics_;
 }
 
+auto bms_program_document_t::shares_note_move_base(const bms_program_document_t& other) const -> bool {
+    // Only reuse_note_projection and a change to the source retention flag
+    // carry playback ownership across snapshots. A rebuild always replaces it.
+    if (prepared_.program.has_control_flow() || other.prepared_.program.has_control_flow()) return false;
+    const auto current = read_current_projection();
+    const auto original = other.read_current_projection();
+    return current->value && original->value && current->value->ownership_ == original->value->ownership_;
+}
+
 auto bms_program_document_t::with_changed_source() const -> std::shared_ptr<const bms_program_document_t> {
     auto projection = read_current_projection();
     if (!projection->value || !projection->ok()) return {};
@@ -993,6 +999,8 @@ auto bms_program_document_t::with_changed_source() const -> std::shared_ptr<cons
     auto result = std::shared_ptr<bms_program_document_t>(
         new bms_program_document_t(difficulty_, std::move(prepared), evaluation_));
     result->current_projection_ = projection_cache_t{.evaluation = evaluation_, .projection = std::move(projection)};
+    // The retention flag is not part of the projected song.
+    std::call_once(result->song_diagnostics_once_, [&] { result->song_diagnostics_ = read_song_diagnostics(); });
     return result;
 }
 
@@ -1261,7 +1269,7 @@ auto move_projected_note(chart_document_t& chart, object_id_t id, const bms_note
     auto moved = before;
     moved.position = after.position;
     moved.lane = after.lane;
-    if (moved != after || chart.lane_layouts.empty() || !chart.lane_layouts.front().layout.has_lane(after.lane))
+    if (moved != after || chart.lane_layouts.size() != 1 || !chart.lane_layouts.front().layout.has_lane(after.lane))
         return false;
     auto* source = chart.find_measure(before.position.measure);
     auto* target = chart.find_measure(after.position.measure);
@@ -1321,6 +1329,11 @@ void bms_program_document_t::reuse_note_projection(const bms_program_document_t&
         if (!before || !after || !move_projected_note(song.charts.front(), id, *before, *after)) return;
     }
     current_projection_ = projection_cache_t{.evaluation = evaluation_, .projection = std::move(result)};
+    // Only point-note rows and lanes changed. Each move checked an exact row
+    // inside its measure and a lane in the single layout covering the chart.
+    // A clean song stays valid. Recompute any earlier diagnostics because
+    // their object locations can change. Publication still checks collisions.
+    if (previous.read_song_diagnostics().empty()) std::call_once(song_diagnostics_once_, [] {});
 }
 
 auto document_command_transaction_t::stage(const bms_program_content_edit_batch_t& edit)

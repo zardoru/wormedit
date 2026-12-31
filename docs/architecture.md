@@ -288,9 +288,17 @@ grid, exact destination rows and unchanged bindings. Otherwise the editor rebuil
 the projection. Clearing the flag that says the imported source is still untouched
 also preserves playback because that flag only affects export.
 
-Publication still checks the resulting song. When all notes are points, a collision
-can only occur within a measure, so unchanged note buffers on the same grid can
-skip the collision scan. A hold can span measures and requires the full check.
+For these moves, the editor checks each destination against its measure and the
+chart's single lane layout. If the projected song passed validation, those checks
+keep it valid. Otherwise the editor runs validation again so any errors describe
+the new locations. Clearing the source flag preserves the same diagnostics.
+
+Publication still checks the whole project's links and looks for new collisions.
+When the projections share an ownership index, moving a point note cannot change
+hold pairings. The collision check includes all notes in changed measures and
+all holds, since a hold can reach into a changed measure from an untouched one.
+For note-only drags, strictly ordered BGM cells within each measure prove that
+no two events share a column and row. Other cases use the full BGM collision check.
 
 #### Writing changes back to the program
 

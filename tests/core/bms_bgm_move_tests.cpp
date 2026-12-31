@@ -4,6 +4,7 @@
 #include <wormedit/formats/bms_writer.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
@@ -377,6 +378,30 @@ auto note_drag(document_history_t& history, const note_t& note, update_note_move
     return result;
 }
 } // namespace
+
+TEST_CASE("A tap drag distinguishes unordered BGM events from duplicate cells",
+          "[bms-program-edit][note-move]") {
+    auto input = prepared("#BPM 120\n#WAV01 a.wav\n#00101:0101\n#00211:01\n");
+    auto nodes = std::vector(input.program.nodes().begin(), input.program.nodes().end());
+    auto& items = std::get<bms_chart_content_t>(nodes.back().value).items;
+    const auto first = std::ranges::find_if(items, [](const auto& item) {
+        return std::holds_alternative<bms_bgm_content_t>(item.value);
+    });
+    REQUIRE(first != items.end());
+    const auto duplicate = GENERATE(false, true);
+    const auto fraction = duplicate ? rational_t{1, 2} : rational_t{3, 4};
+    items.update(first, [&](auto& item) { std::get<bms_bgm_content_t>(item.value).position.fraction = fraction; });
+    input.program = *bms_program_t::from(std::move(nodes));
+    auto owner = bms_program_document_t::from(difficulty, std::move(input));
+    REQUIRE(owner.value);
+    auto history = document_history_t::from(song_document_t{.id = song_id_t{9101}, .prepared_bms_programs = {*owner.value}});
+    const auto& chart = chart_of(history);
+    const auto note = chart.measures.at(2).notes.at(0);
+    const local_position_t target{note.position.measure, chart.divisions_per_standard_measure / 2};
+    const auto result = note_drag(history, note, {.reference_position = target, .reference_lane = note.lane});
+    CHECK(result.accepted == !duplicate);
+    CHECK(history.undo.empty() == duplicate);
+}
 
 TEST_CASE("A note drags across to the other player's side on a 14K chart", "[bms-program-edit][note-move][dp]") {
     auto history = history_with_profile("#WAV01 a.wav\n#BPM 120\n#00111:01\n#00211:01\n", "bme-14k-left-outside-right-outside");

@@ -266,17 +266,21 @@ from. It could save eight such difficulties and refused twelve.
 |---|---:|---:|---:|---:|
 | Save | 440 ms | 70 ms | 1,060 ms | 238 ms |
 | Load | 1,251 ms | 115 ms | 2,499 ms | 215 ms |
-| Move one note | 287 ms | 9 ms | 225 ms | 13 ms |
+| Move one note | 287 ms | 3.9 ms | 225 ms | 7.3 ms |
 | Delete 1,000 notes | 1,391 ms | 28 ms | | |
 | Replay a journal of two edits | 3,107 ms | 339 ms | | |
 
 Four difficulties of 168,000 objects save in 0.5 s and load in 0.6 s. Applying
-a one-note drag took 298 ms before projection reuse and 33 ms after it. The new
-move timings are medians of nine drags to the next 1/32 step on different
-measures, excluding gesture start and preview. The charts have one unconditional
-Chart node, no holds and an exact grid. These moves share unchanged measures and
-the ownership index. Branches, grid changes and edits to hold endpoints still
-require a fresh playback projection. See [Reusing a projection](../architecture.md#reusing-a-projection).
+a one-note drag took 298 ms before projection reuse, 32.6 ms with projection
+reuse alone and 10.5 ms with validation reuse. Those fixtures have no holds.
+On one difficulty of 168,000 objects with 995 additional holds, validation
+reuse reduced the same tap move from 60.8 ms to 10.1 ms.
+
+The new move timings are medians of nine drags to the next 1/32 step on
+different measures, excluding gesture start and preview. The charts have
+one unconditional Chart node and an exact grid. Branches, grid changes and
+edits to hold endpoints still require a fresh playback projection.
+See [Reusing a projection](../architecture.md#reusing-a-projection).
 
 The remaining limits are the totals: 1.5 GiB of text and 110 million JSON values.
 The fixture above uses 1.27 GB, and saves as well with BGM events in place of its

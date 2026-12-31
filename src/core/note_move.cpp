@@ -739,12 +739,13 @@ auto plan_move_gesture(const editor_edit_context_t& context,
     -> std::variant<note_move_plan_t, diagnostic_list_t> {
     const auto& state = context.state;
     const auto& chart = context.scope.chart;
-    const auto* bgm = chart.find_bgm_event(reference);
-    if (bgm && state.selected_note_ids().empty() && state.selected_object_ids().size() == 1 &&
+    if (state.selected_note_ids().empty() && state.selected_object_ids().size() == 1 &&
         state.selected_object_ids().front() ==
-            editor_selection_object_t{editor_selection_object_kind_t::bgm_event, reference})
-        return plan_single_bgm_move(context.history, state, *bgm, position, bgm_lane, virtual_row,
-                                    exact_position);
+            editor_selection_object_t{editor_selection_object_kind_t::bgm_event, reference}) {
+        if (const auto* bgm = chart.find_bgm_event(reference))
+            return plan_single_bgm_move(context.history, state, *bgm, position, bgm_lane, virtual_row,
+                                        exact_position);
+    }
     if (virtual_row)
         return diagnostic_list_t{
             error(diagnostic_code_t::row_out_of_range, "Mixed moves require authored chart rows")};
@@ -753,8 +754,24 @@ auto plan_move_gesture(const editor_edit_context_t& context,
                                      exact_position, bgm_lane);
 }
 
+// Imported BGM usually arrives in column and row order within each measure.
+// Strict order proves there are no existing duplicates on a note-only drag.
+auto has_ordered_bgm_cells(const chart_document_t& chart) -> bool {
+    for (const auto& measure : chart.measures) {
+        const bgm_event_t* previous{};
+        for (const auto& event : measure.bgm_events) {
+            if (event.position.measure != measure.id) return false;
+            if (previous && std::tie(previous->source_lane, previous->position.row) >=
+                            std::tie(event.source_lane, event.position.row)) return false;
+            previous = &event;
+        }
+    }
+    return true;
+}
+
 auto find_bgm_move_collision(const chart_document_t& chart, const note_move_plan_t& plan)
     -> std::optional<object_id_t> {
+    if (plan.bgm_moves.empty() && has_ordered_bgm_cells(chart)) return std::nullopt;
     std::set<std::tuple<std::uint64_t, std::uint64_t, std::uint64_t>> taken;
     std::optional<object_id_t> collision;
     for (const auto& measure : chart.measures)

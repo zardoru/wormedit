@@ -52,6 +52,7 @@ auto has_chart_virtual_tail(const chart_document_t& chart) -> bool {
 }
 
 void sync_virtual_tails(song_document_t& document) {
+    if (document.charts.empty()) return;
     // Mirrors extend_charts_to_audio_end: only decodable music/BGM bounds a chart.
     const auto has_timed_bgm = std::ranges::any_of(document.resources, [&](const auto& resource) {
         const auto timed_role = std::ranges::find(resource.roles, resource_role_t::music) !=

@@ -1,9 +1,33 @@
 # Edit pipeline
 
-**To change how notes behave, open [notes.cpp](../src/edits/notes.cpp).**
-The editor finds the notes and handles Undo. You decide what happens to one note.
+A song project can contain several playable versions of the same song. Each version is a
+**chart**. It describes which notes to play, where they fall in the music, and which sounds
+they trigger. **Compose** is the workspace where you edit a chart.
+
+Suppose you draw over an existing note. Three different pieces of code answer three questions.
+The canvas figures out which note is under the pointer. The brush rule in
+[notes.cpp](../src/edits/notes.cpp) decides whether to keep it, remove it or block the stroke.
+The editor collects the changes and makes them undoable together. If you want Draw to behave
+differently on an occupied key, start with the brush rule.
+
+This guide follows a change from user input to Undo. You can read it in parts.
+
+- **Trying the code for the first time?** Start with the small experiment below.
+- **Tracing a bug?** [Follow a keysound brush stroke](#follow-a-keysound-brush-stroke)
+  or [find the files for a feature](#feature-to-owner-index).
+- **Adding something?** Start with [a chart edit](#adding-a-chart-edit),
+  [a change that spans the UI and core](#adding-a-cross-layer-surface) or
+  [several edits that should undo together](#composing-edits).
+- **Looking up a subsystem?** Jump to [feature details](#how-individual-features-use-the-pipeline),
+  [opening and exporting files](#file-preparation-and-publication) or the [glossary](#glossary).
 
 ## Try one change in 30 seconds
+
+Rotate left moves notes one playable key to the left on each side of the chart.
+The first key wraps to the last key on that side. Scratch and pedal lanes stay put.
+
+The keys are numbered from zero, so four keys have indices 0 through 3. This experiment
+deliberately sends the first note to index 4 so you can see how the test catches the mistake.
 
 Open [move_notes.cpp](../src/edits/move_notes.cpp). In `rotate_left`, change
 `return count - 1;` to `return count;`. In VS Code, press Ctrl+Shift+B
@@ -29,61 +53,139 @@ it again. This uses a C++23 compiler and skips the editor build.
 
 ## The model
 
-```
-                    ┌─► direct command ─────────────────────────────┐
-input ─► dispatch ──┤                                               ├─► transaction ─► core edit
-                    └─► gesture runner ─► gesture ─► proposal_t ────┘         │
-                                                                              ▼
-                                         outcome ◄── result ◄─────────── commit / reject
-```
+First ask **what should change when the user finishes?** The answer tells you where to look.
 
-Clicking a menu item sends a command. Dragging a note previews a change until
-you release it. Both paths reach the same transaction, which accepts the whole
-edit or leaves the chart alone. A successful change gets one Undo step.
+| What the user does | Where the change lives | How long it lasts |
+|---|---|---|
+| Scrolls to a different measure | The editor's view of the chart | The chart data stays the same, even if the editor remembers the view. |
+| Drags a note to try a new position | A pending interaction | The editor can draw the proposed position and discard it on cancellation. |
+| Accepts a move | The song document, which contains the charts and shared project data | The change can be undone and will be included when the project is saved. |
+
+The **live document** is the version the editor currently accepts as the project.
+To change it, the editor groups related work into a **transaction**. Each step can inspect
+the results of earlier steps. Only when the whole change succeeds does the editor make the
+new version live. In this guide, that last step is called **publishing** the document.
+Saving to disk is a separate operation.
+
+### Follow a keysound brush stroke
+
+A keysound is a sound that plays when you hit a note. Imagine choosing a snare sample,
+dragging across two existing notes, then passing back over the first one before releasing
+the mouse. You can follow the whole stroke in
+[resource_paint_gesture.cpp](../src/core/resource_paint_gesture.cpp).
+This brush assigns sounds to notes that are already there. The Draw brush above places notes.
+
+1. **Press.** `pending_resource_paint_gesture_t::begin` checks that the editor has captured
+   the pointer so it can keep receiving the drag. It checks the chosen sample and calls
+   `revise` for the first note.
+2. **Drag.** `revise` collects the IDs of editable notes. An ID identifies a particular note
+   even when its screen position changes. The return trip over the first note adds nothing
+   because its ID is already in `visited`. At this point the brush has two targets and
+   neither note has changed sound.
+3. **Release.** `apply` starts a transaction. `stage_resource_assignment` assigns the snare
+   to both notes in the working copy. On charts with an osu! hitsound palette, the
+   next step also writes the settings captured when the stroke began. Compose supplies
+   the defaults if the user had no settings armed.
+4. **Finish.** `commit_editor_edit` commits the change under **Paint keysounds**. One Undo
+   restores both notes, including their previous hitsound settings.
+
+Why wait until the end? Suppose the second step in `apply` cannot find a target. It returns
+an error before the commit. Even though the first step wrote the snare into the working
+copy, the live notes still have their original sounds. If the brush visited only locked
+notes, the target list is empty and `apply` accepts the stroke without creating an Undo step.
 
 ### Commands, gestures and Undo
 
-- **Direct commands:** menu items, shortcuts and Compose actions. Each command or Compose enum has
-  one route to its handler *(T-636)*. The handler builds the edit and runs it.
-  In `application.cpp`, `implementation_t::invoke_current_command` refreshes registry enablement
-  before invoking a command; shortcut resolution also refreshes state for each input event.
-- **Gesture dispatch:** pointer drags, paint and keyboard holds. The gesture runner owns the
-  lifecycle (begin → update → commit or cancel), the "another gesture is already active" and
-  stale checks, and the result. A gesture holds only its planning and the edit it proposes
-  *(T-634)*.
-- **Proposals:** a gesture, drag or staged preview produces a `proposal_t<Payload, Stamp>`, the
-  payload plus the document stamp it was planned against. `revise` updates it. `apply_proposal` applies it through the transaction and is
-  the commit *(T-630, T-634)*.
-- **Transaction (the executor):** `document_command_transaction_t` is the only way to change the
-  document. It checks the stamp, copies the document lazily once, runs the edit, rejects
-  without publishing, detects a no-op, and commits once with its Undo label *(T-607, T-637)*.
-  `stage` resolves the working chart and passes the chart/document to an edit without
-  publication. Nested stages share one copy; a rejected stage blocks the outer commit while
-  retaining working storage until callbacks unwind. Typed `stage<Operation>` adds declared
-  limits, event caps and postvalidation; `chart_edit_operation` in `core/command.h` lists what an
-  operation must declare. `execute<Operation>` stages and then publishes once. Undo stores snapshots, so there is no separate command object. The proposal's payload, or the
-  direct command's operation, *is* the edit.
-- **Core edit:** a plain function or `apply(transaction&)` in `src/core` that changes chart data.
-  This is where domain logic lives.
-- **Failure views:** edit code returns diagnostics only. The public action and gesture boundaries
-  attach a missing failure view through `editor_interaction_result_t::ensure_view`, after rollback
-  and terminal gesture cleanup, using the caller’s history and state.
-- **Results going up:** the transaction returns `document_command_result_t` (applied, revision
-  and diagnostics); `command_result_with_t<Payload>` adds domain data when an edit needs it.
-  The gesture path carries its result in `editor_interaction_result_t`, and direct commands in
-  `compose_action_outcome_t`; the shared finishers deliver feedback and rebinding *(T-618)*.
-  Expected failures use `result_t<T, E>`, optional values with diagnostics use `attempt_t<T>`,
-  and reports that retain partial work on failure return that report directly. Shared
-  `failure_code_t` names failures while domain owners retain their lifecycle phases *(T-633)*.
+**Dispatch** means choosing the code that handles an input. A **direct command** has enough
+information to run immediately. A **gesture** collects information over several input events.
+Both can request the same underlying edit. For example, ordinary sound assignment and the
+brush above both call [`stage_resource_assignment`](../src/core/resource_assignment.cpp).
+
+```text
+Menu or shortcut  →  command handler  ──────────────────┐
+                                                      ├→ transaction → core edit on working copy
+Press and drag    →  begin → update → release ─────────┘                   │
+                               └→ cancel                                  ├→ changed → commit once
+                                                                          ├→ unchanged → no Undo step
+                                                                          └→ rejected → keep live document
+```
+
+#### Choosing and preparing an edit
+
+Each command or Compose action has one route to its handler. A shortcut can arrive after
+the selection changes, so the editor checks which commands are available for each input
+event. In `application.cpp`, `implementation_t::invoke_current_command` refreshes the
+command registry before invoking the handler.
+
+The **gesture runner** is shared code that starts, updates and ends gestures. It checks
+whether another gesture is already active and whether the original target is still current.
+The individual gesture supplies the rules specific to the tool, such as which notes to collect.
+
+For a revisable preview, `proposal_t<Payload, Stamp>` pairs the proposed change (the payload)
+with a record of what it was planned against (the stamp). Imagine previewing a paste and
+then switching projects. The same row and note IDs might exist in both projects. Checking
+the stamp prevents the old preview from writing into the new project. We call a proposal
+**stale** when that check fails. `revise` updates a proposal and `apply_proposal` submits
+it through the transaction.
+
+#### Running the edit
+
+[`document_command_transaction_t`](../include/wormedit/core/command.h) waits until it needs
+writable data before copying the document. If the caller passes a stamp to the constructor,
+the transaction checks it and rejects stale work. The keysound brush passes only the
+document history because the gesture runner has already checked the captured context.
+
+A **core edit** is
+the code that checks the chart rules, changes that copy and describes the effect.
+It can be a function or an operation with an `apply` method.
+
+- Use `stage` to run one part of a larger edit. It finds the working chart and passes it
+  to the edit. Nested calls share the same copy. If one fails, the outer commit is blocked.
+  The copy stays alive until the calling functions return so their references remain valid.
+- `stage<Operation>` also checks the operation's declared limits, event counts and resulting
+  data. See `chart_edit_operation` in the same header for the required declarations.
+- Use `execute<Operation>` when the operation is the whole command. It stages the change
+  and finishes the transaction. Undo keeps snapshots of document state, so a new operation
+  needs no separate implementation of its inverse.
+
+#### Showing the result to the user
+
+An edit can explain a failure with **diagnostics**, such as a message identifying a locked
+note. The editor first discards rejected changes and cleans up any gesture that ended.
+Only then does `editor_interaction_result_t::ensure_view` fill in a missing view from the
+caller's history and state. This keeps the screen consistent with the chart the user can edit.
+
+| What you need to know | What to inspect |
+|---|---|
+| Did the transaction apply, and which document revision is current? | `document_command_result_t` carries those answers and the diagnostics. |
+| Did the edit also produce data such as a count of moved notes? | `command_result_with_t<Payload>` includes that extra data. |
+| How does the result reach the UI? | Gestures return `editor_interaction_result_t`. Direct Compose actions return `compose_action_outcome_t`. Shared finishing code delivers feedback and reconnects the editor to the updated data. |
+
+When writing a helper, use `result_t<T, E>` for a value or an expected error and
+`attempt_t<T>` for an optional value accompanied by diagnostics. If callers need a report
+even after partial failure, return the report directly. `failure_code_t` identifies what
+went wrong. Each feature records which step it was performing when it failed.
 
 ## How individual features use the pipeline
 
+Use this section as a reference. An **owner** is the piece of code responsible for a
+decision or a piece of data. For example, a timing dialog can display a draft, but the
+timing editor decides what confirming it will do.
+
+- [BMS branches and edit targets](#bms-charts-and-edit-targets) explain why the notes you
+  can see may come from several places in a file.
+- [Timing links](#timing-links-and-keysound-painting) explain how one edit can affect several charts.
+- [Autosave and recovery](#autosave-and-recovery) explain how accepted changes survive a crash.
+- [Input and selection](#compose-input-and-selection) and [lane keys](#lane-keys-holds-and-selection-history)
+  explain what the editor remembers between input events.
+
 ### Timing drafts and project settings
 
-Compose timing staging is owned by `sys::runtime::timing_edit_t`: begin, draft updates,
-confirmation, moves, deletion and cancellation all enter its dispatcher. The application routes
-frontend actions to that owner; projections borrow its stage through `stage_view()`. This same
-boundary supports event-harness workflows without a second dispatcher or direct test commits.
+When you type a new tempo, the editor needs somewhere to keep the unfinished value.
+`sys::runtime::timing_edit_t` holds that draft and handles starting, revising, confirming,
+moving, deleting and cancelling timing edits. The UI reads the draft through `stage_view()`.
+The [event harness](frontend-event-harness.md) sends actions through the same dispatcher,
+so a test can exercise confirmation exactly as the UI does.
 
 Document-only metadata edits may set publication options on `document_edit_effect_t`.
 The shared finisher passes them to commit; project settings preserve existing imported-source
@@ -91,49 +193,99 @@ flags without enabling passthrough for sources that were already edited *(T-263)
 
 ### BMS charts and edit targets
 
-Public BMS import, new-project creation and native load use immutable
-`bms_program_document_t` snapshots in `song_document_t::prepared_bms_programs`.
-Ordinary format difficulties remain in chart vectors; `read_charts` applies the shared
-project chart order across both storage owners. It returns a borrowed pointer span from an
-immutable cached index, invalidated by storage, chart identities, scoped owners and explicit
-order. Copies validate their own storage before borrowing; concurrent first readers publish
-one cache atomically. Effective resource indices live beside each playback/authoring projection,
-so warmed selected catalog and chart-list queries allocate nothing. A scoped difficulty has no
-flat mutable mirror.
-`bms_program_edit_target_t` captures the document stamp, difficulty, scope and exact Chart;
-scope selection resolves its first direct Chart. The active-preview API rejects inactive targets;
-`for_authoring` explicitly resolves inactive or unreachable nodes without changing evaluation choices.
-`document_history_t::read_chart` and transaction reads use that session target; document-only
-`read_chart` continues to supply playback. The detached authoring view includes the selected
-body's Charts and ancestor/common Charts, marking other owners read-only. Inherited object
-updates require deliberately selecting their owning node. Imported hold endpoints without a
-complete playback witness remain read-only markers with a warning, avoiding invented pairings.
-Authoring-origin and read-only markers are derived metadata, never serialized or published.
-`transaction.stage(bms_program_content_edit_batch_t)` changes authoritative typed content,
-retaining recorded owners for updates/deletions. Cross-scope hold edits require a separate
-explicit operation. The shared publication boundary checks bounded alternative evaluations,
-new collisions and unresolved references before validation and the existing Undo publication.
-When the combinations exceed the evaluation budget, `every_bms_value_once` checks each selector value
-at least once instead; exceeding the budget even then rejects the entire edit. Each immutable owner retains at
-most one projection result, keyed by exact evaluation choices and optional authoring Chart,
-including its diagnostics. Reachability, publication, validation and read views reuse it.
-Cache replacement is synchronized; readers retain immutable results and builders return
-detached copies. New owners start cold, so content, settings, catalog and retained-source
-changes cannot reuse stale evidence. Alternative evaluations still run all publication checks.
-Projections remain detached values; the prepared difficulty cannot also have an independently
-writable chart-vector counterpart.
-Runtime event precedence follows program order; original source offsets remain provenance.
-Prepared editor commands share the same typed-operation runner. It validates a detached
-command proposal and extracts the explicitly named event or object IDs into a semantic
-batch; it never publishes an edited projection or infers owners from source order.
-`read_chart` supplies an immutable prepared view for planning; mutable `find_chart` still
-resolves only authored legacy charts. A generic chart operation without a scoped adapter
-rejects explicitly. Native additions retain exact measure fractions, symbolic WAV/BMP
-references and nested identities; layer definitions/defaults remain difficulty settings.
-Position-only timing edits retain their definition references. Imported note/hold annotations
-remain on typed BMS content, and hold edits retain both endpoint identities and WAV values.
-New BGM columns and semantic batches use the complete prepared/history identity ceiling.
-A transaction cannot implicitly write multiple semantic Charts.
+A BMS file can say “always play this passage, then choose one of two endings.”
+Saving only the notes heard during one playthrough would lose the other ending.
+Wormedit therefore keeps the instructions and both endings in a **program**. A
+**projection** is a chart built from those instructions for a particular purpose.
+
+- **Playback** follows the current choices and produces the notes the player will hear.
+- **Authoring** lets you work on a particular part of the program, even the ending that
+  playback skipped. You can see notes from the common passage alongside the ending.
+  To edit a common note, select the part of the program that defines it.
+- A **scope** is a region of the program, such as one branch of a condition. Within it,
+  a capitalized **Chart** means a specific block of chart data. A scope can contain several
+  blocks, so the edit target has to identify the exact block.
+
+#### Finding the chart to read
+
+Importing a BMS file, creating a project and opening a native save all use the same
+representation. Each BMS difficulty has an immutable `bms_program_document_t` snapshot in
+`song_document_t::prepared_bms_programs`. Other formats keep their difficulties in chart
+vectors. There is only one editable source for each difficulty.
+
+Use `read_charts` to list difficulties in project order regardless of where they live.
+It returns a span of pointers into existing storage. If you replace that storage, change
+the chart IDs, replace a BMS program or reorder the charts, ask for the list again.
+
+The list uses a cached index. Each document copy checks its own storage before borrowing
+the index. If several threads request the first index at once, they share one atomically
+published result. Each projection also indexes the resources available to it. Once those
+indices exist, looking up the selected catalog or chart list needs no new allocation.
+
+#### Choosing the block to edit
+
+Selecting a scope chooses its first direct Chart. `bms_program_edit_target_t` remembers
+the exact Chart along with the scope, difficulty and document stamp. The active preview
+accepts only targets that participate in playback. Use `for_authoring` to inspect an
+inactive or unreachable block without changing which ending plays.
+
+The choice of reader matters. `document_history_t::read_chart` and transaction reads
+follow the editor's selected target. Calling `read_chart` on the document alone gives
+you the playback version. That distinction lets the editor show the second ending while
+the player continues to use the first.
+
+The authoring view marks notes inherited from a surrounding block as read-only. An imported
+hold presents a second problem. If playback cannot establish which start and end belong
+together, the editor shows the endpoints as read-only markers with a warning. Guessing a
+pair could change a different hold. These warnings and ownership markers exist only in
+the view and never become part of the saved chart.
+
+#### Checking the other branches
+
+A change to the common passage can collide with a note in the ending you cannot see.
+Before committing, the editor checks alternative choices for new collisions and references
+that no longer resolve. The number of possible playthroughs grows with each independent
+choice, so the editor limits how many it evaluates.
+
+If checking every combination would exceed that limit, `every_bms_value_once` checks
+each possible value of each selector at least once. This provides less coverage than
+testing every combination. If even that smaller set exceeds the limit, the edit fails.
+
+#### Reusing a projection
+
+Building a projection can be expensive. Each immutable program keeps one result and its
+diagnostics. The playback choices and, when applicable, the exact authoring Chart must
+match before a reader can reuse it. Reachability checks, validation and publication can
+all use that result. Each alternative still goes through the full publication checks.
+
+Readers can keep using an immutable result while another thread replaces the cache.
+Builders get independent copies. Changing content, settings, the catalog or retained source
+creates a new program with an empty cache, so earlier results cannot leak into a new edit.
+
+#### Writing changes back to the program
+
+Use `read_chart` to plan the change. The mutable `find_chart` only finds charts stored
+directly in the older chart vectors. An operation that lacks an adapter for a scoped
+program reports that it cannot make the edit.
+
+The shared runner checks the proposed change on a separate copy. It takes the event or
+object IDs explicitly named by the operation and builds a batch of changes to the
+underlying program. `transaction.stage(bms_program_content_edit_batch_t)` applies that
+batch to the block that owns each object. A batch cannot silently edit a second Chart.
+Moving a hold across scopes needs an explicit operation.
+
+The order of statements in the program determines which event takes precedence at runtime.
+Offsets in the imported file tell us where a statement came from. They cannot tell us
+which block should receive an edit.
+
+New objects keep exact fractions of a measure, symbolic WAV and BMP references and nested
+IDs. Layer definitions and defaults belong to the difficulty. Moving a timing event keeps
+its definition reference. Editing an imported hold preserves its annotations and the IDs
+and WAV values of both endpoints.
+
+New background music (BGM) columns and batches allocate IDs above those already used by
+the prepared program and document history. This prevents Undo from bringing back an older
+object with an ID that has since been reused.
 
 Flat BMS imports use one semantic Chart. Ordered opaque Text inside its content
 retains blank lines, comments and unknown statements without creating another
@@ -143,92 +295,153 @@ budgets, codec validation and writer, including source-equivalence verification.
 
 ### BMS note transfers and branch edits
 
-The explicit BMS note-transfer command names source and destination Charts within one
-scoped difficulty. It resolves selected notes through the source authoring projection,
-collects both proven imported hold endpoints, then constructs one immutable graph with
-both content lists changed. Moves retain identities; copies allocate above current,
-Undo and Redo identities. Exact positions, attributes and symbolic WAV references remain;
-the destination's ordered declarations supply their usual bindings. Source and playback
-selection do not change. Mixed owners, retained sound-channel points and unproven or
-cross-owner holds reject. Inactive imported endpoint markers still require a complete
-playback witness; this command does not invent a pairing or change preview choices.
-The shared publication runner validates all bounded outcomes, including hidden collisions
-and re-pairing of surviving unchanged imported hold endpoints, and publishes one Undo step. Generic content batches retain their single-Chart restriction.
+#### Moving notes between blocks
 
-Prepared RANDOM range edits preserve all nodes and arm values, warn about unreachable
-IF/ELSEIF arms, and clear an invalid explicit preview choice without choosing a replacement.
-Shared evaluation reconciliation removes missing selectors and out-of-range RANDOM choices
-before constructing the proposed immutable owner. The parameter and cleared choice publish
-in one Undo step; invalid fixed settings or unprovable bounded outcomes reject the entire edit.
+Transferring notes is an exception to the usual one-Chart rule. The command names both
+the source and destination Charts within one difficulty. It looks up the selected notes
+in the source authoring view and builds a new program containing both updated lists.
+The editor keeps the same source selection and playback choices.
 
-Prepared structural deletion previews the complete typed subtree and requires an explicit
-confirmation tied to its original project, revision, difficulty and node. It removes only
-that subtree, retains shared pools, and drops evaluation choices only for removed selectors.
-Commit, Undo and Redo reconcile dangling prepared target IDs before publication observers:
-walk the previous ancestry to the nearest surviving scope and choose its first Chart.
-A valid session target remains selected through semantic Undo; history does not restore
-an old selection. Missing difficulties, projects or previous ancestry clear the target instead.
+A move keeps the note IDs. A copy gets fresh IDs above those used by the current project,
+Undo and Redo. Both preserve positions, attributes and symbolic WAV references. The
+destination's declarations decide what each WAV symbol means there.
 
-Prepared unwrap previews ordered child promotion and its reachability/definition effects.
-Affected IF continuations and selector-dependent branches become explicit bare scopes only
-after the caller confirms unconditional conversion; ordinary promotion confirmation cannot
-authorize that conversion. CASE conversion reports removal of selector-specific SKIP behavior.
-All bodies and surviving node identities remain, unrelated nested conditions retain their
-selectors, and the shared publication checks reject newly simultaneous collisions. Move,
-delete and unwrap share proposal staging and detached preview execution. Native schema v15
-adds bare scopes; BMS emits their ordered contents without conditional markers. Direct CASE
-promotion and unproven fixed-setting bindings refuse rather than retaining hidden gating or
-rebinding a selector.
+The command requires a single source block and rejects retained sound-channel points.
+For a hold, both endpoints must belong to that block and playback must establish that they
+form a pair. This also applies to markers visible only in an inactive branch.
+
+Before committing one Undo step, the editor checks the alternative outcomes described
+above. It looks for hidden collisions and checks that the move did not accidentally pair
+an untouched hold endpoint with a different partner.
+
+#### Changing the range of RANDOM
+
+Suppose a RANDOM selector allows values 1 through 3 and the user reduces its maximum to 2.
+The editor keeps the IF or ELSEIF branch for 3 and warns that it can no longer run. If the
+user had explicitly chosen 3 for preview, the editor clears that choice without picking
+a replacement.
+
+The same check removes choices for missing selectors before constructing the new program.
+The range and preview choice change together in one Undo step. Invalid fixed settings or
+an inability to check the required outcomes cause the entire edit to fail.
+
+#### Deleting a branch
+
+The preview shows the branch and all its descendants. Confirmation applies only to that
+node in the original project, revision and difficulty. Deletion keeps shared resources
+and removes preview choices only for selectors that disappeared.
+
+The selected edit target can disappear after a commit, Undo or Redo. Before notifying
+observers, the editor walks up the old tree to the nearest surviving scope and selects
+its first Chart. If the project, difficulty or ancestry is unavailable, it clears the
+target. If the current target survived, Undo leaves it selected.
+
+#### Removing a condition while keeping its contents
+
+**Unwrap** moves the contents up one level in their original order. The preview shows
+which blocks can now run and which definitions apply. A passage that used to play only
+sometimes could now play every time. That change needs its own explicit confirmation.
+
+Affected IF continuations and selector-dependent branches become **bare scopes**, groups
+with no condition. Converting a CASE also reports the loss of its selector-specific SKIP
+behavior. Direct CASE promotion is unsupported. The editor also refuses a change if it
+cannot establish which selector a fixed setting belongs to.
+
+Surviving nodes keep their IDs and unrelated nested conditions keep their selectors.
+The editor checks for collisions between passages that can now play together. Move,
+Delete and Unwrap all preview on separate copies through the same proposal mechanism.
+
+Native schema 15 introduced bare scopes. BMS export writes their contents in order
+without surrounding conditional markers.
 
 ### BMS selection and gestures
 
-Session target selection stays outside document history. Gesture and proposal stamps pin
-that selection, including through terminal gesture cleanup and continuation after a
-partial chord commit. Changing the session selection cannot retarget a captured insert;
-captured existing-object updates resolve their recorded owner. The project-owned BMS scope
-runtime owns node selection, drafts and destructive confirmations. Target changes clear object
-and retained-range selection and transient selection history while preserving cursor/viewport;
-valid nodes remain selected through document Undo. Scope tree and diagnostic views cache by
-revision and selected node, separately from playback. Stale drafts require explicit reload and
-rejected edits retain their text. Widgets emit typed, captured requests and never mutate the graph.
-Delete, unwrap promotion and unconditional conversion use distinct frontend confirmation operations;
-a confirmation cannot authorize a different pending operation.
-Project/revision captures reject
-another project even when its revision happens to match.
+#### What stays selected?
 
-Notes/holds, resource placement/strokes/assignment, clipboard content, timing points and
-Kiai spans, recipes, scoped metadata/offsets, selected moves/resize/delete/quantize/shift,
-hitsounds, labels and layer edits route through these shared prepared boundaries.
-Unconditional measure geometry, virtual-measure extension, complete lane mappings,
-scoped catalog imports and full-program difficulty duplication/import have typed adapters.
-Conditional geometry/timing links, retained-stem rewrites and unsupported multi-owner
-operations retain atomic capability refusals with diagnostics. Shared resource and asset
-metadata stays in canonical project pools; WAV/BMP declarations and references belong to
-semantic Charts. Sound lists and pickers read effective aliases from the selected authoring
-projection, without attaching scope aliases to the global resource pool.
+The branch you are editing is a session choice. Undoing a document edit leaves you in
+that branch if it still exists. Switching branches clears selected objects, ranges and
+temporary selection history. The cursor and visible part of the chart stay where they were.
+
+A gesture remembers the target it started with. Switching branches cannot redirect an
+insert that is already in progress. This also holds when the user releases one key of a
+chord and keeps the other keys down. Edits to existing objects use their recorded owners.
+
+#### What happens to an unfinished draft?
+
+The project's BMS scope controller keeps the selected node, drafts and pending confirmations.
+It caches the scope tree and diagnostics by document revision and selected node. Playback
+has its own cache, since the playing branch can differ from the one being edited.
+
+A rejected edit leaves the draft text available for correction. If the underlying document
+has changed, you must explicitly reload the stale draft. Widgets send requests to the
+controller. They cannot directly rewrite the program.
+
+Delete, Unwrap and conversion to unconditional content each require a distinct confirmation.
+The editor checks the project as well as the revision. Two projects can have the same
+revision number.
+
+#### Which edits work across branches?
+
+Notes, holds, sound assignments and strokes, clipboard operations, timing points, Kiai
+spans, recipes, metadata and offsets all use the target checks above. The same applies
+to moving, resizing, deleting, quantizing or shifting a selection and editing hitsounds,
+labels and layers.
+
+Dedicated adapters handle unconditional measure layouts, extending the chart into empty
+measures, complete lane mappings, importing catalogs into a scope and copying or importing
+a whole difficulty. If a change requires unsupported work across owners, conditional
+geometry or timing links, or rewriting retained stems, the editor explains the problem
+and rejects the whole edit.
+
+#### Why can a sound name change between branches?
+
+The project shares resources and asset metadata across difficulties. A WAV or BMP symbol,
+however, belongs to a particular Chart. The sound picker looks up the symbol in the
+selected authoring view. A name defined in one branch therefore stays local to that branch.
 
 ### Saving BMS programs
 
-Native schema v16 persists complete scoped programs, native difficulty settings, exact
-fractions, retained source provenance, opaque Text bytes and shared catalog references.
-Schema v29 records a narrower import projection limit on the BMS difficulty. Projection
-fits shared measure geometry exactly and may snap content fractions to the nearest row
-under the limit. The prepared program retains the exact fractions. Playback, alternate
-evaluations, authoring and native reload use the same limit. Missing limits use the
-historical default.
-Optional filesystem-resolution evidence preserves an authored token through automatic
-extension/case lookup, but cannot authorize stale-source export after an explicit asset relink.
-Public legacy native load migrates every BMS difficulty atomically. Migration reconciles
-edited native values with the independent legacy codec witness, preserves annotations,
-layers, native event families and inactive bodies, and allocates above current/Undo/Redo
-identities. Unprovable or malformed legacy data rejects without publishing a partial graph.
-Sparse ambiguous lane channels require an explicit profile through the asynchronous import
-options dialog. The raw-statement editing API, source mutation helpers and legacy panel
-routes are retired. The private read-only decoder/encoder remain codec witnesses and a
-one-way migration boundary. Public BMS export writes the complete scoped program by
-default; explicit flattening still uses playback choices and existing loss policy.
+#### What survives a round trip?
+
+Since schema 16, native projects store the complete program, difficulty settings, exact
+fractions of a measure, references to the shared catalog and information about where the
+data came from. They also keep the original bytes of uninterpreted Text, such as comments.
+
+The editor has a limit on how many rows it can use to represent a measure. The projected
+grid must fit the shared measure layout exactly. An individual note may appear on the
+nearest available row while the underlying program keeps its exact fraction.
+
+Schema 29 records a difficulty's narrower import limit so playback, other branch choices,
+editing and reopening the project all use the same grid. Older files without that field
+use the historical default.
+
+#### Resolving assets and older files
+
+An import can find a file even if the extension or capitalization differs. The editor can
+remember that match and preserve the original spelling on export. Once the user explicitly
+links a different asset, the old match no longer justifies writing the original reference.
+
+When an older project opens, the reader compares edited values with what the old codec
+can establish from the source. It carries over annotations, layers, native events and
+inactive branches. It assigns new IDs above those already used in the document and history.
+If any difficulty is malformed or cannot be reconciled, the whole migration fails.
+
+The old decoder and encoder remain available internally for that comparison and migration.
+The raw statement editor, source mutation helpers and old panel routes have been retired.
+
+#### Import and export choices
+
+If a BMS file uses too few channels to identify its lane layout unambiguously, the import
+dialog asks the user to choose a profile.
+
+BMS export normally writes every branch. Choosing **flatten** exports the version selected
+for playback. The usual export rules for handling information loss apply.
 
 ### Timing links and keysound painting
+
+Two difficulties can share timing. If you move a bar line in the source chart, the editor
+must work out where it belongs in the linked chart before accepting the move. If it cannot
+place the bar line there, both charts keep their old timing.
 
 Timing links materialize through `reconcile_timing_links` in the shared publication boundary,
 before document validation and journal/Undo publication. It compares each unchanged active
@@ -237,6 +450,7 @@ sources in dependency order with measure layouts first. Exact mappings and stabl
 belong to the timing-link owner. A failed mapping, missing source or capacity failure rejects the
 entire initiating edit and its propagation. Detached transaction previews use this same path;
 Undo/Redo restore already resolved snapshots. Domain edits contain no link lifecycle plumbing.
+
 Explicit link/detach/relink edits stage through the same transaction and require confirmation
 before replacing local category data.
 
@@ -248,31 +462,65 @@ reject the entire stroke.
 
 ### Autosave and recovery
 
-Live history may attach `document_publication_observer_t` through the autosave loop.
-The `wormedit::persistence` target contains journal, autosave, recovery, startup and
-native filesystem storage services. It depends on the core document and codec
-contracts through a one-way link.
-The shared commit and Undo/Redo boundaries capture the accepted post-state with its prior
-revision and command label without waiting for recovery workers. Detached previews constructed through the shared preview
-runner have no observer. Domain edits contain no journal code.
-`command_journal_runtime_t` diffs, serializes and appends through `async_job_t`; the single
-writer retains the accepted snapshot and sequence metadata without decoding its own
-output. Journal version 2 stores compact native seeds and id-keyed accepted-value deltas,
-using the native codec's serializers and shared collection definitions. Immutable BMS
-owners compare by pointer, then typed node/content identity before encoding changed values;
-inactive bodies and shared catalog changes remain lossless. Deltas chain to the preceding sequence and checksum; the writer does not re-validate the whole document for a delta, only for a seed. Missing publications,
-unsupported comparisons, size bounds and the 128-delta replay budget force a new seed.
-Version 1 journals remain readable. Recovery parses each seed into an encoded tree,
-patches deltas with cached collection positions, and runs full native validation once
-on the final state of the segment; a reconstructed validation failure recovers the latest seed with
-a diagnostic. Project saves are compact JSON; readers also accept indented files. A successful autosave
-acknowledges its captured journal cursor before compaction, preserving later publications
-and their required seed. Capacity or I/O failures request an early native checkpoint
-through the existing autosave coordinator. Explicit Save and shutdown report durability
-only after flushing the journal and any required checkpoint. Recovery preparation anchors
-media paths for snapshots and journals; generator recipes retain their project-relative
-reload origins and frozen source. Reader and writer budgets share
-`command_journal_limits_t`; bounded queue overflow also requests a checkpoint.
+The recovery **journal** records accepted changes between full saves. A **seed** is a
+complete starting snapshot. A **delta** records what changed since the preceding entry.
+Recovery starts with a seed and applies the deltas in order. A preview never enters this
+sequence, so a crash during a drag cannot turn an unconfirmed preview into a saved edit.
+
+#### What gets recorded?
+
+The autosave loop can attach a `document_publication_observer_t` to live history. On commit,
+Undo or Redo, the observer captures the resulting document, the previous revision and the
+command label. Undo matters here. If you delete a note, undo the deletion and then crash,
+recovery needs to know that you restored the note.
+
+The editor can keep working while `command_journal_runtime_t` writes the entry through
+`async_job_t`. A single writer keeps the last accepted snapshot and its sequence information
+in memory so it can compare the next snapshot without rereading the file.
+
+#### When does the writer need a full snapshot?
+
+Version 2 uses the native project serializers and collection definitions. A delta identifies
+changed items by ID and stores their accepted values. Each entry refers to the preceding
+sequence number and checksum so recovery can tell which entries belong together.
+
+For BMS, the writer first checks whether the two snapshots share the same immutable program.
+If they differ, it compares nodes and their contents by ID. This catches edits to an inactive
+ending and changes to the shared catalog even when the audible chart sounds identical.
+
+The writer starts a new seed if it missed a change, cannot compare two versions safely,
+reaches a size limit or would need more than 128 deltas for replay. It validates the entire
+document when writing a seed. Repeating that work for every delta would make the cost of a
+small edit depend on the size of the whole project.
+
+#### How does recovery replay the journal?
+
+Recovery reads a seed into a tree of encoded values. It remembers where collection entries
+are so it can apply successive deltas by ID. It then validates the complete reconstructed
+project once for that segment. If validation fails, recovery returns to the latest seed
+and reports the problem. The reader still accepts version 1 journals.
+
+Recovery also establishes where to resolve media paths for both snapshots and journals.
+Generator recipes keep their frozen source and the project-relative paths used for Reload.
+
+#### When can autosave discard old entries?
+
+Suppose autosave captures the project and you move another note while the file is being
+written. The save records its position in the journal when it starts. Once it succeeds,
+the writer can compact the journal up to that position. It keeps the later move and the
+seed needed to replay it.
+
+The reader and writer share `command_journal_limits_t`. If the queue fills, a capacity
+limit is reached or an I/O operation fails, the autosave coordinator requests an early
+**checkpoint**, a full native save. Explicit Save and shutdown wait for the journal to
+flush and any required checkpoint to finish before reporting that the data is safely stored.
+
+#### Where does this code live?
+
+The `wormedit::persistence` target contains the journal, autosave, recovery, startup and
+filesystem services. It depends on the core document and codec interfaces. Individual
+edits need no knowledge of the journal. Native saves use compact JSON, and readers also
+accept indented JSON.
 
 ### Sound auditions
 
@@ -297,76 +545,108 @@ and queue/progress services retain their domain lifecycles and publication rules
 
 ### Dock layout and display services
 
-Compose's right dock uses `ui_layout_preferences_t` as its sole visibility/order/size/arrangement owner.
-`src/ui/nuklear/dock.cpp` handles the strip, split and width captures; `compose_panel.cpp` wraps
-existing panel renderers in independent scrolling groups. The typed record is stored under
-`layout.compose_dock` in the existing atomic application preferences file. Dock record version2
-adds the side-by-side preference; version1 records retain their stacked arrangement. Geometry
-falls back to stacking when two minimum-width columns do not fit, without changing the preference.
-The right strip owns panel activation and the arrangement toggle. Drag captures defer
-publication until release; hiding Compose or losing input cancels capture without a late click.
-Markers embeds the same bounded bookmark-list controls and projection as the popup chooser.
-Position/name sorting is view state. Manual bookmark ordering is document-owned presentation
-metadata, persisted natively and edited through the document transaction; it never changes
-marker positions or scoped BMS content.
+#### Arranging the right dock
 
-Display service ownership lives in `sys/app/application_frame_services`: the
-event batch retains a second edge for the same key/button until the next frame,
-leaving subsequent SDL events queued in order. Hidden/minimized/occluded frames
-retire frontend commands without submitting them, while input, audio, jobs and
-autosave continue. The application-owned display watchdog reads atomic progress,
-reports a presentation stall once, and stops before SDL teardown.
-SDL remains the cross-platform renderer abstraction. The audited private SDL
-source override waits at most 50 ms per frame for the display, and only polls while it is
-stalled. It uses presentation fences on Linux, requires the maintenance extensions at startup,
-and preserves Metal on Apple platforms. See [the override contract and checks](../cmake/sdl/README.md).
+`ui_layout_preferences_t` records which panels are visible, their order and size, and
+whether they should sit side by side. The application saves this under `layout.compose_dock`
+in its preferences file. Version 2 adds the side-by-side option. Older records open stacked.
 
-Smooth playback depends on three steps, each with one owner. `frame_cadence_t` turns the uneven
-times at which the loop wakes into evenly spaced display times. `presentation_clock_t` gives the
-song position at such a time: it keeps a steady line through the output's reports, which arrive a
-block at a time, instead of following each one. Drawing then shows content that scrolls from
-frame to frame between whole pixels: `scroll_motion_t` tells a scroll from a jump,
-`motion_scope_t` moves Compose's scrolling content as one filtered picture, and `shape_slide_t`
-moves single shapes in the player preview, where scroll speeds differ per note. A field at rest is
-always drawn on whole pixels, as is everything under the software renderer. When frames keep missing
-refreshes of a fast display, `frame_pace_t` holds them to a lower even rate, which looks smoother than a
-higher uneven one: 60 on a fixed 120 Hz display, 80 on one that adapts. Only Metal can hold a frame. To
-measure the result,
-run with `WORMEDIT_FRAME_MOTION_LOG=<file.csv>`: it records when each frame was shown and which
-playhead and scroll position it was drawn for.
+The preferred layout and the layout on screen can differ. If the window is too narrow for
+two columns, Compose stacks the panels. Widening the window restores the preferred layout
+because the temporary fallback never overwrote the preference.
+
+The right strip activates panels and switches arrangements. `src/ui/nuklear/dock.cpp`
+tracks strip, divider and width drags until release. Hiding Compose or losing input cancels
+the drag and prevents a stray click. `compose_panel.cpp` lets each panel scroll independently.
+
+#### Sorting bookmarks
+
+Markers and the popup chooser share the same bounded bookmark list and controls. Sorting by
+position or name changes only the view. Manually reordering bookmarks changes the order saved
+in the project, so it goes through the document transaction. Neither action moves a marker
+along the timeline or changes BMS branch data.
+
+#### Processing input while drawing
+
+If a key goes down and up in one frame, the UI needs a chance to observe both transitions.
+`sys/app/application_frame_services` holds the second transition for that key or button
+until the next frame. Later SDL events stay queued in order.
+
+When the window is hidden, minimized or covered, the application discards drawing commands
+without submitting them. Input, audio, jobs and autosave continue. A watchdog checks an
+atomic progress counter, reports a display stall once and stops before SDL shuts down.
+
+SDL provides the cross-platform rendering interface. The project's private SDL override
+waits at most 50 ms per frame for the display and only polls while stalled. Linux uses
+presentation fences and requires the maintenance extensions at startup. Apple platforms
+keep Metal. See [the override contract and checks](../cmake/sdl/README.md).
+
+#### Why scrolling looks smooth between audio updates
+
+1. **Choose a display time.** The application loop wakes at uneven intervals.
+   `frame_cadence_t` converts those wake times into evenly spaced display times.
+2. **Find the song position.** Audio reports arrive one block at a time. Following each
+   report directly would make the chart jump. `presentation_clock_t` estimates a steady
+   path through the reports and gives the song position for the chosen display time.
+3. **Draw between pixels.** `scroll_motion_t` distinguishes steady scrolling from a jump.
+   Compose moves the scrolling content together with `motion_scope_t`. In the player
+   preview, notes can travel at different speeds, so `shape_slide_t` moves individual
+   shapes. Stationary fields and the software renderer always use whole pixels.
+
+If frames repeatedly miss refreshes, `frame_pace_t` selects a lower, even rate. For example,
+a fixed 120 Hz display can show 60 evenly spaced frames per second. An adaptive display
+can use 80. Only Metal can hold a frame.
+
+To investigate a stutter, run with `WORMEDIT_FRAME_MOTION_LOG=<file.csv>`. Compare when
+each frame appeared with the playhead and scroll positions used to draw it.
 
 ### Compose input and selection
 
-Cross-chart sound/BGA use activation and notification jumps build a detached
-`workspace_navigation_t` in `src/sys/project/workspace_navigation.h`. It opens the chart and
-moves the cursor through normal workspace and editor actions before publishing both view states.
-Usage activation revalidates the projected revision and exact target identity first; BGA activation
-also selects that event before publication. No document command is involved.
+#### Jumping to another chart
 
-Compose input batches retain the admitted geometry revision. Lane-key events additionally carry
-a chart stamp advanced only by their own accepted synchronous edits, before feedback callbacks.
-Keyboard navigation in that batch uses the same stamp, so a chord release or snap move can follow
-the note's commit in one frame. Pointer/viewport inputs still require the original geometry stamp.
-External changes and failed rebinding stop continuation.
+Clicking a sound or background animation (BGA) usage can take you to another chart.
+Before moving, the editor checks that the usage still refers to the same revision and object.
+For a BGA event it also selects that event.
 
-The semantic-layer session's `effective_solo_layer` in
-`src/sys/app/application_command_state.h` supplies the current chart's selection policy.
-Its implementation lives in `src/sys/app/application_command_state.cpp`, so changing
-eligibility alone does not recompile every session-header consumer.
-Pointer batches, Compose view actions and registered scoped-selection commands install it
-before selection; same-sound queries read it directly. Projection reads the effective policy
-into detached views and scene requests without repairing retained interaction state.
-Application command-state refresh retains invalid-target and brush cleanup.
+`workspace_navigation_t` in `src/sys/project/workspace_navigation.h` prepares the chart
+switch and cursor move together, using the usual workspace and editor actions. It makes
+both views visible together. Notification jumps use the same route. These are changes to
+what the user sees, so they need no document command.
 
-`src/sys/compose/input/compose_input_admission.h` admits paint, Draw-source, span-handle
-and recipe-command selectors once at each input event boundary. Unsupported wire values
-return ordinary feedback before handler dispatch. Admitted family payloads live in the
-event-scoped input context; routes must pair each event with its corresponding payload
-alternative. Updates/releases retain captured gesture intent where that gesture owns it.
-Payload queries are checked: a missing or mismatched alternative returns existing
-unsupported-input feedback before mutation rather than throwing from the context.
-The frontend action bag remains transport and can carry simultaneous frame events; stamp,
-gesture and transaction validation stay with their existing runners.
+#### Handling several inputs in one frame
+
+A key press can place a note and a second key can move the cursor before the screen redraws.
+The first edit changes the chart revision. If the editor checked the second key against the
+original revision, it could incorrectly discard that input.
+
+Lane keys therefore carry a chart stamp that advances after their own successful synchronous
+edits, before feedback callbacks run. Keyboard navigation in the same batch uses that stamp.
+An outside change or a failure to reconnect the editor to the updated chart stops the sequence.
+
+Pointer input still depends on the geometry the user saw. The batch keeps the original
+geometry revision for pointer and viewport events, even as the keyboard stamp advances.
+
+#### Limiting selection to a layer
+
+`effective_solo_layer` in `src/sys/app/application_command_state.h` determines which layer
+can participate in selection for the current chart. Its implementation lives in the
+corresponding `.cpp` so a change to the rule does not rebuild every consumer of the header.
+
+Pointer input, Compose actions and scoped selection commands install this rule before
+selecting. Same-sound queries read it directly. Building a view or scene request only reads
+the rule. Refreshing application command state clears invalid targets and brush state.
+
+#### Checking the information attached to an event
+
+A frame can contain several events. Each needs its own data. For example, a paint event
+must carry the brush choice for that event, even if a recipe command arrived in the same
+frame. Once a gesture has captured a choice, its updates and release keep that choice.
+
+`src/sys/compose/input/compose_input_admission.h` checks paint, Draw source, span handles
+and recipe commands as each event arrives. It puts the checked data in the event's input
+context. An unknown value, missing payload or mismatched event type produces ordinary
+unsupported-input feedback before anything changes. The gesture and transaction runners
+still check the target and stamp when they use that input.
 
 ### Lane keys, holds and selection history
 
@@ -375,15 +655,22 @@ hold anchor. Moving away previews a new hold through the same gesture; release c
 Release at the anchor or cancellation leaves the deletion in place. The shared gesture runner
 recaptures surviving keys after each publication, including independently released chord keys.
 
-Selection commits share Undo/Redo chronology with document commands through the history owner's
-monotonic event sequence. Selection snapshots live only in its bounded transient selection
-history, not in song snapshots, codecs, saved revisions or document dirty state. The editor
-dispatcher records accepted selection changes once; marquee previews and cancellations record
-nothing. Both keyboard and command-menu history routes use `apply_editor_history`. A new accepted
-selection change discards selection Redo but preserves pending document Redo after the new
-selection event; a document edit discards both redo branches. Pointer presses reserve capture without
-replacing selection; release commits a click or marquee, and Escape consumes an active capture
-without also invoking Clear Selection.
+#### How selection interacts with Undo
+
+Selecting notes and editing them both take a place in the same Undo sequence. History
+assigns increasing event numbers so `apply_editor_history` can replay actions in order
+whether the user invokes it from the keyboard or the command menu.
+
+Selection snapshots have their own bounded, temporary storage. Changing the selection
+does not mark the song as modified or change its saved revision. The project file contains
+no selection history.
+
+A pointer press starts tracking a possible click or selection rectangle. The previous
+selection stays in place until release. The dispatcher records the accepted selection
+once. Escape cancels the preview without also clearing the previous selection.
+
+After Undo, making a new selection discards the old selection Redo but leaves document
+Redo available. Making a new document edit discards both Redo branches.
 
 Typed object membership owns the current selection. Interaction mutators maintain an
 ordered note-only cache for specialized queries. Snapshots and editor commands restore
@@ -399,6 +686,13 @@ measures.
 
 | Term | Meaning and owner |
 |---|---|
+| Document / history | The document holds the project data. History tracks accepted versions so the editor can undo and redo changes. |
+| Revision / stamp | A revision identifies a version within a project. A stamp records the context an edit depends on, which can also include the project and selected BMS target. |
+| Stage / commit | Staging changes a working copy. Committing makes the complete change visible to the rest of the editor. |
+| No-op | A request that leaves the data unchanged. For example, a brush can pass over only locked notes. |
+| Projection | A view derived from other data for a particular use, such as the playable notes for one choice of BMS branches. |
+| Detached | Independent of the live editing session. A detached preview can try an edit without changing the user's Undo history. |
+| Witness | Evidence kept to check a later decision. For example, a generator remembers its previous output so it can detect manual edits before regenerating. |
 | Bar line / measure line | The selectable boundary that starts a measure. Core selection calls it `editor_selection_object_kind_t::bar_line`; projected grid geometry calls it `editor_grid_line_kind_t::measure`. `measure_id_t` is its identity. |
 | Measure rail | The dedicated canvas strip from x=0 to `compose_measure_rail_width`. `compose_bar_line_bounds` in `src/ui/compose_timing_geometry.h` owns its handle geometry. It is not a timing-catalog lane. |
 | BMS measure labels | Format-specific `#000`, `#001`, … presentation beside the grid. They do not identify or edit a bar line. |
@@ -414,7 +708,10 @@ measures.
 | Workflow/session owner | Project-lifetime state for a multi-frame workflow, or the gesture/proposal owner for a bounded edit. |
 | Completion | The typed transaction result plus any domain report, mapped once into shared command/interaction feedback. |
 
-Timing edits may retain musical positions or preserve the audio times of every timed object (later timing events included) through
+### Example of a preview report
+
+Changing the tempo can keep notes on the same beats or keep them at the same times in
+the audio. The second option also moves later timing events. Both choices go through
 `stage_timing_reposition` in `core/timing_reposition.h`, composed before the shared transaction
 publishes. Its report counts moved objects and positions requiring explicit quantization.
 `document_command_transaction_t::preview` runs that same command boundary on an isolated
@@ -613,30 +910,52 @@ For a new UI gesture:
    release matrix. Check both its hover/paint policy and its distinct click/release/source-validity
    behavior. Navigation and view-only captures retain their own effects.
 
-SV compilation uses `sv_recipe_prepared_t` in `core/sv_recipe.h`: pure built-ins keep exact
-random-access values, while an already-evaluated emission batch holds its preceding value
-between rows. The prepared owner stores validated data and inspection samples, with no live
-evaluator. Composition uses that owner for overlap multiplication and authored baseline rows;
-draft preview reuses its prepared candidate, and export baking reaches the same composition
-path. These transient values belong to one input snapshot; captured work still needs the stamp
-checks above. Ordered post-processing transforms the immutable batch before composition.
+### Compiling scroll velocity (SV) recipes
 
-Lua recipes use the same prepared owner. Core declares the script session interface and owns
-fixed/adaptive traversal; `scripting::lua_curve_backend_t` supplies bounded calls. An explicit
-`sv_recipe_evaluation_scope_t` installs a backend only on a worker/build thread and restores
-the previous scope on exit. Each independent preview/export starts fresh sessions from frozen
-source and seed. Ordered sessions consume a fixed ascending-row schedule once, with cycle
-counts partitioning that schedule, including the endpoint inspection query. Their immutable
-output holds the preceding value between emissions. Pure sessions additionally verify retained
-state and reverse/repeated-query consistency. Composition and post-processing never call Lua.
-`sv_recipe_prepared_scope_t` supplies exact matching immutable results to frame-thread Apply;
-the caller retains responsibility for captured project/chart/revision stamps. Missing or changed
-Lua results reject rather than evaluating synchronously. The inspector owns evaluation through
-`async_job_t`, cancellation and snapshot publication, and preserves its last good graph on errors.
-Native schema v17 stores the API-v1 Lua descriptor and frozen source, never prepared samples.
-Module paths are project-relative reload origins; Reload reads and hashes their bytes on a worker.
-The output-group worker and headless converter explicitly scope fresh export backends; format
-writers and core remain independent of Lua.
+A scroll velocity recipe describes how fast the chart should move over a range of rows.
+The editor prepares that description once so preview and export agree about the speed
+at a particular row. Export can then **bake** the result into individual chart events.
+
+#### What values are available between rows?
+
+`sv_recipe_prepared_t` in `core/sv_recipe.h` stores validated data and samples for the
+inspector. A built-in formula can give an exact value at any position. A list of emitted
+values instead keeps the preceding value until the next one arrives.
+
+Post-processing runs in the chosen order before the editor combines recipes. The combination
+uses the chart's own speed events as a baseline and multiplies overlapping factors. Preview
+and export share this calculation. A prepared result belongs to the inputs that produced
+it, so the caller must still check the project, chart and revision before applying it.
+
+#### When does Lua run?
+
+Core decides which positions to visit on a fixed or adaptive schedule. The scripting
+implementation, `scripting::lua_curve_backend_t`, runs the script with limits.
+`sv_recipe_evaluation_scope_t` installs that implementation on the worker or build thread
+and restores the previous one when work finishes.
+
+Each preview or export starts with a fresh session using the captured source and seed.
+The output-group worker and headless converter each set up their own session. This keeps
+Lua out of the format writers and the core library.
+
+- **Ordered scripts** visit rows once in ascending order. Cycles divide that schedule,
+  including the endpoint used for inspection. Output holds its value between emissions.
+- **Pure scripts** must give consistent answers when a position is queried twice or
+  positions are visited in reverse. The evaluator also checks the state the script retained.
+
+#### What happens if evaluation fails?
+
+The inspector runs evaluation through `async_job_t` and handles cancellation. When a
+script fails, the last successful graph remains visible. Combining and post-processing
+the prepared values never calls Lua.
+
+On Apply, `sv_recipe_prepared_scope_t` supplies the matching result. If it is missing or
+the inputs changed, Apply fails. Running the script again on the UI thread could block
+drawing and input.
+
+Native schema 17 stores the API-v1 script description and frozen source. Prepared samples
+are temporary. Reload resolves the module path relative to the project and reads and hashes
+the file on a worker.
 
 The [extension checkpoints](chart-editor-plan/tasks/extension-friction.md) record the current
 SV capability references, cross-cycle state direction, bounded lane/gesture findings,
@@ -644,50 +963,87 @@ the T-681–T-683 implementation scopes and their bounded verification evidence.
 
 ## File preparation and publication
 
-Opening a project reads/parses/normalizes into a detached `project_open_result_t`
-through `open_project_file` (`sys/project/project_open.cpp`). The application submits selected files through `project_open_runtime_t` over `async_job_t`.
-The document session's `project_transition_t` captures the requested destination and the
-project/revision before asking for confirmation. Save completion and import-option retry
-consult that capture. A confirmed replacement submits its typed request directly.
-The worker owns the path, encoding and byte progress; the UI polls its completion. `finish_project_open` owns encoding retry/error feedback and only
-passes successful results to `publish_opened_project`. That UI-thread method owns
-session replacement, imported session identity, recent-file updates and aggregated
-warnings. The job generation, cancellation and captured document/session admission precede this
-completion boundary, keeping the previous document until replacement. Reading checks cancellation
-between bounded chunks; parser calls are non-interruptible, and cancelled parse results are discarded.
+Here **publication** refers to the point when a prepared result takes effect. For Open,
+that means replacing the current project. For Export, it means putting the finished files
+at their destination. Both operations can take time, so the editor prepares the result
+separately and checks whether it should still be used when the work finishes.
 
-`output_group_export_plan_t::from` (`sys/project/output_group_export.h`) owns format request
-policy shared by preview and publication, including StepMania filename/profile and
-BMS sliced-layout rules. `output_group_export_preparation_t::from` shares asset discovery,
-pending-copy planning, conversion and publication preflight between Project Preview and Export.
-Preview lists the planned destinations and diagnostics without writing files.
-`output_group_export_t::start` admits the request before
-copying its document, owns task submission and captures all worker inputs.
-`run_output_group_export` (`sys/project/output_group_export.cpp`) owns staging/conversion and
-calls the existing atomic publisher. The runtime owns completion and notification.
-Cancelling retains busy state until terminal polling, and a separate domain receipt
-preserves publication evidence when scheduler cancellation replaces the task outcome.
-Conversion and preview expose advisory artifact counters and check stop tokens between
-writers/reimports. Atomic staging checks cancellation between existing files, generated
-artifacts and immediately before exchange. Automatic music, keysound and image copies are pending mappings
-until copied into private staging, so rejection/cancellation cannot leave a new output
-folder or audio file. Completed exchange remains published even if cancellation races
-with completion. Individual writers and filesystem calls are not preemptible.
+### Opening a project
+
+**Before opening**, `project_transition_t` records which file the user wants to open and
+which project and revision are currently live. This happens before asking for confirmation.
+If the user needs to save first or retry with different import options, the editor can
+check that the request still applies.
+
+**While reading**, `project_open_runtime_t` runs the confirmed request through `async_job_t`.
+The worker tracks the path, text encoding and number of bytes read.
+`open_project_file` in `sys/project/project_open.cpp` reads, parses and normalizes the file
+into a separate `project_open_result_t`. The current project stays open throughout.
+
+**If the user cancels**, reading can stop between chunks. A parser call already in progress
+must finish, but the editor discards its result. This is why cancellation can take a moment
+even when the editor has registered the click.
+
+**When the worker finishes**, the UI checks that the job is still current, that it was
+not cancelled and that the captured session still matches. `finish_project_open` handles
+errors and encoding retries. Only a successful result reaches `publish_opened_project`,
+which replaces the session on the UI thread, sets the imported project's identity,
+updates recent files and presents the collected warnings.
+
+### Exporting a group of files
+
+#### What Preview and Export share
+
+An output group describes files that should be produced together. For example, a chart
+may need its music, keysounds and images copied alongside it. Project Preview lists the
+destinations and any problems it finds without writing files.
+
+Both paths use `output_group_export_plan_t::from` in `sys/project/output_group_export.h`
+to decide format details such as StepMania filenames and profiles or the layout of sliced
+BMS output. `output_group_export_preparation_t::from` finds assets, plans copies, prepares
+conversion and checks whether the result can be published.
+
+#### When files appear at the destination
+
+`output_group_export_t::start` checks whether it can accept the request before copying
+the document. It collects the inputs the background task needs and submits the job.
+`run_output_group_export` in `sys/project/output_group_export.cpp` performs the conversion.
+
+The worker creates the files in a private staging area. Planned asset copies stay on
+a list until the worker copies them there. Only a completed group is swapped into place.
+If preparation fails, the user will not find a new half-filled output folder.
+
+#### What happens if the user cancels
+
+The worker checks for cancellation between writers and reimports, between files during
+staging and just before the final swap. It cannot interrupt an individual writer or
+filesystem call. File counts indicate progress, but the UI stays busy until the runtime
+receives the final result.
+
+A cancellation can arrive just after the swap. The completed files stay published.
+The export keeps a separate record of that swap so the runtime can tell the user what
+happened even if the job scheduler reports cancellation.
+
+### Testing a chart in osu!
 
 *Open in osu!* is the same export with a target of its own: `osu_test_archive_t::from`
 (`sys/project/osu_test_archive.cpp`) runs it for one chart with `output_base` set to a private
 temporary folder, so nothing is written beside the project. `mark_osu_test_chart` drops the online
 IDs, since osu! deletes the beatmap set that shares them, and the result becomes one `.osz`.
+
 osu! deletes archives it imports and may import them late, so an archive is never the user's own
 file and is removed only by a later run, after a day. `runtime::osu_test_play_t` owns the
 background job and opens the archive on the polling thread. `osu_program_t` starts osu!; on Linux it
 looks for packages and the Flatpak, since `xdg-open` may give a ZIP file to an archive manager.
+
+### Cutting sections from an export
 
 Song-wide export cuts are source-song millisecond metadata, edited by the marker transaction.
 `export_cut_timeline_t` owns union normalization and exact source/collapsed time queries;
 `export_cut_axis_t` adapts this to source rows, while `export_cut_frame_timeline_t` quantizes
 absolute edges once for audio. Compose keeps authored source identities and borrows these maps
 for projection, pointer inversion, navigation, waveform sampling and prepared playback schedules.
+
 Timing focus uses the full source clock. The existing audio-span capture owns both preview and
 cut-edge drags; release routes the cut proposal through the same transaction as typed edits.
 
@@ -697,36 +1053,68 @@ inside existing staging, so rejection or cancellation cannot replace published f
 uses one 48 kHz generated clock, preserving exact integer-millisecond seams across charts and
 music assets. The no-cut path retains its original conversion and audio behavior.
 
+### Exporting audio from a selection
+
 Selected-area audio export belongs to `runtime::preview_audio_export_t`
 (`sys/audio/preview_audio_export.h`) over `async_job_t`. Its admitted request owns the
 document snapshot, source paths, row interval and trim/fade/encoder settings. The worker
 uses the ordinary timing schedule, shared music binding and hitsound resolver with
 `render_offline_interval`, then encodes Vorbis and decode-verifies a same-directory
-temporary owned by `prepared_atomic_file_t`. UI-thread polling checks the document stamp
+temporary owned by `prepared_atomic_file_t`.
+
+UI-thread polling checks the document stamp
 and selected chart before explicit atomic publication. Cancelled, stale and abandoned
 results destroy their temporary without replacing the destination. Replacement is explicit;
 project asset destinations are rejected even when replacement was requested.
 
-osu! note samples are semantic `osu_hitsample_t` values, persisted by the native codec.
-Volume and sample-set timing controls are typed chart events, each unique per lane/row.
-Their columns are independently optional and hidden by default, including in Timing focus.
-They use the ordinary timing proposal, selection and clipboard paths. Import and schema27
-migration lift retained timing-line sample fields into these owners; empty saved lanes stay
-empty. The sample-context index combines these held controls with retained custom indices.
-Export combines coincident sample changes with BPM/SV/effect lines and emits inherited
-sample-only lines carrying the active SV. Addition sets remain hit-object overrides.
-`hitsound_values_t` owns mixed-selection presentation and toggle/cycle decisions;
-`apply_hitsound_edit` batches selected-note changes through the transaction. Empty-selection
-palette actions change only `editor_interaction_state_t::armed_hitsample`, captured by tap,
-paint and hold placement. Preview resolves inherited sample context once per chart and
-expands normal/addition voices through the existing bridge's multi-voice bindings.
-Object audition uses the same hitsound binding builder, with object-filtered resolution from
-the project audio-source owner; generated voices do not bypass normal stem-source validation.
-The editor's persisted playback-audition preference gates typed hitsample voices in the live
-transport without removing their compiled bindings. Changing it refreshes prefetched output at
-the audible frame, preserving loop, rate and pitch mode. Click audition remains governed by its
-independent existing preference, and offline export retains the authored mix rather than the
-live-monitoring policy.
+## Hitsounds and playback
+
+### Choosing sounds for osu! notes
+
+#### Which sound does a note use?
+
+A note stores its own sample settings in `osu_hitsample_t`. It can also inherit settings
+from the chart. Volume and sample set each have a timing lane. A change in one lane
+continues to apply until the next change in that lane. The sample-context index combines
+these values with the custom sample indices retained from the imported file.
+
+Each lane allows one event per row. You can show either column independently. Both start
+hidden, even in Timing focus. They use the usual timing preview, selection and clipboard
+code.
+
+#### What does the palette change?
+
+With notes selected, `hitsound_values_t` decides how to display a mixture of values and
+what toggling or cycling a control should do. `apply_hitsound_edit` changes the selected
+notes together in one transaction.
+
+With no selection, the palette sets `editor_interaction_state_t::armed_hitsample`.
+The next tap, paint stroke or hold placement picks up that choice. Changing the palette
+alone leaves existing notes untouched.
+
+#### What gets saved and exported?
+
+Import and the migration to schema 27 extract volume and sample set from older timing
+lines. A deliberately empty saved lane stays empty. Native files also store each note's
+own sample settings.
+
+On osu! export, sample changes that coincide with tempo, scroll velocity or effect changes
+share a timing line. A sample change on its own gets an inherited line carrying the current
+scroll velocity so the change does not alter scrolling. Addition sets stay on individual
+hit objects.
+
+#### What can the user hear?
+
+Preview resolves inherited settings once per chart. It can play the normal sample and
+additional sounds together. Clicking a single object uses the same code to connect notes
+to audio sources, filtered to that object. Generated sounds undergo the usual stem checks.
+
+The saved playback preference controls whether those sounds are audible during playback.
+Changing it refreshes buffered audio from the current audible frame and preserves the loop,
+rate and pitch mode. Clicking a note has a separate preference. Offline export uses the
+authored mix, so muting sounds while editing does not mute them in the exported audio.
+
+### Selecting a range during playback
 
 Latched keyboard range selection is a view-only gesture that permits playback cursor following.
 Its captured anchor and stamp stay fixed while the ordinary playhead cursor supplies its tail.
@@ -734,6 +1122,8 @@ Transport shortcuts preserve this gesture; Escape stops inline playback first an
 endpoint instead of restoring the transport origin. A stopped Escape or a click on the chart
 canvas outside playable lanes cancels through the existing gesture runner. Shift-held ranges and
 authoring gestures retain their existing playback exclusion and input-loss safeguards.
+
+### Keeping the playhead in sync with audio
 
 Chart playback publishes audible frame, observation time, effective rate, loop bounds
 and the rendered frontier through the existing coherent audio snapshot. The frame
@@ -743,11 +1133,17 @@ holds after 100 ms without a report. Genuine seeks/rate changes reset correction
 ordinary loop wraps retain the unwrapped clock. Frame timing estimates presentation
 latency from recent completed work, excluding explicit pacing sleep. This changes
 display projection only, without advancing audio or changing paused positions.
+
 The status text owner refreshes playback text at 12 Hz and invalidates immediately
 on input or changed status/selection metadata. Overview/playhead geometry keeps the
 display cadence; revision-stable inspector/BGM rows retain their existing owners.
 
 ## Composing edits
+
+If the user expects one Undo step, decide which function will commit the entire change.
+In the [keysound example](#follow-a-keysound-brush-stroke), that function is the brush's
+`apply`. Calling the standalone assignment command there would commit the sample too early.
+Instead, the brush calls the staging function and saves the commit for the end.
 
 Use `document_command_transaction_t::stage` for each component and publish at the outer
 boundary. Chart callbacks receive `chart_document_t&` and `song_document_t&`; document-wide
@@ -756,16 +1152,23 @@ mutation and effect. A missing value or error rejects the transaction, including
 stages. An unchanged effect leaves earlier successful stages available for the outer commit.
 Callbacks must preserve the document/chart storage borrowed by enclosing callbacks.
 
-Typed `chart_edit_operation` declares `storage_support`: object edits with a native collection
-adapter, or an intentional `legacy_only` refusal. Composite edits pass a `chart_edit_mutation_t`
-scope to `stage`: existing-object updates or combined layer-settings/object edits.
-Object-only callbacks borrow the transaction's current document; the native object adapter
-owns target resolution without an additional catalog read. Combined callbacks retain the exact
-owner catalog through `read_projection`. Combined settings/object callbacks may run twice and
-must be deterministic; content publication uses only the explicitly named object identities.
-Domains still supply validation, mutation and effect, with one lazy copy and outer publication.
-Other domains continue using their named settings or geometry adapters; this composite API does
-not add unused mutation modes.
+### Choosing what a stage can change
+
+A `chart_edit_operation` declares `storage_support`. An object edit can supply an adapter
+for a native collection or explicitly limit itself to older storage with `legacy_only`.
+For a composite edit, pass a `chart_edit_mutation_t` to `stage` to describe what the
+callback needs to change.
+
+- **Existing objects only.** The callback borrows the transaction's current document.
+  The native adapter finds the target without another catalog lookup.
+- **Layer settings and objects together.** `read_projection` keeps the exact catalog for
+  the chosen owner. The callback may run twice, so the same inputs must produce the same
+  changes. Only objects explicitly identified by the operation are written back.
+
+Both paths use one working copy and one outer commit. Edits to other settings or to
+measure geometry continue to use their dedicated adapters.
+
+### Applying the result
 
 `document_edit_effect_t` carries a command's changed flag and Undo label;
 `finish_execution` applies the command's explicit no-op policy and commits once. Editor edits
@@ -779,6 +1182,8 @@ records remaining legacy sites and distinguishes session creation and detached p
 `architecture.edit_execution` checks every first-party source/header against an exact per-file
 footprint; new files have no allowances, and reductions require lowering the inventory.
 
+## Comparing two charts
+
 Compare/Validate reads complete playback projections rather than the session's selected BMS
 authoring Chart. Its pane cache adapts one detached document snapshot to the existing Compose
 projection API, with no authoring target or semantic Undo records; it never runs chart edits.
@@ -786,123 +1191,194 @@ The adapter is rebuilt only when the document/pair cache key changes. Both field
 difference rows therefore share playback choices while the user's authoring selection remains
 untouched. The right-hand picker offers only difficulties other than the active left pane.
 
+## Lua scripts and generators
+
+### What scripts can access
+
 The optional `wormedit::scripting` target (`WORMEDIT_ENABLE_LUA=ON`) owns the Lua 5.4
 sandbox behind an opaque, move-only session. The default memory cap is 8 MiB, with one
 million VM instructions, 64 KiB source/result limits and an explicit SplitMix64 seed.
 The allocator charges retained capacity and its aligned headers; shrinking cannot fail.
 One count hook and a cooperative stop token cover the complete session, including repeated
 calls and RNG draws. They are not a wall-clock interrupt for standard-library C functions.
+
 Only base/string/table/math/utf8 libraries are installed. File/module/process/debug access,
 host output, GC control and metatable access/installation are absent. Dynamic loading accepts
 bounded text strings, never binary chunks or reader functions. `xpcall` runs its error handler
 only after an inner protected call restores instruction hooks. User finalizers are excluded
 because Lua disables hooks during GC finalization. Callbacks that may raise contain only
 trivial automatic values; setup, parsing and execution stay inside `lua_pcall` boundaries.
+
 Globals and closures survive successful calls in one session. Any host evaluation failure
 closes the VM; only bounded scalar results and typed errors leave the wrapper. No document
-binding or native VM serialization crosses the sandbox boundary. T-189 adds protected retained
+binding or native VM serialization crosses the sandbox boundary.
+
+T-189 adds protected retained
 function calls and recursively immutable context userdata; their backing tables never leave the
 proxy. Pure calls inspect bounded reachable closure state and reject retained mutation or opaque
 mutable userdata. The recipe adapter exposes only owned value snapshots and scalar results.
+
+### What a script can read from the project
 
 The API-v1 `lua_document_snapshot_t` builds owned, bounded `wormedit` snapshots before running
 Lua. Measures, timing, lane layouts, selection and existing MIDI fields carry exact IDs and
 rationals; no live document pointers enter a VM. The general snapshot exposes modeled MIDI,
 while generator execution filters it to declared inputs at the scripting boundary. Extra MIDI
-categories and file parsing remain separate work. Named snapshots use the sandbox's recursive
+categories and file parsing remain separate work.
+
+Named snapshots use the sandbox's recursive
 immutable proxies. Structured script results leave Lua only after bounded raw inspection with a reserved Lua
 stack; Lua errors never unwind host-owned result objects. Host construction and extraction
 charge the complete evaluation budget.
+
+### Applying generated notes
 
 Note generators return keyed descriptors to `generator_preview_t`, a typed core proposal. The
 core owner validates placement, hold spans, layer definitions, target ownership and historical
 output witnesses, then uses the ordinary proposal runner and transaction. Worker snapshots rebuild
 scoped BMS read owners from immutable prepared data so authoring caches stay private; chart
-views are reacquired after proposal validation. Workers capture one
+views are reacquired after proposal validation.
+
+Workers capture one
 history identity floor instead of copying Undo/Redo; shared BMS native/layer adapters preserve
 explicit history-safe insertion IDs while retaining their existing normalization/publication
-checks. Generated chart objects remain ordinary editable data. The last materialization stored
-with a recipe is a historical witness, not a writable chart mirror. Stable keys retain IDs;
-changed or deleted authored outputs reject regeneration. Detach removes only recipe ownership.
-`generator_runtime_t` owns explicit Run, hash-change acknowledgement, cancellation, stale checks
-and immutable preview publication through `async_job_t`. Ordinary source/input preflight precedes Lua;
-acknowledgement runs the captured bytes. Project entry points use `lua_project_source_t`
-(T-186): explicit bounded discovery/replay resolves ordered includes and named asset hashes
-inside the native project directory, then freezes them into the existing recipe source.
-Discovery/replay and frozen evaluation/replay split the normal instruction budget. Canonical
-paths reject symlink escapes; cycles and malformed module output reject without publication.
-The host reader capability exists only during discovery and retains no raw Lua references;
-frozen execution uses a Lua-owned source table, with no filesystem access. Named asset
-declarations expose hashes and optional already-imported IDs; import/MIDI selection remain
-explicit. Bounded discovery may execute before changed-source confirmation; acknowledgement
-still uses only the captured bundle. No native schema change or implicit load/save execution
-is introduced. Independent sandbox replay verifies typed output under
-one cumulative budget. Frame-thread Apply consumes the prepared proposal and never runs Lua.
-Schema v19 persists frozen generator metadata and witnesses; loading/saving never regenerates.
+checks.
+
+Generated notes are ordinary editable notes. Suppose a script generates a chord and you
+move one note by hand. Running the script again could silently erase that correction.
+To prevent this, the recipe stores a record of what it last generated, called a **witness**.
+
+The editor checks the current notes against that record before regenerating. An unchanged
+output keeps its ID through its stable key. A changed or deleted output blocks regeneration.
+Detach releases the recipe's claim on the notes and leaves them in the chart.
+
+### Running a generator and checking its inputs
+
+`generator_runtime_t` handles Run, cancellation and preview delivery through `async_job_t`.
+It checks the requested source and inputs before starting Lua and checks again for stale
+results before presenting an immutable preview.
+
+#### Finding the files a script uses
+
+A project script can include modules. `lua_project_source_t` discovers those includes in
+order, records hashes of named assets and freezes the source into a bundle. It resolves
+paths inside the native project directory and rejects symlinks leading outside it.
+Include cycles and malformed module results stop the run before publication.
+
+Only discovery can ask the host to read files. The reader retains no raw Lua references.
+Later execution reads a table of captured source inside Lua. Asset declarations provide
+hashes and, when available, IDs of imported assets. Importing assets and selecting MIDI
+inputs still require explicit actions.
+
+#### Confirming changed source
+
+Some bounded discovery code can run before the editor asks you to acknowledge changed
+source. Confirmation applies to the exact bytes the editor captured. If someone changes
+a module on disk while the prompt is open, that new file cannot silently replace the
+version you approved.
+
+#### Verifying and applying output
+
+Discovery, evaluation of the frozen bundle and their independent verification runs share
+one instruction budget. The sandbox replays the work to check the typed result. By the
+time you click Apply, the UI thread has a prepared proposal and needs no Lua execution.
+
+Since schema 19 the project stores frozen generator metadata and witnesses. Opening or
+saving the file never runs the generator.
+
+### Generating whole difficulties
+
 T-187 adds chart descriptors through a trusted sandbox result adapter, preserving user chunk
 names and line numbers. `generator_chart_content_t` witnesses generated measures, notes/BGM,
 layout/input and declared timing; `generator_chart_binding_t` maps stable declaration keys to
 native chart/object IDs. `generator_preview_t` allocates history-safe IDs and stages all owned
 difficulties through the same transaction. The shared chart ID visitor serves duplication and
 generator remapping; historical declarations reserve ceilings without counting as live objects.
+
 A generator's `timing` lines are the exception to ownership: `write_timing_passages` replaces the
 chart's BPMs and bar lines in a time range after the other output is staged, moves everything else
 by its audio time, and refreshes the witnesses of recipes that were still intact.
+
 Schema23 stores these optional bindings. The same generator host accepts keyed `sv_points`
 and `sv_spans`, decoded to canonical scroll events and built-in SV recipes. Witnesses protect
 manual edits and retain identities; BMS materialization shares the native event adapters.
+
 Points set the held authored baseline, while half-open spans compose through the existing
 SV recipe owner. Generated difficulties acquire recipe-list ownership only when declaring
 spans, preserving independent recipes for older scripts. Additive optional schema23 fields
-store these witnesses; no VM state or sampled recipe cloud is persisted. The inspector summarizes difficulty output instead of
+store these witnesses; no VM state or sampled recipe cloud is persisted.
+
+The inspector summarizes difficulty output instead of
 projecting it onto the launch chart. Independent authored positions block resolution changes;
 full document validation rejects regeneration that removes their referenced measures.
+
+## Scroll velocity recipes
+
+### Representing short changes in scroll speed
 
 SV recipe impulses are structural normalized-position areas, persisted by schema v18 alongside
 their exact millisecond box width. Preparation converts them to right-owned, half-open boxes on
 the exact chart grid; unrepresentable widths, warped spans, range overflow and non-instant
 SPEEDS transitions reject. Ordinary built-ins keep their analytic continuous values. Processed
-and explicit materialized batches keep held values. Post-processing accounts for impulse area;
-composition multiplies continuous factors and adds impulse contributions, freezing other factors
+and explicit materialized batches keep held values.
+
+Post-processing accounts for impulse area. Composition multiplies continuous factors and
+adds impulse contributions, freezing other factors
 at each impulse position without forming impulse cross-products. Coincident sources add before
 weighting by nonparticipating continuous recipes.
+
 Preview and export consume the same prepared boxes and expose realized area/error without
 persisting sampled clouds.
 
+### Where a recipe stops affecting the chart
+
 A recipe's effect can outlast its range: `after_end` keeps its last value until the next enabled
 recipe of the output starts or an authored event of that output (`sv_recipe_effect_end`), and the
-compiler, bakes, magnets and lane drawing all read that one bound. Compose draws overlapping recipes
+compiler, bakes, magnets and lane drawing all read that one bound.
+
+Compose draws overlapping recipes
 as a `recipe_stack_t`, compiled by the same code as export. While an edge or body is dragged the
 frontend only reports the pointer; `recipe_range_drag_t::propose` turns it into a range for both the
 live preview and the edit on release, so the two cannot disagree. Schema34 stores `after_end` per
 recipe; migration defaults it to the chart's own value.
 
+### Shared and independent copies
+
 SV recipe Copy/Paste retains a project-owned definition with a stable recipe key.
 Each placement keeps its own ID, range and enabled flag; the definition owns all
 other built-in and Lua configuration, including frozen source and its descriptor.
+
 Existing chart consumers read effective placement snapshots. The shared publication
 boundary reconciles configuration edits through the definition and refreshes all
 uses after timing-link resolution, before validation and one Undo publication;
 conflicting edits reject together.
+
 Deleting a placement retains the definition, and Duplicate explicitly creates an
-independent recipe. Native schema23 stores definitions once and placements as
+independent recipe.
+
+Native schema23 stores definitions once and placements as
 references, rebuilding effective snapshots on load. The optional definition list
 defaults empty for other additive schema23 files. Scoped BMS recipe clipboard
 operations currently refuse explicitly until reference edits have a semantic adapter.
+
 The single schema22-to-23 migration initializes both this definition pool and empty
 generated-chart bindings; both codecs also accept their absent optional additions
 on documents already tagged schema23.
 
-The current native document schema is 36. Schema28 adds per-output-group audio encoding
-settings; migration defaults missing settings to Vorbis with quality 0.4. Schema27 adds typed volume and sample-set control
-lanes, migrating legacy osu! timing-line sample fields when the lanes are absent. Schema26 permits ordered opaque Text
-inside Chart content for flat imports. The 25-to-26 migration preserves existing
-authored nodes and identities; fresh flat imports no longer split at Text.
-Schema25 adds the saved per-output-group
-BMS flattening option; the additive 24-to-25 migration defaults missing choices to preserve.
-Schema24 adds optional per-difficulty bookmark
-list order independently of timeline positions and scoped BMS content. The 23-to-24
-migration leaves data unchanged: absent orders keep the default timeline order,
-and orders from the earlier unbumped schema23 build are retained. Writers use the current schema;
-readers refuse newer schemas before publishing a document. Recovery snapshots and
-command journals use the same native codec and schema limit.
+## Native project file versions
+
+The current native document schema is 36. A **schema** describes how a project is stored
+on disk. Writers use the current version. A reader that encounters a newer version stops
+before replacing the open project. Recovery snapshots and journals use the same project
+reader and version limit.
+
+A **migration** explains how to interpret older data when a field did not exist or had
+a different meaning. These examples show what happens to existing projects.
+
+| Version introducing the change | What changed | How earlier projects open |
+|---|---|---|
+| 28 | Each output group can choose audio encoding settings. | Missing settings use Vorbis at quality 0.4. |
+| 27 | Volume and sample set have their own timing lanes. | If the lanes are absent, the reader takes their values from older osu! timing lines. |
+| 26 | A flat BMS Chart can contain ordered, uninterpreted Text. | Existing nodes keep their IDs. New flat imports can keep comments inside a Chart without splitting it. |
+| 25 | Each output group can choose whether to flatten BMS branches. | Missing choices preserve the branches. |
+| 24 | Each difficulty can save a bookmark order separately from timeline positions and BMS content. | Bookmarks default to timeline order. The reader keeps custom orders already saved by an earlier build that still wrote version 23. |

@@ -422,6 +422,8 @@ class bms_program_projection_t {
     [[nodiscard]] auto resolve_owner(std::uint64_t id, bms_program_owner_t expected) const
         -> result_t<bms_program_owner_t, error_t<failure_code_t>>;
   private:
+    friend class bms_program_document_t;
+    struct ownership_t;
     struct authoring_view_t { branch_id_t chart; const bms_program_projection_t* witness{}; };
     bms_program_projection_t() = default;
     [[nodiscard]] static auto build(const bms_prepared_program_t& prepared,
@@ -431,7 +433,9 @@ class bms_program_projection_t {
     song_document_t song_;
     std::vector<branch_id_t> active_charts_;
     std::vector<branch_selection_t> selections_;
-    std::unordered_map<std::uint64_t, std::vector<bms_program_owner_t>> owners_;
+    std::shared_ptr<const ownership_t> ownership_;
+    [[nodiscard]] auto can_share_authoring(branch_id_t chart) const -> bool;
+    [[nodiscard]] auto as_authoring(branch_id_t chart) const -> bms_program_projection_t;
 };
 using bms_program_projection_attempt_t = attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t>;
 } // namespace wormedit

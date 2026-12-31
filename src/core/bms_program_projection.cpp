@@ -111,10 +111,16 @@ struct projection_builder_t {
     template<class T> void emit(contribution_t, const T&) {}
     void emit_bgm();
     void pair_holds();
+    [[nodiscard]] auto has_single_authoring_view() const -> bool {
+        // Root and one Chart visit exactly the same items in the same order.
+        // Only an unmatched endpoint would become a read-only marker.
+        return charts.size() == 1 && !prepared.program.has_control_flow() && std::ranges::all_of(endpoints,
+            [](const auto& lane) { return lane.second.size() % 2 == 0; });
+    }
     void pair_authoring_holds(const std::vector<contribution_t>& entries);
     auto emit_lone_endpoint(contribution_t entry) -> bool;
     void emit_authoring_endpoint(contribution_t entry);
-    void mark_authoring_context(branch_id_t target);
+    auto authoring_context(branch_id_t target) const -> std::unordered_set<std::uint64_t>;
     void emit_hold(contribution_t head, contribution_t tail);
 };
 
@@ -894,18 +900,22 @@ void projection_builder_t::pair_authoring_holds(const std::vector<contribution_t
     }
     for (const auto entry : entries) if (!paired.contains(entry.item->id)) emit_authoring_endpoint(entry);
 }
-void projection_builder_t::mark_authoring_context(branch_id_t target) {
-    std::set<std::uint64_t> editable;
+auto projection_builder_t::authoring_context(branch_id_t target) const -> std::unordered_set<std::uint64_t> {
+    // Every visible item contributes to its own ID. References to a declaration
+    // do not make the declared resource, measure or column editable.
+    std::unordered_set<std::uint64_t> context;
+    for (const auto& [id, contributors] : owners) {
+        if (std::ranges::none_of(contributors, [&](const auto& owner) {
+            return owner.chart == target && owner.item.value == id;
+        })) context.insert(id);
+    }
+    // A native item's children are editable under their parent's ID too.
     for (const auto entry : active) {
         if (entry.owner.chart != target) continue;
-        editable.insert(entry.item->id.value);
         if (const auto* native = std::get_if<bms_native_content_t>(&entry.item->value))
-            for (const auto id : native->declared_ids()) editable.insert(id.value);
+            for (const auto id : native->declared_ids()) context.erase(id.value);
     }
-    for (const auto& [id, contributors] : owners) {
-        (void)contributors;
-        if (!editable.contains(id)) chart().bms_authoring_read_only.insert(id);
-    }
+    return context;
 }
 void projection_builder_t::pair_holds() {
     // Stable sort preserves authored order for colliding endpoints. Exact rows
@@ -970,6 +980,23 @@ void projection_builder_t::evaluate_authoring(branch_id_t target) {
 }
 } // namespace
 
+struct bms_program_projection_t::ownership_t {
+    owner_map_t owners;
+    std::optional<std::unordered_set<std::uint64_t>> single_chart_context;
+};
+
+auto bms_program_projection_t::can_share_authoring(branch_id_t chart) const -> bool {
+    return ownership_->single_chart_context && active_charts_.front() == chart;
+}
+
+auto bms_program_projection_t::as_authoring(branch_id_t chart) const -> bms_program_projection_t {
+    auto result = *this;
+    auto& view = result.song_.charts.front();
+    view.bms_authoring_chart = chart;
+    view.bms_authoring_read_only = *ownership_->single_chart_context;
+    return result;
+}
+
 auto bms_program_projection_t::from(const bms_prepared_program_t& prepared,
     const bms_program_evaluation_t& evaluation, bms_program_projection_limits_t limits)
     -> attempt_t<bms_program_projection_t, bms_program_projection_diagnostics_t> {
@@ -1005,27 +1032,35 @@ auto bms_program_projection_t::build(const bms_prepared_program_t& prepared,
                 }
         builder.evaluate_authoring(authoring->chart);
     } else builder.evaluate_playback(evaluation);
+    builder.owners.reserve(builder.active.size());
     if (!builder.failed) builder.collect_declarations();
     if (!builder.failed && builder.build_geometry()) {
         for (const auto entry : builder.active) std::visit([&](const auto& value) { builder.emit(entry, value); }, entry.item->value);
         builder.emit_bgm();
         builder.pair_holds();
         builder.report_snaps();
-        if (authoring) builder.mark_authoring_context(authoring->chart);
     }
     if (builder.failed) return {std::nullopt, std::move(builder.diagnostics)};
     builder.report_unlisted_warnings();
+    auto ownership = std::make_shared<ownership_t>();
+    if (authoring) {
+        // Keep the read-only endpoints identified by pair_authoring_holds.
+        builder.chart().bms_authoring_read_only.merge(builder.authoring_context(authoring->chart));
+    } else if (builder.has_single_authoring_view()) {
+        ownership->single_chart_context = builder.authoring_context(builder.charts.front());
+    }
+    ownership->owners = std::move(builder.owners);
     bms_program_projection_t projection;
     projection.song_ = std::move(builder.song);
     projection.active_charts_ = std::move(builder.charts);
     projection.selections_ = std::move(builder.selections);
-    projection.owners_ = std::move(builder.owners);
+    projection.ownership_ = std::move(ownership);
     return {std::move(projection), std::move(builder.diagnostics)};
 }
 
 auto bms_program_projection_t::owners(std::uint64_t id) const -> std::span<const bms_program_owner_t> {
-    const auto found = owners_.find(id);
-    return found == owners_.end() ? std::span<const bms_program_owner_t>{} : found->second;
+    const auto found = ownership_->owners.find(id);
+    return found == ownership_->owners.end() ? std::span<const bms_program_owner_t>{} : found->second;
 }
 auto bms_program_projection_t::resolve_owner(std::uint64_t id, bms_program_owner_t expected) const
     -> result_t<bms_program_owner_t, error_t<failure_code_t>> {

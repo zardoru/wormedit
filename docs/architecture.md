@@ -274,14 +274,23 @@ testing every combination. If even that smaller set exceeds the limit, the edit 
 
 #### Reusing a projection
 
-Building a projection can be expensive. Each immutable program keeps one result and its
-diagnostics. The playback choices and, when applicable, the exact authoring Chart must
-match before a reader can reuse it. Reachability checks, validation and publication can
-all use that result. Each alternative still goes through the full publication checks.
+Each immutable program keeps the current playback result and one other result, each
+with its diagnostics. Readers can keep using a result while another thread replaces the
+cache. A lookup matches the playback choices and the exact authoring Chart.
 
-Readers can keep using an immutable result while another thread replaces the cache.
-Builders get independent copies. Changing content, settings, the catalog or retained source
-creates a new program with an empty cache, so earlier results cannot leak into a new edit.
+On a flat difficulty with one Chart and no unpaired hold endpoints, authoring shows
+the same objects as playback. The two views share the ownership index and object
+buffers. The authoring view also marks which IDs are read-only.
+
+For a small move of ordinary notes, the new program can copy the playback result and
+change only the affected measures. This requires a clean projection on the original
+grid, exact destination rows and unchanged bindings. Otherwise the editor rebuilds
+the projection. Clearing the flag that says the imported source is still untouched
+also preserves playback because that flag only affects export.
+
+Publication still checks the resulting song. When all notes are points, a collision
+can only occur within a measure, so unchanged note buffers on the same grid can
+skip the collision scan. A hold can span measures and requires the full check.
 
 #### Writing changes back to the program
 

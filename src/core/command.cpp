@@ -195,12 +195,10 @@ auto mark_retained_sources_changed(song_document_t& document) -> diagnostic_list
     }
     for (auto& owner : document.prepared_bms_programs) {
         if (!owner->prepared().source.unchanged_since_import) continue;
-        auto prepared = owner->prepared();
-        prepared.source.unchanged_since_import = false;
-        auto replacement = bms_program_document_t::from(owner->difficulty(), std::move(prepared), owner->evaluation());
-        if (!replacement.value || !replacement.ok()) return {error(diagnostic_code_t::invalid_binding,
+        auto replacement = owner->with_changed_source();
+        if (!replacement) return {error(diagnostic_code_t::invalid_binding,
             "Scoped source flags cannot be updated on an invalid owner.")};
-        owner = std::move(*replacement.value);
+        owner = std::move(replacement);
     }
     return {};
 }

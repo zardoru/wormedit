@@ -40,6 +40,8 @@ class bms_program_document_t {
         -> std::shared_ptr<const bms_program_projection_attempt_t>;
     // What document validation finds in the song its own evaluation projects; empty without one.
     [[nodiscard]] auto read_song_diagnostics() const -> const diagnostic_list_t&;
+    // Source retention is independent of the evaluated content.
+    [[nodiscard]] auto with_changed_source() const -> std::shared_ptr<const bms_program_document_t>;
     // The same owner without anything it derived, or null when it holds nothing.
     [[nodiscard]] auto without_projections() const -> std::shared_ptr<const bms_program_document_t>;
     [[nodiscard]] auto build_rebased_program(const chart_document_t& before,
@@ -50,6 +52,9 @@ class bms_program_document_t {
         -> result_t<std::vector<bms_program_evaluation_t>, error_t<failure_code_t>>;
   private:
     friend class document_command_transaction_t;
+    void reuse_note_projection(const bms_program_document_t& previous, const bms_program_content_edit_batch_t& edit);
+    [[nodiscard]] auto project_authoring(branch_id_t chart, const bms_program_projection_attempt_t& witness) const
+        -> bms_program_projection_attempt_t;
     bms_program_document_t(chart_id_t difficulty, bms_prepared_program_t prepared,
         bms_program_evaluation_t evaluation)
         : difficulty_(difficulty), prepared_(std::move(prepared)), evaluation_(std::move(evaluation)) {}

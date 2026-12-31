@@ -266,13 +266,17 @@ from. It could save eight such difficulties and refused twelve.
 |---|---:|---:|---:|---:|
 | Save | 440 ms | 70 ms | 1,060 ms | 238 ms |
 | Load | 1,251 ms | 115 ms | 2,499 ms | 215 ms |
-| Move one note | 287 ms | 67 ms | 225 ms | 23 ms |
-| Delete 1,000 notes | 1,391 ms | 67 ms | | |
-| Replay a journal of two edits | 3,107 ms | 352 ms | | |
+| Move one note | 287 ms | 9 ms | 225 ms | 13 ms |
+| Delete 1,000 notes | 1,391 ms | 28 ms | | |
+| Replay a journal of two edits | 3,107 ms | 339 ms | | |
 
-Four difficulties of 168,000 objects save in 0.5 s and load in 0.6 s, and moving
-one note takes 0.3 s. Each edit still projects the whole edited difficulty twice,
-once as it plays and once as its author sees it.
+Four difficulties of 168,000 objects save in 0.5 s and load in 0.6 s. Applying
+a one-note drag took 298 ms before projection reuse and 33 ms after it. The new
+move timings are medians of nine drags to the next 1/32 step on different
+measures, excluding gesture start and preview. The charts have one unconditional
+Chart node, no holds and an exact grid. These moves share unchanged measures and
+the ownership index. Branches, grid changes and edits to hold endpoints still
+require a fresh playback projection. See [Reusing a projection](../architecture.md#reusing-a-projection).
 
 The remaining limits are the totals: 1.5 GiB of text and 110 million JSON values.
 The fixture above uses 1.27 GB, and saves as well with BGM events in place of its

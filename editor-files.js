@@ -179,6 +179,13 @@ function installWormeditBrowserFiles(module, report) {
     }
   }
 
+  function downloadBytes(bytes, name) {
+    const url = URL.createObjectURL(new Blob([bytes], {type: 'application/zip'}));
+    const anchor = document.createElement('a');
+    anchor.href = url; anchor.download = name; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   function downloadTree(roots, name) {
     const archive = Object.create(null);
     let total = 0;
@@ -198,16 +205,17 @@ function installWormeditBrowserFiles(module, report) {
       }
     }
     for (const [root, prefix] of roots) collect(root, prefix);
-    const bytes = fflate.zipSync(archive, {level: 1});
-    const url = URL.createObjectURL(new Blob([bytes], {type: 'application/zip'}));
-    const anchor = document.createElement('a');
-    anchor.href = url; anchor.download = name; anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadBytes(fflate.zipSync(archive, {level: 1}), name);
     report('ZIP download requested. Confirm completion in your browser; the workspace is temporary.', 'ready');
   }
 
   function downloadProject(path) {
     try { downloadTree([[path.slice(0, path.lastIndexOf('/')), '']], path.split('/').pop().replace(/\.wormedit$/i, '') + '.zip'); }
+    catch (error) { report('Download failed: ' + String(error), 'failed'); }
+  }
+
+  function downloadFile(path) {
+    try { downloadBytes(FS.readFile(path), path.split('/').pop()); }
     catch (error) { report('Download failed: ' + String(error), 'failed'); }
   }
 
@@ -260,7 +268,7 @@ function installWormeditBrowserFiles(module, report) {
   }
 
   module.browserFiles = {
-    showDialog, downloadProject, showManual: () => revealLink('browser-manual'),
+    showDialog, downloadProject, downloadFile, showManual: () => revealLink('browser-manual'),
     showNativeDownloads, stageFiles, downloadWorkspace, noticeDismissed, dismissNotice,
   };
 }

@@ -282,16 +282,22 @@ On a flat difficulty with one Chart and no unpaired hold endpoints, authoring sh
 the same objects as playback. The two views share the ownership index and object
 buffers. The authoring view also marks which IDs are read-only.
 
-For a small move of ordinary notes, the new program can copy the playback result and
-change only the affected measures. This requires a clean projection on the original
-grid, exact destination rows and unchanged bindings. Otherwise the editor rebuilds
-the projection. Clearing the flag that says the imported source is still untouched
-also preserves playback because that flag only affects export.
+For a drag of ordinary taps, the transaction can write the planned positions and
+lanes directly to the program. Mixed selections and hold edits go through the
+native chart adapter. Both paths stage one batch for the selected owner.
+
+The new program compares the original and final items in the changed blocks.
+When only point-note positions and lanes changed, it rebuilds each affected
+measure once, regardless of the number of notes selected. Notes that cross a
+bar line keep their program order in the destination, ahead of paired holds.
+This requires a clean projection on the original grid, exact destination rows
+and unchanged bindings. Otherwise the editor rebuilds the projection.
 
 For these moves, the editor checks each destination against its measure and the
 chart's single lane layout. If the projected song passed validation, those checks
 keep it valid. Otherwise the editor runs validation again so any errors describe
-the new locations. Clearing the source flag preserves the same diagnostics.
+the new locations. Clearing the flag that marks the imported source as untouched
+affects only export, so it preserves playback and validation results.
 
 Publication still checks the whole project's links and looks for new collisions.
 When the projections share an ownership index, moving a point note cannot change

@@ -276,11 +276,28 @@ reuse alone and 10.5 ms with validation reuse. Those fixtures have no holds.
 On one difficulty of 168,000 objects with 995 additional holds, validation
 reuse reduced the same tap move from 60.8 ms to 10.1 ms.
 
-The new move timings are medians of nine drags to the next 1/32 step on
+The one-note timings are medians of nine drags to the next 1/32 step on
 different measures, excluding gesture start and preview. The charts have
 one unconditional Chart node and an exact grid. Branches, grid changes and
 edits to hold endpoints still require a fresh playback projection.
 See [Reusing a projection](../architecture.md#reusing-a-projection).
+
+The same four-difficulty project was used to measure larger selections.
+Previously, more than 64 updates forced a fresh projection. These are median
+apply times over seven drags of consecutive taps by one 1/32 step, with Undo
+between drags. Each run checked every moved note's ID and destination.
+
+| Taps moved | Before batching | After batching |
+|---:|---:|---:|
+| 64 | 13.5 ms | 12.9 ms |
+| 65 | 147.9 ms | 12.8 ms |
+| 1,000 | 174.4 ms | 15.3 ms |
+| 4,096 | 276.7 ms | 22.6 ms |
+| 10,000 | 732.8 ms | 32.6 ms |
+
+These runs started near measure 20. Starting near measure 815, moving 10,000
+taps took 45.4 ms to apply. Preview took 7.1 ms and 7.2 ms respectively.
+These measurements exclude rendering and do not cover mixed selections.
 
 The remaining limits are the totals: 1.5 GiB of text and 110 million JSON values.
 The fixture above uses 1.27 GB, and saves as well with BGM events in place of its

@@ -1,7 +1,9 @@
 // For which notes can move and what resizing changes, see src/edits/notes.cpp.
 #include "interaction_edit_commit.h"
 #include "interaction_internal.h"
+#include <wormedit/core/bms_program_edit.h>
 #include <wormedit/core/interaction_cursor_pose.h>
+#include <wormedit/core/rational.h>
 #include <wormedit/core/time_shift.h>
 
 #include <set>
@@ -365,8 +367,8 @@ auto move_one_note(note_move_context_t& context, object_id_t id, note_move_plan_
     if (!note || !can_drag_note(note->kind))
         return error(diagnostic_code_t::invalid_hold,
                      "selected note move contains a non-tap/hold note", id);
-    const auto begin = context.index.row_of(note->position);
-    const auto end = note->end ? context.index.row_of(*note->end) : begin;
+    const auto begin = context.measures.row_of(note->position);
+    const auto end = note->end ? context.measures.row_of(*note->end) : begin;
     if (!begin || !end || *end < *begin)
         return error(diagnostic_code_t::row_out_of_range,
                      "selected note move source lies outside chart geometry", id);
@@ -382,12 +384,13 @@ auto move_one_note(note_move_context_t& context, object_id_t id, note_move_plan_
     if (!position || (note->end && !end_position))
         return error(diagnostic_code_t::row_out_of_range,
                      "selected note move could not resolve its target row", id);
-    auto destination = context.destination_lane(*note, *position);
+    auto destination = context.destination_lane(*note, *begin, moved_begin);
     if (const auto* failure = std::get_if<diagnostic_t>(&destination))
         return *failure;
     const auto target = std::get<move_destination_t>(destination);
-    const auto available =
-        target.available && context.is_lane_available_across(moved_begin, moved_end, target.lane);
+    // The destination already checked the head. Only a span can cross layouts.
+    const auto available = target.available &&
+        (moved_begin == moved_end || context.is_lane_available_across(moved_begin, moved_end, target.lane));
     auto conflict = available ? note_move_conflict_t::none : note_move_conflict_t::out_of_lane;
     if (available && is_head_blocked_by_warp(context.chart, context.index, moved_begin, note->kind))
         conflict = note_move_conflict_t::other;
@@ -499,6 +502,7 @@ auto plan_note_move(const chart_document_t& chart, const measure_index_t& index,
                           .bgm_moves = {}};
     note_move_context_t context{.chart = chart,
                                 .index = index,
+                                .measures = collected.measures,
                                 .parameters = parameters,
                                 .targets = collected.target_notes,
                                 .collisions = collected.collisions};
@@ -1131,16 +1135,57 @@ auto is_single_bgm_plan(const note_move_plan_t& plan, const shift_selection_acti
            (!bar_line_shift || bar_line_shift->rows == 0);
 }
 
+// The plan already contains every destination. For ordinary authored taps
+// we can update the program directly without relocating a scratch chart and
+// searching it again for each event. Mixed edits use the native adapter.
+auto scoped_tap_moves(const document_command_transaction_t& transaction, const chart_document_t& chart,
+    const note_move_plan_t& plan) -> std::optional<bms_program_content_edit_batch_t> {
+    if (!plan.bgm_moves.empty() || plan.moved.empty() || plan.moved.size() != plan.notes.size()) return {};
+    const auto* owner = transaction.current_document().find_bms_program(chart.id);
+    if (!owner || owner->prepared().program.has_control_flow()) return {};
+    const auto projection = owner->read_current_projection();
+    if (!projection->value || !projection->diagnostics.empty() || projection->value->active_charts().size() != 1)
+        return {};
+    const auto target = transaction.bms_target(chart.id, plan.moved.front().id);
+    if (!target) return {};
+    const auto& items = std::get<bms_chart_content_t>(owner->prepared().program.find(target->chart)->value).items;
+    bms_program_content_edit_batch_t batch{.target = *target, .label = "Move chart objects"};
+    batch.edits.reserve(plan.moved.size());
+    for (const auto& move : plan.moved) {
+        const auto item = items.find(move.id);
+        if (item == items.end() || move.end_position) return {};
+        const auto* before = std::get_if<bms_note_content_t>(&item->value);
+        if (!before || before->kind != note_kind_t::tap) return {};
+        const auto position = bms_program_position_t::from(move.position, chart);
+        if (!position) return {};
+        auto tap = *before;
+        // A lane-only move keeps even an unreduced source fraction.
+        if (position->measure != tap.position.measure || position->fraction != reduce_fraction(tap.position.fraction))
+            tap.position = *position;
+        tap.lane = move.lane;
+        batch.edits.push_back(bms_program_content_update_t{
+            .owner = {target->scope, target->chart, move.id}, .value = std::move(tap)});
+    }
+    return batch;
+}
+
+auto stage_scoped_move(document_command_transaction_t& transaction, editor_edit_context_t& context,
+    const note_move_plan_t& plan) -> attempt_t<document_edit_effect_t> {
+    if (const auto batch = scoped_tap_moves(transaction, context.scope.chart, plan))
+        return transaction.stage(*batch);
+    auto objects = plan.notes;
+    for (const auto& event : plan.bgm_moves) objects.push_back(event.note);
+    return transaction.stage_bms_native_objects(context.state.chart, objects, bms_existing_edit_kind_t::update,
+        [&](chart_document_t& chart) { return stage_scoped_note_move(chart, plan, context.history, context.state); });
+}
+
 auto apply_scoped_note_move(editor_edit_context_t& context, const note_move_plan_t& plan,
     const shift_selection_action_t* bar_line_shift) -> editor_interaction_result_t {
     if (is_single_bgm_plan(plan, bar_line_shift)) return apply_scoped_single_bgm_move(context, plan.bgm_moves.front());
     if (const auto refusal = scoped_move_refusal(plan, context.scope.chart, bar_line_shift))
         return {.diagnostics = {error(diagnostic_code_t::unsupported_feature, std::string{*refusal})}};
     return run_editor_edit(context, [&](document_command_transaction_t& transaction) -> attempt_t<editor_edit_effect_t> {
-        auto objects = plan.notes;
-        for (const auto& event : plan.bgm_moves) objects.push_back(event.note);
-        auto staged = transaction.stage_bms_native_objects(context.state.chart, objects, bms_existing_edit_kind_t::update,
-            [&](chart_document_t& chart) { return stage_scoped_note_move(chart, plan, context.history, context.state); });
+        auto staged = stage_scoped_move(transaction, context, plan);
         if (!staged.value || !staged.ok()) return {.diagnostics = std::move(staged.diagnostics)};
         return {.value = editor_edit_effect_t{.label = "Move chart objects", .has_document_changes = staged.value->changed,
             .selection = plan.notes, .cursor = plan.reference_position, .lane = plan.reference_lane}};

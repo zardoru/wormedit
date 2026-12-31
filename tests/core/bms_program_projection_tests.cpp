@@ -4,6 +4,7 @@
 #include "../support/bms_program_fixture.h"
 #include <wormedit/core/rational.h>
 #include <wormedit/core/bms_program_edit.h>
+#include <wormedit/core/interaction_dispatch.h>
 #include <algorithm>
 #include <future>
 #include <map>
@@ -566,6 +567,91 @@ TEST_CASE("Flat BMS moves rebuild a grid that grows and shrinks", "[bms-program-
     const auto restored = history.document.prepared_bms_programs.front();
     CHECK(restored->read_chart()->divisions_per_standard_measure == base);
     check_playback_and_authoring(*restored);
+}
+
+namespace {
+auto tap_run(bool blocked) -> document_history_t {
+    std::string taps;
+    for (int row = 0; row < 120; ++row) taps += "01";
+    const auto last = blocked ? "#00311:" + std::string(238, '0') + "01\n" : "";
+    return move_history("#BPM 120\n#WAV01 a.wav\n#00152:0101\n#00011:" + taps +
+        "\n#00111:" + taps + "\n#00211:" + taps + "\n#00312:01\n#00412:01\n" + last);
+}
+
+auto drag_tap_run(document_history_t& history) -> editor_interaction_result_t {
+    const auto& chart = *history.document.prepared_bms_programs.front()->read_chart();
+    const auto& first = chart.measures.front().notes.front();
+    std::vector<object_id_t> ids;
+    for (const auto& measure : chart.measures)
+        for (const auto& note : measure.notes)
+            if (note.lane == first.lane && ids.size() < 360) ids.push_back(note.id);
+    REQUIRE(ids.size() == 360);
+    std::ranges::reverse(ids);
+    auto state = editor_interaction_state_t{.chart = chart.id, .active_lane = first.lane, .cursor = first.position,
+        .supported_snap_denominators = {4}, .active_snap_denominator = 4};
+    state.set_selected_notes(ids);
+    REQUIRE(dispatch_editor_action(history, state, begin_note_move_gesture_action_t{first.id}).accepted);
+    return dispatch_editor_action(history, state, update_note_move_gesture_action_t{
+        .reference_position = {chart.measures[1].id, 0}, .reference_lane = first.lane,
+        .operation = proposal_operation_t::apply});
+}
+
+void check_tap_run(const bms_program_document_t& original, const bms_program_document_t& updated) {
+    CHECK(updated.shares_note_move_base(original));
+    check_playback_and_authoring(updated);
+    const auto& measures = updated.read_chart()->measures;
+    CHECK(measures[0].notes.empty());
+    CHECK(measures[1].notes.size() == 121);
+    CHECK(measures[2].notes.size() == 120);
+    CHECK(measures[3].notes.size() == 121);
+    CHECK(measures[4].notes.shares_buffer(original.read_chart()->measures[4].notes));
+}
+} // namespace
+
+TEST_CASE("A multi-measure BMS drag shares playback and preserves tap and hold order",
+          "[bms-program-projection][cache][note-move]") {
+    auto history = tap_run(false);
+    const auto original = history.document.prepared_bms_programs.front();
+    REQUIRE(drag_tap_run(history).accepted);
+    const auto updated = history.document.prepared_bms_programs.front();
+    check_tap_run(*original, *updated);
+    REQUIRE(undo_document_command(history));
+    CHECK(history.document.prepared_bms_programs.front() == original);
+    REQUIRE(redo_document_command(history));
+    CHECK(history.document.prepared_bms_programs.front() == updated);
+}
+
+TEST_CASE("A collision at the end of a large tap drag rejects the whole move",
+          "[bms-program-projection][cache][note-move]") {
+    auto history = tap_run(true);
+    const auto original = history.document.prepared_bms_programs.front();
+    CHECK_FALSE(drag_tap_run(history).accepted);
+    CHECK(history.document.prepared_bms_programs.front() == original);
+    CHECK(history.undo.empty());
+}
+
+TEST_CASE("BMS projection reuse depends on the final value of a repeatedly edited tap",
+          "[bms-program-projection][cache]") {
+    auto history = move_history(move_source);
+    const auto original = history.document.prepared_bms_programs.front();
+    const auto& input = original->prepared();
+    const auto target = bms_program_edit_target_t::from(history.document, original->difficulty());
+    REQUIRE(target);
+    const auto item = first_note_item(std::get<bms_chart_content_t>(input.program.find(target->chart)->value).items);
+    const bms_program_owner_t owner{target->scope, target->chart, item->id};
+    auto tap = std::get<bms_note_content_t>(item->value);
+    bms_program_content_edit_batch_t batch{.target = *target, .label = "Move tap twice"};
+    tap.position = {input.measures[1], {0, 1}}; // This intermediate position is occupied.
+    batch.edits.push_back(bms_program_content_update_t{.owner = owner, .value = tap});
+    tap.position = {input.measures[2], {1, 2}};
+    const auto change_sound = GENERATE(false, true);
+    if (change_sound) tap.wav.reset();
+    batch.edits.push_back(bms_program_content_update_t{.owner = owner, .value = tap});
+    document_command_transaction_t transaction(history);
+    REQUIRE(transaction.finish_execution(transaction.stage(batch)).applied);
+    const auto updated = history.document.prepared_bms_programs.front();
+    CHECK(updated->shares_note_move_base(*original) == !change_sound);
+    check_playback_and_authoring(*updated);
 }
 
 TEST_CASE("A flat BMS move recomputes existing errors at the moved note's new location",

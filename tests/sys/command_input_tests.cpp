@@ -241,7 +241,7 @@ TEST_CASE("A tap sees its own event time, and nothing keeps it afterwards", "[co
     CHECK_FALSE(fixture.tap_event_ns);
 }
 
-TEST_CASE("Only a menu command that changed the document makes the frame's input stale", "[command-input]") {
+TEST_CASE("A menu command that changed the document says so until the next frame", "[command-input]") {
     command_input_fixture_t fixture;
     auto shortcuts = pressed({});
     fixture.input.dispatch_menu_command("selection.select_all", {}, {}, shortcuts);

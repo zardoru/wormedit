@@ -248,35 +248,46 @@ TEST_CASE("history availability cache invalidates same-id same-revision reloads 
     CHECK(ui::notification_history_view_t::from(runtime, center, document, 0ns, 2).rows[0].target == WORM_UI_NOTIFICATION_TARGET_MISSING);
 }
 
-TEST_CASE("a notification panel request reports what became of it", "[sys][notifications]") {
-    navigation_fixture_t fixture;
+namespace {
+
+struct panel_request_fixture_t : navigation_fixture_t {
     notification_center_t center;
     notification_sink_t sink{center};
     notification_history_runtime_t runtime;
-    const auto target = post_target(center, object_id_t{302});
-    const auto apply = [&](WormUiNotificationActionKind kind, notification_id_t id) -> notification_entry_t {
-        apply_notification_action({kind, id}, runtime, center, {fixture.history, fixture.workspace, sink},
-                                  fixture.interaction);
+
+    // Applies the request and returns the newest message.
+    auto apply(WormUiNotificationActionKind kind, notification_id_t id) -> notification_entry_t {
+        apply_notification_action({kind, id}, runtime, center, {history, workspace, sink}, interaction);
         center.drain_inbox(0ns);
         return center.borrowed_snapshot(notification_capacity).back();
-    };
+    }
+};
 
-    const auto moved = apply(WORM_UI_NOTIFICATION_ACTION_GO_TO, target);
+} // namespace
+
+TEST_CASE("going to a notification's target selects its chart and says so", "[sys][notifications]") {
+    panel_request_fixture_t fixture;
+    const auto moved = fixture.apply(WORM_UI_NOTIFICATION_ACTION_GO_TO, post_target(fixture.center, object_id_t{302}));
     CHECK(moved.message == "Moved to notification target.");
     CHECK(moved.severity == notification_severity_t::success);
     CHECK(fixture.workspace.selected_chart == chart_id_t{2});
+}
 
-    const auto missing = apply(WORM_UI_NOTIFICATION_ACTION_GO_TO, 999);
+TEST_CASE("a request for a notification that is gone is refused with an error", "[sys][notifications]") {
+    panel_request_fixture_t fixture;
+    const auto missing = fixture.apply(WORM_UI_NOTIFICATION_ACTION_GO_TO, 999);
     CHECK(missing.message == "Target no longer exists");
     CHECK(missing.severity == notification_severity_t::error);
 
-    const auto nothing_to_copy = apply(WORM_UI_NOTIFICATION_ACTION_COPY_DETAILS, 999);
+    const auto nothing_to_copy = fixture.apply(WORM_UI_NOTIFICATION_ACTION_COPY_DETAILS, 999);
     CHECK(nothing_to_copy.message == "Notification no longer exists");
     CHECK(nothing_to_copy.severity == notification_severity_t::error);
+}
 
-    // The panel's own requests are not reported.
-    const auto count = center.borrowed_snapshot(notification_capacity).size();
-    (void)apply(WORM_UI_NOTIFICATION_ACTION_OPEN_HISTORY, 0);
-    CHECK(runtime.visible);
-    CHECK(center.borrowed_snapshot(notification_capacity).size() == count);
+TEST_CASE("opening the notification panel posts no message", "[sys][notifications]") {
+    panel_request_fixture_t fixture;
+    post_target(fixture.center, object_id_t{302});
+    (void)fixture.apply(WORM_UI_NOTIFICATION_ACTION_OPEN_HISTORY, 0);
+    CHECK(fixture.runtime.visible);
+    CHECK(fixture.center.borrowed_snapshot(notification_capacity).size() == 1);
 }

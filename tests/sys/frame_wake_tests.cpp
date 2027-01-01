@@ -1,4 +1,5 @@
 #include "sys/app/frame_wake.h"
+#include "sys/app/frame_pacing.h"
 #include "sys/app/frontend_event_batch.h"
 #include "sys/notifications/notification_history_runtime.h"
 #include "ui/frontend/runtime.h"
@@ -6,6 +7,8 @@
 
 #include <wormedit/core/notifications.h>
 #include <wormedit/core/viewport_input.h>
+
+#include <SDL3/SDL_timer.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -90,4 +93,18 @@ TEST_CASE("A running job and an expiring message wake the loop at their times", 
     CHECK(message.reason == "notification expiry");
     // The job asks again sooner than the message expires.
     CHECK(editor.frame(nullptr, frame_demand_t::none(), true).reason == "background job");
+}
+
+TEST_CASE("A running job and an expiring message let the loop sleep first", "[sys][frame-wake]") {
+    still_editor_t editor;
+    const auto before = SDL_GetTicksNS();
+    const auto job = editor.frame(nullptr, frame_demand_t::none(), true);
+    REQUIRE(job.deadline_ns);
+    CHECK(*job.deadline_ns >= before + low_cadence_period_ns);
+
+    editor.notifications.post(notification_severity_t::success, notification_source_t::document, "Saved");
+    editor.notifications.drain_inbox(notification_frame_time());
+    const auto message = editor.frame();
+    REQUIRE(message.deadline_ns);
+    CHECK(*message.deadline_ns > *job.deadline_ns);
 }

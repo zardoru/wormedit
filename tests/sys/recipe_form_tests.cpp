@@ -501,7 +501,7 @@ TEST_CASE("recipe evaluation discards stale revisions and cancellation", "[unit]
     CHECK_FALSE(preview);
 }
 
-TEST_CASE("the selected recipe is evaluated again after an edit and dropped with its chart", "[unit][sys][recipe-form][recipe-runtime]") {
+TEST_CASE("the selected recipe is requested again after an edit and dropped with its chart", "[unit][sys][recipe-form][recipe-runtime]") {
     auto history = form_history();
     auto& chart = history.document.charts.front();
     auto& recipe = chart.sv_recipes.front();

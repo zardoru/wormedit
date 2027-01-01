@@ -38,11 +38,13 @@ TEST_CASE("an open gesture survives while its chart stays in Compose", "[sys][wo
 
 TEST_CASE("a gesture ends with its tab or revision and keeps the cursor", "[sys][workspace-navigation]") {
     open_gesture_t editor;
+    const auto cursor = editor.interaction->cursor;
     SECTION("tab") { editor.workspace.active_tab = workspace_tab_t::metadata; }
     SECTION("revision") { ++editor.history.document.revision; }
     editor.drop_stale();
     REQUIRE(editor.interaction);
     CHECK_FALSE(editor.interaction->is_pending());
+    CHECK(editor.interaction->cursor == cursor);
 }
 
 TEST_CASE("selecting another chart drops the editor state", "[sys][workspace-navigation]") {

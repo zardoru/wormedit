@@ -111,10 +111,14 @@ struct lifecycle_fixture_t {
         REQUIRE(session.project_identity.active_project_path == path);
     }
 
-    void edit_title(std::string title) {
+    void submit_title(std::string title) {
         document_command_transaction_t change(session.history);
         change.document().metadata.title = std::move(title);
         REQUIRE(change.commit("Change title"));
+    }
+
+    void edit_title(std::string title) {
+        submit_title(std::move(title));
         // The edit's journal write counts as autosave work until it is durable.
         REQUIRE(session.autosave_loop().flush_journal(session.history.document));
     }
@@ -235,21 +239,87 @@ TEST_CASE("An opened file is discarded when the current document changed meanwhi
     CHECK(fixture.has_posted("Opening discarded because the current project changed."));
 }
 
-TEST_CASE("A project is not replaced while a save or an autosave needs it", "[project-lifecycle]") {
+TEST_CASE("A project is not replaced while an explicit save needs it", "[project-lifecycle]") {
     const auto directory = make_directory();
     lifecycle_fixture_t fixture{directory.path()};
     fixture.open(create_project_file(directory.path(), "Song", 701));
     fixture.edit_title("Edited");
-    SECTION("save") {
-        REQUIRE(fixture.lifecycle.dispatch_session_action(WORM_UI_WORKSPACE_ACTION_SAVE_PROJECT, {}));
-    }
-    SECTION("autosave") {
-        fixture.start_autosave();
-    }
+    REQUIRE(fixture.lifecycle.dispatch_session_action(WORM_UI_WORKSPACE_ACTION_SAVE_PROJECT, {}));
     fixture.request(WORM_UI_WORKSPACE_ACTION_NEW_PROJECT, four_keys);
     CHECK_FALSE(fixture.lifecycle.close_confirmation().visible);
     CHECK(fixture.title() == "Edited");
     CHECK(fixture.has_posted("Wait for the current file operation before closing the project."));
+}
+
+TEST_CASE("Close immediately after an edit offers to save while the journal is writing", "[project-lifecycle]") {
+    const auto directory = make_directory();
+    lifecycle_fixture_t fixture{directory.path()};
+    const auto path = create_project_file(directory.path(), "Song", 701);
+    fixture.open(path);
+    fixture.submit_title("Latest");
+    REQUIRE(fixture.session.is_autosave_busy());
+    fixture.request(WORM_UI_WORKSPACE_ACTION_CLOSE_PROJECT);
+    fixture.answer(WORM_UI_CLOSE_SAVE);
+    fixture.finish_file_jobs();
+    check_closed(fixture);
+    fixture.open(path);
+    CHECK(fixture.title() == "Latest");
+}
+
+TEST_CASE("Closing without confirmation drains the journal without opening a prompt", "[project-lifecycle]") {
+    const auto directory = make_directory();
+    lifecycle_fixture_t fixture{directory.path()};
+    fixture.open(create_project_file(directory.path(), "Song", 701));
+    fixture.submit_title("Edited");
+    REQUIRE(fixture.session.is_autosave_busy());
+    fixture.lifecycle.request_transition(close_project_t{}, false);
+    CHECK_FALSE(fixture.lifecycle.close_confirmation().visible);
+    REQUIRE(fixture.session.project_identity.is_loaded());
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+    while (fixture.session.is_autosave_busy() && std::chrono::steady_clock::now() < deadline) {
+        fixture.lifecycle.tick_autosave();
+        std::this_thread::yield();
+    }
+    check_closed(fixture);
+}
+
+void request_discard_during_autosave(lifecycle_fixture_t& fixture, const std::filesystem::path& directory) {
+    fixture.open(create_project_file(directory, "Song", 701));
+    fixture.edit_title("Edited");
+    fixture.request(WORM_UI_WORKSPACE_ACTION_CLOSE_PROJECT);
+    fixture.start_autosave();
+    fixture.answer(WORM_UI_CLOSE_DISCARD);
+    REQUIRE(fixture.lifecycle.close_confirmation().status_text == "Waiting for autosave…");
+    REQUIRE(fixture.session.project_identity.is_loaded());
+}
+
+TEST_CASE("A confirmed discard resumes when autosave finishes unless cancelled", "[project-lifecycle]") {
+    const auto directory = make_directory();
+    lifecycle_fixture_t fixture{directory.path()};
+    request_discard_during_autosave(fixture, directory.path());
+    SECTION("discard completes without a second click") {
+        fixture.session.autosave_loop().flush_journal();
+        fixture.lifecycle.tick_autosave();
+        check_closed(fixture);
+    }
+    SECTION("cancel revokes the approval") {
+        fixture.answer(WORM_UI_CLOSE_CANCEL);
+        fixture.session.autosave_loop().flush_journal();
+        fixture.lifecycle.tick_autosave();
+        CHECK_FALSE(fixture.lifecycle.close_confirmation().visible);
+        CHECK(fixture.title() == "Edited");
+    }
+}
+
+TEST_CASE("An edit during autosave needs fresh confirmation before discard", "[project-lifecycle]") {
+    const auto directory = make_directory();
+    lifecycle_fixture_t fixture{directory.path()};
+    request_discard_during_autosave(fixture, directory.path());
+    REQUIRE(fixture.session.autosave_loop().set_interval(std::chrono::minutes{5}));
+    fixture.edit_title("Newer");
+    fixture.lifecycle.tick_autosave();
+    check_still_closing(fixture, "Newer");
+    CHECK(fixture.lifecycle.close_confirmation().revision == fixture.session.history.document.revision);
 }
 
 TEST_CASE("Autosave starts only when no file is being opened", "[project-lifecycle]") {

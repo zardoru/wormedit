@@ -67,9 +67,9 @@ public:
 
 private:
     [[nodiscard]] auto open_identity() const -> project_open_identity_t;
-    // Posts why and returns true when file work or autosave still needs this session.
+    // Posts why and returns true when file work still needs this session.
     auto refuse_replacement_while_busy() -> bool;
-    void finish_transition(project_transition_t::decision_t decision);
+    void finish_transition(project_transition_t::decision_t decision, bool keep_prompt = false);
     auto dispatch_close_decision(const ui::close_request_t& request,
                                  const std::optional<std::filesystem::path>& save_path) -> bool;
 

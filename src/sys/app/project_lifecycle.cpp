@@ -84,15 +84,14 @@ void project_lifecycle_t::request_transition(project_intent_t intent, bool confi
 }
 
 auto project_lifecycle_t::refuse_replacement_while_busy() -> bool {
-    // Replacing a session resets autosave; explicit Save reconciles it via mark_explicit_save.
-    if (!session_.is_autosave_busy() && !jobs_.is_file_job_busy())
+    if (!jobs_.is_file_job_busy())
         return false;
     notifications_.post(notification_severity_t::warning, notification_source_t::document,
                         "Wait for the current file operation before closing the project.");
     return true;
 }
 
-void project_lifecycle_t::finish_transition(project_transition_t::decision_t decision) {
+void project_lifecycle_t::finish_transition(project_transition_t::decision_t decision, bool keep_prompt) {
     if (jobs_.resource_copy_runtime.is_project_save_busy()) return;
     if (std::holds_alternative<close_application_t>(decision.intent)) {
         effects_.request_quit();
@@ -100,6 +99,11 @@ void project_lifecycle_t::finish_transition(project_transition_t::decision_t dec
         return;
     }
     if (refuse_replacement_while_busy()) return;
+    // The prompt can run alongside journal writes. Only replacing the session needs them finished.
+    if (session_.is_autosave_busy()) {
+        session_.transition.wait_for_autosave(std::move(decision), keep_prompt);
+        return;
+    }
     if (const auto* next = std::get_if<new_project_t>(&decision.intent)) {
         session_.transition.cancel();
         create_project(*next);
@@ -148,7 +152,7 @@ auto project_lifecycle_t::dispatch_close_decision(const ui::close_request_t& req
                             "The project changed. Review it before confirming close.");
         return true;
     case project_transition_t::response_t::discard:
-        finish_transition(*session_.transition.decision());
+        finish_transition(*session_.transition.decision(), true);
         return true;
     case project_transition_t::response_t::ignored:
         return true;
@@ -210,8 +214,11 @@ void project_lifecycle_t::poll_file_jobs() {
 }
 
 void project_lifecycle_t::tick_autosave() {
-    if (!jobs_.project_open_runtime.is_busy())
-        session_.tick_autosave(recovery_directory_);
+    if (jobs_.project_open_runtime.is_busy()) return;
+    session_.tick_autosave(recovery_directory_);
+    if (session_.is_autosave_busy()) return;
+    if (auto approved = session_.transition.resume_after_autosave(open_identity()))
+        finish_transition(std::move(*approved));
 }
 
 // Saving

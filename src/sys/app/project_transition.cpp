@@ -8,12 +8,33 @@
 
 namespace wormedit::sys {
 
-void project_transition_t::begin(project_intent_t intent, project_open_identity_t origin) {
+auto project_transition_t::make_confirmation(decision_t decision) const -> confirmation_t {
     std::optional<import_options_t> interrupted;
     if (const auto* options = import_options()) interrupted = *options;
     else if (const auto* pending = confirmation()) interrupted = pending->interrupted_import;
-    phase_ = deciding_t{.confirmation = {.decision = {.intent = std::move(intent), .origin = origin},
-                                         .interrupted_import = std::move(interrupted)}};
+    return {.decision = std::move(decision), .interrupted_import = std::move(interrupted)};
+}
+
+void project_transition_t::begin(project_intent_t intent, project_open_identity_t origin) {
+    phase_ = deciding_t{.confirmation = make_confirmation({.intent = std::move(intent), .origin = origin})};
+}
+
+void project_transition_t::wait_for_autosave(decision_t approved, bool keep_prompt) {
+    phase_ = waiting_for_autosave_t{.confirmation = make_confirmation(std::move(approved)),
+                                    .keep_prompt = keep_prompt};
+}
+
+auto project_transition_t::resume_after_autosave(project_open_identity_t current) -> std::optional<decision_t> {
+    auto* waiting = std::get_if<waiting_for_autosave_t>(&phase_);
+    if (!waiting) return {};
+    auto approved = std::move(waiting->confirmation.decision);
+    if (approved.origin != current) {
+        // An edit made during the wait was never approved for discard.
+        begin(std::move(approved.intent), current);
+        return {};
+    }
+    cancel();
+    return approved;
 }
 
 void project_transition_t::cancel() { phase_ = std::monostate{}; }
@@ -25,6 +46,7 @@ auto project_transition_t::decision() const -> const decision_t* {
 
 auto project_transition_t::confirmation() const -> const confirmation_t* {
     if (const auto* deciding = std::get_if<deciding_t>(&phase_)) return &deciding->confirmation;
+    if (const auto* waiting = std::get_if<waiting_for_autosave_t>(&phase_)) return &waiting->confirmation;
     if (const auto* choosing = std::get_if<choosing_save_path_t>(&phase_)) return &choosing->confirmation;
     if (const auto* saving = std::get_if<saving_t>(&phase_)) return &saving->confirmation;
     return nullptr;
@@ -86,11 +108,17 @@ auto project_transition_t::close_view(bool has_native_path, std::string_view pro
     -> ui::close_confirmation_view_t {
     const auto* pending = decision();
     if (!pending) return {};
-    const auto* deciding = std::get_if<deciding_t>(&phase_);
+    std::string_view status;
+    if (const auto* waiting = std::get_if<waiting_for_autosave_t>(&phase_)) {
+        if (!waiting->keep_prompt) return {};
+        status = "Waiting for autosave…";
+    } else if (const auto* deciding = std::get_if<deciding_t>(&phase_)) {
+        status = deciding->save_failure;
+    }
     return {.visible = true, .application = std::holds_alternative<close_application_t>(pending->intent),
             .has_native_path = has_native_path, .project_id = pending->origin.document.project,
             .revision = pending->origin.document.revision,
-            .status_text = deciding ? std::string_view{deciding->save_failure} : std::string_view{},
+            .status_text = status,
             .project_title = project_title};
 }
 

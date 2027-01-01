@@ -48,6 +48,8 @@ public:
 
     void begin(project_intent_t intent, project_open_identity_t origin);
     void cancel();
+    void wait_for_autosave(decision_t approved, bool keep_prompt);
+    [[nodiscard]] auto resume_after_autosave(project_open_identity_t current) -> std::optional<decision_t>;
     [[nodiscard]] auto decision() const -> const decision_t*;
     auto respond(const ui::close_request_t& request, project_open_identity_t current) -> response_t;
     [[nodiscard]] auto is_choosing_save_path() const -> bool;
@@ -76,12 +78,17 @@ private:
         decision_t decision;
         std::optional<import_options_t> interrupted_import;
     };
+    [[nodiscard]] auto make_confirmation(decision_t decision) const -> confirmation_t;
     [[nodiscard]] auto confirmation() const -> const confirmation_t*;
     void cancel_confirmation();
 
     struct deciding_t {
         confirmation_t confirmation;
         std::string save_failure;
+    };
+    struct waiting_for_autosave_t {
+        confirmation_t confirmation;
+        bool keep_prompt{};
     };
     struct choosing_save_path_t {
         confirmation_t confirmation;
@@ -94,7 +101,8 @@ private:
         open_project_t intent;
         project_open_identity_t origin;
     };
-    std::variant<std::monostate, deciding_t, choosing_save_path_t, saving_t, opening_t, import_options_t> phase_;
+    std::variant<std::monostate, deciding_t, choosing_save_path_t, saving_t,
+                 waiting_for_autosave_t, opening_t, import_options_t> phase_;
     std::string chart_drop_path_;
     std::string audio_drop_path_;
 };

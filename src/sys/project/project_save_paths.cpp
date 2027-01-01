@@ -1,4 +1,5 @@
 #include "sys/project/project_save_paths.h"
+#include "core/posix_save_destination.h"
 #include <wormedit/core/resource_file_copy.h>
 #include <wormedit/core/bms_program_edit.h>
 #include <stdexcept>
@@ -35,7 +36,12 @@ auto absolute_base(const std::filesystem::path& base) -> std::optional<std::file
     }
     std::error_code error;
     const auto absolute = std::filesystem::absolute(base, error);
-    return error ? std::nullopt : std::optional{absolute.lexically_normal()};
+    if (error) return std::nullopt;
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    auto resolved = std::filesystem::weakly_canonical(absolute, error);
+    if (!error) return resolved;
+#endif
+    return absolute.lexically_normal();
 }
 
 void rebase_path(std::filesystem::path& path,
@@ -201,9 +207,15 @@ void rebase_project_paths(song_document_t& document,
 
 auto create_project_save(const project_save_request_t& request, std::stop_token stop)
     -> project_save_report_t {
+    project_save_report_t report{};
     std::error_code error;
-    project_save_report_t report{
-        .destination = std::filesystem::absolute(request.destination, error).lexically_normal()};
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    auto target = posix_save_destination_t::from(request.destination);
+    if (target) report.destination = std::move(target->path);
+    else error = target.error();
+#else
+    report.destination = std::filesystem::absolute(request.destination, error).lexically_normal();
+#endif
     if (error) {
         report.storage.diagnostics.push_back({.code = native_project_storage_diagnostic_code_t::invalid_destination,
             .message = "Could not resolve project destination: " + error.message(), .path = request.destination});

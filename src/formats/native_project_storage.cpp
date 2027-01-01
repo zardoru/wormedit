@@ -1,6 +1,7 @@
 #include "../core/text_util.h"
 #include "../core/browser_file_publication.h"
 #include "embedded_payload.h"
+#include "../core/posix_save_destination.h"
 #include <wormedit/formats/native_project_filename.h>
 #include <wormedit/formats/native_project_storage.h>
 #include <wormedit/persistence/command_journal.h>
@@ -931,7 +932,8 @@ auto read_file_exact(const std::filesystem::path& path, std::size_t expected_siz
 
 auto replace_destination(const std::filesystem::path& temporary,
                          const std::filesystem::path& destination, bool replace_existing,
-                         std::string& failure) -> bool {
+                         std::string& failure,
+                         [[maybe_unused]] std::optional<std::filesystem::perms> permissions) -> bool {
 #ifdef _WIN32
     const auto flags = replace_existing ? MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
                                         : MOVEFILE_WRITE_THROUGH;
@@ -941,6 +943,15 @@ auto replace_destination(const std::filesystem::path& temporary,
         return false;
     }
 #else
+#ifndef __EMSCRIPTEN__
+    if (permissions) {
+        const auto applied = posix_save_destination_t::apply_permissions(temporary, *permissions);
+        if (!applied) {
+            failure = applied.error();
+            return false;
+        }
+    }
+#endif
     // A same-directory hard-link install is atomic and fails if the target
     // already exists. The temporary remains owned by its RAII cleanup object.
     const auto installed = replace_existing ? ::rename(temporary.c_str(), destination.c_str())
@@ -1116,7 +1127,8 @@ auto is_reopened_valid(std::string_view reopened, std::string_view preflighted, 
 template <typename validator_t>
 auto publish_prevalidated_bytes(const std::filesystem::path& destination, std::string_view bytes,
                                 const native_project_storage_options_t& options,
-                                validator_t&& validate_reopened, bool replace_existing = true)
+                                validator_t&& validate_reopened, bool replace_existing = true,
+                                std::optional<std::filesystem::perms> permissions = std::nullopt)
     -> native_project_storage_outcome_t {
     native_project_storage_outcome_t result{};
     if (destination.empty() || destination.filename().empty()) {
@@ -1250,7 +1262,7 @@ auto publish_prevalidated_bytes(const std::filesystem::path& destination, std::s
         return result;
     }
     std::string replace_failure;
-    if (!replace_destination(temporary.path, destination, replace_existing, replace_failure)) {
+    if (!replace_destination(temporary.path, destination, replace_existing, replace_failure, permissions)) {
         push_diagnostic(
             result.diagnostics,
             make_storage_diagnostic(native_project_storage_diagnostic_code_t::replacement_failure,
@@ -2425,12 +2437,24 @@ auto create_native_project_file(const std::filesystem::path& destination,
         return result;
     }
     const expected_document_t expected{.id = song.id, .revision = song.revision};
+    const auto validate = [expected, limits = options.codec_limits](
+        std::string_view reopened, std::vector<native_project_storage_diagnostic_t>& diagnostics,
+        const std::filesystem::path& path) {
+        return read_validated_native_payload(reopened, expected, limits, diagnostics, path).has_value();
+    };
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    const auto target = posix_save_destination_t::from(destination);
+    if (!target) {
+        push_diagnostic(result.diagnostics, make_storage_diagnostic(
+            native_project_storage_diagnostic_code_t::invalid_destination,
+            "Could not resolve project destination: " + target.error().message(), destination));
+        return result;
+    }
     return publish_prevalidated_bytes(
-        destination, *serialized.value, options,
-        [expected, limits = options.codec_limits](std::string_view reopened, std::vector<native_project_storage_diagnostic_t>& diagnostics,
-                                                  const std::filesystem::path& path) {
-            return read_validated_native_payload(reopened, expected, limits, diagnostics, path).has_value();
-        });
+        target->path, *serialized.value, options, validate, true, target->permissions);
+#else
+    return publish_prevalidated_bytes(destination, *serialized.value, options, validate);
+#endif
 }
 
 auto append_native_bytes_file(const std::filesystem::path& destination, std::string_view bytes,

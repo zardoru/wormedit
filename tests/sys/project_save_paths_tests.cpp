@@ -1,4 +1,5 @@
 #include "sys/project/project_save_paths.h"
+#include "sys/project/project_open.h"
 #include "sys/commands/application_commands.h"
 #include "sys/app/application_defaults.h"
 #include <wormedit/formats/native_project.h>
@@ -392,6 +393,85 @@ TEST_CASE("project Save As copies assets from the previous project into the new 
     check_save(fixture.read(other_project / relative) == "song bytes");
     check_save(std::filesystem::exists(fixture.project / reopened.audio_assets.front().source_path));
 }
+
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+TEST_CASE("explicit project replacement preserves POSIX access permissions",
+          "[sys][project-save-paths][project-save]") {
+    namespace fs = std::filesystem;
+    constexpr auto permissions = fs::perms::owner_read | fs::perms::owner_write |
+                                 fs::perms::group_read | fs::perms::group_write |
+                                 fs::perms::others_read;
+    project_save_fixture_t fixture;
+    require_save(fixture.save().storage.value);
+    fs::permissions(fixture.destination(), permissions | fs::perms::set_uid);
+
+    fixture.document.metadata.title = "Updated title";
+    require_save(fixture.save().storage.value);
+
+    check_save(fs::status(fixture.destination()).permissions() == permissions);
+    check_save(fixture.reopen().metadata.title == "Updated title");
+}
+
+TEST_CASE("project Save As through a relative symlink uses the target folder for assets",
+          "[sys][project-save-paths][project-save]") {
+    namespace fs = std::filesystem;
+    project_save_fixture_t fixture;
+    require_save(fixture.save().storage.value);
+    const auto reopened = fixture.reopen();
+    const auto target_directory = fixture.root / "target";
+    fs::create_directory(target_directory);
+    const auto target = target_directory / "real.wormedit";
+    fixture.write(target, "previous target bytes");
+    const auto link = fixture.project / "alias.wormedit";
+    const fs::path relative_target{"../target/real.wormedit"};
+    fs::create_symlink(relative_target, link);
+
+    const auto saved = create_project_save({.document = reopened, .source_base = fixture.project,
+                                            .destination = link});
+
+    require_save(saved.storage.value);
+    check_save(saved.destination == fs::canonical(target));
+    check_save(fs::read_symlink(link) == relative_target);
+    const auto opened = open_project_file(link);
+    require_save(opened.document);
+    check_save(opened.source_path == saved.destination);
+    check_save(opened.asset_base == saved.destination.parent_path());
+    auto moved = parse_native_project(fixture.read(target));
+    require_save(moved.value);
+    const auto relative = moved.value->audio_assets.front().source_path;
+    check_save(relative == "assets/music.ogg");
+    check_save(fixture.read(target_directory / relative) == "song bytes");
+    check_save(fixture.read(fixture.project / reopened.audio_assets.front().source_path) == "song bytes");
+    auto history = document_history_t::from(reopened);
+    saved.publish_paths(history, fixture.project);
+    check_save(history.document.audio_assets.front().source_path == relative);
+
+    moved.value->metadata.title = "Saved through the storage entry point";
+    require_save(create_native_project_file(link, *moved.value).value);
+    check_save(fs::read_symlink(link) == relative_target);
+    const auto updated = parse_native_project(fixture.read(target));
+    require_save(updated.value);
+    check_save(updated.value->metadata.title == moved.value->metadata.title);
+}
+
+TEST_CASE("explicit project save rejects a dangling destination symlink",
+          "[sys][project-save-paths][project-save]") {
+    namespace fs = std::filesystem;
+    project_save_fixture_t fixture;
+    const fs::path missing{"missing.wormedit"};
+    fs::create_symlink(missing, fixture.destination());
+
+    const auto saved = fixture.save();
+    check_save(!saved.storage.value);
+    require_save(saved.storage.diagnostics.size() == 1);
+    check_save(saved.storage.diagnostics.front().code ==
+               native_project_storage_diagnostic_code_t::invalid_destination);
+    check_save(!create_native_project_file(fixture.destination(), fixture.document).value);
+    check_save(fs::read_symlink(fixture.destination()) == missing);
+    check_save(!fs::exists(fixture.project / missing));
+    check_save(!fs::exists(fixture.project / "assets"));
+}
+#endif
 
 TEST_CASE("Project save applies separate asset directory overrides only to future copies", "[sys][project-save][project-settings]") {
     project_save_fixture_t fixture;

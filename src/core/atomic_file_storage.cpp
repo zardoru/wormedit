@@ -1,5 +1,6 @@
 #include <wormedit/core/atomic_file_storage.h>
 #include "browser_file_publication.h"
+#include "posix_save_destination.h"
 
 #include <algorithm>
 #include <atomic>
@@ -201,6 +202,10 @@ auto atomic_replace(const std::filesystem::path& temporary,
 struct prepared_atomic_file_t::storage_t {
     temporary_file_t temporary;
     std::filesystem::path destination;
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    std::optional<std::filesystem::perms> permissions;
+#endif
+    auto prepare(const std::filesystem::path& path) -> atomic_file_save_outcome_t;
 };
 prepared_atomic_file_t::prepared_atomic_file_t(std::unique_ptr<storage_t> storage) : storage_(std::move(storage)) {}
 prepared_atomic_file_t::prepared_atomic_file_t(prepared_atomic_file_t&&) noexcept = default;
@@ -266,7 +271,35 @@ auto finish_prepared(temporary_file_t& temporary, const prepared_atomic_file_t::
     if (stop.stop_requested()) return std::unexpected("File preparation cancelled.");
     return {};
 }
+auto write_temporary_bytes(temporary_file_t& temporary, std::string_view bytes) -> atomic_file_save_outcome_t {
+    int error{};
+    if (!write_all(temporary.handle, bytes, error))
+        return std::unexpected(native_error_message("could not write temporary file: ", error));
+    return flush_and_close(temporary);
+}
 } // namespace
+
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+auto posix_save_destination_t::apply_permissions(const std::filesystem::path& temporary,
+                                                 std::filesystem::perms mode) -> atomic_file_save_outcome_t {
+    temporary_file_t file{.path = temporary, .handle = ::open(temporary.c_str(), O_WRONLY | O_NOFOLLOW | O_NONBLOCK)};
+    if (file.handle == invalid_file || ::fchmod(file.handle, static_cast<mode_t>(mode)) != 0)
+        return std::unexpected(native_error_message("could not preserve destination permissions: ", errno));
+    return flush_and_close(file);
+}
+#endif
+
+auto prepared_atomic_file_t::storage_t::prepare(const std::filesystem::path& path) -> atomic_file_save_outcome_t {
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    auto target = posix_save_destination_t::from(path);
+    if (!target) return std::unexpected("could not resolve destination: " + target.error().message());
+    destination = std::move(target->path);
+    permissions = target->permissions;
+#else
+    destination = path;
+#endif
+    return create_temporary_beside(destination, temporary);
+}
 
 auto prepared_atomic_file_t::from(const std::filesystem::path& path, std::string_view bytes,
     std::size_t maximum_bytes, validator_t validate, std::stop_token stop)
@@ -275,13 +308,9 @@ auto prepared_atomic_file_t::from(const std::filesystem::path& path, std::string
     if (bytes.size() > maximum_bytes) return std::unexpected("file exceeds its byte limit");
     if (stop.stop_requested()) return std::unexpected("File preparation cancelled.");
     auto storage = std::make_unique<storage_t>();
-    storage->destination = path;
+    if (auto created = storage->prepare(path); !created) return std::unexpected(std::move(created.error()));
     auto& temporary = storage->temporary;
-    if (auto created = create_temporary_beside(path, temporary); !created) return std::unexpected(std::move(created.error()));
-    int error{};
-    if (!write_all(temporary.handle, bytes, error))
-        return std::unexpected(native_error_message("could not write temporary file: ", error));
-    if (auto closed = flush_and_close(temporary); !closed) return std::unexpected(std::move(closed.error()));
+    if (auto written = write_temporary_bytes(temporary, bytes); !written) return std::unexpected(std::move(written.error()));
     if (auto finished = finish_prepared(temporary, validate, stop); !finished)
         return std::unexpected(std::move(finished.error()));
     return prepared_atomic_file_t{std::move(storage)};
@@ -292,9 +321,8 @@ auto prepared_atomic_file_t::from_writer(const std::filesystem::path& path, cons
     if (!write) return std::unexpected("a file writer is required");
     if (stop.stop_requested()) return std::unexpected("File preparation cancelled.");
     auto storage = std::make_unique<storage_t>();
-    storage->destination = path;
+    if (auto created = storage->prepare(path); !created) return std::unexpected(std::move(created.error()));
     auto& temporary = storage->temporary;
-    if (auto created = create_temporary_beside(path, temporary); !created) return std::unexpected(std::move(created.error()));
     temporary.close_ignoring_errors();
     if (auto written = write(temporary.path); !written) return std::unexpected(std::move(written.error()));
     if (auto reopened = reopen_for_flush(temporary); !reopened) return std::unexpected(std::move(reopened.error()));
@@ -306,6 +334,12 @@ auto prepared_atomic_file_t::from_writer(const std::filesystem::path& path, cons
 
 auto prepared_atomic_file_t::publish(bool replace_existing) -> atomic_file_save_outcome_t {
     if (!storage_) return std::unexpected("Prepared file is no longer available.");
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    if (replace_existing && storage_->permissions) {
+        auto applied = posix_save_destination_t::apply_permissions(storage_->temporary.path, *storage_->permissions);
+        if (!applied) return applied;
+    }
+#endif
     std::string message;
     if (!atomic_replace(storage_->temporary.path, storage_->destination, message, replace_existing)) {
         return std::unexpected(std::move(message));
@@ -316,9 +350,15 @@ auto prepared_atomic_file_t::publish(bool replace_existing) -> atomic_file_save_
 
 auto create_file_atomic(const std::filesystem::path& path, std::string_view bytes,
                         std::size_t maximum_bytes) -> atomic_file_save_outcome_t {
-    auto prepared = prepared_atomic_file_t::from(path, bytes, maximum_bytes);
-    if (!prepared) return std::unexpected(std::move(prepared.error()));
-    return prepared->publish();
+    // Automatic writes (preferences, cache files) replace the entry itself, even if it is a link.
+    if (bytes.size() > maximum_bytes) return std::unexpected("file exceeds its byte limit");
+    temporary_file_t temporary;
+    if (auto created = create_temporary_beside(path, temporary); !created) return created;
+    if (auto written = write_temporary_bytes(temporary, bytes); !written) return written;
+    std::string message;
+    if (!atomic_replace(temporary.path, path, message)) return std::unexpected(std::move(message));
+    temporary.owned = false;
+    return {};
 }
 auto open_exclusive_file(const std::filesystem::path& path) -> unique_file_t {
 #ifdef _WIN32

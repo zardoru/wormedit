@@ -25,7 +25,7 @@ auto parse_application_startup_arguments(int argc, char** argv,
         const auto path = text_util::path_from_utf8(argv[1]);
         if (is_supported_project_file_extension(path) && text_util::lowercase_extension(path) != ".wormedit")
             result.chart_import_path = path;
-        else result.request.primary_path = path;
+        else result.request.primary_path = resolve_native_project_link(path);
     }
     for (int index = 2; index < argc; ++index) {
         result.request.recovery_entries.push_back(text_util::path_from_utf8(argv[index]));

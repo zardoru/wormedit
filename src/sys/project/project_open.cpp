@@ -655,6 +655,7 @@ auto open_project_file(const std::filesystem::path& selected_path,
         result.error = "Could not resolve the selected file path: " + error.message();
         return result;
     }
+    if (native) result.source_path = resolve_native_project_link(result.source_path);
     result.asset_base = result.source_path.parent_path();
     constexpr std::size_t chart_source_limit = 16U * 1024U * 1024U;
     const auto limit = native ? native_project_limits_t::default_source_bytes : chart_source_limit;

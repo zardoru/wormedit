@@ -212,51 +212,23 @@
 
 namespace {
 using wormedit::sys::compose_action_outcome_t;
-
-
-
 using wormedit::sys::frontend_workspace_view_t;
 using wormedit::sys::create_session_project_id;
 using wormedit::sys::parse_application_command;
 using wormedit::sys::timing_grid_state_t;
-using wormedit::sys::timing_scene_cache_t;
-using wormedit::sys::metadata_drop_state_t;
-using wormedit::sys::dispatch_compose_view_action;
-using wormedit::sys::runtime::resource_copy_t;
 using wormedit::sys::application_command_state_t;
-using wormedit::sys::chart_snap_preferences;
-using wormedit::sys::compose_bgm_lane_width_pixels;
-using wormedit::sys::compose_measure_rail_width_pixels;
-using wormedit::sys::compose_timing_lane_count;
 using wormedit::sys::compose_scene_cache_t;
 using wormedit::sys::compare_scene_cache_t;
-using wormedit::sys::compose_field_downscroll;
-using wormedit::sys::compose_horizontal_layout;
-using wormedit::sys::compose_physical_scancode;
-using wormedit::sys::compose_project_y;
-using wormedit::sys::compose_surface_height;
-using wormedit::sys::maximum_layout_lane_count;
-using wormedit::sys::populate_compose_view;
-using wormedit::sys::requested_snap_denominator;
-using wormedit::sys::compose_result_status;
 using wormedit::sys::dispatch_compose_input_action;
 using wormedit::sys::dispatch_compose_navigation_actions;
-using wormedit::sys::selected_bmson_waveform_source;
+using wormedit::sys::remember_snap_denominator;
 using wormedit::sys::selected_chart;
-using wormedit::sys::visible_semantic_layer_by_id;
 
 auto post_callback_feedback(wormedit::notification_sink_t& notifications,
                             wormedit::notification_severity_t severity,
                             wormedit::notification_source_t source, std::string message) -> std::string {
     notifications.post_feedback(severity, source, message);
     return message;
-}
-
-void remember_snap_denominator(application_command_state_t& application_state,
-                               wormedit::chart_id_t chart, std::uint64_t denominator) {
-    if (chart.value != 0 && denominator != 0) {
-        application_state.project.compose_view.requested_snap_denominators.insert_or_assign(chart.value, denominator);
-    }
 }
 
 template <typename Kind>
@@ -274,7 +246,7 @@ auto refresh_timing_grid(const wormedit::chart_document_t& chart,
                          application_command_state_t& application_state) -> timing_grid_state_t {
     const auto snap = wormedit::filter_snap_denominators(
         chart.divisions_per_standard_measure, wormedit::sys::compose_snap_preferences(application_state, chart.id),
-        requested_snap_denominator(application_state, chart.id));
+        wormedit::sys::requested_snap_denominator(application_state, chart.id));
     timing_grid_state_t state{.chart = chart.id,
                               .supported_denominators = snap.supported_denominators,
                               .active_denominator = snap.active_denominator,
@@ -287,8 +259,6 @@ auto refresh_timing_grid(const wormedit::chart_document_t& chart,
     return state;
 }
 
-using wormedit::sys::external_player_runtime_t;
-
 void initialize_program_preferences(wormedit::sys::program_preferences_runtime_t& preferences,
     application_command_state_t& state,
     wormedit::notification_sink_t& notifications) {
@@ -300,14 +270,6 @@ void initialize_program_preferences(wormedit::sys::program_preferences_runtime_t
     for (const auto& warning : preferences.warnings)
         notifications.post(wormedit::notification_severity_t::warning,
                            wormedit::notification_source_t::system, warning);
-}
-
-constexpr auto application_primary_modifier() -> wormedit::shortcut_primary_modifier_t {
-#if defined(__APPLE__)
-    return wormedit::shortcut_primary_modifier_t::meta;
-#else
-    return wormedit::shortcut_primary_modifier_t::control;
-#endif
 }
 
 auto shortcut_profile_path(const wormedit::sys::program_preferences_runtime_t& preferences)
@@ -339,7 +301,7 @@ void attach_shortcut_rows(wormedit::ui::options_view_t& view, const wormedit::sy
         editor.capture.reset();
         return;
     }
-    editor.rows.refill(registry, application_primary_modifier());
+    editor.rows.refill(registry, wormedit::platform_primary_modifier());
     view.shortcut_rows.assign(editor.rows.rows().begin(), editor.rows.rows().end());
     const auto capturing = editor.capture ? std::ranges::find(editor.rows.commands(), *editor.capture)
                                           : editor.rows.commands().end();
@@ -482,11 +444,6 @@ auto configure_field_skin(const wormedit::lane_layout_t* layout,
     return lanes;
 }
 
-
-
-// Shortcut-editor actions never reach the program-preference runtime.
-
-
 auto external_source_measure(const wormedit::chart_document_t& chart,
     const std::optional<wormedit::editor_interaction_state_t>& interaction) -> std::optional<std::uint64_t> {
     if (!interaction || interaction->chart != chart.id) return std::nullopt;
@@ -498,8 +455,6 @@ auto external_source_measure(const wormedit::chart_document_t& chart,
     const auto measure = row ? canvas->measure_containing(*row) : std::nullopt;
     return measure ? std::optional<std::uint64_t>{measure->number} : std::nullopt;
 }
-
-
 
 auto dispatch_external_player_action(wormedit::sys::options_runtime_t& options,
     const wormedit::ui::external_player_action_t& action, const application_command_state_t& state,
@@ -533,25 +488,12 @@ auto open_project_chart(wormedit::document_history_t& history,
     return {};
 }
 
-void remember_project_file(wormedit::sys::program_preferences_runtime_t& preferences,
-                           const std::filesystem::path& path, wormedit::notification_sink_t& notifications) {
-    const auto warning = wormedit::sys::remember_recent_file(preferences, path);
-    if (!warning.empty()) notifications.post(wormedit::notification_severity_t::warning,
-                                            wormedit::notification_source_t::system, warning);
-}
-
 void remember_startup_file(wormedit::sys::program_preferences_runtime_t& preferences,
                           bool loaded, const std::filesystem::path& path) {
     if (!loaded) return;
     const auto warning = wormedit::sys::remember_recent_file(preferences, path);
     if (!warning.empty()) preferences.warnings.push_back(warning);
 }
-
-// Project tab "Import chart…": begin, read a chart file, tick difficulties, import or cancel.
-// Reading and planning never change the document; Import commits one undoable command.
-
-
-
 
 void attach_bgm_shortcut(wormedit::ui::compose_view_t& view, const wormedit::command_registry_t& registry) {
     const auto* command = wormedit::find_command(registry, {"edit.move_to_bgm"});
@@ -580,7 +522,6 @@ auto application_command_focus(const wormedit::ui::workspace_action_t& action,
     }
     return focus;
 }
-
 
 void post_shortcut_rejection(wormedit::notification_sink_t& notifications,
                             const wormedit::command_registry_t& registry,
@@ -627,7 +568,7 @@ void consume_menu_shortcut(wormedit::ui::workspace_action_t& action,
 void build_command_menu_view(const wormedit::command_registry_t& registry,
                              wormedit::sys::command_shortcut_text_t& shortcuts,
                              wormedit::ui::workspace_view_t& view) {
-    shortcuts.refresh(registry, application_primary_modifier());
+    shortcuts.refresh(registry, wormedit::platform_primary_modifier());
     view.command_menu_rows.resize(registry.commands.size());
     for (std::size_t i = 0; i < view.command_menu_rows.size(); ++i) {
         const auto& command = registry.commands[i];
@@ -645,13 +586,6 @@ auto command_menu_invoker(wormedit::command_invoker_t invoke) -> wormedit::comma
         return invoke(invocation);
     };
 }
-
-
-
-
-
-
-
 
 auto post_workspace_selection_feedback(wormedit::notification_sink_t& notifications,
     const wormedit::dispatch_outcome_t& result, std::string accepted, std::string rejected) -> std::string {
@@ -746,8 +680,6 @@ auto dispatch_workspace_selection_action(const wormedit::ui::workspace_action_t&
     }
 }
 
-
-
 void cancel_stale_compose_interaction(
     std::optional<wormedit::editor_interaction_state_t>& compose_interaction_state,
     wormedit::document_history_t& history,
@@ -770,8 +702,6 @@ void cancel_stale_compose_interaction(
     }
 }
 
-
-
 void refresh_sound_selection_context(const wormedit::ui::workspace_action_t& action,
     application_command_state_t& sound_context) {
     sound_context.project.sound_selection.sound_selection_chart = action.stamp.chart_id;
@@ -789,10 +719,6 @@ auto has_fresh_shortcut_key(const wormedit::ui::shortcut_input_t& shortcuts) -> 
     return std::ranges::any_of(shortcuts.events, [](const auto& event) { return !event.repeat; });
 }
 
-
-
-
-
 auto read_system_clipboard_text() -> std::string {
     if (!SDL_HasClipboardText()) return {};
     char* text = SDL_GetClipboardText();
@@ -807,8 +733,6 @@ auto can_offer_audio_project_drop(bool session_loaded, bool fresh_blank_project,
     return fresh_blank_project && history.undo.empty() && history.redo.empty() &&
            !wormedit::is_document_dirty(history);
 }
-
-
 
 void post_initial_application_feedback(wormedit::notification_sink_t& notifications,
     bool loaded_primary, const std::filesystem::path& requested_primary_path,
@@ -829,51 +753,6 @@ void validate_minimap_start_frame(application_command_state_t& application,
     (void)wormedit::sys::compose_minimap_start_frame(application, history,
         compose_state ? &*compose_state : nullptr);
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 void build_bga_dock_view(wormedit::sys::bga_dock_runtime_t& runtime,
     const wormedit::document_history_t& history, const wormedit::workspace_controller_t& workspace,
@@ -1100,8 +979,6 @@ auto dispatch_compare_diagnostic_jump(
         wormedit::notification_source_t::input, "Moved to validation diagnostic.");
 }
 
-
-
 auto dispatch_audio_sound_audition(const wormedit::ui::workspace_action_t& action,
     wormedit::document_history_t& history, wormedit::workspace_controller_t& workspace,
     wormedit::sys::application_command_state_t& application,
@@ -1135,8 +1012,6 @@ auto dispatch_reviewed_sound_edit(const wormedit::ui::workspace_action_t& action
         dispatch_reviewed_sound_slot_batch(action, document, pending_gesture) ||
         dispatch_reviewed_sound_import(action, document, pending_gesture);
 }
-
-
 
 auto notification_frame_time() -> wormedit::notification_time_t {
     return std::chrono::duration_cast<wormedit::notification_time_t>(
@@ -1202,21 +1077,11 @@ void seed_notification_history_smoke(wormedit::notification_center_t& center,
     }
 }
 
-
-
-
-
-
-
-
-
 auto retained_compose_geometry(const compose_scene_cache_t& cache)
     -> wormedit::editor_measure_geometry_t {
     return {cache.stamp().chart, cache.stamp().document.revision,
             cache.scene.cached_measure_index ? &*cache.scene.cached_measure_index : nullptr};
 }
-
-
 
 auto dispatch_tap_panel_action(wormedit::sys::tap_timing_runtime_t& runtime,
                                const wormedit::ui::tap_timing_action_t& action,
@@ -1860,7 +1725,7 @@ struct application_t::implementation_t {
         const auto version =
             native_project_document_version_t{.project_id = stamp.project, .revision = stamp.revision};
         session.finish_save(report.destination, version, report.storage);
-        remember_project_file(preferences.program_preferences, report.destination,
+        remember_recent_file(preferences.program_preferences, report.destination,
                               platform.notification_sink);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         transport.reconcile_sources();
@@ -2197,7 +2062,7 @@ struct application_t::implementation_t {
                                      .modifiers = input.modifiers},
                            .auto_repeat = input.repeat},
                           application_command_focus(action, session.workspace),
-                          application_primary_modifier());
+                          wormedit::platform_primary_modifier());
             tap_event_ns.reset();
             if (!application_command_preserves_editor_gesture(dispatched.value.command,
                     views.project.compose_interaction_state ? &*views.project.compose_interaction_state : nullptr))
@@ -2417,7 +2282,7 @@ struct application_t::implementation_t {
             opened.document->id = wormedit::sys::create_session_project_id();
         if (replace_project_session(std::move(*opened.document), std::move(identity),
                                     std::move(opened.recovery_scan))) {
-            remember_project_file(preferences.program_preferences, opened.source_path,
+            remember_recent_file(preferences.program_preferences, opened.source_path,
                                   platform.notification_sink);
             post_project_feedback(wormedit::notification_severity_t::success,
                                   opened.native_project ? wormedit::notification_source_t::document
@@ -2576,7 +2441,7 @@ struct application_t::implementation_t {
                                                             request.document_revision,
                                                             session.project_identity.asset_base);
             if (imported.command.applied) {
-                remember_project_file(preferences.program_preferences, source_path,
+                remember_recent_file(preferences.program_preferences, source_path,
                                       platform.notification_sink);
                 auto outcome = compose_action_outcome_t::from(
                     imported.payload.charts.size() == 1 ? "Chart imported." : "Charts imported.",

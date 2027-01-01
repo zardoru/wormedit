@@ -2,6 +2,9 @@
 
 #include <wormedit/core/preferences.h>
 
+namespace wormedit {
+class notification_sink_t;
+}
 namespace wormedit::ui {
 struct workspace_view_t;
 }
@@ -24,6 +27,9 @@ struct program_preferences_runtime_t {
 void load_recent_files(program_preferences_runtime_t& runtime);
 [[nodiscard]] auto remember_recent_file(program_preferences_runtime_t& runtime,
     const std::filesystem::path& path) -> std::string;
+// Posts the warning when the list cannot be saved.
+void remember_recent_file(program_preferences_runtime_t& runtime, const std::filesystem::path& path,
+                          const notification_sink_t& notifications);
 void build_recent_files_view(const program_preferences_runtime_t& runtime, wormedit::ui::workspace_view_t& view);
 
 [[nodiscard]] auto load_program_preferences_runtime() -> program_preferences_runtime_t;

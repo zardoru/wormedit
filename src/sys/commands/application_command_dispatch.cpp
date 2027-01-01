@@ -337,14 +337,6 @@ auto timing_focus_command_refusal(application_command_t command,
     return "Timing focus is on: press F4 to edit notes.";
 }
 
-void remember_snap_denominator(application_command_state_t& state, wormedit::chart_id_t chart,
-                               std::uint64_t denominator) {
-    if (chart.value != 0 && denominator != 0) {
-        state.project.compose_view.requested_snap_denominators.insert_or_assign(chart.value,
-                                                                                denominator);
-    }
-}
-
 // One shared grid: the Quantize target follows the snap, keeping its other settings.
 void follow_snap_with_quantize_grid(application_command_state_t& application,
                                     const wormedit::document_history_t& history,

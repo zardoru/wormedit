@@ -691,6 +691,9 @@ auto has_beat_marker_navigation(const wormedit::chart_document_t& chart) -> bool
 auto has_audio_marker_navigation(const wormedit::chart_document_t& chart) -> bool;
 auto requested_snap_denominator(const application_command_state_t& application_state,
                                 wormedit::chart_id_t chart) -> std::uint64_t;
+// Zero (no chart, or an exact grid) keeps the remembered denominator.
+void remember_snap_denominator(application_command_state_t& application_state, wormedit::chart_id_t chart,
+                               std::uint64_t denominator);
 auto compose_snap_preferences(const application_command_state_t& state, wormedit::chart_id_t chart)
     -> std::array<std::uint64_t, chart_snap_preferences.size() + 1>;
 

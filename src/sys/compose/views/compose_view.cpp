@@ -770,6 +770,12 @@ auto requested_snap_denominator(const application_command_state_t& application_s
     return found == application_state.project.compose_view.requested_snap_denominators.end() ? 4 : found->second;
 }
 
+void remember_snap_denominator(application_command_state_t& application_state, wormedit::chart_id_t chart,
+                               std::uint64_t denominator) {
+    if (chart.value != 0 && denominator != 0)
+        application_state.project.compose_view.requested_snap_denominators.insert_or_assign(chart.value, denominator);
+}
+
 auto compose_snap_preferences(const application_command_state_t& state, wormedit::chart_id_t chart)
     -> std::array<std::uint64_t, chart_snap_preferences.size() + 1> {
     std::array<std::uint64_t, chart_snap_preferences.size() + 1> result{};

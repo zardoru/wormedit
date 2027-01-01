@@ -7,6 +7,14 @@
 
 namespace wormedit {
 
+[[nodiscard]] constexpr auto platform_primary_modifier() -> shortcut_primary_modifier_t {
+#if defined(__APPLE__)
+    return shortcut_primary_modifier_t::meta;
+#else
+    return shortcut_primary_modifier_t::control;
+#endif
+}
+
 // Resolves the per-user shortcut preference file beside the recovery folder.
 // File contents and publication are handled by the headless core storage API.
 [[nodiscard]] auto prepare_platform_shortcut_profile_path()

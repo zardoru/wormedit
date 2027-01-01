@@ -1,6 +1,7 @@
 #include "ui/frontend/workspace.h"
 #include "sys/preferences/preferences_runtime.h"
 #include "sys/commands/platform_shortcut_profile.h"
+#include <wormedit/core/notifications.h>
 
 #include <exception>
 #include <algorithm>
@@ -95,6 +96,13 @@ auto remember_recent_file(program_preferences_runtime_t& runtime,
     const auto saved = create_file_atomic(runtime.path.parent_path() / "recent-files.json",
                                        json.dump(2), maximum_preferences_bytes);
     return saved ? std::string{} : "Could not save recent files: " + saved.error();
+}
+
+void remember_recent_file(program_preferences_runtime_t& runtime, const std::filesystem::path& path,
+                          const notification_sink_t& notifications) {
+    const auto warning = remember_recent_file(runtime, path);
+    if (!warning.empty())
+        notifications.post(notification_severity_t::warning, notification_source_t::system, warning);
 }
 
 void build_recent_files_view(const program_preferences_runtime_t& runtime, wormedit::ui::workspace_view_t& view) {

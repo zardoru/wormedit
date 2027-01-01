@@ -206,7 +206,17 @@ add_executable(wormedit_core_tests
     core/span_manipulation_tests.cpp
     core/active_gesture_tests.cpp
     core/interaction_edit_commit_tests.cpp
+    core/interaction_bgm_move_tests.cpp
+    core/interaction_cursor_tests.cpp
+    core/interaction_deletion_tests.cpp
+    core/interaction_hit_testing_tests.cpp
+    core/interaction_holds_tests.cpp
+    core/interaction_move_tests.cpp
+    core/interaction_paint_tests.cpp
+    core/interaction_playback_tests.cpp
+    core/interaction_selection_tests.cpp
     core/interaction_tests.cpp
+    core/interaction_virtual_canvas_tests.cpp
     core/interaction_hover_tooltip_tests.cpp
     core/note_move_snap_tests.cpp
     core/measure_resize_carry_tests.cpp
@@ -850,7 +860,23 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         ui/compose_stem_lane_render_tests.cpp
         ui/compose_scroll_scope_tests.cpp
         ui/nuklear_event_harness.cpp
+        ui/compose_event_fixture.cpp
+        ui/nuklear_dialogs_event_harness_tests.cpp
+        ui/nuklear_drawing_event_harness_tests.cpp
         ui/nuklear_event_harness_tests.cpp
+        ui/nuklear_event_steps.cpp
+        ui/nuklear_lane_keys_event_harness_tests.cpp
+        ui/nuklear_measures_event_harness_tests.cpp
+        ui/nuklear_menus_event_harness_tests.cpp
+        ui/nuklear_navigation_event_harness_tests.cpp
+        ui/nuklear_placement_event_harness_tests.cpp
+        ui/nuklear_playback_event_harness_tests.cpp
+        ui/nuklear_project_event_harness_tests.cpp
+        ui/nuklear_quantize_event_harness_tests.cpp
+        ui/nuklear_recipes_event_harness_tests.cpp
+        ui/nuklear_resources_event_harness_tests.cpp
+        ui/nuklear_sound_slots_event_harness_tests.cpp
+        ui/nuklear_timing_event_harness_tests.cpp
         ui/layers_panel_event_harness_tests.cpp
         ui/bms_program_event_harness_tests.cpp
         ui/walkthrough_bms_event_harness_tests.cpp

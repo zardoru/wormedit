@@ -10,8 +10,27 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <source_location>
 
 namespace wormedit::interaction_test {
+
+inline void expect_cursor_gesture(bool value, std::source_location where = std::source_location::current()) {
+    INFO("Cursor gesture expectation at " << where.line());
+    REQUIRE(value);
+}
+
+template <typename T>
+void feedback_check(const T& value,
+                    std::source_location location = std::source_location::current()) {
+    INFO("move feedback assertion at " << location.line());
+    CHECK(static_cast<bool>(value));
+}
+template <typename T>
+void feedback_require(const T& value,
+                      std::source_location location = std::source_location::current()) {
+    INFO("move feedback requirement at " << location.line());
+    REQUIRE(static_cast<bool>(value));
+}
 
 inline auto make_song() -> song_document_t {
     return {

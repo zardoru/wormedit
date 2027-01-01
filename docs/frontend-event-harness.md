@@ -12,8 +12,12 @@ document mutation, dispatcher execution, OS input delivery, or GPU rendering.
 
 ## How it works
 
-Files: `tests/ui/nuklear_event_harness.h/.cpp` (fixture) and
-`tests/ui/nuklear_event_harness_tests.cpp` (cases, the examples to copy).
+Start with [the harness](../tests/ui/nuklear_event_harness.h) and its
+[shared input steps](../tests/ui/nuklear_event_steps.h). For a small example, see
+[the measure lane tests](../tests/ui/nuklear_measures_event_harness_tests.cpp).
+The [Compose fixture](../tests/ui/compose_event_fixture.h) also feeds actions back
+into the editor. See [the placement tests](../tests/ui/nuklear_placement_event_harness_tests.cpp)
+for checks that inspect the document after dispatch.
 
 `nuklear_event_harness_t` initializes the production frontend through
 `worm_ui_frontend_init_headless(width, height)` (a fixed font, a null renderer,

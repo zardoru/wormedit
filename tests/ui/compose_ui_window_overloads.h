@@ -44,3 +44,8 @@ inline void render_compose_sound_picker(nk_context* context, const wormedit::ui:
     auto window = wormedit::ui::compose_ui_window_of(action);
     render_compose_sound_picker(context, view, window, state, focused);
 }
+
+inline void cancel_inline_timing() {
+    wormedit::ui::workspace_action_t canceled;
+    worm_ui_nuklear_inline_timing_cancel(worm_ui_nuklear_compose_state(), canceled);
+}

@@ -23,7 +23,7 @@ default on).
 
 - The needle is only down while the chart plays: scrolling while stopped never scrubs, and a
   scrub ends if playback stops. Scrolling with Tab held (the fast wheel) never scrubs either.
-- Continuous scroll actions set `transport.scrub_scrolled`. Each frame, `application.cpp`
+- Continuous scroll actions set `transport.scrub_scrolled`. Each frame, `application_transport_t`
   (`service_scrub_audio`) resolves where the scroll has dragged the audio: the playhead scroll
   target.
 - Playing: the song is muted from the first scrub until `resume_delay_seconds` (0.15 s) after the

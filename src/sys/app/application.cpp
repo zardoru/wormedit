@@ -1065,11 +1065,10 @@ struct application_t::implementation_t {
                 session.project_identity.is_loaded(), action.project_open.path, session.project_identity.asset_base,
                 document_inputs(), preferences.program_preferences);
         const auto previous_selected_chart = session.workspace.selected_chart;
-        const bool project_handled =
-            (!shortcut_handled && !external_handled && views.project_chart_runtime.dispatch_project_settings_action(
-                action.project_settings, document_inputs())) ||
+        const bool project_handled = shortcut_handled || external_handled ||
+            views.project_chart_runtime.dispatch_project_settings_action(action.project_settings, document_inputs()) ||
             views.project_chart_runtime.dispatch_project_chart_action(
-                action.project_chart, action.project_output_group, shortcut_handled || external_handled,
+                action.project_chart, action.project_output_group,
                 session.project_identity.is_loaded(), {session.history, session.workspace, platform.notification_sink},
                 {commands, views.project.compose_interaction_state}, jobs.resource_copy_scheduler,
                 session.project_identity.asset_base, preferences.program_preferences.preferences.default_lane_keys);

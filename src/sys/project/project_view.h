@@ -128,7 +128,7 @@ class project_chart_runtime_t {
     [[nodiscard]] auto dispatch_project_settings_action(const ui::project_settings_action_t& action,
         const document_edit_inputs_t& document) const -> bool;
     [[nodiscard]] auto dispatch_project_chart_action(const ui::project_chart_action_t& action,
-        const ui::project_output_group_action_t& group, bool handled, bool loaded,
+        const ui::project_output_group_action_t& group, bool loaded,
         const document_edit_inputs_t& document, const compose_editor_inputs_t& editor,
         task_scheduler_t& scheduler, const std::filesystem::path& asset_base,
         const default_lane_keys_t& defaults) -> bool;

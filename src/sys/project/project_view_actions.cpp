@@ -27,11 +27,10 @@ auto project_chart_runtime_t::dispatch_project_settings_action(const ui::project
 }
 
 auto project_chart_runtime_t::dispatch_project_chart_action(const ui::project_chart_action_t& action,
-    const ui::project_output_group_action_t& group, bool handled, bool loaded,
+    const ui::project_output_group_action_t& group, bool loaded,
     const document_edit_inputs_t& document, const compose_editor_inputs_t& editor,
     task_scheduler_t& scheduler, const std::filesystem::path& asset_base,
     const default_lane_keys_t& defaults) -> bool {
-    if (handled) return true;
     const bool group_action = group.kind != WORM_UI_PROJECT_OUTPUT_GROUP_NONE;
     if (!loaded || (!group_action && action.kind == WORM_UI_PROJECT_CHART_NONE)) return false;
     auto& interaction = editor.retained;

@@ -8,6 +8,7 @@
 #include "sys/compose/actions/compose_action_outcome.h"
 #include "sys/compose/views/compose_view.h"
 #include "sys/project/project_open.h"
+#include "sys/project/workspace_navigation.h"
 #include "ui/frontend/runtime.h"
 #include "ui/frontend/workspace_types.h"
 
@@ -119,20 +120,6 @@ auto create_chart(const command_dispatch_inputs_t& inputs) -> dispatch_outcome_t
 }
 
 } // namespace
-
-auto open_project_chart(document_history_t& history, workspace_controller_t& workspace,
-                        std::optional<editor_interaction_state_t>& interaction, chart_id_t chart) -> std::string {
-    const auto selected =
-        apply_workspace_action(workspace, history.document, workspace_select_chart_action_t{chart});
-    if (!(selected.value && selected.diagnostics.empty()))
-        return selected.diagnostics.empty() ? "Chart selection failed." : selected.diagnostics.front().message;
-    const auto opened = apply_workspace_action(workspace, history.document,
-                                               workspace_switch_tab_action_t{workspace_tab_t::compose});
-    if (!(opened.value && opened.diagnostics.empty()))
-        return opened.diagnostics.empty() ? "Compose could not be opened." : opened.diagnostics.front().message;
-    interaction.reset();
-    return {};
-}
 
 auto invoke_project_command(application_command_kind_t command, const command_dispatch_inputs_t& inputs,
                             const project_identity_t& project) -> std::optional<dispatch_outcome_t> {

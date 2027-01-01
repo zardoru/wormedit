@@ -1,3 +1,4 @@
+#include "sys/app/application_edit_inputs.h"
 #include "sys/resources/bga_usage_actions.h"
 #include "ui/frontend/bga_usage.h"
 #include "ui/frontend/compose.h"
@@ -30,5 +31,13 @@ auto dispatch_bga_usage_action(const ui::bga_usage_activation_t& use,
     editor_bga_visibility_t::reveal_for_navigation(navigation->interaction, use.target.kind);
     std::move(*navigation).apply(workspace, interaction);
     return std::nullopt;
+}
+
+void dispatch_bga_usage_jump(const ui::bga_usage_activation_t& use, const ui::bga_dock_request_t& request,
+    const document_edit_inputs_t& document, std::optional<editor_interaction_state_t>& interaction) {
+    const auto error = dispatch_bga_usage_action(use, request, document.history, document.workspace, interaction);
+    document.notifications.post_feedback(
+        error ? notification_severity_t::warning : notification_severity_t::hint,
+        notification_source_t::input, error ? *error : "Moved to BGA usage.");
 }
 } // namespace wormedit::sys

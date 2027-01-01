@@ -874,6 +874,7 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         ui/hidden_notification_history_event_harness_tests.cpp
         ui/notification_hit_region_event_harness_tests.cpp
         sys/global_drop_notification_tests.cpp
+        sys/workspace_selection_actions_tests.cpp
         ui/timing_anchoring_event_harness_tests.cpp
         ui/timing_settings_tests.cpp
         ui/tap_timing_panel_event_harness_tests.cpp

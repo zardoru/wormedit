@@ -1,3 +1,4 @@
+#include "sys/app/application_edit_inputs.h"
 #include "sys/project/workspace_navigation.h"
 #include "ui/frontend/metadata_audio.h"
 #include "ui/frontend/request_stamp.h"
@@ -81,6 +82,21 @@ auto dispatch_sound_usage_action(const wormedit::ui::request_stamp_t& stamp,
     if (!navigation) return rejection("The sound usage cannot be opened in Compose.");
     std::move(*navigation).apply(workspace, interaction);
     return {.accepted = true, .message = "Moved to sound usage."};
+}
+
+void dispatch_sound_usage_jump(const ui::request_stamp_t& stamp,
+    const ui::sound_usage_locate_request_t& usage, const ui::sound_usage_request_t& request,
+    const document_edit_inputs_t& document, std::optional<editor_interaction_state_t>& interaction,
+    void (*select_source)(std::uint64_t project, std::uint64_t resource, std::uint64_t channel, std::uint64_t clip)) {
+    const auto result = dispatch_sound_usage_action(stamp, usage, request, document.history,
+                                                    document.workspace, interaction);
+    if (result.source_selection) {
+        const auto& source = *result.source_selection;
+        select_source(source.project_id, source.resource_id, source.channel_id, source.clip_id);
+    }
+    document.notifications.post_feedback(
+        result.accepted ? notification_severity_t::hint : notification_severity_t::warning,
+        notification_source_t::input, result.message);
 }
 
 } // namespace wormedit::sys

@@ -112,6 +112,9 @@ struct output_preview_record_t {
 };
 
 struct project_chart_ui_result_t;
+struct document_edit_inputs_t;
+struct compose_editor_inputs_t;
+struct application_command_state_t;
 
 class project_chart_runtime_t {
   public:
@@ -121,6 +124,14 @@ class project_chart_runtime_t {
     project_chart_table_cache_t cache;
     std::map<std::uint64_t, std::string> row_errors;
     std::vector<output_preview_record_t> output_previews;
+
+    [[nodiscard]] auto dispatch_project_settings_action(const ui::project_settings_action_t& action,
+        const document_edit_inputs_t& document) const -> bool;
+    [[nodiscard]] auto dispatch_project_chart_action(const ui::project_chart_action_t& action,
+        const ui::project_output_group_action_t& group, bool handled, bool loaded,
+        const document_edit_inputs_t& document, const compose_editor_inputs_t& editor,
+        task_scheduler_t& scheduler, const std::filesystem::path& asset_base,
+        const default_lane_keys_t& defaults) -> bool;
 
     void prepare_setup(const song_document_t&);
     void collect_output_preview(const song_document_t&);
@@ -152,5 +163,9 @@ struct project_chart_ui_result_t {
 [[nodiscard]] auto apply_project_output_group_ui_action(project_chart_runtime_t& runtime,
     document_history_t& history, const wormedit::ui::project_output_group_action_t& action,
     task_scheduler_t& scheduler, const std::filesystem::path& asset_base = {}) -> project_chart_ui_result_t;
+
+void remember_created_chart_snap(application_command_state_t& state, bool handled,
+    const ui::project_chart_action_t& action, std::optional<chart_id_t> previous,
+    std::optional<chart_id_t> selected, const project_settings_t& settings);
 
 } // namespace wormedit::sys

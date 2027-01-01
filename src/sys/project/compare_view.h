@@ -34,6 +34,7 @@ struct compare_scene_cache_t {
         panes_t> panes;
     double shared_scroll_measures{};
     double pixels_per_measure{wormedit::default_pixels_per_standard_measure};
+    void apply_scroll(double delta);
     std::vector<wormedit::chart_id_t> available_charts;
     struct diagnostic_rows_t {
         std::vector<std::string> labels;

@@ -1,6 +1,11 @@
 #include "sys/resources/sound_import_staging.h"
+#include "sys/app/application_edit_inputs.h"
+#include "sys/compose/actions/compose_bga_actions.h"
 #include "sys/compose/actions/compose_sound_actions.h"
+#include "sys/project/workspace_selection_actions.h"
+#include "sys/request_stamp_check.h"
 #include "ui/frontend/compose.h"
+#include "ui/frontend/compose_window.h"
 #include "ui/frontend/runtime.h"
 #include "ui/frontend/sound_requests.h"
 #include <algorithm>
@@ -61,6 +66,94 @@ auto stage_dropped_sound_slots(const song_document_t& document, chart_id_t chart
         notification_source_t::import_, false, staged);
 }
 
+auto is_drop_target_current(const sound_drop_origin_t& origin, const document_edit_inputs_t& document,
+                            bool slots_mode) -> bool {
+    const auto& song = document.history.document;
+    const auto& workspace = document.workspace;
+    return workspace.selected_chart && origin.project_id == song.id.value &&
+        origin.chart_id == workspace.selected_chart->value && origin.revision == song.revision &&
+        origin.tab == workspace.active_tab &&
+        (origin.target == resource_drop_target_t::bga || origin.slots_mode == slots_mode);
+}
+
+auto dispatch_reviewed_sound_slot_batch(const ui::compose_window_t& action,
+    const document_edit_inputs_t& document, bool pending_gesture) -> bool {
+    const bool request = action.compose.kind == WORM_UI_COMPOSE_ACTION_STAGE_SOUND_SLOT_BATCH;
+    const bool confirm = action.compose.kind == WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_SLOT_BATCH;
+    if (!request && !confirm) return false;
+    ui::keysound_dock_request_t dock{};
+    worm_ui_frontend_keysound_dock_request(&dock);
+    auto& history = document.history;
+    auto& workspace = document.workspace;
+    const auto& notifications = document.notifications;
+    if (confirm) {
+        const auto before = history.document.revision;
+        const auto feedback = confirm_reviewed_sound_import(action, history, workspace, notifications,
+                                                            dock.slots_mode, pending_gesture);
+        worm_ui_frontend_sound_slot_batch_result(history.document.revision != before, feedback.c_str());
+        return true;
+    }
+    if (!dock.slots_mode || !workspace.selected_chart || workspace.active_tab != workspace_tab_t::compose ||
+        !request_stamp_current(action.stamp, history.document, *workspace.selected_chart)) {
+        notifications.post(notification_severity_t::warning, notification_source_t::import_,
+                           "The WAV slots target changed. Choose the files again.");
+        return true;
+    }
+    const auto chart = *workspace.selected_chart;
+    (void)finish_compose_action(notifications,
+        stage_sound_slot_batch(history.document, chart, action.compose.resource.sound_slot,
+                               action.compose.resource.import_paths, history.read_chart(chart)));
+    return true;
+}
+
+auto dispatch_reviewed_sound_import(const ui::compose_window_t& action,
+    const document_edit_inputs_t& document, bool pending_gesture) -> bool {
+    auto& history = document.history;
+    auto& workspace = document.workspace;
+    const auto& notifications = document.notifications;
+    if (action.compose.kind == WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_IMPORT) {
+        const auto before = history.document.revision;
+        const auto feedback = confirm_reviewed_sound_import(action, history, workspace, notifications,
+                                                            false, pending_gesture);
+        worm_ui_frontend_sound_import_result(history.document.revision != before, feedback.c_str());
+        return true;
+    }
+    if (action.compose.kind != WORM_UI_COMPOSE_ACTION_IMPORT_SOUND_FILES) return false;
+    if (!workspace.selected_chart ||
+        !request_stamp_current(action.stamp, history.document, *workspace.selected_chart)) {
+        notifications.post(notification_severity_t::warning, notification_source_t::import_,
+                           "The import target changed. Cancel and choose the files again.");
+        return true;
+    }
+    std::vector<std::string> paths;
+    for (const auto& path : action.compose.resource.import_paths)
+        if (!path.empty()) paths.emplace_back(path);
+    (void)finish_compose_action(notifications,
+        stage_sound_import(history.document, workspace, paths, action.sound_import.kind,
+                           history.read_chart(*workspace.selected_chart)));
+    return true;
+}
+
+auto dispatch_audio_sound_audition(const ui::compose_window_t& action, WormUiWorkspaceActionKind kind,
+    const ui::asset_selection_request_t& selection, const document_edit_inputs_t& document,
+    application_command_state_t& application) -> bool {
+    auto& history = document.history;
+    auto& workspace = document.workspace;
+    const auto& notifications = document.notifications;
+    if (workspace.active_tab != workspace_tab_t::audio_slices ||
+        action.compose.kind != WORM_UI_COMPOSE_ACTION_AUDITION_SOUND) return false;
+    if (!workspace.selected_chart ||
+        !request_stamp_current(action.stamp, history.document, *workspace.selected_chart)) {
+        notifications.post(notification_severity_t::warning, notification_source_t::input,
+                           "Sound audition ignored because its target changed.");
+        return true;
+    }
+    (void)dispatch_sound_resource_selection(kind, selection, history.document, workspace, notifications);
+    (void)dispatch_compose_sound_action(action, history, workspace, *workspace.selected_chart,
+                                        application, notifications);
+    return true;
+}
+
 } // namespace
 
 auto stage_sound_slot_batch(const song_document_t& document, chart_id_t chart,
@@ -105,6 +198,45 @@ auto stage_dropped_sound_import(const song_document_t& document, const sound_dro
     if (origin.slots_mode && origin.slot_explicit)
         return stage_dropped_sound_slots(document, chart, origin.first_slot, batch.paths, selected_chart);
     return stage_automatic_sound_import(document, chart, batch.paths);
+}
+
+auto dispatch_reviewed_sound_edit(const ui::compose_window_t& action,
+    WormUiWorkspaceActionKind kind, const ui::asset_selection_request_t& selection,
+    const document_edit_inputs_t& document, const compose_editor_inputs_t& editor) -> bool {
+    const bool pending_gesture = editor.retained && editor.retained->is_pending();
+    return dispatch_audio_sound_audition(action, kind, selection, document, editor.commands) ||
+        dispatch_sound_properties_action(action, document.history, document.workspace, document.notifications) ||
+        dispatch_reviewed_sound_slot_batch(action, document, pending_gesture) ||
+        dispatch_reviewed_sound_import(action, document, pending_gesture);
+}
+
+void import_dropped_resources(bool session_loaded, const document_edit_inputs_t& document,
+                              std::vector<sound_drop_batch_t>& batches) {
+    if (batches.empty()) return;
+    ui::keysound_dock_request_t dock{};
+    worm_ui_frontend_keysound_dock_request(&dock);
+    auto& history = document.history;
+    auto& workspace = document.workspace;
+    const auto& notifications = document.notifications;
+    for (const auto& batch : batches) {
+        if (!batch.is_success()) {
+            notifications.post(notification_severity_t::warning, notification_source_t::import_, batch.reason);
+            continue;
+        }
+        const bool slots_mode = workspace.active_tab == workspace_tab_t::compose && dock.slots_mode;
+        if (!session_loaded || !is_drop_target_current(batch.origin, document, slots_mode)) {
+            notifications.post(notification_severity_t::warning, notification_source_t::import_,
+                               "The resource drop target changed; drop the files again.");
+            continue;
+        }
+        if (batch.origin.target == resource_drop_target_t::bga) {
+            (void)import_bga_files(history, workspace, *workspace.selected_chart, batch.paths, notifications);
+        } else {
+            (void)finish_compose_action(notifications,
+                stage_dropped_sound_import(history.document, batch, history.read_chart(*workspace.selected_chart)));
+        }
+    }
+    batches.clear();
 }
 
 } // namespace wormedit::sys

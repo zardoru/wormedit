@@ -5,6 +5,7 @@
 #include <wormedit/core/interaction_dispatch.h>
 #include <wormedit/core/workspace.h>
 #include <span>
+#include <string>
 #include <utility>
 
 namespace wormedit::sys {
@@ -49,6 +50,21 @@ struct workspace_navigation_t {
         cursor = std::move(interaction);
     }
 };
+
+// Selection is published before switching tabs, including when Compose cannot open.
+inline auto open_project_chart(const document_history_t& history, workspace_controller_t& workspace,
+                        std::optional<editor_interaction_state_t>& interaction, chart_id_t chart) -> std::string {
+    const auto selected =
+        apply_workspace_action(workspace, history.document, workspace_select_chart_action_t{chart});
+    if (!(selected.value && selected.diagnostics.empty()))
+        return selected.diagnostics.empty() ? "Chart selection failed." : selected.diagnostics.front().message;
+    const auto opened = apply_workspace_action(workspace, history.document,
+                                               workspace_switch_tab_action_t{workspace_tab_t::compose});
+    if (!(opened.value && opened.diagnostics.empty()))
+        return opened.diagnostics.empty() ? "Compose could not be opened." : opened.diagnostics.front().message;
+    interaction.reset();
+    return {};
+}
 
 // Cancels a gesture that Compose no longer shows or whose revision is gone, and drops the editor
 // state of a chart that is no longer selected.

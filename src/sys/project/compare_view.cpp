@@ -55,6 +55,11 @@ auto diagnostic_belongs_to_other_chart(const wormedit::song_document_t& document
 
 } // namespace
 
+void compare_scene_cache_t::apply_scroll(double delta) {
+    if (pixels_per_measure <= 0.0) return;
+    shared_scroll_measures = std::max(0.0, shared_scroll_measures - delta / pixels_per_measure);
+}
+
 void compare_scene_cache_t::panes_t::reset() {
     playback.reset();
     first_state.reset();

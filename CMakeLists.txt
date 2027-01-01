@@ -828,6 +828,7 @@ if(WORMEDIT_BUILD_APP)
         src/sys/resources/sound_usage_actions.cpp
         src/sys/resources/bga_usage_actions.cpp
         src/sys/project/compare_view.cpp
+        src/sys/project/project_view_actions.cpp
         src/sys/compose/actions/compose_actions.cpp
         src/sys/compose/actions/compose_resource_actions.cpp
         src/sys/compose/actions/compose_marker_actions.cpp
@@ -860,6 +861,7 @@ if(WORMEDIT_BUILD_APP)
         src/sys/audio/audio_project_import.cpp
         src/sys/project/project_open.cpp
         src/sys/project/chart_import_session.cpp
+        src/sys/project/chart_import_session_actions.cpp
         src/sys/app/main.cpp
         src/sys/app/application.cpp
         src/sys/app/project_transition.cpp

@@ -55,6 +55,8 @@
 #include "sys/compose/views/compose_resource_presenter.h"
 #include "sys/compose/views/compose_view.h"
 #include "sys/project/compare_view.h"
+#include "sys/project/compare_actions.h"
+#include "sys/project/workspace_selection_actions.h"
 #include "sys/compose/input/compose_input.h"
 #include "sys/compose/actions/compose_actions.h"
 #include "sys/compose/views/recipe_form.h"
@@ -240,110 +242,6 @@ auto post_callback_feedback(wormedit::notification_sink_t& notifications,
     return message;
 }
 
-template <typename Kind>
-void remember_created_chart_snap(application_command_state_t& state, bool handled,
-                                 Kind kind,
-                                 std::optional<wormedit::chart_id_t> previous,
-                                 std::optional<wormedit::chart_id_t> selected,
-                                 const wormedit::project_settings_t& settings) {
-    if (handled && kind == WORM_UI_PROJECT_CHART_NEW && selected && selected != previous) {
-        remember_snap_denominator(state, *selected, settings.snap_for(state.preferences.editor_preferences.default_snap).value);
-    }
-}
-
-auto post_workspace_selection_feedback(wormedit::notification_sink_t& notifications,
-    const wormedit::dispatch_outcome_t& result, std::string accepted, std::string rejected) -> std::string {
-    if ((result.value && result.diagnostics.empty())) return post_callback_feedback(notifications, wormedit::notification_severity_t::hint,
-                                             wormedit::notification_source_t::input, std::move(accepted));
-    if (!result.diagnostics.empty())
-        return post_callback_feedback(
-            notifications, to_notification_severity(result.diagnostics.front().severity),
-            wormedit::notification_source_t::input, result.diagnostics.front().message);
-    return post_callback_feedback(notifications, wormedit::notification_severity_t::warning,
-                                  wormedit::notification_source_t::input, std::move(rejected));
-}
-
-auto dispatch_comparison_selection(const wormedit::ui::workspace_action_t& action,
-                                   const wormedit::document_history_t& history,
-                                   wormedit::workspace_controller_t& workspace,
-                                   wormedit::notification_sink_t& notifications) -> std::string {
-    const auto selected = action.compare.chart_id;
-    const auto first = workspace.selected_chart.value_or(selected);
-    auto second = selected;
-    if (first == second) {
-        const auto other = std::ranges::find_if(history.document.charts,
-            [first](const wormedit::chart_document_t& chart) { return chart.id != first; });
-        if (other == history.document.charts.end()) return post_callback_feedback(notifications, wormedit::notification_severity_t::hint,
-            wormedit::notification_source_t::input, "Add another difficulty to compare.");
-        second = other->id;
-    }
-    const auto applied = wormedit::apply_workspace_action(
-        workspace, history.document,
-        wormedit::workspace_set_comparison_charts_action_t{{first, second}});
-    return post_workspace_selection_feedback(notifications, applied,
-        "Comparison difficulty selected.", "Comparison selection rejected.");
-}
-
-auto dispatch_sound_resource_selection(const wormedit::ui::workspace_action_t& action,
-    const wormedit::document_history_t& history, wormedit::workspace_controller_t& workspace,
-    wormedit::notification_sink_t& notifications)
-    -> std::string {
-    auto asset = action.asset_selection.audio_asset_id;
-    if (action.asset_selection.audio_resource_id.value != 0) {
-        const auto resource = std::ranges::find(history.document.resources,
-            action.asset_selection.audio_resource_id, &wormedit::resource_entry_t::id);
-        if (resource == history.document.resources.end() ||
-            (action.kind == WORM_UI_WORKSPACE_ACTION_SELECT_AUDIO_ASSET && resource->asset != asset))
-            return post_callback_feedback(notifications, wormedit::notification_severity_t::warning,
-            wormedit::notification_source_t::input, "The selected sound changed; select it again.");
-        asset = resource->asset;
-    } else if (action.kind == WORM_UI_WORKSPACE_ACTION_SELECT_SOUND_RESOURCE) {
-        return post_callback_feedback(notifications, wormedit::notification_severity_t::warning,
-            wormedit::notification_source_t::input, "No sound resource was selected.");
-    }
-    if (!asset) return post_callback_feedback(notifications, wormedit::notification_severity_t::warning,
-            wormedit::notification_source_t::input, "Sound resource selected; no audio asset is available.");
-    const auto applied = wormedit::apply_workspace_action(
-        workspace, history.document,
-        wormedit::workspace_select_asset_action_t{.asset = asset,
-                                                  .slot = wormedit::workspace_asset_slot_t::audio_slices});
-    return post_workspace_selection_feedback(notifications, applied,
-        "Audio asset selected; waveform analysis scheduled.", "Audio asset selection rejected.");
-}
-
-auto dispatch_workspace_selection_action(const wormedit::ui::workspace_action_t& action,
-                                         const wormedit::document_history_t& history,
-                                         wormedit::workspace_controller_t& workspace,
-                                         wormedit::notification_sink_t& notifications)
-    -> std::optional<std::string> {
-    switch (action.kind) {
-    case WORM_UI_WORKSPACE_ACTION_SELECT_SOUND_RESOURCE:
-    case WORM_UI_WORKSPACE_ACTION_SELECT_AUDIO_ASSET:
-        return dispatch_sound_resource_selection(action, history, workspace, notifications);
-    case WORM_UI_WORKSPACE_ACTION_SELECT_VISUAL_ASSET: {
-        const auto applied = wormedit::apply_workspace_action(
-            workspace, history.document,
-            wormedit::workspace_select_asset_action_t{
-                .asset = action.asset_selection.visual_asset_id,
-                .slot = wormedit::workspace_asset_slot_t::visual});
-        return post_workspace_selection_feedback(notifications, applied,
-            "Image asset selected.", "Image asset selection rejected.");
-    }
-    case WORM_UI_WORKSPACE_ACTION_SWITCH_TAB: {
-        const auto applied = wormedit::apply_workspace_action(
-            workspace, history.document,
-            wormedit::workspace_switch_tab_action_t{.tab = action.tab});
-        return post_workspace_selection_feedback(notifications, applied,
-            "Workspace tab changed", "Workspace action rejected");
-    }
-    case WORM_UI_WORKSPACE_ACTION_COMPARE_SELECT_CHART: {
-        return dispatch_comparison_selection(action, history, workspace, notifications);
-    }
-    default:
-        return std::nullopt;
-    }
-}
-
 void refresh_sound_selection_context(const wormedit::ui::workspace_action_t& action,
     application_command_state_t& sound_context) {
     sound_context.project.sound_selection.sound_selection_chart = action.stamp.chart_id;
@@ -373,265 +271,6 @@ void post_initial_application_feedback(wormedit::notification_sink_t& notificati
     bool loaded_primary, const std::filesystem::path& requested_primary_path,
     const wormedit::result_t<std::filesystem::path, std::string>& recovery) {
     notifications.post(wormedit::sys::make_initial_application_feedback(loaded_primary, requested_primary_path, recovery));
-}
-
-void build_bga_dock_view(wormedit::sys::bga_dock_runtime_t& runtime,
-    const wormedit::document_history_t& history, const wormedit::workspace_controller_t& workspace,
-    const std::filesystem::path& base, wormedit::ui::compose_bga_catalog_view_t& view, std::uint64_t session_generation) {
-    wormedit::ui::bga_dock_request_t request{};
-    worm_ui_frontend_bga_dock_request(&request);
-    request.visible = request.visible && workspace.active_tab == wormedit::workspace_tab_t::compose;
-    const auto chart = workspace.selected_chart
-        ? history.read_chart(*workspace.selected_chart) : nullptr;
-    request.ids_available = chart != nullptr &&
-        chart->source_family == wormedit::format_family_t::bms;
-    runtime.project(history.document, base, request, view, session_generation, chart);
-}
-
-void apply_compare_scroll_action(compare_scene_cache_t& cache,
-                                 const wormedit::ui::workspace_action_t& action) {
-    if (action.kind != WORM_UI_WORKSPACE_ACTION_COMPARE_SCROLL ||
-        cache.pixels_per_measure <= 0.0) return;
-    cache.shared_scroll_measures = std::max(
-        0.0, cache.shared_scroll_measures -
-                 action.compare.scroll_delta / cache.pixels_per_measure);
-}
-
-void import_dropped_resources(bool session_loaded, wormedit::document_history_t& history,
-    wormedit::workspace_controller_t& workspace,
-    std::vector<wormedit::sys::sound_drop_batch_t>& batches, wormedit::notification_sink_t& notifications) {
-    if (batches.empty()) return;
-    wormedit::ui::keysound_dock_request_t dock{};
-    worm_ui_frontend_keysound_dock_request(&dock);
-    for (const auto& batch : batches) {
-        if (!batch.is_success()) {
-            notifications.post(wormedit::notification_severity_t::warning, wormedit::notification_source_t::import_, batch.reason);
-            continue;
-        }
-        const auto& origin = batch.origin;
-        const bool slots_mode = workspace.active_tab == wormedit::workspace_tab_t::compose && dock.slots_mode;
-        if (!session_loaded || !workspace.selected_chart ||
-            origin.project_id != history.document.id.value ||
-            origin.chart_id != workspace.selected_chart->value || origin.revision != history.document.revision ||
-            origin.tab != workspace.active_tab ||
-            (origin.target != wormedit::sys::resource_drop_target_t::bga && origin.slots_mode != slots_mode)) {
-            notifications.post(wormedit::notification_severity_t::warning, wormedit::notification_source_t::import_,
-                "The resource drop target changed; drop the files again.");
-            continue;
-        }
-        if (origin.target == wormedit::sys::resource_drop_target_t::bga)
-            static_cast<void>(wormedit::sys::import_bga_files(history, workspace, *workspace.selected_chart, batch.paths, notifications));
-        else
-            static_cast<void>(wormedit::sys::finish_compose_action(notifications,
-                wormedit::sys::stage_dropped_sound_import(history.document, batch, history.read_chart(wormedit::chart_id_t{batch.origin.chart_id}))));
-    }
-    batches.clear();
-}
-
-auto dispatch_reviewed_sound_slot_batch(const wormedit::ui::workspace_action_t& action,
-    const wormedit::sys::document_edit_inputs_t& document, bool pending_gesture) -> bool {
-    const bool request = action.compose.kind == WORM_UI_COMPOSE_ACTION_STAGE_SOUND_SLOT_BATCH;
-    const bool confirm = action.compose.kind == WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_SLOT_BATCH;
-    if (!request && !confirm) return false;
-    wormedit::ui::keysound_dock_request_t dock{};
-    worm_ui_frontend_keysound_dock_request(&dock);
-    auto& history = document.history;
-    auto& workspace = document.workspace;
-    auto& notifications = document.notifications;
-    if (confirm) {
-        const auto before = history.document.revision;
-        const auto feedback = wormedit::sys::confirm_reviewed_sound_import(
-            wormedit::ui::compose_window_of(action), history, workspace, notifications,
-            dock.slots_mode, pending_gesture);
-        worm_ui_frontend_sound_slot_batch_result(history.document.revision != before, feedback.c_str());
-        return true;
-    }
-    if (!dock.slots_mode || !workspace.selected_chart ||
-        workspace.active_tab != wormedit::workspace_tab_t::compose ||
-        !wormedit::sys::request_stamp_current(action.stamp, history.document, *workspace.selected_chart)) {
-        notifications.post(wormedit::notification_severity_t::warning, wormedit::notification_source_t::import_,
-                           "The WAV slots target changed. Choose the files again.");
-        return true;
-    }
-    const auto chart = *workspace.selected_chart;
-    static_cast<void>(wormedit::sys::finish_compose_action(notifications,
-        wormedit::sys::stage_sound_slot_batch(history.document, chart, action.compose.resource.sound_slot,
-                                             action.compose.resource.import_paths, history.read_chart(chart))));
-    return true;
-}
-
-auto dispatch_reviewed_sound_import(const wormedit::ui::workspace_action_t& action,
-    const wormedit::sys::document_edit_inputs_t& document, bool pending_gesture) -> bool {
-    auto& history = document.history;
-    auto& workspace = document.workspace;
-    auto& notifications = document.notifications;
-    if (action.compose.kind == WORM_UI_COMPOSE_ACTION_CONFIRM_SOUND_IMPORT) {
-        const auto before = history.document.revision;
-        const auto feedback = wormedit::sys::confirm_reviewed_sound_import(
-            wormedit::ui::compose_window_of(action), history, workspace, notifications,
-            false, pending_gesture);
-        worm_ui_frontend_sound_import_result(history.document.revision != before, feedback.c_str());
-        return true;
-    }
-    if (action.compose.kind != WORM_UI_COMPOSE_ACTION_IMPORT_SOUND_FILES) return false;
-    if (!workspace.selected_chart ||
-        !wormedit::sys::request_stamp_current(action.stamp, history.document, *workspace.selected_chart)) {
-        notifications.post(wormedit::notification_severity_t::warning, wormedit::notification_source_t::import_,
-                           "The import target changed. Cancel and choose the files again.");
-        return true;
-    }
-    std::vector<std::string> paths;
-    for (const auto& path : action.compose.resource.import_paths)
-        if (!path.empty()) paths.emplace_back(path);
-    static_cast<void>(wormedit::sys::finish_compose_action(notifications,
-        wormedit::sys::stage_sound_import(history.document, workspace, paths, action.sound_import.kind,
-                                          history.read_chart(*workspace.selected_chart))));
-    return true;
-}
-
-auto compare_jump_interaction(const wormedit::document_history_t& history,
-                              const wormedit::chart_document_t& chart,
-                              wormedit::local_position_t position,
-                              const std::optional<wormedit::editor_interaction_state_t>& previous)
-    -> std::optional<wormedit::editor_interaction_state_t> {
-    if (previous && previous->chart == chart.id) return previous;
-    const auto& measures = history.indices(chart.id)->measures;
-    const auto* index = measures ? &*measures : nullptr;
-    const auto row = index ? (*index).row_of(position) : std::nullopt;
-    const wormedit::lane_layout_segment_t* active{};
-    std::uint64_t active_row{};
-    if (row) {
-        for (const auto& segment : chart.lane_layouts) {
-            const auto start = (*index).row_of(segment.position);
-            if (start && *start <= *row && (!active || *start >= active_row)) {
-                active = &segment;
-                active_row = *start;
-            }
-        }
-    }
-    if (!active || active->layout.lanes.empty()) return std::nullopt;
-    const auto setup = wormedit::editor_interaction_state_t::from(history, chart.id,
-        active->layout.lanes.front().id, position,
-        previous ? std::span<const std::uint64_t>{previous->supported_snap_denominators}
-                 : std::span<const std::uint64_t>{wormedit::default_snap_denominators},
-        previous ? previous->active_snap_denominator : 16,
-        previous ? previous->viewport_height_pixels : 1.0);
-    return setup.state;
-}
-
-void dispatch_bga_usage_jump(const wormedit::ui::bga_usage_activation_t& use,
-    wormedit::document_history_t& history, wormedit::workspace_controller_t& workspace,
-    std::optional<wormedit::editor_interaction_state_t>& interaction,
-    wormedit::notification_sink_t& notifications) {
-    wormedit::ui::bga_dock_request_t request{};
-    worm_ui_frontend_bga_dock_request(&request);
-    const auto error = wormedit::sys::dispatch_bga_usage_action(
-        use, request, history, workspace, interaction);
-    post_callback_feedback(notifications,
-        error ? wormedit::notification_severity_t::warning : wormedit::notification_severity_t::hint,
-        wormedit::notification_source_t::input, error ? *error : "Moved to BGA usage.");
-}
-
-auto dispatch_sound_usage_jump(const wormedit::ui::request_stamp_t& stamp,
-    const wormedit::ui::sound_usage_locate_request_t& usage,
-    wormedit::document_history_t& history, wormedit::workspace_controller_t& workspace,
-    std::optional<wormedit::editor_interaction_state_t>& interaction,
-    wormedit::notification_sink_t& notifications) -> std::string {
-    wormedit::ui::sound_usage_request_t request{};
-    worm_ui_frontend_sound_usage_request(&request);
-    const auto result = wormedit::sys::dispatch_sound_usage_action(
-        stamp, usage, request, history, workspace, interaction);
-    if (result.source_selection) {
-        const auto& source = *result.source_selection;
-        worm_ui_frontend_select_sound_usage_source(source.project_id, source.resource_id,
-                                                   source.channel_id, source.clip_id);
-    }
-    return post_callback_feedback(notifications, result.accepted ? wormedit::notification_severity_t::hint
-                                                              : wormedit::notification_severity_t::warning,
-                                  wormedit::notification_source_t::input, result.message);
-}
-
-auto dispatch_compare_diagnostic_jump(
-    const wormedit::ui::workspace_action_t& action, wormedit::document_history_t& history,
-    wormedit::workspace_controller_t& workspace,
-    std::optional<wormedit::editor_interaction_state_t>& interaction,
-    wormedit::notification_sink_t& notifications) -> std::string {
-    const auto chart_id = action.compare.diagnostic_chart;
-    const auto chart = history.read_chart(chart_id);
-    if (chart == nullptr) return post_callback_feedback(notifications, wormedit::notification_severity_t::warning,
-        wormedit::notification_source_t::input, "The validation target is no longer available.");
-    const auto measure = chart->find_measure(action.compare.diagnostic_measure);
-    if (measure == nullptr) return post_callback_feedback(notifications, wormedit::notification_severity_t::warning,
-        wormedit::notification_source_t::input, "The validation target is no longer available.");
-    const auto capacity = wormedit::measure_capacity_t::from(chart->divisions_per_standard_measure,
-                                                      measure->definition);
-    if (!capacity || action.compare.diagnostic_row >= capacity->row_capacity)
-        return post_callback_feedback(notifications, wormedit::notification_severity_t::warning,
-        wormedit::notification_source_t::input, "The validation target is no longer available.");
-    auto candidate = compare_jump_interaction(history, *chart,
-        {measure->id, action.compare.diagnostic_row}, interaction);
-    if (!candidate) return post_callback_feedback(notifications, wormedit::notification_severity_t::warning,
-        wormedit::notification_source_t::input, "The validation target cannot be opened in Compose.");
-    const auto jumped = wormedit::dispatch_editor_action(history, *candidate,
-        wormedit::jump_edit_cursor_action_t{
-            {measure->id, action.compare.diagnostic_row}, history.document.revision});
-    if (!jumped.accepted)
-        return post_callback_feedback(
-            notifications,
-            jumped.diagnostics.empty()
-                ? wormedit::notification_severity_t::warning
-                : to_notification_severity(jumped.diagnostics.front().severity),
-            wormedit::notification_source_t::input,
-            jumped.diagnostics.empty() ? "Could not move to validation diagnostic."
-                                       : jumped.diagnostics.front().message);
-    auto next_workspace = workspace;
-    auto opened = wormedit::apply_workspace_action(next_workspace, history.document,
-                                          wormedit::workspace_select_chart_action_t{chart_id});
-    if (opened.value && opened.diagnostics.empty())
-        opened = wormedit::apply_workspace_action(
-            next_workspace, history.document,
-            wormedit::workspace_switch_tab_action_t{wormedit::workspace_tab_t::compose});
-    if (!opened.value || !opened.diagnostics.empty())
-        return post_callback_feedback(notifications, wormedit::notification_severity_t::warning,
-        wormedit::notification_source_t::input, "The validation target cannot be opened in Compose.");
-    workspace = std::move(next_workspace);
-    interaction = std::move(candidate);
-    return post_callback_feedback(notifications, wormedit::notification_severity_t::hint,
-        wormedit::notification_source_t::input, "Moved to validation diagnostic.");
-}
-
-auto dispatch_audio_sound_audition(const wormedit::ui::workspace_action_t& action,
-    wormedit::document_history_t& history, wormedit::workspace_controller_t& workspace,
-    wormedit::sys::application_command_state_t& application,
-    wormedit::notification_sink_t& notifications) -> bool {
-    if (workspace.active_tab != wormedit::workspace_tab_t::audio_slices ||
-        action.compose.kind != WORM_UI_COMPOSE_ACTION_AUDITION_SOUND) return false;
-    if (!workspace.selected_chart || action.stamp.project_id.value != history.document.id.value ||
-        action.stamp.chart_id.value != workspace.selected_chart->value ||
-        action.stamp.document_revision != history.document.revision) {
-        notifications.post(wormedit::notification_severity_t::warning,
-            wormedit::notification_source_t::input, "Sound audition ignored because its target changed.");
-        return true;
-    }
-    if (action.kind == WORM_UI_WORKSPACE_ACTION_SELECT_AUDIO_ASSET ||
-        action.kind == WORM_UI_WORKSPACE_ACTION_SELECT_SOUND_RESOURCE)
-        static_cast<void>(dispatch_workspace_selection_action(action, history, workspace, notifications));
-    static_cast<void>(wormedit::sys::dispatch_compose_sound_action(wormedit::ui::compose_window_of(action), history, workspace,
-        *workspace.selected_chart, application, notifications));
-    return true;
-}
-
-auto dispatch_reviewed_sound_edit(const wormedit::ui::workspace_action_t& action,
-    wormedit::document_history_t& history, wormedit::workspace_controller_t& workspace,
-    wormedit::sys::application_command_state_t& application,
-    const std::optional<wormedit::editor_interaction_state_t>& interaction,
-    wormedit::notification_sink_t& notifications) -> bool {
-    const wormedit::sys::document_edit_inputs_t document{history, workspace, notifications};
-    const bool pending_gesture = interaction && interaction->is_pending();
-    return dispatch_audio_sound_audition(action, history, workspace, application, notifications) ||
-        wormedit::sys::dispatch_sound_properties_action(wormedit::ui::compose_window_of(action), history, workspace, notifications) ||
-        dispatch_reviewed_sound_slot_batch(action, document, pending_gesture) ||
-        dispatch_reviewed_sound_import(action, document, pending_gesture);
 }
 
 auto dispatch_tap_panel_action(wormedit::sys::tap_timing_runtime_t& runtime,
@@ -1096,8 +735,8 @@ struct application_t::implementation_t {
         } else if (command_input.dispatch_clipboard_menu(action.clipboard, action.input.shortcuts)) {
             // Clipboard menu actions use the same typed registry as shortcuts.
         } else if (dispatch_reviewed_sound_edit(
-                       action, session.history, session.workspace, commands,
-                       views.project.compose_interaction_state, platform.notification_sink)) {
+                       ui::compose_window_of(action), action.kind, action.asset_selection, document_inputs(),
+                       {commands, views.project.compose_interaction_state})) {
             // Properties and reviewed imports share a revision-checked sound edit boundary.
         } else if (action.compose.kind == WORM_UI_COMPOSE_ACTION_TOGGLE_AUDIO_OFFSET_LOCK) {
             dispatch_audio_offset_lock_feedback(action);
@@ -1109,22 +748,24 @@ struct application_t::implementation_t {
                        platform.notification_sink)) {
             // Typed producer callbacks already publish this transport outcome.
         } else if (action.kind == WORM_UI_WORKSPACE_ACTION_BGA_USAGE_ACTIVATE) {
-            dispatch_bga_usage_jump(
-                action.bga_usage, session.history, session.workspace, views.project.compose_interaction_state,
-                platform.notification_sink);
+            ui::bga_dock_request_t request{};
+            worm_ui_frontend_bga_dock_request(&request);
+            dispatch_bga_usage_jump(action.bga_usage, request, document_inputs(),
+                                    views.project.compose_interaction_state);
         } else if (action.kind == WORM_UI_WORKSPACE_ACTION_SOUND_USAGE_ACTIVATE) {
-            static_cast<void>(dispatch_sound_usage_jump(
-                action.stamp, action.sound_usage, session.history, session.workspace, views.project.compose_interaction_state,
-                platform.notification_sink));
+            ui::sound_usage_request_t request{};
+            worm_ui_frontend_sound_usage_request(&request);
+            dispatch_sound_usage_jump(action.stamp, action.sound_usage, request, document_inputs(),
+                                      views.project.compose_interaction_state, worm_ui_frontend_select_sound_usage_source);
         } else if (action.kind == WORM_UI_WORKSPACE_ACTION_COMPARE_DIAGNOSTIC_JUMP) {
-            static_cast<void>(dispatch_compare_diagnostic_jump(
-                action, session.history, session.workspace, views.project.compose_interaction_state,
-                platform.notification_sink));
+            dispatch_compare_diagnostic_jump(action.compare, session.history, session.workspace,
+                                             views.project.compose_interaction_state, platform.notification_sink);
         } else if (command_input.dispatch_marker_button(action.kind, action.input.shortcuts)) {
             // The command that the button runs publishes its feedback.
-        } else if (const auto selection_status = dispatch_workspace_selection_action(
-                       action, session.history, session.workspace, platform.notification_sink)) {
-            static_cast<void>(selection_status);
+        } else if (dispatch_workspace_selection_action(
+                       action.kind, action.asset_selection, action.tab, action.compare.chart_id,
+                       session.history.document, session.workspace, platform.notification_sink)) {
+            // Selection actions publish feedback even when refused.
         } else if (const auto metadata_status = wormedit::sys::dispatch_metadata_action(
                        action.timing_link, action.metadata, action.compose.resource, action.stamp,
                        metadata_inputs(),
@@ -1138,50 +779,6 @@ struct application_t::implementation_t {
                        jobs.is_file_job_busy())) {
             // The Compose producer publishes feedback and consumes this action.
         }
-    }
-
-    bool dispatch_chart_import_action(const wormedit::ui::workspace_action_t& action) {
-        using namespace wormedit;
-        const auto& request = action.chart_import;
-        const bool picked = action.kind == WORM_UI_WORKSPACE_ACTION_IMPORT_CHART_FILE;
-        if (!session.project_identity.is_loaded() ||
-            (request.kind == WORM_UI_CHART_IMPORT_NONE && !picked))
-            return false;
-        if (request.kind == WORM_UI_CHART_IMPORT_BEGIN)
-            sys::chart_import_begin(views.project.chart_import);
-        else if (request.kind == WORM_UI_CHART_IMPORT_CANCEL)
-            sys::chart_import_cancel(views.project.chart_import);
-        else if (request.kind == WORM_UI_CHART_IMPORT_LOAD || picked) {
-            sys::chart_import_begin(views.project.chart_import);
-            sys::chart_import_load(views.project.chart_import,
-                                   std::filesystem::path{std::string{action.project_open.path}},
-                                   session.history.document, session.project_identity.asset_base,
-                                   &preferences.program_preferences.preferences.default_lane_keys);
-        } else if (request.kind == WORM_UI_CHART_IMPORT_TOGGLE) {
-            sys::chart_import_toggle(views.project.chart_import, chart_id_t{request.chart_id},
-                                     session.history.document, session.project_identity.asset_base);
-        } else if (request.kind == WORM_UI_CHART_IMPORT_CONFIRM) {
-            const auto source_path = views.project.chart_import.path_text;
-            const auto imported = sys::chart_import_confirm(views.project.chart_import, session.history,
-                                                            request.document_revision,
-                                                            session.project_identity.asset_base);
-            if (imported.command.applied) {
-                remember_recent_file(preferences.program_preferences, source_path,
-                                      platform.notification_sink);
-                auto outcome = compose_action_outcome_t::from(
-                    imported.payload.charts.size() == 1 ? "Chart imported." : "Charts imported.",
-                    notification_severity_t::success, notification_source_t::document, true);
-                outcome.rebind_failure = "Charts imported, but workspace rebinding failed.";
-                outcome.is_rebind_severity_diagnostic = false;
-                static_cast<void>(finish_compose_action(
-                    document_inputs(), platform.notification_sink, std::move(outcome)));
-            } else {
-                platform.notification_sink.post(notification_severity_t::warning,
-                                                notification_source_t::document,
-                                                views.project.chart_import.error);
-            }
-        }
-        return true;
     }
 
     auto audition_inputs() -> compose_audition_inputs_t {
@@ -1364,77 +961,6 @@ struct application_t::implementation_t {
             (void)dispatch_compose_bgm_mix_inputs(compose_input_window, session.history, session.workspace,
                                                   commands, &platform.notification_sink);
         }
-    }
-
-    bool dispatch_project_settings_action(const ui::project_settings_action_t& action) {
-        if (!action.requested) return false;
-        if (action.session_generation != views.project_chart_runtime.session_generation) {
-            platform.notification_sink.post(notification_severity_t::warning, notification_source_t::document,
-                stale_action_message("Project settings"));
-            return true;
-        }
-        auto outcome = compose_action_outcome_t::from(
-            wormedit::sys::apply_project_settings_ui_action(session.history, action),
-            {.success = "Project settings updated.", .unchanged = "Project settings unchanged.",
-             .rebind_failure = "Project settings changed, but workspace rebinding failed.",
-             .source = notification_source_t::document});
-        (void)finish_compose_action(document_inputs(), platform.notification_sink, std::move(outcome));
-        return true;
-    }
-
-    bool dispatch_project_chart_action(const wormedit::ui::workspace_action_t& frame_action, bool handled) {
-        auto& runtime = views.project_chart_runtime;
-        auto& history = session.history;
-        auto& workspace = session.workspace;
-        auto& interaction = views.project.compose_interaction_state;
-        auto& application = commands;
-        auto& notifications = platform.notification_sink;
-        const bool loaded = session.project_identity.is_loaded();
-        auto& scheduler = jobs.resource_copy_scheduler;
-
-        if (handled)
-            return true;
-        const auto& action = frame_action.project_chart;
-        const auto& group = frame_action.project_output_group;
-        const bool group_action = group.kind != WORM_UI_PROJECT_OUTPUT_GROUP_NONE;
-        if (!loaded || (!group_action && action.kind == WORM_UI_PROJECT_CHART_NONE))
-            return false;
-        if (group_action &&
-            (application.project.clipboard.paste_session ||
-             (interaction && interaction->is_pending()))) {
-            notifications.post(
-                wormedit::notification_severity_t::warning,
-                wormedit::notification_source_t::document,
-                "Finish or cancel the editor gesture before changing output groups.");
-            return true;
-        }
-        const auto previous_chart = workspace.selected_chart;
-        auto result =
-            group_action
-                ? wormedit::sys::apply_project_output_group_ui_action(
-                      runtime, history, group, scheduler, session.project_identity.asset_base)
-                : wormedit::sys::apply_project_chart_ui_action(runtime, history, action,
-                    workspace.selected_chart, &preferences.program_preferences.preferences.default_lane_keys);
-        auto outcome =
-            compose_action_outcome_t::from(std::move(result.status), result.severity,
-                                           notification_source_t::document, result.applied);
-        outcome.rebind_failure = "Project changed, but workspace rebinding failed.";
-        const auto finished = finish_compose_action({history, workspace, notifications},
-                                                    notifications, std::move(outcome));
-        if (result.applied && !finished.accepted)
-            return true;
-        if (result.open_chart) {
-            application.transport().stop();
-            const auto error =
-                open_project_chart(history, workspace, interaction, *result.open_chart);
-            if (!error.empty())
-                notifications.post(wormedit::notification_severity_t::error,
-                                   wormedit::notification_source_t::document, error);
-        } else if (previous_chart != workspace.selected_chart) {
-            application.transport().stop();
-            interaction.reset();
-        }
-        return true;
     }
 
     auto invoke_tap_command(application_command_kind_t command) -> std::optional<dispatch_outcome_t> {
@@ -1776,9 +1302,8 @@ struct application_t::implementation_t {
     void import_frame_drops() {
         {
             wormedit::sys::frame_phase_scope_t drops(wormedit::sys::frame_phase_t::events_drops);
-            import_dropped_resources(session.project_identity.is_loaded(), session.history,
-                                     session.workspace, views.pending_resource_batches,
-                                     platform.notification_sink);
+            import_dropped_resources(session.project_identity.is_loaded(), document_inputs(),
+                                     views.pending_resource_batches);
             lifecycle.dispatch_dropped_chart();
         }
     }
@@ -1968,9 +1493,11 @@ struct application_t::implementation_t {
         flattened.view.project_loaded = session.project_identity.is_loaded();
         flattened.view.project_has_native_path = session.project_identity.has_native_path();
         session.transition.fill_view(flattened.view);
-        build_bga_dock_view(views.bga_dock_runtime, session.history, session.workspace,
-                         session.project_identity.asset_base, *flattened.view.compose.bga_catalog,
-                         views.project_chart_runtime.session_generation);
+        ui::bga_dock_request_t request{};
+        worm_ui_frontend_bga_dock_request(&request);
+        views.bga_dock_runtime.build_view(session.history, session.workspace, session.project_identity.asset_base,
+                                          request, *flattened.view.compose.bga_catalog,
+                                          views.project_chart_runtime.session_generation);
     }
 
     void dispatch_audio_slicer(const wormedit::ui::workspace_action_t& action) {
@@ -2060,14 +1587,23 @@ struct application_t::implementation_t {
         const bool external_handled =
             dispatch_external_player_action(preferences.options_runtime, action.external_player,
                                             preferences.program_preferences.preferences, commands.services.external_player) ||
-            dispatch_chart_import_action(action);
+            views.project.chart_import.dispatch_chart_import_action(
+                action.chart_import, action.kind == WORM_UI_WORKSPACE_ACTION_IMPORT_CHART_FILE,
+                session.project_identity.is_loaded(), action.project_open.path, session.project_identity.asset_base,
+                document_inputs(), preferences.program_preferences);
         const auto previous_selected_chart = session.workspace.selected_chart;
         const bool project_handled =
-            (!shortcut_handled && !external_handled && dispatch_project_settings_action(action.project_settings)) ||
-            dispatch_project_chart_action(action, shortcut_handled || external_handled);
-        remember_created_chart_snap(commands, project_handled, action.project_chart.kind,
-                                    previous_selected_chart, session.workspace.selected_chart, session.history.document.settings);
-        apply_compare_scroll_action(views.compare_scene_cache, action);
+            (!shortcut_handled && !external_handled && views.project_chart_runtime.dispatch_project_settings_action(
+                action.project_settings, document_inputs())) ||
+            views.project_chart_runtime.dispatch_project_chart_action(
+                action.project_chart, action.project_output_group, shortcut_handled || external_handled,
+                session.project_identity.is_loaded(), {session.history, session.workspace, platform.notification_sink},
+                {commands, views.project.compose_interaction_state}, jobs.resource_copy_scheduler,
+                session.project_identity.asset_base, preferences.program_preferences.preferences.default_lane_keys);
+        remember_created_chart_snap(commands, project_handled, action.project_chart, previous_selected_chart,
+                                    session.workspace.selected_chart, session.history.document.settings);
+        if (action.kind == WORM_UI_WORKSPACE_ACTION_COMPARE_SCROLL)
+            views.compare_scene_cache.apply_scroll(action.compare.scroll_delta);
         dispatch_workspace_frame_action(action, project_handled, selected_waveform_sample_rate,
                                         viewport_height);
     }

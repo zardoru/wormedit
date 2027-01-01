@@ -15,6 +15,7 @@ struct sound_usage_request_t;
 }
 
 namespace wormedit::sys {
+struct document_edit_inputs_t;
 
 struct sound_usage_source_selection_t {
     std::uint64_t project_id{};
@@ -36,5 +37,10 @@ struct sound_usage_action_result_t {
     const wormedit::ui::sound_usage_request_t& request,
     document_history_t& history, workspace_controller_t& workspace,
     std::optional<editor_interaction_state_t>& interaction) -> sound_usage_action_result_t;
+
+void dispatch_sound_usage_jump(const ui::request_stamp_t& stamp,
+    const ui::sound_usage_locate_request_t& usage, const ui::sound_usage_request_t& request,
+    const document_edit_inputs_t& document, std::optional<editor_interaction_state_t>& interaction,
+    void (*select_source)(std::uint64_t project, std::uint64_t resource, std::uint64_t channel, std::uint64_t clip));
 
 } // namespace wormedit::sys

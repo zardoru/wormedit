@@ -8,7 +8,8 @@
 #include <wormedit/visual/visual_asset.h>
 #endif
 #include <algorithm>
-#include <wormedit/core/document_command_types.h>
+#include <wormedit/core/command.h>
+#include <wormedit/core/workspace.h>
 #include <wormedit/core/keyed_cache.h>
 #include <unordered_map>
 #include <unordered_set>
@@ -155,6 +156,15 @@ void bga_dock_runtime_t::state_t::update_images(const song_document_t& document,
 }
 bga_dock_runtime_t::bga_dock_runtime_t() : state_(std::make_unique<state_t>()) {}
 bga_dock_runtime_t::~bga_dock_runtime_t() = default;
+void bga_dock_runtime_t::build_view(const document_history_t& history, const workspace_controller_t& workspace,
+    const std::filesystem::path& base, ui::bga_dock_request_t request,
+    ui::compose_bga_catalog_view_t& view, std::uint64_t session_generation) {
+    request.visible = request.visible && workspace.active_tab == workspace_tab_t::compose;
+    const auto* chart = workspace.selected_chart ? history.read_chart(*workspace.selected_chart) : nullptr;
+    request.ids_available = chart != nullptr && chart->source_family == format_family_t::bms;
+    project(history.document, base, request, view, session_generation, chart);
+}
+
 void bga_dock_runtime_t::project(const song_document_t& document, const std::filesystem::path& base,
     const wormedit::ui::bga_dock_request_t& request, wormedit::ui::compose_bga_catalog_view_t& view,
     std::uint64_t session_generation, const chart_document_t* chart) {

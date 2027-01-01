@@ -1,25 +1,21 @@
 #include <wormedit/core/metadata_inheritance.h>
-#include "bms_timing_directive.h"
 #include "bms_writer_internal.h"
-#include <wormedit/core/catalogs.h>
+#include "bms_writer_branches.h"
+#include "bms_writer_metadata.h"
+#include "bms_writer_resources.h"
 #include "text_codec_result.h"
 #include <wormedit/core/bms_source_slot.h>
 #include "../core/checked_math.h"
 #include "../core/text_util.h"
 #include <wormedit/formats/bms_writer.h>
 
-#include <wormedit/core/bms_branch_view.h>
 #include <wormedit/core/bms_profile_detection.h>
 #include <wormedit/core/resource_assignment.h>
 #include <wormedit/core/sv_recipe.h>
 
 #include <algorithm>
 #include <array>
-#include <cctype>
-#include <cerrno>
-#include <charconv>
 #include <cstdint>
-#include <functional>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -32,213 +28,6 @@
 #include <utility>
 
 namespace wormedit {
-namespace bms_writer_detail {
-using text_util::ascii_upper;
-using checked_math::checked_lcm;
-[[noreturn]] auto fail(bms_write_diagnostic_code_t code, std::string message, std::string path)
-    -> void {
-    throw write_failure_t{code, std::move(message), std::move(path)};
-}
-
-auto warn(std::vector<bms_write_diagnostic_t>& diagnostics, bms_write_diagnostic_code_t code,
-          std::string message, std::string path) -> void {
-    diagnostics.push_back(
-        {diagnostic_severity_t::warning, code, std::move(message), std::move(path)});
-}
-
-auto has_line_break_or_nul(std::string_view value) -> bool {
-    return std::ranges::any_of(value, [](char character) {
-        return character == '\r' || character == '\n' || character == '\0';
-    });
-}
-
-auto has_edge_whitespace(std::string_view value) -> bool {
-    return !value.empty() && (std::isspace(static_cast<unsigned char>(value.front())) != 0 ||
-                              std::isspace(static_cast<unsigned char>(value.back())) != 0);
-}
-
-auto generated_or_channel_token(std::string_view token) -> bool {
-    const auto upper = ascii_upper(std::string(token));
-    if (upper == "PLAYER" || upper == "BPM" || upper == "STOP" || upper == "WAV" ||
-        upper == "BMP" || upper == "RANDOM" || upper == "SETRANDOM" || upper == "SWITCH" ||
-        upper == "SETSWITCH" || upper == "IF" || upper == "ELSEIF" || upper == "ELSE" ||
-        upper == "ENDIF" || upper == "ENDSW" || upper == "CASE" || upper == "SKIP" ||
-        upper == "DEF") {
-        return true;
-    }
-    if (bms_timing_directive_t::from(upper)) return true;
-    if (upper.size() != 5 || !bms_slot_t::from(std::string_view(upper).substr(3))) return false;
-    return upper.starts_with("WAV") || upper.starts_with("BMP") ||
-           std::ranges::all_of(std::string_view(upper).substr(0, 3),
-                              [](char digit) { return digit >= '0' && digit <= '9'; });
-}
-
-constexpr std::string_view utf8_bom = "\xef\xbb\xbf";
-
-// The line of `text` that holds the byte at `offset`.
-auto line_around(std::string_view text, std::size_t offset) -> std::string_view {
-    const auto before = text.substr(0, offset).find_last_of("\r\n");
-    const auto line = text.substr(before == std::string_view::npos ? 0 : before + 1);
-    return line.substr(0, line.find_first_of("\r\n"));
-}
-
-auto encode_bms_text(std::string_view utf8, text_encoding_t encoding) -> std::string {
-    auto encoded = encode_normalized_bms(utf8, encoding);
-    if (has_unsupported_codec_error(encoded))
-        fail(bms_write_diagnostic_code_t::unsupported_encoding,
-             "requested " + std::string(text_encoding_label(encoding)) + " output encoding is unavailable",
-             "$.output_encoding");
-    if (!encoded)
-        fail(bms_write_diagnostic_code_t::unrepresentable_text,
-             std::string(text_encoding_label(encoding)) + " has no character for some of this text: " +
-             std::string(line_around(utf8.substr(utf8_bom.size()), encoded.error().error_offset)) +
-             ". Choose another text encoding, such as UTF-8.", "$.output_encoding");
-    return std::move(*encoded);
-}
-
-auto write_retained_bms_source(const bms_source_t& source, const bms_write_options_t& options)
-    -> std::string {
-    const auto raw = std::string_view(reinterpret_cast<const char*>(source.bytes->data()), source.bytes->size());
-    const bool modern = options.profile == bms_export_profile_t::beatoraja;
-    if ((modern && (!options.convert_untouched_source_to_utf8 || source.encoding == text_encoding_t::ascii ||
-                    source.encoding == text_encoding_t::utf8)) ||
-        (!modern && (source.encoding == text_encoding_t::ascii || source.encoding == text_encoding_t::cp932)))
-        return std::string(raw);
-    auto decoded = decode_bms_text(raw, source.encoding);
-    if (!decoded)
-        fail(bms_write_diagnostic_code_t::unrepresentable_text,
-             "retained BMS source could not be decoded for the selected profile", "$.source");
-    if (!decoded->starts_with(utf8_bom)) decoded->insert(0, utf8_bom);
-    return encode_bms_text(*decoded, modern ? text_encoding_t::utf8 : text_encoding_t::cp932);
-}
-
-auto is_lr2_command(std::string_view command) -> bool {
-    if (command.empty()) return true; // blank/comment source lines
-    if (command.front() >= '0' && command.front() <= '9' && generated_or_channel_token(command)) {
-        const auto channel = command.substr(3);
-        return channel == "01" || channel == "02" || channel == "03" || channel == "04" ||
-            channel == "06" || channel == "07" || channel == "08" || channel == "09" ||
-            channel == "0A" || (((channel[0] >= '1' && channel[0] <= '6') ||
-                                channel[0] == 'D' || channel[0] == 'E') &&
-                               channel[1] >= '1' && channel[1] <= '9');
-    }
-    if (const auto* directive = bms_timing_directive_t::from(command))
-        return directive->name != "SCROLL";
-    if ((command.starts_with("WAV") || command.starts_with("BMP")) && command.size() == 5 &&
-        generated_or_channel_token(command)) return true;
-    constexpr std::array classic{"PLAYER", "TITLE", "SUBTITLE", "ARTIST", "SUBARTIST", "GENRE",
-        "BPM", "PLAYLEVEL", "RANK", "DEFEXRANK", "TOTAL", "VOLWAV", "STAGEFILE", "BANNER",
-        "BACKBMP", "COMMENT", "DIFFICULTY", "LNTYPE", "LNOBJ", "BGA", "PATH_WAV", "MIDIFILE"};
-    return std::ranges::find(classic, command) != classic.end();
-}
-
-auto exact_decimal(std::uint64_t numerator, std::uint64_t denominator, std::string path)
-    -> std::string {
-    if (numerator == 0 || denominator == 0) {
-        fail(bms_write_diagnostic_code_t::unrepresentable_number,
-             "BMS numeric values must be positive exact rationals", std::move(path));
-    }
-    const auto divisor = std::gcd(numerator, denominator);
-    numerator /= divisor;
-    denominator /= divisor;
-    auto remainder_denominator = denominator;
-    while (remainder_denominator % 2 == 0)
-        remainder_denominator /= 2;
-    while (remainder_denominator % 5 == 0)
-        remainder_denominator /= 5;
-    if (remainder_denominator != 1) {
-        fail(bms_write_diagnostic_code_t::unrepresentable_number,
-             "BMS text cannot represent this rational as an exact terminating decimal",
-             std::move(path));
-    }
-
-    auto output = std::to_string(numerator / denominator);
-    auto remainder = numerator % denominator;
-    if (remainder == 0)
-        return output;
-    output.push_back('.');
-    // Compute (remainder * 10) / denominator without overflowing uint64_t.
-    // Each decimal digit needs only ten bounded modular additions.
-    while (remainder != 0) {
-        unsigned digit{};
-        std::uint64_t next_remainder{};
-        for (unsigned iteration = 0; iteration < 10; ++iteration) {
-            if (next_remainder >= denominator - remainder) {
-                next_remainder -= denominator - remainder;
-                ++digit;
-            } else {
-                next_remainder += remainder;
-            }
-        }
-        output.push_back(static_cast<char>('0' + digit));
-        remainder = next_remainder;
-    }
-    return output;
-}
-
-auto exact_signed_decimal(signed_rational_t value, std::string path) -> std::string {
-    if (value.denominator == 0) {
-        fail(bms_write_diagnostic_code_t::unrepresentable_number,
-             "BMS decimal has an invalid denominator", std::string(path));
-    }
-    if (value.numerator == 0) return "0";
-    const bool negative = value.numerator < 0;
-    const auto magnitude = negative
-                               ? static_cast<std::uint64_t>(-(value.numerator + 1)) + 1
-                               : static_cast<std::uint64_t>(value.numerator);
-    auto decimal = exact_decimal(magnitude, value.denominator, std::string(path));
-    if (negative) decimal.insert(decimal.begin(), '-');
-    return decimal;
-}
-
-auto exact_decimal(signed_rational_t value, std::string path) -> std::string {
-    if (value.numerator <= 0) {
-        fail(bms_write_diagnostic_code_t::unrepresentable_number,
-             "BMS timing values must be positive exact rationals", std::move(path));
-    }
-    return exact_decimal(static_cast<std::uint64_t>(value.numerator), value.denominator,
-                         std::move(path));
-}
-
-auto encode_bms_channel_line(const channel_line_t& line,
-                             const bms_write_options_t& options) -> std::string {
-    std::uint64_t slot_count = std::max<std::uint64_t>(line.minimum_slots, 1);
-    for (const auto& note : line.notes) {
-        const auto slots = checked_lcm(slot_count, note.denominator);
-        if (!slots || *slots > options.max_slots_per_line || *slots > maximum_bms_channel_slots)
-            fail(bms_write_diagnostic_code_t::resource_limit,
-                 "exact note positions require too many BMS subdivision slots",
-                 "$.charts[].measures[].notes");
-        slot_count = *slots;
-    }
-    if (slot_count == 0 || slot_count > options.max_slots_per_line || slot_count > maximum_bms_channel_slots)
-        fail(bms_write_diagnostic_code_t::resource_limit,
-             "BMS channel line exceeds the configured subdivision limit",
-             "$.charts[].measures[].notes");
-    std::vector<std::string> cells(static_cast<std::size_t>(slot_count), "00");
-    std::vector<bool> occupied(static_cast<std::size_t>(slot_count), false);
-    for (const auto& note : line.notes) {
-        const auto multiplier = slot_count / note.denominator;
-        if (note.numerator > std::numeric_limits<std::uint64_t>::max() / multiplier)
-            fail(bms_write_diagnostic_code_t::unrepresentable_number,
-                 "note subdivision index overflows the BMS channel grid", note.path);
-        const auto slot = note.numerator * multiplier;
-        if (slot >= slot_count || occupied[static_cast<std::size_t>(slot)])
-            fail(bms_write_diagnostic_code_t::duplicate_event,
-                 "two events occupy the same BMS channel slot", note.path);
-        occupied[static_cast<std::size_t>(slot)] = true;
-        cells[static_cast<std::size_t>(slot)] = note.object_id;
-    }
-    std::string payload;
-    payload.reserve(cells.size() * 2);
-    for (const auto& cell : cells) payload += cell;
-    const auto prefix = line.measure < 10 ? std::string("00")
-                         : line.measure < 100 ? std::string("0")
-                                              : std::string();
-    return "#" + prefix + std::to_string(line.measure) + line.channel + ":" + payload;
-}
-
-} // namespace bms_writer_detail
 namespace {
 using bms_writer_detail::write_failure_t;
 using bms_writer_detail::fail;
@@ -255,44 +44,27 @@ using bms_writer_detail::exact_signed_decimal;
 using bms_writer_detail::note_slot_t;
 using bms_writer_detail::channel_line_t;
 using bms_writer_detail::encode_bms_channel_line;
-
-auto bms_identity(const resource_entry_t& resource, std::string_view name_space)
-    -> std::optional<bms_slot_t> {
-    const auto identity =
-        std::ranges::find_if(resource.target_identities, [&](const auto& candidate) {
-            return candidate.family == format_family_t::bms &&
-                   candidate.namespace_name == name_space;
-        });
-    if (identity == resource.target_identities.end()) return std::nullopt;
-    const auto slot = bms_slot_t::from(identity->identifier);
-    if (!slot || slot->is_zero()) return std::nullopt;
-    return slot;
-}
-
-auto is_safe_metadata_token(std::string_view token) -> bool {
-    if (token.empty() || !((token.front() >= 'A' && token.front() <= 'Z') ||
-                           (token.front() >= 'a' && token.front() <= 'z'))) {
-        return false;
-    }
-    return std::ranges::all_of(token, [](char character) {
-        return (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z') ||
-               (character >= '0' && character <= '9') || character == '_';
-    });
-}
+using bms_writer_detail::bms_identity;
+using bms_writer_detail::branch_tree_analysis_t;
+using bms_writer_detail::branch_write_state_t;
+using bms_writer_detail::has_bms_source_provenance;
+using bms_writer_detail::is_branch_source;
+using bms_writer_detail::is_measure_length_command;
+using bms_writer_detail::is_source_measure_line_current;
+using bms_writer_detail::metadata_header_t;
+using bms_writer_detail::metadata_labels_t;
+using bms_writer_detail::resource_export_state_t;
+using bms_writer_detail::resource_slots_t;
+using bms_writer_detail::retained_bms_line_t;
+using bms_writer_detail::retained_channel_line_t;
+using bms_writer_detail::retained_timing_declaration_t;
+using bms_writer_detail::source_measure_line_t;
+using bms_writer_detail::source_provenance_bytes;
+using bms_writer_detail::trim_ascii_whitespace;
 
 using text_util::ascii_upper;
 
-auto trim_ascii_whitespace(std::string_view text) -> std::string_view {
-    return text_util::trim(text, text_util::ascii_whitespace);
-}
-
 using text_util::is_valid_utf8;
-
-auto source_provenance_bytes(const song_document_t& song, const chart_document_t& chart)
-    -> std::shared_ptr<const std::vector<std::byte>> {
-    const auto source = bms_source_t::from(song, chart, false);
-    return source ? source->bytes : nullptr;
-}
 
 void validate_lr2_statement(const bms_control_node_t& node) {
     if (node.kind == bms_control_kind_t::raw_statement &&
@@ -350,64 +122,6 @@ struct hold_endpoint_t {
     std::string path;
 };
 
-struct source_measure_line_t {
-    std::size_t source_order{};
-    std::size_t measure_index{};
-    std::string text;
-    std::string raw_value;
-    bms_source_span_t source_span;
-    bms_line_ending_t line_ending{bms_line_ending_t::none};
-};
-
-auto is_source_measure_line_current(const source_measure_line_t& source,
-                                       std::span<const std::byte> original_bytes) -> bool {
-    if (source.source_span.byte_end <= source.source_span.byte_begin ||
-        source.source_span.byte_end > original_bytes.size() ||
-        !std::ranges::all_of(source.text, [](char character) {
-            return static_cast<unsigned char>(character) <= 0x7fU;
-        })) {
-        return false;
-    }
-    const auto ending = bms_line_ending_bytes(source.line_ending);
-    const auto span_size = source.source_span.byte_end - source.source_span.byte_begin;
-    if (span_size != source.text.size() + ending.size()) {
-        return false;
-    }
-    for (std::size_t index = 0; index < source.text.size(); ++index) {
-        if (std::to_integer<unsigned char>(original_bytes[source.source_span.byte_begin + index]) !=
-            static_cast<unsigned char>(source.text[index])) {
-            return false;
-        }
-    }
-    for (std::size_t index = 0; index < ending.size(); ++index) {
-        if (std::to_integer<unsigned char>(
-                original_bytes[source.source_span.byte_begin + source.text.size() + index]) !=
-            static_cast<unsigned char>(ending[index])) {
-            return false;
-        }
-    }
-    return true;
-}
-
-struct retained_channel_line_t {
-    std::size_t source_order{};
-    std::size_t measure_index{};
-    std::string channel;
-    std::string text;
-    std::string raw_value;
-    bms_source_span_t source_span;
-    bms_line_ending_t line_ending{bms_line_ending_t::none};
-};
-
-struct retained_timing_declaration_t {
-    std::size_t source_order{};
-    std::string token;
-    std::string raw_value;
-    std::string text;
-    bms_source_span_t source_span;
-    bms_line_ending_t line_ending{bms_line_ending_t::none};
-};
-
 struct long_note_source_field_t {
     bms_source_slot_t start;
     bms_source_slot_t end;
@@ -454,23 +168,6 @@ auto is_retained_line_current(std::string_view text, bms_source_span_t source_sp
     return is_source_measure_line_current(source, original_bytes);
 }
 
-struct retained_bms_line_t {
-    std::size_t source_order{};
-    std::string text;
-    auto operator==(const retained_bms_line_t&) const -> bool = default;
-};
-
-struct retained_bms_field_t {
-    std::string token, value;
-    auto operator==(const retained_bms_field_t&) const -> bool = default;
-};
-
-struct retained_measure_length_t {
-    std::size_t source_order{};
-    rational_t length;
-    auto operator==(const retained_measure_length_t&) const -> bool = default;
-};
-
 struct retained_direct_bpm_t {
     std::size_t source_order{};
     signed_rational_t beats_per_minute;
@@ -481,43 +178,6 @@ struct positioned_bms_bpm_t {
     const bpm_event_t* event{};
     std::uint64_t row{};
     auto operator==(const positioned_bms_bpm_t&) const -> bool = default;
-};
-
-struct branch_tree_analysis_t {
-    bool has_control_flow{};
-    bool has_branches{};
-    bool has_branch_timing{};
-    bool has_unmodeled_root_statement{};
-    // Root comments and unknown headers (source order, exact source text) that no
-    // model field owns; normalized output re-emits them verbatim in source order.
-    std::vector<retained_bms_line_t> root_unmodeled_lines;
-    std::set<std::size_t> branch_source_orders;
-    std::set<std::size_t> root_source_orders;
-    std::set<std::size_t> retained_timing_source_orders;
-    std::set<std::size_t> branch_measure_indices;
-    std::set<std::pair<std::string, bms_slot_t>> branch_resource_ids;
-    std::map<std::size_t, retained_bms_field_t> metadata_fields;
-    std::map<std::size_t, retained_bms_field_t> branch_metadata_fields;
-    std::map<std::size_t, retained_bms_field_t> branch_resource_fields;
-    std::map<std::size_t, std::string> branch_resource_source_lines;
-    std::map<std::size_t, retained_channel_line_t> branch_channel_lines;
-    std::map<std::size_t, retained_timing_declaration_t> timing_declarations;
-    std::map<std::size_t, source_measure_line_t> branch_measure_ratio_lines;
-    std::map<std::size_t, source_measure_line_t> branch_direct_bpm_lines;
-    std::vector<source_measure_line_t> root_measure_ratio_lines;
-    std::vector<source_measure_line_t> root_direct_bpm_lines;
-    std::vector<retained_bms_line_t> root_timing_lines;
-    std::vector<retained_bms_line_t> preserved_lines;
-    std::optional<std::size_t> branch_source_begin;
-    std::optional<std::size_t> branch_source_end;
-};
-
-struct branch_write_state_t {
-    branch_tree_analysis_t retained_tree;
-    branch_tree_analysis_t tree;
-    bool can_project_timing{};
-    std::optional<std::set<std::size_t>> active_orders;
-    std::map<std::size_t, std::string> measure_ratio_edits;
 };
 
 auto replace_retained_header_value(std::string_view line, std::string_view expected_token,
@@ -535,190 +195,6 @@ auto replace_retained_header_value(std::string_view line, std::string_view expec
     }
     std::string result(line.substr(0, separator + 1));
     result.append(replacement);
-    return result;
-}
-
-auto is_measure_length_command(std::string_view token) -> std::optional<std::size_t> {
-    if (token.size() != 5 || token.substr(3) != "02" ||
-        !std::ranges::all_of(token.substr(0, 3),
-                             [](char character) { return character >= '0' && character <= '9'; })) {
-        return std::nullopt;
-    }
-    return static_cast<std::size_t>((token[0] - '0') * 100 + (token[1] - '0') * 10 +
-                                    (token[2] - '0'));
-}
-
-auto is_timing_command(std::string_view token) -> bool {
-    if (token == "BPM" || bms_timing_directive_t::from(token)) return true;
-    return token.size() == 5 && token[0] >= '0' && token[0] <= '9' && token[1] >= '0' &&
-           token[1] <= '9' && token[2] >= '0' && token[2] <= '9' &&
-           (token.substr(3) == "03" || std::ranges::any_of(bms_timing_directives,
-               [token](const auto& directive) { return token.substr(3) == directive.channel; }));
-}
-
-auto is_timing_declaration(std::string_view token) -> bool {
-    return bms_timing_directive_t::from(token) != nullptr;
-}
-
-auto source_line_for_node(const bms_control_node_t& node,
-                          std::size_t measure = 0)
-    -> source_measure_line_t {
-    return {
-        .source_order = node.source_order,
-        .measure_index = measure,
-        .text = node.original_text,
-        .raw_value = node.raw_value,
-        .source_span = node.source_span,
-        .line_ending = node.line_ending,
-    };
-}
-
-void record_timing_declaration(const bms_control_node_t& node, std::string_view token,
-                               branch_tree_analysis_t& result) {
-    if (is_timing_declaration(token)) {
-        result.timing_declarations.emplace(
-            node.source_order,
-            retained_timing_declaration_t{node.source_order, std::string(token), node.raw_value,
-                                          node.original_text, node.source_span, node.line_ending});
-    }
-}
-
-auto branch_channel_line(const bms_control_node_t& node, std::string_view token)
-    -> std::optional<retained_channel_line_t> {
-    if (is_measure_length_command(token) || token.size() != 5 || token[0] < '0' || token[0] > '9' ||
-        token[1] < '0' || token[1] > '9' || token[2] < '0' || token[2] > '9' ||
-        !bms_slot_t::from(token.substr(3), bms36_case_policy_t::uppercase_only) || node.original_text.size() < 7 ||
-        node.original_text[6] != ':') {
-        return std::nullopt;
-    }
-    return retained_channel_line_t{
-        node.source_order,
-        static_cast<std::size_t>((token[0] - '0') * 100 + (token[1] - '0') * 10 +
-                                 (token[2] - '0')),
-        std::string(token.substr(3, 2)), node.original_text, node.raw_value, node.source_span,
-        node.line_ending};
-}
-
-void analyze_branch_raw_statement(const bms_control_node_t& node, std::string_view token,
-                                  branch_tree_analysis_t& result) {
-    result.branch_source_orders.insert(node.source_order);
-    if (is_safe_metadata_token(token) &&
-        (!generated_or_channel_token(token) || token == "PLAYER")) {
-        result.metadata_fields.emplace(node.source_order,
-                                       retained_bms_field_t{std::string(token), node.raw_value});
-        result.branch_metadata_fields.emplace(node.source_order,
-                                              retained_bms_field_t{std::string(token), node.raw_value});
-    }
-    if (const auto measure = is_measure_length_command(token); measure) {
-        result.branch_measure_indices.insert(*measure);
-        result.branch_measure_ratio_lines.emplace(node.source_order,
-                                                  source_line_for_node(node, *measure));
-    }
-    if (is_timing_command(token)) {
-        result.has_branch_timing = true;
-        result.retained_timing_source_orders.insert(node.source_order);
-        record_timing_declaration(node, token, result);
-        if (token == "BPM") {
-            result.branch_direct_bpm_lines.emplace(node.source_order, source_line_for_node(node));
-        }
-    }
-    const auto resource_slot = token.size() == 5 && (token.starts_with("WAV") || token.starts_with("BMP"))
-        ? bms_slot_t::from(token.substr(3), bms36_case_policy_t::uppercase_only) : std::nullopt;
-    if (resource_slot) {
-        result.branch_resource_ids.emplace(std::string(token.substr(0, 3)), *resource_slot);
-        result.branch_resource_fields.emplace(
-            node.source_order, retained_bms_field_t{std::string(token), node.raw_value});
-        result.branch_resource_source_lines.emplace(node.source_order, node.original_text);
-    }
-    if (auto channel = branch_channel_line(node, token); channel) {
-        result.branch_channel_lines.emplace(node.source_order, std::move(*channel));
-    }
-    result.preserved_lines.emplace_back(node.source_order, node.original_text);
-}
-
-void analyze_root_raw_statement(const bms_control_node_t& node, std::string_view token,
-                                branch_tree_analysis_t& result) {
-    if (is_safe_metadata_token(token)) {
-        result.metadata_fields.emplace(node.source_order,
-                                       retained_bms_field_t{std::string(token), node.raw_value});
-    }
-    if (const auto measure = is_measure_length_command(token); measure) {
-        result.root_measure_ratio_lines.push_back(source_line_for_node(node, *measure));
-    }
-    if (is_timing_command(token)) {
-        result.root_timing_lines.emplace_back(node.source_order, node.original_text);
-        record_timing_declaration(node, token, result);
-        if (token == "BPM") {
-            result.root_direct_bpm_lines.push_back(source_line_for_node(node));
-        }
-    } else if (is_safe_metadata_token(token) || generated_or_channel_token(token) ||
-               is_measure_length_command(token)) {
-        result.root_source_orders.insert(node.source_order);
-    }
-    if (!is_safe_metadata_token(token) && !generated_or_channel_token(token)) {
-        result.has_unmodeled_root_statement = true;
-        result.root_unmodeled_lines.emplace_back(node.source_order, node.original_text);
-    }
-}
-
-void visit_branch_tree(const bms_control_node_t& node, bool inside_branch,
-                       branch_tree_analysis_t& result) {
-    if (is_branch_boundary(node.kind)) {
-        result.has_branches = true;
-    }
-    const auto synthetic = node.kind == bms_control_kind_t::root ||
-                           node.kind == bms_control_kind_t::if_group;
-    const auto control_statement = !synthetic && node.kind != bms_control_kind_t::raw_statement;
-    if (!synthetic && node.source_order < std::numeric_limits<std::size_t>::max()) {
-        if (inside_branch) {
-            result.branch_source_orders.insert(node.source_order);
-        }
-        if (control_statement && !node.original_text.empty()) {
-            result.preserved_lines.emplace_back(node.source_order, node.original_text);
-        } else if (node.kind == bms_control_kind_t::raw_statement && !node.original_text.empty()) {
-            const auto token = ascii_upper(node.command_token);
-            if (inside_branch) {
-                analyze_branch_raw_statement(node, token, result);
-            } else {
-                analyze_root_raw_statement(node, token, result);
-            }
-        }
-    }
-    if (node.close_text && node.close_source_order) {
-        result.preserved_lines.emplace_back(*node.close_source_order, *node.close_text);
-    }
-    const auto child_scope = inside_branch || is_branch_boundary(node.kind);
-    for (const auto& child : node.children) {
-        visit_branch_tree(child, child_scope, result);
-    }
-}
-
-auto analyze_branch_tree(const bms_control_node_t& root) -> branch_tree_analysis_t {
-    branch_tree_analysis_t result;
-    result.has_control_flow = root.has_control_flow();
-    visit_branch_tree(root, false, result);
-    if (!result.preserved_lines.empty()) {
-        const auto [first, last] = std::minmax_element(
-            result.preserved_lines.begin(), result.preserved_lines.end(),
-            [](const auto& left, const auto& right) { return left.source_order < right.source_order; });
-        result.branch_source_begin = first->source_order;
-        result.branch_source_end = last->source_order;
-    }
-    if (result.has_branches && result.has_branch_timing) {
-        result.preserved_lines.insert(result.preserved_lines.end(),
-                                      result.root_timing_lines.begin(),
-                                      result.root_timing_lines.end());
-        for (const auto& [source_order, line] : result.root_timing_lines) {
-            (void)line;
-            result.retained_timing_source_orders.insert(source_order);
-        }
-    } else {
-        result.retained_timing_source_orders.clear();
-    }
-    std::ranges::stable_sort(result.preserved_lines, {},
-                             &retained_bms_line_t::source_order);
-    std::ranges::stable_sort(result.root_unmodeled_lines, {},
-                             &retained_bms_line_t::source_order);
     return result;
 }
 
@@ -743,152 +219,6 @@ void validate_normalized_write_input(const song_document_t& song, const chart_do
     }
 }
 
-auto active_branch_orders_for_write(const branch_tree_analysis_t& tree,
-                                    const chart_document_t& chart,
-                                    const bms_write_options_t& options)
-    -> std::optional<std::set<std::size_t>> {
-    if (!tree.has_branches || options.branch_policy != bms_branch_policy_t::preserve_tree) {
-        return std::nullopt;
-    }
-    const auto projection =
-        bms_branch_view_result_t::from(*chart.bms_control_tree, chart.active_branch_selection);
-    if (!projection) {
-        return std::nullopt;
-    }
-    return std::set<std::size_t>(projection.active_statement_source_orders.begin(),
-                                 projection.active_statement_source_orders.end());
-}
-
-auto effective_measure_length_sources(const branch_tree_analysis_t& tree,
-                                      const std::optional<std::set<std::size_t>>& active_orders)
-    -> std::map<std::size_t, retained_measure_length_t> {
-    auto sources = std::map<std::size_t, retained_measure_length_t>{};
-    const auto retain = [&](const source_measure_line_t& line, bool active) {
-        if (!active) {
-            return;
-        }
-        const auto parsed = parse_measure_length(line.raw_value);
-        if (!parsed) {
-            return;
-        }
-        auto& current = sources[line.measure_index];
-        if (current.source_order <= line.source_order) {
-            current = {line.source_order, *parsed};
-        }
-    };
-    for (const auto& line : tree.root_measure_ratio_lines) {
-        retain(line, true);
-    }
-    if (active_orders) {
-        for (const auto& [order, line] : tree.branch_measure_ratio_lines) {
-            retain(line, active_orders->contains(order));
-        }
-    }
-    return sources;
-}
-
-auto branch_measure_length_edits(
-    const chart_document_t& chart, const branch_tree_analysis_t& tree,
-    const std::optional<std::set<std::size_t>>& active_orders,
-    const std::shared_ptr<const std::vector<std::byte>>& source_bytes)
-    -> std::map<std::size_t, std::string> {
-    const auto effective_sources = effective_measure_length_sources(tree, active_orders);
-    auto edits = std::map<std::size_t, std::string>{};
-    for (const auto measure_index : tree.branch_measure_indices) {
-        if (measure_index >= chart.measures.size()) {
-            continue;
-        }
-        const auto projection = std::ranges::find(chart.bms_measure_length_projections,
-                                                  measure_index,
-                                                  &bms_measure_length_projection_t::measure_index);
-        if (projection == chart.bms_measure_length_projections.end()) {
-            fail(bms_write_diagnostic_code_t::branch_provenance,
-                 "a branch-controlled measure length has no unique import baseline",
-                 "$.charts[].measures[" + std::to_string(measure_index) +
-                     "].definition.length");
-        }
-        const auto& current = chart.measures[measure_index].definition.length;
-        if (current == projection->imported_length) {
-            continue;
-        }
-        const auto line = tree.branch_measure_ratio_lines.find(projection->source_order);
-        const auto effective = effective_sources.find(measure_index);
-        if (!active_orders || line == tree.branch_measure_ratio_lines.end() ||
-            line->second.measure_index != measure_index ||
-            !active_orders->contains(projection->source_order) ||
-            effective == effective_sources.end() ||
-            effective->second.source_order != projection->source_order ||
-            effective->second.length != projection->imported_length || !source_bytes ||
-            !is_source_measure_line_current(line->second, *source_bytes)) {
-            fail(bms_write_diagnostic_code_t::branch_provenance,
-                 "an edited branch-controlled measure length does not map to one unchanged "
-                 "active source statement",
-                 "$.charts[].measures[" + std::to_string(measure_index) +
-                     "].definition.length");
-        }
-        edits.emplace(projection->source_order,
-                      exact_decimal(current.numerator, current.denominator,
-                                    "$.charts[].measures[" + std::to_string(measure_index) +
-                                        "].definition.length"));
-    }
-    return edits;
-}
-
-// Comments and unknown headers are copied byte for byte, so only single-line
-// UTF-8 text is safe to place in the normalized (UTF-8) output.
-auto can_emit_unmodeled_root_line(const std::string& text) -> bool {
-    return !text.empty() && !has_line_break_or_nul(text) && is_valid_utf8(text);
-}
-
-auto prepare_branch_write_state(const song_document_t& song, const chart_document_t& chart,
-                                const bms_write_options_t& options,
-                                std::vector<bms_write_diagnostic_t>& diagnostics)
-    -> branch_write_state_t {
-    auto retained = chart.bms_control_tree ? analyze_branch_tree(*chart.bms_control_tree)
-                                          : branch_tree_analysis_t{};
-    const auto flatten = options.branch_policy == bms_branch_policy_t::flatten_active;
-    if (retained.has_branches && flatten && chart.active_branch_selection.empty()) {
-        fail(bms_write_diagnostic_code_t::unsupported_branch_policy,
-             "active-projection flattening requires explicit or fixed choices for the retained "
-             "branch tree",
-             "$.charts[].active_branch_selection");
-    }
-    if (retained.has_control_flow && flatten) {
-        warn(diagnostics, bms_write_diagnostic_code_t::lossy_transform,
-             "the active BMS projection is flattened and retained control flow is omitted",
-             "$.charts[].bms_control_tree");
-    }
-    if (!chart.active_branch_selection.empty() && !retained.has_branches) {
-        fail(bms_write_diagnostic_code_t::branch_provenance,
-             "active branch selections have no retained source tree to preserve",
-             "$.charts[].active_branch_selection");
-    }
-    auto state = branch_write_state_t{};
-    // Preserving a program is not a request to freeze ordinary semantic timing.
-    // Only actual control flow requires source-attributed timing preservation.
-    state.can_project_timing = flatten || !retained.has_control_flow;
-    state.retained_tree = retained;
-    state.tree = flatten ? branch_tree_analysis_t{} : std::move(retained);
-    state.active_orders = active_branch_orders_for_write(state.tree, chart, options);
-    state.measure_ratio_edits = branch_measure_length_edits(
-        chart, state.tree, state.active_orders, source_provenance_bytes(song, chart));
-    if (state.tree.has_branches) {
-        warn(diagnostics, bms_write_diagnostic_code_t::lossy_transform,
-             "branch content remains source-backed; only uniquely attributable active event and "
-             "timing edits are applied in place",
-             "$.charts[].bms_control_tree");
-    }
-    if (std::ranges::any_of(state.tree.root_unmodeled_lines, [](const auto& line) {
-            return !can_emit_unmodeled_root_line(line.text);
-        })) {
-        warn(diagnostics, bms_write_diagnostic_code_t::lossy_transform,
-             "unmodeled root-level raw source lines that are not single-line UTF-8 were "
-             "omitted from normalized BMS output",
-             "$.charts[].bms_control_tree");
-    }
-    return state;
-}
-
 auto replace_retained_measure_length(std::string_view line, std::size_t expected_measure,
                                      std::string_view expected_value, std::string_view replacement)
     -> std::optional<std::string> {
@@ -902,10 +232,6 @@ auto replace_retained_measure_length(std::string_view line, std::size_t expected
     std::string result(line.substr(0, 7));
     result.append(replacement);
     return result;
-}
-
-auto has_bms_source_provenance(const source_provenance_t& provenance) -> bool {
-    return provenance.family == format_family_t::bms && !provenance.source_spelling.empty();
 }
 
 auto fraction_at(const measure_index_t& index, local_position_t position, std::string path)
@@ -946,12 +272,6 @@ auto layout_for_export(const chart_document_t& chart, const bms_write_options_t&
     }
     (void)diagnostics;
     return chart.lane_layouts.front().layout;
-}
-
-auto is_branch_source(const branch_tree_analysis_t& tree,
-                     const source_provenance_t& provenance) -> bool {
-    return has_bms_source_provenance(provenance) &&
-           tree.branch_source_orders.contains(provenance.source_order);
 }
 
 auto is_retained_timing_source(const branch_tree_analysis_t& tree,
@@ -1097,21 +417,6 @@ void validate_unsupported_chart_features(const chart_document_t& chart,
              "$.charts[].semantic_layers");
 }
 
-auto export_title_artist(const song_metadata_t& song, const chart_metadata_t& chart)
-    -> std::pair<std::string, std::string> {
-    auto title = std::string{chart.overrides.resolve(inherited_metadata_field_t::title,
-        song.title.empty() ? chart.name : song.title)};
-    auto artist = std::string{chart.overrides.resolve(inherited_metadata_field_t::artist,
-        song.artist.empty() ? chart.author : song.artist)};
-    if (has_line_break_or_nul(title) || has_line_break_or_nul(artist) ||
-        has_edge_whitespace(title) || has_edge_whitespace(artist) || !is_valid_utf8(title) ||
-        !is_valid_utf8(artist))
-        fail(bms_write_diagnostic_code_t::invalid_document,
-             "BMS title and artist must be valid UTF-8 single-line values without edge whitespace",
-             "$.metadata");
-    return {std::move(title), std::move(artist)};
-}
-
 struct export_lane_channels_t {
     std::map<std::uint64_t, std::string> visible;
     std::map<std::uint64_t, std::string> long_note;
@@ -1142,165 +447,6 @@ auto export_lane_channels(const lane_layout_t& layout) -> export_lane_channels_t
                                      normalize_lane_channel(*lane.bms_channels.long_note, true, used));
     }
     return result;
-}
-
-struct resource_declaration_t {
-    std::string name_space;
-    const resource_entry_t* resource{};
-    bool branch_scoped{};
-};
-
-using resource_slots_t = std::map<std::uint64_t, bms_slot_t>;
-
-struct resource_export_state_t {
-    resource_slots_t audio_ids;
-    resource_slots_t visual_ids;
-    std::set<std::uint64_t> branch_resource_ids;
-    std::map<std::size_t, std::string> branch_resource_edits;
-    std::vector<resource_declaration_t> declarations;
-};
-
-auto resource_namespace(const song_document_t& song, const resource_entry_t& resource)
-    -> std::pair<std::string, bool> {
-    const auto audio = song.find_audio_asset(resource.asset);
-    const auto visual = std::ranges::find(song.visual_assets, resource.asset, &visual_asset_t::id);
-    const bool is_audio = audio != nullptr;
-    const bool is_visual = visual != song.visual_assets.end();
-    if (is_audio == is_visual || resource.missing)
-        fail(bms_write_diagnostic_code_t::unresolved_resource,
-             "resource must refer to exactly one available audio or visual asset", "$.resources[]");
-    if (resource.name.empty() || has_line_break_or_nul(resource.name) ||
-        has_edge_whitespace(resource.name) || !is_valid_utf8(resource.name))
-        fail(bms_write_diagnostic_code_t::unresolved_resource,
-             "resource path must be a valid UTF-8 single-line value without edge whitespace",
-             "$.resources[].name");
-    return {is_audio ? "WAV" : "BMP", is_audio};
-}
-
-void retain_branch_resource(const resource_entry_t& resource, std::string_view name_space,
-                            const std::optional<bms_slot_t>& identifier,
-                            const branch_tree_analysis_t& tree,
-                            std::map<std::string, std::set<bms_slot_t>>& assigned_ids,
-                            std::map<std::size_t, std::string>& edits) {
-    const auto retained = tree.branch_resource_fields.find(resource.provenance.source_order);
-    const auto line = tree.branch_resource_source_lines.find(resource.provenance.source_order);
-    const auto token = identifier ? std::string(name_space) + identifier->to_text() : std::string{};
-    if (!identifier || retained == tree.branch_resource_fields.end() ||
-        line == tree.branch_resource_source_lines.end() || retained->second.token != token ||
-        ascii_upper(resource.provenance.source_field) != token ||
-        resource.provenance.source_spelling != line->second ||
-        !tree.branch_resource_ids.contains({std::string(name_space), *identifier}) ||
-        assigned_ids[std::string(name_space)].contains(*identifier))
-        fail(bms_write_diagnostic_code_t::branch_provenance,
-             "branch resources must retain one matching source statement, namespace, and identifier",
-             "$.resources[].target_identities");
-    if (resource.name != trim_ascii_whitespace(retained->second.value))
-        edits.emplace(resource.provenance.source_order, resource.name);
-}
-
-// Slot bookkeeping for one export: identifiers already declared, the identifiers that declared
-// resources carry from their source (kept free for them), and the next free slot to try.
-struct resource_id_allocator_t {
-    std::map<std::string, std::size_t> next_ids{{"WAV", 1}, {"BMP", 1}};
-    std::map<std::string, std::set<bms_slot_t>> assigned_ids;
-    std::map<std::string, std::set<bms_slot_t>> reserved_ids;
-
-    [[nodiscard]] auto is_free(const std::string& name_space, bms_slot_t identifier,
-                               const branch_tree_analysis_t& tree) const -> bool {
-        const auto taken = [&](const auto& ids) {
-            const auto found = ids.find(name_space);
-            return found != ids.end() && found->second.contains(identifier);
-        };
-        return !taken(assigned_ids) && !taken(reserved_ids) &&
-               !tree.branch_resource_ids.contains({name_space, identifier});
-    }
-};
-
-auto allocate_resource_identifier(const resource_entry_t& resource, std::string_view name_space,
-                                  const branch_tree_analysis_t& tree,
-                                  resource_id_allocator_t& allocator,
-                                  std::vector<bms_write_diagnostic_t>& diagnostics)
-    -> bms_slot_t {
-    const std::string space(name_space);
-    auto identifier = bms_identity(resource, name_space);
-    if (identifier && !allocator.assigned_ids[space].contains(*identifier) &&
-        !tree.branch_resource_ids.contains({space, *identifier}))
-        return *identifier;
-    const bool had_identifier = identifier.has_value();
-    auto& next = allocator.next_ids[space];
-    while (next < bms_slot_count && !allocator.is_free(space, *bms_slot_t::from(next), tree)) ++next;
-    if (next >= bms_slot_count)
-        fail(bms_write_diagnostic_code_t::resource_limit,
-             "BMS resource namespace exceeds 1295 nonzero two-digit identifiers", "$.resources");
-    const auto allocated = *bms_slot_t::from(next++);
-    if (had_identifier)
-        warn(diagnostics, bms_write_diagnostic_code_t::lossy_transform,
-             "colliding BMS resource identifier was reassigned deterministically",
-             "$.resources[].target_identities");
-    return allocated;
-}
-
-// Charts of one song share its catalog, but each file declares only what its own chart uses, so
-// a sound another chart plays takes no slot here. Branch programs keep every declaration: their
-// retained source lines may name resources that the active projection does not.
-auto declared_resource_filter(const song_document_t& song, const chart_document_t& chart,
-                              const branch_tree_analysis_t& tree)
-    -> std::optional<resource_reference_counts_t> {
-    if (song.charts.size() <= 1 || tree.has_control_flow) return std::nullopt;
-    auto used = count_chart_resource_references(chart);
-    for (const auto& resource : song.resources)
-        if (std::ranges::find(resource.roles, resource_role_t::music) != resource.roles.end())
-            ++used[resource.id.value];
-    return used;
-}
-
-auto is_declared_resource(const resource_entry_t& resource,
-                          const std::optional<resource_reference_counts_t>& used,
-                          const branch_tree_analysis_t& tree) -> bool {
-    return !used || is_branch_source(tree, resource.provenance) || used->contains(resource.id.value);
-}
-
-// Identifiers that declared resources bring from their source stay theirs, so a resource
-// without one never takes a slot that a later one in the catalog needs to keep.
-auto reserve_source_identifiers(const song_document_t& song,
-                                const std::optional<resource_reference_counts_t>& used,
-                                const branch_tree_analysis_t& tree)
-    -> std::map<std::string, std::set<bms_slot_t>> {
-    std::map<std::string, std::set<bms_slot_t>> reserved;
-    for (const auto& resource : song.resources) {
-        if (!is_declared_resource(resource, used, tree)) continue;
-        const auto [name_space, is_audio] = resource_namespace(song, resource);
-        if (const auto identifier = bms_identity(resource, name_space))
-            reserved[name_space].insert(*identifier);
-    }
-    return reserved;
-}
-
-auto export_resources(const song_document_t& song, const chart_document_t& chart,
-                      const branch_tree_analysis_t& tree,
-                      std::vector<bms_write_diagnostic_t>& diagnostics) -> resource_export_state_t {
-    resource_export_state_t state;
-    const auto used = declared_resource_filter(song, chart, tree);
-    resource_id_allocator_t allocator{.reserved_ids = reserve_source_identifiers(song, used, tree)};
-    state.declarations.reserve(song.resources.size());
-    for (const auto& resource : song.resources) {
-        if (!is_declared_resource(resource, used, tree)) continue;
-        const bool branch_scoped = is_branch_source(tree, resource.provenance);
-        const auto [name_space, is_audio] = resource_namespace(song, resource);
-        auto identifier = bms_identity(resource, name_space);
-        if (branch_scoped)
-            retain_branch_resource(resource, name_space, identifier, tree, allocator.assigned_ids,
-                                  state.branch_resource_edits);
-        else
-            identifier = allocate_resource_identifier(resource, name_space, tree, allocator,
-                                                       diagnostics);
-        allocator.assigned_ids[name_space].insert(*identifier);
-        if (is_audio) state.audio_ids.emplace(resource.id.value, *identifier);
-        else state.visual_ids.emplace(resource.id.value, *identifier);
-        if (branch_scoped) state.branch_resource_ids.insert(resource.id.value);
-        state.declarations.push_back({name_space, &resource, branch_scoped});
-    }
-    return state;
 }
 
 struct branch_channel_edit_t {
@@ -2426,304 +1572,6 @@ void export_bga_events(const chart_document_t& chart, bga_export_context_t& cont
     }
 }
 
-struct effective_metadata_source_t {
-    std::size_t source_order{};
-    bool branch_scoped{};
-};
-
-struct metadata_source_state_t {
-    bool has_branch_player{};
-    std::optional<effective_metadata_source_t> title;
-    std::optional<effective_metadata_source_t> artist;
-    std::optional<effective_metadata_source_t> offset;
-    std::map<std::size_t, std::string> branch_edits;
-    std::set<std::size_t> source_orders;
-};
-
-auto collect_bms_metadata_groups(const song_document_t& song, const chart_document_t& chart)
-    -> std::vector<const format_metadata_t*> {
-    std::vector<const format_metadata_t*> groups;
-    const auto append = [&](const auto& source_groups) {
-        for (const auto& group : source_groups)
-            if (group.family == format_family_t::bms && !group.ordered_fields.empty())
-                groups.push_back(&group);
-    };
-    append(song.metadata.format_groups);
-    append(chart.metadata.format_groups);
-    return groups;
-}
-
-auto bms_player_value(const lane_layout_t& layout) -> std::string {
-    if (layout.profile_id.starts_with("pms-")) return "3";
-    const auto has_right_stage = std::ranges::any_of(
-        layout.lanes, [](const auto& lane) { return lane.stage == stage_group_t::right; });
-    return layout.split_stage || has_right_stage ? "2" : "1";
-}
-
-auto derive_playlevel_from_rating(const chart_document_t& chart,
-                                  std::vector<bms_write_diagnostic_t>& diagnostics)
-    -> std::optional<std::uint32_t> {
-    if (!chart.metadata.rating) return std::nullopt;
-    const auto rating = *chart.metadata.rating;
-    if (rating.denominator != 0 && rating.numerator >= 0 &&
-        static_cast<std::uint64_t>(rating.numerator) % rating.denominator == 0 &&
-        static_cast<std::uint64_t>(rating.numerator) / rating.denominator <= UINT32_MAX)
-        return static_cast<std::uint32_t>(
-            static_cast<std::uint64_t>(rating.numerator) / rating.denominator);
-    warn(diagnostics, bms_write_diagnostic_code_t::lossy_transform,
-         "chart rating cannot be represented as an integral BMS PLAYLEVEL",
-         "$.charts[].metadata.rating");
-    return std::nullopt;
-}
-
-auto is_branch_metadata_field(const branch_tree_analysis_t& tree,
-                              const format_metadata_t& group, std::size_t field_index) -> bool {
-    if (group.family != format_family_t::bms || field_index >= group.ordered_field_source_orders.size())
-        return false;
-    return tree.branch_source_orders.contains(group.ordered_field_source_orders[field_index]);
-}
-
-auto is_retained_playlevel_current(const std::vector<const format_metadata_t*>& groups,
-                                std::optional<std::uint32_t> projected,
-                                bool& found) -> bool {
-    bool matches = true;
-    for (const auto* group : groups) {
-        for (const auto& [token, value] : group->ordered_fields) {
-            if (ascii_upper(token) != "PLAYLEVEL") continue;
-            found = true;
-            if (!projected) continue;
-            const auto trimmed = trim_ascii_whitespace(value);
-            std::uint32_t parsed{};
-            const auto [end, error] =
-                std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), parsed);
-            if (error != std::errc{} || end != trimmed.data() + trimmed.size() ||
-                parsed != *projected)
-                matches = false;
-        }
-    }
-    return matches;
-}
-
-void record_metadata_source_field(const format_metadata_t& group, std::size_t field_index,
-                                  const branch_tree_analysis_t& tree,
-                                  const branch_tree_analysis_t& retained_tree,
-                                  metadata_source_state_t& state,
-                                  std::optional<std::size_t>& previous) {
-    const auto& [token, value] = group.ordered_fields[field_index];
-    if (!is_safe_metadata_token(token))
-        fail(bms_write_diagnostic_code_t::invalid_document,
-             "retained BMS metadata contains an unsafe command token",
-             "$.metadata.format_groups[].ordered_fields[]");
-    if (field_index >= group.ordered_field_source_orders.size()) return;
-    const auto order = group.ordered_field_source_orders[field_index];
-    const auto source = retained_tree.metadata_fields.find(order);
-    if ((previous && order <= *previous) || !state.source_orders.insert(order).second ||
-        source == retained_tree.metadata_fields.end() || ascii_upper(token) != source->second.token)
-        fail(bms_write_diagnostic_code_t::branch_provenance,
-             "retained BMS metadata source order or command token does not identify one unique source statement",
-             "$.metadata.format_groups[].ordered_fields[]");
-    previous = order;
-    const bool branch = is_branch_metadata_field(tree, group, field_index);
-    const auto normalized = ascii_upper(token);
-    if (branch) {
-        const auto branch_field = tree.branch_metadata_fields.find(order);
-        if (branch_field == tree.branch_metadata_fields.end() ||
-            normalized != branch_field->second.token)
-            fail(bms_write_diagnostic_code_t::branch_provenance,
-                 "branch metadata source identity does not match its retained source statement",
-                 "$.metadata.format_groups[].ordered_fields[]");
-        if (has_line_break_or_nul(value) || !is_valid_utf8(value))
-            fail(bms_write_diagnostic_code_t::branch_provenance,
-                 "edited branch metadata must be valid UTF-8 single-line text",
-                 "$.metadata.format_groups[].ordered_fields[]");
-        if (value != branch_field->second.value) state.branch_edits.insert_or_assign(order, value);
-    }
-    auto retain_last = [&](auto& target) {
-        if (!target || order >= target->source_order) target = effective_metadata_source_t{order, branch};
-    };
-    if (normalized == "PLAYER") state.has_branch_player = state.has_branch_player || branch;
-    else if (normalized == "TITLE") retain_last(state.title);
-    else if (normalized == "ARTIST") retain_last(state.artist);
-    else if (normalized == "OFFSET") retain_last(state.offset);
-}
-
-auto collect_metadata_source_state(const std::vector<const format_metadata_t*>& groups,
-                                   const branch_tree_analysis_t& tree,
-                                   const branch_tree_analysis_t& retained_tree)
-    -> metadata_source_state_t {
-    metadata_source_state_t state;
-    for (const auto* group : groups) {
-        std::optional<std::size_t> previous;
-        for (std::size_t index = 0; index < group->ordered_fields.size(); ++index)
-            record_metadata_source_field(*group, index, tree, retained_tree, state, previous);
-    }
-    return state;
-}
-
-auto route_projected_branch_metadata(
-    std::string_view token, const std::optional<effective_metadata_source_t>& source,
-    std::string_view projected_value, const branch_tree_analysis_t& tree,
-    std::map<std::size_t, std::string>& edits) -> bool {
-    if (!source || !source->branch_scoped) return false;
-    const auto retained = tree.branch_metadata_fields.find(source->source_order);
-    if (retained == tree.branch_metadata_fields.end() || retained->second.token != token)
-        fail(bms_write_diagnostic_code_t::branch_provenance,
-             "projected branch metadata has no unique retained source statement", "$.metadata");
-    if (projected_value == trim_ascii_whitespace(retained->second.value)) return true;
-    const auto edit = edits.find(source->source_order);
-    if (edit != edits.end() && trim_ascii_whitespace(edit->second) != projected_value)
-        fail(bms_write_diagnostic_code_t::branch_provenance,
-             "normalized and source-field edits disagree for the same branch metadata statement",
-             "$.metadata");
-    if (edit == edits.end()) edits.emplace(source->source_order, std::string(projected_value));
-    return true;
-}
-
-struct metadata_output_context_t {
-    const chart_document_t& chart;
-    const branch_tree_analysis_t& tree;
-    const std::vector<const format_metadata_t*>& groups;
-    std::vector<bms_write_diagnostic_t>& diagnostics;
-    std::string_view player;
-    std::string_view title;
-    std::string_view artist;
-    std::string_view offset;
-    std::optional<std::uint32_t> playlevel;
-    bool has_ordered_playlevel{};
-    bool has_branch_player{};
-    bool title_is_branch{};
-    bool artist_is_branch{};
-    bool offset_is_branch{};
-    std::optional<effective_metadata_source_t> last_offset;
-    std::vector<std::string> output;
-    bool player_emitted{};
-    bool title_emitted{};
-    bool artist_emitted{};
-    bool offset_emitted{};
-};
-
-auto has_retained_root_player(const metadata_output_context_t& context) -> bool {
-    for (const auto* group : context.groups) {
-        for (std::size_t index = 0; index < group->ordered_fields.size(); ++index) {
-            if (!is_branch_metadata_field(context.tree, *group, index) &&
-                ascii_upper(group->ordered_fields[index].first) == "PLAYER")
-                return true;
-        }
-    }
-    return false;
-}
-
-auto is_explicit_extra_metadata(const metadata_output_context_t& context, std::string_view token) -> bool {
-    return std::ranges::any_of(inherited_metadata_fields, [&](const auto& field) {
-        return field.field != inherited_metadata_field_t::title && field.field != inherited_metadata_field_t::artist &&
-            field.bms_key == token && context.chart.metadata.overrides.value(field.field).has_value();
-    });
-}
-void append_explicit_metadata(metadata_output_context_t& context) {
-    for (const auto& field : inherited_metadata_fields) {
-        if (field.field == inherited_metadata_field_t::title || field.field == inherited_metadata_field_t::artist || field.bms_key.empty()) continue;
-        const auto& value = context.chart.metadata.overrides.value(field.field);
-        if (!value) continue;
-        if (std::ranges::any_of(context.tree.branch_metadata_fields, [&](const auto& source) {
-            return source.second.token == field.bms_key;
-        })) fail(bms_write_diagnostic_code_t::unsupported_branch_policy,
-            "Overriding conditional " + std::string{field.bms_key} + " requires explicit flatten_active.", "$.charts[].metadata.overrides");
-        context.output.emplace_back("#" + std::string{field.bms_key} + " " + *value);
-    }
-}
-
-auto is_retained_metadata_suppressed(const metadata_output_context_t& context,
-    std::size_t group_index, std::size_t field_index) -> bool {
-    const auto& group = *context.groups[group_index];
-    return is_branch_metadata_field(context.tree, group, field_index) ||
-        is_explicit_extra_metadata(context, ascii_upper(group.ordered_fields[field_index].first));
-}
-
-auto metadata_field_output(metadata_output_context_t& context, std::size_t group_index,
-                           std::size_t field_index) -> std::optional<std::string> {
-    const auto& fields = context.groups[group_index]->ordered_fields;
-    if (is_retained_metadata_suppressed(context, group_index, field_index)) return std::nullopt;
-    const auto& [token, retained_value] = fields[field_index];
-    const auto upper_token = ascii_upper(token);
-    const auto path = "$.metadata.format_groups[" + std::to_string(group_index) +
-                      "].ordered_fields[" + std::to_string(field_index) + "]";
-    if (!is_safe_metadata_token(token) ||
-        (upper_token != "PLAYER" && generated_or_channel_token(token)))
-        fail(bms_write_diagnostic_code_t::invalid_document,
-             "retained BMS metadata contains an unsafe or writer-owned command token", path);
-    std::string value = retained_value;
-    if (upper_token == "PLAYER") {
-        if (context.player_emitted) {
-            warn(context.diagnostics, bms_write_diagnostic_code_t::lossy_transform,
-                 "duplicate retained PLAYER metadata was collapsed to one canonical value", path);
-            return std::nullopt;
-        }
-        value = " " + std::string(context.player);
-        context.player_emitted = true;
-    } else if (upper_token == "TITLE") {
-        if (context.title_emitted) {
-            warn(context.diagnostics, bms_write_diagnostic_code_t::lossy_transform,
-                 "duplicate retained TITLE metadata was collapsed to its effective value", path);
-            return std::nullopt;
-        }
-        if (!context.title_is_branch) value = context.title;
-        context.title_emitted = true;
-    } else if (upper_token == "ARTIST") {
-        if (context.artist_emitted) {
-            warn(context.diagnostics, bms_write_diagnostic_code_t::lossy_transform,
-                 "duplicate retained ARTIST metadata was collapsed to its effective value", path);
-            return std::nullopt;
-        }
-        if (!context.artist_is_branch) value = context.artist;
-        context.artist_emitted = true;
-    } else if (upper_token == "OFFSET") {
-        if (!context.offset_is_branch) value = context.offset;
-        context.offset_emitted = true;
-    }
-    if (has_line_break_or_nul(value) || !is_valid_utf8(value))
-        fail(bms_write_diagnostic_code_t::invalid_document,
-             "retained BMS metadata values must be valid UTF-8 single-line text", path);
-    std::string line = "#" + token;
-    if (value.empty() || (value.front() != ' ' && value.front() != '\t')) line.push_back(' ');
-    line += value;
-    return line;
-}
-
-auto emit_metadata_header(metadata_output_context_t context) -> std::vector<std::string> {
-    if (!has_retained_root_player(context) && !context.has_branch_player)
-        context.output.emplace_back("#PLAYER " + std::string(context.player));
-    std::size_t next_unmodeled = 0;
-    const auto& unmodeled = context.tree.root_unmodeled_lines;
-    // Copies comments and unknown headers that precede `before` in the source.
-    const auto flush_unmodeled = [&](std::size_t before) {
-        while (next_unmodeled < unmodeled.size() && unmodeled[next_unmodeled].source_order < before) {
-            if (can_emit_unmodeled_root_line(unmodeled[next_unmodeled].text))
-                context.output.push_back(unmodeled[next_unmodeled].text);
-            ++next_unmodeled;
-        }
-    };
-    for (std::size_t group = 0; group < context.groups.size(); ++group) {
-        const auto& orders = context.groups[group]->ordered_field_source_orders;
-        for (std::size_t field = 0; field < context.groups[group]->ordered_fields.size(); ++field) {
-            if (field < orders.size()) flush_unmodeled(orders[field]);
-            if (auto line = metadata_field_output(context, group, field))
-                context.output.push_back(std::move(*line));
-        }
-    }
-    flush_unmodeled(std::numeric_limits<std::size_t>::max());
-    if (!context.title_emitted && !context.title.empty() && !context.title_is_branch)
-        context.output.emplace_back("#TITLE " + std::string(context.title));
-    if (!context.artist_emitted && !context.artist.empty() && !context.artist_is_branch)
-        context.output.emplace_back("#ARTIST " + std::string(context.artist));
-    if (!context.offset_emitted && !context.last_offset &&
-        context.chart.beat_zero_audio_offset_seconds.numerator != 0)
-        context.output.emplace_back("#OFFSET " + std::string(context.offset));
-    if (!context.has_ordered_playlevel && context.playlevel)
-        context.output.emplace_back("#PLAYLEVEL " + std::to_string(*context.playlevel));
-    append_explicit_metadata(context);
-    return context.output;
-}
-
 void append_bms_bpm_header(const chart_document_t& chart, bool can_project_timing,
                            const bpm_event_t* projected_initial_bpm,
                            const branch_tree_analysis_t& tree, const measure_index_t& index,
@@ -2748,20 +1596,6 @@ void append_bms_bpm_header(const chart_document_t& chart, bool can_project_timin
     if (!root_bpms.empty())
         output.emplace_back("#BPM " + exact_decimal(root_bpms.front()->beats_per_minute,
                                                       "$.charts[].bpms[0].bpm"));
-}
-
-void append_resource_declarations(const std::vector<resource_declaration_t>& declarations,
-                                  const resource_slots_t& audio_ids,
-                                  const resource_slots_t& visual_ids,
-                                  std::vector<std::string>& output) {
-    for (const auto& declaration : declarations) {
-        if (declaration.branch_scoped) continue;
-        const auto& ids = declaration.name_space == "WAV" ? audio_ids : visual_ids;
-        const auto identity = ids.find(declaration.resource->id.value);
-        if (identity != ids.end())
-            output.emplace_back("#" + declaration.name_space + identity->second.to_text() + " " +
-                                declaration.resource->name);
-    }
 }
 
 void append_measure_ratio_lines(const chart_document_t& chart,
@@ -3083,8 +1917,7 @@ auto normalized_write(const song_document_t& song, const chart_document_t& chart
                       const bms_write_options_t& options,
                       std::vector<bms_write_diagnostic_t>& diagnostics) -> std::string {
     validate_normalized_write_input(song, chart);
-    const auto branch_state = prepare_branch_write_state(song, chart, options, diagnostics);
-    const auto& retained_branch_tree = branch_state.retained_tree;
+    const auto branch_state = branch_write_state_t::from(song, chart, options, diagnostics);
     const auto& branch_tree = branch_state.tree;
     const auto can_project_timing = branch_state.can_project_timing;
     const auto& active_branch_orders = branch_state.active_orders;
@@ -3100,18 +1933,17 @@ auto normalized_write(const song_document_t& song, const chart_document_t& chart
 
     validate_unsupported_chart_features(chart, can_project_timing, branch_tree,
                                         diagnostics);
-    const auto [title, artist] = export_title_artist(song.metadata, chart.metadata);
+    const auto labels = metadata_labels_t::from(song.metadata, chart.metadata);
 
     const auto layout = layout_for_export(chart, options, diagnostics);
     auto lane_channels = export_lane_channels(layout);
     auto& long_note_channels = lane_channels.long_note;
 
-    auto resource_state = export_resources(song, chart, branch_tree, diagnostics);
+    auto resource_state = resource_export_state_t::from(song, chart, branch_tree, diagnostics);
     auto& audio_ids = resource_state.audio_ids;
     auto& visual_ids = resource_state.visual_ids;
     auto& branch_resource_ids = resource_state.branch_resource_ids;
     auto& branch_resource_edits = resource_state.branch_resource_edits;
-    auto& declarations = resource_state.declarations;
 
     const auto measure_index_result = measure_index_t::from(chart);
     if (!measure_index_result.has_value()) {
@@ -3163,61 +1995,13 @@ auto normalized_write(const song_document_t& song, const chart_document_t& chart
                                      branch_resource_ids, channel_lines, bga_line_order, {}, {}};
     export_bga_events(chart, bga_context);
 
-    const auto player_value = bms_player_value(layout);
-    auto bms_metadata_groups = collect_bms_metadata_groups(song, chart);
-    const auto offset_decimal = exact_signed_decimal(chart.beat_zero_audio_offset_seconds, "$.charts[].beat_zero_audio_offset_seconds");
-    if (chart.beat_zero_audio_offset_seconds.numerator != 0)
-        warn(diagnostics, bms_write_diagnostic_code_t::lossy_transform,
-             "OFFSET is a Wormedit BMS extension and may be ignored by other players",
-             "$.charts[].beat_zero_audio_offset_seconds");
-    const auto playlevel_from_rating = derive_playlevel_from_rating(chart, diagnostics);
-    bool has_ordered_playlevel = false;
-    const bool ordered_playlevel_matches_rating =
-        is_retained_playlevel_current(bms_metadata_groups, playlevel_from_rating,
-                                   has_ordered_playlevel);
-    if (has_ordered_playlevel && playlevel_from_rating && !ordered_playlevel_matches_rating)
-        warn(diagnostics, bms_write_diagnostic_code_t::lossy_transform,
-             "chart rating differs from retained PLAYLEVEL; retained source metadata takes precedence",
-             "$.charts[].metadata.rating");
-    auto metadata_sources = collect_metadata_source_state(bms_metadata_groups, branch_tree,
-                                                           retained_branch_tree);
-    auto& has_branch_player_field = metadata_sources.has_branch_player;
-    auto& last_title_source = metadata_sources.title;
-    auto& last_artist_source = metadata_sources.artist;
-    auto& last_offset_source = metadata_sources.offset;
-    auto& branch_metadata_edits = metadata_sources.branch_edits;
-    const bool title_is_branch_projection = route_projected_branch_metadata(
-        "TITLE", last_title_source, title, branch_tree, branch_metadata_edits);
-    const bool artist_is_branch_projection = route_projected_branch_metadata(
-        "ARTIST", last_artist_source, artist, branch_tree, branch_metadata_edits);
-    const bool offset_is_branch_projection = route_projected_branch_metadata(
-        "OFFSET", last_offset_source, offset_decimal, branch_tree, branch_metadata_edits);
-    metadata_output_context_t metadata_output{chart,
-                                             branch_tree,
-                                             bms_metadata_groups,
-                                             diagnostics,
-                                             player_value,
-                                             title,
-                                             artist,
-                                             offset_decimal,
-                                             playlevel_from_rating,
-                                             has_ordered_playlevel,
-                                             has_branch_player_field,
-                                             title_is_branch_projection,
-                                             artist_is_branch_projection,
-                                             offset_is_branch_projection,
-                                             last_offset_source,
-                                             {},
-                                             false,
-                                             false,
-                                             false,
-                                             false};
-    auto output = emit_metadata_header(std::move(metadata_output));
+    auto metadata = metadata_header_t::from(song, chart, layout, branch_state, labels, diagnostics);
+    auto& output = metadata.lines;
 
     append_bms_bpm_header(chart, can_project_timing, projected_initial_bpm,
                           branch_tree, index, output);
 
-    append_resource_declarations(declarations, audio_ids, visual_ids, output);
+    resource_state.append_declarations(output);
     output.insert(output.end(), projected_timing_declarations.begin(),
                   projected_timing_declarations.end());
 
@@ -3228,7 +2012,7 @@ auto normalized_write(const song_document_t& song, const chart_document_t& chart
     branch_tree_emission_context_t tree_emission{branch_tree,
                                                   branch_channel_edits,
                                                   branch_edits.slot_claims,
-                                                  branch_metadata_edits,
+                                                  metadata.branch_edits,
                                                   branch_resource_edits,
                                                   branch_measure_ratio_edits,
                                                   branch_direct_bpm_edits,

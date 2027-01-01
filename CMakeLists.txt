@@ -275,6 +275,10 @@ add_library(wormedit_core
     src/formats/bms_program_document.cpp
     src/formats/bms_clipboard.cpp
     src/formats/bms_writer.cpp
+    src/formats/bms_writer_branches.cpp
+    src/formats/bms_writer_encoding.cpp
+    src/formats/bms_writer_metadata.cpp
+    src/formats/bms_writer_resources.cpp
     src/formats/bms_program_writer.cpp
     src/formats/bms_encoding_guess.cpp
     src/formats/bms_scope_closing.cpp

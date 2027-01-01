@@ -748,13 +748,6 @@ void post_shortcut_startup_diagnostic(
                   wormedit::notification_source_t::input, result.diagnostics.front().message);
 }
 
-void validate_minimap_start_frame(application_command_state_t& application,
-    const wormedit::document_history_t& history,
-    const std::optional<wormedit::editor_interaction_state_t>& compose_state) {
-    (void)wormedit::sys::compose_minimap_start_frame(application, history,
-        compose_state ? &*compose_state : nullptr);
-}
-
 void build_bga_dock_view(wormedit::sys::bga_dock_runtime_t& runtime,
     const wormedit::document_history_t& history, const wormedit::workspace_controller_t& workspace,
     const std::filesystem::path& base, wormedit::ui::compose_bga_catalog_view_t& view, std::uint64_t session_generation) {
@@ -1012,12 +1005,6 @@ auto dispatch_reviewed_sound_edit(const wormedit::ui::workspace_action_t& action
         wormedit::sys::dispatch_sound_properties_action(wormedit::ui::compose_window_of(action), history, workspace, notifications) ||
         dispatch_reviewed_sound_slot_batch(action, document, pending_gesture) ||
         dispatch_reviewed_sound_import(action, document, pending_gesture);
-}
-
-auto retained_compose_geometry(const compose_scene_cache_t& cache)
-    -> wormedit::editor_measure_geometry_t {
-    return {cache.stamp().chart, cache.stamp().document.revision,
-            cache.scene.cached_measure_index ? &*cache.scene.cached_measure_index : nullptr};
 }
 
 auto dispatch_tap_panel_action(wormedit::sys::tap_timing_runtime_t& runtime,
@@ -1305,60 +1292,6 @@ auto create_chart_from_registered_command(wormedit::document_history_t& history,
         history.document.settings.snap_for(application_command_state.preferences.editor_preferences.default_snap).value);
     notifications.post(severity_t::success, source_t::document, "New chart created.");
     return wormedit::dispatch_outcome_t{.value = true};
-}
-
-void retain_compose_hover_timing(
-    wormedit::sys::compose_scene_cache_t& cache, const wormedit::ui::workspace_view_t& view,
-    const wormedit::ui::workspace_action_t& action) {
-    auto& hover = cache.waveform.hover_timing;
-    hover.valid = action.input.hover_source.frame_valid && view.project_id.value != 0 &&
-        view.selected_chart_id.value != 0 && view.compose.selected_audio_asset_id.value != 0 &&
-        action.input.hover_source.total_frames != 0 && action.input.hover_source.sample_rate != 0;
-    if (!hover.valid) return;
-    hover.source_frame = action.input.hover_source.frame;
-    hover.project_id = view.project_id.value;
-    hover.chart_id = view.selected_chart_id.value;
-    hover.document_revision = view.document_revision;
-    hover.audio_asset_id = view.compose.selected_audio_asset_id.value;
-    hover.total_frames = action.input.hover_source.total_frames;
-    hover.sample_rate = action.input.hover_source.sample_rate;
-    hover.from_minimap = action.input.hover_source.from_minimap;
-}
-
-void retain_compose_bgm_window_capture(
-    wormedit::sys::application_command_state_t& application, const wormedit::ui::workspace_view_t& view,
-    const wormedit::ui::workspace_action_t& action) {
-    application.project.bgm.bgm_bar_window_capture.reset();
-    if (!action.input.minimap.window_capture_active || view.project_id.value == 0 ||
-        view.selected_chart_id.value == 0 ||
-        (view.compose.selected_audio_asset_id.value == 0 && !view.compose.bgm_bar_chart_timeline) ||
-        view.compose.waveform_overview_total_frames == 0 ||
-        view.compose.waveform_overview_sample_rate == 0 ||
-        !std::isfinite(action.input.minimap.window_capture_begin_fraction) ||
-        !std::isfinite(action.input.minimap.window_capture_end_fraction) ||
-        action.input.minimap.window_capture_begin_fraction < 0.0 ||
-        action.input.minimap.window_capture_begin_fraction >= action.input.minimap.window_capture_end_fraction ||
-        action.input.minimap.window_capture_end_fraction > 1.0)
-        return;
-    application.project.bgm.bgm_bar_window_capture = wormedit::sys::bgm_bar_window_capture_t{
-        .range = {action.input.minimap.window_capture_begin_fraction,
-                  action.input.minimap.window_capture_end_fraction},
-        .project = wormedit::song_id_t{view.project_id.value},
-        .chart = wormedit::chart_id_t{view.selected_chart_id.value},
-        .document_revision = view.document_revision,
-        .asset = wormedit::asset_id_t{view.compose.selected_audio_asset_id.value},
-        .total_frames = view.compose.waveform_overview_total_frames,
-        .sample_rate = view.compose.waveform_overview_sample_rate};
-}
-
-void publish_project_portability_notice(wormedit::sys::project_portability_notice_t& notice,
-                                        const wormedit::document_history_t& history,
-                                        std::uint64_t session,
-                                        wormedit::notification_sink_t& sink) {
-    if (notice.update(history.document, session))
-        sink.post(wormedit::notification_severity_t::warning,
-                  wormedit::notification_source_t::document,
-                  wormedit::sys::project_portability_notice_t::warning_message());
 }
 
 } // namespace
@@ -3248,9 +3181,10 @@ struct application_t::implementation_t {
     };
 
     void publish_frame_notice() {
-        publish_project_portability_notice(views.portability_notice, session.history,
-                                           views.project_chart_runtime.session_generation,
-                                           platform.notification_sink);
+        if (views.portability_notice.update(session.history.document,
+                                            views.project_chart_runtime.session_generation))
+            platform.notification_sink.post(notification_severity_t::warning, notification_source_t::document,
+                                            project_portability_notice_t::warning_message());
     }
 
     void begin_frame(notification_time_t now) {
@@ -3297,40 +3231,6 @@ struct application_t::implementation_t {
         }
     }
 
-    void poll_recipe_evaluation() {
-        auto& state = commands.project.timing_recipe;
-        if (!views.project.compose_interaction_state) {
-            if (state.evaluation) state.evaluation->cancel();
-            return;
-        }
-        const auto* chart = session.history.read_chart(views.project.compose_interaction_state->chart);
-        if (!chart) {
-            if (state.evaluation) state.evaluation->cancel();
-            return;
-        }
-        const recipe_id_t selected{state.recipe_selected};
-        const auto recipe = std::ranges::find(chart->sv_recipes, selected, &sv_recipe_t::id);
-        if (recipe == chart->sv_recipes.end()) {
-            if (state.evaluation) state.evaluation->cancel();
-            return;
-        }
-        const bool has_lua = std::ranges::any_of(chart->sv_recipes, [](const auto& value) {
-            return value.enabled && value.curve == sv_recipe_curve_t::lua_expression;
-        });
-        const bool has_impulses = std::ranges::any_of(chart->sv_recipes, [](const auto& value) {
-            return value.enabled && !value.impulses.empty();
-        });
-        if (!state.evaluation && !has_lua && !has_impulses) return;
-        if (!state.evaluation)
-            state.evaluation = std::make_shared<recipe_evaluation_runtime_t>(jobs.resource_copy_scheduler);
-        state.evaluation->poll(session.history.document, chart->id, selected, state.recipe_preview);
-        if (state.evaluation->requested_stamp() != chart_stamp_t::from(session.history.document, chart->id) ||
-            state.evaluation->requested_recipe() != selected) {
-            static_cast<void>(state.evaluation->request(session.history.document, *chart, *recipe,
-                ui::timing_recipe_form_t::from(*recipe), session.project_identity.asset_base));
-        }
-    }
-
     void poll_generator_jobs() {
         auto& runtime = commands.project.generator.runtime;
         if (!runtime) return;
@@ -3351,7 +3251,10 @@ struct application_t::implementation_t {
                 wormedit::sys::open_options_category(preferences.options_runtime,
                     preferences.program_preferences.preferences, WORM_UI_OPTIONS_PLAYERS);
             if (update_service) update_service->poll();
-            poll_recipe_evaluation();
+            const auto& interaction = views.project.compose_interaction_state;
+            commands.project.timing_recipe.poll_evaluation(
+                session.history.document, interaction ? session.history.read_chart(interaction->chart) : nullptr,
+                jobs.resource_copy_scheduler, session.project_identity.asset_base);
             poll_generator_jobs();
             poll_project_save();
             poll_project_open();
@@ -3398,7 +3301,7 @@ struct application_t::implementation_t {
                     session.history, *views.project.compose_interaction_state,
                     *commands.project.transport.preview_playhead_absolute_row,
                     transport.preview_output().playing(),
-                    retained_compose_geometry(views.project.compose_scene_cache),
+                    views.project.compose_scene_cache.measure_geometry(),
                     views.inline_preview_cursor.follow_anchor_fraction.value_or(
                         commands.preferences.editor_preferences.playhead_anchor_percent / 100.0));
             }
@@ -3494,19 +3397,9 @@ struct application_t::implementation_t {
         flattened.view.compose.export_confirmation_message = export_confirmation.message;
         flattened.view.compose.export_confirmation_detail = export_confirmation.detail;
         flattened.view.compose.export_confirmation_leftover_charts = export_confirmation.leftover_charts;
-        validate_minimap_start_frame(commands, session.history, views.project.compose_interaction_state);
-        flattened.view.minimap_click_moves_paused_playhead =
-            commands.preferences.minimap_click_moves_paused_playhead;
-        flattened.view.transport_rate_index =
-            static_cast<uint8_t>(commands.preferences.transport_rate_index);
-        flattened.view.transport_rate_id =
-            wormedit::audio::playback_rate_catalog[std::min(commands.preferences.transport_rate_index,
-                wormedit::audio::playback_rate_catalog.size() - 1)].id;
-        flattened.view.transport_rate_available =
-            commands.has_transport();
-        flattened.view.transport_keep_pitch = commands.preferences.transport_keep_pitch;
-        flattened.view.transport_keep_pitch_available =
-            commands.preferences.transport_keep_pitch_available;
+        // Drops a start position that no longer matches the chart before anything reads it.
+        static_cast<void>(compose_minimap_start_frame(commands, session.history,
+            views.project.compose_interaction_state ? &*views.project.compose_interaction_state : nullptr));
         build_frame_notifications(flattened.view.notifications, frame.notification_now);
         flattened.view.options->refill(preferences.options_runtime);
         preferences.lane_keys.refresh(session.history.document);
@@ -3516,12 +3409,6 @@ struct application_t::implementation_t {
         attach_shortcut_rows(*flattened.view.options, preferences.options_runtime,
                              preferences.shortcut_editor, command_registry);
         attach_bgm_shortcut(flattened.view.compose, command_registry);
-        flattened.view.timing_settings_visible = commands.preferences.timing_settings_visible;
-        flattened.view.metronome_volume = commands.metronome_settings().volume;
-        flattened.view.compose.preview_mix = commands.preview_mix;
-        flattened.view.compose.preview_mix_available =
-            commands.has_transport();
-        flattened.view.metronome_count_in = commands.metronome_settings().count_in;
         flattened.view.chart_import.refill(views.project.chart_import, session.history.document.revision);
         flattened.view.close_confirmation = close_confirmation();
         flattened.view.setup->selected_chart_id = flattened.view.selected_chart_id;
@@ -3706,8 +3593,10 @@ struct application_t::implementation_t {
         dispatch_menu_command(action);
         menu_command_revised_document =
             session.history.document.revision != revision_before_menu_command;
-        retain_compose_hover_timing(views.project.compose_scene_cache, flattened.view, action);
-        retain_compose_bgm_window_capture(commands, flattened.view, action);
+        views.project.compose_scene_cache.waveform.hover_timing =
+            compose_scene_cache_t::hover_timing_snapshot_t::from(flattened.view, action.input.hover_source);
+        commands.project.bgm.bgm_bar_window_capture =
+            bgm_bar_window_capture_t::from(flattened.view, action.input.minimap);
         views.pending_notification = action.notifications;
         wormedit::sys::frame_timing().restore(frame_nuklear_previous);
 

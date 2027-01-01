@@ -14,6 +14,8 @@ struct timing_index_t;
 
 namespace wormedit::ui {
 struct frame_input_t;
+struct minimap_input_t;
+struct workspace_view_t;
 }
 
 namespace wormedit::sys {
@@ -47,6 +49,10 @@ struct bgm_bar_window_capture_t {
     asset_id_t asset;
     std::uint64_t total_frames{};
     std::uint32_t sample_rate{};
+
+    // Nothing when no drag holds the window, or the view it was drawn in cannot place it.
+    [[nodiscard]] static auto from(const ui::workspace_view_t& view, const ui::minimap_input_t& minimap)
+        -> std::optional<bgm_bar_window_capture_t>;
 };
 
 // Narrowest window: about 46 ms at 44.1 kHz, with one source sample per projected row.

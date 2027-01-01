@@ -256,6 +256,11 @@ struct compose_scene_cache_t {
     auto stamp() const -> wormedit::chart_stamp_t {
         return scene.index.key() ? scene.index.key()->stamp : wormedit::chart_stamp_t{};
     }
+    // The measures the last projected scene was drawn with.
+    auto measure_geometry() const -> wormedit::editor_measure_geometry_t {
+        return {stamp().chart, stamp().document.revision,
+                scene.cached_measure_index ? &*scene.cached_measure_index : nullptr};
+    }
     bool is_scene_key_current(const wormedit::song_document_t& document,
         const wormedit::chart_document_t& chart, compose_scene_key_policy_t policy = compose_scene_key_policy_t::projection) const {
         const auto binding = scene.index.key().value_or(compose_scene_source_key_t{});
@@ -380,6 +385,7 @@ struct compose_scene_cache_t {
             std::shared_ptr<const export_cut_frame_timeline_t>> chart_timeline_cuts;
     };
 #endif
+    // The source audio frame under the pointer, and the picture it was read from.
     struct hover_timing_snapshot_t {
         std::int64_t source_frame{};
         std::uint64_t project_id{};
@@ -390,6 +396,10 @@ struct compose_scene_cache_t {
         std::uint32_t sample_rate{};
         bool valid{};
         bool from_minimap{};
+
+        // Not valid when the pointer is over no audio or the view shows none.
+        [[nodiscard]] static auto from(const wormedit::ui::workspace_view_t& view,
+                                       const wormedit::ui::hover_source_input_t& hover) -> hover_timing_snapshot_t;
     };
 
     // Retained chart geometry and reusable projections share the document/chart stamp.

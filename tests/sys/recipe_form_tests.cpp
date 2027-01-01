@@ -1,3 +1,4 @@
+#include "sys/app/application_command_state.h"
 #include "sys/compose/views/recipe_form.h"
 #include "core/text_util.h"
 #include "sys/compose/recipe_evaluation_runtime.h"
@@ -498,6 +499,37 @@ TEST_CASE("recipe evaluation discards stale revisions and cancellation", "[unit]
     runtime.cancel();
     runtime.wait(history.document, chart.id, recipe.id, preview);
     CHECK_FALSE(preview);
+}
+
+TEST_CASE("the selected recipe is evaluated again after an edit and dropped with its chart", "[unit][sys][recipe-form][recipe-runtime]") {
+    auto history = form_history();
+    auto& chart = history.document.charts.front();
+    auto& recipe = chart.sv_recipes.front();
+    recipe.enabled = true;
+    task_scheduler_t scheduler{1, 4};
+    application_command_state_t commands;
+    auto& state = commands.project.timing_recipe;
+    state.recipe_selected = recipe.id.value;
+
+    // A plain curve needs no worker.
+    recipe.curve = sv_recipe_curve_t::linear;
+    recipe.impulses.clear();
+    state.poll_evaluation(history.document, &chart, scheduler, {});
+    CHECK_FALSE(state.evaluation);
+
+    recipe.curve = sv_recipe_curve_t::lua_expression;
+    recipe.expression_source = "function(p,ctx) return 1+p end";
+    state.poll_evaluation(history.document, &chart, scheduler, {});
+    REQUIRE(state.evaluation);
+    CHECK(state.evaluation->requested_recipe() == recipe.id);
+    CHECK(state.evaluation->requested_stamp() == chart_stamp_t::from(history.document, chart.id));
+
+    ++history.document.revision;
+    state.poll_evaluation(history.document, &chart, scheduler, {});
+    CHECK(state.evaluation->requested_stamp() == chart_stamp_t::from(history.document, chart.id));
+
+    state.poll_evaluation(history.document, nullptr, scheduler, {});
+    CHECK(state.evaluation->requested_recipe() == recipe_id_t{});
 }
 
 TEST_CASE("module Reload freezes bounded source and records the exact requested form", "[unit][sys][recipe-form][recipe-runtime]") {

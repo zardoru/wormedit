@@ -1,4 +1,7 @@
 #include "sys/compose/views/compose_hover_timing.h"
+#include "sys/compose/views/compose_view.h"
+#include "ui/frontend/frame_input.h"
+#include "ui/frontend/workspace.h"
 
 #include "../../../core/wide_int.h"
 
@@ -109,6 +112,23 @@ auto measure_beat_label(const chart_document_t& chart, const measure_index_t& me
                                static_cast<double>(chart.divisions_per_standard_measure);
     }
     return std::format("M{}:{:.4g}", measure, std::round(exact_beat * 100.0) / 100.0);
+}
+
+auto compose_scene_cache_t::hover_timing_snapshot_t::from(const ui::workspace_view_t& view,
+    const ui::hover_source_input_t& hover) -> hover_timing_snapshot_t {
+    const auto audio_asset_id = view.compose.selected_audio_asset_id.value;
+    if (!hover.frame_valid || hover.total_frames == 0 || hover.sample_rate == 0 ||
+        view.project_id.value == 0 || view.selected_chart_id.value == 0 || audio_asset_id == 0)
+        return {};
+    return {.source_frame = hover.frame,
+            .project_id = view.project_id.value,
+            .chart_id = view.selected_chart_id.value,
+            .document_revision = view.document_revision,
+            .audio_asset_id = audio_asset_id,
+            .total_frames = hover.total_frames,
+            .sample_rate = hover.sample_rate,
+            .valid = true,
+            .from_minimap = hover.from_minimap};
 }
 
 auto format_compose_hover_timing(const chart_document_t& chart,

@@ -1,5 +1,6 @@
 #include "sys/compose/recipe_evaluation_runtime.h"
 #include "core/text_util.h"
+#include "sys/app/application_command_state.h"
 #include <wormedit/formats/native_project_storage.h>
 #if defined(WORMEDIT_HAS_LUA)
 #include "scripting/lua_curve.h"
@@ -165,4 +166,30 @@ void recipe_evaluation_runtime_t::publish(std::optional<job_t::completion_t> com
 }
 void recipe_evaluation_runtime_t::cancel() { job_.cancel(); pending_.reset(); requested_.reset(); stamp_ = {}; recipe_ = {}; }
 auto recipe_evaluation_runtime_t::is_busy() const -> bool { return pending_.has_value() || job_.is_busy(); }
+
+void application_command_state_t::project_t::timing_recipe_state_t::poll_evaluation(
+    const song_document_t& document, const chart_document_t* chart, task_scheduler_t& scheduler,
+    const std::filesystem::path& asset_base) {
+    const recipe_id_t selected{recipe_selected};
+    const auto* recipe = static_cast<const sv_recipe_t*>(nullptr);
+    if (chart)
+        if (const auto found = std::ranges::find(chart->sv_recipes, selected, &sv_recipe_t::id);
+            found != chart->sv_recipes.end())
+            recipe = &*found;
+    if (!recipe) {
+        if (evaluation) evaluation->cancel();
+        return;
+    }
+    // Plain curves are evaluated in place; only scripts and impulses need the worker.
+    const bool needs_worker = std::ranges::any_of(chart->sv_recipes, [](const sv_recipe_t& value) {
+        return value.enabled && (value.curve == sv_recipe_curve_t::lua_expression || !value.impulses.empty());
+    });
+    if (!evaluation && !needs_worker) return;
+    if (!evaluation) evaluation = std::make_shared<recipe_evaluation_runtime_t>(scheduler);
+    evaluation->poll(document, chart->id, selected, recipe_preview);
+    if (evaluation->requested_stamp() != chart_stamp_t::from(document, chart->id) ||
+        evaluation->requested_recipe() != selected)
+        static_cast<void>(evaluation->request(document, *chart, *recipe, ui::timing_recipe_form_t::from(*recipe),
+                                              asset_base));
+}
 } // namespace wormedit::sys

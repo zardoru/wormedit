@@ -499,3 +499,45 @@ TEST_CASE("minimap density removes cut heads and follows the collapsed song cloc
     check_minimap(density_at(view, 0.3) == 0);
     check_minimap(density_at(view, 1.2) == 5);
 }
+
+namespace {
+// A view whose waveform overview can carry a held window.
+auto overview_view() -> ui::workspace_view_t {
+    ui::workspace_view_t view;
+    view.project_id = song_id_t{1};
+    view.selected_chart_id = chart_id_t{2};
+    view.document_revision = 3;
+    view.compose.selected_audio_asset_id = asset_id_t{4};
+    view.compose.waveform_overview_total_frames = 480'000;
+    view.compose.waveform_overview_sample_rate = 48'000;
+    return view;
+}
+constexpr ui::minimap_input_t held_window{.visible_begin_fraction = 0.0, .visible_end_fraction = 1.0,
+    .window_capture_active = true, .window_capture_begin_fraction = 0.25, .window_capture_end_fraction = 0.5};
+} // namespace
+
+TEST_CASE("A held overview window keeps the picture it was drawn in", "[sys][minimap]") {
+    const auto capture = bgm_bar_window_capture_t::from(overview_view(), held_window);
+    REQUIRE(capture);
+    CHECK(capture->range == bgm_bar_range_t{0.25, 0.5});
+    CHECK(capture->chart == chart_id_t{2});
+    CHECK(capture->document_revision == 3);
+    CHECK(capture->asset == asset_id_t{4});
+    CHECK(capture->total_frames == 480'000);
+}
+
+TEST_CASE("An overview window that cannot be placed is not captured", "[sys][minimap]") {
+    auto view = overview_view();
+    auto released = held_window;
+    released.window_capture_active = false;
+    CHECK_FALSE(bgm_bar_window_capture_t::from(view, released));
+    auto inverted = held_window;
+    std::swap(inverted.window_capture_begin_fraction, inverted.window_capture_end_fraction);
+    CHECK_FALSE(bgm_bar_window_capture_t::from(view, inverted));
+
+    // Without song audio, only the chart's own timeline can carry the window.
+    view.compose.selected_audio_asset_id = {};
+    CHECK_FALSE(bgm_bar_window_capture_t::from(view, held_window));
+    view.compose.bgm_bar_chart_timeline = true;
+    CHECK(bgm_bar_window_capture_t::from(view, held_window));
+}

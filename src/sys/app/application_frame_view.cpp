@@ -123,6 +123,26 @@ void build_hover_timing_view(frontend_workspace_view_t& flattened, const documen
     view.hover_timing_valid = true;
 }
 
+void build_command_settings_view(ui::workspace_view_t& view, const application_command_state_t& commands) {
+    const auto& preferences = commands.preferences;
+    const auto& metronome = commands.metronome_settings();
+    const bool has_transport = commands.has_transport();
+    view.minimap_click_moves_paused_playhead = preferences.minimap_click_moves_paused_playhead;
+    view.timing_settings_visible = preferences.timing_settings_visible;
+    view.transport_metronome_enabled = metronome.enabled;
+    view.transport_metronome_available = metronome.available;
+    view.metronome_volume = metronome.volume;
+    view.metronome_count_in = metronome.count_in;
+    view.transport_rate_index = static_cast<std::uint8_t>(preferences.transport_rate_index);
+    view.transport_rate_id = audio::playback_rate_catalog[std::min(
+        preferences.transport_rate_index, audio::playback_rate_catalog.size() - 1)].id;
+    view.transport_rate_available = has_transport;
+    view.transport_keep_pitch = preferences.transport_keep_pitch;
+    view.transport_keep_pitch_available = preferences.transport_keep_pitch_available;
+    view.compose.preview_mix = commands.preview_mix;
+    view.compose.preview_mix_available = has_transport;
+}
+
 } // namespace
 namespace {
 
@@ -293,10 +313,7 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
             keysound_request, sound_usage_request, bookmark_request,
             &context.compose_scene_cache.keysound_list_cache, bookmark_indices,
             &context.compose_scene_cache.resource_catalog_cache);
-        flattened.view.transport_metronome_enabled =
-            context.application_command_state.metronome_settings().enabled;
-        flattened.view.transport_metronome_available =
-            context.application_command_state.metronome_settings().available;
+        build_command_settings_view(flattened.view, context.application_command_state);
     }
 
     context.application_command_state.project.bms_program.refill(flattened.view.compose.bms_program, context.history);

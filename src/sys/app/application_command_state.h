@@ -27,6 +27,7 @@
 #include <set>
 #include <tuple>
 #include <unordered_map>
+namespace wormedit { class task_scheduler_t; }
 namespace wormedit::sys { class recipe_evaluation_runtime_t; struct semantic_layer_command_state_t; }
 namespace wormedit::sys {
 class generator_runtime_t;
@@ -329,6 +330,11 @@ public:
             std::optional<recipe_form_outcome_t> recipe_preview;
             std::shared_ptr<recipe_evaluation_runtime_t> evaluation;
             bool audio_offset_locked{};
+
+            // Once per frame: takes what the worker finished for the selected recipe and asks for it
+            // again after an edit. Cancels when `chart` is null or the recipe is gone.
+            void poll_evaluation(const song_document_t& document, const chart_document_t* chart,
+                                 task_scheduler_t& scheduler, const std::filesystem::path& asset_base);
         } timing_recipe;
 
         struct transport_state_t {

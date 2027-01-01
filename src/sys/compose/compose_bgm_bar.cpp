@@ -1,5 +1,6 @@
 #include "sys/compose/compose_bgm_bar.h"
 #include "ui/frontend/frame_input.h"
+#include "ui/frontend/workspace.h"
 
 #include <wormedit/core/document.h>
 #include <wormedit/core/timing.h>
@@ -24,6 +25,25 @@ auto measure_fraction(const wormedit::measure_index_entry_t& entry,
 }
 
 } // namespace
+
+auto bgm_bar_window_capture_t::from(const ui::workspace_view_t& view, const ui::minimap_input_t& minimap)
+    -> std::optional<bgm_bar_window_capture_t> {
+    const auto& compose = view.compose;
+    const bgm_bar_range_t range{minimap.window_capture_begin_fraction, minimap.window_capture_end_fraction};
+    const bool has_window = minimap.window_capture_active && std::isfinite(range.begin) &&
+        std::isfinite(range.end) && range.begin >= 0.0 && range.begin < range.end && range.end <= 1.0;
+    const bool has_audio = (compose.selected_audio_asset_id.value != 0 || compose.bgm_bar_chart_timeline) &&
+        compose.waveform_overview_total_frames != 0 && compose.waveform_overview_sample_rate != 0;
+    if (!has_window || !has_audio || view.project_id.value == 0 || view.selected_chart_id.value == 0)
+        return std::nullopt;
+    return bgm_bar_window_capture_t{.range = range,
+                                    .project = view.project_id,
+                                    .chart = view.selected_chart_id,
+                                    .document_revision = view.document_revision,
+                                    .asset = compose.selected_audio_asset_id,
+                                    .total_frames = compose.waveform_overview_total_frames,
+                                    .sample_rate = compose.waveform_overview_sample_rate};
+}
 
 auto bgm_bar_minimum_span(std::uint64_t total_frames) -> double {
     if (total_frames == 0) return 1.0;

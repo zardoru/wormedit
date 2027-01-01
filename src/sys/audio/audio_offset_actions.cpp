@@ -141,9 +141,11 @@ auto validate_audio_offset_drag_binding(const ui::audio_offset_drag_request_t& d
 void dispatch_audio_offset_drag_action(const ui::audio_offset_drag_request_t& action,
     const document_edit_inputs_t& document, std::optional<audio_offset_gesture_t>& gesture,
     bool timing_locked, std::optional<std::uint32_t> selected_sample_rate) {
-    if (action.action == WORM_UI_AUDIO_OFFSET_DRAG_CANCEL)
+    if (action.action == WORM_UI_AUDIO_OFFSET_DRAG_CANCEL) {
+        if (!gesture) return;
         return clear_audio_offset_drag(gesture, document.notifications, "Audio offset drag cancelled.",
                                        notification_severity_t::hint);
+    }
     if (auto failure = validate_audio_offset_drag_binding(action, document.history.document, document.workspace,
                                                           selected_sample_rate))
         return clear_audio_offset_drag(gesture, document.notifications, *failure);

@@ -128,3 +128,24 @@ TEST_CASE("An unchanged audio offset commit reports the outcome without adding U
     CHECK(fixture.history.undo.empty());
     fixture.check_feedback(notification_severity_t::info, "Audio offset was unchanged.");
 }
+
+TEST_CASE("Cancelling without an audio offset drag leaves the status line alone", "[sys][audio-offset-actions]") {
+    offset_fixture_t fixture;
+    fixture.dispatch(WORM_UI_AUDIO_OFFSET_DRAG_CANCEL);
+    fixture.center.drain_inbox({});
+    CHECK_FALSE(fixture.center.current_line());
+}
+
+TEST_CASE("Cancelling an active audio offset drag shows a hint without an Undo step", "[sys][audio-offset-actions]") {
+    offset_fixture_t fixture;
+    fixture.dispatch(WORM_UI_AUDIO_OFFSET_DRAG_BEGIN);
+    REQUIRE(fixture.gesture);
+    fixture.dispatch(WORM_UI_AUDIO_OFFSET_DRAG_CANCEL);
+    CHECK_FALSE(fixture.gesture);
+    fixture.center.drain_inbox({});
+    const auto* line = fixture.center.current_line();
+    REQUIRE(line);
+    CHECK(line->severity == notification_severity_t::hint);
+    CHECK(line->message == "Audio offset drag cancelled.");
+    CHECK(fixture.history.undo.empty());
+}

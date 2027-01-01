@@ -109,6 +109,21 @@ This preserves the project policy: omitted designated members use their defaults
 while omitted positional members remain errors. GCC's warning policy and the
 separately pinned complexity toolchain remain unchanged.
 
+## C++ complexity in CI
+
+The **C++ complexity** workflow checks the PR merge commit against the base commit
+recorded in the pull request event. It passes that SHA to
+`scripts/check-complexity.py --base-ref` so the scan includes the PR's changes across
+all commits. The checker compares findings with the reviewed limits in
+`cmake/complexity_baseline.txt`.
+
+For a first-party header change, CI passes `--all-on-header-change` to scan every
+first-party C++ translation unit in the compilation database, including consumers
+that the PR did not edit. The weekly run and the manual **Run workflow** action
+always pass `--all`. Coverage follows the Linux `dev` configuration with Lua enabled.
+CI generates the compilation database with Clang 23 and libstdc++ 14, then runs
+the checker directly. The local gate keeps its changed-`.cpp` default.
+
 ## Recovery checksums
 
 Native Linux builds use OpenSSL 3 libcrypto for SHA-256 when CMake finds it.

@@ -1,0 +1,64 @@
+name: C++ complexity
+
+on:
+  pull_request:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: complexity-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  complexity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      LD_LIBRARY_PATH: /usr/lib/llvm-23/lib
+    steps:
+      # The PR merge commit includes the base SHA recorded in the event.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Clang 23 and configure dependencies
+        run: |
+          curl --fail --silent --show-error --location https://apt.llvm.org/llvm-snapshot.gpg.key \
+            | sudo tee /usr/share/keyrings/llvm-snapshot.asc >/dev/null
+          echo 'deb [signed-by=/usr/share/keyrings/llvm-snapshot.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main' \
+            | sudo tee /etc/apt/sources.list.d/llvm-23.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-23 clang-tidy-23 python3-clang-23 libclang-23-dev python3-yaml \
+            g++-14 ninja-build pkg-config libcurl4-openssl-dev libssl-dev \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
+
+      - name: Generate the compilation database
+        run: >-
+          cmake --preset dev
+          -DCMAKE_C_COMPILER=clang-23
+          -DCMAKE_CXX_COMPILER=clang++-23
+          -DCMAKE_CXX_FLAGS=--gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/14
+          -DWORMEDIT_ENABLE_LUA=ON
+          -DWORMEDIT_INSTALL_MANUAL=OFF
+          -DSDL_UNIX_CONSOLE_BUILD=ON
+          -DSDL_X11=OFF
+          -DSDL_WAYLAND=OFF
+
+      - name: Check cognitive complexity
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            git merge-base --is-ancestor "$PR_BASE" HEAD
+            scope=(--base-ref "$PR_BASE" --all-on-header-change)
+          else
+            scope=(--all)
+          fi
+          /usr/bin/python3 scripts/check-complexity.py --build-dir build \
+            --clang clang-23 --clang-tidy clang-tidy-23 --jobs "$(nproc)" "${scope[@]}"

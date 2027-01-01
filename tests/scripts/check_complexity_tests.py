@@ -105,6 +105,22 @@ class ComplexityTests(unittest.TestCase):
                 self.assertEqual(check.is_supported_clang_tidy(text), accepted)
         self.assertFalse(check.is_supported_clang_tidy("unrelated output"))
 
+    def test_header_changes_include_unmodified_consumers_only_when_requested(self):
+        source = ROOT / "src/changed.cpp"
+        consumer = ROOT / "tests/consumer.cpp"
+        header = ROOT / "include/wormedit/changed.h"
+        with patch.object(check, "changed_paths", return_value={source, header}) as paths:
+            self.assertEqual(check.changed_units("base-sha", {source, consumer}, False), {source})
+            self.assertEqual(check.changed_units("base-sha", {source, consumer}, True), {source, consumer})
+            paths.assert_called_with("base-sha", True)
+
+    def test_header_expansion_ignores_third_party_files(self):
+        source = ROOT / "src/changed.cpp"
+        consumer = ROOT / "tests/consumer.cpp"
+        header = ROOT / "third_party/dependency.h"
+        with patch.object(check, "changed_paths", return_value={source, header}):
+            self.assertEqual(check.changed_units("base-sha", {source, consumer}, True), {source})
+
     def test_missing_explicit_source_does_not_pass_as_a_deleted_file(self):
         with tempfile.TemporaryDirectory() as directory:
             build = Path(directory)

@@ -110,13 +110,24 @@ def is_owned(file):
     return any(file.is_relative_to(ROOT / directory) for directory in ("src", "include", "tests"))
 
 
-def changed_cpp(base):
+def changed_paths(base, include_rename_sources=False):
+    rename_options = ["--no-renames"] if include_rename_sources else []
     diff = subprocess.check_output(
-        ["git", "diff", "--name-only", "--diff-filter=ACMRD", "-z", base, "--"], cwd=ROOT)
+        ["git", "diff", "--name-only", "--diff-filter=ACMRD", "-z", *rename_options, base, "--"], cwd=ROOT)
     untracked = subprocess.check_output(
         ["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=ROOT)
-    return {ROOT / os.fsdecode(file) for file in (diff + untracked).split(b"\0")
-            if file and Path(os.fsdecode(file)).suffix == ".cpp"}
+    return {ROOT / os.fsdecode(file) for file in (diff + untracked).split(b"\0") if file}
+
+
+def changed_units(base, entries, all_on_header_change):
+    paths = {path for path in changed_paths(base, all_on_header_change) if is_owned(path)}
+    units = {path for path in paths if path.suffix == ".cpp"}
+    if all_on_header_change and any(
+            path.suffix in {".h", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".ipp", ".tpp"}
+            for path in paths):
+        print("complexity: first-party header changed; checking all compiled translation units", flush=True)
+        units.update(entries)
+    return units
 
 
 def compiler_arguments(entry, resource):
@@ -348,13 +359,17 @@ def options():
     parser.add_argument("--baseline", type=Path, default=ROOT / "cmake/complexity_baseline.txt")
     parser.add_argument("--base-ref", default="HEAD", help="git reference for changed-file discovery")
     parser.add_argument("--all", action="store_true", help="check every compiled first-party C++ unit")
+    parser.add_argument("--all-on-header-change", action="store_true",
+                        help="include every compiled first-party C++ unit when an owned header changes")
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     parser.add_argument("--clang-tidy", default="clang-tidy")
     parser.add_argument("--clang", default="clang", help="matching Clang driver for libclang resource headers")
     parser.add_argument("--write-baseline", type=Path, help="write a complete candidate elsewhere; does not accept increases")
     args = parser.parse_args()
-    if args.jobs < 1 or (args.all and args.files):
-        parser.error("jobs must be positive; choose explicit files or --all")
+    if args.jobs < 1:
+        parser.error("jobs must be positive")
+    if sum(map(bool, (args.all, args.files, args.all_on_header_change))) > 1:
+        parser.error("choose explicit files, --all, or --all-on-header-change")
     if args.write_baseline and (not args.all or args.write_baseline.resolve() == args.baseline.resolve()):
         parser.error("--write-baseline requires --all and a separate candidate path")
     args.build_dir = args.build_dir.resolve()
@@ -365,7 +380,12 @@ def main():
     args = options()
     metadata, baseline = read_baseline(args.baseline)
     entries = compile_database(args.build_dir)
-    requested = set(entries) if args.all else ({p.resolve() for p in args.files} if args.files else changed_cpp(args.base_ref))
+    if args.all:
+        requested = set(entries)
+    elif args.files:
+        requested = {path.resolve() for path in args.files}
+    else:
+        requested = changed_units(args.base_ref, entries, args.all_on_header_change)
     if args.files and any(not is_owned(file) for file in requested):
         raise ValueError("Explicit files must be first-party C++ translation units")
     requested = {p for p in requested if is_owned(p)}

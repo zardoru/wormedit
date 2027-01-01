@@ -47,6 +47,13 @@ typedef enum WormUiWorkspaceActionKind {
     WORM_UI_WORKSPACE_ACTION_IMPORT_CHART_FILE,
 } WormUiWorkspaceActionKind;
 
+typedef enum WormUiClipboardAction {
+    WORM_UI_CLIPBOARD_NONE = 0,
+    WORM_UI_CLIPBOARD_COPY,
+    WORM_UI_CLIPBOARD_CUT,
+    WORM_UI_CLIPBOARD_PASTE,
+} WormUiClipboardAction;
+
 namespace wormedit::ui {
 struct compose_view_t;
 struct workspace_view_t;

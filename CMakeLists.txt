@@ -882,7 +882,10 @@ if(WORMEDIT_BUILD_APP)
         src/sys/project/workspace_view.cpp
         src/sys/project/workspace_frame_view.cpp
         src/sys/preferences/lane_keys_runtime.cpp
+        src/sys/commands/command_input.cpp
         src/sys/commands/menu_command_view.cpp
+        src/sys/commands/preference_commands.cpp
+        src/sys/commands/project_commands.cpp
         src/sys/audio/tap_timing_runtime.cpp
         src/sys/app/platform_recovery.cpp
         src/sys/notifications/notification_smoke.cpp

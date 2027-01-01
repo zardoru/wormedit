@@ -1529,6 +1529,7 @@ struct application_command_route_t {
     static auto from(command_kind_t kind) -> application_command_route_t;
 };
 
+// Lists every kind without a default, so -Wswitch reports a new one until it has a route or an owner.
 auto application_command_route_t::from(command_kind_t kind) -> application_command_route_t {
     switch (kind) {
     case command_kind_t::history_undo:
@@ -1652,6 +1653,8 @@ auto application_command_route_t::from(command_kind_t kind) -> application_comma
     case command_kind_t::semantic_layer_clear_target:
         return {.operation = clear_semantic_layer_command};
 
+    // The application offers these to their owners first: command_input.cpp, project_commands.cpp,
+    // preference_commands.cpp, the notification history, Lane Keys and the Tap assistant.
     case command_kind_t::document_new_project:
     case command_kind_t::document_save_project:
     case command_kind_t::document_open:

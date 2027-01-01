@@ -1094,6 +1094,10 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             sys/compose_onset_snap_tests.cpp
             sys/application_commands_tests.cpp
             sys/application_project_reset_tests.cpp
+            sys/command_input_tests.cpp
+            ../src/sys/commands/command_input.cpp
+            ../src/sys/commands/menu_command_view.cpp
+            ../src/sys/commands/project_commands.cpp
             sys/project_lifecycle_tests.cpp
             ../src/sys/app/project_lifecycle.cpp
             ../src/sys/app/project_session.cpp

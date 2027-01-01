@@ -211,6 +211,9 @@ struct shortcut_event_t {
     bool auto_repeat{};
 };
 
+// Whether a pressed chord, which carries physical modifiers only, triggers this binding.
+[[nodiscard]] auto is_chord_match(const shortcut_chord_t& binding, const shortcut_chord_t& event,
+                                  shortcut_primary_modifier_t primary_modifier) -> bool;
 [[nodiscard]] auto dispatch_shortcut(const command_registry_t& registry,
                                      const shortcut_event_t& event, const command_focus_t& focus,
                                      shortcut_primary_modifier_t primary_modifier)

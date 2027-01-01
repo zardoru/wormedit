@@ -114,8 +114,10 @@ Press and drag    →  begin → update → release ─────────�
 
 Each command or Compose action has one route to its handler. A shortcut can arrive after
 the selection changes, so the editor checks which commands are available for each input
-event. In `application.cpp`, `implementation_t::invoke_current_command` refreshes the
-command registry before invoking the handler.
+event. `command_input_t` in `sys/commands/command_input.cpp` takes every shortcut, menu, command
+palette and button request. It refreshes the command registry, then calls the handler.
+`implementation_t::invoke_registry_command` in `application.cpp` lists the owners that handler
+can belong to.
 
 The **gesture runner** is shared code that starts, updates and ends gestures. It checks
 whether another gesture is already active and whether the original target is still current.

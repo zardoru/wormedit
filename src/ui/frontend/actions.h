@@ -26,17 +26,6 @@
 #include <string_view>
 #include <vector>
 
-
-
-typedef enum WormUiClipboardAction {
-    WORM_UI_CLIPBOARD_NONE = 0,
-    WORM_UI_CLIPBOARD_COPY,
-    WORM_UI_CLIPBOARD_CUT,
-    WORM_UI_CLIPBOARD_PASTE,
-} WormUiClipboardAction;
-
-
-
 namespace wormedit::ui {
 struct workspace_action_t {
     timing_link_action_t timing_link;

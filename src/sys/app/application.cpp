@@ -40,6 +40,9 @@
 #include <SDL3/SDL_misc.h>
 
 #include "sys/commands/application_commands.h"
+#include "sys/commands/command_input.h"
+#include "sys/commands/preference_commands.h"
+#include "sys/commands/project_commands.h"
 #include "sys/app/application_startup.h"
 #include "sys/app/application_lifetime.h"
 #include "sys/app/application_startup_feedback.h"
@@ -458,113 +461,6 @@ auto dispatch_external_player_action(wormedit::sys::options_runtime_t& options,
         state.services.external_player(external_player_action_t::stop);
     else return false;
     return true;
-}
-
-auto open_project_chart(wormedit::document_history_t& history,
-    wormedit::workspace_controller_t& workspace,
-    std::optional<wormedit::editor_interaction_state_t>& interaction, wormedit::chart_id_t chart)
-    -> std::string {
-    const auto selected = wormedit::apply_workspace_action(
-        workspace, history.document, wormedit::workspace_select_chart_action_t{chart});
-    if (!(selected.value && selected.diagnostics.empty())) return selected.diagnostics.empty() ? "Chart selection failed." : selected.diagnostics.front().message;
-    const auto opened = wormedit::apply_workspace_action(
-        workspace, history.document,
-        wormedit::workspace_switch_tab_action_t{wormedit::workspace_tab_t::compose});
-    if (!(opened.value && opened.diagnostics.empty())) return opened.diagnostics.empty() ? "Compose could not be opened." : opened.diagnostics.front().message;
-    interaction.reset();
-    return {};
-}
-
-void attach_bgm_shortcut(wormedit::ui::compose_view_t& view, const wormedit::command_registry_t& registry) {
-    const auto* command = wormedit::find_command(registry, {"edit.move_to_bgm"});
-    const auto shortcut = command && !command->current_shortcuts.empty()
-        ? wormedit::sys::shortcut_chord_text(command->current_shortcuts.front()) : std::string{};
-    view.move_to_bgm_shortcut = shortcut;
-}
-
-auto application_command_focus(const wormedit::ui::workspace_action_t& action,
-                               const wormedit::workspace_controller_t& workspace)
-    -> wormedit::command_focus_t {
-    using namespace wormedit;
-    command_focus_t focus{
-        .text_entry_active = action.input.shortcuts.text_entry_active,
-        .ime_composition_active = action.input.shortcuts.ime_composition_active,
-        .workspace_active = action.input.shortcuts.window_focused,
-        .active_tab = action.input.shortcuts.notification_history_focused
-            ? std::optional<workspace_tab_t>{} : std::optional{workspace.active_tab},
-        .visible_tabs = {workspace_tab_t::setup, workspace_tab_t::metadata,
-                         workspace_tab_t::compose, workspace_tab_t::storyboard,
-                         workspace_tab_t::audio_slices, workspace_tab_t::compare_validate},
-    };
-    if (!action.input.shortcuts.notification_history_focused &&
-        action.input.shortcuts.compose_lane_focused && action.input.shortcuts.focused_lane_id.value != 0) {
-        focus.focused_lane = action.input.shortcuts.focused_lane_id;
-    }
-    return focus;
-}
-
-void post_shortcut_rejection(wormedit::notification_sink_t& notifications,
-                            const wormedit::command_registry_t& registry,
-                            const wormedit::command_dispatch_outcome_t& result) {
-    // A controller posts its own rejection once. Registry-level failures have
-    // no controller, so the input boundary owns their notification.
-    const auto* command = result.value.command ? wormedit::find_command(registry, *result.value.command) : nullptr;
-    if (result.value.status == wormedit::command_dispatch_status_t::rejected && command &&
-        command->definition.invoke)
-        return;
-    if (result.diagnostics.empty())
-        notifications.post(wormedit::notification_severity_t::warning,
-                           wormedit::notification_source_t::input, "Shortcut command was rejected.");
-    else
-        notifications.post(to_notification_severity(result.diagnostics.front().severity),
-                           wormedit::notification_source_t::input,
-                           result.diagnostics.front().message);
-}
-
-void consume_menu_shortcut(wormedit::ui::workspace_action_t& action,
-                                  const wormedit::command_registry_t& registry) {
-    const auto* command = wormedit::find_command(registry, {action.menu_command_id});
-    if (!command || command->current_shortcuts.empty()) return;
-    const auto& chord = command->current_shortcuts.front();
-    auto modifiers = chord.modifiers;
-    const auto primary = static_cast<wormedit::shortcut_modifiers_t>(wormedit::shortcut_modifier_t::primary);
-    if (modifiers & primary) {
-        modifiers &= ~primary;
-#if defined(__APPLE__)
-        modifiers = modifiers | wormedit::shortcut_modifier_t::meta;
-#else
-        modifiers = modifiers | wormedit::shortcut_modifier_t::control;
-#endif
-    }
-    std::size_t retained = 0;
-    for (std::size_t i = 0; i < action.input.shortcuts.events.size(); ++i) {
-        const auto& event = action.input.shortcuts.events[i];
-        if (event.hid_usage == static_cast<wormedit::shortcut_key_t>(static_cast<std::uint16_t>(chord.key)) && event.modifiers == modifiers) continue;
-        action.input.shortcuts.events[retained++] = event;
-    }
-    action.input.shortcuts.events.resize(retained);
-}
-
-void build_command_menu_view(const wormedit::command_registry_t& registry,
-                             wormedit::sys::command_shortcut_text_t& shortcuts,
-                             wormedit::ui::workspace_view_t& view) {
-    shortcuts.refresh(registry, wormedit::platform_primary_modifier());
-    view.command_menu_rows.resize(registry.commands.size());
-    for (std::size_t i = 0; i < view.command_menu_rows.size(); ++i) {
-        const auto& command = registry.commands[i];
-        view.command_menu_rows[i] = {command.definition.id.value.c_str(),
-                                     command.definition.display_name.c_str(),
-                                     shortcuts.text(i),
-                                     command.definition.enabled};
-    }
-}
-
-auto command_menu_invoker(wormedit::command_invoker_t invoke) -> wormedit::command_invoker_t {
-    return [invoke = std::move(invoke)](const wormedit::command_invocation_context_t& invocation) {
-        if (invocation.command.value == "workspace.command_menu")
-            return wormedit::dispatch_outcome_t{.value = worm_ui_frontend_open_command_menu()};
-        return invoke(invocation);
-    };
 }
 
 auto post_workspace_selection_feedback(wormedit::notification_sink_t& notifications,
@@ -1151,99 +1047,6 @@ auto read_tap_clock([[maybe_unused]] tap_clock_context_t& context) -> wormedit::
         return clock;
 }
 
-// The commands that only switch one saved editor preference on or off.
-struct preference_toggle_t {
-    wormedit::sys::application_command_kind_t command{};
-    bool wormedit::editor_preferences_t::* setting{};
-    std::string_view label;
-};
-constexpr std::array preference_toggles{
-    preference_toggle_t{wormedit::sys::application_command_kind_t::audio_toggle_click_audition,
-        &wormedit::editor_preferences_t::audition_on_click, "Play sound on click"},
-    preference_toggle_t{wormedit::sys::application_command_kind_t::audio_toggle_playback_audition,
-        &wormedit::editor_preferences_t::audition_on_playback, "Play hitsounds on playback"},
-    preference_toggle_t{wormedit::sys::application_command_kind_t::view_toggle_timing_readout,
-        &wormedit::editor_preferences_t::timing_readout_visible, "Timing values at the playhead"},
-};
-
-auto dispatch_preference_toggle(const wormedit::command_invocation_context_t& invocation,
-    wormedit::sys::program_preferences_runtime_t& program, application_command_state_t& state,
-    wormedit::notification_sink_t& notifications)
-    -> std::optional<wormedit::dispatch_outcome_t> {
-    const auto command = parse_application_command(invocation.command.value);
-    if (!command)
-        return std::nullopt;
-    const auto toggle = std::ranges::find(preference_toggles, command->kind, &preference_toggle_t::command);
-    if (toggle == preference_toggles.end())
-        return std::nullopt;
-    auto& enabled = state.preferences.editor_preferences.*toggle->setting;
-    if (auto error = wormedit::sys::toggle_editor_preference(program, toggle->setting, enabled); !error.empty())
-        return wormedit::sys::reject_application_command(notifications, std::move(error),
-            wormedit::notification_severity_t::error, wormedit::notification_source_t::system);
-    notifications.post(wormedit::notification_severity_t::success, wormedit::notification_source_t::input,
-        std::string{toggle->label} + (enabled ? " enabled." : " disabled."));
-    return wormedit::dispatch_outcome_t{.value = true};
-}
-
-template<class InvokeEditor>
-auto dispatch_options_or_editor_command(const wormedit::command_invocation_context_t& invocation,
-    wormedit::sys::options_runtime_t& options, const wormedit::program_preferences_t& preferences,
-    wormedit::sys::notification_history_runtime_t& notifications,
-    wormedit::notification_center_t& center, InvokeEditor&& invoke_editor) -> wormedit::dispatch_outcome_t {
-    const auto command = parse_application_command(invocation.command.value);
-    if (command) {
-        const auto notification = wormedit::sys::invoke_notification_history_command(
-            *command, invocation.auto_repeat, notifications, center);
-        if (notification) return *notification;
-    }
-    if (command && command->kind == wormedit::sys::application_command_kind_t::workspace_options) {
-        wormedit::sys::open_options(options, preferences);
-        return {.value = true};
-    }
-    return invoke_editor();
-}
-
-auto create_chart_from_registered_command(wormedit::document_history_t& history,
-    wormedit::workspace_controller_t& workspace,
-    std::optional<wormedit::editor_interaction_state_t>& compose_interaction_state,
-    application_command_state_t& application_command_state, wormedit::notification_sink_t& notifications)
-    -> wormedit::dispatch_outcome_t {
-    using severity_t = wormedit::notification_severity_t;
-    using source_t = wormedit::notification_source_t;
-    const auto created = wormedit::apply_add_chart_command(
-        history, workspace.selected_chart.value_or(wormedit::chart_id_t{}),
-        &application_command_state.preferences.default_lane_keys);
-    if (!created)
-        return wormedit::sys::reject_application_command(
-            notifications,
-            created.command.diagnostics.empty() ? "New chart could not be created."
-                                                : created.command.diagnostics.front().message,
-            created.command.diagnostics.empty()
-                ? severity_t::warning
-                : to_notification_severity(created.command.diagnostics.front().severity),
-            source_t::document);
-    auto outcome = wormedit::sys::compose_action_outcome_t::from({}, severity_t::success,
-                                                                 source_t::document, true);
-    outcome.delivery = wormedit::sys::compose_feedback_delivery_t::none;
-    outcome.rebind_failure = "New chart created, but workspace rebinding failed.";
-    outcome.rebind_failure_policy = wormedit::sys::compose_rebind_failure_policy_t::message_only;
-    outcome.rebind_feedback_policy = wormedit::sys::compose_rebind_feedback_policy_t::document_only;
-    auto finished = wormedit::sys::finish_compose_action({history, workspace, notifications},
-                                                         notifications, std::move(outcome));
-    if (!finished.accepted)
-        return {.diagnostics = {{.severity = wormedit::diagnostic_severity_t::error,
-                                 .code = wormedit::diagnostic_code_t::unsupported_feature,
-                                 .message = std::move(finished.message)}}};
-    application_command_state.transport().stop();
-    const auto error = open_project_chart(history, workspace, compose_interaction_state, *created.payload.chart);
-    if (!error.empty()) return wormedit::sys::reject_application_command(notifications, error,
-                                                                       severity_t::error, source_t::document);
-    remember_snap_denominator(application_command_state, *created.payload.chart,
-        history.document.settings.snap_for(application_command_state.preferences.editor_preferences.default_snap).value);
-    notifications.post(severity_t::success, source_t::document, "New chart created.");
-    return wormedit::dispatch_outcome_t{.value = true};
-}
-
 } // namespace
 
 namespace wormedit::sys {
@@ -1274,9 +1077,6 @@ struct application_t::implementation_t {
     // Release check and first-run questions; created once the preferences location is known.
     std::optional<wormedit::sys::update_service_t> update_service;
     application_command_state_t commands{};
-    command_registry_t command_registry{};
-    // Shortcut text the command palette shows beside each command.
-    wormedit::sys::command_shortcut_text_t command_menu_shortcuts{};
 
     editor_views_t views{};
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
@@ -1289,6 +1089,9 @@ struct application_t::implementation_t {
         .reconcile_audio_sources = [this] { transport.reconcile_sources(); },
 #endif
     }};
+    command_input_t command_input{session, commands, views.project.compose_interaction_state,
+                                  platform.notification_sink,
+        [this](const command_invocation_context_t& invocation) { return invoke_registry_command(invocation); }};
 
     tap_clock_context_t tap_clock_context{
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
@@ -1509,104 +1312,10 @@ struct application_t::implementation_t {
             launch.is_success() ? "External player command launched." : launch.error);
     }
 
-    auto refresh_command_states() -> diagnostic_list_t {
-        return refresh_application_command_states(command_registry, session.history,
-            session.workspace, views.project.compose_interaction_state, commands, session.project_identity);
-    }
-
-    auto invoke_current_command(const command_id_t& id, const command_focus_t& focus)
-        -> command_dispatch_outcome_t {
-        auto diagnostics = refresh_command_states();
-        if (!diagnostics.empty())
-            // No handler ran: the input boundary must report the refresh failure.
-            return {.value = {.status = command_dispatch_status_t::rejected},
-                    .diagnostics = std::move(diagnostics)};
-        return wormedit::invoke_command(command_registry, id, focus);
-    }
-
     auto current_tap_event() -> std::optional<std::uint64_t>& {
         // The registry callback has no frame context. run_frame lends its timestamp;
         // before and after that scope the pointer is null, so use the retained event.
         return current_tap_event_ ? *current_tap_event_ : views.last_tap_event_ns;
-    }
-
-    // A full-screen or focus preview hides Compose, so edit shortcuts (Delete, cut, paste, undo...)
-    // would change notes nobody can see. Transport, navigation and view commands stay available.
-    auto preview_blocks_editing() const -> bool {
-        const auto& view = commands.project.compose_view;
-        return view.player_preview_visible &&
-               view.player_preview_settings.layout != wormedit::player_preview_layout_t::floating;
-    }
-
-    static auto is_edit_command(const std::optional<wormedit::command_id_t>& id) -> bool {
-        return id && id->value.starts_with("edit.");
-    }
-
-    void disable_edit_commands_for_preview() {
-        for (auto& command : command_registry.commands)
-            if (command.definition.id.value.starts_with("edit.")) command.definition.enabled = false;
-    }
-
-    auto dispatch_application_shortcuts(const wormedit::ui::workspace_action_t& action,
-                                        std::optional<std::uint64_t>& tap_event_ns,
-                                        bool& preserves_editor_gesture) -> bool {
-        using namespace wormedit;
-        preserves_editor_gesture = true;
-        if (action.input.shortcuts.overflowed ||
-            action.input.shortcuts.events.size() > wormedit::ui::shortcut_event_admission_limit) {
-            platform.notification_sink.post(
-                notification_severity_t::warning, notification_source_t::input,
-                "Shortcut input exceeded its per-frame capacity and was discarded.");
-            preserves_editor_gesture = false;
-            return true;
-        }
-        bool handled{};
-        for (std::size_t index = 0; index < action.input.shortcuts.events.size(); ++index) {
-            auto diagnostics = refresh_command_states();
-            if (!diagnostics.empty()) {
-                post_shortcut_rejection(platform.notification_sink, command_registry,
-                    {.value = {.status = command_dispatch_status_t::rejected},
-                     .diagnostics = std::move(diagnostics)});
-                preserves_editor_gesture = false;
-                return true;
-            }
-            if (preview_blocks_editing()) disable_edit_commands_for_preview();
-            const auto& input = action.input.shortcuts.events[index];
-            tap_event_ns = input.timestamp_ns;
-            const auto dispatched =
-                input.tap_timing_space
-                    ? invoke_current_command({"timing.tap"},
-                                             application_command_focus(action, session.workspace))
-                    : dispatch_shortcut(
-                          command_registry,
-                          {.chord = {.key = static_cast<shortcut_key_t>(input.hid_usage),
-                                     .modifiers = input.modifiers},
-                           .auto_repeat = input.repeat},
-                          application_command_focus(action, session.workspace),
-                          wormedit::platform_primary_modifier());
-            tap_event_ns.reset();
-            if (!application_command_preserves_editor_gesture(dispatched.value.command,
-                    views.project.compose_interaction_state ? &*views.project.compose_interaction_state : nullptr))
-                preserves_editor_gesture = false;
-            if (dispatched.value.status == command_dispatch_status_t::invoked) {
-                handled = true;
-            } else if (dispatched.value.status == command_dispatch_status_t::disabled) {
-                handled = true;
-                if (preview_blocks_editing() && is_edit_command(dispatched.value.command)) continue;
-                platform.notification_sink.post(
-                    notification_severity_t::warning, notification_source_t::input,
-                    wormedit::sys::unavailable_application_command_message(
-                        command_registry, dispatched.value.command, commands));
-            } else if (dispatched.value.status == command_dispatch_status_t::conflict ||
-                       dispatched.value.status == command_dispatch_status_t::invalid_event ||
-                       dispatched.value.status == command_dispatch_status_t::rejected) {
-                handled = true;
-                post_shortcut_rejection(platform.notification_sink, command_registry, dispatched);
-            } else if (dispatched.value.status == command_dispatch_status_t::repeat_suppressed) {
-                handled = true;
-            }
-        }
-        return handled;
     }
 
     auto begin_audio_offset_drag_action(AudioOffsetDragContext& context) -> std::string {
@@ -1648,42 +1357,12 @@ struct application_t::implementation_t {
         return continue_audio_offset_drag(context);
     }
 
-    auto dispatch_clipboard_menu(const wormedit::ui::workspace_action_t& action) -> bool {
-        if (action.clipboard == WORM_UI_CLIPBOARD_NONE)
-            return false;
-        const auto id = action.clipboard == WORM_UI_CLIPBOARD_COPY  ? "edit.copy"
-                        : action.clipboard == WORM_UI_CLIPBOARD_CUT ? "edit.cut"
-                                                                    : "edit.paste";
-        const auto result = invoke_current_command(
-            {id}, application_command_focus(action, session.workspace));
-        if (!result.diagnostics.empty())
-            post_shortcut_rejection(platform.notification_sink, command_registry, result);
-        return true;
-    }
-
     auto clear_audio_offset_drag(std::string message,
                                  wormedit::notification_severity_t severity =
                                      wormedit::notification_severity_t::warning) -> std::string {
         views.project.audio_offset_drag.reset();
         views.project.audio_offset_drag_tab.reset();
         return post_audio_offset_feedback(severity, std::move(message));
-    }
-
-    void dispatch_marker_navigation(const wormedit::ui::workspace_action_t& action) {
-        const auto command = wormedit::command_id_t{
-            action.kind == WORM_UI_WORKSPACE_ACTION_NAVIGATE_PREVIOUS_MARKER
-                ? "navigation.previous_marker"
-                : "navigation.next_marker"};
-        const auto dispatched = invoke_current_command(
-            command, application_command_focus(action, session.workspace));
-        if (dispatched.value.status == wormedit::command_dispatch_status_t::disabled) {
-            platform.notification_sink.post_transient_hint(
-                wormedit::notification_source_t::input,
-                "No beat-anchored bookmarks or section boundaries are available.");
-        } else if (dispatched.value.status != wormedit::command_dispatch_status_t::invoked &&
-                   !dispatched.diagnostics.empty()) {
-            post_shortcut_rejection(platform.notification_sink, command_registry, dispatched);
-        }
     }
 
     void dispatch_workspace_frame_action(const wormedit::ui::workspace_action_t& action, bool shortcut_handled,
@@ -1698,7 +1377,7 @@ struct application_t::implementation_t {
         } else if (shortcut_handled) {
             // Registry commands take precedence over widget actions emitted
             // by the same input frame, preventing duplicate mutations.
-        } else if (dispatch_clipboard_menu(action)) {
+        } else if (command_input.dispatch_clipboard_menu(action.clipboard, action.input.shortcuts)) {
             // Clipboard menu actions use the same typed registry as shortcuts.
         } else if (dispatch_reviewed_sound_edit(
                        action, session.history, session.workspace, commands,
@@ -1725,9 +1404,8 @@ struct application_t::implementation_t {
             static_cast<void>(dispatch_compare_diagnostic_jump(
                 action, session.history, session.workspace, views.project.compose_interaction_state,
                 platform.notification_sink));
-        } else if (action.kind == WORM_UI_WORKSPACE_ACTION_NAVIGATE_PREVIOUS_MARKER ||
-                   action.kind == WORM_UI_WORKSPACE_ACTION_NAVIGATE_NEXT_MARKER) {
-            dispatch_marker_navigation(action);
+        } else if (command_input.dispatch_marker_button(action.kind, action.input.shortcuts)) {
+            // The command that the button runs publishes its feedback.
         } else if (const auto selection_status = dispatch_workspace_selection_action(
                        action, session.history, session.workspace, platform.notification_sink)) {
             static_cast<void>(selection_status);
@@ -1816,18 +1494,18 @@ struct application_t::implementation_t {
             return true;
         // Likewise for a menu or palette command that already edited the document this frame:
         // the frame's Compose input was stamped against the revision before it.
-        if (menu_command_revised_document)
+        if (command_input.has_menu_revised_document())
             return true;
         // Complete a prior measure move before a new keyboard command can edit its destination.
         if (has_fresh_shortcut_key(action.input.shortcuts))
             finish_compose_navigation_travel();
-        bool preserves_editor_gesture{};
-        const bool shortcut_handled =
-            action.kind != WORM_UI_WORKSPACE_ACTION_QUIT &&
-            dispatch_application_shortcuts(action, current_tap_event(), preserves_editor_gesture);
+        const auto shortcuts = action.kind != WORM_UI_WORKSPACE_ACTION_QUIT
+            ? command_input.dispatch_shortcuts(action.input.shortcuts, current_tap_event())
+            : shortcut_dispatch_t{};
+        const bool shortcut_handled = shortcuts.handled;
         if (!session.project_identity.is_loaded())
             return shortcut_handled;
-        if (shortcut_handled && !preserves_editor_gesture) {
+        if (shortcut_handled && !shortcuts.preserves_editor_gesture) {
             if (views.project.compose_interaction_state && views.project.compose_interaction_state->is_pending()) {
                 (void)wormedit::dispatch_editor_action(session.history,
                                                       *views.project.compose_interaction_state,
@@ -2043,227 +1721,24 @@ struct application_t::implementation_t {
         return true;
     }
 
-    bool menu_command_revised_document{};
-
-    void dispatch_menu_command(wormedit::ui::workspace_action_t& action) {
-        const auto& command_id =
-            action.command_menu_invoked ? action.command_menu_command_id : action.menu_command_id;
-        if (!command_id[0])
-            return;
-        if (action.command_menu_invoked &&
-            (!action.input.shortcuts.window_focused || action.input.shortcuts.ime_composition_active ||
-             action.stamp.project_id.value != session.history.document.id.value ||
-             action.stamp.chart_id.value !=
-                 (session.workspace.selected_chart ? session.workspace.selected_chart->value : 0) ||
-             action.stamp.document_revision != session.history.document.revision ||
-             action.tab != session.workspace.active_tab))
-            return;
-        if (!wormedit::sys::compose_menu_command_is_current(
-                action.compose, action.input.shortcuts, action.stamp, session.history,
-                session.workspace))
-            return;
-        // SDL forwards key events before AppKit invokes key equivalents. Retire that
-        // same chord so a menu shortcut cannot run the registry command twice.
-        if (!action.command_menu_invoked)
-            consume_menu_shortcut(action, command_registry);
-        auto focus = application_command_focus(action, session.workspace);
-        // Activation closes the palette; its own search field must not consume the command.
-        if (action.command_menu_invoked || action.compose.menu_command)
-            focus.text_entry_active = false;
-        const auto result = invoke_current_command({command_id}, focus);
-        if (!result.diagnostics.empty())
-            post_shortcut_rejection(platform.notification_sink, command_registry, result);
-    }
-
-    auto open_project_folder() -> dispatch_outcome_t {
-#ifdef __EMSCRIPTEN__
-        return reject_application_command(platform.notification_sink,
-            "This browser workspace has no host folder. Use Download workspace to keep its files.",
-            notification_severity_t::warning, notification_source_t::document);
-#else
-        const auto& project = session.project_identity;
-        if (!project.has_project_folder())
-            return reject_application_command(platform.notification_sink,
-                "Save the project first to give it a folder.", notification_severity_t::warning,
-                notification_source_t::document);
-        const auto folder = local_file_location_t::from(project.asset_base, SDL_PATHTYPE_DIRECTORY);
-        if (!folder)
-            return reject_application_command(platform.notification_sink,
-                "Project folder is unavailable: " + project.asset_base.string(),
-                notification_severity_t::error, notification_source_t::document);
-        if (!folder->open())
-            return reject_application_command(platform.notification_sink,
-                std::string{"Could not open project folder: "} + SDL_GetError(),
-                notification_severity_t::error, notification_source_t::document);
+    auto invoke_tap_command(application_command_kind_t command) -> std::optional<dispatch_outcome_t> {
+        auto& tap = views.project.tap_runtime;
+        if (command == application_command_kind_t::timing_tap_assistant) {
+            tap.toggle();
+            (void)tap.observe(read_tap_clock(tap_clock_context));
+            return dispatch_outcome_t{.value = true};
+        }
+        if (command != application_command_kind_t::timing_tap) return std::nullopt;
+        const auto clock = read_tap_clock(tap_clock_context);
+        const auto result = tap.tap(current_tap_event().value_or(clock.observed_ns), clock);
+        const auto state = tap.state();
+        if (!state.status.empty()) {
+            const bool guidance = result == tap_timing_result_t::ignored || result == tap_timing_result_t::not_playing;
+            platform.notification_sink.post_feedback(
+                guidance ? notification_severity_t::hint : notification_severity_t::warning,
+                notification_source_t::input, state.status);
+        }
         return dispatch_outcome_t{.value = true};
-#endif
-    }
-
-    auto dispatch_file_command(application_command_kind_t command)
-        -> std::optional<dispatch_outcome_t> {
-        WormUiWorkspaceActionKind action;
-        bool save_as = false;
-        switch (command) {
-        case application_command_kind_t::document_open_project_folder: return open_project_folder();
-        case application_command_kind_t::document_open: action = WORM_UI_WORKSPACE_ACTION_OPEN_FILE; break;
-        case application_command_kind_t::document_save_project: action = WORM_UI_WORKSPACE_ACTION_SAVE_PROJECT; break;
-        case application_command_kind_t::document_save_as:
-            action = WORM_UI_WORKSPACE_ACTION_SAVE_PROJECT;
-            save_as = true;
-            break;
-        case application_command_kind_t::document_close: action = WORM_UI_WORKSPACE_ACTION_CLOSE_PROJECT; break;
-        case application_command_kind_t::app_quit: action = WORM_UI_WORKSPACE_ACTION_QUIT; break;
-        // Every other kind is routed by the registry or by its own handler; listing them keeps
-        // -Wswitch reporting a new kind here.
-        case application_command_kind_t::document_new_project:
-        case application_command_kind_t::document_new_chart:
-        case application_command_kind_t::history_undo:
-        case application_command_kind_t::history_redo:
-        case application_command_kind_t::transport_play_stop:
-        case application_command_kind_t::transport_play_pause:
-        case application_command_kind_t::transport_play_from_start:
-        case application_command_kind_t::transport_loop_selection:
-        case application_command_kind_t::transport_toggle_loop_selection:
-        case application_command_kind_t::measures_insert_before:
-        case application_command_kind_t::measures_insert_after:
-        case application_command_kind_t::measures_remove_empty:
-        case application_command_kind_t::measures_split_at_cursor:
-        case application_command_kind_t::transport_stop:
-        case application_command_kind_t::transport_toggle_metronome:
-        case application_command_kind_t::transport_external_play_start:
-        case application_command_kind_t::transport_external_play_here:
-        case application_command_kind_t::transport_external_stop:
-        case application_command_kind_t::transport_open_in_osu:
-        case application_command_kind_t::transport_rate_slower:
-        case application_command_kind_t::transport_rate_faster:
-        case application_command_kind_t::edit_delete:
-        case application_command_kind_t::edit_copy:
-        case application_command_kind_t::edit_cut:
-        case application_command_kind_t::edit_paste:
-        case application_command_kind_t::edit_move_to_bgm:
-        case application_command_kind_t::edit_move_next_to_bgm:
-        case application_command_kind_t::edit_note_kind:
-        case application_command_kind_t::edit_tool_select:
-        case application_command_kind_t::edit_tool_draw:
-        case application_command_kind_t::edit_tool_layer:
-        case application_command_kind_t::selection_clear:
-        case application_command_kind_t::selection_select_all:
-        case application_command_kind_t::selection_select_all_objects:
-        case application_command_kind_t::selection_select_same_sound_chart:
-        case application_command_kind_t::selection_invert:
-        case application_command_kind_t::selection_select_all_after_cursor:
-        case application_command_kind_t::selection_select_all_objects_after_cursor:
-        case application_command_kind_t::navigation_previous_snap:
-        case application_command_kind_t::navigation_next_snap:
-        case application_command_kind_t::navigation_previous_marker:
-        case application_command_kind_t::navigation_next_marker:
-        case application_command_kind_t::navigation_previous_bookmark:
-        case application_command_kind_t::navigation_next_bookmark:
-        case application_command_kind_t::navigation_go_to_bookmark:
-        case application_command_kind_t::navigation_go_to_sound:
-        case application_command_kind_t::navigation_next_free_wav_slot:
-        case application_command_kind_t::navigation_next_free_bmp_slot:
-        case application_command_kind_t::view_open_layers:
-        case application_command_kind_t::semantic_layer_create:
-        case application_command_kind_t::document_export_output_group:
-        case application_command_kind_t::view_toggle_sounds:
-        case application_command_kind_t::edit_toggle_quantize_preview:
-        case application_command_kind_t::edit_apply_quantize:
-        case application_command_kind_t::edit_transform_selection:
-        case application_command_kind_t::markers_add_bookmark:
-        case application_command_kind_t::view_notifications:
-        case application_command_kind_t::workspace_options:
-        case application_command_kind_t::workspace_lane_keys:
-        case application_command_kind_t::workspace_open_setup:
-        case application_command_kind_t::workspace_open_metadata:
-        case application_command_kind_t::workspace_open_timing:
-        case application_command_kind_t::workspace_open_compose:
-        case application_command_kind_t::workspace_open_storyboard:
-        case application_command_kind_t::workspace_open_audio_slices:
-        case application_command_kind_t::workspace_open_compare_validate:
-        case application_command_kind_t::timing_tap_assistant:
-        case application_command_kind_t::timing_tap:
-        case application_command_kind_t::timing_toggle_lock:
-        case application_command_kind_t::timing_insert_bpm:
-        case application_command_kind_t::timing_insert_sv:
-        case application_command_kind_t::timing_normalize_bpm_speed:
-        case application_command_kind_t::timing_open_settings:
-        case application_command_kind_t::semantic_layer_select_slot:
-        case application_command_kind_t::semantic_layer_clear_target:
-        case application_command_kind_t::semantic_layer_apply:
-        case application_command_kind_t::semantic_layer_remove:
-        case application_command_kind_t::semantic_layer_toggle:
-        case application_command_kind_t::audio_paint_hitsound:
-        case application_command_kind_t::audio_toggle_click_audition:
-        case application_command_kind_t::audio_toggle_playback_audition:
-        case application_command_kind_t::view_toggle_timing_readout:
-        case application_command_kind_t::workspace_command_menu:
-        case application_command_kind_t::hitsound_edit:
-        case application_command_kind_t::hitsound_toggle_palette:
-        case application_command_kind_t::hitsound_normalize_volume:
-            return std::nullopt;
-        }
-        if (!worm_ui_frontend_request_file_action(action, session.history.document.id.value, save_as))
-            return wormedit::sys::reject_application_command(platform.notification_sink,
-                "Finish the open dialog first.", notification_severity_t::warning,
-                notification_source_t::document);
-        return dispatch_outcome_t{.value = true};
-    }
-
-    auto dispatch_registered_application_command(
-        const wormedit::command_invocation_context_t& invocation,
-        const std::optional<std::uint64_t>& tap_event_ns) -> dispatch_outcome_t {
-        auto& program = preferences.program_preferences;
-        auto& history = session.history;
-        auto& workspace = session.workspace;
-        auto& compose_interaction_state = views.project.compose_interaction_state;
-        auto& application_command_state = commands;
-        auto& notifications = platform.notification_sink;
-
-        using severity_t = wormedit::notification_severity_t;
-        using source_t = wormedit::notification_source_t;
-        if (auto toggled = dispatch_preference_toggle(invocation, program, application_command_state, notifications))
-            return *toggled;
-        const auto command = parse_application_command(invocation.command.value);
-        if (!command) {
-            return wormedit::sys::reject_application_command(
-                notifications, "Command is not implemented by the application.", severity_t::error,
-                source_t::system);
-        }
-        if (command->kind == wormedit::sys::application_command_kind_t::document_new_project) {
-            if (!worm_ui_frontend_request_new_project())
-                return wormedit::sys::reject_application_command(
-                    notifications, "Finish the open project dialog first.", severity_t::warning,
-                    source_t::document);
-            notifications.post_transient_hint(source_t::document,
-                                              "Choose the layout for the new project.");
-            return wormedit::dispatch_outcome_t{.value = true};
-        }
-        if (auto file = dispatch_file_command(command->kind)) return *file;
-        if (command->kind == wormedit::sys::application_command_kind_t::document_new_chart)
-            return create_chart_from_registered_command(history, workspace,
-                                                        compose_interaction_state,
-                                                        application_command_state, notifications);
-        if (command->kind == wormedit::sys::application_command_kind_t::timing_tap_assistant) {
-            views.project.tap_runtime.toggle();
-            (void)views.project.tap_runtime.observe(read_tap_clock(tap_clock_context));
-            return wormedit::dispatch_outcome_t{.value = true};
-        }
-        if (command->kind == wormedit::sys::application_command_kind_t::timing_tap) {
-            const auto clock = read_tap_clock(tap_clock_context);
-            const auto result =
-                views.project.tap_runtime.tap(tap_event_ns.value_or(clock.observed_ns), clock);
-            const auto state = views.project.tap_runtime.state();
-            if (!state.status.empty()) {
-                const bool guidance = result == wormedit::sys::tap_timing_result_t::ignored ||
-                                      result == wormedit::sys::tap_timing_result_t::not_playing;
-                static_cast<void>(post_callback_feedback(
-                    notifications, guidance ? severity_t::hint : severity_t::warning,
-                    source_t::input, std::string{state.status}));
-            }
-            return wormedit::dispatch_outcome_t{.value = true};
-        }
-        return wormedit::sys::invoke_application_command(*command, command_inputs());
     }
 
     auto post_audio_offset_feedback(wormedit::notification_severity_t severity, std::string message)
@@ -2487,12 +1962,8 @@ struct application_t::implementation_t {
         transport.bind_commands();
 #endif
         initialize_preferred_transport(preferences.program_preferences.preferences, commands);
-        command_registry = command_registry_t::from(
-            command_menu_invoker([this](const command_invocation_context_t& invocation) {
-                return invoke_registry_command(invocation);
-            }));
         const auto shortcut_startup =
-            load_preferred_shortcuts(preferences.program_preferences, command_registry);
+            load_preferred_shortcuts(preferences.program_preferences, command_input.registry());
         post_shortcut_startup_diagnostic(platform.notification_sink, shortcut_startup);
         views.compose_viewport_last_ticks = static_cast<std::uint64_t>(SDL_GetTicks());
         phase_ = phase_t::running;
@@ -2593,16 +2064,24 @@ struct application_t::implementation_t {
             notification_source_t::system, error.empty() ? "Lane keys saved." : error);
     }
 
-    auto invoke_registry_command(const command_invocation_context_t& invocation)
-        -> dispatch_outcome_t {
+    // Each owner answers only for its own commands; the chart commands take whatever is left.
+    auto invoke_registry_command(const command_invocation_context_t& invocation) -> dispatch_outcome_t {
         const auto command = parse_application_command(invocation.command.value);
-        if (command && command->kind == application_command_kind_t::workspace_lane_keys)
-            return open_lane_keys();
-        return dispatch_options_or_editor_command(
-            invocation, preferences.options_runtime, preferences.program_preferences.preferences,
-            views.notification_history, platform.notifications, [this, &invocation] {
-                return dispatch_registered_application_command(invocation, current_tap_event());
-            });
+        if (!command)
+            return reject_application_command(platform.notification_sink,
+                "Command is not implemented by the application.", notification_severity_t::error,
+                notification_source_t::system);
+        if (command->kind == application_command_kind_t::workspace_lane_keys) return open_lane_keys();
+        if (auto outcome = invoke_notification_history_command(*command, invocation.auto_repeat,
+                views.notification_history, platform.notifications))
+            return *outcome;
+        if (auto outcome = invoke_preference_command(command->kind, preferences.options_runtime,
+                preferences.program_preferences, commands.preferences.editor_preferences, platform.notification_sink))
+            return *outcome;
+        if (auto outcome = invoke_project_command(command->kind, command_inputs(), session.project_identity))
+            return *outcome;
+        if (auto outcome = invoke_tap_command(command->kind)) return *outcome;
+        return invoke_application_command(*command, command_inputs());
     }
 
     struct composed_frame_inputs_t {
@@ -2834,8 +2313,7 @@ struct application_t::implementation_t {
         flattened.view.options->current_field_layout_lanes.assign(
             frame.field_skin_lanes.begin(), frame.field_skin_lanes.end());
         attach_shortcut_rows(*flattened.view.options, preferences.options_runtime,
-                             preferences.shortcut_editor, command_registry);
-        attach_bgm_shortcut(flattened.view.compose, command_registry);
+                             preferences.shortcut_editor, command_input.registry());
         flattened.view.chart_import.refill(views.project.chart_import, session.history.document.revision);
         flattened.view.close_confirmation = lifecycle.close_confirmation();
         flattened.view.setup->selected_chart_id = flattened.view.selected_chart_id;
@@ -2848,7 +2326,7 @@ struct application_t::implementation_t {
         const auto tap_clock = views.project.tap_runtime.visible()
             ? read_tap_clock(tap_clock_context) : tap_timing_clock_t{};
         build_tap_timing_view(views.project.tap_runtime, session.history.document, tap_clock,
-                           command_registry, flattened.view);
+                           command_input.registry(), flattened.view);
         publish_tap_assist();
         wormedit::sys::build_recent_files_view(preferences.program_preferences, flattened.view);
         if (update_service) {
@@ -2944,7 +2422,7 @@ struct application_t::implementation_t {
         wormedit::sys::apply_timing_settings_action(commands, action.timing_settings);
         wormedit::sys::apply_preview_mix_action(commands, action.preview_mix);
         publish_tap_assist();
-        consume_shortcut_capture(preferences.shortcut_editor, action, command_registry,
+        consume_shortcut_capture(preferences.shortcut_editor, action, command_input.registry(),
                                  preferences.program_preferences, platform.notification_sink);
         const bool shortcut_handled =
             process_compose_frame_action(action, viewport_delta_seconds, tap_applied);
@@ -2991,13 +2469,9 @@ struct application_t::implementation_t {
     void compose_frame_ui(frontend_workspace_view_t& flattened, double viewport_delta_seconds) {
         const auto frame_nuklear_previous =
             wormedit::sys::frame_timing().enter(wormedit::sys::frame_phase_t::nuklear);
-        for (const auto& diagnostic : refresh_command_states())
-            platform.notification_sink.post(to_notification_severity(diagnostic.severity),
-                notification_source_t::input, diagnostic.message);
-        wormedit::sys::build_menu_commands_view(command_registry, flattened.view, command_menu_shortcuts);
-        build_command_menu_view(command_registry, command_menu_shortcuts, flattened.view);
+        command_input.fill_menus(flattened.view);
 #if defined(WORMEDIT_HAS_MACOS_MENU)
-        wormedit::sys::refresh_macos_menu_shortcuts(command_registry);
+        wormedit::sys::refresh_macos_menu_shortcuts(command_input.registry());
 #endif
         const auto project_directory = session.project_identity.asset_base.generic_string();
         worm_ui_frontend_set_project_directory(project_directory.c_str());
@@ -3005,10 +2479,12 @@ struct application_t::implementation_t {
         active_file_job.refill(flattened.view.file_jobs);
         auto action = worm_ui_frontend_compose(&flattened.view);
         refresh_sound_selection_context(action, commands);
-        const auto revision_before_menu_command = session.history.document.revision;
-        dispatch_menu_command(action);
-        menu_command_revised_document =
-            session.history.document.revision != revision_before_menu_command;
+        if (action.command_menu_invoked)
+            command_input.dispatch_palette_command(action.command_menu_command_id, action.stamp, action.tab,
+                                                   action.input.shortcuts);
+        else
+            command_input.dispatch_menu_command(action.menu_command_id, action.compose, action.stamp,
+                                                action.input.shortcuts);
         views.project.compose_scene_cache.waveform.hover_timing =
             compose_scene_cache_t::hover_timing_snapshot_t::from(flattened.view, action.input.hover_source);
         commands.project.bgm.bgm_bar_window_capture =

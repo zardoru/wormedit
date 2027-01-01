@@ -319,3 +319,20 @@ TEST_CASE("Offset fit stages hint feedback and cancel preserves timing", "[unit]
     expect_fit(fixture.history.undo.empty());
     expect_fit(fixture.action.audio_offset_drag.action == WORM_UI_AUDIO_OFFSET_DRAG_COMMIT);
 }
+
+TEST_CASE("a waveform fit ends when its tab, song, revision or lock changes", "[sys][beat-fit]") {
+    fit_fixture_t fixture{false};
+    fixture.send(WORM_UI_COMPOSE_INPUT_BEAT_FIT_BEGIN, 120);
+    REQUIRE(fixture.cache.timing.beat_fit_drag);
+    const auto drop = [&](bool timing_locked = false) {
+        fixture.cache.drop_stale_fit_captures(fixture.history.document, fixture.workspace, timing_locked, false);
+        return !fixture.cache.timing.beat_fit_drag;
+    };
+    CHECK_FALSE(drop());
+    SECTION("tab") { fixture.workspace.active_tab = workspace_tab_t::metadata; }
+    SECTION("song") { fixture.workspace.transport.audio_asset = asset_id_t{7}; }
+    SECTION("chart") { fixture.workspace.selected_chart.reset(); }
+    SECTION("revision") { ++fixture.history.document.revision; }
+    SECTION("lock") { CHECK(drop(true)); }
+    CHECK(drop());
+}

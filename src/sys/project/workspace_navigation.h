@@ -49,4 +49,17 @@ struct workspace_navigation_t {
         cursor = std::move(interaction);
     }
 };
+
+// Cancels a gesture that Compose no longer shows or whose revision is gone, and drops the editor
+// state of a chart that is no longer selected.
+inline void drop_stale_interaction(std::optional<editor_interaction_state_t>& interaction,
+                                   document_history_t& history, const workspace_controller_t& workspace) {
+    if (!interaction) return;
+    const bool is_selected = workspace.selected_chart == interaction->chart;
+    if (interaction->is_pending() &&
+        (!is_selected || interaction->is_stale(history.document.revision) ||
+         workspace.active_tab != workspace_tab_t::compose))
+        (void)dispatch_editor_action(history, *interaction, cancel_editor_gesture_action_t{});
+    if (!is_selected) interaction.reset();
+}
 } // namespace wormedit::sys

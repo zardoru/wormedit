@@ -56,6 +56,7 @@
 #include "sys/compose/input/compose_input.h"
 #include "sys/compose/actions/compose_actions.h"
 #include "sys/compose/views/recipe_form.h"
+#include "sys/project/workspace_navigation.h"
 #include "sys/project/workspace_view.h"
 #include "sys/project/workspace_frame_view.h"
 #include "sys/audio/transport_player_actions.h"
@@ -243,23 +244,6 @@ void remember_created_chart_snap(application_command_state_t& state, bool handle
     if (handled && kind == WORM_UI_PROJECT_CHART_NEW && selected && selected != previous) {
         remember_snap_denominator(state, *selected, settings.snap_for(state.preferences.editor_preferences.default_snap).value);
     }
-}
-
-auto refresh_timing_grid(const wormedit::chart_document_t& chart,
-                         application_command_state_t& application_state) -> timing_grid_state_t {
-    const auto snap = wormedit::filter_snap_denominators(
-        chart.divisions_per_standard_measure, wormedit::sys::compose_snap_preferences(application_state, chart.id),
-        wormedit::sys::requested_snap_denominator(application_state, chart.id));
-    timing_grid_state_t state{.chart = chart.id,
-                              .supported_denominators = snap.supported_denominators,
-                              .active_denominator = snap.active_denominator,
-                              .active_was_fallback = snap.active_was_fallback};
-    // Preserve a selected valid denominator across timing gestures, while an
-    // incompatible chart safely uses the exact one-row fallback.
-    if (snap && !snap.inserted_resolution_fallback) {
-        remember_snap_denominator(application_state, chart.id, snap.active_denominator);
-    }
-    return state;
 }
 
 void initialize_program_preferences(wormedit::sys::program_preferences_runtime_t& preferences,
@@ -673,28 +657,6 @@ auto dispatch_workspace_selection_action(const wormedit::ui::workspace_action_t&
     }
     default:
         return std::nullopt;
-    }
-}
-
-void cancel_stale_compose_interaction(
-    std::optional<wormedit::editor_interaction_state_t>& compose_interaction_state,
-    wormedit::document_history_t& history,
-    const wormedit::workspace_controller_t& workspace) {
-    if (compose_interaction_state) {
-        const auto& state = *compose_interaction_state;
-        const bool selected_chart_changed =
-            !workspace.selected_chart || *workspace.selected_chart != state.chart;
-        const bool pending_is_stale = state.is_stale(history.document.revision);
-        const bool compose_inactive =
-            workspace.active_tab != wormedit::workspace_tab_t::compose;
-        if (state.is_pending() &&
-            (selected_chart_changed || pending_is_stale || compose_inactive)) {
-            (void)wormedit::dispatch_editor_action(history, *compose_interaction_state,
-                                                   wormedit::cancel_editor_gesture_action_t{});
-        }
-        if (selected_chart_changed) {
-            compose_interaction_state.reset();
-        }
     }
 }
 
@@ -1984,7 +1946,7 @@ struct application_t::implementation_t {
         if (session.workspace.selected_chart) {
             const auto chart = session.history.read_chart(*session.workspace.selected_chart);
             if (chart != nullptr) {
-                views.project.timing_grid = refresh_timing_grid(*chart, commands);
+                views.project.timing_grid = refresh_timing_grid(commands, *chart);
             }
         }
         if (views.project.audio_offset_drag &&
@@ -1997,28 +1959,9 @@ struct application_t::implementation_t {
             views.project.audio_offset_drag.reset();
             views.project.audio_offset_drag_tab.reset();
         }
-        if (views.project.compose_scene_cache.timing.beat_fit_drag &&
-            (session.workspace.active_tab != wormedit::workspace_tab_t::compose ||
-             !session.workspace.selected_chart ||
-             !views.project.compose_scene_cache.timing.beat_fit_drag->stamp.is_current(
-                 session.history.document, *session.workspace.selected_chart,
-                 document_identity_policy_t::revision_only) ||
-             session.workspace.transport.audio_asset !=
-                 views.project.compose_scene_cache.timing.beat_fit_asset ||
-             commands.project.timing_recipe.timing_locked)) {
-            views.project.compose_scene_cache.clear_beat_fit_capture();
-        }
-        if (views.project.compose_scene_cache.timing.offset_fit_drag &&
-            (session.workspace.active_tab != wormedit::workspace_tab_t::compose ||
-             !session.workspace.selected_chart ||
-             !views.project.compose_scene_cache.timing.offset_fit_drag->beat.stamp.is_current(
-                 session.history.document, *session.workspace.selected_chart,
-                 document_identity_policy_t::revision_only) ||
-             session.workspace.transport.audio_asset !=
-                 views.project.compose_scene_cache.timing.offset_fit_drag->asset ||
-             commands.audio_offset_edits_locked())) {
-            views.project.compose_scene_cache.timing.offset_fit_drag.reset();
-        }
+        views.project.compose_scene_cache.drop_stale_fit_captures(
+            session.history.document, session.workspace, commands.project.timing_recipe.timing_locked,
+            commands.audio_offset_edits_locked());
     }
 
     void dispatch_bgm_mix_frame_action(wormedit::ui::workspace_action_t& action, bool shortcut_handled) {
@@ -2773,8 +2716,7 @@ struct application_t::implementation_t {
                 if (views.project.compose_interaction_state) views.project.compose_interaction_state->clear_authoring_selection();
                 session.history.selections = {};
             }
-            cancel_stale_compose_interaction(views.project.compose_interaction_state, session.history,
-                                             session.workspace);
+            drop_stale_interaction(views.project.compose_interaction_state, session.history, session.workspace);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
             if (session.workspace.active_tab == wormedit::workspace_tab_t::compose &&
                 views.project.compose_interaction_state &&

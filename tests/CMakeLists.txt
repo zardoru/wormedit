@@ -159,6 +159,7 @@ add_executable(wormedit_core_tests
     sys/bookmark_rename_commands_tests.cpp
     sys/compose_playhead_skip_tests.cpp
     sys/compose_bgm_bar_tests.cpp
+    sys/workspace_navigation_tests.cpp
     sys/sound_list_projection_tests.cpp
     sys/bga_list_projection_tests.cpp
     ../src/sys/resources/bga_list_view.cpp

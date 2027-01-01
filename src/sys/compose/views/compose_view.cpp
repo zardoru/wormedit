@@ -1,5 +1,6 @@
 #include <wormedit/core/bgm_columns.h>
 #include "ui/frontend/compose_sounds_view.h"
+#include "sys/timing/timing_view.h"
 #include "sys/request_stamp_check.h"
 #include "sys/app/semantic_layer_state.h"
 #include "sys/compose/compose_scroll_geometry.h"
@@ -76,6 +77,21 @@ compose_scene_cache_t::compose_scene_cache_t(const compose_scene_cache_t&) = def
 compose_scene_cache_t::compose_scene_cache_t(compose_scene_cache_t&&) noexcept = default;
 auto compose_scene_cache_t::operator=(const compose_scene_cache_t&) -> compose_scene_cache_t& = default;
 auto compose_scene_cache_t::operator=(compose_scene_cache_t&&) noexcept -> compose_scene_cache_t& = default;
+
+void compose_scene_cache_t::drop_stale_fit_captures(const song_document_t& document,
+    const workspace_controller_t& workspace, bool timing_locked, bool audio_offset_locked) {
+    const auto is_current = [&](const chart_stamp_t& stamp, const std::optional<asset_id_t>& asset) {
+        return workspace.active_tab == workspace_tab_t::compose && workspace.selected_chart &&
+            stamp.is_current(document, *workspace.selected_chart, document_identity_policy_t::revision_only) &&
+            workspace.transport.audio_asset == asset;
+    };
+    const auto& beat = timing.beat_fit_drag;
+    if (beat && (timing_locked || !is_current(beat->stamp, timing.beat_fit_asset)))
+        clear_beat_fit_capture();
+    const auto& offset = timing.offset_fit_drag;
+    if (offset && (audio_offset_locked || !is_current(offset->beat.stamp, offset->asset)))
+        timing.offset_fit_drag.reset();
+}
 
 void compose_scene_cache_t::invalidate_scene_cache() {
     scene.index.invalidate_value();
@@ -782,6 +798,19 @@ auto compose_snap_preferences(const application_command_state_t& state, wormedit
     std::ranges::copy(chart_snap_preferences, result.begin());
     result.back() = requested_snap_denominator(state, chart);
     return result;
+}
+
+auto refresh_timing_grid(application_command_state_t& application_state, const wormedit::chart_document_t& chart)
+    -> timing_grid_state_t {
+    auto snap = wormedit::filter_snap_denominators(chart.divisions_per_standard_measure,
+                                                   compose_snap_preferences(application_state, chart.id),
+                                                   requested_snap_denominator(application_state, chart.id));
+    if (snap && !snap.inserted_resolution_fallback)
+        remember_snap_denominator(application_state, chart.id, snap.active_denominator);
+    return {.chart = chart.id,
+            .supported_denominators = std::move(snap.supported_denominators),
+            .active_denominator = snap.active_denominator,
+            .active_was_fallback = snap.active_was_fallback};
 }
 
 namespace compose_projection_detail {

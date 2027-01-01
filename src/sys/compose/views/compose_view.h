@@ -72,6 +72,7 @@ struct semantic_layer_membership_counts_t;
 class generator_runtime_t;
 struct frontend_workspace_view_t;
 struct bmson_projection_cache_t;
+struct timing_grid_state_t;
 namespace compose_input_detail { struct compose_input_context_t; }
 struct compose_onset_analysis_t;
 
@@ -653,6 +654,10 @@ struct compose_scene_cache_t {
             wormedit::notification_severity_t::error};
     } frame;
 
+    // Ends waveform fits that began on another revision, chart or song, or that a lock now forbids.
+    void drop_stale_fit_captures(const wormedit::song_document_t& document,
+                                 const wormedit::workspace_controller_t& workspace, bool timing_locked,
+                                 bool audio_offset_locked);
     void clear_beat_fit_capture() {
         timing.beat_fit_drag.reset();
         timing.beat_fit_asset.reset();
@@ -706,6 +711,10 @@ void remember_snap_denominator(application_command_state_t& application_state, w
                                std::uint64_t denominator);
 auto compose_snap_preferences(const application_command_state_t& state, wormedit::chart_id_t chart)
     -> std::array<std::uint64_t, chart_snap_preferences.size() + 1>;
+// The snaps the chart can represent. Remembers the chosen one while it is among them; a chart that
+// cannot represent it uses the exact one-row fallback and keeps the choice.
+auto refresh_timing_grid(application_command_state_t& application_state, const wormedit::chart_document_t& chart)
+    -> timing_grid_state_t;
 
 
 auto toggle_compose_audio_offset_lock(const wormedit::ui::request_stamp_t& request,

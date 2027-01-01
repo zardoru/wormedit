@@ -21,6 +21,7 @@ namespace ui { struct options_action_t; }
 namespace sys {
 struct application_command_state_t;
 struct editor_views_t;
+struct frame_demand_t;
 struct options_runtime_t;
 struct project_audio_sources_t;
 struct project_session_t;
@@ -45,8 +46,8 @@ public:
     void close_outputs();
     void cancel_background_work();
 
-    [[nodiscard]] auto needs_playback_frames() const -> bool;
-    [[nodiscard]] auto is_scrubbing() const -> bool;
+    // Every frame while something sounds, and nothing otherwise.
+    [[nodiscard]] auto frame_demand() const -> frame_demand_t;
     [[nodiscard]] auto selected_waveform_rate() const -> std::optional<std::uint32_t>;
 
     // Borrowed inputs for the audition dispatcher, tap clock and frame projection.

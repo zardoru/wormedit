@@ -832,6 +832,7 @@ endif()
 if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
     add_executable(wormedit_frontend_event_harness_tests
         sys/application_lifetime_tests.cpp
+        sys/frame_wake_tests.cpp
         ../src/sys/app/application_lifetime.cpp
         ../src/sys/app/application_startup.cpp
         ../src/sys/app/platform_recovery.cpp

@@ -23,7 +23,7 @@
 #if defined(WORMEDIT_HAS_MACOS_MENU)
 #include "sys/app/macos_menu.h"
 #endif
-#include "sys/app/caret_blink.h"
+#include "sys/app/frame_wake.h"
 #include "sys/app/frame_cadence.h"
 #include "sys/app/frame_pace.h"
 #include "sys/app/frame_demand.h"
@@ -1493,12 +1493,10 @@ struct application_t::implementation_t {
         if (is_running()) phase_ = phase_t::quitting;
     }
 
-    // Nuklear settles in the frames after an input event (popups open, hover resolves).
-    int input_settle_frames_{};
+    frame_wake_t frame_wake_;
     wormedit::sys::frame_cadence_t frame_cadence_;
     wormedit::sys::frame_pace_t frame_pace_;
     std::uint64_t expected_presentation_ns_{};
-    wormedit::sys::caret_blink_t caret_blink_{};
 
     struct AudioOffsetDragContext {
         const wormedit::ui::workspace_action_t& action;
@@ -3737,86 +3735,6 @@ struct application_t::implementation_t {
         compose_frame_ui(flattened, frame.viewport_delta_seconds);
     }
 
-    static constexpr int input_settle_frame_count = 3;
-
-    static auto is_keyboard_key_held() -> bool {
-        int count = 0;
-        const bool* keys = SDL_GetKeyboardState(&count);
-        if (!keys) return false;
-        // Lock keys can read as down while merely toggled on; they are not a held input.
-        const auto is_lock = [](int code) {
-            return code == SDL_SCANCODE_CAPSLOCK || code == SDL_SCANCODE_NUMLOCKCLEAR ||
-                   code == SDL_SCANCODE_SCROLLLOCK;
-        };
-        for (int code = 0; code < count; ++code)
-            if (keys[code] && !is_lock(code)) return true;
-        return false;
-    }
-
-    // What the next frame needs, from the state this frame left behind. Anything that
-    // changes on screen without input, a job, a wake or one of these demands is caught
-    // late by the idle limit in frame_pacing.h, so a missed source is slow, not frozen.
-    auto next_frame_demand() -> wormedit::sys::frame_demand_t {
-        using wormedit::sys::frame_demand_t;
-        if (platform.event_batch.events_admitted() > 0) input_settle_frames_ = input_settle_frame_count;
-        if (platform.event_batch.has_pending()) return frame_demand_t::every_frame("retained input event");
-        if (input_settle_frames_ > 0) {
-            --input_settle_frames_;
-            return frame_demand_t::every_frame("input settle");
-        }
-        if (SDL_GetMouseState(nullptr, nullptr) != 0) return frame_demand_t::every_frame("pointer button held");
-        if (is_keyboard_key_held()) return frame_demand_t::every_frame("key held");
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        if (transport.needs_playback_frames())
-            return frame_demand_t::every_frame("audio playback");
-        // The scrub sound only stops, and playback only resumes, from per-frame updates.
-        if (transport.is_scrubbing()) return frame_demand_t::every_frame("scrub audio");
-#endif
-        const auto& viewport = views.compose_viewport_input;
-        if (viewport.is_autoscroll_active() || viewport.is_momentum_active() ||
-            viewport.is_trackpad_active())
-            return frame_demand_t::every_frame("viewport scroll");
-        if (worm_ui_frontend_take_scroll_settle()) return frame_demand_t::every_frame("scroll settle");
-        const auto now_ns = SDL_GetTicksNS();
-        return wormedit::sys::merge_all({notification_expiry_demand(now_ns),
-                                         background_job_demand(now_ns),
-                                         caret_blink_demand(now_ns)});
-    }
-
-    // Keyboard or click input restarts the caret visible; then the frontend is styled for
-    // the phase the caret is in now. Runs after events and before the UI is composed.
-    void update_caret_phase() {
-        const auto now_ns = SDL_GetTicksNS();
-        if (platform.event_batch.has_caret_input()) caret_blink_.restart(now_ns);
-        worm_ui_frontend_set_caret_visible(caret_blink_.is_visible(now_ns));
-    }
-
-    // A focused text field needs one frame per caret phase change, and nothing otherwise.
-    auto caret_blink_demand(std::uint64_t now_ns) const -> wormedit::sys::frame_demand_t {
-        if (!worm_ui_frontend_text_caret_active()) return wormedit::sys::frame_demand_t::none();
-        return wormedit::sys::frame_demand_t::at(caret_blink_.next_change_ns(now_ns), "caret blink");
-    }
-
-    // The status line and warning toasts expire by themselves; wake when they do.
-    auto notification_expiry_demand(std::uint64_t now_ns) const -> wormedit::sys::frame_demand_t {
-        const auto expiry = platform.notifications.next_expiry();
-        if (!expiry) return wormedit::sys::frame_demand_t::none();
-        const auto remaining = std::max(*expiry - notification_frame_time(),
-                                        wormedit::notification_time_t::zero());
-        return wormedit::sys::frame_demand_t::at(
-            now_ns + static_cast<std::uint64_t>(remaining.count()), "notification expiry");
-    }
-
-    // Jobs that report progress or hold a busy UI redraw at a low cadence; their
-    // completion also wakes the loop through the scheduler hook.
-    auto background_job_demand(std::uint64_t now_ns) const -> wormedit::sys::frame_demand_t {
-        if (!jobs.is_file_job_busy(background_jobs_t::file_job_scope_t::project_save) &&
-            !session.is_autosave_busy())
-            return wormedit::sys::frame_demand_t::none();
-        return wormedit::sys::frame_demand_t::after(now_ns, wormedit::sys::low_cadence_period_ns,
-                                                    "background job");
-    }
-
     void record_frame_motion([[maybe_unused]] std::uint64_t frame_start_ns, [[maybe_unused]] bool drawn) {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         const auto& row = commands.project.transport.preview_playhead_absolute_row;
@@ -3840,7 +3758,13 @@ struct application_t::implementation_t {
         persist_session_preferences(preferences.program_preferences, commands,
                                     platform.notification_sink);
         wormedit::sys::frame_timing().enter(wormedit::sys::frame_phase_t::render);
-        const auto demand = next_frame_demand();
+        auto playback = frame_demand_t::none();
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+        playback = transport.frame_demand();
+#endif
+        const auto demand = frame_wake_.next_demand(
+            platform.event_batch, playback, views.compose_viewport_input, platform.notifications,
+            jobs.is_file_job_busy(background_jobs_t::file_job_scope_t::project_save) || session.is_autosave_busy());
         const auto before = wormedit::common::window_presentation_t::from(platform.lifetime.runtime.window.handle);
         const auto idle = wormedit::sys::render_application_frame(
             platform.lifetime.runtime.window, frame_start_ns, demand);
@@ -3881,7 +3805,7 @@ struct application_t::implementation_t {
                 SDL_GetKeyboardFocus() == window);
         }
         poll_frame_events();
-        update_caret_phase();
+        frame_wake_.update_caret_phase(platform.event_batch);
         import_frame_drops();
         const auto viewport_delta = poll_frame_jobs();
 #ifdef __EMSCRIPTEN__

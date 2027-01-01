@@ -3,6 +3,7 @@
 #include "sys/app/application_command_state.h"
 #include "sys/app/semantic_layer_state.h"
 #include "sys/app/application_editor_views.h"
+#include "sys/app/frame_demand.h"
 #include "sys/app/frame_timing.h"
 #include "sys/app/project_session.h"
 #include "sys/app/thread_priority.h"
@@ -575,8 +576,11 @@ struct application_transport_t::implementation_t final : transport_commands_t {
         resident_loader.cancel();
         waveform_runtime.shutdown();
     }
-    auto needs_playback_frames() const -> bool {
-        return is_preview_playing() || audition_session.is_active();
+    auto frame_demand() const -> frame_demand_t {
+        if (is_preview_playing() || audition_session.is_active())
+            return frame_demand_t::every_frame("audio playback");
+        // The scrub sound only stops, and playback only resumes, from per-frame updates.
+        return scrub.busy() ? frame_demand_t::every_frame("scrub audio") : frame_demand_t::none();
     }
 };
 
@@ -627,8 +631,7 @@ void application_transport_t::apply_audio_preferences(const audio_preferences_t&
 void application_transport_t::close_outputs() { impl_->close_outputs(); }
 void application_transport_t::cancel_background_work() { impl_->cancel_background_work(); }
 
-auto application_transport_t::needs_playback_frames() const -> bool { return impl_->needs_playback_frames(); }
-auto application_transport_t::is_scrubbing() const -> bool { return impl_->scrub.busy(); }
+auto application_transport_t::frame_demand() const -> frame_demand_t { return impl_->frame_demand(); }
 
 auto application_transport_t::selected_waveform_rate() const -> std::optional<std::uint32_t> {
     const auto& analysis = impl_->waveform_runtime.waveform_analysis();

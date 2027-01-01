@@ -1,5 +1,6 @@
 #pragma once
 
+#include "sys/audio/audio_offset_actions.h"
 #include "sys/audio/inline_preview_cursor.h"
 #include "sys/audio/player_preview_presenter.h"
 #include "sys/audio/tap_timing_runtime.h"
@@ -16,7 +17,6 @@
 #include "sys/timing/timing_edit_runtime.h"
 #include "sys/timing/timing_view.h"
 
-#include <wormedit/core/audio_offset_editor.h>
 #include <wormedit/core/editor_navigation_input.h>
 #include <wormedit/core/viewport_input.h>
 
@@ -32,8 +32,7 @@ struct editor_views_t {
     // Captured edits, project scenes and drafts all start fresh on replacement.
     // The whole Tap assistant and chart-import dialog belong to the target project.
     struct project_t {
-        std::optional<proposal_t<audio_offset_drag_t>> audio_offset_drag{};
-        std::optional<workspace_tab_t> audio_offset_drag_tab{};
+        std::optional<audio_offset_gesture_t> audio_offset_drag{};
         timing_scene_cache_t timing_scene_cache{};
         runtime::timing_edit_t timing_edit{};
         compose_scene_cache_t compose_scene_cache{};
@@ -65,7 +64,6 @@ struct editor_views_t {
     // Owner policy retains both the playback anchor and follow fraction.
     inline_preview_cursor_t inline_preview_cursor{};
     std::optional<tap_timing_assist_publication_t> published_assist{};
-    std::optional<std::uint64_t> last_tap_event_ns{};
     // Starts true so the first frame reads the clipboard the application started with.
     bool system_clipboard_changed{true};
     std::uint64_t compose_viewport_last_ticks{};

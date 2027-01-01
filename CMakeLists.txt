@@ -891,6 +891,10 @@ if(WORMEDIT_BUILD_APP)
         src/sys/commands/menu_command_view.cpp
         src/sys/commands/preference_commands.cpp
         src/sys/commands/project_commands.cpp
+        src/sys/audio/audio_slicer_actions.cpp
+        src/sys/audio/rendered_audio_export.cpp
+        src/sys/audio/tap_clock.cpp
+        src/sys/audio/tap_timing_panel.cpp
         src/sys/audio/tap_timing_runtime.cpp
         src/sys/app/platform_recovery.cpp
         src/sys/notifications/notification_smoke.cpp

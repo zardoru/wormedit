@@ -1,7 +1,6 @@
 #include <wormedit/core/bgm_columns.h>
 #include "ui/frontend/compose_sounds_view.h"
 #include "sys/timing/timing_view.h"
-#include "sys/request_stamp_check.h"
 #include "sys/app/semantic_layer_state.h"
 #include "sys/compose/compose_scroll_geometry.h"
 #include "ui/compose_screen_axis.h"
@@ -2435,25 +2434,6 @@ void populate_compose_view(frontend_workspace_view_t& flattened,
     populate_compose_final_projection(final_context);
     populate_note_stem_sources(flattened, cache, history.document);
     build_loop_selection_controls_view(view, application_state);
-}
-
-auto toggle_compose_audio_offset_lock(const wormedit::ui::request_stamp_t& request,
-    const wormedit::document_history_t& history, const wormedit::workspace_controller_t& workspace,
-    application_command_state_t& application, compose_scene_cache_t& cache,
-    std::optional<wormedit::proposal_t<wormedit::audio_offset_drag_t>>& drag,
-    std::optional<wormedit::workspace_tab_t>& drag_tab) -> std::string {
-    if (workspace.active_tab != wormedit::workspace_tab_t::compose || !workspace.selected_chart)
-        return "Audio offset lock ignored because the chart or document revision changed.";
-    if (!wormedit::sys::request_stamp_current(request, history.document, *workspace.selected_chart))
-        return wormedit::stale_action_message("Audio offset lock");
-    application.project.timing_recipe.audio_offset_locked = !application.project.timing_recipe.audio_offset_locked;
-    if (application.project.timing_recipe.audio_offset_locked) {
-        drag.reset();
-        drag_tab.reset();
-        cache.timing.offset_fit_drag.reset();
-        cache.timing.proposed_offset_timing_index = {};
-    }
-    return application.project.timing_recipe.audio_offset_locked ? "Audio offset locked." : "Audio offset unlocked.";
 }
 
 } // namespace wormedit::sys

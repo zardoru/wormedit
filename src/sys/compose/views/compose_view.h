@@ -33,7 +33,6 @@
 #include <wormedit/core/bmson_sound_channel_editor.h>
 #include <wormedit/core/editor_scene.h>
 #include <wormedit/core/bpm_editor.h>
-#include <wormedit/core/audio_offset_editor.h>
 #include <wormedit/core/tap_timing_apply.h>
 #include <wormedit/core/interaction_queries.h>
 #include <wormedit/core/resource_assignment.h>
@@ -716,12 +715,6 @@ auto compose_snap_preferences(const application_command_state_t& state, wormedit
 auto refresh_timing_grid(application_command_state_t& application_state, const wormedit::chart_document_t& chart)
     -> timing_grid_state_t;
 
-
-auto toggle_compose_audio_offset_lock(const wormedit::ui::request_stamp_t& request,
-    const wormedit::document_history_t& history, const wormedit::workspace_controller_t& workspace,
-    application_command_state_t& application, compose_scene_cache_t& cache,
-    std::optional<wormedit::proposal_t<wormedit::audio_offset_drag_t>>& drag,
-    std::optional<wormedit::workspace_tab_t>& drag_tab) -> std::string;
 
 // Projects the audio fallback outcome of missing sounds into the compose view (arena-backed).
 void populate_compose_keysound_fallbacks(frontend_workspace_view_t& flattened,

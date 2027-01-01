@@ -16,6 +16,9 @@
 namespace wormedit::ui { struct audio_slices_view_t; }
 
 namespace wormedit::sys {
+class compose_auditions_t;
+class sdl_audition_output_t;
+
 // Where a chart starts to play a whole recording, when it does so exactly once.
 struct whole_playback_t {
     [[nodiscard]] static auto find(const chart_document_t&, resource_id_t) -> std::optional<whole_playback_t>;
@@ -74,6 +77,8 @@ public:
     // piece becomes a sound. Neither writes a file.
     void slice(document_history_t&, workspace_controller_t&, ui::audio_slicer_plan_key_t);
     void populate(ui::audio_slices_view_t&, const session_t&);
+    void dispatch(const ui::audio_slicer_action_t&, document_history_t&, workspace_controller_t&,
+                  compose_auditions_t&, sdl_audition_output_t*);
 private:
     notification_sink_t notifications_;
     struct source_t {

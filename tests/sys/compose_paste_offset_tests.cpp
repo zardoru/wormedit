@@ -1,5 +1,6 @@
 // Paste preview and pointer paste, plus offset-lock capture handling.
 #include "frame_timing_fixtures.h"
+#include "sys/audio/audio_offset_actions.h"
 #include "ui/compose_screen_axis.h"
 #include "../support/stale_action_assertions.h"
 #include <catch2/catch_test_macros.hpp>
@@ -195,13 +196,12 @@ TEST_CASE("Offset lock action rejects stale binding without clearing captured ed
     wormedit::ui::workspace_action_t action{};
     action.stamp.chart_id.value = fixture.interaction->chart.value;
     action.stamp.document_revision = fixture.history.document.revision + 1;
-    std::optional<proposal_t<audio_offset_drag_t>> drag{proposal_t<audio_offset_drag_t>{}};
-    std::optional<workspace_tab_t> tab{workspace_tab_t::compose};
+    std::optional<audio_offset_gesture_t> drag{audio_offset_gesture_t{{}, workspace_tab_t::compose}};
     const auto message = toggle_compose_audio_offset_lock(action.stamp, fixture.history, *fixture.binding.value,
-        fixture.application, fixture.cache, drag, tab);
+        fixture.application, fixture.cache, drag);
     test::check_stale_action_message(message, "Audio offset lock");
     expect_compose_test(!fixture.application.project.timing_recipe.audio_offset_locked);
-    expect_compose_test(drag.has_value() && tab.has_value());
+    expect_compose_test(drag.has_value());
     expect_compose_test(fixture.history.undo.empty());
 }
 
@@ -279,8 +279,7 @@ TEST_CASE("Offset locking takes precedence over a captured release and never rep
     REQUIRE(begun.value);
     auto updated = begun.value->revise(fixture.history.document, {}, 4800);
     REQUIRE(updated.value);
-    std::optional<proposal_t<audio_offset_drag_t>> drag{updated.value};
-    std::optional<workspace_tab_t> tab = workspace_tab_t::compose;
+    std::optional<audio_offset_gesture_t> drag{audio_offset_gesture_t{*updated.value, workspace_tab_t::compose}};
     fixture.cache.timing.offset_fit_drag = compose_scene_cache_t::offset_fit_drag_t{};
     fixture.cache.timing.beat_fit_drag = proposal_t<beat_interval_drag_t>{};
     static_cast<void>(fixture.cache.timing.proposed_offset_timing_index.get_or_build(signed_rational_t{1, 10},
@@ -292,15 +291,15 @@ TEST_CASE("Offset locking takes precedence over a captured release and never rep
     action.stamp.document_revision = fixture.history.document.revision;
     action.audio_offset_drag.action = WORM_UI_AUDIO_OFFSET_DRAG_COMMIT;
     (void)toggle_compose_audio_offset_lock(action.stamp, fixture.history, *fixture.binding.value,
-        fixture.application, fixture.cache, drag, tab);
+        fixture.application, fixture.cache, drag);
     expect_compose_test(fixture.application.project.timing_recipe.audio_offset_locked);
-    expect_compose_test(!drag && !tab && !fixture.cache.timing.offset_fit_drag);
+    expect_compose_test(!drag && !fixture.cache.timing.offset_fit_drag);
     expect_compose_test(!fixture.cache.timing.proposed_offset_timing_index.key());
     expect_compose_test(fixture.cache.timing.beat_fit_drag.has_value());
     expect_compose_test(fixture.history.undo.empty());
     (void)toggle_compose_audio_offset_lock(action.stamp, fixture.history, *fixture.binding.value,
-        fixture.application, fixture.cache, drag, tab);
+        fixture.application, fixture.cache, drag);
     expect_compose_test(!fixture.application.project.timing_recipe.audio_offset_locked);
-    expect_compose_test(!drag && !tab && !fixture.cache.timing.offset_fit_drag);
+    expect_compose_test(!drag && !fixture.cache.timing.offset_fit_drag);
     expect_compose_test(fixture.history.undo.empty());
 }

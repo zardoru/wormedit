@@ -5,6 +5,7 @@
 #include <wormedit/core/editor_axis.h>
 
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
+#include "sys/audio/audio_offset_actions.h"
 #include <wormedit/core/bpm_editor.h>
 #include <wormedit/core/timing.h>
 
@@ -397,16 +398,6 @@ void build_compose_proposed_grid_view(frontend_workspace_view_t& flattened,
 
 namespace {
 
-auto audio_offset_drag_matches(const std::optional<proposal_t<audio_offset_drag_t>>& drag,
-                               const std::optional<workspace_tab_t>& drag_tab,
-                               const workspace_controller_t& workspace,
-                               const document_history_t& history) -> bool {
-    return drag && drag_tab && workspace.selected_chart &&
-           *drag_tab == workspace_tab_t::compose &&
-           drag->stamp.is_current(history.document, *workspace.selected_chart,
-                                  document_identity_policy_t::revision_only);
-}
-
 template <class Factory>
 void build_proposed_timing_index(const Factory& make_candidate, std::optional<timing_index_t>& value) {
     value.reset();
@@ -462,17 +453,17 @@ void populate_audio_offset_overlay(frontend_workspace_view_t& flattened,
                                    const workspace_controller_t& workspace,
                                    compose_scene_cache_t& cache,
                                    const editor_interaction_state_t* interaction,
-                                   const std::optional<proposal_t<audio_offset_drag_t>>& drag,
-                                   const std::optional<workspace_tab_t>& drag_tab,
+                                   const std::optional<audio_offset_gesture_t>& drag,
                                    const audio::waveform_analysis_result_t* waveform_analysis) {
-    if (!audio_offset_drag_matches(drag, drag_tab, workspace, history)) return;
+    if (!drag || !drag->is_current(history.document, workspace.selected_chart, workspace_tab_t::compose)) return;
+    const auto& offset = drag->proposal.payload;
     flattened.view.compose.waveform_offset_drag_active = true;
     auto make_candidate = std::bind_front(make_proposed_offset_chart, std::cref(history),
-        *workspace.selected_chart, drag->payload.proposed_offset_seconds);
-    static_cast<void>(cache.timing.proposed_offset_timing_index.get_or_build(drag->payload.proposed_offset_seconds,
+        *workspace.selected_chart, offset.proposed_offset_seconds);
+    static_cast<void>(cache.timing.proposed_offset_timing_index.get_or_build(offset.proposed_offset_seconds,
         std::bind_front(build_proposed_timing_index<decltype(make_candidate)>, std::move(make_candidate))));
     build_offset_grid_view(flattened, cache, history, workspace, interaction);
-    update_proposed_beat_zero(flattened, drag->payload, waveform_analysis);
+    update_proposed_beat_zero(flattened, offset, waveform_analysis);
 }
 
 auto beat_fit_drag_matches(const compose_scene_cache_t& cache,
@@ -593,12 +584,11 @@ void populate_compose_waveform_overlays(
     bool overview_available, frontend_workspace_view_t& flattened,
     document_history_t& history, const workspace_controller_t& workspace,
     compose_scene_cache_t& cache, editor_interaction_state_t* interaction,
-    const std::optional<proposal_t<audio_offset_drag_t>>& audio_offset_drag,
-    const std::optional<workspace_tab_t>& audio_offset_drag_tab,
+    const std::optional<audio_offset_gesture_t>& audio_offset_drag,
     const audio::waveform_analysis_result_t* waveform_analysis) {
     if (!overview_available) return;
     populate_audio_offset_overlay(flattened, history, workspace, cache, interaction,
-                                  audio_offset_drag, audio_offset_drag_tab, waveform_analysis);
+                                  audio_offset_drag, waveform_analysis);
     if (!waveform_analysis || !waveform_analysis->waveform) return;
     cache.waveform.waveform_overview_total_frames = waveform_analysis->waveform->total_frames;
     cache.waveform.waveform_overview_sample_rate = waveform_analysis->waveform->sample_rate;

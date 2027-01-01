@@ -1,4 +1,5 @@
 #include "sys/project/workspace_frame_view.h"
+#include "sys/audio/audio_offset_actions.h"
 #include "sys/audio/player_preview_presenter.h"
 
 #include "sys/compose/views/compose_view.h"
@@ -33,7 +34,7 @@ void populate_workspace_frame_view(frontend_workspace_view_t& flattened,
         }
     }
     if (args.audio_offset_drag) {
-        const auto& drag = args.audio_offset_drag->payload;
+        const auto& drag = args.audio_offset_drag->proposal.payload;
         audio_view.offset_drag_active = true;
         audio_view.offset_drag_delta_frames = drag.delta_frames;
         audio_view.proposed_offset_numerator = drag.proposed_offset_seconds.numerator;

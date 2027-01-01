@@ -7,6 +7,7 @@
 #include "sys/compose/views/compose_hover_timing.h"
 #include "sys/app/frame_timing.h"
 
+#include "sys/audio/audio_offset_actions.h"
 #include "sys/audio/bmson_waveform_view.h"
 #include "sys/compose/views/compose_view.h"
 #include "sys/compose/views/compose_waveform_overlays.h"
@@ -471,7 +472,7 @@ void frontend_workspace_view_t::refill(const application_frame_projection_contex
             compose_waveform_overview_available, flattened, context.history, context.workspace,
             context.compose_scene_cache,
             context.compose_interaction_state ? &*context.compose_interaction_state : nullptr,
-            context.audio_offset_drag, context.audio_offset_drag_tab, compose_waveform_analysis);
+            context.audio_offset_drag, compose_waveform_analysis);
         populate_frame_minimap_density(flattened, context);
     }
     {

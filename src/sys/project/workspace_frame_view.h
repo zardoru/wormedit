@@ -2,7 +2,6 @@
 
 #include "sys/project/workspace_view.h"
 
-#include <wormedit/core/audio_offset_editor.h>
 #include <wormedit/core/command.h>
 #include <wormedit/core/export_cut_frames.h>
 #include <wormedit/core/workspace.h>
@@ -26,6 +25,7 @@ struct editor_preferences_t;
 namespace wormedit::sys {
 
 class player_preview_presenter_t;
+struct audio_offset_gesture_t;
 
 struct workspace_frame_transport_t {
     bool available{};
@@ -58,7 +58,7 @@ struct workspace_frame_view_args_t {
     const workspace_view_t& workspace;
     std::optional<chart_id_t> selected_chart;
     bool timing_locked{};
-    const std::optional<proposal_t<audio_offset_drag_t>>& audio_offset_drag;
+    const std::optional<audio_offset_gesture_t>& audio_offset_drag;
     workspace_frame_transport_t transport;
     player_preview_presenter_t& player_preview_presenter;
     bool player_preview_visible{};

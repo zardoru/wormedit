@@ -98,6 +98,8 @@
 #include "sys/project/chart_import_session.h"
 #include <wormedit/core/snap.h>
 #include <wormedit/core/chart_editor.h>
+#include "sys/audio/tap_clock.h"
+#include "sys/audio/tap_timing_panel.h"
 #include "sys/audio/tap_timing_runtime.h"
 #include <SDL3/SDL_filesystem.h>
 #include <wormedit/core/virtual_canvas.h>
@@ -235,13 +237,6 @@ using wormedit::sys::dispatch_compose_navigation_actions;
 using wormedit::sys::remember_snap_denominator;
 using wormedit::sys::selected_chart;
 
-auto post_callback_feedback(wormedit::notification_sink_t& notifications,
-                            wormedit::notification_severity_t severity,
-                            wormedit::notification_source_t source, std::string message) -> std::string {
-    notifications.post_feedback(severity, source, message);
-    return message;
-}
-
 void refresh_sound_selection_context(const wormedit::ui::workspace_action_t& action,
     application_command_state_t& sound_context) {
     sound_context.project.sound_selection.sound_selection_chart = action.stamp.chart_id;
@@ -271,200 +266,6 @@ void post_initial_application_feedback(wormedit::notification_sink_t& notificati
     bool loaded_primary, const std::filesystem::path& requested_primary_path,
     const wormedit::result_t<std::filesystem::path, std::string>& recovery) {
     notifications.post(wormedit::sys::make_initial_application_feedback(loaded_primary, requested_primary_path, recovery));
-}
-
-auto dispatch_tap_panel_action(wormedit::sys::tap_timing_runtime_t& runtime,
-                               const wormedit::ui::tap_timing_action_t& action,
-                               wormedit::document_history_t& history,
-                               const wormedit::sys::tap_timing_clock_t& clock,
-                               bool timing_locked)
-    -> std::optional<wormedit::document_command_result_t> {
-    if (action.toggle) runtime.toggle();
-    if (action.close) runtime.set_visible(false);
-    if (action.reset) runtime.reset();
-    if (action.choose_bpm && action.bpm_choice <= 2)
-        runtime.set_bpm_choice(static_cast<wormedit::tap_bpm_choice_t>(action.bpm_choice));
-    if (action.apply && !action.choose_bpm) {
-        return runtime.apply(history, clock, action.apply_revision, timing_locked);
-    }
-    return std::nullopt;
-}
-
-auto tap_music_available(const wormedit::song_document_t& document, const wormedit::ui::workspace_view_t& view) -> bool {
-    if (view.tap_timing.source_available || view.metadata->selected_music_asset_id) return true;
-    return std::ranges::any_of(document.resources, [&](const wormedit::resource_entry_t& resource) {
-        return std::ranges::find(resource.roles, wormedit::resource_role_t::music) != resource.roles.end() &&
-            document.find_audio_asset(resource.asset) != nullptr;
-    });
-}
-
-void build_tap_timing_view(wormedit::sys::tap_timing_runtime_t& runtime,
-                        const wormedit::song_document_t& document,
-                        const wormedit::sys::tap_timing_clock_t& clock,
-                        wormedit::command_registry_t& registry, wormedit::ui::workspace_view_t& view) {
-    if (runtime.visible()) (void)runtime.observe(clock);
-    const auto state = runtime.state();
-    (void)wormedit::update_command_state(registry, {"timing.tap_assistant"}, true, state.visible);
-    (void)wormedit::update_command_state(registry, {"timing.tap"}, state.visible, std::nullopt);
-    auto& target = view.tap_timing;
-    target.visible = state.visible;
-    target.playing = state.playing;
-    target.source_available = state.source_available;
-    target.beats_per_measure = state.beats_per_measure;
-    target.active_segment = state.active_segment;
-    target.downbeat_flash = state.downbeat_flash;
-    target.tap_flash = state.tap_flash;
-    target.tap_segment = state.tap_segment;
-    target.timing_locked = state.timing_locked;
-    target.music_available = state.visible && tap_music_available(document, view);
-    target.tap_count = state.tap_count;
-    target.tap_capacity = state.tap_capacity;
-    target.status = state.status;
-    target.bpm_choice = static_cast<uint8_t>(runtime.bpm_choice());
-    const auto& proposal = runtime.apply_proposal();
-    target.apply_available = proposal.has_value();
-    if (proposal) {
-        target.apply_revision = proposal->stamp.document.revision;
-        target.proposed_bpm = wormedit::to_double(proposal->payload.beats_per_minute);
-        target.proposed_offset_ms = 1000.0 * proposal->payload.beat_zero_audio_offset_seconds.numerator /
-                                   proposal->payload.beat_zero_audio_offset_seconds.denominator;
-    }
-    if (!state.estimate) return;
-    target.estimate_available = true;
-    target.stable = state.estimate->stable;
-    target.bpm = state.estimate->bpm;
-    target.ms_per_beat = 60'000 / target.bpm;
-    target.offset_ms = state.estimate->phase_frame * 1000 / clock.sample_rate;
-    target.deviation_ms = state.estimate->residual_standard_deviation_ms;
-    target.confidence = state.estimate->confidence;
-}
-
-void prepare_tap_proposal(wormedit::sys::tap_timing_runtime_t& runtime,
-    const wormedit::sys::tap_timing_clock_t& clock,
-    const wormedit::song_document_t& document, bool locked,
-    wormedit::sys::compose_scene_cache_t& cache) {
-    if (runtime.visible()) (void)runtime.observe(clock);
-    runtime.prepare_apply(document, locked);
-    cache.timing.tap_apply_proposal = runtime.apply_proposal();
-}
-
-void post_tap_apply_feedback(const std::optional<wormedit::document_command_result_t>& result,
-                             wormedit::notification_sink_t& notifications) {
-    if (!result) return;
-    if (*result)
-        notifications.post(wormedit::notification_severity_t::success,
-                           wormedit::notification_source_t::edit,
-                           "Applied initial BPM and audio offset.");
-    else
-        notifications.post_rejection(wormedit::notification_source_t::edit,
-                                     result->diagnostics, "Tap timing Apply rejected.");
-}
-
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-void publish_tap_assist_grid(const wormedit::sys::tap_timing_runtime_t& runtime,
-                            wormedit::audio::preview_session_t& session,
-                            std::optional<wormedit::sys::tap_timing_assist_publication_t>& published) {
-    const auto publication = runtime.assist_publication();
-    if (published == publication) return;
-    if (session.set_assist_grid(publication.active, publication.grid)) published = publication;
-}
-
-struct tap_meter_cache_key_t {
-    wormedit::document_stamp_t document;
-    wormedit::chart_id_t chart;
-    std::uint64_t fingerprint{};
-    auto operator==(const tap_meter_cache_key_t&) const -> bool = default;
-};
-
-auto build_tap_meter_entries(const wormedit::chart_document_t& chart,
-                             std::vector<std::pair<std::uint64_t, std::uint32_t>>& entries) -> void {
-    entries.clear();
-    std::uint64_t begin{};
-    std::uint32_t beats = 4;
-    for (const auto& measure : chart.measures) {
-        if (measure.definition.meter) beats = measure.definition.meter->numerator;
-        entries.emplace_back(begin, beats);
-        const auto validation = wormedit::measure_capacity_t::from(
-            chart.divisions_per_standard_measure, measure.definition);
-        if (!validation || validation->row_capacity > UINT64_MAX - begin) break;
-        begin += validation->row_capacity;
-    }
-}
-
-auto tap_meter_at(const wormedit::song_document_t& document,
-                  const wormedit::sys::runtime::chart_preview_t& preview,
-                  std::uint64_t frame) -> std::uint16_t {
-    if (!preview.chart() || !preview.compiled.value().timing ||
-        frame > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return 4;
-    const auto chart = document.read_chart(*preview.chart());
-    if (chart == nullptr) return 4;
-    const auto position = preview.compiled.value().timing->query_position({static_cast<std::int64_t>(frame), 44'100});
-    if (!position) return 4;
-    const auto row = position->value.numerator / static_cast<std::int64_t>(position->value.denominator);
-    static wormedit::keyed_cache_t<tap_meter_cache_key_t,
-        std::vector<std::pair<std::uint64_t, std::uint32_t>>> cache;
-    const tap_meter_cache_key_t key{.document = wormedit::document_stamp_t::from(document),
-                                   .chart = *preview.chart(),
-                                   .fingerprint = preview.compiled.value().timing->source_fingerprint};
-    const auto& entries = cache.get_or_build(key,
-        std::bind_front(build_tap_meter_entries, std::cref(*chart)));
-    const auto found = std::upper_bound(entries.begin(), entries.end(),
-        row < 0 ? 0 : static_cast<std::uint64_t>(row),
-        [](std::uint64_t target, const std::pair<std::uint64_t, std::uint32_t>& entry) { return target < entry.first; });
-    const auto beats = found == entries.begin() ? 4 : std::prev(found)->second;
-    return beats >= 1 && beats <= 32 ? static_cast<std::uint16_t>(beats) : 4;
-}
-#endif
-
-struct tap_clock_context_t {
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-    std::uint64_t epoch{};
-    std::uint64_t epoch_begin_ns{};
-    const wormedit::song_document_t& document;
-    const wormedit::sys::runtime::chart_preview_t& preview;
-    const wormedit::audio::preview_transport_bridge_t& bridge;
-    const wormedit::sys::sdl_preview_output_t& output;
-#endif
-};
-
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-auto preview_music_frame(const wormedit::preview_schedule_t& schedule, std::uint64_t frame)
-    -> std::optional<std::uint64_t> {
-    for (const auto& music : schedule.music_events())
-        if (const auto source = wormedit::preview_music_source_frame_at(music, frame)) return source;
-    return std::nullopt;
-}
-#endif
-
-auto read_tap_clock([[maybe_unused]] tap_clock_context_t& context) -> wormedit::sys::tap_timing_clock_t {
-        wormedit::sys::tap_timing_clock_t clock;
-        clock.observed_ns = SDL_GetTicksNS();
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        const auto token = context.bridge.session_token();
-        const auto rate = context.output.playback_rate();
-        const auto keep_pitch = context.output.keep_pitch();
-        const auto playing = context.output.playing();
-        const auto frame = context.output.timeline_frame();
-        clock.observed_ns = SDL_GetTicksNS();
-        if (context.epoch != (token ? token->generation : 0)) {
-            context.epoch = token ? token->generation : 0;
-            context.epoch_begin_ns = clock.observed_ns;
-        }
-        clock.chart = context.preview.chart() ? context.preview.chart()->value : 0;
-        clock.revision = context.preview.revision();
-        clock.asset = context.preview.music_asset() ? context.preview.music_asset()->value : 0;
-        clock.epoch = context.epoch;
-        clock.epoch_begin_ns = context.epoch_begin_ns;
-        clock.playback_rate = rate;
-        clock.keep_pitch = keep_pitch;
-        clock.playing = playing && context.output.playing();
-        if (token == context.bridge.session_token() && rate == context.output.playback_rate() &&
-            keep_pitch == context.output.keep_pitch() && context.preview.compiled.value().schedule) {
-            clock.source_frame = preview_music_frame(*context.preview.compiled.value().schedule, frame);
-            clock.beats_per_measure = tap_meter_at(context.document, context.preview, context.preview.source_frame(frame));
-        }
-#endif
-        return clock;
 }
 
 } // namespace
@@ -515,15 +316,12 @@ struct application_t::implementation_t {
                                   platform.notification_sink,
         [this](const command_invocation_context_t& invocation) { return invoke_registry_command(invocation); }};
 
-    tap_clock_context_t tap_clock_context{
+    tap_clock_t tap_clock{
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        .document = session.history.document,
-        .preview = transport.preview_state(),
-        .bridge = transport.preview_bridge(),
-        .output = transport.preview_output(),
+        session.history.document, transport.preview_state(), transport.preview_bridge(), transport.preview_output(),
 #endif
     };
-    std::optional<std::uint64_t>* current_tap_event_{};
+    std::optional<std::uint64_t> tap_event_ns;
     static constexpr std::size_t worker_count = 4
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
                                                 + 1
@@ -566,11 +364,6 @@ struct application_t::implementation_t {
     wormedit::sys::frame_pace_t frame_pace_;
     std::uint64_t expected_presentation_ns_{};
 
-    struct AudioOffsetDragContext {
-        const wormedit::ui::workspace_action_t& action;
-        bool timing_locked;
-        std::optional<std::uint32_t> selected_sample_rate;
-    };
     auto document_inputs() -> document_edit_inputs_t {
         return {.history = session.history, .workspace = session.workspace,
                 .notifications = platform.notification_sink, .auditions = &commands.project.auditions};
@@ -605,121 +398,6 @@ struct application_t::implementation_t {
                 .system_clipboard_changed = views.system_clipboard_changed};
     }
 
-    void dispatch_audio_offset_lock_feedback(const wormedit::ui::workspace_action_t& action) {
-        const auto was_locked = commands.project.timing_recipe.audio_offset_locked;
-        const auto feedback = toggle_compose_audio_offset_lock(action.stamp, session.history, session.workspace, commands, views.project.compose_scene_cache,
-            views.project.audio_offset_drag, views.project.audio_offset_drag_tab);
-        platform.notification_sink.post(was_locked !=
-                                                commands.project.timing_recipe.audio_offset_locked
-                                            ? wormedit::notification_severity_t::success
-                                            : wormedit::notification_severity_t::warning,
-                                        wormedit::notification_source_t::edit, feedback);
-    }
-
-    auto continue_audio_offset_drag(AudioOffsetDragContext& context) -> std::string {
-        using namespace wormedit;
-        const auto& action = context.action;
-        auto& history = session.history;
-        auto& workspace = session.workspace;
-        auto& drag = views.project.audio_offset_drag;
-        auto& drag_tab = views.project.audio_offset_drag_tab;
-        const auto timing_locked = context.timing_locked;
-        if (!drag || !drag_tab || *drag_tab != workspace.active_tab ||
-            !drag->stamp.is_current(*workspace.selected_chart, action.audio_offset_drag.document_revision) ||
-            drag->payload.sample_rate != *context.selected_sample_rate) {
-            return clear_audio_offset_drag(
-                "Audio offset drag has no matching captured transaction.");
-        }
-        const auto updated = drag->revise(
-            history.document, {.is_timing_locked = timing_locked}, action.audio_offset_drag.delta_frames);
-        if (!updated.ok() || !updated.value) {
-            drag.reset();
-            drag_tab.reset();
-            return post_audio_offset_diagnostic(updated.diagnostics,
-                                                "Audio offset preview was rejected.",
-                                                notification_severity_t::warning);
-        }
-        drag = updated.value;
-        if (action.audio_offset_drag.action == WORM_UI_AUDIO_OFFSET_DRAG_UPDATE)
-            return post_audio_offset_feedback(notification_severity_t::hint,
-                                              "Previewing exact waveform offset.");
-        if (action.audio_offset_drag.action != WORM_UI_AUDIO_OFFSET_DRAG_COMMIT) {
-            drag.reset();
-            drag_tab.reset();
-            return post_audio_offset_feedback(notification_severity_t::warning,
-                                              "Invalid audio offset drag action.");
-        }
-        const auto committed = apply_proposal(history, *drag, timing_locked);
-        drag.reset();
-        drag_tab.reset();
-        if (!committed.applied) {
-            return post_audio_offset_diagnostic(committed.diagnostics,
-                                                "Audio offset was unchanged.",
-                                                notification_severity_t::info);
-        }
-        auto outcome = compose_action_outcome_t::from("Audio offset updated from waveform drag.",
-                                                      notification_severity_t::success,
-                                                      notification_source_t::edit, true);
-        outcome.rebind_failure = "Audio offset changed, but workspace rebinding failed.";
-        outcome.rebind_feedback_policy = compose_rebind_feedback_policy_t::action_only;
-        auto finished = finish_compose_action(document_inputs(), platform.notification_sink,
-                                              std::move(outcome));
-        return std::move(finished.message);
-    }
-
-    auto current_tap_event() -> std::optional<std::uint64_t>& {
-        // The registry callback has no frame context. run_frame lends its timestamp;
-        // before and after that scope the pointer is null, so use the retained event.
-        return current_tap_event_ ? *current_tap_event_ : views.last_tap_event_ns;
-    }
-
-    auto begin_audio_offset_drag_action(AudioOffsetDragContext& context) -> std::string {
-        using namespace wormedit;
-        const auto begun =
-            audio_offset_drag_t::propose(session.history.document, *session.workspace.selected_chart,
-                                    *context.selected_sample_rate, context.timing_locked);
-        views.project.audio_offset_drag = begun.ok() ? begun.value : std::nullopt;
-        views.project.audio_offset_drag_tab =
-            views.project.audio_offset_drag ? std::optional{session.workspace.active_tab} : std::nullopt;
-        if (views.project.audio_offset_drag)
-            return post_audio_offset_feedback(notification_severity_t::hint,
-                                              "Dragging waveform offset; release to apply.");
-        return post_audio_offset_diagnostic(begun.diagnostics,
-                                            "Audio offset drag could not start.",
-                                            notification_severity_t::warning);
-    }
-
-    auto validate_audio_offset_drag_context(const AudioOffsetDragContext& context)
-        -> std::optional<std::string> {
-        return wormedit::sys::validate_audio_offset_drag_binding(
-            context.action.audio_offset_drag, session.history.document, session.workspace, context.selected_sample_rate);
-    }
-
-    auto dispatch_audio_offset_drag_action(const wormedit::ui::workspace_action_t& action, bool timing_locked,
-                                           std::optional<std::uint32_t> selected_sample_rate)
-        -> std::string {
-
-        AudioOffsetDragContext context{action, timing_locked, selected_sample_rate};
-        if (action.audio_offset_drag.action == WORM_UI_AUDIO_OFFSET_DRAG_CANCEL)
-            return clear_audio_offset_drag("Audio offset drag cancelled.",
-                                           wormedit::notification_severity_t::hint);
-        if (auto failure = validate_audio_offset_drag_context(context))
-            return clear_audio_offset_drag(std::move(*failure));
-        if (action.audio_offset_drag.action == WORM_UI_AUDIO_OFFSET_NUDGE)
-            return nudge_audio_offset_drag(context);
-        if (action.audio_offset_drag.action == WORM_UI_AUDIO_OFFSET_DRAG_BEGIN)
-            return begin_audio_offset_drag_action(context);
-        return continue_audio_offset_drag(context);
-    }
-
-    auto clear_audio_offset_drag(std::string message,
-                                 wormedit::notification_severity_t severity =
-                                     wormedit::notification_severity_t::warning) -> std::string {
-        views.project.audio_offset_drag.reset();
-        views.project.audio_offset_drag_tab.reset();
-        return post_audio_offset_feedback(severity, std::move(message));
-    }
-
     void dispatch_workspace_frame_action(const wormedit::ui::workspace_action_t& action, bool shortcut_handled,
                                          std::optional<std::uint32_t> sample_rate,
                                          int compose_viewport_height_pixels) {
@@ -739,10 +417,12 @@ struct application_t::implementation_t {
                        {commands, views.project.compose_interaction_state})) {
             // Properties and reviewed imports share a revision-checked sound edit boundary.
         } else if (action.compose.kind == WORM_UI_COMPOSE_ACTION_TOGGLE_AUDIO_OFFSET_LOCK) {
-            dispatch_audio_offset_lock_feedback(action);
+            dispatch_audio_offset_lock_feedback(action.stamp, document_inputs(), commands,
+                                                views.project.compose_scene_cache, views.project.audio_offset_drag);
         } else if (action.audio_offset_drag.action != WORM_UI_AUDIO_OFFSET_DRAG_NONE) {
-            static_cast<void>(dispatch_audio_offset_drag_action(
-                action, commands.audio_offset_edits_locked(), sample_rate));
+            dispatch_audio_offset_drag_action(action.audio_offset_drag, document_inputs(),
+                                              views.project.audio_offset_drag,
+                                              commands.audio_offset_edits_locked(), sample_rate);
         } else if (const auto common_status = wormedit::sys::dispatch_transport_player_action(
                        action.kind, action.transport, action.player_preview_settings, commands,
                        platform.notification_sink)) {
@@ -813,7 +493,7 @@ struct application_t::implementation_t {
         if (has_fresh_shortcut_key(action.input.shortcuts))
             finish_compose_navigation_travel();
         const auto shortcuts = action.kind != WORM_UI_WORKSPACE_ACTION_QUIT
-            ? command_input.dispatch_shortcuts(action.input.shortcuts, current_tap_event())
+            ? command_input.dispatch_shortcuts(action.input.shortcuts, tap_event_ns)
             : shortcut_dispatch_t{};
         const bool shortcut_handled = shortcuts.handled;
         if (!session.project_identity.is_loaded())
@@ -825,7 +505,6 @@ struct application_t::implementation_t {
                                                       wormedit::cancel_editor_gesture_action_t{});
             }
             views.project.audio_offset_drag.reset();
-            views.project.audio_offset_drag_tab.reset();
             views.project.compose_scene_cache.clear_beat_fit_capture();
             finish_compose_navigation_travel();
             views.project.compose_scene_cache.timing.offset_fit_drag.reset();
@@ -863,56 +542,6 @@ struct application_t::implementation_t {
         return shortcut_handled;
     }
 
-    auto nudge_audio_offset_drag(AudioOffsetDragContext& context) -> std::string {
-        using namespace wormedit;
-        if (views.project.audio_offset_drag) {
-            return post_audio_offset_feedback(
-                notification_severity_t::warning,
-                "Finish or cancel the active audio offset drag before nudging.");
-        }
-        const auto begun =
-            audio_offset_drag_t::propose(session.history.document, *session.workspace.selected_chart,
-                                    *context.selected_sample_rate, context.timing_locked);
-        if (!begun.ok() || !begun.value) {
-            return post_audio_offset_diagnostic(begun.diagnostics,
-                                                "Audio offset nudge could not start.",
-                                                notification_severity_t::warning);
-        }
-        const auto updated = begun.value->revise(session.history.document,
-            {.is_timing_locked = context.timing_locked}, context.action.audio_offset_drag.delta_frames);
-        if (!updated.ok() || !updated.value) {
-            return post_audio_offset_diagnostic(updated.diagnostics,
-                                                "Audio offset nudge was rejected.",
-                                                notification_severity_t::warning);
-        }
-        const auto committed =
-            apply_proposal(session.history, *updated.value, context.timing_locked);
-        if (!committed.applied) {
-            return post_audio_offset_diagnostic(committed.diagnostics,
-                                                "Audio offset was unchanged.",
-                                                notification_severity_t::info);
-        }
-        auto outcome = compose_action_outcome_t::from(
-            "Audio offset nudged by an exact frame count.", notification_severity_t::success,
-            notification_source_t::edit, true);
-        outcome.rebind_failure = "Audio offset changed, but workspace rebinding failed.";
-        outcome.rebind_failure_policy = compose_rebind_failure_policy_t::message_only;
-        outcome.rebind_feedback_policy = compose_rebind_feedback_policy_t::action_only;
-        auto finished = finish_compose_action(document_inputs(), platform.notification_sink,
-                                              std::move(outcome));
-        return std::move(finished.message);
-    }
-
-    auto post_audio_offset_diagnostic(const diagnostic_list_t& diagnostics, std::string fallback,
-                                      wormedit::notification_severity_t fallback_severity)
-        -> std::string {
-        if (!diagnostics.empty())
-            return post_audio_offset_feedback(
-                to_notification_severity(diagnostics.front().severity),
-                diagnostics.front().message);
-        return post_audio_offset_feedback(fallback_severity, std::move(fallback));
-    }
-
     bool dispatch_timing_workspace_action(const wormedit::ui::workspace_action_t& action,
                                           application_command_state_t& application_state) {
         if (action.timing.stage_action != wormedit::ui::timing_stage_action_t::none) {
@@ -940,16 +569,8 @@ struct application_t::implementation_t {
                 views.project.timing_grid = refresh_timing_grid(commands, *chart);
             }
         }
-        if (views.project.audio_offset_drag &&
-            (!views.project.audio_offset_drag_tab ||
-             session.workspace.active_tab != *views.project.audio_offset_drag_tab ||
-             !session.workspace.selected_chart ||
-             !views.project.audio_offset_drag->stamp.is_current(session.history.document,
-                 *session.workspace.selected_chart, document_identity_policy_t::revision_only) ||
-             commands.audio_offset_edits_locked())) {
-            views.project.audio_offset_drag.reset();
-            views.project.audio_offset_drag_tab.reset();
-        }
+        drop_stale_audio_offset_gesture(views.project.audio_offset_drag, session.history.document,
+                                        session.workspace, commands.audio_offset_edits_locked());
         views.project.compose_scene_cache.drop_stale_fit_captures(
             session.history.document, session.workspace, commands.project.timing_recipe.timing_locked,
             commands.audio_offset_edits_locked());
@@ -961,32 +582,6 @@ struct application_t::implementation_t {
             (void)dispatch_compose_bgm_mix_inputs(compose_input_window, session.history, session.workspace,
                                                   commands, &platform.notification_sink);
         }
-    }
-
-    auto invoke_tap_command(application_command_kind_t command) -> std::optional<dispatch_outcome_t> {
-        auto& tap = views.project.tap_runtime;
-        if (command == application_command_kind_t::timing_tap_assistant) {
-            tap.toggle();
-            (void)tap.observe(read_tap_clock(tap_clock_context));
-            return dispatch_outcome_t{.value = true};
-        }
-        if (command != application_command_kind_t::timing_tap) return std::nullopt;
-        const auto clock = read_tap_clock(tap_clock_context);
-        const auto result = tap.tap(current_tap_event().value_or(clock.observed_ns), clock);
-        const auto state = tap.state();
-        if (!state.status.empty()) {
-            const bool guidance = result == tap_timing_result_t::ignored || result == tap_timing_result_t::not_playing;
-            platform.notification_sink.post_feedback(
-                guidance ? notification_severity_t::hint : notification_severity_t::warning,
-                notification_source_t::input, state.status);
-        }
-        return dispatch_outcome_t{.value = true};
-    }
-
-    auto post_audio_offset_feedback(wormedit::notification_severity_t severity, std::string message)
-        -> std::string {
-        return post_callback_feedback(platform.notification_sink, severity,
-                                      wormedit::notification_source_t::edit, std::move(message));
     }
 
     static auto unix_seconds_now() -> std::int64_t {
@@ -1204,13 +799,6 @@ struct application_t::implementation_t {
         platform.lifetime.shutdown();
     }
 
-    void publish_tap_assist() {
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        publish_tap_assist_grid(views.project.tap_runtime, transport.preview_session(),
-                                views.published_assist);
-#endif
-    }
-
     auto open_lane_keys() -> dispatch_outcome_t {
         const auto chart = session.workspace.selected_chart.value_or(chart_id_t{});
         const auto cursor = views.project.compose_interaction_state
@@ -1249,7 +837,9 @@ struct application_t::implementation_t {
             return *outcome;
         if (auto outcome = invoke_project_command(command->kind, command_inputs(), session.project_identity))
             return *outcome;
-        if (auto outcome = invoke_tap_command(command->kind)) return *outcome;
+        if (invoke_tap_command(command->kind, views.project.tap_runtime, tap_clock, tap_event_ns,
+                               platform.notification_sink))
+            return dispatch_outcome_t{.value = true};
         return invoke_application_command(*command, command_inputs());
     }
 
@@ -1391,10 +981,9 @@ struct application_t::implementation_t {
 
     auto prepare_bound_frame_view(const workspace_view_t& model) -> frontend_workspace_view_t& {
         prepare_bound_workspace_frame();
-        const auto clock = views.project.tap_runtime.visible()
-            ? read_tap_clock(tap_clock_context) : tap_timing_clock_t{};
-        prepare_tap_proposal(views.project.tap_runtime, clock, session.history.document,
-                             commands.audio_offset_edits_locked(), views.project.compose_scene_cache);
+        views.project.compose_scene_cache.timing.tap_apply_proposal =
+            prepare_tap_proposal(views.project.tap_runtime, tap_clock, session.history.document,
+                                 commands.audio_offset_edits_locked());
         wormedit::sys::compose_bga_move_preview_input_t bga_move_preview{};
         bga_move_preview.project_id = session.history.document.id.value;
         worm_ui_frontend_bga_move_preview(&bga_move_preview.chart_id,
@@ -1417,7 +1006,6 @@ struct application_t::implementation_t {
             .compose_interaction_state = views.project.compose_interaction_state,
             .bga_move_preview = bga_move_preview,
             .audio_offset_drag = views.project.audio_offset_drag,
-            .audio_offset_drag_tab = views.project.audio_offset_drag_tab,
             .metadata_drop = views.project.metadata_drop,
             .metadata_asset_runtime = jobs.metadata_asset_runtime,
             .window = platform.lifetime.runtime.window,
@@ -1479,11 +1067,12 @@ struct application_t::implementation_t {
             flattened.view.setup->refill(views.project_chart_runtime, session.history.document);
             flattened.view.setup->settings.refill(session.history.document, preferences.program_preferences.preferences);
         }
-        const auto tap_clock = views.project.tap_runtime.visible()
-            ? read_tap_clock(tap_clock_context) : tap_timing_clock_t{};
         build_tap_timing_view(views.project.tap_runtime, session.history.document, tap_clock,
-                           command_input.registry(), flattened.view);
-        publish_tap_assist();
+                              command_input.registry(), flattened.view.tap_timing,
+                              flattened.view.metadata->selected_music_asset_id);
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+        publish_tap_assist_grid(views.project.tap_runtime, transport.preview_session(), views.published_assist);
+#endif
         wormedit::sys::build_recent_files_view(preferences.program_preferences, flattened.view);
         if (update_service) {
             update_service->refresh(preferences.program_preferences.preferences);
@@ -1500,72 +1089,25 @@ struct application_t::implementation_t {
                                           views.project_chart_runtime.session_generation);
     }
 
-    void dispatch_audio_slicer(const wormedit::ui::workspace_action_t& action) {
-        if (!action.audio_slicer) return;
-        if (const auto* draft = std::get_if<wormedit::ui::audio_slicer_settings_t>(&*action.audio_slicer)) {
-            jobs.audio_slicer_runtime.revise_draft(*draft);
-            return;
-        }
-        if (const auto* piece = std::get_if<wormedit::ui::audio_slicer_audition_t>(&*action.audio_slicer)) {
-            commands.project.auditions.submit(catalog_audition_request_t{.resource = piece->resource,
-                .frames = catalog_audition_request_t::frames_t{piece->begin_frame, piece->end_frame}});
-            return;
-        }
-        if (std::holds_alternative<wormedit::ui::audio_slicer_stop_t>(*action.audio_slicer)) {
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-            static_cast<void>(transport.audition_output().stop());
-#endif
-            return;
-        }
-        if (const auto* cuts = std::get_if<wormedit::ui::audio_cuts_edit_t>(&*action.audio_slicer)) {
-            apply_sound_cut_edit(session.history, session.workspace, *cuts, platform.notification_sink);
-            return;
-        }
-        if (const auto* midi = std::get_if<wormedit::ui::audio_midi_open_t>(&*action.audio_slicer)) {
-            jobs.audio_slicer_runtime.open_midi(*midi);
-            return;
-        }
-        if (const auto* midi = std::get_if<wormedit::ui::audio_midi_save_t>(&*action.audio_slicer)) {
-            jobs.audio_slicer_runtime.save_midi(*midi);
-            return;
-        }
-        if (const auto* recording = std::get_if<wormedit::ui::audio_midi_recording_t>(&*action.audio_slicer)) {
-            jobs.audio_slicer_runtime.use_recording(*recording);
-            return;
-        }
-        jobs.audio_slicer_runtime.slice(session.history, session.workspace,
-            std::get<wormedit::ui::audio_slicer_plan_key_t>(*action.audio_slicer));
-    }
-
-    void dispatch_rendered_audio_export(const runtime::rendered_audio_export_t::action_t& action) {
-        if (jobs.is_file_job_busy()) {
-            platform.notification_sink.post(notification_severity_t::warning, notification_source_t::export_,
-                "Wait for the current import or export to finish.");
-            return;
-        }
-        const auto* base = SDL_GetBasePath();
-        const auto started = jobs.rendered_audio_runtime.start(session.history.document, action,
-            {.asset_base = session.project_identity.asset_base,
-             .skin_directory = preferences.program_preferences.preferences.audio.osu_skin_directory,
-             .bundle_directory = std::filesystem::path{base ? base : ""} / "assets/hitsounds"});
-        if (!started)
-            platform.notification_sink.post(notification_severity_t::warning, notification_source_t::export_,
-                started.error().message);
-    }
-
-    void dispatch_audio_export_actions(const wormedit::ui::audio_export_request_t& action) {
-        if (action.preview) dispatch_rendered_audio_export(*action.preview);
-        if (action.chart) dispatch_rendered_audio_export(*action.chart);
-    }
-
     void dispatch_confirmed_workspace_actions(
         double viewport_delta_seconds, wormedit::ui::workspace_action_t& action,
         const std::optional<std::uint32_t>& selected_waveform_sample_rate, double viewport_height) {
         dispatch_lane_keys(action);
         dispatch_options_page_action(action.options);
         if (update_service) update_service->handle(action.options.updates, preferences.program_preferences, unix_seconds_now());
-        dispatch_audio_export_actions(action.audio_export);
-        dispatch_audio_slicer(action);
+        if (action.audio_export.preview || action.audio_export.chart)
+            jobs.rendered_audio_runtime.dispatch(action.audio_export, session.history.document,
+                session.project_identity.asset_base, preferences.program_preferences.preferences.audio.osu_skin_directory,
+                jobs.is_file_job_busy());
+        if (action.audio_slicer)
+            jobs.audio_slicer_runtime.dispatch(*action.audio_slicer, session.history, session.workspace,
+                commands.project.auditions,
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+                &transport.audition_output()
+#else
+                nullptr
+#endif
+            );
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         const auto& saved_preferences = preferences.program_preferences.preferences;
         if (auto message = transport.sync_hitsound_monitoring(saved_preferences.editor.audition_on_playback);
@@ -1575,11 +1117,12 @@ struct application_t::implementation_t {
 #endif
         const auto tap_applied =
             dispatch_tap_panel_action(views.project.tap_runtime, action.tap_timing, session.history,
-                                      read_tap_clock(tap_clock_context), commands.audio_offset_edits_locked());
-        post_tap_apply_feedback(tap_applied, platform.notification_sink);
+                                      tap_clock, commands.audio_offset_edits_locked(), platform.notification_sink);
         wormedit::sys::apply_timing_settings_action(commands, action.timing_settings);
         wormedit::sys::apply_preview_mix_action(commands, action.preview_mix);
-        publish_tap_assist();
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+        publish_tap_assist_grid(views.project.tap_runtime, transport.preview_session(), views.published_assist);
+#endif
         preferences.shortcut_editor.consume_capture(action.input.shortcuts.events, command_input.registry(),
                                                      preferences.program_preferences, platform.notification_sink);
         const bool shortcut_handled =
@@ -1746,17 +1289,6 @@ struct application_t::implementation_t {
     void run_frame() {
         if (!is_running())
             return;
-        auto tap_event_ns = views.last_tap_event_ns;
-        current_tap_event_ = &tap_event_ns;
-        struct tap_event_frame_t {
-            implementation_t& owner;
-            const std::optional<std::uint64_t>& timestamp;
-            ~tap_event_frame_t() {
-                owner.views.last_tap_event_ns = timestamp;
-                owner.current_tap_event_ = nullptr;
-            }
-        } tap_event_frame{*this, tap_event_ns};
-
         publish_frame_notice();
         const auto frame_start_ns = SDL_GetTicksNS();
         const auto notification_now = notification_frame_time();

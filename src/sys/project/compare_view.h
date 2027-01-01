@@ -2,13 +2,13 @@
 
 #include "sys/compose/views/compose_view.h"
 
-#include <wormedit/core/chart_compare.h>
-
 #include <algorithm>
 #include <string>
 #include <tuple>
 #include <span>
 #include <vector>
+
+namespace wormedit { struct chart_comparison_t; }
 
 namespace wormedit::sys {
 

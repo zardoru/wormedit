@@ -151,6 +151,7 @@ add_executable(wormedit_core_tests
     core/proposal_tests.cpp
     core/compose_resource_presenter_tests.cpp
     core/command_registry_tests.cpp
+    ../src/sys/audio/audio_offset_actions.cpp
     sys/application_commands_tests.cpp
     sys/application_transport_tests.cpp
     sys/shortcut_rows_tests.cpp
@@ -1012,6 +1013,9 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
     endif()
 
     add_executable(wormedit_frame_timing_tests
+        ../src/sys/audio/tap_clock.cpp
+        sys/tap_clock_tests.cpp
+        sys/audio_offset_actions_tests.cpp
         ../src/sys/app/application_frame_view.cpp
         ../src/sys/audio/tap_timing_runtime.cpp
         ../src/sys/compose/views/compose_waveform_overlays.cpp

@@ -44,8 +44,6 @@ struct defaults_t {
     workspace_controller_t workspace{};
     project_identity_t project_identity;
     application_command_state_t application_command_state{};
-    std::optional<proposal_t<audio_offset_drag_t>> audio_offset_drag{};
-    std::optional<workspace_tab_t> audio_offset_drag_tab{};
     command_registry_t command_registry{};
     std::optional<editor_interaction_state_t> compose_interaction_state{};
     metadata_drop_state_t metadata_drop{};

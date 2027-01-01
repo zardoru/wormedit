@@ -2,6 +2,8 @@
 #include "sys/project/compare_view.h"
 #include "sys/notifications/notification_history_runtime.h"
 
+#include <wormedit/core/chart_compare.h>
+
 #include <algorithm>
 #include <array>
 #include <functional>

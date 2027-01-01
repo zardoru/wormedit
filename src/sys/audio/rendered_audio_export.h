@@ -80,12 +80,18 @@ class rendered_audio_export_t {
     [[nodiscard]] auto is_busy() const -> bool { return job_.is_busy(); }
     [[nodiscard]] auto start(const song_document_t&, const action_t&, const chart_audio_sources_t&)
         -> async_job_start_outcome_t;
+    void dispatch(const ui::audio_export_request_t&, const song_document_t&,
+                  const std::filesystem::path& asset_base, const std::string& skin_directory,
+                  bool file_job_busy);
     [[nodiscard]] auto poll(const document_history_t&, const workspace_controller_t&) -> std::optional<std::string>;
     [[nodiscard]] auto view() const -> ui::file_job_view_t;
     [[nodiscard]] auto codecs() const -> const ui::chart_audio_codecs_view_t& { return codecs_; }
     void cancel();
 
   private:
+    void dispatch_export(const action_t&, const song_document_t&, const std::filesystem::path& asset_base,
+                         const std::string& skin_directory, bool file_job_busy);
+
     using request_t = std::variant<preview_audio_export_request_t, chart_audio_export_request_t>;
     [[nodiscard]] static auto prepare(const request_t&, std::stop_token) -> rendered_audio_export_outcome_t;
 

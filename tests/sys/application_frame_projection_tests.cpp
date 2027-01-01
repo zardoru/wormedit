@@ -1,6 +1,7 @@
 // Application frame projection benchmarks, source-clock cuts and projection caches.
 #include <wormedit/persistence/recovery_controller.h>
 #include "frame_timing_fixtures.h"
+#include "sys/audio/audio_offset_actions.h"
 #include "sys/audio/player_preview_presenter.h"
 #include "ui/frontend/compose_sounds_view.h"
 #include "ui/frontend/compose_recipe_form_view.h"
@@ -166,8 +167,7 @@ struct t275_application_frame_fixture_t {
     runtime::timing_edit_t timing_edit;
     player_preview_presenter_t player;
     std::optional<editor_interaction_state_t> interaction;
-    std::optional<proposal_t<audio_offset_drag_t>> offset_drag;
-    std::optional<workspace_tab_t> offset_tab;
+    std::optional<audio_offset_gesture_t> offset_drag;
     metadata_drop_state_t drop;
     runtime::metadata_asset_t metadata;
     WormWindow window{.width = 1280, .height = 980};
@@ -210,7 +210,7 @@ struct t275_application_frame_fixture_t {
             .timing_grid = grid, .timing_scene_cache = timing, .timing_edit = timing_edit,
             .compose_scene_cache = channel.cache, .player_preview_presenter = player,
             .application_command_state = commands, .compose_interaction_state = interaction,
-            .audio_offset_drag = offset_drag, .audio_offset_drag_tab = offset_tab,
+            .audio_offset_drag = offset_drag,
             .metadata_drop = drop, .metadata_asset_runtime = metadata, .window = window,
             .waveform_runtime = waveforms, .audition_sources = channel.project_sources,
             .audition_source_generation = channel.project_sources.generation,

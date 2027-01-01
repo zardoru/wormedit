@@ -6,15 +6,18 @@
 #include "sys/preferences/preferences_runtime.h"
 #include "ui/frontend/runtime.h"
 #include "ui/frontend/session_requests.h"
+#include "ui/frontend/workspace.h"
 #include "../support/temporary_directory.h"
 
 #include <wormedit/core/command.h>
+#include <wormedit/formats/bms_encoding_guess.h>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -281,3 +284,41 @@ TEST_CASE("Default lane keys reach new projects but never an opened native proje
 }
 
 } // namespace
+
+namespace {
+// An opened BMS file whose text encoding the user still has to choose.
+auto unanswered_import() -> project_transition_t {
+    const project_open_identity_t origin{.document = {.project = song_id_t{7}, .revision = 8}};
+    const project_open_result_t unreadable{
+        .source_path = "chart.bms", .needs_encoding_choice = true, .bms_encoding = text_encoding_t::cp932,
+        .encoding_guess = std::make_shared<const bms_encoding_guess_t>(
+            bms_encoding_guess_t{.samples = {{text_encoding_t::cp932, "#TITLE song"}}})};
+    project_transition_t transition;
+    transition.open_started({.path = "chart.bms"}, origin);
+    REQUIRE(transition.complete_open(origin, origin, &unreadable));
+    return transition;
+}
+} // namespace
+
+TEST_CASE("The import dialog shows a file's unanswered choices", "[project-lifecycle]") {
+    const auto transition = unanswered_import();
+    ui::workspace_view_t view;
+    transition.fill_view(view);
+    CHECK(view.pending_bms_encoding_path == "chart.bms");
+    CHECK(view.pending_bms_encoding == text_encoding_t::cp932);
+    CHECK_FALSE(view.pending_bms_profile_required);
+    REQUIRE(view.pending_bms_encoding_samples.size() == 1);
+    CHECK(view.pending_bms_encoding_samples.front().label == "#TITLE song");
+}
+
+TEST_CASE("Answering the import dialog clears it and keeps the dropped song", "[project-lifecycle]") {
+    auto transition = unanswered_import();
+    transition.audio_drop_path() = "song.ogg";
+    ui::workspace_view_t view;
+    transition.fill_view(view);
+    transition.cancel();
+    transition.fill_view(view);
+    CHECK(view.pending_bms_encoding_path.empty());
+    CHECK(view.pending_bms_encoding_samples.empty());
+    CHECK(view.pending_new_project_audio_path == "song.ogg");
+}

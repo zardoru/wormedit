@@ -11,6 +11,7 @@
 namespace wormedit::ui {
 struct close_confirmation_view_t;
 struct close_request_t;
+struct workspace_view_t;
 } // namespace wormedit::ui
 
 namespace wormedit::sys {
@@ -59,6 +60,8 @@ public:
     auto complete_open(project_open_identity_t captured, project_open_identity_t current,
                        const project_open_result_t* result) -> bool;
     [[nodiscard]] auto import_options() const -> const import_options_t*;
+    // Shows the dropped song and the import choices still waiting for an answer. The view borrows their text.
+    void fill_view(ui::workspace_view_t& view) const;
     [[nodiscard]] auto retry(const open_project_t& choices, project_open_identity_t current) const
         -> std::optional<decision_t>;
     // SDL fills these before dispatching a chart drop or presenting the audio wizard.

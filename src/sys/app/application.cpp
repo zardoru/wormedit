@@ -2858,16 +2858,7 @@ struct application_t::implementation_t {
         }
         flattened.view.project_loaded = session.project_identity.is_loaded();
         flattened.view.project_has_native_path = session.project_identity.has_native_path();
-        flattened.view.pending_new_project_audio_path =
-            session.transition.audio_drop_path().c_str();
-        const auto* options = session.transition.import_options();
-        flattened.view.pending_bms_encoding_path = options ? std::string_view{options->intent.path} : std::string_view{};
-        flattened.view.pending_bms_profile_required = options && options->profile_required;
-        flattened.view.pending_bms_encoding = options ? options->intent.encoding : text_encoding_t::unknown;
-        flattened.view.pending_bms_encoding_samples.clear();
-        if (options && options->encoding_guess)
-            for (const auto& sample : options->encoding_guess->samples)
-                flattened.view.pending_bms_encoding_samples.push_back({.id = sample.encoding, .label = sample.text});
+        session.transition.fill_view(flattened.view);
         build_bga_dock_view(views.bga_dock_runtime, session.history, session.workspace,
                          session.project_identity.asset_base, *flattened.view.compose.bga_catalog,
                          views.project_chart_runtime.session_generation);
@@ -3095,6 +3086,22 @@ struct application_t::implementation_t {
         if (idle) wormedit::sys::wait_for_next_frame(demand);
     }
 
+    // Paces moving content to the display and advances playback to when this frame should be seen.
+    void service_playback([[maybe_unused]] std::uint64_t frame_start_ns) {
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+        auto* window = platform.lifetime.runtime.window.handle;
+        const auto refresh_period_ns = wormedit::sys::display_refresh_period_ns(window);
+        expected_presentation_ns_ = frame_cadence_.presentation_ns(
+            wormedit::sys::frame_timing().expected_presentation_ns(frame_start_ns), refresh_period_ns);
+        const auto refreshes = transport.preview_output().playing()
+            ? frame_pace_.refreshes_per_frame(frame_start_ns, refresh_period_ns) : 1;
+        wormedit::sys::set_minimum_presentation(window,
+            wormedit::sys::minimum_presentation_ns(refreshes, refresh_period_ns));
+        transport.service_frame(preferences.program_preferences.preferences, preferences.options_runtime,
+                                expected_presentation_ns_);
+#endif
+    }
+
     void run_frame() {
         if (!is_running())
             return;
@@ -3129,18 +3136,7 @@ struct application_t::implementation_t {
 #endif
         views.project_chart_runtime.collect_output_preview(session.history.document);
         wormedit::sys::frame_timing().restore(wormedit::sys::frame_phase_t::count);
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-        auto* window = platform.lifetime.runtime.window.handle;
-        const auto refresh_period_ns = wormedit::sys::display_refresh_period_ns(window);
-        expected_presentation_ns_ = frame_cadence_.presentation_ns(
-            wormedit::sys::frame_timing().expected_presentation_ns(frame_start_ns), refresh_period_ns);
-        const auto refreshes = transport.preview_output().playing()
-            ? frame_pace_.refreshes_per_frame(frame_start_ns, refresh_period_ns) : 1;
-        wormedit::sys::set_minimum_presentation(window,
-            wormedit::sys::minimum_presentation_ns(refreshes, refresh_period_ns));
-        transport.service_frame(preferences.program_preferences.preferences, preferences.options_runtime,
-                                expected_presentation_ns_);
-#endif
+        service_playback(frame_start_ns);
         const auto field_skin_lanes = configure_frame_field_skin();
         workspace_view_outcome_t model;
         prepare_frame_model(model);

@@ -1,5 +1,8 @@
 #include "sys/app/project_transition.h"
 #include "ui/frontend/session_requests.h"
+#include "ui/frontend/workspace.h"
+
+#include <wormedit/formats/bms_encoding_guess.h>
 
 #include <utility>
 
@@ -118,6 +121,18 @@ auto project_transition_t::complete_open(project_open_identity_t captured, proje
 
 auto project_transition_t::import_options() const -> const import_options_t* {
     return std::get_if<import_options_t>(&phase_);
+}
+
+void project_transition_t::fill_view(ui::workspace_view_t& view) const {
+    view.pending_new_project_audio_path = audio_drop_path_;
+    const auto* options = import_options();
+    view.pending_bms_encoding_path = options ? std::string_view{options->intent.path} : std::string_view{};
+    view.pending_bms_profile_required = options && options->profile_required;
+    view.pending_bms_encoding = options ? options->intent.encoding : text_encoding_t::unknown;
+    view.pending_bms_encoding_samples.clear();
+    if (!options || !options->encoding_guess) return;
+    for (const auto& sample : options->encoding_guess->samples)
+        view.pending_bms_encoding_samples.push_back({.id = sample.encoding, .label = sample.text});
 }
 
 auto project_transition_t::retry(const open_project_t& choices, project_open_identity_t current) const

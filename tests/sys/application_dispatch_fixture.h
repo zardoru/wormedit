@@ -8,7 +8,6 @@
 #include "sys/app/application_frame_services.h"
 #include "sys/compose/actions/compose_actions.h"
 #include "sys/compose/input/compose_input.h"
-#include "sys/preferences/external_player_runtime.h"
 #include "sys/metadata/metadata_actions.h"
 #include "sys/project/project_open.h"
 #include "sys/project/project_view.h"
@@ -64,7 +63,6 @@ struct defaults_t {
     native_project_autosave_loop_t autosave_loop{native_project_autosave_loop_t::clock_t::now(),
                                                  resource_copy_scheduler};
     native_project_recovery_controller_t recovery_controller{};
-    external_player_runtime_t external_player_runtime{};
     project_chart_runtime_t project_chart_runtime{};
 };
 } // namespace test_dispatch

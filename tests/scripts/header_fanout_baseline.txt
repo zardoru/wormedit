@@ -52,12 +52,12 @@ src/ui/nuklear/compose/compose_resources.h 68
 src/ui/nuklear/compose/compose_state.h 67
 src/ui/nuklear/compose/compose_timing_input.h 72
 src/ui/nuklear/compose/compose_viewport_input.h 72
-tests/sys/application_dispatch_fixture.h 233
+tests/sys/application_dispatch_fixture.h 231
 tests/sys/compose_area_dispatch_fixture.h 151
 tests/sys/compose_scene_cache_fixture.h 156
 tests/sys/compose_window_overloads_input.h 175
 tests/sys/compose_window_overloads_sound.h 174
 tests/sys/compose_window_overloads_view.h 195
-tests/sys/frame_timing_fixtures.h 279
+tests/sys/frame_timing_fixtures.h 277
 tests/sys/session_window_overloads.h 145
 tests/ui/compose_ui_window_overloads.h 79

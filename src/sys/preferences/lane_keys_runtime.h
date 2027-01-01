@@ -5,6 +5,8 @@
 #include <wormedit/core/lane_keys.h>
 
 namespace wormedit::sys {
+class shortcut_editor_t;
+
 class lane_keys_runtime_t {
   public:
     [[nodiscard]] static auto can_open(const chart_document_t* chart) -> bool {
@@ -13,6 +15,12 @@ class lane_keys_runtime_t {
     [[nodiscard]] auto view() const -> const ui::lane_keys_view_t& { return view_; }
     [[nodiscard]] auto open(const song_document_t&, chart_id_t, local_position_t,
                             const program_preferences_t&) -> bool;
+    [[nodiscard]] auto open_dialog(const song_document_t&, chart_id_t, local_position_t,
+        const program_preferences_t&, shortcut_editor_t&, notification_sink_t&) -> dispatch_outcome_t;
+    // True when the dialog owns the frame's input.
+    [[nodiscard]] auto capture_frame(const song_document_t&, std::span<const ui::shortcut_event_t>) -> bool;
+    void dispatch_dialog_action(const ui::lane_keys_action_t&, program_preferences_runtime_t&,
+                                lane_key_preferences_t&, const notification_sink_t&);
     // A changed layout closes a captured dialog before a draft can reach preferences.
     void refresh(const song_document_t&);
     [[nodiscard]] auto dispatch(const ui::lane_keys_action_t&, program_preferences_runtime_t&) -> bool;

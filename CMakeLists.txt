@@ -882,6 +882,9 @@ if(WORMEDIT_BUILD_APP)
         src/sys/project/workspace_view.cpp
         src/sys/project/workspace_frame_view.cpp
         src/sys/preferences/lane_keys_runtime.cpp
+        src/sys/preferences/display_presentation.cpp
+        src/sys/preferences/external_player_actions.cpp
+        src/sys/preferences/options_page.cpp
         src/sys/commands/command_input.cpp
         src/sys/commands/menu_command_view.cpp
         src/sys/commands/preference_commands.cpp

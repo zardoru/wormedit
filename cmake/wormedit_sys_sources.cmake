@@ -97,6 +97,7 @@ wormedit_sys_source(notifications/notification_history_runtime.cpp app frame_tim
 wormedit_sys_source(preferences/external_player.cpp app event_harness frame_timing frame_projection_arena)
 wormedit_sys_source(preferences/options_runtime.cpp app frame_projection_arena)
 wormedit_sys_source(preferences/preferences_runtime.cpp app event_harness)
+wormedit_sys_source(preferences/shortcut_editor.cpp app event_harness)
 wormedit_sys_source(project/project_save_paths.cpp app event_harness frame_projection_arena)
 wormedit_sys_source(project/project_view.cpp app event_harness frame_projection_arena)
 wormedit_sys_source(resources/bms_catalog_bindings.cpp app event_harness frame_timing frame_projection_arena)

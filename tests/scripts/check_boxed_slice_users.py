@@ -138,6 +138,7 @@ BOXED_SLICES = {
     "src/ui/frontend/options_view.h": {
         "src/sys/app/application.cpp",
         "src/sys/preferences/options_runtime.cpp",
+        "src/sys/preferences/shortcut_editor.cpp",
         "src/sys/project/workspace_view.cpp",
         "src/ui/frontend/workspace.cpp",
         "src/ui/nuklear/app/frontend.cpp",
@@ -147,6 +148,7 @@ BOXED_SLICES = {
         "src/ui/nuklear/preferences/shortcuts_panel.cpp",
         "tests/sys/frame_projection_arena_tests.cpp",
         "tests/sys/shared_arithmetic_tests.cpp",
+        "tests/sys/shortcut_editor_tests.cpp",
         "tests/ui/audio_options_event_harness_tests.cpp",
         "tests/ui/audio_sounds_workflow_event_harness_tests.cpp",
         "tests/ui/command_menu_event_harness_tests.cpp",

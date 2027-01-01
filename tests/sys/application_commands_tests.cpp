@@ -16,6 +16,7 @@
 #include "sys/commands/application_commands.h"
 #include "sys/app/application_timing_stage.h"
 #include "sys/audio/audio_offset_actions.h"
+#include "sys/preferences/external_player.h"
 #include "sys/compose/input/compose_minimap_navigation.h"
 #include "sys/compose/compose_semantic_layer_commands.h"
 #include "sys/compose/actions/compose_sound_actions.h"

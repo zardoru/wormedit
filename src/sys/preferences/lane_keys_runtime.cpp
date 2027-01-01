@@ -1,4 +1,7 @@
 #include "sys/preferences/lane_keys_runtime.h"
+#include "sys/commands/application_command_dispatch.h"
+#include "sys/preferences/shortcut_editor.h"
+#include <wormedit/core/notifications.h>
 #include <wormedit/core/lane_profile_switch.h>
 #include <algorithm>
 #include <array>
@@ -45,6 +48,32 @@ auto lane_keys_runtime_t::open(const song_document_t& document, chart_id_t chart
     rebuild();
     return true;
 }
+auto lane_keys_runtime_t::open_dialog(const song_document_t& document, chart_id_t chart, local_position_t cursor,
+    const program_preferences_t& preferences, shortcut_editor_t& shortcuts, notification_sink_t& notifications)
+    -> dispatch_outcome_t {
+    shortcuts.cancel_capture();
+    if (open(document, chart, cursor, preferences)) return {.value = true};
+    return reject_application_command(notifications,
+        "Select a chart with a named lane layout before editing lane keys.",
+        notification_severity_t::warning, notification_source_t::input);
+}
+
+auto lane_keys_runtime_t::capture_frame(const song_document_t& document, std::span<const ui::shortcut_event_t> events)
+    -> bool {
+    refresh(document);
+    if (!view_.visible) return false;
+    capture(events);
+    return true;
+}
+
+void lane_keys_runtime_t::dispatch_dialog_action(const ui::lane_keys_action_t& action,
+    program_preferences_runtime_t& program, lane_key_preferences_t& live_keys, const notification_sink_t& notifications) {
+    if (!dispatch(action, program)) return;
+    live_keys = program.preferences.lane_keys;
+    notifications.post(status_.empty() ? notification_severity_t::success : notification_severity_t::error,
+                       notification_source_t::system, status_.empty() ? "Lane keys saved." : status_);
+}
+
 void lane_keys_runtime_t::refresh(const song_document_t& document) {
     if (!view_.visible) return;
     const auto* chart = document.read_chart(chart_);

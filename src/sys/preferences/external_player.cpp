@@ -2,6 +2,8 @@
 #include "core/text_util.h"
 #include <wormedit/core/atomic_file_storage.h>
 #include <wormedit/core/catalogs.h>
+#include <wormedit/core/interaction_state.h>
+#include <wormedit/core/virtual_canvas.h>
 
 #include <wormedit/formats/bms_writer.h>
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
@@ -243,6 +245,17 @@ auto with_slice_files(const song_document_t& song, const std::filesystem::path& 
 #endif
 }
 } // namespace
+
+auto external_source_measure(const chart_document_t& chart, const editor_interaction_state_t* cursor)
+    -> std::optional<std::uint64_t> {
+    if (!cursor || cursor->chart != chart.id) return std::nullopt;
+    const auto built = build_virtual_canvas(chart);
+    const auto* canvas = std::get_if<virtual_canvas_t>(&built);
+    if (!canvas) return std::nullopt;
+    const auto row = cursor->cursor_canvas_row(canvas->authored_index);
+    const auto measure = row ? canvas->measure_containing(*row) : std::nullopt;
+    return measure ? std::optional{measure->number} : std::nullopt;
+}
 
 external_player_t::~external_player_t() { cleanup(); }
 void external_player_t::remove_temporary(temporary_file_t& temporary) noexcept {

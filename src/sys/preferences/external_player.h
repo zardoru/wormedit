@@ -6,15 +6,24 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <optional>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 struct SDL_Process;
-namespace wormedit { class song_with_part_files_t; }
+namespace wormedit {
+struct editor_interaction_state_t;
+class notification_sink_t;
+class song_with_part_files_t;
+namespace ui { struct external_player_action_t; }
+}
 
 namespace wormedit::sys {
+
+struct options_runtime_t;
 
 using external_player_definition_t = wormedit::external_player_definition_t;
 using external_player_preferences_t = wormedit::external_player_preferences_t;
@@ -43,6 +52,11 @@ struct external_player_launch_result_t {
 };
 
 
+[[nodiscard]] auto external_source_measure(const chart_document_t&, const editor_interaction_state_t*)
+    -> std::optional<std::uint64_t>;
+[[nodiscard]] auto dispatch_external_player_action(options_runtime_t&, const ui::external_player_action_t&,
+    const program_preferences_t&, const std::function<void(external_player_action_t)>& launch) -> bool;
+
 class external_player_t {
 public:
     external_player_t() = default;
@@ -53,6 +67,10 @@ public:
         external_player_action_t action, const song_document_t& song, chart_id_t chart,
         const std::filesystem::path& source_path, std::uint64_t source_measure,
         const std::filesystem::path& application_path) -> external_player_launch_result_t;
+    void launch_configured(external_player_action_t, const song_document_t&, const chart_document_t*,
+        const editor_interaction_state_t* cursor, const std::filesystem::path& asset_base,
+        const std::filesystem::path& source_path, const program_preferences_t&, options_runtime_t&,
+        const notification_sink_t&);
     void cleanup() noexcept;
 private:
     struct temporary_file_t {

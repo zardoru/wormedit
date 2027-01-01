@@ -17,7 +17,6 @@
 #include "sys/app/project_lifecycle.h"
 #include "sys/app/project_session.h"
 #include "sys/app/application_edit_inputs.h"
-#include "sys/preferences/external_player_runtime.h"
 #include "sys/project/osu_test_play.h"
 #include "sys/audio/audio_offset_actions.h"
 #include "sys/audio/audio_slicer_runtime.h"
@@ -84,6 +83,9 @@
 #include "sys/preferences/preferences_runtime.h"
 #include "sys/preferences/options_runtime.h"
 #include "sys/preferences/lane_keys_runtime.h"
+#include "sys/preferences/display_presentation.h"
+#include "sys/preferences/options_page.h"
+#include "sys/preferences/shortcut_editor.h"
 #include "sys/commands/shortcut_rows.h"
 #include "sys/commands/menu_command_view.h"
 #include <set>
@@ -249,220 +251,6 @@ void remember_created_chart_snap(application_command_state_t& state, bool handle
     }
 }
 
-void initialize_program_preferences(wormedit::sys::program_preferences_runtime_t& preferences,
-    application_command_state_t& state,
-    wormedit::notification_sink_t& notifications) {
-    worm_ui_frontend_set_dock_layout(preferences.preferences.layout.dock);
-    state.preferences.minimap_click_moves_paused_playhead = preferences.preferences.minimap.click_moves_paused_playhead;
-    state.preferences.editor_preferences = preferences.preferences.editor;
-    state.preferences.default_lane_keys = preferences.preferences.default_lane_keys;
-    state.preferences.lane_keys = preferences.preferences.lane_keys;
-    for (const auto& warning : preferences.warnings)
-        notifications.post(wormedit::notification_severity_t::warning,
-                           wormedit::notification_source_t::system, warning);
-}
-
-auto shortcut_profile_path(const wormedit::sys::program_preferences_runtime_t& preferences)
-    -> std::filesystem::path {
-    auto path = std::filesystem::path{preferences.preferences.general.shortcut_profile_path};
-    if (path.is_relative()) path = preferences.path.parent_path() / path;
-    return path;
-}
-
-auto load_preferred_shortcuts(const wormedit::sys::program_preferences_runtime_t& preferences,
-    wormedit::command_registry_t& registry) -> wormedit::shortcut_profile_startup_outcome_t {
-    if (preferences.path.empty())
-        return {.value = wormedit::failure_code_t::unavailable,
-                .diagnostics = {}};
-    return wormedit::apply_startup_shortcut_profile(shortcut_profile_path(preferences), registry);
-}
-
-// Input & shortcuts editing: the projection feeds the Options page, and `capture` holds
-// the command waiting for its next key press.
-struct shortcut_editor_runtime_t {
-    wormedit::sys::shortcut_rows_projection_t rows;
-    std::optional<wormedit::command_id_t> capture;
-};
-
-// Fills the page rows only while Input & shortcuts is the visible category.
-void attach_shortcut_rows(wormedit::ui::options_view_t& view, const wormedit::sys::options_runtime_t& options,
-    shortcut_editor_runtime_t& editor, const wormedit::command_registry_t& registry) {
-    if (!options.visible || options.category != WORM_UI_OPTIONS_INPUT) {
-        editor.capture.reset();
-        return;
-    }
-    editor.rows.refill(registry, wormedit::platform_primary_modifier());
-    view.shortcut_rows.assign(editor.rows.rows().begin(), editor.rows.rows().end());
-    const auto capturing = editor.capture ? std::ranges::find(editor.rows.commands(), *editor.capture)
-                                          : editor.rows.commands().end();
-    view.shortcut_capturing = capturing != editor.rows.commands().end();
-    view.shortcut_capture_command_id = view.shortcut_capturing
-        ? std::string_view{capturing->value} : std::string_view{};
-    if (!view.shortcut_capturing) editor.capture.reset();
-}
-
-// Returns true when the action belonged to the shortcut editor and was consumed here.
-auto handle_shortcut_editor_action(shortcut_editor_runtime_t& editor, const wormedit::ui::options_action_t& action,
-    const wormedit::sys::options_runtime_t& options, wormedit::notification_sink_t& notifications) -> bool {
-    if (action.kind != WORM_UI_OPTIONS_SHORTCUT_CAPTURE && action.kind != WORM_UI_OPTIONS_SHORTCUT_CANCEL)
-        return false;
-    if (action.revision != options.revision) return true;
-    if (action.kind == WORM_UI_OPTIONS_SHORTCUT_CANCEL) {
-        editor.capture.reset();
-        return true;
-    }
-    const auto command = std::ranges::find(editor.rows.commands(), action.shortcut_command_id,
-                                           &wormedit::command_id_t::value);
-    if (command == editor.rows.commands().end()) {
-        notifications.post(wormedit::notification_severity_t::warning, wormedit::notification_source_t::input,
-                           "That shortcut row is no longer available.");
-        return true;
-    }
-    editor.capture = *command;
-    return true;
-}
-
-// Remaps and persists one captured chord. The in-memory mapping stays even when the save fails.
-void remap_and_save_shortcut(wormedit::command_registry_t& registry, const wormedit::command_id_t& id,
-    const wormedit::shortcut_chord_t& chord, const wormedit::sys::program_preferences_runtime_t& preferences,
-    wormedit::notification_sink_t& notifications) {
-    const auto remapped = wormedit::remap_command(registry, id, {chord});
-    if (!remapped.value) {
-        notifications.post(wormedit::notification_severity_t::error, wormedit::notification_source_t::input,
-                           remapped.diagnostics.empty() ? "Shortcut could not be changed."
-                                                        : remapped.diagnostics.front().message);
-        return;
-    }
-    const auto saved = wormedit::create_shortcut_profile_file(shortcut_profile_path(preferences),
-                                                              wormedit::shortcut_profile_t::from(registry, "user"));
-    if (saved)
-        notifications.post(wormedit::notification_severity_t::success, wormedit::notification_source_t::input,
-                           "Shortcut saved: " + id.value);
-    else
-        notifications.post(wormedit::notification_severity_t::error, wormedit::notification_source_t::system,
-                           "Shortcut kept for this session, but the profile was not saved: " + saved.error().message);
-    if (!remapped.diagnostics.empty())
-        notifications.post(wormedit::notification_severity_t::warning, wormedit::notification_source_t::input,
-                           "Shortcut conflict: " + remapped.diagnostics.front().message);
-}
-
-// Consumes the frame's key batch while a capture is waiting, so no command runs from it.
-void consume_shortcut_capture(shortcut_editor_runtime_t& editor, wormedit::ui::workspace_action_t& action,
-    wormedit::command_registry_t& registry, const wormedit::sys::program_preferences_runtime_t& preferences,
-    wormedit::notification_sink_t& notifications) {
-    if (!editor.capture) return;
-    const auto captured = wormedit::sys::capture_shortcut_batch(action.input.shortcuts.events);
-    if (!captured.cancel && !captured.chord) return;
-    action.input.shortcuts.events.resize(0);
-    const auto id = *editor.capture;
-    editor.capture.reset();
-    if (captured.cancel) {
-        notifications.post(wormedit::notification_severity_t::info, wormedit::notification_source_t::input,
-                           "Shortcut change canceled.");
-        return;
-    }
-    remap_and_save_shortcut(registry, id, *captured.chord, preferences, notifications);
-}
-
-void persist_session_preferences(wormedit::sys::program_preferences_runtime_t& runtime,
-    const application_command_state_t& state, wormedit::notification_sink_t& notifications) {
-    auto candidate = runtime.preferences;
-    if (!worm_ui_frontend_dock_layout_is_editing()) candidate.layout.dock = worm_ui_frontend_dock_layout();
-    const bool minimap_changed = candidate.minimap.click_moves_paused_playhead !=
-                                state.preferences.minimap_click_moves_paused_playhead;
-    candidate.minimap.click_moves_paused_playhead = state.preferences.minimap_click_moves_paused_playhead;
-    candidate.editor.scroll_directions = state.preferences.editor_preferences.scroll_directions;
-    if (state.preferences.transport_keep_pitch_available && state.has_transport())
-        candidate.audio.playback_rate = wormedit::audio::playback_rates[
-            std::min(state.preferences.transport_rate_index, wormedit::audio::playback_rates.size() - 1)];
-    if (state.preferences.transport_keep_pitch_available) candidate.audio.keep_pitch = state.preferences.transport_keep_pitch;
-    if (candidate == runtime.preferences) return;
-    const auto error = wormedit::sys::apply_program_preferences(runtime, std::move(candidate));
-    if (!error.empty())
-        notifications.post(wormedit::notification_severity_t::error,
-                           wormedit::notification_source_t::system, error);
-    else if (minimap_changed)
-        notifications.post(wormedit::notification_severity_t::success,
-                           wormedit::notification_source_t::system,
-                           "Minimap paused-click preference saved.");
-}
-
-void update_scratch_presentation(const wormedit::display_preferences_t& display,
-                                 application_command_state_t& state) {
-    std::array<std::optional<bool>, 2> skin_defaults;
-    for (std::uint8_t index = 0; index < skin_defaults.size(); ++index) {
-        const auto side = worm_ui_frontend_field_scratch_side(index + 1);
-        if (side >= 0) skin_defaults[index] = side != 0;
-    }
-    state.scratch_on_right = wormedit::sys::resolve_scratch_positions(display, skin_defaults);
-}
-
-enum class display_preferences_update_t { saved, draft_preview };
-
-auto active_field_skin_layout(const wormedit::song_document_t& document,
-    const wormedit::workspace_controller_t& workspace,
-    const std::optional<wormedit::editor_interaction_state_t>& interaction)
-    -> const wormedit::lane_layout_t* {
-    if (!workspace.selected_chart) return nullptr;
-    const auto chart = document.read_chart(*workspace.selected_chart);
-    if (chart == nullptr || chart->lane_layouts.empty()) return nullptr;
-    if (interaction && interaction->chart == chart->id) {
-        if (const auto* segment = wormedit::active_lane_layout_segment(*chart, interaction->cursor))
-            return &segment->layout;
-    }
-    return &chart->lane_layouts.front().layout;
-}
-
-auto configure_field_skin(const wormedit::lane_layout_t* layout,
-    wormedit::sys::options_runtime_t& options, const wormedit::display_preferences_t& display,
-    application_command_state_t& state) -> std::vector<wormedit::ui::compose_lane_view_t> {
-    const auto key = layout ? wormedit::field_skin_layout_key(*layout) : std::string{};
-    wormedit::sys::set_options_field_layout(options, key, layout ? layout->display_name : "");
-    std::vector<wormedit::ui::compose_lane_view_t> lanes;
-    if (layout) {
-        lanes.reserve(layout->lanes.size());
-        for (const auto& lane : layout->lanes)
-            lanes.push_back({.lane_id = lane.id, .display_order = lane.display_order,
-                .role = lane.role, .stage = lane.stage,
-                .glyph = lane.glyph, .key_color = lane.key_color});
-    }
-    const auto requested = wormedit::resolve_field_scheme(display, key);
-    // Preferences own their strings through the immediate frontend call.
-    worm_ui_frontend_configure_field_scheme(std::string(requested).c_str(), display.field_scheme.c_str(),
-        lanes.data(), lanes.size());
-    update_scratch_presentation(display, state);
-    return lanes;
-}
-
-auto external_source_measure(const wormedit::chart_document_t& chart,
-    const std::optional<wormedit::editor_interaction_state_t>& interaction) -> std::optional<std::uint64_t> {
-    if (!interaction || interaction->chart != chart.id) return std::nullopt;
-    const auto built = wormedit::build_virtual_canvas(chart);
-    const auto* canvas = std::get_if<wormedit::virtual_canvas_t>(&built);
-    if (!canvas) return std::nullopt;
-    const auto row = interaction->virtual_bms_cursor_row
-        ? interaction->virtual_bms_cursor_row : (canvas->authored_index).row_of(interaction->cursor);
-    const auto measure = row ? canvas->measure_containing(*row) : std::nullopt;
-    return measure ? std::optional<std::uint64_t>{measure->number} : std::nullopt;
-}
-
-auto dispatch_external_player_action(wormedit::sys::options_runtime_t& options,
-    const wormedit::ui::external_player_action_t& action, const application_command_state_t& state,
-    const wormedit::program_preferences_t& preferences) -> bool {
-    using wormedit::sys::external_player_action_t;
-    if (action.kind == wormedit::ui::external_player_action_kind_t::none) return false;
-    if (action.kind == wormedit::ui::external_player_action_kind_t::open)
-        wormedit::sys::open_options_category(options, preferences, WORM_UI_OPTIONS_PLAYERS);
-    else if (action.kind == wormedit::ui::external_player_action_kind_t::play_start && state.services.external_player)
-        state.services.external_player(external_player_action_t::play_start);
-    else if (action.kind == wormedit::ui::external_player_action_kind_t::play_here && state.services.external_player)
-        state.services.external_player(external_player_action_t::play_here);
-    else if (action.kind == wormedit::ui::external_player_action_kind_t::stop && state.services.external_player)
-        state.services.external_player(external_player_action_t::stop);
-    else return false;
-    return true;
-}
-
 auto post_workspace_selection_feedback(wormedit::notification_sink_t& notifications,
     const wormedit::dispatch_outcome_t& result, std::string accepted, std::string rejected) -> std::string {
     if ((result.value && result.diagnostics.empty())) return post_callback_feedback(notifications, wormedit::notification_severity_t::hint,
@@ -585,13 +373,6 @@ void post_initial_application_feedback(wormedit::notification_sink_t& notificati
     bool loaded_primary, const std::filesystem::path& requested_primary_path,
     const wormedit::result_t<std::filesystem::path, std::string>& recovery) {
     notifications.post(wormedit::sys::make_initial_application_feedback(loaded_primary, requested_primary_path, recovery));
-}
-
-void post_shortcut_startup_diagnostic(
-    wormedit::notification_sink_t& sink, const wormedit::shortcut_profile_startup_outcome_t& result) {
-    if (!result.diagnostics.empty())
-        sink.post(to_notification_severity(result.diagnostics.front().severity),
-                  wormedit::notification_source_t::input, result.diagnostics.front().message);
 }
 
 void build_bga_dock_view(wormedit::sys::bga_dock_runtime_t& runtime,
@@ -1069,14 +850,16 @@ struct application_t::implementation_t {
 
     struct preferences_t {
         program_preferences_runtime_t program_preferences{};
-        external_player_runtime_t external_player_runtime{};
+        external_player_t external_player{};
         options_runtime_t options_runtime{};
         lane_keys_runtime_t lane_keys{};
-        shortcut_editor_runtime_t shortcut_editor{};
+        shortcut_editor_t shortcut_editor{};
     } preferences;
     // Release check and first-run questions; created once the preferences location is known.
     std::optional<wormedit::sys::update_service_t> update_service;
     application_command_state_t commands{};
+    options_page_t options_page{preferences.options_runtime, preferences.program_preferences, commands,
+                                session.autosave_loop(), platform.notification_sink};
 
     editor_views_t views{};
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
@@ -1243,73 +1026,6 @@ struct application_t::implementation_t {
         auto finished = finish_compose_action(document_inputs(), platform.notification_sink,
                                               std::move(outcome));
         return std::move(finished.message);
-    }
-
-    void open_in_osu() {
-        const auto* chart = selected_chart(session.history, session.workspace);
-        (void)jobs.osu_test_play_runtime.start(
-            session.history.document, chart ? std::optional{chart->id} : std::nullopt,
-            session.project_identity.asset_base, preferences.program_preferences.preferences.players.osu_path);
-    }
-
-    void launch_external_player(wormedit::sys::external_player_action_t action) {
-        using namespace wormedit::sys;
-        const auto& asset_base = session.project_identity.asset_base;
-        const auto& configured = preferences.program_preferences.preferences.players;
-        if (configured.selected >= configured.players.size()) {
-            wormedit::sys::open_options_category(preferences.options_runtime,
-                preferences.program_preferences.preferences, WORM_UI_OPTIONS_PLAYERS);
-            return platform.notification_sink.post_feedback(
-                wormedit::notification_severity_t::warning, wormedit::notification_source_t::audio,
-                "Choose a player in Options → External players.");
-        }
-        const auto& player = configured.players[configured.selected];
-        if (player.path.empty()) {
-            wormedit::sys::open_options_category(preferences.options_runtime,
-                preferences.program_preferences.preferences, WORM_UI_OPTIONS_PLAYERS);
-            return platform.notification_sink.post_feedback(
-                wormedit::notification_severity_t::warning, wormedit::notification_source_t::audio,
-                "Choose a player in Options → External players.");
-        }
-        const auto* chart = selected_chart(session.history, session.workspace);
-        if (action != external_player_action_t::stop &&
-            (!chart || chart->source_family != wormedit::format_family_t::bms))
-            return platform.notification_sink.post_feedback(
-                wormedit::notification_severity_t::warning, wormedit::notification_source_t::audio,
-                "External preview requires a selected BMS chart.");
-        std::uint64_t measure{};
-        if (action == external_player_action_t::play_here) {
-            const auto source_measure =
-                external_source_measure(*chart, views.project.compose_interaction_state);
-            if (!source_measure)
-                return platform.notification_sink.post_feedback(
-                    wormedit::notification_severity_t::hint,
-                    wormedit::notification_source_t::audio,
-                    "Place the Compose cursor before playing externally from here.");
-            measure = *source_measure;
-        }
-        auto source = session.project_identity.external_player_source_path;
-        if (source.empty() && chart && !asset_base.empty()) {
-            // Native projects retain the authoritative resource directory, but no imported
-            // basename.
-            bool popn{};
-            for (const auto& layout : chart->lane_layouts)
-                popn = popn || layout.layout.profile_id.starts_with("pms-");
-            source = asset_base / (popn ? "chart.pms" : "chart.bms");
-        }
-        const char* application_path = SDL_GetBasePath();
-        const auto launch = preferences.external_player_runtime.player.launch(
-            player, action, session.history.document, chart ? chart->id : wormedit::chart_id_t{},
-            source, measure, application_path ? application_path : "");
-        if (launch.open_preferences)
-            wormedit::sys::open_options_category(preferences.options_runtime,
-                preferences.program_preferences.preferences, WORM_UI_OPTIONS_PLAYERS);
-        platform.notification_sink.post_feedback(
-            launch.is_success() ? wormedit::notification_severity_t::success
-                            : (launch.open_preferences ? wormedit::notification_severity_t::warning
-                                                       : wormedit::notification_severity_t::error),
-            wormedit::notification_source_t::audio,
-            launch.is_success() ? "External player command launched." : launch.error);
     }
 
     auto current_tap_event() -> std::optional<std::uint64_t>& {
@@ -1768,13 +1484,6 @@ struct application_t::implementation_t {
         update_service->start_if_enabled(preferences.program_preferences.preferences, unix_seconds_now());
     }
 
-    void dispatch_options_page_action(const wormedit::ui::options_action_t& action) {
-        if (handle_shortcut_editor_action(preferences.shortcut_editor, action,
-                                          preferences.options_runtime, platform.notification_sink))
-            return;
-        dispatch_options_frame_action(action);
-    }
-
     auto handle_workspace_view_error(const workspace_view_outcome_t& model,
                                      notification_time_t now, bool confirm)
         -> bool {
@@ -1815,80 +1524,22 @@ struct application_t::implementation_t {
         return true;
     }
 
-    auto update_frontend_display_preferences(const display_preferences_t& display,
-        display_preferences_update_t update = display_preferences_update_t::saved) -> std::string {
-        (void)configure_field_skin(active_field_skin_layout(session.history.document,
-                                                           session.workspace,
-                                                           views.project.compose_interaction_state),
-                                   preferences.options_runtime, display, commands);
-        worm_ui_frontend_set_snap_colored_grid(display.snap_colored_grid);
-        worm_ui_frontend_set_snap_grid_opacity(display.snap_grid_opacity_percent);
-        worm_ui_frontend_set_field_waveform_opacity(display.field_waveform_opacity_percent);
-        // Interface changes remain fallible and Apply-only; field presentation previews live.
-        if (update == display_preferences_update_t::draft_preview) return {};
-        return worm_ui_frontend_apply_display_settings(display.theme, display.ui_scale_percent,
-                                                       display.frame_timing_overlay);
+    auto field_skin_layout() const -> const lane_layout_t* {
+        const auto selected = session.workspace.selected_chart;
+        const auto* chart = selected ? session.history.document.read_chart(*selected) : nullptr;
+        const auto& editor = views.project.compose_interaction_state;
+        const auto cursor = chart && editor && editor->chart == chart->id
+            ? std::optional{editor->cursor} : std::nullopt;
+        return active_field_skin_layout(chart, cursor);
     }
 
-    auto prepare_display_options(const wormedit::ui::options_action_t& action) -> bool {
-        auto& options = preferences.options_runtime;
-        if (action.kind != WORM_UI_OPTIONS_APPLY || !options.visible ||
-            action.revision != options.revision || !options.diagnostics.empty() ||
-            options.draft.display == options.baseline.display) return true;
-        const auto candidate = prepare_options_apply(options, preferences.program_preferences.preferences);
-        if (!candidate) {
-            if (options.notification) platform.notification_sink.post(*options.notification);
-            return false;
-        }
-        auto message = update_frontend_display_preferences(candidate->display);
-        if (message.empty()) return true;
-        options.status = std::move(message);
-        platform.notification_sink.post(notification_severity_t::warning, notification_source_t::system, options.status);
-        return false;
-    }
-
-    void apply_changed_saved_options(const program_preferences_t& previous) {
-        const auto& saved = preferences.program_preferences.preferences;
-        if (saved.layout.dock != previous.layout.dock)
-            worm_ui_frontend_set_dock_layout(saved.layout.dock);
-        if (saved.default_lane_keys != previous.default_lane_keys)
-            commands.preferences.default_lane_keys = saved.default_lane_keys;
-        if (saved.lane_keys != previous.lane_keys)
-            commands.preferences.lane_keys = saved.lane_keys;
-        if (saved.general.autosave_minutes != previous.general.autosave_minutes)
-            (void)session.autosave_loop().set_interval(std::chrono::minutes{saved.general.autosave_minutes});
-        if (saved.editor != previous.editor)
-            commands.preferences.editor_preferences = saved.editor;
-        if (saved.minimap != previous.minimap)
-            commands.preferences.minimap_click_moves_paused_playhead = saved.minimap.click_moves_paused_playhead;
-        initialize_preferred_transport(saved, commands, &previous.audio);
-        if (saved.display != previous.display) {
-            const auto message = update_frontend_display_preferences(saved.display);
-            if (!message.empty())
-                platform.notification_sink.post(notification_severity_t::warning,
-                                                notification_source_t::system, message);
-        }
-    }
-
-    void dispatch_options_frame_action(const wormedit::ui::options_action_t& action) {
-        if (!prepare_display_options(action)) return;
+    void dispatch_options_page_action(const ui::options_action_t& action) {
+        const auto* layout = field_skin_layout();
+        if (!options_page.prepare_action(action, layout, preferences.shortcut_editor)) return;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         transport.refresh_options_request(action, preferences.options_runtime);
 #endif
-        const auto previous = action.kind == WORM_UI_OPTIONS_APPLY
-            ? std::optional{preferences.program_preferences.preferences} : std::nullopt;
-        const bool accepted = wormedit::sys::apply_options_action(
-            preferences.options_runtime, preferences.program_preferences, action);
-        if (action.kind != WORM_UI_OPTIONS_NONE)
-            (void)update_frontend_display_preferences(preferences.options_runtime.visible
-                ? preferences.options_runtime.draft.display
-                : preferences.program_preferences.preferences.display,
-                display_preferences_update_t::draft_preview);
-        if (preferences.options_runtime.notification)
-            platform.notification_sink.post(*preferences.options_runtime.notification);
-        if (!accepted)
-            return;
-        if (previous) apply_changed_saved_options(*previous);
+        options_page.apply_action(action, layout);
     }
 
     auto start() -> bool {
@@ -1939,15 +1590,9 @@ struct application_t::implementation_t {
         commands.services.compose_bgm_lane_width = worm_ui_frontend_compose_bgm_lane_width;
         preferences.program_preferences = load_program_preferences_runtime();
         if (startup.loaded_primary) lifecycle.remember_startup_file(requested_primary_path);
-        initialize_program_preferences(preferences.program_preferences,
-                                       commands,
-                                       platform.notification_sink);
+        options_page.initialize_program_preferences();
         start_update_service();
-        const auto display_message = update_frontend_display_preferences(
-            preferences.program_preferences.preferences.display);
-        if (!display_message.empty())
-            platform.notification_sink.post(notification_severity_t::warning,
-                                            notification_source_t::system, display_message);
+        options_page.apply_saved_display(field_skin_layout());
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         transport.set_keysound_budget(static_cast<std::size_t>(
             preferences.program_preferences.preferences.audio.keysound_budget_mib));
@@ -1955,16 +1600,24 @@ struct application_t::implementation_t {
         (void)session.autosave_loop().set_interval(std::chrono::minutes{
             preferences.program_preferences.preferences.general.autosave_minutes});
         commands.services.external_player = [this](external_player_action_t action) {
-            launch_external_player(action);
+            const auto& cursor = views.project.compose_interaction_state;
+            preferences.external_player.launch_configured(action, session.history.document,
+                selected_chart(session.history, session.workspace), cursor ? &*cursor : nullptr,
+                session.project_identity.asset_base, session.project_identity.external_player_source_path,
+                preferences.program_preferences.preferences, preferences.options_runtime, platform.notification_sink);
         };
-        commands.services.open_in_osu = [this] { open_in_osu(); };
+        commands.services.open_in_osu = [this] {
+            const auto* chart = selected_chart(session.history, session.workspace);
+            (void)jobs.osu_test_play_runtime.start(session.history.document,
+                chart ? std::optional{chart->id} : std::nullopt, session.project_identity.asset_base,
+                preferences.program_preferences.preferences.players.osu_path);
+        };
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         transport.bind_commands();
 #endif
         initialize_preferred_transport(preferences.program_preferences.preferences, commands);
-        const auto shortcut_startup =
-            load_preferred_shortcuts(preferences.program_preferences, command_input.registry());
-        post_shortcut_startup_diagnostic(platform.notification_sink, shortcut_startup);
+        preferences.shortcut_editor.load_profile(preferences.program_preferences, command_input.registry(),
+                                                 platform.notification_sink);
         views.compose_viewport_last_ticks = static_cast<std::uint64_t>(SDL_GetTicks());
         phase_ = phase_t::running;
         lifecycle.open_startup_chart(platform.arguments.chart_import_path);
@@ -2011,7 +1664,7 @@ struct application_t::implementation_t {
         // Before SDL shuts down: the destructors run after it and cannot touch the device.
         transport.close_outputs();
 #endif
-        preferences.external_player_runtime.player.cleanup();
+        preferences.external_player.cleanup();
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
         jobs.player_image_job.cancel();
 #endif
@@ -2033,23 +1686,16 @@ struct application_t::implementation_t {
     }
 
     auto open_lane_keys() -> dispatch_outcome_t {
-        preferences.shortcut_editor.capture.reset();
         const auto chart = session.workspace.selected_chart.value_or(chart_id_t{});
         const auto cursor = views.project.compose_interaction_state
             ? views.project.compose_interaction_state->cursor : local_position_t{};
-        if (preferences.lane_keys.open(session.history.document, chart, cursor,
-                                       preferences.program_preferences.preferences))
-            return {.value = true};
-        return reject_application_command(platform.notification_sink,
-            "Select a chart with a named lane layout before editing lane keys.",
-            notification_severity_t::warning, notification_source_t::input);
+        return preferences.lane_keys.open_dialog(session.history.document, chart, cursor,
+            preferences.program_preferences.preferences, preferences.shortcut_editor, platform.notification_sink);
     }
 
     void dispatch_lane_keys(wormedit::ui::workspace_action_t& action) {
         if (action.lane_keys.kind == ui::lane_keys_action_kind_t::open) (void)open_lane_keys();
-        preferences.lane_keys.refresh(session.history.document);
-        if (!preferences.lane_keys.view().visible) return;
-        preferences.lane_keys.capture(action.input.shortcuts.events);
+        if (!preferences.lane_keys.capture_frame(session.history.document, action.input.shortcuts.events)) return;
         action.input.shortcuts.events.resize(0);
         action.input.compose_inputs.resize(0);
         action.input.compose_viewport_inputs.resize(0);
@@ -2057,11 +1703,8 @@ struct application_t::implementation_t {
         action.clipboard = WORM_UI_CLIPBOARD_NONE;
         action.menu_command_id.clear();
         action.command_menu_command_id.clear();
-        if (!preferences.lane_keys.dispatch(action.lane_keys, preferences.program_preferences)) return;
-        commands.preferences.lane_keys = preferences.program_preferences.preferences.lane_keys;
-        const auto& error = preferences.lane_keys.status();
-        platform.notification_sink.post(error.empty() ? notification_severity_t::success : notification_severity_t::error,
-            notification_source_t::system, error.empty() ? "Lane keys saved." : error);
+        preferences.lane_keys.dispatch_dialog_action(action.lane_keys, preferences.program_preferences,
+            commands.preferences.lane_keys, platform.notification_sink);
     }
 
     // Each owner answers only for its own commands; the chart commands take whatever is left.
@@ -2171,18 +1814,6 @@ struct application_t::implementation_t {
             lifecycle.tick_autosave();
         }
         return compose_viewport_delta_seconds;
-    }
-
-    auto configure_frame_field_skin() -> std::vector<wormedit::ui::compose_lane_view_t> {
-        wormedit::sys::frame_timing().enter(wormedit::sys::frame_phase_t::workspace);
-        return configure_field_skin(active_field_skin_layout(session.history.document,
-                                                             session.workspace,
-                                                             views.project.compose_interaction_state),
-                                    preferences.options_runtime,
-                                    preferences.options_runtime.visible
-                                        ? preferences.options_runtime.draft.display
-                                        : preferences.program_preferences.preferences.display,
-                                    commands);
     }
 
     void prepare_frame_model(workspace_view_outcome_t& model) {
@@ -2312,8 +1943,8 @@ struct application_t::implementation_t {
         flattened.view.lane_keys = &preferences.lane_keys.view();
         flattened.view.options->current_field_layout_lanes.assign(
             frame.field_skin_lanes.begin(), frame.field_skin_lanes.end());
-        attach_shortcut_rows(*flattened.view.options, preferences.options_runtime,
-                             preferences.shortcut_editor, command_input.registry());
+        preferences.shortcut_editor.refill_view(*flattened.view.options, preferences.options_runtime,
+                                                command_input.registry());
         flattened.view.chart_import.refill(views.project.chart_import, session.history.document.revision);
         flattened.view.close_confirmation = lifecycle.close_confirmation();
         flattened.view.setup->selected_chart_id = flattened.view.selected_chart_id;
@@ -2422,14 +2053,13 @@ struct application_t::implementation_t {
         wormedit::sys::apply_timing_settings_action(commands, action.timing_settings);
         wormedit::sys::apply_preview_mix_action(commands, action.preview_mix);
         publish_tap_assist();
-        consume_shortcut_capture(preferences.shortcut_editor, action, command_input.registry(),
-                                 preferences.program_preferences, platform.notification_sink);
+        preferences.shortcut_editor.consume_capture(action.input.shortcuts.events, command_input.registry(),
+                                                     preferences.program_preferences, platform.notification_sink);
         const bool shortcut_handled =
             process_compose_frame_action(action, viewport_delta_seconds, tap_applied);
         const bool external_handled =
-            dispatch_external_player_action(preferences.options_runtime,
-                                            action.external_player, commands,
-                                            preferences.program_preferences.preferences) ||
+            dispatch_external_player_action(preferences.options_runtime, action.external_player,
+                                            preferences.program_preferences.preferences, commands.services.external_player) ||
             dispatch_chart_import_action(action);
         const auto previous_selected_chart = session.workspace.selected_chart;
         const bool project_handled =
@@ -2536,8 +2166,7 @@ struct application_t::implementation_t {
     }
 
     void finish_frame(std::uint64_t frame_start_ns) {
-        persist_session_preferences(preferences.program_preferences, commands,
-                                    platform.notification_sink);
+        options_page.persist_session_preferences();
         wormedit::sys::frame_timing().enter(wormedit::sys::frame_phase_t::render);
         auto playback = frame_demand_t::none();
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
@@ -2613,7 +2242,10 @@ struct application_t::implementation_t {
         views.project_chart_runtime.collect_output_preview(session.history.document);
         wormedit::sys::frame_timing().restore(wormedit::sys::frame_phase_t::count);
         service_playback(frame_start_ns);
-        const auto field_skin_lanes = configure_frame_field_skin();
+        wormedit::sys::frame_timing().enter(wormedit::sys::frame_phase_t::workspace);
+        const auto field_skin_lanes = configure_field_skin(field_skin_layout(), preferences.options_runtime,
+            current_display_preferences(preferences.options_runtime, preferences.program_preferences.preferences.display),
+            commands.scratch_on_right);
         workspace_view_outcome_t model;
         prepare_frame_model(model);
         if (!handle_workspace_view_error(

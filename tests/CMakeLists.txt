@@ -617,6 +617,9 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
     catch_discover_tests(wormedit_display_health_tests TEST_PREFIX "display-health." ADD_TAGS_AS_LABELS)
     add_executable(wormedit_options_state_tests
         ui/nuklear_options_state_tests.cpp
+        sys/shortcut_editor_tests.cpp
+        ../src/sys/preferences/external_player.cpp
+        ../src/sys/preferences/shortcut_editor.cpp
         ../src/sys/preferences/options_runtime.cpp
         ../src/sys/preferences/preferences_runtime.cpp
         ../src/sys/commands/platform_shortcut_profile.cpp

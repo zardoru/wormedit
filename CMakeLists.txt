@@ -258,6 +258,9 @@ add_library(wormedit_core
     src/core/tap_tempo.cpp
     src/core/tap_timing_apply.cpp
     src/core/timing.cpp
+    src/core/timing_beat_fit.cpp
+    src/core/timing_preview_schedule.cpp
+    src/core/timing_scroll_speed.cpp
     src/core/timing_discontinuity.cpp
     src/core/timing_anchor_editor.cpp
     src/core/timing_lane_controller.cpp

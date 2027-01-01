@@ -1041,10 +1041,10 @@ into a separate `project_open_result_t`. The current project stays open througho
 must finish, but the editor discards its result. This is why cancellation can take a moment
 even when the editor has registered the click.
 
-**When the worker finishes**, the UI checks that the job is still current, that it was
-not cancelled and that the captured session still matches. `finish_project_open` handles
-errors and encoding retries. Only a successful result reaches `publish_opened_project`,
-which replaces the session on the UI thread, sets the imported project's identity,
+**When the worker finishes**, `project_lifecycle_t` in `sys/app/project_lifecycle.cpp`
+checks that the job is still current, that it was not cancelled and that the captured
+session still matches. `finish_open` handles errors and encoding retries. Only a
+successful result reaches `publish_opened`, which replaces the session on the UI thread, sets the imported project's identity,
 updates recent files and presents the collected warnings.
 
 ### Exporting a group of files

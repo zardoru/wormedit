@@ -41,7 +41,6 @@ struct defaults_t {
     program_preferences_runtime_t program_preferences{};
     bool running{true};
     notification_sink_t notification_sink{center};
-    std::string close_feedback{};
     document_history_t history{};
     workspace_controller_t workspace{};
     project_identity_t project_identity;

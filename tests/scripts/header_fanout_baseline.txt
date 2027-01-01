@@ -3,6 +3,7 @@ src/sys/app/application_command_state.h 122
 src/sys/app/application_editor_views.h 212
 src/sys/app/application_frame_services.h 83
 src/sys/app/application_frame_view.h 220
+src/sys/app/application_jobs.h 98
 src/sys/app/application_timing_stage.h 156
 src/sys/audio/audio_transport_frame.h 66
 src/sys/audio/bmson_waveform_view.h 172

@@ -46,7 +46,6 @@ struct editor_views_t {
 
     // Application feedback, queued delivery and retained service/cache owners.
     // Project-aware caches keep their existing session/stamp invalidation.
-    std::string close_feedback{};
     workspace_edit_feedback_t workspace_edit_feedback{};
     projection_notification_feedback_t projection_feedback{}, workspace_view_feedback{};
     notification_history_runtime_t notification_history{};

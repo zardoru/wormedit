@@ -864,6 +864,7 @@ if(WORMEDIT_BUILD_APP)
         src/sys/app/application.cpp
         src/sys/app/project_transition.cpp
         src/sys/app/project_session.cpp
+        src/sys/app/project_lifecycle.cpp
         src/sys/app/application_timing_stage.cpp
         src/sys/app/frame_timing.cpp
         src/sys/timing/timing_edit_runtime.cpp

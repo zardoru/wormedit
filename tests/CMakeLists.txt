@@ -1093,6 +1093,16 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             sys/compose_onset_snap_tests.cpp
             sys/application_commands_tests.cpp
             sys/application_project_reset_tests.cpp
+            sys/project_lifecycle_tests.cpp
+            ../src/sys/app/project_lifecycle.cpp
+            ../src/sys/app/project_session.cpp
+            ../src/sys/app/project_transition.cpp
+            ../src/sys/audio/audio_project_import.cpp
+            ../src/sys/project/osu_program.cpp
+            ../src/sys/project/osu_test_archive.cpp
+            ../src/sys/project/osu_test_play.cpp
+            ../src/sys/project/project_open.cpp
+            ../src/sys/project/recovery_notification_feedback.cpp
             sys/manual_sound_group_command_tests.cpp
             sys/sound_properties_actions_tests.cpp
             sys/audio_slices_sound_list_tests.cpp
@@ -1110,7 +1120,8 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             ../src/sys/audio/bmson_waveform_view.cpp)
         target_compile_definitions(wormedit_frame_timing_tests PRIVATE WORMEDIT_HAS_AUDIO_DECODER=1
             WORMEDIT_FIXTURE_DIR="${WORMEDIT_TEST_PATH_PREFIX}${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-        target_link_libraries(wormedit_frame_timing_tests PRIVATE wormedit::audio_decoder wormedit::pocketfft)
+        target_link_libraries(wormedit_frame_timing_tests PRIVATE wormedit::audio_decoder wormedit::persistence
+            wormedit::miniz wormedit::pocketfft)
     endif()
     target_compile_definitions(wormedit_frame_timing_tests PRIVATE
         WORMEDIT_TEST_APPLICATION_COMMAND_DISPATCH_ONLY=1)

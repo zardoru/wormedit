@@ -94,7 +94,7 @@ wormedit_sys_source(metadata/metadata_actions.cpp app event_harness frame_timing
 wormedit_sys_source(metadata/metadata_asset_runtime.cpp app event_harness frame_projection_arena)
 wormedit_sys_source(metadata/metadata_drop_state.cpp app event_harness frame_projection_arena)
 wormedit_sys_source(metadata/metadata_view.cpp app frame_timing frame_projection_arena)
-wormedit_sys_source(notifications/notification_history_runtime.cpp app frame_timing frame_projection_arena)
+wormedit_sys_source(notifications/notification_history_runtime.cpp app event_harness frame_timing frame_projection_arena)
 wormedit_sys_source(preferences/external_player.cpp app event_harness frame_timing frame_projection_arena)
 wormedit_sys_source(preferences/options_runtime.cpp app frame_projection_arena)
 wormedit_sys_source(preferences/preferences_runtime.cpp app event_harness)

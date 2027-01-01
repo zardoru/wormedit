@@ -2,25 +2,15 @@
 
 #include "sys/app/project_file_job.h"
 #include "sys/app/thread_priority.h"
-#include "sys/audio/audio_slicer_runtime.h"
 #include "sys/audio/rendered_audio_export.h"
 #include "sys/metadata/metadata_asset_runtime.h"
 #include "sys/project/osu_test_play.h"
 #include "sys/project/project_open.h"
 #include "sys/resources/resource_job_state.h"
 
-#if defined(WORMEDIT_HAS_IMAGE_DECODER)
-#include "ui/frontend/timing_preview.h"
-#include <wormedit/visual/image_decoder.h>
-#include <wormedit/visual/image_job.h>
-#endif
-#if defined(WORMEDIT_HAS_VIDEO_DECODER)
-#include <wormedit/visual/video_job.h>
-#endif
-
 namespace wormedit::sys {
 
-// The application's background work. Members construct in this order and shut down in reverse,
+// File operations that participate in project replacement and save checks. Members construct in this order and shut down in reverse,
 // so each scheduler stays above the jobs that run on it.
 struct application_jobs_t {
     enum class file_job_scope_t { resource_operations, project_save };
@@ -32,7 +22,6 @@ struct application_jobs_t {
     runtime::resource_copy_t resource_copy_runtime{resource_copy_scheduler, notifications};
     runtime::rendered_audio_export_t rendered_audio_runtime{resource_copy_scheduler, notifications};
     runtime::osu_test_play_t osu_test_play_runtime{resource_copy_scheduler, notifications};
-    runtime::audio_slicer_t audio_slicer_runtime{resource_copy_scheduler, notifications};
     runtime::metadata_asset_t metadata_asset_runtime{notifications};
     runtime::output_group_export_t export_runtime{notifications};
     task_scheduler_t project_open_scheduler{1, 1, background_scheduler_options()};
@@ -57,18 +46,6 @@ struct application_jobs_t {
         return active.progress.active &&
             (active.slot != file_job_t::slot_t::opening || scope == file_job_scope_t::project_save);
     }
-#if defined(WORMEDIT_HAS_IMAGE_DECODER)
-    visual::image_cache_t player_image_cache{};
-    task_scheduler_t player_image_scheduler{1, 4, background_scheduler_options()};
-    visual::image_job_t player_image_job{player_image_cache, player_image_scheduler,
-                                         ui::player_preview_visual_layer_limit +
-                                             ui::maximum_preview_storyboard_instances};
-#endif
-#if defined(WORMEDIT_HAS_VIDEO_DECODER)
-    visual::video_frame_cache_t player_video_cache{};
-    task_scheduler_t player_video_scheduler{1, 2, background_scheduler_options()};
-    visual::video_frame_job_t player_video_job{player_video_cache, player_video_scheduler};
-#endif
 };
 
 } // namespace wormedit::sys

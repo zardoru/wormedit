@@ -159,6 +159,8 @@
 #include "sys/app/macos_menu.h"
 #endif
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
+#include "ui/frontend/timing_preview.h"
+#include <wormedit/visual/image_decoder.h>
 #include <wormedit/visual/image_job.h>
 #endif
 #if defined(WORMEDIT_HAS_VIDEO_DECODER)
@@ -173,6 +175,22 @@
 
 namespace wormedit::sys {
 namespace {
+
+// Preview decoders do not take part in the file operations that gate project replacement.
+struct player_preview_jobs_t {
+#if defined(WORMEDIT_HAS_IMAGE_DECODER)
+    visual::image_cache_t player_image_cache{};
+    task_scheduler_t player_image_scheduler{1, 4, background_scheduler_options()};
+    visual::image_job_t player_image_job{player_image_cache, player_image_scheduler,
+                                         ui::player_preview_visual_layer_limit +
+                                             ui::maximum_preview_storyboard_instances};
+#endif
+#if defined(WORMEDIT_HAS_VIDEO_DECODER)
+    visual::video_frame_cache_t player_video_cache{};
+    task_scheduler_t player_video_scheduler{1, 2, background_scheduler_options()};
+    visual::video_frame_job_t player_video_job{player_video_cache, player_video_scheduler};
+#endif
+};
 
 void refresh_sound_selection_context(const ui::workspace_action_t& action,
     application_command_state_t& sound_context) {
@@ -217,6 +235,8 @@ struct application_t::implementation_t {
     project_session_t session{platform.notification_sink, background_scheduler_options()};
 
     application_jobs_t jobs{platform.notification_sink};
+    runtime::audio_slicer_t audio_slicer_runtime{jobs.resource_copy_scheduler, platform.notification_sink};
+    player_preview_jobs_t player_jobs;
 
     struct preferences_t {
         program_preferences_runtime_t program_preferences{};
@@ -269,10 +289,10 @@ struct application_t::implementation_t {
         &jobs.export_runtime.scheduler(),
         &jobs.project_open_scheduler,
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
-        &jobs.player_image_scheduler,
+        &player_jobs.player_image_scheduler,
 #endif
 #if defined(WORMEDIT_HAS_VIDEO_DECODER)
-        &jobs.player_video_scheduler,
+        &player_jobs.player_video_scheduler,
 #endif
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         &transport.waveform().worker_scheduler(),
@@ -717,10 +737,10 @@ struct application_t::implementation_t {
 #endif
         preferences.external_player.cleanup();
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
-        jobs.player_image_job.cancel();
+        player_jobs.player_image_job.cancel();
 #endif
 #if defined(WORMEDIT_HAS_VIDEO_DECODER)
-        jobs.player_video_job.cancel();
+        player_jobs.player_video_job.cancel();
 #endif
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         transport.cancel_background_work();
@@ -940,10 +960,10 @@ struct application_t::implementation_t {
             .metadata_asset_runtime = jobs.metadata_asset_runtime,
             .window = platform.lifetime.runtime.window,
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
-            .player_image_job = jobs.player_image_job,
+            .player_image_job = player_jobs.player_image_job,
 #endif
 #if defined(WORMEDIT_HAS_VIDEO_DECODER)
-            .player_video_job = jobs.player_video_job,
+            .player_video_job = player_jobs.player_video_job,
 #endif
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
             .waveform_runtime = transport.waveform(),
@@ -962,7 +982,7 @@ struct application_t::implementation_t {
                              const composed_frame_inputs_t& frame) {
         flattened.view.compose.chart_audio_codecs = jobs.rendered_audio_runtime.codecs();
         auto& audio = *flattened.view.audio_slices;
-        jobs.audio_slicer_runtime.populate(audio, {session.history.document, session.project_identity.asset_base});
+        audio_slicer_runtime.populate(audio, {session.history.document, session.project_identity.asset_base});
         audio.playhead.reset();
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         const auto playing = commands.project.auditions.find_playing(transport.audition_session());
@@ -1030,7 +1050,7 @@ struct application_t::implementation_t {
                 session.project_identity.asset_base, preferences.program_preferences.preferences.audio.osu_skin_directory,
                 jobs.is_file_job_busy());
         if (action.audio_slicer)
-            jobs.audio_slicer_runtime.dispatch(*action.audio_slicer, session.history, session.workspace,
+            audio_slicer_runtime.dispatch(*action.audio_slicer, session.history, session.workspace,
                 commands.project.auditions,
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
                 &transport.audition_output()

@@ -5,15 +5,24 @@
 #include <wormedit/core/timing.h>
 #include <wormedit/core/interaction_dispatch.h>
 #include "sys/notifications/notification_history_runtime.h"
+#include "sys/app/application_edit_inputs.h"
 #include "sys/commands/application_command_dispatch.h"
+
+#include <SDL3/SDL_clipboard.h>
 
 #include <algorithm>
 #include <chrono>
 #include <ranges>
+#include <string>
 #include <tuple>
 #include <type_traits>
 
 namespace wormedit::sys {
+auto notification_frame_time() -> notification_time_t {
+    return std::chrono::duration_cast<notification_time_t>(
+        std::chrono::steady_clock::now().time_since_epoch());
+}
+
 auto invoke_notification_history_command(application_command_t command, bool auto_repeat,
     notification_history_runtime_t& runtime, notification_center_t& center)
     -> std::optional<wormedit::dispatch_outcome_t> {
@@ -164,5 +173,37 @@ auto go_to_notification(const notification_center_t& center, notification_id_t i
     if (!navigation) return "Target cannot be opened";
     std::move(*navigation).apply(workspace, interaction);
     return std::nullopt;
+}
+
+namespace {
+void copy_notification_details(const notification_center_t& center, notification_id_t id,
+                               notification_sink_t& notifications) {
+    const auto text = notification_copy_payload(center, id);
+    if (!text) {
+        notifications.post(notification_severity_t::error, notification_source_t::input,
+                           "Notification no longer exists");
+        return;
+    }
+    const bool is_copied = SDL_SetClipboardText(std::string{*text}.c_str());
+    notifications.post(is_copied ? notification_severity_t::success : notification_severity_t::error,
+                       notification_source_t::input,
+                       is_copied ? "Notification details copied."
+                                 : "Could not copy notification details to the clipboard.");
+}
+} // namespace
+
+void apply_notification_action(const wormedit::ui::notification_action_t& action,
+                               notification_history_runtime_t& runtime, notification_center_t& center,
+                               const document_edit_inputs_t& document,
+                               std::optional<editor_interaction_state_t>& interaction) {
+    if (runtime.apply(action, center)) return;
+    if (action.kind == WORM_UI_NOTIFICATION_ACTION_COPY_DETAILS)
+        copy_notification_details(center, action.id, document.notifications);
+    else if (action.kind == WORM_UI_NOTIFICATION_ACTION_GO_TO) {
+        const auto error = go_to_notification(center, action.id, document.history, document.workspace, interaction);
+        document.notifications.post(error ? notification_severity_t::error : notification_severity_t::success,
+                                    notification_source_t::document,
+                                    error.value_or("Moved to notification target."));
+    }
 }
 } // namespace wormedit::sys

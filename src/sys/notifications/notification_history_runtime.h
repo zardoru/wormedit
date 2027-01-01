@@ -12,6 +12,11 @@
 #include <string_view>
 
 namespace wormedit::sys {
+struct document_edit_inputs_t;
+
+// The clock notification ages and expiries are measured on.
+auto notification_frame_time() -> notification_time_t;
+
 struct notification_history_target_t {
     WormUiNotificationTargetAvailability availability{WORM_UI_NOTIFICATION_NO_TARGET};
     chart_id_t chart;
@@ -43,4 +48,10 @@ auto go_to_notification(const notification_center_t& center, notification_id_t i
                         document_history_t& history, workspace_controller_t& workspace,
                         std::optional<editor_interaction_state_t>& interaction)
     -> std::optional<std::string_view>;
+
+// Applies what the user asked for in the notification panel and reports the result.
+void apply_notification_action(const wormedit::ui::notification_action_t& action,
+                               notification_history_runtime_t& runtime, notification_center_t& center,
+                               const document_edit_inputs_t& document,
+                               std::optional<editor_interaction_state_t>& interaction);
 } // namespace wormedit::sys

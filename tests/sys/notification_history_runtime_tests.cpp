@@ -1,5 +1,6 @@
 #include "sys/notifications/notification_history_runtime.h"
 #include "ui/frontend/options_notifications.h"
+#include "sys/app/application_edit_inputs.h"
 #include "sys/commands/application_command_dispatch.h"
 #include "sys/app/frame_timing.h"
 
@@ -245,4 +246,37 @@ TEST_CASE("history availability cache invalidates same-id same-revision reloads 
     reloaded.charts[0].measures[0].notes.clear();
     document = std::move(reloaded);
     CHECK(ui::notification_history_view_t::from(runtime, center, document, 0ns, 2).rows[0].target == WORM_UI_NOTIFICATION_TARGET_MISSING);
+}
+
+TEST_CASE("a notification panel request reports what became of it", "[sys][notifications]") {
+    navigation_fixture_t fixture;
+    notification_center_t center;
+    notification_sink_t sink{center};
+    notification_history_runtime_t runtime;
+    const auto target = post_target(center, object_id_t{302});
+    const auto apply = [&](WormUiNotificationActionKind kind, notification_id_t id) -> notification_entry_t {
+        apply_notification_action({kind, id}, runtime, center, {fixture.history, fixture.workspace, sink},
+                                  fixture.interaction);
+        center.drain_inbox(0ns);
+        return center.borrowed_snapshot(notification_capacity).back();
+    };
+
+    const auto moved = apply(WORM_UI_NOTIFICATION_ACTION_GO_TO, target);
+    CHECK(moved.message == "Moved to notification target.");
+    CHECK(moved.severity == notification_severity_t::success);
+    CHECK(fixture.workspace.selected_chart == chart_id_t{2});
+
+    const auto missing = apply(WORM_UI_NOTIFICATION_ACTION_GO_TO, 999);
+    CHECK(missing.message == "Target no longer exists");
+    CHECK(missing.severity == notification_severity_t::error);
+
+    const auto nothing_to_copy = apply(WORM_UI_NOTIFICATION_ACTION_COPY_DETAILS, 999);
+    CHECK(nothing_to_copy.message == "Notification no longer exists");
+    CHECK(nothing_to_copy.severity == notification_severity_t::error);
+
+    // The panel's own requests are not reported.
+    const auto count = center.borrowed_snapshot(notification_capacity).size();
+    (void)apply(WORM_UI_NOTIFICATION_ACTION_OPEN_HISTORY, 0);
+    CHECK(runtime.visible);
+    CHECK(center.borrowed_snapshot(notification_capacity).size() == count);
 }

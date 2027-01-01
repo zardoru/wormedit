@@ -884,6 +884,7 @@ if(WORMEDIT_BUILD_APP)
         src/sys/commands/menu_command_view.cpp
         src/sys/audio/tap_timing_runtime.cpp
         src/sys/app/platform_recovery.cpp
+        src/sys/notifications/notification_smoke.cpp
         src/sys/app/window.cpp
         ${WORMEDIT_UI_FRONTEND_VARIANT_SOURCES}
     )

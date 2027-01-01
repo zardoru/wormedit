@@ -82,6 +82,7 @@
 #include "sys/commands/menu_command_view.h"
 #include <set>
 #include "sys/notifications/notification_history_runtime.h"
+#include "sys/notifications/notification_smoke.h"
 #include <SDL3/SDL_clipboard.h>
 #include "sys/project/project_view.h"
 #include "sys/project/chart_import_session.h"
@@ -1013,70 +1014,6 @@ auto dispatch_reviewed_sound_edit(const wormedit::ui::workspace_action_t& action
         dispatch_reviewed_sound_import(action, document, pending_gesture);
 }
 
-auto notification_frame_time() -> wormedit::notification_time_t {
-    return std::chrono::duration_cast<wormedit::notification_time_t>(
-        std::chrono::steady_clock::now().time_since_epoch());
-}
-
-void build_application_notifications_view(wormedit::ui::notification_view_t& view,
-    const wormedit::notification_center_t& center,
-    wormedit::notification_time_t now,
-    const std::optional<wormedit::editor_interaction_state_t>& interaction,
-    wormedit::sys::notification_history_runtime_t& runtime,
-    const wormedit::song_document_t& document, std::uint64_t document_generation) {
-    view.refill(center, now);
-    view.history_available = true;
-    view.history.refill(runtime, center, document, now, document_generation);
-    view.edit_gesture_active = interaction && interaction->is_pending();
-}
-
-void seed_notification_smoke(wormedit::notification_center_t& center) {
-    const auto* enabled = std::getenv("WORMEDIT_NOTIFICATION_SMOKE");
-    if (!enabled || std::strcmp(enabled, "1") != 0) return;
-    center.post(wormedit::notification_severity_t::warning,
-                wormedit::notification_source_t::system, "Example notification warning");
-    const auto* long_fixture = std::getenv("WORMEDIT_NOTIFICATION_SMOKE_LONG");
-    const char* error_message = long_fixture && std::strcmp(long_fixture, "1") == 0
-        ? "Example notification error: This bounded 200-byte message checks wrapping near the bottom-right edge. Every word stays visible in the hover detail while typing and editor Escape keep their same owner."
-        : "Example notification error";
-    center.post(wormedit::notification_severity_t::error,
-                wormedit::notification_source_t::system, error_message);
-}
-
-auto notification_history_smoke_detail() -> std::string {
-    std::string detail{"Detalles de notificación: café · música 🎵\n"};
-    constexpr std::string_view line{"Línea visible de detalle para comprobar el desplazamiento y el portapapeles.\n"};
-    constexpr std::string_view ending{"\nÚltima línea: fin del detalle.\n"};
-    while (detail.size() + line.size() + ending.size() <= wormedit::notification_detail_max_bytes)
-        detail += line;
-    detail.append(wormedit::notification_detail_max_bytes - ending.size() - detail.size(), ' ');
-    detail += ending;
-    return detail;
-}
-
-void seed_notification_history_smoke(wormedit::notification_center_t& center,
-                                    const wormedit::song_document_t& document) {
-    const auto* enabled = std::getenv("WORMEDIT_NOTIFICATION_HISTORY_SMOKE");
-    if (!enabled || std::strcmp(enabled, "1") != 0) return;
-    const auto detail = notification_history_smoke_detail();
-    for (int repeat = 0; repeat < 3; ++repeat)
-        center.post({wormedit::notification_severity_t::info, wormedit::notification_source_t::system,
-                     "Unicode detail example", detail, {}});
-    center.post(wormedit::notification_severity_t::hint, wormedit::notification_source_t::input, "History hint");
-    center.post(wormedit::notification_severity_t::success, wormedit::notification_source_t::edit, "History success");
-    const auto charts = document.read_charts();
-    for (std::size_t index = 0; index < std::min<std::size_t>(charts.size(), 2); ++index) {
-        const auto& chart = *charts[index];
-        if (chart.measures.empty()) continue;
-        const auto& measure = chart.measures.front();
-        const wormedit::notification_target_t target = measure.notes.empty()
-            ? wormedit::notification_target_t{wormedit::notification_chart_position_t{chart.id, {measure.id, 0}}}
-            : wormedit::notification_target_t{measure.notes.front().id};
-        center.post({wormedit::notification_severity_t::info, wormedit::notification_source_t::document,
-            index == 0 ? "First chart target" : "Second chart target", "Exact chart destination", target});
-    }
-}
-
 auto retained_compose_geometry(const compose_scene_cache_t& cache)
     -> wormedit::editor_measure_geometry_t {
     return {cache.stamp().chart, cache.stamp().document.revision,
@@ -1624,22 +1561,6 @@ struct application_t::implementation_t {
         return platform.recovery_directory ? *platform.recovery_directory : unavailable_directory;
     }
 
-    void apply_notification_action(const wormedit::ui::notification_action_t& action) {
-        if (views.notification_history.apply(action, platform.notifications))
-            return;
-        if (action.kind == WORM_UI_NOTIFICATION_ACTION_COPY_DETAILS)
-            copy_notification_details(action.id);
-        else if (action.kind == WORM_UI_NOTIFICATION_ACTION_GO_TO) {
-            const auto error = wormedit::sys::go_to_notification(platform.notifications, action.id,
-                                                                 session.history, session.workspace,
-                                                                 views.project.compose_interaction_state);
-            const auto message = error ? *error : "Moved to notification target.";
-            platform.notification_sink.post(error ? wormedit::notification_severity_t::error
-                                                  : wormedit::notification_severity_t::success,
-                                            wormedit::notification_source_t::document, message);
-        }
-    }
-
     void finish_project_transition(project_transition_t::decision_t decision) {
         if (jobs.resource_copy_runtime.is_project_save_busy()) return;
         if (std::holds_alternative<close_application_t>(decision.intent)) {
@@ -1802,13 +1723,6 @@ struct application_t::implementation_t {
                                             ? wormedit::notification_severity_t::success
                                             : wormedit::notification_severity_t::warning,
                                         wormedit::notification_source_t::edit, feedback);
-    }
-
-    void begin_notification_frame(wormedit::ui::notification_action_t& pending,
-                                  wormedit::notification_time_t now) {
-        apply_notification_action(pending);
-        pending = {};
-        platform.notifications.drain_inbox(now);
     }
 
     void dispatch_dropped_chart_project() {
@@ -2375,23 +2289,6 @@ struct application_t::implementation_t {
                        jobs.is_file_job_busy())) {
             // The Compose producer publishes feedback and consumes this action.
         }
-    }
-
-    void copy_notification_details(std::uint64_t id) {
-        const auto* entry = wormedit::sys::find_notification(platform.notifications, id);
-        if (!entry) {
-            platform.notification_sink.post(wormedit::notification_severity_t::error,
-                                            wormedit::notification_source_t::input,
-                                            "Notification no longer exists");
-            return;
-        }
-        const auto& text = entry->detail.empty() ? entry->message : entry->detail;
-        const bool copied = SDL_SetClipboardText(text.c_str());
-        const auto message = copied ? "Notification details copied."
-                                    : "Could not copy notification details to the clipboard.";
-        platform.notification_sink.post(copied ? wormedit::notification_severity_t::success
-                                               : wormedit::notification_severity_t::error,
-                                        wormedit::notification_source_t::input, message);
     }
 
     auto dispatch_project_session_action(const wormedit::ui::workspace_action_t& action) -> bool {
@@ -3187,8 +3084,7 @@ struct application_t::implementation_t {
         }
         post_initial_application_feedback(platform.notification_sink, startup.loaded_primary,
                                           requested_primary_path, platform.recovery_directory);
-        seed_notification_smoke(platform.notifications);
-        seed_notification_history_smoke(platform.notifications, session.history.document);
+        seed_notification_smoke(platform.notifications, session.history.document);
         session.bind_journal(recovery_storage_path());
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         transport.initialize(preferences.program_preferences.preferences.audio,
@@ -3362,7 +3258,10 @@ struct application_t::implementation_t {
     void begin_frame(notification_time_t now) {
         session.recovery_scan_feedback.publish(session.recovery_controller.view(),
                                                platform.notification_sink);
-        begin_notification_frame(views.pending_notification, now);
+        apply_notification_action(std::exchange(views.pending_notification, {}), views.notification_history,
+                                  platform.notifications, document_inputs(),
+                                  views.project.compose_interaction_state);
+        platform.notifications.drain_inbox(now);
         wormedit::sys::frame_timing().begin_frame();
         wormedit::sys::frame_timing().enter(wormedit::sys::frame_phase_t::events);
     }
@@ -3519,10 +3418,12 @@ struct application_t::implementation_t {
     }
 
     void build_frame_notifications(wormedit::ui::notification_view_t& view, notification_time_t now) {
-        build_application_notifications_view(
-            view, platform.notifications, now, views.project.compose_interaction_state,
-            views.notification_history, session.history.document,
-            views.project_chart_runtime.session_generation);
+        view.refill(platform.notifications, now);
+        view.history_available = true;
+        view.history.refill(views.notification_history, platform.notifications, session.history.document, now,
+                            views.project_chart_runtime.session_generation);
+        const auto& interaction = views.project.compose_interaction_state;
+        view.edit_gesture_active = interaction && interaction->is_pending();
     }
 
     auto prepare_bound_frame_view(const workspace_view_t& model) -> frontend_workspace_view_t& {

@@ -184,6 +184,8 @@ add_executable(wormedit_core_tests
     sys/import_notice_tests.cpp
     sys/project_open_tests.cpp
     sys/project_transition_tests.cpp
+    sys/project_session_tests.cpp
+    ../src/sys/app/project_session.cpp
     ../src/sys/app/project_transition.cpp
     sys/project_save_paths_tests.cpp
     core/document_tests.cpp

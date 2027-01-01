@@ -511,6 +511,17 @@ complete starting snapshot. A **delta** records what changed since the preceding
 Recovery starts with a seed and applies the deltas in order. A preview never enters this
 sequence, so a crash during a drag cannot turn an unconfirmed preview into a saved edit.
 
+#### What happens when a project opens?
+
+Startup and the editor's Open action install a recovery scan with the session. The Open
+worker scans the bytes it already read for the primary file. Both paths check the primary,
+its backup and explicitly requested entries before local journal generations. Newer local
+files get priority when slots are scarce. General recovery directories use remaining slots.
+
+The writer continues from the highest valid session sequence for this project. An unresolved
+adjacent backup stays in place while a separate checkpoint in the same journal family
+receives periodic autosaves. Replacing a session invalidates the old recovery actions.
+
 #### What gets recorded?
 
 The autosave loop can attach a `document_publication_observer_t` to live history. On commit,
@@ -556,8 +567,10 @@ seed needed to replay it.
 
 The reader and writer share `command_journal_limits_t`. If the queue fills, a capacity
 limit is reached or an I/O operation fails, the autosave coordinator requests an early
-**checkpoint**, a full native save. Explicit Save and shutdown wait for the journal to
-flush and any required checkpoint to finish before reporting that the data is safely stored.
+**checkpoint**, a full native save. A successful explicit save drains queued writes and
+retires only the current writer's generation when the primary covers the live revision
+and storage reported no warnings. Otherwise the writer records the live revision against
+the new save baseline. Shutdown drains pending work and any required checkpoint.
 
 #### Where does this code live?
 

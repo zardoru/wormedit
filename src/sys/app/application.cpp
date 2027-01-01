@@ -810,13 +810,6 @@ auto can_offer_audio_project_drop(bool session_loaded, bool fresh_blank_project,
 
 
 
-void install_startup_recovery_scan(
-    wormedit::native_project_recovery_controller_t& controller,
-    wormedit::native_project_startup_result_t& startup) {
-    if (startup.recovery_scan_configured)
-        (void)controller.replace_scan(std::move(startup.recovery_scan));
-}
-
 void post_initial_application_feedback(wormedit::notification_sink_t& notifications,
     bool loaded_primary, const std::filesystem::path& requested_primary_path,
     const wormedit::result_t<std::filesystem::path, std::string>& recovery) {
@@ -1864,14 +1857,11 @@ struct application_t::implementation_t {
 #endif
         for (auto* frame : {&views.workspace_frame, &views.compare_first_frame, &views.compare_second_frame})
             frame->metadata_projection_cache.invalidate_asset_paths();
-        session.history.mark_saved_at(stamp.revision);
         const auto version =
             native_project_document_version_t{.project_id = stamp.project, .revision = stamp.revision};
-        session.project_identity.mark_saved_to_native(report.destination, version);
+        session.finish_save(report.destination, version, report.storage);
         remember_project_file(preferences.program_preferences, report.destination,
                               platform.notification_sink);
-        session.bind_journal(recovery_storage_path());
-        session.autosave_loop().mark_explicit_save(version, session.history.document);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         transport.reconcile_sources();
 #endif
@@ -2278,11 +2268,13 @@ struct application_t::implementation_t {
     }
 
     auto replace_project_session(wormedit::song_document_t document,
-                                 project_identity_t identity) -> bool {
+                                 project_identity_t identity,
+                                 native_project_recovery_scan_outcome_t scan = {}) -> bool {
         using namespace wormedit;
         if (identity.is_loaded() && !identity.has_native_path())
             preferences.program_preferences.preferences.default_lane_keys.apply_to(document);
-        switch (session.replace(std::move(document), std::move(identity), views.project_chart_runtime)) {
+        switch (session.replace(std::move(document), std::move(identity), views.project_chart_runtime,
+                                std::move(scan))) {
         case project_session_t::replace_result_t::installed:
             refresh_replaced_project();
             return true;
@@ -2420,14 +2412,11 @@ struct application_t::implementation_t {
 
     // UI-thread publication boundary: only current, uncancelled jobs reach here.
     void publish_opened_project(wormedit::sys::project_open_result_t opened) {
-        auto document = std::move(*opened.document);
+        auto identity = opened.session_identity();
         if (!opened.native_project)
-            document.id = wormedit::sys::create_session_project_id();
-        if (replace_project_session(std::move(document),
-                {.kind = project_session_kind_t::loaded,
-                 .active_project_path = opened.native_project ? opened.source_path : std::filesystem::path{},
-                 .asset_base = opened.asset_base,
-                 .external_player_source_path = opened.native_project ? std::filesystem::path{} : opened.source_path})) {
+            opened.document->id = wormedit::sys::create_session_project_id();
+        if (replace_project_session(std::move(*opened.document), std::move(identity),
+                                    std::move(opened.recovery_scan))) {
             remember_project_file(preferences.program_preferences, opened.source_path,
                                   platform.notification_sink);
             post_project_feedback(wormedit::notification_severity_t::success,
@@ -3340,10 +3329,8 @@ struct application_t::implementation_t {
         transport.initialize(preferences.program_preferences.preferences.audio,
                              preferences.options_runtime);
 #endif
-        install_startup_recovery_scan(session.recovery_controller, startup);
         session.recovery_scan_feedback.publish(session.recovery_controller.view(),
                                                platform.notification_sink);
-        session.recovery_scan_configured = startup.recovery_scan_configured;
         commands.services.run_targeted_ui_action = worm_ui_frontend_run_targeted_action;
         commands.services.free_slot_search_start = worm_ui_frontend_free_slot_search_start;
         commands.services.reveal_free_slot = worm_ui_frontend_reveal_free_slot;

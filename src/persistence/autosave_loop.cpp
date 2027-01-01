@@ -138,11 +138,21 @@ void native_project_autosave_loop_t::mark_explicit_save(
     }
     coordinator_.mark_explicit_save(saved_version);
 }
-void native_project_autosave_loop_t::mark_explicit_save(native_project_document_version_t saved,
-    const song_document_t& current) {
-    (void)flush_journal(current);
+
+void native_project_autosave_loop_t::finish_explicit_save(native_project_document_version_t saved,
+    document_history_t& history, const native_project_autosave_target_t& target,
+    const native_project_storage_outcome_t& storage) {
+    const auto& current = history.document;
+    if (!storage.value || !storage.ok() || current.id != saved.project_id) return;
+    flush_journal();
+    const bool covered = current.revision == saved.revision && storage.diagnostics.empty();
+    if (covered) {
+        // Save As may change the journal path. Compact the old generation before rebinding.
+        if (auto position = journal_.position(); position && position->sequence) journal_.checkpoint(*position);
+    }
     mark_explicit_save(saved);
-    journal_.record(current, current.revision, "Explicit save baseline");
+    observe(history, target);
+    if (!covered) journal_.record(current, current.revision, "Explicit save baseline");
 }
 
 auto native_project_autosave_loop_t::reset_session(

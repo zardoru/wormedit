@@ -2,6 +2,7 @@
 
 #include <wormedit/persistence/startup_session.h>
 
+#include <algorithm>
 #include <chrono>
 #include <utility>
 
@@ -21,24 +22,19 @@ auto project_session_t::bind_startup(native_project_startup_result_t& startup,
          .asset_base = startup.loaded_primary
              ? std::filesystem::absolute(primary_path).parent_path() : std::filesystem::path{},
          .scanned_primary_version = startup.primary_version});
-    if (!binding.value) return false;
-    install_workspace(*binding.value);
+    if (!binding.value || !install_workspace(*binding.value, std::move(startup.recovery_scan))) return false;
     project_identity = std::move(binding.value->identity);
-    const auto sequence = native_project_recovery_session_sequence(startup.recovery_scan, history.document.id);
-    (void)autosave_loop_.reset_session(native_project_autosave_loop_t::clock_t::now(),
-                                      startup.primary_version, sequence);
+    recovery_scan_configured = startup.recovery_scan_configured;
     return true;
 }
 
 auto project_session_t::replace(song_document_t document, project_identity_t identity,
-                                 project_chart_runtime_t& charts) -> replace_result_t {
+                                 project_chart_runtime_t& charts,
+                                 native_project_recovery_scan_outcome_t scan) -> replace_result_t {
     auto replacement = project_session_binding_t::from(std::move(document), std::move(identity));
     if (!replacement.value) return replace_result_t::binding_failed;
     auto& binding = *replacement.value;
-    if (!autosave_loop_.reset_session(native_project_autosave_loop_t::clock_t::now(),
-                                     binding.identity.scanned_primary_version, 0))
-        return replace_result_t::autosave_busy;
-    install_workspace(binding);
+    if (!install_workspace(binding, std::move(scan))) return replace_result_t::autosave_busy;
     begin_replacement(std::move(binding.identity), charts);
     return replace_result_t::installed;
 }
@@ -58,9 +54,32 @@ auto project_session_t::dispatch_recovery(WormUiWorkspaceActionKind kind, const 
     return true;
 }
 
-void project_session_t::install_workspace(project_session_binding_t& binding) {
+auto project_session_t::install_workspace(project_session_binding_t& binding,
+                                          native_project_recovery_scan_outcome_t scan) -> bool {
+    const auto sequence = native_project_recovery_session_sequence(scan, binding.history.document.id);
+    if (!autosave_loop_.reset_session(native_project_autosave_loop_t::clock_t::now(),
+                                      binding.identity.scanned_primary_version, sequence))
+        return false;
+
+    // Keep an unresolved backup available for the recovery actions that reference it.
+    // A separate checkpoint in the journal family is discoverable on the next open.
+    protected_primary_.clear();
+    alternate_backup_.clear();
+    const auto backup = std::ranges::find(scan.value.candidates,
+        native_project_recovery_candidate_kind_t::adjacent_backup, &native_project_recovery_candidate_t::kind);
+    if (binding.identity.has_native_path() && backup != scan.value.candidates.end() &&
+        backup->status != native_project_recovery_candidate_status_t::missing &&
+        backup->comparison != native_project_recovery_comparison_t::older_revision &&
+        backup->comparison != native_project_recovery_comparison_t::equal_revision) {
+        protected_primary_ = binding.identity.active_project_path;
+        alternate_backup_ = native_project_journal_position_t::from(backup->path).path;
+        alternate_backup_ += ".checkpoint";
+    }
+    recovery_scan_configured = !scan.value.candidates.empty();
+    (void)recovery_controller.replace_scan(std::move(scan));
     history = std::move(binding.history);
     workspace = std::move(binding.workspace);
+    return true;
 }
 
 void project_session_t::begin_replacement(project_identity_t identity, project_chart_runtime_t& charts) {
@@ -72,8 +91,23 @@ auto project_session_t::autosave_target(const std::filesystem::path& recovery_pa
     -> native_project_autosave_target_t {
     auto target = native_project_autosave_target_t::from(history.document.id, project_identity.has_native_path(),
                                                         project_identity.active_project_path, recovery_path);
+    if (!alternate_backup_.empty() && target.intended_project_path == protected_primary_)
+        target.backup_path = alternate_backup_;
     target.asset_base = project_identity.asset_base;
     return target;
+}
+
+void project_session_t::finish_save(const std::filesystem::path& destination,
+                                    native_project_document_version_t version,
+                                    const native_project_storage_outcome_t& storage) {
+    if (!storage.value || !storage.ok() || history.document.id != version.project_id) return;
+    // A relative startup path can become absolute on the first explicit save.
+    std::error_code error;
+    if (!protected_primary_.empty() && std::filesystem::equivalent(destination, protected_primary_, error))
+        protected_primary_ = destination;
+    history.mark_saved_at(version.revision);
+    project_identity.mark_saved_to_native(destination, version);
+    autosave_loop_.finish_explicit_save(version, history, autosave_target({}), storage);
 }
 
 void project_session_t::bind_journal(const std::filesystem::path& recovery_path) {

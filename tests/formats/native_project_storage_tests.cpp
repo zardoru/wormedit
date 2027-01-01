@@ -819,6 +819,71 @@ TEST_CASE("platform recovery directories are scanned deterministically for an em
     }));
 }
 
+namespace {
+void check_discovery_order(const wormedit::native_project_recovery_scan_request_t& request,
+                           const std::filesystem::path& newest, const std::filesystem::path& tied) {
+    const auto scan = wormedit::scan_native_project_recovery_candidates(request, {.maximum_candidates = 5});
+    const auto& candidates = scan.value.candidates;
+    REQUIRE(candidates.size() == 5);
+    CHECK(candidates[2].path == request.caller_supplied_entries.front());
+    CHECK(candidates[3].path == newest);
+    CHECK(candidates[4].path == tied);
+}
+
+void check_journal_budget(const wormedit::native_project_recovery_scan_request_t& request,
+                          const std::filesystem::path& newest) {
+    using namespace wormedit;
+    const auto budget = read_text(request.caller_supplied_entries.front()).size() + read_text(newest).size();
+    const auto scan = scan_native_project_recovery_candidates(
+        request, {.maximum_candidates = 8, .maximum_total_bytes = budget});
+    const auto& candidates = scan.value.candidates;
+    REQUIRE(candidates.size() >= 4);
+    CHECK(candidates[2].status == native_project_recovery_candidate_status_t::valid);
+    CHECK(candidates[3].path == newest);
+    CHECK(candidates[3].status == native_project_recovery_candidate_status_t::valid);
+    REQUIRE(scan.value.preferred_recovery_candidate);
+    CHECK(candidates[*scan.value.preferred_recovery_candidate].path == newest);
+}
+} // namespace
+
+TEST_CASE("project journals are scanned newest first ahead of general recovery backups",
+          "[unit][format][native-project][recovery][scan][limits]") {
+    using namespace wormedit;
+    temporary_directory_t directory;
+    const auto primary = directory.path / "chart.wormedit";
+    const auto backup = native_project_adjacent_backup_path(primary);
+    const auto older = std::filesystem::path{backup.string() + ".journal-a"};
+    const auto newest = std::filesystem::path{backup.string() + ".journal-b"};
+    const auto tied = std::filesystem::path{backup.string() + ".journal-c"};
+    const auto timestamp = std::chrono::floor<std::chrono::hours>(
+        std::filesystem::last_write_time(directory.path));
+    for (const auto& journal : {tied, older, newest}) {
+        create_discovery_candidate(journal,
+                                   native_project_recovery_candidate_kind_t::caller_supplied_entry);
+        std::filesystem::last_write_time(journal, journal == older ? timestamp - 1h : timestamp);
+    }
+
+    const auto general = directory.path / "recovery";
+    std::filesystem::create_directory(general);
+    auto other_song = valid_song(3);
+    other_song.id = song_id_t{418};
+    for (const auto* name : {"first.bak", "second.bak"}) {
+        REQUIRE(create_native_project_recovery_file(general / name, other_song, {}).value);
+        std::filesystem::last_write_time(general / name, timestamp + 1h);
+    }
+
+    const auto explicit_entry = directory.path / "explicit.bak";
+    REQUIRE(create_native_project_recovery_file(explicit_entry, valid_song(2), {}).value);
+    const native_project_recovery_scan_request_t request{
+        .primary_path = primary,
+        .caller_supplied_entries = {explicit_entry},
+        .caller_supplied_directories = {general},
+        .discover_stale_temporaries = false};
+
+    check_discovery_order(request, newest, tied);
+    check_journal_budget(request, newest);
+}
+
 TEST_CASE("recovery directory scans ignore legacy display logs but retain corrupt snapshots",
           "[unit][format][native-project][recovery][scan][directories]") {
     temporary_directory_t directory;

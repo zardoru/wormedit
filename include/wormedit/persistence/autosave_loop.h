@@ -61,7 +61,10 @@ class native_project_autosave_loop_t {
     // Preserve the session and last successful publication; pending workers keep their snapshot.
     [[nodiscard]] auto set_interval(clock_t::duration interval) noexcept -> bool;
     void mark_explicit_save(native_project_document_version_t saved_version) noexcept;
-    void mark_explicit_save(native_project_document_version_t saved_version, const song_document_t& current);
+    // Retire only this writer's generation, and only when the durable primary covers every edit.
+    void finish_explicit_save(native_project_document_version_t saved_version, document_history_t& history,
+                              const native_project_autosave_target_t& target,
+                              const native_project_storage_outcome_t& storage);
     void observe(document_history_t&, const native_project_autosave_target_t&);
     // Wait for queued work only. Use the document overload for durable boundaries.
     void flush_journal();

@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -163,6 +164,10 @@ struct native_project_recovery_scan_request_t {
     // other scan inputs; nested directories and symbolic links are ignored.
     std::vector<std::filesystem::path> caller_supplied_directories;
     bool discover_stale_temporaries{true};
+    // A session open already read the primary with progress and cancellation.
+    // Borrow those exact bytes for validation and the scan ticket.
+    std::optional<std::string_view> primary_bytes;
+    std::stop_token stop;
 };
 
 inline constexpr std::size_t maximum_native_recovery_scan_bytes = 3584U * 1024U * 1024U;

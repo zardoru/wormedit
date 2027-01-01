@@ -1371,7 +1371,16 @@ struct discovered_recovery_entry_t {
     std::filesystem::path path;
     native_project_recovery_candidate_kind_t kind{
         native_project_recovery_candidate_kind_t::caller_supplied_entry};
+    std::optional<std::filesystem::file_time_type> modified{};
 };
+
+auto recovery_entry_modified(const std::filesystem::directory_entry& entry)
+    -> std::optional<std::filesystem::file_time_type> {
+    std::error_code error;
+    const auto modified = entry.last_write_time(error);
+    if (error) return std::nullopt;
+    return modified;
+}
 
 struct recovery_collection_state_t {
     std::vector<native_project_storage_diagnostic_t>& diagnostics;
@@ -1464,10 +1473,16 @@ auto inspect_caller_recovery_directory(const std::filesystem::path& directory,
         const auto kind = filename.find(".wormedit-tmp-") != std::string::npos
                               ? native_project_recovery_candidate_kind_t::stale_recovery_temporary
                               : native_project_recovery_candidate_kind_t::caller_supplied_entry;
-        discovered.push_back({.path = iterator->path(), .kind = kind});
+        discovered.push_back({.path = iterator->path(),
+                              .kind = kind,
+                              .modified = filename_prefix.empty()
+                                              ? std::nullopt
+                                              : recovery_entry_modified(*iterator)});
     }
-    std::ranges::sort(discovered, {}, [](const auto& entry) {
-        return path_to_utf8(entry.path.lexically_normal());
+    std::ranges::sort(discovered, [](const auto& left, const auto& right) {
+        if (left.modified != right.modified) return left.modified > right.modified;
+        return path_to_utf8(left.path.lexically_normal()) <
+               path_to_utf8(right.path.lexically_normal());
     });
     return discovered;
 }
@@ -1624,18 +1639,20 @@ auto collect_recovery_candidates(const native_project_recovery_scan_request_t& r
                                  recovery_collection_state_t& state) -> bool {
     collect_recovery_primary_paths(request, state);
     collect_caller_recovery_entries(request, state);
-    collect_caller_recovery_directories(request, state);
+    const bool explicit_entries_within_limit = state.inputs_within_limit;
     collect_command_journals(request, state);
+    // A rejected journal directory should not cut short the search of general recovery roots.
+    const bool journals_within_limit =
+        std::exchange(state.inputs_within_limit, explicit_entries_within_limit);
+    collect_caller_recovery_directories(request, state);
+    state.inputs_within_limit = state.inputs_within_limit && journals_within_limit;
     collect_stale_recovery_temporaries(request, state);
     return state.inputs_within_limit;
 }
 
-auto read_recovery_candidate(const recovery_candidate_spec_t& spec,
-                             std::size_t maximum_file_bytes,
-                             std::size_t maximum_total_bytes, std::size_t& total_bytes_read,
-                             native_project_recovery_candidate_t& candidate,
-                             std::vector<native_project_storage_diagnostic_t>& diagnostics,
-                             std::size_t maximum_diagnostics) -> std::optional<std::string> {
+auto recovery_file_size(const recovery_candidate_spec_t& spec, native_project_recovery_candidate_t& candidate,
+                        std::vector<native_project_storage_diagnostic_t>& diagnostics,
+                        std::size_t maximum_diagnostics) -> std::optional<std::uintmax_t> {
     std::error_code error;
     const auto exists = std::filesystem::exists(spec.path, error);
     if (error) {
@@ -1663,17 +1680,13 @@ auto read_recovery_candidate(const recovery_candidate_spec_t& spec,
                         maximum_diagnostics);
         return std::nullopt;
     }
-    if (file_size > maximum_file_bytes || file_size > maximum_total_bytes - total_bytes_read) {
-        candidate.status = native_project_recovery_candidate_status_t::resource_limited;
-        push_diagnostic(
-            diagnostics,
-            make_storage_diagnostic(native_project_storage_diagnostic_code_t::resource_limit,
-                                    "recovery candidate exceeds the scan byte budget", spec.path,
-                                    diagnostic_severity_t::error),
-            maximum_diagnostics);
-        return std::nullopt;
-    }
-    const auto byte_count = static_cast<std::size_t>(file_size);
+    return file_size;
+}
+
+auto read_recovery_candidate(const recovery_candidate_spec_t& spec, std::size_t byte_count,
+                             native_project_recovery_candidate_t& candidate,
+                             std::vector<native_project_storage_diagnostic_t>& diagnostics,
+                             std::size_t maximum_diagnostics) -> std::optional<std::string> {
     std::ifstream stream(spec.path, std::ios::binary);
     if (!stream) {
         candidate.status = native_project_recovery_candidate_status_t::unreadable;
@@ -1697,9 +1710,6 @@ auto read_recovery_candidate(const recovery_candidate_spec_t& spec,
             maximum_diagnostics);
         return std::nullopt;
     }
-    total_bytes_read += byte_count;
-    candidate.scanned_size_bytes = file_size;
-    candidate.scanned_sha256 = sha256(bytes);
     return bytes;
 }
 
@@ -1714,11 +1724,11 @@ void parse_recovery_candidate(native_project_recovery_candidate_t& candidate,
         spec.kind == native_project_recovery_candidate_kind_t::primary ||
         spec.kind == native_project_recovery_candidate_kind_t::stale_primary_temporary;
     if (primary_file) {
-        const auto parsed = parse_native_project(bytes, limits);
+        auto parsed = parse_native_project(bytes, limits);
         if (parsed.value && parsed.ok()) {
-            candidate.document = *parsed.value;
             candidate.version = native_project_document_version_t{
                 .project_id = parsed.value->id, .revision = parsed.value->revision};
+            candidate.document = std::move(parsed.value);
             candidate.status = native_project_recovery_candidate_status_t::valid;
         } else {
             const auto limited = std::ranges::any_of(parsed.diagnostics, [](const auto& item) {
@@ -1730,14 +1740,14 @@ void parse_recovery_candidate(native_project_recovery_candidate_t& candidate,
                                    maximum_diagnostics);
         }
     } else {
-        const auto parsed = parse_recovery_impl(bytes, limits, parse_diagnostics, spec.path);
+        auto parsed = parse_recovery_impl(bytes, limits, parse_diagnostics, spec.path);
         if (parsed) {
             candidate.status = native_project_recovery_candidate_status_t::valid;
-            candidate.document = parsed->snapshot.song;
             candidate.version = native_project_document_version_t{
                 .project_id = parsed->snapshot.song.id,
                 .revision = parsed->snapshot.song.revision};
-            candidate.recovery_metadata = parsed->snapshot.metadata;
+            candidate.document = std::move(parsed->snapshot.song);
+            candidate.recovery_metadata = std::move(parsed->snapshot.metadata);
         } else {
             const auto limited = std::ranges::any_of(parse_diagnostics, [](const auto& item) {
                 return item.code == native_project_storage_diagnostic_code_t::resource_limit;
@@ -1754,27 +1764,38 @@ void parse_recovery_candidate(native_project_recovery_candidate_t& candidate,
 }
 
 void scan_recovery_candidate(const recovery_candidate_spec_t& spec,
-                             native_project_recovery_scan_options_t options,
-                             std::size_t maximum_file_bytes, std::size_t maximum_total_bytes,
-                             std::size_t& total_bytes_read,
-                             std::vector<native_project_storage_diagnostic_t>& diagnostics,
-                             std::size_t maximum_diagnostics,
-                             std::vector<native_project_recovery_candidate_t>& candidates) {
-    native_project_recovery_candidate_t candidate{};
+                             const native_project_recovery_scan_options_t& options,
+                             std::optional<std::string_view> bytes, std::size_t& remaining,
+                             native_project_recovery_scan_outcome_t& result) {
+    auto& candidate = result.value.candidates.emplace_back();
     candidate.path = spec.path;
     candidate.kind = spec.kind;
-    const auto bytes = read_recovery_candidate(spec, maximum_file_bytes, maximum_total_bytes,
-                                               total_bytes_read, candidate, diagnostics,
-                                               maximum_diagnostics);
-    if (bytes) {
-        parse_recovery_candidate(candidate, spec, *bytes, options.codec_limits, diagnostics,
-                                 maximum_diagnostics);
-        if (is_recovery_kind(candidate.kind) &&
-            candidate.status == native_project_recovery_candidate_status_t::invalid)
-            candidate.quarantine =
-                native_project_recovery_quarantine_t::recommend_quarantine_corrupt;
+    const auto size = bytes ? std::optional<std::uintmax_t>{bytes->size()} :
+        recovery_file_size(spec, candidate, result.diagnostics, options.maximum_diagnostics);
+    if (!size) return;
+    if (*size > options.maximum_candidate_file_bytes || *size > remaining) {
+        candidate.status = native_project_recovery_candidate_status_t::resource_limited;
+        push_diagnostic(result.diagnostics,
+            make_storage_diagnostic(native_project_storage_diagnostic_code_t::resource_limit,
+                                    "recovery candidate exceeds the scan byte budget", spec.path),
+            options.maximum_diagnostics);
+        return;
     }
-    candidates.push_back(std::move(candidate));
+    std::optional<std::string> storage;
+    if (!bytes) {
+        storage = read_recovery_candidate(spec, static_cast<std::size_t>(*size), candidate,
+                                          result.diagnostics, options.maximum_diagnostics);
+        if (!storage) return;
+        bytes = *storage;
+    }
+    remaining -= bytes->size();
+    candidate.scanned_size_bytes = bytes->size();
+    candidate.scanned_sha256 = sha256(*bytes);
+    parse_recovery_candidate(candidate, spec, *bytes, options.codec_limits, result.diagnostics,
+                             options.maximum_diagnostics);
+    if (is_recovery_kind(candidate.kind) &&
+        candidate.status == native_project_recovery_candidate_status_t::invalid)
+        candidate.quarantine = native_project_recovery_quarantine_t::recommend_quarantine_corrupt;
 }
 
 auto valid_primary_version(const std::vector<native_project_recovery_candidate_t>& candidates)
@@ -1893,8 +1914,6 @@ auto scan_native_project_recovery_candidates(const native_project_recovery_scan_
     native_project_recovery_scan_outcome_t result{};
     const auto maximum_candidates =
         std::min(options.maximum_candidates, absolute_maximum_scan_candidates);
-    const auto maximum_file_bytes =
-        std::min(options.maximum_candidate_file_bytes, maximum_native_recovery_scan_bytes);
     const auto maximum_total_bytes =
         std::min(options.maximum_total_bytes, maximum_native_recovery_scan_bytes);
     const auto maximum_diagnostics =
@@ -1914,12 +1933,14 @@ auto scan_native_project_recovery_candidates(const native_project_recovery_scan_
     collection.completed_recovery_entries.reserve(std::min(maximum_candidates, std::size_t{16}));
     (void)collect_recovery_candidates(request, collection);
 
-    std::size_t total_bytes_read{};
+    auto remaining = maximum_total_bytes;
+    options.maximum_diagnostics = maximum_diagnostics;
     result.value.candidates.reserve(collection.specs.size());
     for (const auto& spec : collection.specs) {
-        scan_recovery_candidate(spec, options, maximum_file_bytes, maximum_total_bytes,
-                                total_bytes_read, result.diagnostics, maximum_diagnostics,
-                                result.value.candidates);
+        if (request.stop.stop_requested()) return {};
+        const auto source = spec.kind == native_project_recovery_candidate_kind_t::primary
+            ? request.primary_bytes : std::nullopt;
+        scan_recovery_candidate(spec, options, source, remaining, result);
     }
 
     finalize_recovery_candidates(result);

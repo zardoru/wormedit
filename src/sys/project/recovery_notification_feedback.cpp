@@ -121,7 +121,9 @@ auto load_recovered_document(
     }
     const auto& recovery_view = controller.view();
     std::optional<native_project_document_version_t> recovered_save_baseline;
-    auto recovered_sequence = std::uint64_t{};
+    // Recovering an older branch must not reuse a sequence already observed for this project.
+    auto recovered_sequence = history.document.id == result.value.document->id
+        ? autosave_loop.session_sequence() : std::uint64_t{};
     if (recovery.row_index < recovery_view.rows.size()) {
         const auto& row = recovery_view.rows[recovery.row_index];
         if (row.last_explicit_save_revision) {
@@ -130,7 +132,7 @@ auto load_recovered_document(
                 .revision = *row.last_explicit_save_revision};
         }
         if (row.recovery_session_sequence)
-            recovered_sequence = *row.recovery_session_sequence;
+            recovered_sequence = std::max(recovered_sequence, *row.recovery_session_sequence);
     }
     if (!autosave_loop.reset_session(native_project_autosave_loop_t::clock_t::now(),
                                      recovered_save_baseline, recovered_sequence)) {

@@ -414,6 +414,25 @@ void retain_stepmania_warnings(const std::vector<stepmania_parse_diagnostic_t>& 
     result.warnings.push_back(std::move(message));
 }
 
+void open_native_session(std::string_view source, std::stop_token stop, project_open_result_t& result) {
+    result.recovery_scan = scan_native_project_recovery_candidates(
+        {.primary_path = result.source_path, .primary_bytes = source, .stop = stop});
+    if (stop.stop_requested()) return;
+    auto& candidates = result.recovery_scan.value.candidates;
+    const auto primary = std::ranges::find(candidates, native_project_recovery_candidate_kind_t::primary,
+                                           &native_project_recovery_candidate_t::kind);
+    // A damaged backup must not prevent opening a valid primary.
+    if (primary == candidates.end() || !primary->document) {
+        const auto& diagnostics = result.recovery_scan.diagnostics;
+        result.error = "Native project could not be opened: " + utf8_path(result.source_path);
+        if (!diagnostics.empty()) result.error += ": " + diagnostics.front().message;
+        return;
+    }
+    result.document = std::move(primary->document);
+    result.native_project = true;
+    mark_audio_availability(*result.document, result.asset_base);
+}
+
 void parse_selected_file(std::string_view extension, const std::string& source,
                          std::optional<text_encoding_t> encoding_override,
                          project_open_result_t& result,
@@ -633,10 +652,21 @@ void validate_opened_document(project_open_result_t& result) {
     result.native_project = false;
 }
 
+auto project_open_result_t::session_identity() const -> project_identity_t {
+    project_identity_t identity{.kind = project_session_kind_t::loaded, .asset_base = asset_base};
+    if (native_project) {
+        identity.active_project_path = source_path;
+        identity.scanned_primary_version = native_project_document_version_t{document->id, document->revision};
+    } else {
+        identity.external_player_source_path = source_path;
+    }
+    return identity;
+}
+
 auto open_project_file(const std::filesystem::path& selected_path,
                        std::optional<text_encoding_t> encoding_override,
                        std::stop_token stop, job_progress_t* progress,
-                       std::optional<std::string> lane_profile_id)
+                       std::optional<std::string> lane_profile_id, project_open_purpose_t purpose)
     -> project_open_result_t {
     project_open_result_t result;
     if (selected_path.empty()) {
@@ -662,7 +692,11 @@ auto open_project_file(const std::filesystem::path& selected_path,
     auto source = read_bounded_file(result.source_path, limit, result.error, stop, progress);
     if (stop.stop_requested()) return result;
     if (progress) progress->phase.store(job_phase_t::preparing);
-    if (source) parse_selected_file(extension, *source, encoding_override, result, lane_profile_id);
+    if (!source) return result;
+    if (native && purpose == project_open_purpose_t::replace_session)
+        open_native_session(*source, stop, result);
+    else
+        parse_selected_file(extension, *source, encoding_override, result, lane_profile_id);
     if (stop.stop_requested()) {
         result.document.reset();
         return result;
@@ -679,7 +713,8 @@ project_open_runtime_t::project_open_runtime_t(task_scheduler_t& scheduler)
 auto project_open_runtime_t::open(const project_open_request_t& request, std::stop_token stop)
     -> project_open_job_t::work_outcome_t {
     return std::make_unique<project_open_result_t>(
-        open_project_file(request.path, request.encoding, stop, request.progress.get(), request.lane_profile_id));
+        open_project_file(request.path, request.encoding, stop, request.progress.get(), request.lane_profile_id,
+                          project_open_purpose_t::replace_session));
 }
 
 auto project_open_runtime_t::start(std::filesystem::path path,

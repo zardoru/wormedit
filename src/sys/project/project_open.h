@@ -52,7 +52,7 @@ struct project_identity_t {
 };
 
 // Prepares history, workspace and identity together before publishing a session.
-// Startup and replacement keep their own autosave/recovery and UI lifecycles.
+// The session installs the binding and its recovery scan together.
 struct project_session_binding_t {
     document_history_t history;
     workspace_controller_t workspace;
@@ -82,6 +82,8 @@ struct project_open_result_t {
     std::string error;
     // Nonfatal import and asset-resolution diagnostics.
     std::vector<std::string> warnings;
+    native_project_recovery_scan_outcome_t recovery_scan;
+    [[nodiscard]] auto session_identity() const -> project_identity_t;
 };
 
 // Refreshes exact audio file availability for documents loaded through startup,
@@ -98,11 +100,13 @@ void validate_opened_document(project_open_result_t& result);
 // Reads and parses a selected project or chart without changing the active
 // workspace. Only an opened .wormedit is an existing saved native project;
 // imported charts are new unsaved sessions rooted at their source directory.
+enum class project_open_purpose_t { read_document, replace_session };
 [[nodiscard]] auto open_project_file(
     const std::filesystem::path& selected_path,
     std::optional<text_encoding_t> encoding_override = {},
     std::stop_token stop = {}, job_progress_t* progress = nullptr,
-    std::optional<std::string> lane_profile_id = {})
+    std::optional<std::string> lane_profile_id = {},
+    project_open_purpose_t purpose = project_open_purpose_t::read_document)
     -> project_open_result_t;
 
 struct project_open_request_t {

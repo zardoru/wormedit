@@ -48,7 +48,7 @@ An explicit successful project save records its revision and is flushed/validate
 
 ## Reopening and recovery
 
-Opening a project and application startup both search for a matching `.bak`, untitled recovery entries, a crash marker, and any command journal. Validate each candidate independently before comparing it with the primary file. Use project ID and revision first and timestamps only as supporting evidence, since clocks can move.
+Both startup and Open search for the adjacent `.bak`, project journals and interrupted temporary files. Startup also checks the crash marker and per-user recovery directory. After the primary, backup and explicit entries, the scanner admits local journals in descending modification-time order before spending the remaining budget on the general directory. Validate each candidate independently before comparing it with the primary file. Use project ID and revision first and timestamps only as supporting evidence, since clocks can move.
 
 The implemented scanner covers the primary, adjacent `.bak`, caller-supplied recovery entries and directories, and interrupted same-directory primary/recovery temporary files. At application startup SDL resolves and creates Wormedit's per-user preference directory, appends its `recovery` subdirectory to the bounded scan, and the headless scanner examines its regular files. The scanner validates raw native projects separately from checksummed recovery envelopes, applies bounded candidate/file/total-byte/diagnostic limits, ranks only within one project identity, and attaches a size plus SHA-256 scan ticket to each fully-read artifact. The headless action executor rereads and validates that exact content before returning a read-only/session document or mutating anything. Recover-into-session requires the caller's expected current ID/revision (or an explicitly empty session) and confirms it still matches the scanned primary. Save-as is create-only and cannot target the primary. Discard and recommended quarantine move only the selected artifact to a unique same-directory quarantine name, verify the moved content, and attempt restoration if verification fails; the scanner itself never mutates files. A bounded backend-neutral controller converts scans into clipped scalar banner rows and typed action tokens. Every token is bound to a scan generation and displayed row/candidate identity; replacing a scan or successfully moving an artifact invalidates prior tokens before another action can reach storage.
 
@@ -122,13 +122,16 @@ being offered.
 
 Autosave captures a path/sequence cursor with its immutable document. Recovery
 envelope version 2 adds that cursor and its checksum; envelopes without a cursor retain
-version 1, and both are readable. Only a successfully flushed backup acknowledges
-compaction, and directory-sync warnings retain the journal. Records newer than the
+version 1, and both are readable. A successfully flushed backup or an explicit save covering the live revision
+acknowledges compaction. Directory-sync warnings retain the journal. Records newer than the
 captured cursor survive. Compaction retains the newest seed at or before the first
 retained delta, including any covered deltas needed to reach it. A completed checkpoint
 can remove earlier independent segments and its covered unusable tail; an unread limit refuses compaction. Recovery sequence floors continue
 across generations, and cursor-aware ranking handles Undo's decreasing numeric revision.
-Explicit Save records the resulting baseline, including edits made while Save ran.
+Explicit Save retires the current writer’s generation when the saved revision covers
+all edits. Edits made while Save ran remain recoverable against the updated baseline.
+An unresolved adjacent backup stays in place. The new session writes its autosaves to
+a separate checkpoint under the same journal prefix so the next scan can find both.
 
 The scanner's ticket covers the entire journal, including a corrupt tail. Existing
 Inspect/Recover/Save-as/Discard actions revalidate that exact artifact before using its

@@ -477,9 +477,10 @@ struct keysound_list_t {
 };
 
 void append_keysound_warning(std::vector<stepmania_parse_diagnostic_t>& diagnostics,
-                             const field_t& field, std::string message) {
-    diagnostics.push_back({diagnostic_severity_t::warning,
-                           stepmania_parse_diagnostic_code_t::malformed_tag,
+                             const field_t& field, std::string message,
+                             stepmania_parse_diagnostic_code_t code =
+                                 stepmania_parse_diagnostic_code_t::malformed_tag) {
+    diagnostics.push_back({diagnostic_severity_t::warning, code,
                            std::move(message), {field.order, field.offset}});
 }
 
@@ -992,7 +993,8 @@ auto cell_sound(const keysound_context_t& context, const note_row_t& row, std::u
         append_keysound_warning(diagnostics, field,
             "Keysound index " + row.suffixes[lane] + " in measure " +
             std::to_string(measure + 1) + " row " + std::to_string(row.line) +
-            " is outside #KEYSOUNDS; the note keeps no sound");
+            " is outside #KEYSOUNDS; the note keeps no sound",
+            stepmania_parse_diagnostic_code_t::keysound_index_out_of_range);
         return result;
     }
     if (const auto found = context.resolved.find(*index); found != context.resolved.end())

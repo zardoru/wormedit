@@ -29,6 +29,7 @@ enum class stepmania_parse_diagnostic_code_t {
     chart_limit,
     measure_limit,
     division_limit,
+    keysound_index_out_of_range,
 };
 
 using stepmania_parse_diagnostic_t =

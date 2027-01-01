@@ -80,7 +80,7 @@ struct project_open_result_t {
     std::optional<text_encoding_t> bms_encoding; // the requested one, or a guess that needs a choice
     std::shared_ptr<const bms_encoding_guess_t> encoding_guess; // what a file that needs a choice looks like
     std::string error;
-    // Nonfatal osu import quantization and asset-resolution diagnostics.
+    // Nonfatal import and asset-resolution diagnostics.
     std::vector<std::string> warnings;
 };
 

@@ -392,6 +392,28 @@ void retain_warnings(const Diagnostics& diagnostics, std::initializer_list<Code>
             result.warnings.push_back(diagnostic.message);
 }
 
+void retain_stepmania_warnings(const std::vector<stepmania_parse_diagnostic_t>& diagnostics,
+                               project_open_result_t& result) {
+    if (!result.document) return;
+    using code_t = stepmania_parse_diagnostic_code_t;
+    retain_warnings(diagnostics, {code_t::unsupported_step_type}, result);
+
+    const stepmania_parse_diagnostic_t* first = nullptr;
+    std::size_t count{};
+    for (const auto& diagnostic : diagnostics) {
+        if (diagnostic.code != code_t::keysound_index_out_of_range ||
+            diagnostic.severity != diagnostic_severity_t::warning)
+            continue;
+        if (!first) first = &diagnostic;
+        ++count;
+    }
+    if (!first) return;
+    auto message = first->message;
+    if (count > 1)
+        message += ". Total out-of-range keysound indices: " + std::to_string(count);
+    result.warnings.push_back(std::move(message));
+}
+
 void parse_selected_file(std::string_view extension, const std::string& source,
                          std::optional<text_encoding_t> encoding_override,
                          project_open_result_t& result,
@@ -455,7 +477,7 @@ void parse_selected_file(std::string_view extension, const std::string& source,
         options.asset_base_directory = result.asset_base;
         auto parsed = parse_stepmania_bytes(bytes, std::move(options));
         take_parsed_document(std::move(parsed.value), parsed.diagnostics, "StepMania chart", result);
-        retain_warnings(parsed.diagnostics, {stepmania_parse_diagnostic_code_t::unsupported_step_type}, result);
+        retain_stepmania_warnings(parsed.diagnostics, result);
         if (result.document) {
             mark_audio_availability(*result.document, result.asset_base);
             resolve_stepmania_music(*result.document, result.asset_base, result.warnings);

@@ -1,256 +1,193 @@
-#include "common/file_dialog.h"
+#include "sys/app/application.h"
+
+#include "common/window_presentation.h"
+#include "sys/app/application_command_state.h"
+#include "sys/app/application_defaults.h"
+#include "sys/app/application_edit_inputs.h"
+#include "sys/app/application_editor_views.h"
+#include "sys/app/application_frame_services.h"
+#include "sys/app/application_frame_view.h"
+#include "sys/app/application_jobs.h"
+#include "sys/app/application_lifetime.h"
+#include "sys/app/application_startup.h"
+#include "sys/app/application_startup_feedback.h"
+#include "sys/app/application_transport.h"
+#include "sys/app/display_watchdog.h"
+#include "sys/app/event_loop_wake.h"
+#include "sys/app/frame_cadence.h"
+#include "sys/app/frame_demand.h"
+#include "sys/app/frame_motion_log.h"
+#include "sys/app/frame_pace.h"
+#include "sys/app/frame_timing.h"
+#include "sys/app/frame_wake.h"
+#include "sys/app/frontend_notification_sink.h"
+#include "sys/app/platform_recovery.h"
+#include "sys/app/project_file_job.h"
+#include "sys/app/project_lifecycle.h"
+#include "sys/app/project_session.h"
+#include "sys/app/project_transition.h"
+#include "sys/app/semantic_layer_state.h"
+#include "sys/app/thread_priority.h"
+#include "sys/audio/audio_offset_actions.h"
+#include "sys/audio/audio_slicer_runtime.h"
+#include "sys/audio/inline_preview_cursor.h"
+#include "sys/audio/player_preview_presenter.h"
+#include "sys/audio/project_audio_sources.h"
+#include "sys/audio/rendered_audio_export.h"
+#include "sys/audio/tap_clock.h"
+#include "sys/audio/tap_timing_panel.h"
+#include "sys/audio/transport_player_actions.h"
+#include "sys/audio/waveform_view.h"
+#include "sys/commands/application_command_dispatch.h"
+#include "sys/commands/application_commands.h"
+#include "sys/commands/command_input.h"
+#include "sys/commands/menu_command_view.h"
+#include "sys/commands/preference_commands.h"
+#include "sys/commands/project_commands.h"
+#include "sys/compose/actions/compose_action_outcome.h"
+#include "sys/compose/actions/compose_actions.h"
+#include "sys/compose/actions/compose_audition_requests.h"
+#include "sys/compose/compose_bgm_bar.h"
+#include "sys/compose/generator_runtime.h"
+#include "sys/compose/input/compose_input.h"
+#include "sys/compose/input/compose_minimap_navigation.h"
+#include "sys/compose/input/compose_playhead_skip.h"
+#include "sys/compose/views/compose_view.h"
+#include "sys/metadata/metadata_actions.h"
+#include "sys/metadata/metadata_asset_runtime.h"
+#include "sys/metadata/metadata_drop_state.h"
+#include "sys/notifications/notification_history_runtime.h"
+#include "sys/notifications/notification_smoke.h"
+#include "sys/notifications/projection_notification_feedback.h"
+#include "sys/preferences/display_presentation.h"
+#include "sys/preferences/external_player.h"
+#include "sys/preferences/lane_keys_runtime.h"
+#include "sys/preferences/options_page.h"
+#include "sys/preferences/options_runtime.h"
+#include "sys/preferences/preferences_runtime.h"
+#include "sys/preferences/shortcut_editor.h"
+#include "sys/project/chart_import_session.h"
+#include "sys/project/compare_actions.h"
+#include "sys/project/compare_view.h"
+#include "sys/project/osu_test_play.h"
+#include "sys/project/project_open.h"
+#include "sys/project/project_save_paths.h"
+#include "sys/project/project_view.h"
+#include "sys/project/recovery_notification_feedback.h"
+#include "sys/project/workspace_frame_view.h"
+#include "sys/project/workspace_navigation.h"
+#include "sys/project/workspace_selection_actions.h"
+#include "sys/project/workspace_view.h"
+#include "sys/resources/bga_dock_runtime.h"
+#include "sys/resources/bga_usage_actions.h"
+#include "sys/resources/sound_import_staging.h"
+#include "sys/resources/sound_usage_actions.h"
+#include "sys/timing/timing_edit_runtime.h"
+#include "sys/timing/timing_view.h"
+#include "sys/updates/manifest_fetch.h"
+#include "sys/updates/update_service.h"
+#include "ui/frontend/actions.h"
+#include "ui/frontend/audio_slices_view.h"
+#include "ui/frontend/compose_request.h"
+#include "ui/frontend/lane_keys.h"
+#include "ui/frontend/metadata_audio.h"
+#include "ui/frontend/metadata_view.h"
+#include "ui/frontend/options_notification_actions.h"
+#include "ui/frontend/options_view.h"
+#include "ui/frontend/runtime.h"
+#include "ui/frontend/session_requests.h"
+#include "ui/frontend/setup_view.h"
+#include "ui/frontend/timing_edit.h"
+#include "ui/frontend/workspace.h"
+#include "ui/frontend/workspace_types.h"
+#include "wormedit/config.h"
+#include "wormedit/window.h"
+
+#include <wormedit/core/command.h>
+#include <wormedit/core/command_registry.h>
+#include <wormedit/core/document_command_types.h>
+#include <wormedit/core/editor_navigation_input.h>
+#include <wormedit/core/grid.h>
+#include <wormedit/core/id.h>
+#include <wormedit/core/interaction_actions.h>
+#include <wormedit/core/interaction_dispatch.h>
+#include <wormedit/core/notifications.h>
+#include <wormedit/core/position_types.h>
+#include <wormedit/core/result.h>
+#include <wormedit/core/semantic_layer_editor.h>
+#include <wormedit/core/snap.h>
+#include <wormedit/core/task_graph.h>
+#include <wormedit/core/update_check.h>
+#include <wormedit/core/viewport_input.h>
+#include <wormedit/core/vocabulary.h>
+#include <wormedit/core/workspace.h>
+#include <wormedit/formats/bms_clipboard.h>
+#include <wormedit/persistence/recovery_controller.h>
+#include <wormedit/persistence/startup_session.h>
+
+#include <SDL3/SDL_clipboard.h>
+#include <SDL3/SDL_hints.h>
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_misc.h>
+#include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_video.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
 #ifdef __EMSCRIPTEN__
 #include "common/browser_workspace.h"
 #endif
-#include "common/window_presentation.h"
-#include "sys/request_stamp_check.h"
-#include "sys/app/semantic_layer_state.h"
-#include "common/local_file_location.h"
-#include "sys/compose/generator_runtime.h"
-#include "core/text_util.h"
-#include "sys/resources/catalog_view.h"
-#include "sys/app/application.h"
-#include "sys/app/application_transport.h"
-#include "sys/app/project_file_job.h"
-#include "sys/app/application_editor_views.h"
-#include "sys/app/application_jobs.h"
-#include "sys/app/project_lifecycle.h"
-#include "sys/app/project_session.h"
-#include "sys/app/application_edit_inputs.h"
-#include "sys/project/osu_test_play.h"
-#include "sys/audio/audio_offset_actions.h"
-#include "sys/audio/audio_slicer_runtime.h"
-#include "sys/audio/sound_cut_actions.h"
 #if defined(WORMEDIT_HAS_MACOS_MENU)
 #include "sys/app/macos_menu.h"
 #endif
-#include "sys/app/frame_wake.h"
-#include "sys/app/frame_cadence.h"
-#include "sys/app/frame_pace.h"
-#include "sys/app/frame_demand.h"
-#include "sys/app/frame_motion_log.h"
-#include "sys/app/frame_pacing.h"
-#include "sys/app/frame_timing.h"
-#include "sys/app/display_watchdog.h"
-#include "sys/app/thread_priority.h"
-#include "wormedit/audio.h"
-#include "wormedit/window.h"
-#include <SDL3/SDL_hints.h>
-#include <SDL3/SDL_misc.h>
-
-#include "sys/commands/application_commands.h"
-#include "sys/commands/command_input.h"
-#include "sys/commands/preference_commands.h"
-#include "sys/commands/project_commands.h"
-#include "sys/app/application_startup.h"
-#include "sys/app/application_lifetime.h"
-#include "sys/app/application_startup_feedback.h"
-#include "sys/app/frontend_notification_sink.h"
-#include "sys/app/application_frame_services.h"
-#include "sys/audio/rendered_audio_export.h"
-#include "sys/app/application_frame_view.h"
-#include "sys/commands/application_command_dispatch.h"
-#include "sys/app/application_defaults.h"
-#include "sys/audio/audio_project_import.h"
-#include "sys/compose/views/compose_resource_presenter.h"
-#include "sys/compose/views/compose_view.h"
-#include "sys/project/compare_view.h"
-#include "sys/project/compare_actions.h"
-#include "sys/project/workspace_selection_actions.h"
-#include "sys/compose/input/compose_input.h"
-#include "sys/compose/actions/compose_actions.h"
-#include "sys/compose/views/recipe_form.h"
-#include "sys/project/workspace_navigation.h"
-#include "sys/project/workspace_view.h"
-#include "sys/project/workspace_frame_view.h"
-#include "sys/audio/transport_player_actions.h"
-#include "sys/compose/input/compose_minimap_navigation.h"
-#include "sys/compose/input/compose_playhead_skip.h"
-#include "sys/timing/timing_view.h"
-#include "sys/timing/timing_edit_runtime.h"
-#include "sys/compose/actions/compose_sound_actions.h"
-#include "sys/resources/sound_import_staging.h"
-#include "sys/resources/sound_usage_actions.h"
-#include "sys/resources/bga_usage_actions.h"
-#include "sys/compose/actions/compose_bga_actions.h"
-#include "sys/resources/bga_dock_runtime.h"
-#include "sys/metadata/metadata_drop_state.h"
-#include "sys/metadata/metadata_asset_runtime.h"
-#include "sys/metadata/metadata_actions.h"
-#include "sys/metadata/metadata_view.h"
-#include "sys/app/platform_recovery.h"
-#include "sys/project/recovery_notification_feedback.h"
-#include "sys/commands/platform_shortcut_profile.h"
-#include "sys/preferences/external_player.h"
-#include "sys/preferences/preferences_runtime.h"
-#include "sys/preferences/options_runtime.h"
-#include "sys/preferences/lane_keys_runtime.h"
-#include "sys/preferences/display_presentation.h"
-#include "sys/preferences/options_page.h"
-#include "sys/preferences/shortcut_editor.h"
-#include "sys/commands/shortcut_rows.h"
-#include "sys/commands/menu_command_view.h"
-#include <set>
-#include "sys/notifications/notification_history_runtime.h"
-#include "sys/notifications/notification_smoke.h"
-#include <SDL3/SDL_clipboard.h>
-#include "sys/project/project_view.h"
-#include "sys/project/chart_import_session.h"
-#include <wormedit/core/snap.h>
-#include <wormedit/core/chart_editor.h>
-#include "sys/audio/tap_clock.h"
-#include "sys/audio/tap_timing_panel.h"
-#include "sys/audio/tap_timing_runtime.h"
-#include <SDL3/SDL_filesystem.h>
-#include <wormedit/core/virtual_canvas.h>
-#include "sys/project/project_open.h"
-#include "sys/project/project_import_feedback.h"
-#include "sys/project/project_save_paths.h"
-#include "sys/audio/player_preview_presenter.h"
-#include "sys/audio/waveform_view.h"
-#include "sys/audio/bmson_waveform_view.h"
-#include "sys/compose/actions/compose_audition_requests.h"
-#include "sys/app/crash_backtrace.h"
-#include "sys/audio/inline_preview_cursor.h"
-#include "sys/app/touchpad_fingers.h"
-#include "sys/audio/project_audio_sources.h"
-#include "sys/compose/views/compose_waveform_overlays.h"
-#include "ui/frontend/actions.h"
-#include "ui/frontend/runtime.h"
-#include "ui/frontend/workspace.h"
-#include "ui/frontend/options_view.h"
-#include "ui/frontend/setup_view.h"
-#include "ui/frontend/metadata_view.h"
-#include "ui/frontend/audio_slices_view.h"
-#include "ui/frontend/metadata_audio.h"
-#include "wormedit/config.h"
-#include "sys/updates/update_service.h"
-#include <wormedit/core/update_check.h>
-
-#include <wormedit/core/audio_offset_editor.h>
-#include <wormedit/core/bms_branch_editor.h>
-#include <wormedit/core/bmson_sound_channel_editor.h>
-#include <wormedit/core/bpm_editor.h>
-#include <wormedit/core/command.h>
-#include <wormedit/core/command_registry.h>
-#include <wormedit/core/editor_navigation_input.h>
-#include <wormedit/core/editor_scene.h>
-#include <wormedit/core/grid.h>
-#include <wormedit/core/interaction_dispatch.h>
-#include <wormedit/core/lane_profiles.h>
-#include <wormedit/core/lane_profile_switch.h>
-#include <wormedit/core/marker_editor.h>
-#include <wormedit/core/marker_navigation.h>
-#include <wormedit/core/measure_editor.h>
-#include <wormedit/core/metadata_editor.h>
-#include <wormedit/core/note_label_editor.h>
-#include <wormedit/core/rational.h>
-#include <wormedit/persistence/recovery_controller.h>
-#include <wormedit/core/resource_assignment.h>
-#include <wormedit/core/resource_file_copy.h>
-#include <wormedit/core/semantic_layer_editor.h>
-#include <wormedit/core/sound_slice.h>
-#include <wormedit/persistence/startup_session.h>
-#include <wormedit/core/sv_recipe.h>
-#include <wormedit/core/task_graph.h>
-#include <wormedit/core/timing.h>
-#include <wormedit/core/keyed_cache.h>
-#include <wormedit/core/timing_lane_controller.h>
-#include <wormedit/core/viewport_input.h>
-#include <wormedit/core/virtual_canvas.h>
-#include <wormedit/core/workspace.h>
-#include <wormedit/formats/bms_clipboard.h>
-#include <wormedit/formats/bms_encoding_guess.h>
-#include <wormedit/formats/conversion.h>
-#include <wormedit/formats/conversion_publication.h>
-#include <wormedit/formats/native_project_storage.h>
-#include <wormedit/formats/stepmania.h>
-
 #if defined(WORMEDIT_HAS_IMAGE_DECODER)
-#include <wormedit/visual/image_decoder.h>
 #include <wormedit/visual/image_job.h>
 #endif
 #if defined(WORMEDIT_HAS_VIDEO_DECODER)
 #include <wormedit/visual/video_job.h>
 #endif
-
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
 #include "sys/audio/chart_preview_state.h"
-#include "sys/compose/compose_playhead_cursor.h"
-#include "sys/audio/waveform_analysis_runtime.h"
-#include "sys/audio/sdl_audition_output.h"
 #include "sys/audio/sdl_preview_output.h"
-#include <wormedit/audio/aligned_waveform.h>
-#include <wormedit/audio/channel_waveform.h>
-#include <wormedit/audio/decoder.h>
-
-#include <wormedit/audio/object_audition.h>
-#include <wormedit/audio/preview_session.h>
-#include <wormedit/audio/source_registry.h>
-#include <wormedit/audio/waveform_job.h>
+#include "sys/audio/waveform_analysis_runtime.h"
+#include "sys/compose/compose_playhead_cursor.h"
 #endif
-#include <SDL3/SDL_events.h>
-#include <SDL3/SDL_init.h>
-#include <SDL3/SDL_keyboard.h>
-#include <SDL3/SDL_keycode.h>
-#include <SDL3/SDL_mouse.h>
-#include <SDL3/SDL_scancode.h>
-#include <SDL3/SDL_timer.h>
 
-#include <algorithm>
-#include <array>
-#include <bit>
-#include <charconv>
-#include <chrono>
-#include <cstdlib>
-#include <cmath>
-#include <cstdint>
-#include <cstdio>
-#include <cstring>
-#include <filesystem>
-#include <functional>
-#include <iterator>
-#include <limits>
-#include <optional>
-#include <random>
-#include <string>
-#include <string_view>
-#include <tuple>
-#include <type_traits>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
-#include <variant>
-#include <vector>
-
+namespace wormedit::sys {
 namespace {
-using wormedit::sys::compose_action_outcome_t;
-using wormedit::sys::frontend_workspace_view_t;
-using wormedit::sys::create_session_project_id;
-using wormedit::sys::parse_application_command;
-using wormedit::sys::timing_grid_state_t;
-using wormedit::sys::application_command_state_t;
-using wormedit::sys::compose_scene_cache_t;
-using wormedit::sys::compare_scene_cache_t;
-using wormedit::sys::dispatch_compose_input_action;
-using wormedit::sys::dispatch_compose_navigation_actions;
-using wormedit::sys::remember_snap_denominator;
-using wormedit::sys::selected_chart;
 
-void refresh_sound_selection_context(const wormedit::ui::workspace_action_t& action,
+void refresh_sound_selection_context(const ui::workspace_action_t& action,
     application_command_state_t& sound_context) {
     sound_context.project.sound_selection.sound_selection_chart = action.stamp.chart_id;
     sound_context.project.sound_selection.sound_selection_revision = action.stamp.document_revision;
     sound_context.project.sound_selection.sound_selection_hover = action.compose.resource.sound_hover_object_id.value
         ? std::optional{action.compose.resource.sound_hover_object_id} : std::nullopt;
-    wormedit::ui::keysound_dock_request_t sound_dock{};
+    ui::keysound_dock_request_t sound_dock{};
     worm_ui_frontend_keysound_dock_request(&sound_dock);
     sound_context.project.sound_selection.sound_selection_dock.clear();
     for (size_t i = 0; i < sound_dock.selected_resource_ids.size(); ++i)
         sound_context.project.sound_selection.sound_selection_dock.push_back(sound_dock.selected_resource_ids[i]);
 }
 
-auto has_fresh_shortcut_key(const wormedit::ui::shortcut_input_t& shortcuts) -> bool {
+auto has_fresh_shortcut_key(const ui::shortcut_input_t& shortcuts) -> bool {
     return std::ranges::any_of(shortcuts.events, [](const auto& event) { return !event.repeat; });
 }
 
@@ -262,15 +199,8 @@ auto read_system_clipboard_text() -> std::string {
     return copied;
 }
 
-void post_initial_application_feedback(wormedit::notification_sink_t& notifications,
-    bool loaded_primary, const std::filesystem::path& requested_primary_path,
-    const wormedit::result_t<std::filesystem::path, std::string>& recovery) {
-    notifications.post(wormedit::sys::make_initial_application_feedback(loaded_primary, requested_primary_path, recovery));
-}
-
 } // namespace
 
-namespace wormedit::sys {
 struct application_t::implementation_t {
     struct platform_t {
         // A post from any thread wakes a sleeping frame loop so the next frame drains it.
@@ -296,7 +226,7 @@ struct application_t::implementation_t {
         shortcut_editor_t shortcut_editor{};
     } preferences;
     // Release check and first-run questions; created once the preferences location is known.
-    std::optional<wormedit::sys::update_service_t> update_service;
+    std::optional<update_service_t> update_service;
     application_command_state_t commands{};
     options_page_t options_page{preferences.options_runtime, preferences.program_preferences, commands,
                                 session.autosave_loop(), platform.notification_sink};
@@ -360,8 +290,8 @@ struct application_t::implementation_t {
     }
 
     frame_wake_t frame_wake_;
-    wormedit::sys::frame_cadence_t frame_cadence_;
-    wormedit::sys::frame_pace_t frame_pace_;
+    frame_cadence_t frame_cadence_;
+    frame_pace_t frame_pace_;
     std::uint64_t expected_presentation_ns_{};
 
     auto document_inputs() -> document_edit_inputs_t {
@@ -398,7 +328,7 @@ struct application_t::implementation_t {
                 .system_clipboard_changed = views.system_clipboard_changed};
     }
 
-    void dispatch_workspace_frame_action(const wormedit::ui::workspace_action_t& action, bool shortcut_handled,
+    void dispatch_workspace_frame_action(const ui::workspace_action_t& action, bool shortcut_handled,
                                          std::optional<std::uint32_t> sample_rate,
                                          int compose_viewport_height_pixels) {
         if (lifecycle.dispatch_session_action(action.kind, action.project_open)) {
@@ -423,7 +353,7 @@ struct application_t::implementation_t {
             dispatch_audio_offset_drag_action(action.audio_offset_drag, document_inputs(),
                                               views.project.audio_offset_drag,
                                               commands.audio_offset_edits_locked(), sample_rate);
-        } else if (const auto common_status = wormedit::sys::dispatch_transport_player_action(
+        } else if (const auto common_status = dispatch_transport_player_action(
                        action.kind, action.transport, action.player_preview_settings, commands,
                        platform.notification_sink)) {
             // Typed producer callbacks already publish this transport outcome.
@@ -446,7 +376,7 @@ struct application_t::implementation_t {
                        action.kind, action.asset_selection, action.tab, action.compare.chart_id,
                        session.history.document, session.workspace, platform.notification_sink)) {
             // Selection actions publish feedback even when refused.
-        } else if (const auto metadata_status = wormedit::sys::dispatch_metadata_action(
+        } else if (const auto metadata_status = dispatch_metadata_action(
                        action.timing_link, action.metadata, action.compose.resource, action.stamp,
                        metadata_inputs(),
                        commands.audio_offset_edits_locked(),
@@ -454,8 +384,8 @@ struct application_t::implementation_t {
             static_cast<void>(metadata_status);
         } else if (dispatch_timing_workspace_action(action, commands)) {
             // The timing producer publishes feedback and consumes this action.
-        } else if (wormedit::sys::dispatch_compose_workspace_action(
-                       wormedit::ui::compose_window_of(action), compose_actions(), compose_viewport_height_pixels,
+        } else if (dispatch_compose_workspace_action(
+                       ui::compose_window_of(action), compose_actions(), compose_viewport_height_pixels,
                        jobs.is_file_job_busy())) {
             // The Compose producer publishes feedback and consumes this action.
         }
@@ -479,8 +409,8 @@ struct application_t::implementation_t {
     }
 
     auto process_compose_frame_action(
-        wormedit::ui::workspace_action_t& action, double viewport_delta_seconds,
-        const std::optional<wormedit::document_command_result_t>& tap_applied) -> bool {
+        ui::workspace_action_t& action, double viewport_delta_seconds,
+        const std::optional<document_command_result_t>& tap_applied) -> bool {
         // Apply consumed this frame's document snapshot. Never replay its shortcuts,
         // pointer input or navigation against the newly committed timing revision.
         if (tap_applied && tap_applied->applied)
@@ -500,9 +430,9 @@ struct application_t::implementation_t {
             return shortcut_handled;
         if (shortcut_handled && !shortcuts.preserves_editor_gesture) {
             if (views.project.compose_interaction_state && views.project.compose_interaction_state->is_pending()) {
-                (void)wormedit::dispatch_editor_action(session.history,
+                (void)dispatch_editor_action(session.history,
                                                       *views.project.compose_interaction_state,
-                                                      wormedit::cancel_editor_gesture_action_t{});
+                                                      cancel_editor_gesture_action_t{});
             }
             views.project.audio_offset_drag.reset();
             views.project.compose_scene_cache.clear_beat_fit_capture();
@@ -513,20 +443,20 @@ struct application_t::implementation_t {
         if (!shortcut_handled && action.kind != WORM_UI_WORKSPACE_ACTION_QUIT &&
             (action.input.compose_inputs.size() != 0 || action.input.compose_viewport_inputs.size() != 0 ||
              action.input.compose_has_pointer_hover ||
-             (session.workspace.active_tab == wormedit::workspace_tab_t::compose &&
+             (session.workspace.active_tab == workspace_tab_t::compose &&
               action.stamp.chart_id.value != 0)) &&
             views.project.compose_interaction_state) {
             auto audition_scope = commands.project.auditions.input_scope(audition_inputs());
-            auto compose_input_window = wormedit::ui::compose_input_window_of(action);
+            auto compose_input_window = ui::compose_input_window_of(action);
             (void)dispatch_compose_input_action(compose_input_window, compose_inputs(),
                                                 *views.project.compose_interaction_state,
                                                 viewport_delta_seconds, true);
         }
         {
             auto audition_scope = commands.project.auditions.catalog_scope(audition_inputs());
-            refresh_compose_editor_width(wormedit::ui::compose_input_window_of(action), session.history, session.workspace, commands);
+            refresh_compose_editor_width(ui::compose_input_window_of(action), session.history, session.workspace, commands);
         }
-        if (session.workspace.active_tab != wormedit::workspace_tab_t::compose) {
+        if (session.workspace.active_tab != workspace_tab_t::compose) {
             commands.project.semantic_layer->note_layer_menu_row_count = 0;
             views.compose_viewport_input.escape();
             views.project.compose_scene_cache.frame.viewport_autoscroll_active = false;
@@ -542,14 +472,14 @@ struct application_t::implementation_t {
         return shortcut_handled;
     }
 
-    bool dispatch_timing_workspace_action(const wormedit::ui::workspace_action_t& action,
+    bool dispatch_timing_workspace_action(const ui::workspace_action_t& action,
                                           application_command_state_t& application_state) {
-        if (action.timing.stage_action != wormedit::ui::timing_stage_action_t::none) {
+        if (action.timing.stage_action != ui::timing_stage_action_t::none) {
             const auto chart = session.history.read_chart(action.timing.chart_id);
             const auto denominator =
                 chart == nullptr
                     ? views.project.timing_grid.active_denominator
-                    : wormedit::effective_edit_snap_grid(
+                    : effective_edit_snap_grid(
                           *chart, {.denominator = views.project.timing_grid.active_denominator},
                           application_state.project.compose_view.edit_snap_enabled).denominator;
             views.project.timing_edit.dispatch(
@@ -561,8 +491,8 @@ struct application_t::implementation_t {
     }
 
     void prepare_bound_workspace_frame() {
-        wormedit::sys::frame_phase_scope_t preparation(
-            wormedit::sys::frame_phase_t::workspace_preparation);
+        frame_phase_scope_t preparation(
+            frame_phase_t::workspace_preparation);
         if (session.workspace.selected_chart) {
             const auto chart = session.history.read_chart(*session.workspace.selected_chart);
             if (chart != nullptr) {
@@ -576,9 +506,9 @@ struct application_t::implementation_t {
             commands.audio_offset_edits_locked());
     }
 
-    void dispatch_bgm_mix_frame_action(wormedit::ui::workspace_action_t& action, bool shortcut_handled) {
+    void dispatch_bgm_mix_frame_action(ui::workspace_action_t& action, bool shortcut_handled) {
         if (!shortcut_handled && action.kind != WORM_UI_WORKSPACE_ACTION_QUIT) {
-            auto compose_input_window = wormedit::ui::compose_input_window_of(action);
+            auto compose_input_window = ui::compose_input_window_of(action);
             (void)dispatch_compose_bgm_mix_inputs(compose_input_window, session.history, session.workspace,
                                                   commands, &platform.notification_sink);
         }
@@ -590,16 +520,16 @@ struct application_t::implementation_t {
     }
 
     void start_update_service() {
-        wormedit::sys::update_service_options_t options{
+        update_service_options_t options{
             .current_version = WORMEDIT_VERSION,
             .state_path = preferences.program_preferences.path.empty()
                 ? std::filesystem::path{}
                 : preferences.program_preferences.path.parent_path() / "update-check.txt",
             .notifications = platform.notification_sink,
             .open_url = [](std::string_view url) { (void)SDL_OpenURL(std::string{url}.c_str()); }};
-        if (wormedit::sys::has_libcurl_fetch())
+        if (has_libcurl_fetch())
             options.fetch = [](std::string_view url, std::stop_token stop) {
-                return wormedit::sys::curl_fetch_manifest(url, stop, wormedit::maximum_update_manifest_bytes);
+                return curl_fetch_manifest(url, stop, maximum_update_manifest_bytes);
             };
         update_service.emplace(jobs.resource_copy_scheduler, std::move(options));
         update_service->start_if_enabled(preferences.program_preferences.preferences, unix_seconds_now());
@@ -608,9 +538,9 @@ struct application_t::implementation_t {
     auto handle_workspace_view_error(const workspace_view_outcome_t& model,
                                      notification_time_t now, bool confirm)
         -> bool {
-        const wormedit::sys::projection_identity_t identity{
+        const projection_identity_t identity{
             session.history.document.id, session.history.document.revision,
-            session.workspace.selected_chart.value_or(wormedit::chart_id_t{}),
+            session.workspace.selected_chart.value_or(chart_id_t{}),
             views.project_chart_runtime.session_generation};
         if (model.value && model.diagnostics.empty()) {
             views.workspace_view_feedback.publish(identity, {}, platform.notification_sink);
@@ -623,9 +553,9 @@ struct application_t::implementation_t {
                                     : model.diagnostics.front().message;
         views.workspace_view_feedback.publish(
             identity,
-            {{wormedit::sys::projection_feedback_kind_t::workspace_view, 0,
-              wormedit::to_notification_severity(model.diagnostics),
-              wormedit::notification_source_t::document, diagnostic}},
+            {{projection_feedback_kind_t::workspace_view, 0,
+              to_notification_severity(model.diagnostics),
+              notification_source_t::document, diagnostic}},
             platform.notification_sink);
         const auto close = lifecycle.close_confirmation();
         const auto action =
@@ -634,13 +564,13 @@ struct application_t::implementation_t {
         if (lifecycle.dispatch_transition(action.kind, action.project_open, action.close, confirm))
             return true;
         if (action.kind == WORM_UI_WORKSPACE_ACTION_SWITCH_TAB) {
-            const auto changed = wormedit::apply_workspace_action(
+            const auto changed = apply_workspace_action(
                 session.workspace, session.history.document,
-                wormedit::workspace_switch_tab_action_t{wormedit::workspace_tab_t::setup});
+                workspace_switch_tab_action_t{workspace_tab_t::setup});
             if (!(changed.value && changed.diagnostics.empty()) && !changed.diagnostics.empty())
                 platform.notification_sink.post(
-                    wormedit::to_notification_severity(changed.diagnostics),
-                    wormedit::notification_source_t::document, changed.diagnostics.front().message);
+                    to_notification_severity(changed.diagnostics),
+                    notification_source_t::document, changed.diagnostics.front().message);
         }
         return true;
     }
@@ -693,8 +623,8 @@ struct application_t::implementation_t {
             std::fprintf(stderr, "Initial workspace binding failed\n");
             return false;
         }
-        post_initial_application_feedback(platform.notification_sink, startup.loaded_primary,
-                                          requested_primary_path, platform.recovery_directory);
+        platform.notification_sink.post(make_initial_application_feedback(
+            startup.loaded_primary, requested_primary_path, platform.recovery_directory));
         seed_notification_smoke(platform.notifications, session.history.document);
         lifecycle.bind_recovery_storage(platform.recovery_directory.value_or(std::filesystem::path{}));
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
@@ -807,7 +737,7 @@ struct application_t::implementation_t {
             preferences.program_preferences.preferences, preferences.shortcut_editor, platform.notification_sink);
     }
 
-    void dispatch_lane_keys(wormedit::ui::workspace_action_t& action) {
+    void dispatch_lane_keys(ui::workspace_action_t& action) {
         if (action.lane_keys.kind == ui::lane_keys_action_kind_t::open) (void)open_lane_keys();
         if (!preferences.lane_keys.capture_frame(session.history.document, action.input.shortcuts.events)) return;
         action.input.shortcuts.events.resize(0);
@@ -846,7 +776,7 @@ struct application_t::implementation_t {
     struct composed_frame_inputs_t {
         const workspace_view_t& model;
         notification_time_t notification_now;
-        std::span<const wormedit::ui::compose_lane_view_t> field_skin_lanes;
+        std::span<const ui::compose_lane_view_t> field_skin_lanes;
         double viewport_delta_seconds{};
     };
 
@@ -864,14 +794,14 @@ struct application_t::implementation_t {
                                   platform.notifications, document_inputs(),
                                   views.project.compose_interaction_state);
         platform.notifications.drain_inbox(now);
-        wormedit::sys::frame_timing().begin_frame();
-        wormedit::sys::frame_timing().enter(wormedit::sys::frame_phase_t::events);
+        frame_timing().begin_frame();
+        frame_timing().enter(frame_phase_t::events);
     }
 
     void poll_frame_events() {
         {
-            wormedit::sys::frame_phase_scope_t input(wormedit::sys::frame_phase_t::events_input);
-            if (!wormedit::sys::poll_frontend_events(
+            frame_phase_scope_t input(frame_phase_t::events_input);
+            if (!poll_frontend_events(
                     platform.lifetime.runtime.window, platform.event_batch, frontend_inputs(),
                     lifecycle.can_offer_audio_project_drop(),
                     session.transition.chart_drop_path(),
@@ -886,12 +816,12 @@ struct application_t::implementation_t {
         if (!views.system_clipboard_changed) return;
         views.system_clipboard_changed = false;
         commands.system_clipboard_has_bms_editor_text =
-            wormedit::is_bms_editor_clipboard_text(read_system_clipboard_text());
+            is_bms_editor_clipboard_text(read_system_clipboard_text());
     }
 
     void import_frame_drops() {
         {
-            wormedit::sys::frame_phase_scope_t drops(wormedit::sys::frame_phase_t::events_drops);
+            frame_phase_scope_t drops(frame_phase_t::events_drops);
             import_dropped_resources(session.project_identity.is_loaded(), document_inputs(),
                                      views.pending_resource_batches);
             lifecycle.dispatch_dropped_chart();
@@ -908,14 +838,14 @@ struct application_t::implementation_t {
     auto poll_frame_jobs() -> double {
         double compose_viewport_delta_seconds{};
         {
-            wormedit::sys::frame_phase_scope_t jobs_phase(
-                wormedit::sys::frame_phase_t::events_jobs);
-            wormedit::sys::poll_application_jobs(
+            frame_phase_scope_t jobs_phase(
+                frame_phase_t::events_jobs);
+            poll_application_jobs(
                 jobs.metadata_asset_runtime, jobs.resource_copy_runtime, jobs.export_runtime,
                 jobs.rendered_audio_runtime,
                 session.history, session.workspace, session.project_identity.asset_base);
             if (!jobs.osu_test_play_runtime.poll())
-                wormedit::sys::open_options_category(preferences.options_runtime,
+                open_options_category(preferences.options_runtime,
                     preferences.program_preferences.preferences, WORM_UI_OPTIONS_PLAYERS);
             if (update_service) update_service->poll();
             const auto& interaction = views.project.compose_interaction_state;
@@ -925,7 +855,7 @@ struct application_t::implementation_t {
             poll_generator_jobs();
             lifecycle.poll_file_jobs();
             compose_viewport_delta_seconds =
-                wormedit::sys::compose_frame_delta_seconds(views.compose_viewport_last_ticks);
+                compose_frame_delta_seconds(views.compose_viewport_last_ticks);
             lifecycle.tick_autosave();
         }
         return compose_viewport_delta_seconds;
@@ -933,8 +863,8 @@ struct application_t::implementation_t {
 
     void prepare_frame_model(workspace_view_outcome_t& model) {
         {
-            wormedit::sys::frame_phase_scope_t preparation(
-                wormedit::sys::frame_phase_t::workspace_preparation);
+            frame_phase_scope_t preparation(
+                frame_phase_t::workspace_preparation);
             const auto previous_authoring_chart = commands.project.bms_program.content_chart();
             commands.project.bms_program.synchronize(session.history, session.workspace.selected_chart);
             if (previous_authoring_chart != commands.project.bms_program.content_chart()) {
@@ -943,13 +873,13 @@ struct application_t::implementation_t {
             }
             drop_stale_interaction(views.project.compose_interaction_state, session.history, session.workspace);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
-            if (session.workspace.active_tab == wormedit::workspace_tab_t::compose &&
+            if (session.workspace.active_tab == workspace_tab_t::compose &&
                 views.project.compose_interaction_state &&
                 commands.project.transport.preview_playhead_absolute_row &&
                 commands.transport().is_inline_active()) {
-                wormedit::sys::frame_phase_scope_t follow(
-                    wormedit::sys::frame_phase_t::workspace_follow);
-                (void)wormedit::sys::follow_compose_playhead(
+                frame_phase_scope_t follow(
+                    frame_phase_t::workspace_follow);
+                (void)follow_compose_playhead(
                     session.history, *views.project.compose_interaction_state,
                     *commands.project.transport.preview_playhead_absolute_row,
                     transport.preview_output().playing(),
@@ -959,10 +889,10 @@ struct application_t::implementation_t {
             }
 #endif
 
-            wormedit::sys::rebind_workspace_after_edit(session.workspace, session.history,
+            rebind_workspace_after_edit(session.workspace, session.history,
                                                        platform.notification_sink,
                                                        views.workspace_edit_feedback);
-            model = wormedit::sys::build_workspace_frame_model(
+            model = build_workspace_frame_model(
                 views.compare_scene_cache, session.workspace, session.history.document,
                 views.project_chart_runtime.session_generation,
                 commands.project.bms_program.content_chart());
@@ -970,7 +900,7 @@ struct application_t::implementation_t {
         views.project.timing_edit.cancel_if_stale(session.history, session.workspace, commands);
     }
 
-    void build_frame_notifications(wormedit::ui::notification_view_t& view, notification_time_t now) {
+    void build_frame_notifications(ui::notification_view_t& view, notification_time_t now) {
         view.refill(platform.notifications, now);
         view.history_available = true;
         view.history.refill(views.notification_history, platform.notifications, session.history.document, now,
@@ -984,7 +914,7 @@ struct application_t::implementation_t {
         views.project.compose_scene_cache.timing.tap_apply_proposal =
             prepare_tap_proposal(views.project.tap_runtime, tap_clock, session.history.document,
                                  commands.audio_offset_edits_locked());
-        wormedit::sys::compose_bga_move_preview_input_t bga_move_preview{};
+        compose_bga_move_preview_input_t bga_move_preview{};
         bga_move_preview.project_id = session.history.document.id.value;
         worm_ui_frontend_bga_move_preview(&bga_move_preview.chart_id,
                                           &bga_move_preview.document_revision,
@@ -1073,7 +1003,7 @@ struct application_t::implementation_t {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         publish_tap_assist_grid(views.project.tap_runtime, transport.preview_session(), views.published_assist);
 #endif
-        wormedit::sys::build_recent_files_view(preferences.program_preferences, flattened.view);
+        build_recent_files_view(preferences.program_preferences, flattened.view);
         if (update_service) {
             update_service->refresh(preferences.program_preferences.preferences);
             update_service->fill_view(flattened.view.updates);
@@ -1090,7 +1020,7 @@ struct application_t::implementation_t {
     }
 
     void dispatch_confirmed_workspace_actions(
-        double viewport_delta_seconds, wormedit::ui::workspace_action_t& action,
+        double viewport_delta_seconds, ui::workspace_action_t& action,
         const std::optional<std::uint32_t>& selected_waveform_sample_rate, double viewport_height) {
         dispatch_lane_keys(action);
         dispatch_options_page_action(action.options);
@@ -1118,8 +1048,8 @@ struct application_t::implementation_t {
         const auto tap_applied =
             dispatch_tap_panel_action(views.project.tap_runtime, action.tap_timing, session.history,
                                       tap_clock, commands.audio_offset_edits_locked(), platform.notification_sink);
-        wormedit::sys::apply_timing_settings_action(commands, action.timing_settings);
-        wormedit::sys::apply_preview_mix_action(commands, action.preview_mix);
+        apply_timing_settings_action(commands, action.timing_settings);
+        apply_preview_mix_action(commands, action.preview_mix);
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         publish_tap_assist_grid(views.project.tap_runtime, transport.preview_session(), views.published_assist);
 #endif
@@ -1152,12 +1082,12 @@ struct application_t::implementation_t {
     }
 
     void dispatch_frame_action(double viewport_delta_seconds, frontend_workspace_view_t& flattened,
-                               wormedit::ui::workspace_action_t& action,
+                               ui::workspace_action_t& action,
                                const application_jobs_t::file_job_t& active_file_job) {
         {
 
-            wormedit::sys::frame_phase_scope_t actions(
-                wormedit::sys::frame_phase_t::workspace_actions);
+            frame_phase_scope_t actions(
+                frame_phase_t::workspace_actions);
             std::optional<std::uint32_t> selected_waveform_sample_rate;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
             selected_waveform_sample_rate = transport.selected_waveform_rate();
@@ -1177,10 +1107,10 @@ struct application_t::implementation_t {
 
     void compose_frame_ui(frontend_workspace_view_t& flattened, double viewport_delta_seconds) {
         const auto frame_nuklear_previous =
-            wormedit::sys::frame_timing().enter(wormedit::sys::frame_phase_t::nuklear);
+            frame_timing().enter(frame_phase_t::nuklear);
         command_input.fill_menus(flattened.view);
 #if defined(WORMEDIT_HAS_MACOS_MENU)
-        wormedit::sys::refresh_macos_menu_shortcuts(command_input.registry());
+        refresh_macos_menu_shortcuts(command_input.registry());
 #endif
         const auto project_directory = session.project_identity.asset_base.generic_string();
         worm_ui_frontend_set_project_directory(project_directory.c_str());
@@ -1199,7 +1129,7 @@ struct application_t::implementation_t {
         commands.project.bgm.bgm_bar_window_capture =
             bgm_bar_window_capture_t::from(flattened.view, action.input.minimap);
         views.pending_notification = action.notifications;
-        wormedit::sys::frame_timing().restore(frame_nuklear_previous);
+        frame_timing().restore(frame_nuklear_previous);
 
         dispatch_frame_action(viewport_delta_seconds, flattened, action, active_file_job);
     }
@@ -1209,7 +1139,7 @@ struct application_t::implementation_t {
         auto& compare_first_pane = views.compare_first_frame;
         views.projection_feedback.publish(
             {session.history.document.id, session.history.document.revision,
-             session.workspace.selected_chart.value_or(wormedit::chart_id_t{}),
+             session.workspace.selected_chart.value_or(chart_id_t{}),
              views.project_chart_runtime.session_generation},
             flattened.projection_feedback, platform.notification_sink);
         auto& compare_second_pane = views.compare_second_frame;
@@ -1217,7 +1147,7 @@ struct application_t::implementation_t {
         int compare_height = 0;
         worm_window_get_size(&platform.lifetime.runtime.window, &compare_width, &compare_height);
         compare_height += 36 - worm_ui_frontend_title_bar_height();
-        wormedit::sys::populate_compare_view(
+        populate_compare_view(
             flattened, compare_first_pane, compare_second_pane, session.history, session.workspace,
             views.compare_scene_cache, commands, compare_width, compare_height);
 
@@ -1228,14 +1158,14 @@ struct application_t::implementation_t {
     void record_frame_motion([[maybe_unused]] std::uint64_t frame_start_ns, [[maybe_unused]] bool drawn) {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         const auto& row = commands.project.transport.preview_playhead_absolute_row;
-        if (!wormedit::sys::is_frame_motion_logged() || !row || !transport.preview_output().playing()) return;
+        if (!is_frame_motion_logged() || !row || !transport.preview_output().playing()) return;
         const auto& interaction = views.project.compose_interaction_state;
-        wormedit::sys::log_frame_motion({
+        log_frame_motion({
             .frame_start_ns = frame_start_ns,
             .expected_presentation_ns = expected_presentation_ns_,
             .presented_ns = SDL_GetTicksNS(),
             .drawn = drawn,
-            .presented = wormedit::common::window_presentation_t::from(
+            .presented = common::window_presentation_t::from(
                 platform.lifetime.runtime.window.handle).can_draw(),
             .report = transport.preview_state().presentation_report,
             .playhead_frame = transport.preview_state().presentation_frame.value_or(0),
@@ -1246,7 +1176,7 @@ struct application_t::implementation_t {
 
     void finish_frame(std::uint64_t frame_start_ns) {
         options_page.persist_session_preferences();
-        wormedit::sys::frame_timing().enter(wormedit::sys::frame_phase_t::render);
+        frame_timing().enter(frame_phase_t::render);
         auto playback = frame_demand_t::none();
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         playback = transport.frame_demand();
@@ -1254,33 +1184,33 @@ struct application_t::implementation_t {
         const auto demand = frame_wake_.next_demand(
             platform.event_batch, playback, views.compose_viewport_input, platform.notifications,
             jobs.is_file_job_busy(application_jobs_t::file_job_scope_t::project_save) || session.is_autosave_busy());
-        const auto before = wormedit::common::window_presentation_t::from(platform.lifetime.runtime.window.handle);
-        const auto idle = wormedit::sys::render_application_frame(
+        const auto before = common::window_presentation_t::from(platform.lifetime.runtime.window.handle);
+        const auto idle = render_application_frame(
             platform.lifetime.runtime.window, frame_start_ns, demand);
-        wormedit::sys::frame_timing().end_frame();
+        frame_timing().end_frame();
         record_frame_motion(frame_start_ns, before.can_draw());
         if (platform.display_watchdog) {
             auto* window = platform.lifetime.runtime.window.handle;
-            const auto presentation = wormedit::common::window_presentation_t::from(window);
+            const auto presentation = common::window_presentation_t::from(window);
             const auto pending = !presentation.is_inactive() && presentation.is_pending();
             platform.display_watchdog->record_frame(SDL_GetTicksNS() - frame_start_ns, pending);
         }
         // Sleeping after the frame is accounted keeps the wait out of frame timing and the
         // display watchdog's slow-frame and stall measurements.
-        if (idle) wormedit::sys::wait_for_next_frame(demand);
+        if (idle) wait_for_next_frame(demand);
     }
 
     // Paces moving content to the display and advances playback to when this frame should be seen.
     void service_playback([[maybe_unused]] std::uint64_t frame_start_ns) {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
         auto* window = platform.lifetime.runtime.window.handle;
-        const auto refresh_period_ns = wormedit::sys::display_refresh_period_ns(window);
+        const auto refresh_period_ns = display_refresh_period_ns(window);
         expected_presentation_ns_ = frame_cadence_.presentation_ns(
-            wormedit::sys::frame_timing().expected_presentation_ns(frame_start_ns), refresh_period_ns);
+            frame_timing().expected_presentation_ns(frame_start_ns), refresh_period_ns);
         const auto refreshes = transport.preview_output().playing()
             ? frame_pace_.refreshes_per_frame(frame_start_ns, refresh_period_ns) : 1;
-        wormedit::sys::set_minimum_presentation(window,
-            wormedit::sys::minimum_presentation_ns(refreshes, refresh_period_ns));
+        set_minimum_presentation(window,
+            minimum_presentation_ns(refreshes, refresh_period_ns));
         transport.service_frame(preferences.program_preferences.preferences, preferences.options_runtime,
                                 expected_presentation_ns_);
 #endif
@@ -1308,9 +1238,9 @@ struct application_t::implementation_t {
             jobs.is_file_job_busy(application_jobs_t::file_job_scope_t::project_save));
 #endif
         views.project_chart_runtime.collect_output_preview(session.history.document);
-        wormedit::sys::frame_timing().restore(wormedit::sys::frame_phase_t::count);
+        frame_timing().restore(frame_phase_t::count);
         service_playback(frame_start_ns);
-        wormedit::sys::frame_timing().enter(wormedit::sys::frame_phase_t::workspace);
+        frame_timing().enter(frame_phase_t::workspace);
         const auto field_skin_lanes = configure_field_skin(field_skin_layout(), preferences.options_runtime,
             current_display_preferences(preferences.options_runtime, preferences.program_preferences.preferences.display),
             commands.scratch_on_right);
@@ -1344,4 +1274,4 @@ void application_t::run_frame() {
 void application_t::shutdown() noexcept {
     implementation_->shutdown();
 }
-} // namespace wormedit::sys
+} // namespace sys

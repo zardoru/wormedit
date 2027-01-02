@@ -251,6 +251,13 @@ add_library(wormedit_core
     src/core/sv_curve_presets.cpp
     src/core/sv_recipe_definitions.cpp
     src/core/sv_recipe.cpp
+    src/core/sv_recipe_bake.cpp
+    src/core/sv_recipe_baseline.cpp
+    src/core/sv_recipe_composition.cpp
+    src/core/sv_recipe_curve.cpp
+    src/core/sv_recipe_prepared.cpp
+    src/core/sv_recipe_sampling.cpp
+    src/core/sv_recipe_validation.cpp
     src/core/generator.cpp
     src/core/generator_chart.cpp
     src/core/task_graph.cpp

@@ -109,6 +109,25 @@ This preserves the project policy: omitted designated members use their defaults
 while omitted positional members remain errors. GCC's warning policy and the
 separately pinned complexity toolchain remain unchanged.
 
+## Build without decoders in CI
+
+On every push to `main`, the **editor without decoders** job compiles the application, the
+tests and the event harness with Lua on and the audio, image, video and FFmpeg options off.
+It does not run the tests, and pull requests skip it. To reproduce it without X11 or Wayland
+development packages:
+
+```sh
+cmake --preset linux-clang -B build/no-decoders -DWORMEDIT_ENABLE_LUA=ON \
+  -DWORMEDIT_ENABLE_AUDIO_DECODER=OFF -DWORMEDIT_ENABLE_IMAGE_DECODER=OFF \
+  -DWORMEDIT_ENABLE_VIDEO_DECODER=OFF -DWORMEDIT_ENABLE_FFMPEG=OFF \
+  -DWORMEDIT_INSTALL_MANUAL=OFF \
+  -DSDL_UNIX_CONSOLE_BUILD=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF
+cmake --build build/no-decoders --parallel 4
+```
+
+`SDL_UNIX_CONSOLE_BUILD=ON` lets SDL configure without a native video driver. The resulting
+editor cannot open a window; leave out the three `SDL_` options to get one that can.
+
 ## C++ complexity in CI
 
 The **C++ complexity** workflow checks the PR merge commit against the base commit

@@ -105,6 +105,60 @@ jobs:
       - name: Test
         run: ctest --preset ${{ matrix.preset }} --output-on-failure --timeout 120
 
+  # Every other build has at least the audio and image decoders on. This one only compiles and
+  # links the editor, its tests and the event harness without them, so pull requests skip it.
+  no-decoders:
+    name: editor without decoders (linux-clang)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: >-
+          sudo apt-get update && sudo apt-get install -y
+          ninja-build ccache lld clang-21 g++-15 libcurl4-openssl-dev
+
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-no-decoders-${{ github.sha }}
+          restore-keys: ccache-no-decoders-
+
+      # SDL refuses to configure without X11 or Wayland headers unless it is told that no
+      # window is needed. Nothing runs here, so debug information would only cost time and disk.
+      - name: Configure
+        run: >-
+          cmake --preset linux-clang
+          -DCMAKE_C_COMPILER=clang-21
+          -DCMAKE_CXX_COMPILER=clang++-21
+          -DCMAKE_CXX_FLAGS=--gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/15
+          -DCMAKE_CXX_FLAGS_DEBUG=-g0
+          -DWORMEDIT_BUILD_APP=ON
+          -DWORMEDIT_BUILD_EVENT_HARNESS=ON
+          -DWORMEDIT_ENABLE_LUA=ON
+          -DWORMEDIT_ENABLE_AUDIO_DECODER=OFF
+          -DWORMEDIT_ENABLE_IMAGE_DECODER=OFF
+          -DWORMEDIT_ENABLE_VIDEO_DECODER=OFF
+          -DWORMEDIT_ENABLE_FFMPEG=OFF
+          -DWORMEDIT_INSTALL_MANUAL=OFF
+          -DSDL_UNIX_CONSOLE_BUILD=ON
+          -DSDL_X11=OFF
+          -DSDL_WAYLAND=OFF
+
+      # The preset limits the build to four jobs.
+      - name: Build
+        run: cmake --build --preset linux-clang -- -k 0
+
+      - name: Compiler cache statistics
+        if: always()
+        run: ccache --show-stats || true
+
   # The path in docs/first-edit.md: a quick answer on every pull request, with no developer
   # prompt, CMake or Git. The newcomer mistakes cover messages only MSVC can show.
   note-edits:

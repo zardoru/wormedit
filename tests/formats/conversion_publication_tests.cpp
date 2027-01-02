@@ -15,10 +15,20 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <system_error>
 
 namespace {
 void check_publication(bool value) { CHECK(value); }
 void require_publication(bool value) { REQUIRE(value); }
+
+void create_test_symlink(const std::filesystem::path& source, const std::filesystem::path& link) {
+    std::error_code error;
+    std::filesystem::create_symlink(source, link, error);
+    if (error == std::errc::function_not_supported || error == std::errc::operation_not_supported ||
+        error == std::errc::operation_not_permitted || error == std::errc::permission_denied)
+        SKIP("Test symlinks unavailable: " << error.message());
+    REQUIRE_FALSE(error);
+}
 
 void check_changed_export_source_keeps_other_verified_mapping(
     wormedit::song_document_t& song, const wormedit::output_group_t& group,
@@ -416,11 +426,7 @@ TEST_CASE("conversion publication rejects symlinks in the existing output tree",
     temporary_directory_t temporary;
     std::filesystem::create_directories(temporary.path / "exports");
     std::ofstream(temporary.path / "exports/song.bmson") << "old";
-    std::error_code error;
-    std::filesystem::create_symlink(temporary.path / "exports/song.bmson",
-                                    temporary.path / "exports/link", error);
-    if (error)
-        return;
+    create_test_symlink(temporary.path / "exports/song.bmson", temporary.path / "exports/link");
     const wormedit::output_group_t group{.family = wormedit::format_family_t::bmson,
                                          .relative_output_path = "exports"};
     const wormedit::conversion_request_t request{.target = wormedit::format_family_t::bmson,
@@ -641,12 +647,15 @@ TEST_CASE("generated audio staging rejects symlinks without touching the source"
                                        .relative_output_path = "exports"};
     const wormedit::conversion_request_t request{.target = wormedit::format_family_t::bmson};
     wormedit::conversion_publication_options_t options;
+    bool staged{};
     options.stage_generated_files = [&](const auto& staging) -> std::optional<std::string> {
-        std::filesystem::create_symlink(temporary.path / "source.wav", staging / "slice.wav");
+        create_test_symlink(temporary.path / "source.wav", staging / "slice.wav");
+        staged = true;
         return std::nullopt;
     };
     const auto rejected = wormedit::create_conversion_group(temporary.path, group, request,
         sliced_publication(), options);
+    CHECK(staged);
     CHECK_FALSE(rejected.value.published);
     CHECK_FALSE(std::filesystem::exists(temporary.path / "exports"));
     check_publication(read(temporary.path / "source.wav") == "source");

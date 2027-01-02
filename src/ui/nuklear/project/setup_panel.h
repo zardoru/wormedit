@@ -19,6 +19,9 @@ void worm_ui_nuklear_retire_setup_popups(nk_context* context);
 void worm_ui_nuklear_render_setup_dialogs(nk_context* context, const wormedit::ui::setup_view_t& view,
                                          wormedit::ui::workspace_action_t& action);
 
+// Forget the selection, drafts and popups when the frontend starts or shuts down.
+void worm_ui_nuklear_reset_setup_state();
+
 // Abandon an in-progress row drag on native focus loss.
 void worm_ui_nuklear_cancel_setup_drag();
 void worm_ui_nuklear_set_project_directory(const char* path);

@@ -1710,6 +1710,10 @@ void worm_ui_nuklear_render_setup_dialogs(nk_context* context, const wormedit::u
     render_chart_memberships(context, view, action);
 }
 
+void worm_ui_nuklear_reset_setup_state() {
+    project_state = {};
+}
+
 void worm_ui_nuklear_cancel_setup_drag() {
     project_state.drag = {};
 }

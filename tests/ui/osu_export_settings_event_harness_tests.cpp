@@ -103,3 +103,17 @@ TEST_CASE("Other targets have no osu! settings", "[frontend-state][event-harness
     REQUIRE(saved);
     CHECK(saved->osu_difficulties.empty());
 }
+
+TEST_CASE("A new frontend session does not inherit an invalid export draft for the same song",
+          "[frontend-state][event-harness][osu-export-settings]") {
+    {
+        target_form_fixture_t first{wormedit::format_family_t::osu_mania};
+        first.append("8.4", ".1");
+        REQUIRE_FALSE(first.save());
+    }
+    target_form_fixture_t next{wormedit::format_family_t::stepmania};
+    CHECK_FALSE(next.draws("HP and OD go from 0 to 10"));
+    const auto saved = next.save();
+    REQUIRE(saved);
+    CHECK(saved->osu_difficulties.empty());
+}

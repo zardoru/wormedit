@@ -183,6 +183,7 @@ static void reset_frontend_session() {
     platform_state.interface_scale = {};
     platform_state.requested_interface_scale = {};
     set_frame_timing_visible(false);
+    worm_ui_nuklear_reset_setup_state();
     worm_ui_nuklear_reset_metadata_state();
     worm_ui_nuklear_reset_timing_state();
     worm_ui_nuklear_reset_audio_state();

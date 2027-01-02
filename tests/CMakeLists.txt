@@ -135,6 +135,9 @@ add_executable(wormedit_core_tests
     core/snap_cycle_tests.cpp
     core/bms_note_transfer_tests.cpp
     core/bmson_sound_channel_editor_tests.cpp
+    core/bmson_sound_channel_editor_assignment_tests.cpp
+    core/bmson_sound_channel_editor_packed_tests.cpp
+    core/bmson_sound_channel_editor_stem_tests.cpp
     core/bmson_stem_cut_tests.cpp
     core/note_to_bgm_tests.cpp
     core/bmson_lane_mode_tests.cpp
@@ -153,6 +156,12 @@ add_executable(wormedit_core_tests
     core/command_registry_tests.cpp
     ../src/sys/audio/audio_offset_actions.cpp
     sys/application_commands_tests.cpp
+    sys/application_commands_area_fixture.cpp
+    sys/application_commands_area_tests.cpp
+    sys/application_commands_export_tests.cpp
+    sys/application_commands_layer_membership_tests.cpp
+    sys/application_commands_transport_mapping_tests.cpp
+    sys/application_commands_transport_tests.cpp
     sys/application_transport_tests.cpp
     sys/shortcut_rows_tests.cpp
     ../src/sys/commands/shortcut_rows.cpp
@@ -197,6 +206,10 @@ add_executable(wormedit_core_tests
     core/indirect_owner_fixture.cpp
     core/editor_navigation_input_tests.cpp
     core/editor_scene_tests.cpp
+    core/editor_scene_bga_tests.cpp
+    core/editor_scene_move_tests.cpp
+    core/editor_scene_preview_tests.cpp
+    core/editor_scene_window_tests.cpp
     core/editor_scene_bgm_layers_tests.cpp
     core/bms_profile_detection_tests.cpp
     core/fixture_inventory_tests.cpp
@@ -259,6 +272,11 @@ add_executable(wormedit_core_tests
     core/lane_migration_tests.cpp
     core/channel_map_editor_tests.cpp
     core/resource_assignment_tests.cpp
+    core/resource_assignment_bms_slots_tests.cpp
+    core/resource_assignment_catalog_tests.cpp
+    core/resource_assignment_import_tests.cpp
+    core/resource_assignment_layers_tests.cpp
+    core/resource_assignment_strokes_tests.cpp
     core/resource_path_rejection_tests.cpp
     core/resource_file_copy_tests.cpp
     core/scroll_speed_editor_tests.cpp
@@ -281,6 +299,8 @@ add_executable(wormedit_core_tests
     core/notifications_tests.cpp
     core/storyboard_tests.cpp
     core/sv_recipe_tests.cpp
+    core/sv_recipe_editing_tests.cpp
+    core/sv_recipe_script_tests.cpp
     core/sv_recipe_impulse_tests.cpp
     core/generator_tests.cpp
     core/startup_session_tests.cpp
@@ -290,6 +310,8 @@ add_executable(wormedit_core_tests
     sys/tap_timing_apply_tests.cpp
     sys/timing_settings_tests.cpp
     core/timing_tests.cpp
+    core/timing_preview_schedule_tests.cpp
+    core/timing_speed_tests.cpp
     core/timing_fractional_row_tests.cpp
     core/beat_fit_overflow_tests.cpp
     core/timing_negative_bpm_tests.cpp
@@ -316,6 +338,10 @@ add_executable(wormedit_core_tests
     formats/bms_program_import_tests.cpp
     formats/bms_clipboard_tests.cpp
     formats/bms_writer_tests.cpp
+    formats/bms_writer_bgm_tests.cpp
+    formats/bms_writer_branch_tests.cpp
+    formats/bms_writer_profile_tests.cpp
+    formats/bms_writer_timing_tests.cpp
     formats/bms_writer_resource_tests.cpp
     formats/bms_program_writer_tests.cpp
     formats/bms_program_migration_tests.cpp
@@ -330,12 +356,19 @@ add_executable(wormedit_core_tests
     formats/conversion_loss_matrix_tests.cpp
     formats/native_record_text_tests.cpp
     formats/native_project_tests.cpp
+    formats/native_project_bgm_tests.cpp
+    formats/native_project_migration_tests.cpp
     formats/native_project_delta_tests.cpp
     formats/native_project_impulse_tests.cpp
     formats/native_project_generator_tests.cpp
     formats/native_project_lua_recipe_tests.cpp
     formats/native_project_storage_tests.cpp
     formats/osu_mania_tests.cpp
+    formats/osu_mania_layout_tests.cpp
+    formats/osu_mania_sample_tests.cpp
+    formats/osu_mania_storyboard_tests.cpp
+    formats/osu_mania_timing_tests.cpp
+    formats/osu_mania_writer_tests.cpp
     formats/osu_row_volumes_tests.cpp
     formats/osu_difficulty_tests.cpp
     formats/osu_keysounded_export_tests.cpp
@@ -345,6 +378,8 @@ add_executable(wormedit_core_tests
     formats/osu_mania_short_red_line_tests.cpp
     formats/stepmania_import_tests.cpp
     formats/stepmania_tests.cpp
+    formats/stepmania_background_tests.cpp
+    formats/stepmania_keysound_tests.cpp
     formats/song_preview_tests.cpp
     formats/native_project_export_cut_tests.cpp
     formats/fixture_validation_tests.cpp
@@ -512,6 +547,13 @@ if(WORMEDIT_ENABLE_AUDIO_DECODER)
             ../src/sys/audio/audio_transport_frame.cpp
             sys/sdl_audition_output_tests.cpp
             sys/sdl_preview_output_tests.cpp
+            sys/sdl_preview_output_chart_preview_tests.cpp
+            sys/sdl_preview_output_fixture.cpp
+            sys/sdl_preview_output_loop_tests.cpp
+            sys/sdl_preview_output_pitch_tests.cpp
+            sys/sdl_preview_output_playhead_tests.cpp
+            sys/sdl_preview_output_refill_tests.cpp
+            sys/sdl_preview_output_seek_tests.cpp
             sys/sdl_preview_hold_tests.cpp
             ../src/sys/audio/scrub_controller.cpp
             sys/audio_options_runtime_tests.cpp
@@ -957,6 +999,11 @@ if((WORMEDIT_BUILD_APP OR WORMEDIT_BUILD_EVENT_HARNESS) AND TARGET SDL3::SDL3)
         ui/resource_paint_event_harness_tests.cpp
         ui/bga_advance_workflow_tests.cpp
         ui/bga_lane_event_harness_tests.cpp
+        ui/bga_lane_event_harness_bgm_tests.cpp
+        ui/bga_lane_event_harness_fixture.cpp
+        ui/bga_lane_event_harness_profile_tests.cpp
+        ui/bga_lane_event_harness_stem_resize_tests.cpp
+        ui/bga_lane_event_harness_stem_tests.cpp
         ui/bgm_drag_event_harness_tests.cpp
         ui/timing_controls_event_harness_tests.cpp
         ui/playback_status_event_harness_tests.cpp
@@ -1106,6 +1153,16 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
     if(TARGET wormedit_audio_decoder)
         target_sources(wormedit_frame_timing_tests PRIVATE
             sys/compose_action_notification_tests.cpp
+            sys/compose_action_notification_bga_tests.cpp
+            sys/compose_action_notification_drawing_tests.cpp
+            sys/compose_action_notification_editing_tests.cpp
+            sys/compose_action_notification_export_tests.cpp
+            sys/compose_action_notification_fixture.cpp
+            sys/compose_action_notification_lane_profile_tests.cpp
+            sys/compose_action_notification_navigation_tests.cpp
+            sys/compose_action_notification_quantize_tests.cpp
+            sys/compose_action_notification_song_range_tests.cpp
+            sys/compose_action_notification_sound_tests.cpp
             sys/compose_output_export_admission_tests.cpp
             ../src/sys/compose/actions/compose_actions.cpp
             ../src/sys/compose/actions/compose_resource_actions.cpp
@@ -1126,7 +1183,19 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             sys/minimap_center_tests.cpp
             sys/compose_beat_fit_tests.cpp
             sys/compose_onset_snap_tests.cpp
-            sys/application_commands_tests.cpp
+            sys/application_commands_area_fixture.cpp
+            sys/application_commands_export_tests.cpp
+            sys/application_commands_layer_dispatch_tests.cpp
+            sys/application_commands_native_edit_tests.cpp
+            sys/application_commands_notification_tests.cpp
+            sys/application_commands_quantize_tests.cpp
+            sys/application_commands_routing_tests.cpp
+            sys/application_commands_selection_tests.cpp
+            sys/application_commands_sound_import_tests.cpp
+            sys/application_commands_timing_fixture.cpp
+            sys/application_commands_timing_tests.cpp
+            sys/application_commands_tools_tests.cpp
+            sys/application_commands_transport_mapping_tests.cpp
             sys/application_project_reset_tests.cpp
             sys/command_input_tests.cpp
             ../src/sys/commands/command_input.cpp
@@ -1172,6 +1241,9 @@ endif()
 if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
     add_executable(wormedit_frame_projection_arena_tests
         sys/frame_projection_arena_tests.cpp
+        sys/frame_projection_arena_catalog_tests.cpp
+        sys/frame_projection_arena_compose_tests.cpp
+        sys/frame_projection_arena_metadata_tests.cpp
         sys/resource_notification_tests.cpp
         ../src/sys/audio/preview_audio_export.cpp
         ../src/sys/audio/chart_audio_mix.cpp

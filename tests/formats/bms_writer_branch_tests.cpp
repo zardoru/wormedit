@@ -1,0 +1,803 @@
+#include "bms_writer_test_fixture.h"
+#include "formats/bms_writer_internal.h"
+
+#include <wormedit/core/note_to_bgm.h>
+#include <wormedit/formats/bms.h>
+#include <wormedit/formats/bms_writer.h>
+#include <wormedit/formats/native_project.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+
+using namespace wormedit::bms_writer_test;
+
+TEST_CASE("BMS writer preserves nested control trees and edits root content outside them",
+          "[unit][format][bms][writer]") {
+    constexpr std::string_view source =
+        "#PLAYER 1\n#TITLE Root title\n#BPM 120\n#WAV01 root.wav\n#00011:01\n"
+        "#RANDOM 2\n#IF 1\n#SETSWITCH 1\n#SWITCH 2\n#CASE 1\n#RANDOM 1\n"
+        "#IF 1\n#WAV03 branch-b.wav\n#00011:03\n#ENDIF\n#ENDRANDOM\n#SKIP\n"
+        "#DEF\n#WAV04 branch-default.wav\n#00011:04\n#ENDSW\n#ELSE\n"
+        "#WAV02 outer-else.wav\n#00011:02\n#ENDIF\n#ENDRANDOM\n";
+    wormedit::bms_parse_options_t parse_options;
+    parse_options.lane_profile_id = "bme-7k-outside-scratch";
+    parse_options.branch_choices = {{.control_source_order = 5, .selected_value = 1},
+                                    {.control_source_order = 8, .selected_value = 1},
+                                    {.control_source_order = 10, .selected_value = 1}};
+    auto imported = parse(source, parse_options);
+    REQUIRE(imported.value.song.has_value());
+    REQUIRE(imported.ok());
+    auto song = *imported.value.song;
+    song.metadata.title = "Edited root title";
+    auto& notes = song.charts.front().measures.front().notes;
+    REQUIRE(notes.size() == 2);
+    auto root_note = std::ranges::find_if(
+        notes, [](const auto& note) { return note.provenance.source_order == 4; });
+    REQUIRE(root_note != notes.end());
+    root_note->position.row = 120;
+
+    wormedit::bms_write_options_t options;
+    options.preserve_unchanged_source = false;
+    options.lane_profile_id = "bme-7k-outside-scratch";
+    const auto written = wormedit::write_bms_legacy_witness(song, options);
+    REQUIRE(written.value.has_value());
+    CHECK(written.ok());
+    CHECK(written.value->find("#TITLE Edited root title") != std::string::npos);
+    CHECK(written.value->find("#RANDOM 2") != std::string::npos);
+    CHECK(written.value->find("#IF 1") != std::string::npos);
+    CHECK(written.value->find("#SETSWITCH 1") != std::string::npos);
+    CHECK(written.value->find("#SWITCH 2") != std::string::npos);
+    CHECK(written.value->find("#RANDOM 1") != std::string::npos);
+    CHECK(written.value->find("#CASE 1") != std::string::npos);
+    CHECK(written.value->find("#SKIP") != std::string::npos);
+    CHECK(written.value->find("#DEF") != std::string::npos);
+    CHECK(written.value->find("#ENDSW") != std::string::npos);
+    CHECK(written.value->find("#ENDIF") != std::string::npos);
+    CHECK(written.value->find("#ENDRANDOM") != std::string::npos);
+    CHECK(written.value->find("#WAV03 branch-b.wav") != std::string::npos);
+    CHECK(written.value->find("#WAV04 branch-default.wav") != std::string::npos);
+    CHECK(written.value->find("#WAV02 outer-else.wav") != std::string::npos);
+    CHECK(occurrences(*written.value, "#00011:") == 4);
+
+    const auto random_order = line_order(*written.value, "#RANDOM 2");
+    const auto nested_random_order = line_order(*written.value, "#RANDOM 1");
+    const auto switch_order = line_order(*written.value, "#SWITCH 2");
+    REQUIRE(random_order != std::string_view::npos);
+    REQUIRE(nested_random_order != std::string_view::npos);
+    REQUIRE(switch_order != std::string_view::npos);
+    wormedit::bms_parse_options_t reparse_options;
+    reparse_options.lane_profile_id = "bme-7k-outside-scratch";
+    reparse_options.branch_choices = {
+        {.control_source_order = random_order, .selected_value = 1},
+        {.control_source_order = switch_order, .selected_value = 1},
+        {.control_source_order = nested_random_order, .selected_value = 1}};
+    const auto reparsed = parse(*written.value, reparse_options);
+    REQUIRE(reparsed.value.song.has_value());
+    CHECK(reparsed.ok());
+    const auto& reparsed_notes = reparsed.value.song->charts.front().measures.front().notes;
+    REQUIRE(reparsed_notes.size() == 2);
+    CHECK(std::ranges::any_of(reparsed_notes, [](const auto& note) {
+        return note.position.row == 120 && note.sound.has_value();
+    }));
+    CHECK(std::ranges::any_of(reparsed_notes, [](const auto& note) {
+        return note.position.row == 0 && note.sound.has_value() &&
+               note.provenance.source_field.read().starts_with("11 slot 0 object 03");
+    }));
+
+    options.branch_policy = wormedit::bms_branch_policy_t::flatten_active;
+    const auto flatten = wormedit::write_bms_legacy_witness(song, options);
+    INFO((flatten.diagnostics.empty() ? std::string{} : flatten.diagnostics.back().message));
+    REQUIRE(flatten.value.has_value());
+    CHECK(flatten.ok());
+    CHECK(has_warning(flatten, wormedit::bms_write_diagnostic_code_t::lossy_transform));
+    CHECK(flatten.value->find("#RANDOM") == std::string::npos);
+    CHECK(flatten.value->find("#IF") == std::string::npos);
+    CHECK(flatten.value->find("branch-b.wav") != std::string::npos);
+    CHECK(flatten.value->find("branch-default.wav") == std::string::npos);
+    CHECK(flatten.value->find("outer-else.wav") == std::string::npos);
+    const auto flattened_reparse =
+        parse(*flatten.value, {.lane_profile_id = "bme-7k-outside-scratch"});
+    REQUIRE(flattened_reparse.value.song.has_value());
+    CHECK(flattened_reparse.value.song->charts.front().active_branch_selection.empty());
+    CHECK(flattened_reparse.value.song->charts.front().measures.front().notes.size() == 2);
+
+    auto unresolved = song;
+    unresolved.charts.front().active_branch_selection.clear();
+    const auto unresolved_flatten = wormedit::write_bms_legacy_witness(unresolved, options);
+    CHECK_FALSE(unresolved_flatten.value.has_value());
+    CHECK(has_error(unresolved_flatten,
+                    wormedit::bms_write_diagnostic_code_t::unsupported_branch_policy));
+}
+
+TEST_CASE("BMS writer preserves branches and exact ratios while editing the active projection",
+          "[unit][format][bms][writer]") {
+    constexpr std::string_view metadata_source =
+        "#PLAYER 1\n#TITLE Root title\n#00002:5/4\n#WAV03 root.wav\n#00011:03\n"
+        "#RANDOM 2\n#IF 1\n#TITLE Branch one\n#00002:3/4\n#WAV01 one.wav\n"
+        "#00011:0001\n#ELSE\n#TITLE Branch two\n#00002:1/2\n#WAV02 two.wav\n"
+        "#00011:000002\n#ENDIF\n#ENDRANDOM\n";
+    wormedit::bms_parse_options_t parse_options;
+    parse_options.lane_profile_id = "bme-7k-outside-scratch";
+    parse_options.branch_choices.push_back(
+        {.control_source_order = line_order(metadata_source, "#RANDOM 2"), .selected_value = 1});
+    const auto metadata_import = parse(metadata_source, parse_options);
+    REQUIRE(metadata_import.value.song.has_value());
+    auto edited_song = *metadata_import.value.song;
+    edited_song.metadata.title = "Edited root title";
+    auto& chart = edited_song.charts.front();
+    const auto root_note =
+        std::ranges::find_if(chart.measures.front().notes, [&](const auto& note) {
+            return note.provenance.source_order == line_order(metadata_source, "#00011:03");
+        });
+    REQUIRE(root_note != chart.measures.front().notes.end());
+    root_note->position.row = 120;
+
+    wormedit::bms_write_options_t options;
+    options.lane_profile_id = "bme-7k-outside-scratch";
+    options.preserve_unchanged_source = false;
+    const auto written = wormedit::write_bms_legacy_witness(edited_song, options);
+    REQUIRE(written.value.has_value());
+    CHECK(written.ok());
+    CHECK(written.value->find("#TITLE Edited root title") != std::string::npos);
+    CHECK(occurrences(*written.value, "#TITLE Edited root title") == 1);
+    CHECK(occurrences(*written.value, "#TITLE Branch two") == 1);
+    CHECK(occurrences(*written.value, "#00002:5/4") == 1);
+    CHECK(occurrences(*written.value, "#00002:3/4") == 1);
+    CHECK(occurrences(*written.value, "#00002:1/2") == 1);
+    CHECK(line_order(*written.value, "#TITLE Edited root title") >
+          line_order(*written.value, "#RANDOM 2"));
+
+    const auto written_random_order = line_order(*written.value, "#RANDOM 2");
+    parse_options.branch_choices = {
+        {.control_source_order = written_random_order, .selected_value = 1}};
+    const auto first_branch = parse(*written.value, parse_options);
+    REQUIRE(first_branch.value.song.has_value());
+    CHECK(first_branch.value.song->metadata.title == "Edited root title");
+    CHECK((first_branch.value.song->charts.front().measures.front().definition.length ==
+           wormedit::rational_t{3, 4}));
+    CHECK(std::ranges::any_of(first_branch.value.song->charts.front().measures.front().notes,
+                              [](const auto& note) { return note.position.row == 120; }));
+
+    parse_options.branch_choices.front().selected_value = 2;
+    const auto second_branch = parse(*written.value, parse_options);
+    REQUIRE(second_branch.value.song.has_value());
+    CHECK(second_branch.value.song->metadata.title == "Branch two");
+    CHECK((second_branch.value.song->charts.front().measures.front().definition.length ==
+           wormedit::rational_t{1, 2}));
+
+    parse_options.branch_choices.clear();
+    const auto root_projection = parse(*written.value, parse_options);
+    REQUIRE(root_projection.value.song.has_value());
+    CHECK(root_projection.value.song->metadata.title == "Root title");
+    CHECK((root_projection.value.song->charts.front().measures.front().definition.length ==
+           wormedit::rational_t{5, 4}));
+
+    auto flatten_options = options;
+    flatten_options.branch_policy = wormedit::bms_branch_policy_t::flatten_active;
+    const auto flattened = wormedit::write_bms_legacy_witness(*metadata_import.value.song, flatten_options);
+    std::string flatten_diagnostics;
+    for (const auto& diagnostic : flattened.diagnostics) {
+        flatten_diagnostics += diagnostic.message + " at " + diagnostic.location + "\n";
+    }
+    INFO(flatten_diagnostics);
+    REQUIRE(flattened.value.has_value());
+    CHECK(has_warning(flattened, wormedit::bms_write_diagnostic_code_t::lossy_transform));
+    CHECK(flattened.value->find("#RANDOM") == std::string::npos);
+    CHECK(occurrences(*flattened.value, "#TITLE Branch one") == 1);
+    CHECK(flattened.value->find("#TITLE Branch two") == std::string::npos);
+    CHECK(flattened.value->find("two.wav") == std::string::npos);
+    const auto flattened_projection = parse(*flattened.value);
+    REQUIRE(flattened_projection.value.song.has_value());
+    CHECK(flattened_projection.value.song->metadata.title == "Branch one");
+    CHECK((flattened_projection.value.song->charts.front().measures.front().definition.length ==
+           wormedit::rational_t{3, 4}));
+
+    edited_song.charts.front().measures.front().definition.length = {7, 4};
+    const auto edited_branch_ratio = wormedit::write_bms_legacy_witness(edited_song, options);
+    REQUIRE(edited_branch_ratio.value.has_value());
+    CHECK(edited_branch_ratio.ok());
+    CHECK(occurrences(*edited_branch_ratio.value, "#00002:1.75") == 1);
+    CHECK(occurrences(*edited_branch_ratio.value, "#00002:1/2") == 1);
+    CHECK(edited_branch_ratio.value->find("#00002:3/4") == std::string::npos);
+    const auto ratio_random_order = line_order(*edited_branch_ratio.value, "#RANDOM 2");
+    parse_options.branch_choices = {
+        {.control_source_order = ratio_random_order, .selected_value = 1}};
+    const auto edited_first_ratio = parse(*edited_branch_ratio.value, parse_options);
+    REQUIRE(edited_first_ratio.value.song.has_value());
+    CHECK((edited_first_ratio.value.song->charts.front().measures.front().definition.length ==
+           wormedit::rational_t{7, 4}));
+    parse_options.branch_choices.front().selected_value = 2;
+    const auto untouched_second_ratio = parse(*edited_branch_ratio.value, parse_options);
+    REQUIRE(untouched_second_ratio.value.song.has_value());
+    CHECK((untouched_second_ratio.value.song->charts.front().measures.front().definition.length ==
+           wormedit::rational_t{1, 2}));
+    parse_options.branch_choices.clear();
+    const auto untouched_root_ratio = parse(*edited_branch_ratio.value, parse_options);
+    REQUIRE(untouched_root_ratio.value.song.has_value());
+    CHECK((untouched_root_ratio.value.song->charts.front().measures.front().definition.length ==
+           wormedit::rational_t{5, 4}));
+
+    auto ambiguous_ratio_source = *metadata_import.value.song;
+    ambiguous_ratio_source.charts.front().measures.front().definition.length = {7, 4};
+    const auto sibling_ratio_order = line_order(metadata_source, "#00002:1/2");
+    ambiguous_ratio_source.charts.front().bms_measure_length_projections.front().source_order =
+        sibling_ratio_order;
+    const auto rejected_ambiguous_ratio = wormedit::write_bms_legacy_witness(ambiguous_ratio_source, options);
+    CHECK_FALSE(rejected_ambiguous_ratio.value.has_value());
+    CHECK(has_error(rejected_ambiguous_ratio,
+                    wormedit::bms_write_diagnostic_code_t::branch_provenance));
+
+    auto changed_retained_ratio = *metadata_import.value.song;
+    changed_retained_ratio.charts.front().measures.front().definition.length = {7, 4};
+    const auto active_ratio_node = std::ranges::find_if(
+        changed_retained_ratio.charts.front().bms_control_tree->children,
+        [](const auto& node) { return node.kind == wormedit::bms_control_kind_t::random; });
+    REQUIRE(active_ratio_node !=
+            changed_retained_ratio.charts.front().bms_control_tree->children.end());
+    auto& active_ratio_children = active_ratio_node->children.front().children.front().children;
+    const auto changed_line = std::ranges::find_if(active_ratio_children, [](const auto& node) {
+        return node.kind == wormedit::bms_control_kind_t::raw_statement &&
+               node.command_token == "00002";
+    });
+    REQUIRE(changed_line != active_ratio_children.end());
+    changed_line->original_text = "#00002:9/4";
+    const auto rejected_changed_source = wormedit::write_bms_legacy_witness(changed_retained_ratio, options);
+    CHECK_FALSE(rejected_changed_source.value.has_value());
+    CHECK(has_error(rejected_changed_source,
+                    wormedit::bms_write_diagnostic_code_t::branch_provenance));
+
+    auto edited_branch_metadata = *metadata_import.value.song;
+    auto& metadata_fields = edited_branch_metadata.metadata.format_groups.front();
+    const auto branch_title_index =
+        std::ranges::find(metadata_fields.ordered_field_source_orders,
+                          line_order(metadata_source, "#TITLE Branch one"));
+    REQUIRE(branch_title_index != metadata_fields.ordered_field_source_orders.end());
+    metadata_fields
+        .ordered_fields[static_cast<std::size_t>(
+            branch_title_index - metadata_fields.ordered_field_source_orders.begin())]
+        .second = "Edited branch title";
+    const auto edited_branch_title = wormedit::write_bms_legacy_witness(edited_branch_metadata, options);
+    REQUIRE(edited_branch_title.value.has_value());
+    CHECK(edited_branch_title.ok());
+    CHECK(occurrences(*edited_branch_title.value, "#TITLE Edited branch title") == 1);
+    CHECK(occurrences(*edited_branch_title.value, "#TITLE Branch two") == 1);
+    const auto edited_random_order = line_order(*edited_branch_title.value, "#RANDOM 2");
+    parse_options.branch_choices = {
+        {.control_source_order = edited_random_order, .selected_value = 1}};
+    const auto edited_branch_reimport = parse(*edited_branch_title.value, parse_options);
+    REQUIRE(edited_branch_reimport.value.song.has_value());
+    CHECK(edited_branch_reimport.value.song->metadata.title == "Edited branch title");
+    parse_options.branch_choices.front().selected_value = 2;
+    const auto unchanged_other_branch = parse(*edited_branch_title.value, parse_options);
+    REQUIRE(unchanged_other_branch.value.song.has_value());
+    CHECK(unchanged_other_branch.value.song->metadata.title == "Branch two");
+
+    constexpr std::string_view straddled_source =
+        "#PLAYER 1\n#TITLE Order\n#BPM 120\n#WAV01 click.wav\n#00011:01\n"
+        "#RANDOM 1\n#IF 1\n#WAV02 branch.wav\n#00011:02\n#ENDIF\n#ENDRANDOM\n"
+        "#WAV03 after.wav\n";
+    parse_options.branch_choices = {{.control_source_order = 5, .selected_value = 1}};
+    const auto straddled_import = parse(straddled_source, parse_options);
+    REQUIRE(straddled_import.value.song.has_value());
+    const auto order_result =
+        wormedit::write_bms_legacy_witness(*straddled_import.value.song, {.lane_profile_id = "bme-7k-outside-scratch",
+                                                     .preserve_unchanged_source = false});
+    CHECK_FALSE(order_result.value.has_value());
+    CHECK(has_error(order_result, wormedit::bms_write_diagnostic_code_t::branch_provenance));
+}
+
+TEST_CASE("BMS writer keeps branch-only metadata inside its branch",
+          "[unit][format][bms][writer]") {
+    constexpr std::string_view source =
+        "#RANDOM 1\n#IF 1\n#TITLE Branch-only title\n#ENDIF\n#ENDRANDOM\n";
+    wormedit::bms_parse_options_t parse_options;
+    parse_options.branch_choices.push_back(
+        {.control_source_order = line_order(source, "#RANDOM 1"), .selected_value = 1});
+    const auto imported = parse(source, parse_options);
+    REQUIRE(imported.value.song.has_value());
+    REQUIRE(imported.value.song->metadata.title == "Branch-only title");
+
+    const auto written =
+        wormedit::write_bms_legacy_witness(*imported.value.song, {.lane_profile_id = "bme-7k-outside-scratch",
+                                             .preserve_unchanged_source = false});
+    REQUIRE(written.value.has_value());
+    CHECK(occurrences(*written.value, "#TITLE Branch-only title") == 1);
+    CHECK(line_order(*written.value, "#RANDOM 1") <
+          line_order(*written.value, "#TITLE Branch-only title"));
+
+    const auto reparsed = parse(*written.value);
+    REQUIRE(reparsed.value.song.has_value());
+    CHECK(reparsed.value.song->metadata.title.empty());
+}
+
+TEST_CASE("BMS writer edits projected metadata in place across branch choices",
+          "[unit][format][bms][writer]") {
+    constexpr std::string_view source =
+        "#TITLE Root title\n#RANDOM 2\n#IF 1\n#TITLE First title\n"
+        "#ARTIST First artist\n#SUBTITLE First subtitle\n#ELSE\n"
+        "#TITLE Second title\n#ARTIST Second artist\n#SUBTITLE Second subtitle\n"
+        "#ENDIF\n#ENDRANDOM\n";
+    wormedit::bms_parse_options_t parse_options;
+    parse_options.branch_choices = {
+        {.control_source_order = line_order(source, "#RANDOM 2"), .selected_value = 1}};
+    auto first = parse(source, parse_options);
+    REQUIRE(first.value.song.has_value());
+    auto ambiguous_provenance = *first.value.song;
+    const auto branch_title_order = line_order(source, "#TITLE First title");
+    const auto branch_title_source = std::ranges::find(
+        ambiguous_provenance.metadata.format_groups.front().ordered_field_source_orders,
+        branch_title_order);
+    REQUIRE(branch_title_source !=
+            ambiguous_provenance.metadata.format_groups.front().ordered_field_source_orders.end());
+    *branch_title_source = line_order(source, "#IF 1");
+    const auto ambiguous_write =
+        wormedit::write_bms_legacy_witness(ambiguous_provenance, {
+                                                      .lane_profile_id = "bme-7k-outside-scratch",
+                                                      .preserve_unchanged_source = false,
+                                                  });
+    CHECK_FALSE(ambiguous_write.value.has_value());
+    CHECK(has_error(ambiguous_write, wormedit::bms_write_diagnostic_code_t::branch_provenance));
+
+    first.value.song->metadata.title = "Edited first title";
+    auto& first_fields = first.value.song->metadata.format_groups.front();
+    const auto first_subtitle_order = line_order(source, "#SUBTITLE First subtitle");
+    const auto first_subtitle =
+        std::ranges::find(first_fields.ordered_field_source_orders, first_subtitle_order);
+    REQUIRE(first_subtitle != first_fields.ordered_field_source_orders.end());
+    first_fields
+        .ordered_fields[static_cast<std::size_t>(first_subtitle -
+                                                 first_fields.ordered_field_source_orders.begin())]
+        .second = "Edited first subtitle";
+
+    wormedit::bms_write_options_t write_options;
+    write_options.lane_profile_id = "bme-7k-outside-scratch";
+    write_options.preserve_unchanged_source = false;
+    write_options.output_encoding = wormedit::text_encoding_t::ascii;
+    const auto first_written = wormedit::write_bms_legacy_witness(*first.value.song, write_options);
+    REQUIRE(first_written.value.has_value());
+    CHECK(first_written.ok());
+    CHECK(occurrences(*first_written.value, "#TITLE Root title") == 1);
+    CHECK(occurrences(*first_written.value, "#TITLE Edited first title") == 1);
+    CHECK(occurrences(*first_written.value, "#SUBTITLE Edited first subtitle") == 1);
+    CHECK(occurrences(*first_written.value, "#TITLE Second title") == 1);
+    CHECK(occurrences(*first_written.value, "#ARTIST Second artist") == 1);
+    CHECK(occurrences(*first_written.value, "#SUBTITLE Second subtitle") == 1);
+    CHECK(occurrences(*first_written.value, "#ELSE") == 1);
+    CHECK(occurrences(*first_written.value, "#ENDIF") == 1);
+    CHECK(occurrences(*first_written.value, "#ENDRANDOM") == 1);
+
+    const auto first_random_order = line_order(*first_written.value, "#RANDOM 2");
+    parse_options.branch_choices = {
+        {.control_source_order = first_random_order, .selected_value = 1}};
+    const auto first_reimport = parse(*first_written.value, parse_options);
+    REQUIRE(first_reimport.value.song.has_value());
+    CHECK(first_reimport.value.song->metadata.title == "Edited first title");
+    CHECK(std::ranges::any_of(
+        first_reimport.value.song->metadata.format_groups.front().ordered_fields, [](const auto& field) {
+            return field.first == "SUBTITLE" && field.second == "Edited first subtitle";
+        }));
+
+    parse_options.branch_choices.front().selected_value = 2;
+    auto second = parse(*first_written.value, parse_options);
+    REQUIRE(second.value.song.has_value());
+    second.value.song->metadata.artist = "Edited second artist";
+    auto& second_fields = second.value.song->metadata.format_groups.front();
+    const auto second_subtitle_order =
+        line_order(*first_written.value, "#SUBTITLE Second subtitle");
+    const auto second_subtitle =
+        std::ranges::find(second_fields.ordered_field_source_orders, second_subtitle_order);
+    REQUIRE(second_subtitle != second_fields.ordered_field_source_orders.end());
+    second_fields
+        .ordered_fields[static_cast<std::size_t>(second_subtitle -
+                                                 second_fields.ordered_field_source_orders.begin())]
+        .second = "Edited second subtitle";
+    const auto second_written = wormedit::write_bms_legacy_witness(*second.value.song, write_options);
+    REQUIRE(second_written.value.has_value());
+    CHECK(second_written.ok());
+    CHECK(occurrences(*second_written.value, "#ARTIST Edited second artist") == 1);
+    CHECK(occurrences(*second_written.value, "#SUBTITLE Edited second subtitle") == 1);
+    CHECK(occurrences(*second_written.value, "#TITLE Edited first title") == 1);
+
+    const auto second_random_order = line_order(*second_written.value, "#RANDOM 2");
+    parse_options.branch_choices = {
+        {.control_source_order = second_random_order, .selected_value = 1}};
+    const auto preserved_first = parse(*second_written.value, parse_options);
+    REQUIRE(preserved_first.value.song.has_value());
+    CHECK(preserved_first.value.song->metadata.title == "Edited first title");
+    parse_options.branch_choices.front().selected_value = 2;
+    const auto edited_second = parse(*second_written.value, parse_options);
+    REQUIRE(edited_second.value.song.has_value());
+    CHECK(edited_second.value.song->metadata.title == "Second title");
+    CHECK(edited_second.value.song->metadata.artist == "Edited second artist");
+    CHECK(std::ranges::any_of(
+        edited_second.value.song->metadata.format_groups.front().ordered_fields, [](const auto& field) {
+            return field.first == "SUBTITLE" && field.second == "Edited second subtitle";
+        }));
+
+    parse_options.branch_choices.clear();
+    const auto root_projection = parse(*second_written.value, parse_options);
+    REQUIRE(root_projection.value.song.has_value());
+    CHECK(root_projection.value.song->metadata.title == "Root title");
+}
+
+TEST_CASE("BMS writer patches one branch resource path without changing sibling branches",
+          "[unit][format][bms][writer][branch][resource]") {
+    constexpr std::string_view source =
+        "#PLAYER 1\n#TITLE Branch resources\n#BPM 120\n#RANDOM 2\n#IF 1\n"
+        "#WAV01  first.wav\n#00011:01\n#ELSE\n#WAV01 second.wav\n#00011:01\n"
+        "#ENDIF\n#ENDRANDOM\n";
+    wormedit::bms_parse_options_t parse_options;
+    parse_options.lane_profile_id = "bme-7k-outside-scratch";
+    parse_options.branch_choices = {
+        {.control_source_order = line_order(source, "#RANDOM 2"), .selected_value = 1}};
+    auto imported = parse(source, parse_options);
+    REQUIRE(imported.value.song.has_value());
+    const auto first_resource_order = line_order(source, "#WAV01  first.wav");
+    const auto resource = std::ranges::find_if(imported.value.song->resources, [&](const auto& entry) {
+        return entry.provenance.source_order == first_resource_order;
+    });
+    REQUIRE(resource != imported.value.song->resources.end());
+
+    wormedit::bms_write_options_t write_options;
+    write_options.lane_profile_id = parse_options.lane_profile_id;
+    write_options.preserve_unchanged_source = false;
+    const auto unchanged = wormedit::write_bms_legacy_witness(*imported.value.song, write_options);
+    REQUIRE(unchanged.value.has_value());
+    CHECK(occurrences(*unchanged.value, "#WAV01  first.wav") == 1);
+
+    resource->name = "edited-first.wav";
+    const auto written = wormedit::write_bms_legacy_witness(*imported.value.song, write_options);
+    REQUIRE(written.value.has_value());
+    CHECK(written.ok());
+    CHECK(occurrences(*written.value, "#WAV01 edited-first.wav") == 1);
+    CHECK(occurrences(*written.value, "#WAV01 second.wav") == 1);
+    CHECK(occurrences(*written.value, "#RANDOM 2") == 1);
+    CHECK(occurrences(*written.value, "#IF 1") == 1);
+    CHECK(occurrences(*written.value, "#ELSE") == 1);
+    CHECK(occurrences(*written.value, "#ENDIF") == 1);
+    CHECK(occurrences(*written.value, "#ENDRANDOM") == 1);
+
+    const auto random_order = line_order(*written.value, "#RANDOM 2");
+    parse_options.branch_choices = {{.control_source_order = random_order, .selected_value = 1}};
+    const auto first = parse(*written.value, parse_options);
+    REQUIRE(first.value.song.has_value());
+    REQUIRE(first.value.song->resources.size() == 1);
+    CHECK(first.value.song->resources.front().name == "edited-first.wav");
+
+    parse_options.branch_choices.front().selected_value = 2;
+    const auto second = parse(*written.value, parse_options);
+    REQUIRE(second.value.song.has_value());
+    REQUIRE(second.value.song->resources.size() == 1);
+    CHECK(second.value.song->resources.front().name == "second.wav");
+
+    auto ambiguous = *imported.value.song;
+    ambiguous.resources.front().provenance.source_order = line_order(source, "#WAV01 second.wav");
+    const auto rejected = wormedit::write_bms_legacy_witness(ambiguous, write_options);
+    CHECK_FALSE(rejected.value.has_value());
+    CHECK(has_error(rejected, wormedit::bms_write_diagnostic_code_t::branch_provenance));
+}
+
+TEST_CASE("BMS writer patches active branch channel events and uniquely bound timing values",
+          "[unit][format][bms][writer][branch][events]") {
+    constexpr std::string_view source =
+        "#PLAYER 1\n#TITLE Branch event edits\n#BPM 120\n"
+        "#WAV01 original.wav\n#WAV02 sibling.wav\n#WAV03 edited.wav\n"
+        "#BMP01 original.png\n#BMP02 replacement.png\n"
+        "#RANDOM 2\n#IF 1\n#BPM01 150\n#STOP01 48\n"
+        "#00011:0100\n#00001:0100\n#00004:0100\n#00003:6400\n"
+        "#00008:0100\n#00009:0100\n#ELSE\n#BPM01 210\n#STOP01 96\n"
+        "#00011:0200\n#00001:0200\n#00004:0200\n#00003:7800\n"
+        "#00008:0100\n#00009:0100\n#ENDIF\n#ENDRANDOM\n";
+    wormedit::bms_parse_options_t parse_options;
+    parse_options.lane_profile_id = "bme-7k-outside-scratch";
+    parse_options.branch_choices = {
+        {.control_source_order = line_order(source, "#RANDOM 2"), .selected_value = 1}};
+    const auto imported = parse(source, parse_options);
+    REQUIRE(imported.value.song.has_value());
+    REQUIRE(imported.ok());
+
+    auto edited = *imported.value.song;
+    auto& chart = edited.charts.front();
+    const auto half_measure = chart.divisions_per_standard_measure / 2;
+    const auto replacement_wav = std::ranges::find_if(
+        edited.resources, [](const auto& resource) { return resource.name == "edited.wav"; });
+    const auto replacement_bmp = std::ranges::find_if(
+        edited.resources, [](const auto& resource) { return resource.name == "replacement.png"; });
+    REQUIRE(replacement_wav != edited.resources.end());
+    REQUIRE(replacement_bmp != edited.resources.end());
+
+    REQUIRE(chart.measures.front().notes.size() == 1);
+    auto& note = chart.measures.front().notes.front();
+    note.position.row = half_measure;
+    note.sound = replacement_wav->id;
+    REQUIRE(chart.measures.front().bgm_events.size() == 1);
+    auto& bgm = chart.measures.front().bgm_events.front();
+    bgm.sound = replacement_wav->id;
+    REQUIRE(chart.bga_events.size() == 1);
+    chart.bga_events.front().position.row = half_measure;
+    chart.bga_events.front().resource = replacement_bmp->id;
+
+    const auto direct_bpm = std::ranges::find_if(chart.bpms, [](const auto& bpm) {
+        return bpm.provenance.source_field.read().starts_with("03 slot ");
+    });
+    const auto extended_bpm = std::ranges::find_if(chart.bpms, [](const auto& bpm) {
+        return bpm.provenance.source_field.read().starts_with("08 slot ");
+    });
+    REQUIRE(direct_bpm != chart.bpms.end());
+    REQUIRE(extended_bpm != chart.bpms.end());
+    direct_bpm->position.row = half_measure;
+    direct_bpm->beats_per_minute = {111, 1};
+    extended_bpm->position.row = half_measure;
+    extended_bpm->beats_per_minute = {155, 1};
+    REQUIRE(chart.pauses.size() == 1);
+    chart.pauses.front().position.row = half_measure;
+    chart.pauses.front().duration = {60, 1};
+
+    const auto written =
+        wormedit::write_bms_legacy_witness(edited, {.lane_profile_id = parse_options.lane_profile_id,
+                                     .preserve_unchanged_source = false});
+    REQUIRE(written.value.has_value());
+    CHECK(written.ok());
+    CHECK(occurrences(*written.value, "#00011:0003") == 1);
+    CHECK(occurrences(*written.value, "#00001:0300") == 1);
+    CHECK(occurrences(*written.value, "#00004:0002") == 1);
+    CHECK(occurrences(*written.value, "#00003:006F") == 1);
+    CHECK(occurrences(*written.value, "#00008:0001") == 1);
+    CHECK(occurrences(*written.value, "#00009:0001") == 1);
+    CHECK(occurrences(*written.value, "#BPM01 155") == 1);
+    CHECK(occurrences(*written.value, "#STOP01 60") == 1);
+    CHECK(occurrences(*written.value, "#00011:0200") == 1);
+    CHECK(occurrences(*written.value, "#00001:0200") == 1);
+    CHECK(occurrences(*written.value, "#00004:0200") == 1);
+    CHECK(occurrences(*written.value, "#00003:7800") == 1);
+    CHECK(occurrences(*written.value, "#BPM01 210") == 1);
+    CHECK(occurrences(*written.value, "#STOP01 96") == 1);
+    CHECK(occurrences(*written.value, "#ELSE") == 1);
+    CHECK(occurrences(*written.value, "#ENDIF") == 1);
+    CHECK(occurrences(*written.value, "#ENDRANDOM") == 1);
+
+    parse_options.branch_choices = {
+        {.control_source_order = line_order(*written.value, "#RANDOM 2"), .selected_value = 1}};
+    const auto first_branch = parse(*written.value, parse_options);
+    REQUIRE(first_branch.value.song.has_value());
+    CHECK(first_branch.ok());
+    const auto& reparsed_chart = first_branch.value.song->charts.front();
+    REQUIRE(reparsed_chart.measures.front().notes.size() == 1);
+    CHECK(reparsed_chart.measures.front().notes.front().position.row == half_measure);
+    REQUIRE(reparsed_chart.measures.front().notes.front().sound.has_value());
+    CHECK(std::ranges::find(first_branch.value.song->resources,
+                            *reparsed_chart.measures.front().notes.front().sound,
+                            &wormedit::resource_entry_t::id)
+              ->name == "edited.wav");
+    REQUIRE(reparsed_chart.measures.front().bgm_events.size() == 1);
+    const auto edited_bgm =
+        std::ranges::find_if(reparsed_chart.measures.front().bgm_events, [](const auto& event) {
+            return event.position.row == 0 && event.sound.has_value();
+        });
+    REQUIRE(edited_bgm != reparsed_chart.measures.front().bgm_events.end());
+    CHECK(std::ranges::find(first_branch.value.song->resources, *edited_bgm->sound,
+                            &wormedit::resource_entry_t::id)
+              ->name == "edited.wav");
+    REQUIRE(reparsed_chart.bga_events.size() == 1);
+    CHECK(reparsed_chart.bga_events.front().position.row == half_measure);
+    CHECK(std::ranges::find(first_branch.value.song->resources,
+                            reparsed_chart.bga_events.front().resource,
+                            &wormedit::resource_entry_t::id)
+              ->name == "replacement.png");
+    CHECK(std::ranges::any_of(reparsed_chart.bpms, [&](const auto& bpm) {
+        return bpm.position.row == half_measure &&
+               bpm.beats_per_minute == wormedit::signed_rational_t{111, 1};
+    }));
+    CHECK(std::ranges::any_of(reparsed_chart.bpms, [&](const auto& bpm) {
+        return bpm.position.row == half_measure &&
+               bpm.beats_per_minute == wormedit::signed_rational_t{155, 1};
+    }));
+    CHECK(std::ranges::any_of(reparsed_chart.pauses, [&](const auto& pause) {
+        return pause.position.row == half_measure &&
+               pause.duration == wormedit::signed_rational_t{60, 1};
+    }));
+
+    parse_options.branch_choices.front().selected_value = 2;
+    const auto second_branch = parse(*written.value, parse_options);
+    REQUIRE(second_branch.value.song.has_value());
+    CHECK(second_branch.ok());
+    const auto& sibling_chart = second_branch.value.song->charts.front();
+    REQUIRE(sibling_chart.measures.front().notes.size() == 1);
+    CHECK(sibling_chart.measures.front().notes.front().position.row == 0);
+    CHECK(sibling_chart.measures.front().notes.front().sound.has_value());
+    CHECK(std::ranges::any_of(sibling_chart.bpms, [](const auto& bpm) {
+        return bpm.beats_per_minute == wormedit::signed_rational_t{120, 1};
+    }));
+    CHECK(std::ranges::any_of(sibling_chart.pauses, [](const auto& pause) {
+        return pause.duration == wormedit::signed_rational_t{96, 1};
+    }));
+}
+
+TEST_CASE("BMS writer rejects branch event edits without unique source attribution",
+          "[unit][format][bms][writer][branch][events]") {
+    constexpr std::string_view source =
+        "#PLAYER 1\n#TITLE Ambiguous branch timing\n#BPM01 150\n#STOP01 48\n"
+        "#RANDOM 2\n#IF 1\n#00011:0102\n#00008:0101\n#00009:0101\n"
+        "#ELSE\n#00008:0100\n#00009:0100\n#ENDIF\n#ENDRANDOM\n";
+    wormedit::bms_parse_options_t parse_options;
+    parse_options.lane_profile_id = "bme-7k-outside-scratch";
+    parse_options.branch_choices = {
+        {.control_source_order = line_order(source, "#RANDOM 2"), .selected_value = 1}};
+    const auto imported = parse(source, parse_options);
+    REQUIRE(imported.value.song.has_value());
+
+    wormedit::bms_write_options_t options;
+    options.lane_profile_id = parse_options.lane_profile_id;
+    options.preserve_unchanged_source = false;
+
+    auto colliding_note = *imported.value.song;
+    auto& notes = colliding_note.charts.front().measures.front().notes;
+    REQUIRE(notes.size() == 2);
+    notes.front().position.row = colliding_note.charts.front().divisions_per_standard_measure / 2;
+    const auto collision = wormedit::write_bms_legacy_witness(colliding_note, options);
+    CHECK_FALSE(collision.value.has_value());
+    CHECK(has_error(collision, wormedit::bms_write_diagnostic_code_t::branch_provenance));
+
+    auto ambiguous_bpm = *imported.value.song;
+    auto& bpms = ambiguous_bpm.charts.front().bpms;
+    const auto first_extended = std::ranges::find_if(
+        bpms, [](const auto& bpm) { return bpm.provenance.source_field.read().starts_with("08 slot "); });
+    REQUIRE(first_extended != bpms.end());
+    first_extended->beats_per_minute = {155, 1};
+    const auto shared_bpm = wormedit::write_bms_legacy_witness(ambiguous_bpm, options);
+    CHECK_FALSE(shared_bpm.value.has_value());
+    CHECK(has_error(shared_bpm, wormedit::bms_write_diagnostic_code_t::branch_provenance));
+
+    auto ambiguous_pause = *imported.value.song;
+    REQUIRE(ambiguous_pause.charts.front().pauses.size() == 2);
+    ambiguous_pause.charts.front().pauses.front().duration = {60, 1};
+    const auto shared_stop = wormedit::write_bms_legacy_witness(ambiguous_pause, options);
+    CHECK_FALSE(shared_stop.value.has_value());
+    CHECK(has_error(shared_stop, wormedit::bms_write_diagnostic_code_t::branch_provenance));
+
+    auto forged_provenance = *imported.value.song;
+    auto& forged_spelling = forged_provenance.charts.front().measures.front().notes.front().provenance.source_spelling;
+    forged_spelling = forged_spelling.read() + " forged";
+    const auto forged = wormedit::write_bms_legacy_witness(forged_provenance, options);
+    CHECK_FALSE(forged.value.has_value());
+    CHECK(has_error(forged, wormedit::bms_write_diagnostic_code_t::branch_provenance));
+}
+
+TEST_CASE("BMS writer protects root timing declarations shared with sibling branch events",
+          "[unit][format][bms][writer][branch][events]") {
+    constexpr std::string_view source = "#PLAYER 1\n#TITLE Shared declaration\n#BPM01 150\n"
+                                        "#RANDOM 2\n#IF 1\n#00008:0100\n#ELSE\n#00008:0100\n"
+                                        "#ENDIF\n#ENDRANDOM\n";
+    wormedit::bms_parse_options_t parse_options;
+    parse_options.branch_choices = {
+        {.control_source_order = line_order(source, "#RANDOM 2"), .selected_value = 1}};
+    const auto imported = parse(source, parse_options);
+    REQUIRE(imported.value.song.has_value());
+    auto edited = *imported.value.song;
+    const auto extended = std::ranges::find_if(edited.charts.front().bpms, [](const auto& bpm) {
+        return bpm.provenance.source_field.read().starts_with("08 slot ");
+    });
+    REQUIRE(extended != edited.charts.front().bpms.end());
+    extended->beats_per_minute = {155, 1};
+    const auto rejected = wormedit::write_bms_legacy_witness(
+        edited, {.lane_profile_id = "bme-7k-outside-scratch", .preserve_unchanged_source = false});
+    CHECK_FALSE(rejected.value.has_value());
+    CHECK(has_error(rejected, wormedit::bms_write_diagnostic_code_t::branch_provenance));
+}
+
+TEST_CASE("BMS writer edits a retained branch hold through its paired source slots",
+          "[unit][format][bms][writer][branch][events]") {
+    constexpr std::string_view source =
+        "#PLAYER 1\n#TITLE Branch hold\n#BPM 120\n#WAV01 original.wav\n#WAV02 edited.wav\n"
+        "#RANDOM 2\n#IF 1\n#00051:0101\n#ELSE\n#00051:0101\n"
+        "#ENDIF\n#ENDRANDOM\n";
+    wormedit::bms_parse_options_t parse_options;
+    parse_options.lane_profile_id = "bme-7k-outside-scratch";
+    parse_options.branch_choices = {
+        {.control_source_order = line_order(source, "#RANDOM 2"), .selected_value = 1}};
+    const auto imported = parse(source, parse_options);
+    REQUIRE(imported.value.song.has_value());
+    REQUIRE(imported.value.song->charts.front().measures.front().notes.size() == 1);
+    REQUIRE(imported.value.song->charts.front().measures.front().notes.front().kind ==
+            wormedit::note_kind_t::hold);
+    const auto edited_wav =
+        std::ranges::find_if(imported.value.song->resources,
+                             [](const auto& resource) { return resource.name == "edited.wav"; });
+    REQUIRE(edited_wav != imported.value.song->resources.end());
+
+    auto edited = *imported.value.song;
+    edited.charts.front().measures.front().notes.front().sound = edited_wav->id;
+    const auto written =
+        wormedit::write_bms_legacy_witness(edited, {.lane_profile_id = parse_options.lane_profile_id,
+                                     .preserve_unchanged_source = false});
+    REQUIRE(written.value.has_value());
+    CHECK(written.ok());
+    CHECK(occurrences(*written.value, "#00051:0201") == 1);
+    CHECK(occurrences(*written.value, "#00051:0101") == 1);
+
+    parse_options.branch_choices = {
+        {.control_source_order = line_order(*written.value, "#RANDOM 2"), .selected_value = 1}};
+    const auto first = parse(*written.value, parse_options);
+    REQUIRE(first.value.song.has_value());
+    REQUIRE(first.value.song->charts.front().measures.front().notes.size() == 1);
+    const auto& first_hold = first.value.song->charts.front().measures.front().notes.front();
+    CHECK(first_hold.kind == wormedit::note_kind_t::hold);
+    REQUIRE(first_hold.sound.has_value());
+    CHECK(
+        std::ranges::find(first.value.song->resources, *first_hold.sound, &wormedit::resource_entry_t::id)
+            ->name == "edited.wav");
+
+    parse_options.branch_choices.front().selected_value = 2;
+    const auto second = parse(*written.value, parse_options);
+    REQUIRE(second.value.song.has_value());
+    REQUIRE(second.value.song->charts.front().measures.front().notes.size() == 1);
+    const auto& sibling_hold = second.value.song->charts.front().measures.front().notes.front();
+    REQUIRE(sibling_hold.sound.has_value());
+    CHECK(std::ranges::find(second.value.song->resources, *sibling_hold.sound,
+                            &wormedit::resource_entry_t::id)
+              ->name == "original.wav");
+}
+
+namespace {
+
+auto conversion_chart_object_counts(const wormedit::chart_document_t& chart)
+    -> std::pair<std::size_t, std::size_t> {
+    std::pair<std::size_t, std::size_t> counts;
+    for (const auto& measure : chart.measures) {
+        counts.first += measure.notes.size();
+        counts.second += measure.bgm_events.size();
+    }
+    return counts;
+}
+
+} // namespace
+
+TEST_CASE("Converted BMS taps and holds export in their original conditional scope",
+          "[unit][format][bms][writer][t423-codec]") {
+    const bool hold = GENERATE(false, true);
+    const bool conditional = GENERATE(false, true);
+    std::string source = "#PLAYER 1\n#BPM 120\n#WAV01 kick.wav\n";
+    if (conditional) source += "#RANDOM 2\n#IF 1\n";
+    source += hold ? "#00051:0100\n#00151:0001\n" : "#00011:01\n";
+    if (conditional) source += "#ELSE\n#00012:01\n#ENDIF\n#ENDRANDOM\n";
+    wormedit::bms_parse_options_t options;
+    options.lane_profile_id = "bme-7k-outside-scratch";
+    if (conditional) options.branch_choices = {{line_order(source, "#RANDOM 2"), 1}};
+    auto imported = parse(source, options);
+    require_bms_export(imported.value.song);
+    auto history = wormedit::document_history_t::from(*imported.value.song);
+    const auto chart = history.document.charts.front().id;
+    const std::array ids{history.document.charts.front().measures.front().notes.front().id};
+    require_bms_export(wormedit::move_notes_to_bgm(history,
+                                                 chart, ids, std::nullopt));
+    const auto native = wormedit::write_native_project(history.document);
+    require_bms_export(native.value);
+    const auto written = wormedit::write_bms_legacy_witness(history.document);
+    INFO((written.diagnostics.empty() ? "no diagnostic" : written.diagnostics.front().message));
+    require_bms_export(written.value);
+    CHECK(std::ranges::any_of(written.diagnostics, [](const auto& diagnostic) {
+        return diagnostic.message.find("hold tail") != std::string::npos;
+    }) == hold);
+    if (conditional) options.branch_choices = {{line_order(*written.value, "#RANDOM 2"), 1}};
+    const auto reparsed = parse(*written.value, options);
+    require_bms_export(reparsed.value.song);
+    CHECK(conversion_chart_object_counts(reparsed.value.song->charts.front()) ==
+          std::pair<std::size_t, std::size_t>{0, 1});
+    CHECK(wormedit::write_native_project(history.document).value == native.value);
+    if (conditional) {
+        options.branch_choices.front().selected_value = 2;
+        const auto inactive = parse(*written.value, options);
+        require_bms_export(inactive.value.song);
+        CHECK(conversion_chart_object_counts(inactive.value.song->charts.front()) ==
+              std::pair<std::size_t, std::size_t>{1, 0});
+    }
+}

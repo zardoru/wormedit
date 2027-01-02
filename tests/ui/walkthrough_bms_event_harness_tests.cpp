@@ -60,6 +60,13 @@ void check_false_step(bool condition,
     CHECK_FALSE(condition);
 }
 
+// Importing a sound reads the file, so a build without the decoder refuses it at the review.
+void skip_without_audio_decoder() {
+#if !defined(WORMEDIT_HAS_AUDIO_DECODER)
+    SKIP("Sound import needs the audio decoder");
+#endif
+}
+
 auto key(SDL_Keycode code, SDL_Scancode scan, bool down = true) -> SDL_Event {
     SDL_Event event{};
     event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
@@ -305,6 +312,7 @@ TEST_CASE("BMS walkthrough wizard creates BME and BMSON charts with their source
 
 TEST_CASE("BMS walkthrough authors imported sounds with slots BGM and iBMSC paste from a new project",
           "[frontend-state][event-harness][walkthrough-bms]") {
+    skip_without_audio_decoder();
     walkthrough_t flow;
     check_bms_metadata(flow);
     check_step(flow.harness.view().compose.bms_measure_labels);
@@ -390,6 +398,7 @@ TEST_CASE("BMS walkthrough pastes all four editor formats through preview commit
 
 TEST_CASE("BMS walkthrough saves then publishes a folder chart and refuses replacement",
           "[frontend-state][event-harness][walkthrough-bms]") {
+    skip_without_audio_decoder();
     walkthrough_t flow;
     const auto sound = import_review(flow);
     const auto chart = flow.chart().id;
@@ -580,6 +589,7 @@ auto sound_drop_origin(walkthrough_t& flow) -> sound_drop_origin_t {
 
 TEST_CASE("BMS walkthrough imports three picked files starting at an explicitly clicked 0A",
           "[frontend-state][event-harness][walkthrough-bms][selected-slot-import]") {
+    skip_without_audio_decoder();
     // The production BMS session factory starts a fresh chart; layout family is T-707.
     walkthrough_t flow{make_initial_document(song_id_t{1})};
     show_slot_dock(flow);
@@ -606,6 +616,7 @@ TEST_CASE("BMS walkthrough imports three picked files starting at an explicitly 
 
 TEST_CASE("BMS walkthrough arming slot 05 does not redirect automatic picked or dropped imports",
           "[frontend-state][event-harness][walkthrough-bms][selected-slot-import]") {
+    skip_without_audio_decoder();
     const auto dropped = GENERATE(false, true);
     const auto file_count = GENERATE(std::size_t{1}, std::size_t{2});
     walkthrough_t flow{make_initial_document(song_id_t{1})};
@@ -638,6 +649,7 @@ TEST_CASE("BMS walkthrough arming slot 05 does not redirect automatic picked or 
 
 TEST_CASE("BMS walkthrough explicitly selected drop ranges retain occupied-slot replacement review",
           "[frontend-state][event-harness][walkthrough-bms][selected-slot-import]") {
+    skip_without_audio_decoder();
     walkthrough_t flow{make_initial_document(song_id_t{1})};
     const auto occupied = assign_initial_slot(flow, 11);
     show_slot_dock(flow);
@@ -706,6 +718,7 @@ TEST_CASE("BMS walkthrough clears explicit slot imports on mode chart and projec
 
 TEST_CASE("BMS walkthrough single-file slot drops retain their exact row target",
           "[frontend-state][event-harness][walkthrough-bms][selected-slot-import]") {
+    skip_without_audio_decoder();
     walkthrough_t flow{make_initial_document(song_id_t{1})};
     show_slot_dock(flow);
     select_import_slot(flow, "0A  (empty)");
@@ -755,6 +768,7 @@ TEST_CASE("BMS walkthrough treats dotted and extensionless destinations as folde
 
 TEST_CASE("BMS walkthrough packages declared sounds and images and names missing sources",
           "[frontend-state][event-harness][walkthrough-bms]") {
+    skip_without_audio_decoder();
     const auto family = GENERATE(format_family_t::bms, format_family_t::bmson);
     walkthrough_t flow;
     (void)import_review(flow);

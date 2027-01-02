@@ -1142,6 +1142,21 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
         sys/bga_usage_actions_tests.cpp
         ../src/sys/resources/bga_usage_actions.cpp
         ../src/sys/resources/sound_usage_actions.cpp
+        # The Compose dispatcher and its actions; the projection tests call them in every build.
+        ../src/sys/compose/actions/compose_actions.cpp
+        ../src/sys/compose/actions/compose_resource_actions.cpp
+        ../src/sys/compose/actions/compose_marker_actions.cpp
+        ../src/sys/compose/actions/compose_bookmark_actions.cpp
+        ../src/sys/compose/actions/compose_export_cut_actions.cpp
+        ../src/sys/compose/actions/compose_measure_actions.cpp
+        ../src/sys/compose/actions/compose_recipe_actions.cpp
+        ../src/sys/compose/actions/compose_generator_actions.cpp
+        ../src/sys/compose/generator_runtime.cpp
+        ../src/sys/compose/recipe_evaluation_runtime.cpp
+        ../src/sys/compose/actions/compose_transform_actions.cpp
+        ../src/sys/compose/actions/compose_bga_actions.cpp
+        ../src/sys/project/output_group_export.cpp
+        sys/compose_action_notification_fixture.cpp
     )
     wormedit_shared_sys_sources(wormedit_frame_timing_tests frame_timing)
     target_include_directories(wormedit_frame_timing_tests PRIVATE
@@ -1149,7 +1164,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
     target_link_libraries(wormedit_frame_timing_tests PRIVATE
         wormedit_test_source_root wormedit::ui_frontend wormedit_ui_notifications wormedit_ui_arrow_glyph wormedit_ui_interval_index
         nlohmann_json::nlohmann_json
-        wormedit::core SDL3::SDL3 Catch2::Catch2WithMain)
+        wormedit::core wormedit::persistence SDL3::SDL3 Catch2::Catch2WithMain)
     if(TARGET wormedit_audio_decoder)
         target_sources(wormedit_frame_timing_tests PRIVATE
             sys/compose_action_notification_tests.cpp
@@ -1157,29 +1172,15 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             sys/compose_action_notification_drawing_tests.cpp
             sys/compose_action_notification_editing_tests.cpp
             sys/compose_action_notification_export_tests.cpp
-            sys/compose_action_notification_fixture.cpp
             sys/compose_action_notification_lane_profile_tests.cpp
             sys/compose_action_notification_navigation_tests.cpp
             sys/compose_action_notification_quantize_tests.cpp
             sys/compose_action_notification_song_range_tests.cpp
             sys/compose_action_notification_sound_tests.cpp
             sys/compose_output_export_admission_tests.cpp
-            ../src/sys/compose/actions/compose_actions.cpp
-            ../src/sys/compose/actions/compose_resource_actions.cpp
-            ../src/sys/compose/actions/compose_marker_actions.cpp
-            ../src/sys/compose/actions/compose_bookmark_actions.cpp
-            ../src/sys/compose/actions/compose_export_cut_actions.cpp
-            ../src/sys/compose/actions/compose_measure_actions.cpp
-            ../src/sys/compose/actions/compose_recipe_actions.cpp
-            ../src/sys/compose/actions/compose_generator_actions.cpp
-            ../src/sys/compose/generator_runtime.cpp
-            ../src/sys/compose/recipe_evaluation_runtime.cpp
-            ../src/sys/compose/actions/compose_transform_actions.cpp
-            ../src/sys/compose/actions/compose_bga_actions.cpp
             ../src/sys/audio/preview_audio_export.cpp
             ../src/sys/audio/chart_audio_mix.cpp
             ../src/sys/audio/chart_audio_export.cpp
-            ../src/sys/project/output_group_export.cpp
             sys/minimap_center_tests.cpp
             sys/compose_beat_fit_tests.cpp
             sys/compose_onset_snap_tests.cpp
@@ -1228,7 +1229,7 @@ if(WORMEDIT_BUILD_APP AND TARGET SDL3::SDL3)
             ../src/sys/audio/bmson_waveform_view.cpp)
         target_compile_definitions(wormedit_frame_timing_tests PRIVATE WORMEDIT_HAS_AUDIO_DECODER=1
             WORMEDIT_FIXTURE_DIR="${WORMEDIT_TEST_PATH_PREFIX}${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-        target_link_libraries(wormedit_frame_timing_tests PRIVATE wormedit::audio_decoder wormedit::persistence
+        target_link_libraries(wormedit_frame_timing_tests PRIVATE wormedit::audio_decoder
             wormedit::miniz wormedit::pocketfft)
     endif()
     target_compile_definitions(wormedit_frame_timing_tests PRIVATE

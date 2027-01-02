@@ -27,8 +27,6 @@ void operator delete(void* value) noexcept { std::free(value); }
 
 void operator delete(void* value, std::size_t) noexcept { std::free(value); }
 
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-
 // Headless platform adapter: production frame projection reads the test window
 // dimensions without creating an SDL window or touching the desktop.
 void worm_window_get_size(WormWindow* window, int* width, int* height) {
@@ -55,4 +53,3 @@ void worm_ui_frontend_audio_waveform_viewport_request(wormedit::ui::audio_wavefo
 }
 
 int worm_ui_frontend_title_bar_height() { return 36; }
-#endif

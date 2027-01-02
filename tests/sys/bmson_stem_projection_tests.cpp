@@ -305,6 +305,8 @@ TEST_CASE("stem waveforms cover channels with events near the cursor or audio re
     CHECK(at(9999) == at(1));
 }
 
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
+
 namespace {
 auto configure_mixed_projection(channel_projection_fixture_t& fixture)
     -> std::shared_ptr<const audio::waveform_analysis_result_t> {
@@ -376,8 +378,6 @@ TEST_CASE("BMSON production projection excludes one thousand packed channels and
     check_mixed_production_projection(fixture, packed_analysis, false);
     check_mixed_production_projection(fixture, packed_analysis, true);
 }
-
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
 
 TEST_CASE("Shared stem row table is prepared once for song and selected channel and reuses scroll rows",
           "[sys][waveform-projection][bmson][stem][row-table]") {

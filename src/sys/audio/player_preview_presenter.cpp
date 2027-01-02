@@ -514,7 +514,7 @@ template <typename Context>
 void append_player_preview_visual_layer(const Context& context, const auto& event,
                                        const auto& scene) {
     if (!event) return;
-    auto& state = context.state;
+    [[maybe_unused]] auto& state = context.state;
     wormedit::ui::player_preview_visual_layer_view_t layer{};
     layer.object_id = event->object;
     layer.resource_id = event->resource;

@@ -265,7 +265,8 @@ auto write_outputs(const conversion_result_t& converted, const std::filesystem::
     return std::nullopt;
 }
 
-auto prepare_cli_slices(const song_document_t& song, cli_request_t& request) -> std::optional<std::string> {
+auto prepare_cli_slices([[maybe_unused]] const song_document_t& song,
+                        [[maybe_unused]] cli_request_t& request) -> std::optional<std::string> {
 #ifdef WORMEDIT_HAS_AUDIO_DECODER
     if (!song.export_cuts.empty()) {
         auto sources = prepare_export_cut_sources(song, request.input.parent_path());

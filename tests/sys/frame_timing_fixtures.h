@@ -375,8 +375,6 @@ inline auto paste_preview_song() -> song_document_t {
 }
 } // namespace
 
-#if defined(WORMEDIT_HAS_AUDIO_DECODER)
-
 namespace {
 inline auto dispatch_paste_action(compose_test_fixture_t& fixture, wormedit::ui::workspace_action_t& action) -> std::string {
     viewport_input_controller_t viewport;
@@ -448,7 +446,6 @@ inline auto recipe_test_song() -> song_document_t {
     return song;
 }
 } // namespace
-#endif
 
 namespace {
 inline void project_geometry_arena(compose_test_fixture_t& fixture,
@@ -495,11 +492,13 @@ inline auto semantic_arena_song(std::size_t count=2) -> song_document_t {
     return song;
 }
 
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
 inline auto project_waveform_frame(envelope_projection_fixture_t& fixture) -> bool {
     return populate_compose_waveform_projection(fixture.flattened, fixture.cache,
         &fixture.analysis, false, true, &fixture.interaction, nullptr,
         &fixture.blocks, &fixture.style);
 }
+#endif
 
 inline auto marker_arena_song(std::size_t count = 2) -> song_document_t {
     auto song = compose_test_song();

@@ -2,7 +2,9 @@
 #include "frame_timing_fixtures.h"
 #include "sys/project/compare_view.h"
 #include "sys/app/semantic_layer_state.h"
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
 #include "sys/audio/chart_preview_state.h"
+#endif
 #include "sys/compose/actions/compose_quantize.h"
 #include "ui/frontend/audio_slices_view.h"
 #include <wormedit/core/sound_import.h>
@@ -229,8 +231,10 @@ TEST_CASE("Project replacement preserves the live BMSON width service while clea
         requested_project=project;requested_chart=chart;requested_lane=lane;return 116.0;
     };
     state.services.compose_left_dock_pixels=[] { return 240; };
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
     wormedit::sys::runtime::chart_preview_t preview;
     state.bookmarks.preview = &preview;
+#endif
     const auto now=std::chrono::steady_clock::now();
     state.bookmarks.fixed_clock = &now;
     state.bookmarks.record_seek(wormedit::chart_id_t{7}, 44);
@@ -243,7 +247,9 @@ TEST_CASE("Project replacement preserves the live BMSON width service while clea
     expect_compose_test(requested_chart==7);
     expect_compose_test(requested_lane==44);
     expect_compose_test(static_cast<bool>(state.services.compose_left_dock_pixels));
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
     expect_compose_test(state.bookmarks.preview == &preview);
+#endif
     expect_compose_test(state.bookmarks.fixed_clock == &now);
     expect_compose_test(state.services.compose_left_dock_pixels()==240);
     expect_compose_test(!state.bookmarks.recent_seek_row(wormedit::chart_id_t{7}));

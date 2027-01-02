@@ -44,9 +44,9 @@ auto fit_visible_source_frame(const wormedit::timing_index_t& timing,
 }
 #endif
 
-void capture_fit_onsets(compose_scene_cache_t& cache,
-                        const wormedit::editor_interaction_state_t& state,
-                        const wormedit::workspace_controller_t& workspace) {
+void capture_fit_onsets([[maybe_unused]] compose_scene_cache_t& cache,
+                        [[maybe_unused]] const wormedit::editor_interaction_state_t& state,
+                        [[maybe_unused]] const wormedit::workspace_controller_t& workspace) {
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     cache.timing.beat_fit_onsets = {};
     cache.timing.beat_fit_onset_source.reset();
@@ -65,8 +65,9 @@ void capture_fit_onsets(compose_scene_cache_t& cache,
 }
 
 // The onset nearest `frame` while Ctrl+Alt is held, from the onsets captured when the fit began.
-auto fit_onset_target(compose_scene_cache_t& cache, const wormedit::ui::compose_input_action_t& input,
-                      std::uint64_t frame, std::uint32_t sample_rate) -> std::uint64_t {
+auto fit_onset_target(compose_scene_cache_t& cache,
+                      [[maybe_unused]] const wormedit::ui::compose_input_action_t& input,
+                      std::uint64_t frame, [[maybe_unused]] std::uint32_t sample_rate) -> std::uint64_t {
     cache.timing.beat_fit_onset_snapped = false;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (!input.beat_fit_onset_snap_held)

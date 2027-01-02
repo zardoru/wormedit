@@ -143,6 +143,7 @@ TEST_CASE("Compose layout segment lists exceed the retired storage cutoff", "[sy
     expect_compose_test(view.lane_layout_segments.back().segment_id == object_id_t{12048});
 }
 
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
 TEST_CASE("Owned populated Compose BGM waveform and stem views refill without heap allocations",
           "[sys][compose-bgm][waveform-projection][stem][allocation]") {
     compose_test_fixture_t bgm(bgm_arena_song(format_family_t::bms));
@@ -191,6 +192,7 @@ TEST_CASE("Owned populated Compose BGM waveform and stem views refill without he
     expect_compose_test(!stems.flattened.view.compose.stem_waveforms.empty() &&
         stems.flattened.view.compose.stem_waveforms.capacity() == piece_capacity);
 }
+#endif
 
 TEST_CASE("Compose BGM event view has no retired storage cutoff", "[sys][compose-bgm]") {
     constexpr std::size_t event_count = 32769;
@@ -209,6 +211,7 @@ TEST_CASE("Compose BGM event view has no retired storage cutoff", "[sys][compose
     expect_compose_test(!flattened.view.compose.truncated);
 }
 
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
 TEST_CASE("Compose direct sample waveform cache refreshes its source style and viewport",
           "[sys][waveform-projection][allocation]") {
     envelope_projection_fixture_t fixture;
@@ -278,6 +281,7 @@ TEST_CASE("Compose direct sample waveform cache refreshes its source style and v
     expect_compose_test(!rows.empty());
     expect_compose_test(std::abs(rows.front().samples[0] - .4f) > .1f);
 }
+#endif
 
 TEST_CASE("Compose BGA dock owns complete rows and reuses warmed projection storage",
           "[sys][compose-bga][allocation]") {

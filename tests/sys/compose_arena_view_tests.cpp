@@ -343,6 +343,7 @@ TEST_CASE("Compose pinch rejects invalid ratios and anchors before motion cancel
     }
 }
 
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
 namespace {
 void expect_waveform_arena(bool value, const std::source_location location = std::source_location::current()) {
     INFO("Waveform arena expectation at " << location.file_name() << ':' << location.line());
@@ -475,6 +476,7 @@ TEST_CASE("Compose waveform arena preserves every row at the maximum output capa
         expect_waveform_arena(std::ranges::equal(row.samples, expected.samples));
     }
 }
+#endif
 
 namespace {
 void check_marker_frame_spans(const frontend_workspace_view_t& frame) {

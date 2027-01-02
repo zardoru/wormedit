@@ -82,6 +82,7 @@ TEST_CASE("Configured anchor projects a short chart through audio-tail rows stop
     }
 }
 
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
 namespace {
 struct overview_generation_fixture_t {
     song_document_t song = dense_song();
@@ -171,3 +172,4 @@ TEST_CASE("Compose overview detail identity and cleared cache publish unique gen
     expect_compose_test(cleared > identity);
     expect_compose_test(fixture.project(fixture.flattened, &replacement) == cleared);
 }
+#endif

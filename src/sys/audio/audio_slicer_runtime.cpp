@@ -84,11 +84,13 @@ auto bpm_text(double bpm) -> std::string {
     return {text.data(), end};
 }
 
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
 auto silence_text(double seconds) -> std::string {
     std::array<char, 64> text{};
     std::snprintf(text.data(), text.size(), " · %.1f s of silence skipped", seconds);
     return text.data();
 }
+#endif
 
 // Every BGM event that plays the sound; nothing when a note plays it too.
 auto bgm_uses(const chart_document_t& chart, resource_id_t sound) -> std::vector<const bgm_event_t*> {
@@ -355,6 +357,7 @@ auto runtime::audio_slicer_t::effective_settings() const -> ui::audio_slicer_set
     return settings;
 }
 
+#if defined(WORMEDIT_HAS_AUDIO_DECODER)
 namespace {
 // A sound group for the slices, so the Sounds dock keeps them together under the source's name.
 void group_slices(bulk_sound_import_action_t& action, const song_document_t& document, std::string name) {
@@ -365,6 +368,7 @@ void group_slices(bulk_sound_import_action_t& action, const song_document_t& doc
     action.groups.push_back(std::move(group));
 }
 } // namespace
+#endif
 
 auto runtime::audio_slicer_t::midi_part() const -> std::optional<midi_part_t> {
     const auto tempo = typed_tempo_t::from(draft_);
@@ -484,7 +488,8 @@ void runtime::audio_slicer_t::plan_copies(const chart_document_t& chart) {
     if (replaces_copies()) first_measure_ = measure_text(chart, copies_.front().row);
 }
 
-auto runtime::audio_slicer_t::missing_rows(const sound_copy_t& copy) const -> std::vector<std::uint64_t> {
+auto runtime::audio_slicer_t::missing_rows([[maybe_unused]] const sound_copy_t& copy) const
+    -> std::vector<std::uint64_t> {
     std::vector<std::uint64_t> rows;
 #if defined(WORMEDIT_HAS_AUDIO_DECODER)
     if (!cuts_copies() || !content_ || copy.cut_rows.size() != plan_.ranges.size()) return rows;

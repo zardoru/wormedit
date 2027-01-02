@@ -18,12 +18,18 @@ auto filename_part(std::string_view name) -> std::string_view {
     return separator == std::string_view::npos ? name : name.substr(separator + 1);
 }
 
-auto filename_order_less(std::string_view left, std::string_view right) -> bool {
-    const auto left_filename = filename_part(left);
-    const auto right_filename = filename_part(right);
-    if (natural_name_less(left_filename, right_filename)) return true;
-    if (natural_name_less(right_filename, left_filename)) return false;
-    return natural_name_less(left, right);
+// A name with its filename already found, so that sorting does not look for it in every comparison.
+struct path_name_t {
+    std::string_view full;
+    std::string_view filename;
+
+    [[nodiscard]] static auto from(std::string_view name) -> path_name_t { return {name, filename_part(name)}; }
+};
+
+auto filename_order_less(const path_name_t& left, const path_name_t& right) -> bool {
+    // Natural order ties only on identical text, so one comparison settles two different filenames.
+    if (left.filename != right.filename) return natural_name_less(left.filename, right.filename);
+    return natural_name_less(left.full, right.full);
 }
 
 auto without_extension(std::string_view name) -> std::string_view {
@@ -160,27 +166,28 @@ auto find_last_mark(std::string_view text) -> found_mark_t {
 }
 
 struct name_prefix_t {
-    std::string text;
+    std::string_view text;
     bool may_name_series{};
 };
 
+// Views the name that it is made from, which must outlive it.
 struct sample_name_t {
-    std::string name;
+    path_name_t name;
     // piano, piano2, piano2_001: the instrument first, then with each mark behind it. Empty when only marks are there.
     std::vector<name_prefix_t> prefixes;
 
-    [[nodiscard]] static auto from(const std::string& name) -> sample_name_t {
-        auto text = without_trailing_separators(without_extension(filename_part(name)));
-        sample_name_t result{.name = name, .prefixes = {}};
+    [[nodiscard]] static auto from(std::string_view name) -> sample_name_t {
+        sample_name_t result{.name = path_name_t::from(name), .prefixes = {}};
+        auto text = without_trailing_separators(without_extension(result.name.filename));
         for (auto mark = find_last_mark(text); mark; mark = find_last_mark(text)) {
             const auto before = without_trailing_separators(text.substr(0, mark->begin));
             if (before.empty()) break;
-            result.prefixes.push_back({std::string(text), mark->may_name_series});
+            result.prefixes.push_back({text, mark->may_name_series});
             text = before;
         }
         // Only a number, or only a pitch.
         if (result.prefixes.empty() && find_last_mark(text)) return result;
-        if (!text.empty()) result.prefixes.push_back({std::string(text)});
+        if (!text.empty()) result.prefixes.push_back({text});
         std::ranges::reverse(result.prefixes);
         return result;
     }
@@ -235,12 +242,15 @@ struct sample_groups_t {
   private:
     void add_group(std::vector<const sample_name_t*> names, std::size_t depth) {
         if (names.size() < 2) {
-            for (const auto* name : names) ungrouped.push_back(name->name);
+            for (const auto* name : names) ungrouped.emplace_back(name->name.full);
             return;
         }
-        std::ranges::sort(names, filename_order_less, &sample_name_t::name);
-        auto& group = groups.emplace_back(names.front()->prefixes[depth].text);
-        for (const auto* name : names) group.members.push_back(name->name);
+        // Imported files usually arrive in this order.
+        if (!std::ranges::is_sorted(names, filename_order_less, &sample_name_t::name))
+            std::ranges::sort(names, filename_order_less, &sample_name_t::name);
+        auto& group = groups.emplace_back(std::string(names.front()->prefixes[depth].text));
+        group.members.reserve(names.size());
+        for (const auto* name : names) group.members.emplace_back(name->name.full);
     }
 };
 
@@ -254,7 +264,8 @@ struct existing_groups_t {
         for (const auto& group : groups) result.by_name.emplace(ascii_lowercase(group.name), &group);
         return result;
     }
-    auto join(std::string_view group_name, std::span<const std::string> names) -> bool {
+    auto join(std::string_view group_name, const auto& names) -> bool {
+        if (by_name.empty()) return false;
         const auto found = by_name.find(ascii_lowercase(group_name));
         if (found == by_name.end()) return false;
         const auto& group = *found->second;
@@ -265,7 +276,7 @@ struct existing_groups_t {
     // piano2_005 joins piano2, not piano: piano2 may be another instrument.
     auto join(const sample_name_t& sample) -> bool {
         return std::ranges::any_of(sample.prefixes | std::views::reverse | std::views::take(2),
-                                   [&](const auto& prefix) { return join(prefix.text, {&sample.name, 1}); });
+                                   [&](const auto& prefix) { return join(prefix.text, std::views::single(sample.name.full)); });
     }
 };
 
@@ -284,13 +295,13 @@ auto propose_sound_groups(const std::vector<std::string>& names, std::span<const
     for (const auto& sample : samples) {
         if (existing.join(sample)) continue;
         if (sample.prefixes.empty() || (ignores_slots && sample.is_slot_or_pitch()))
-            found.ungrouped.push_back(sample.name);
+            found.ungrouped.emplace_back(sample.name.full);
         else instruments[ascii_lowercase(sample.prefixes.front().text)].push_back(&sample);
     }
     for (const auto& [text, members] : instruments) {
         // The same name twice, in two folders, is no series.
         if (std::ranges::any_of(members, [](const auto* name) { return name->has_marks_behind(0); })) found.add(members, 0);
-        else for (const auto* name : members) found.ungrouped.push_back(name->name);
+        else for (const auto* name : members) found.ungrouped.emplace_back(name->name.full);
     }
 
     auto result = sound_group_proposals_t{.groups = {}, .ungrouped_names = std::move(found.ungrouped)};
@@ -298,11 +309,11 @@ auto propose_sound_groups(const std::vector<std::string>& names, std::span<const
         if (!existing.join(group.name, group.members))
             result.groups.push_back({.name = std::move(group.name), .existing_group = std::nullopt, .members = std::move(group.members)});
     for (auto& entry : existing.joined) {
-        std::ranges::sort(entry.second.members, filename_order_less);
+        std::ranges::sort(entry.second.members, filename_order_less, path_name_t::from);
         result.groups.push_back(std::move(entry.second));
     }
     std::ranges::sort(result.groups, natural_name_less, &proposed_sound_group_t::name);
-    std::ranges::sort(result.ungrouped_names, filename_order_less);
+    std::ranges::sort(result.ungrouped_names, filename_order_less, path_name_t::from);
     return result;
 }
 

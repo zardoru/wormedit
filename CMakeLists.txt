@@ -306,6 +306,17 @@ add_library(wormedit_core
     src/formats/osu_mania_writer.cpp
     src/formats/osu_row_volumes.cpp
     src/formats/stepmania.cpp
+    src/formats/stepmania_keysounds.cpp
+    src/formats/stepmania_note_rows.cpp
+    src/formats/stepmania_notes.cpp
+    src/formats/stepmania_position.cpp
+    src/formats/stepmania_resources.cpp
+    src/formats/stepmania_source.cpp
+    src/formats/stepmania_text.cpp
+    src/formats/stepmania_timing.cpp
+    src/formats/stepmania_writer.cpp
+    src/formats/stepmania_writer_notes.cpp
+    src/formats/stepmania_writer_timing.cpp
 )
 add_library(wormedit::core ALIAS wormedit_core)
 target_include_directories(wormedit_core PUBLIC "${CMAKE_SOURCE_DIR}/include")
